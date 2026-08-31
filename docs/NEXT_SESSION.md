@@ -99,6 +99,57 @@ with no `homepage` electron-builder's `computePackageUrl` returns null and fpm
 aborts with "Please specify project homepage" — the `.deb` build fails outright
 on any clone that lacks the stale GitHub remote, which is every CI checkout.
 
+### THE PRE-FLATTEN BRANCHES ARE STILL IN THE LOCAL CLONE. NEVER PUSH THEM.
+
+The flatten did not delete the old history; it started a new line beside it. The
+gitgud line and the old line share **no common ancestor**, and two local
+branches still carry the old one:
+
+| Branch | Commits | Carries |
+|---|---|---|
+| `archive/github-preflatten` | 423 | the old GitHub line. Its tree is clean, but commit `868bb51`'s *message* enumerates the identifiers it was removing |
+| `claude/reverent-easley-596301` | 200 | a stale agent worktree branch off the old line. Its **TREE** carries `<email>` in `package.json`, `scripts/lib/deck-source.mjs`, `scripts/verify-oracle.mjs` and `src/services/appInfo.js` |
+
+Neither has ever reached gitgud — verified: gitgud's `main` contains exactly the
+flattened line and none of the 423. `archive/github-preflatten` was renamed from
+`main` in 0.7.18 precisely because it sat one tab-completion away from
+`gitgud-main`.
+
+**One command undoes the entire anonymisation.** `git push --all`, `git push
+--mirror`, or a careless `git push gitgud main` sends a branch whose tree
+contains the email. **Always push an explicit refspec** — `git push gitgud
+gitgud-main:main` — and never `--all` or `--mirror` to gitgud.
+
+Before any push, list anything that is not on the gitgud line:
+
+```bash
+git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
+  git merge-base --is-ancestor "$b" gitgud-main 2>/dev/null || echo "OFF-LINE: $b"
+done
+```
+
+Anything that prints is pre-flatten history and must not be pushed. A new agent
+worktree will create another such branch, so this check does not go stale.
+
+### The audit must not "clean" other people's names
+
+`strings` over a built artifact finds the first name six times, and **all six
+must stay.** One is the `"author"` field of `lucide-react`'s package metadata,
+inside `app.asar` — the creator of Lucide Icons happens to share the name. The
+other five are in `LICENSES.chromium.html`: two more upstream authors, of libpng
+and of several GNU tools, credited in Chromium's bundled licence text.
+
+That is attribution which MIT, ISC and Chromium's licences *require* be
+preserved. Removing it would be a real licence breach committed to fix a
+non-problem. **Grep for the identifiers that are actually yours** — the email
+and the old account handle are unambiguous, the bare first name is not — and
+treat a match on the first name alone as a false positive until proven
+otherwise. The tracked source tree is the thing that must be zero, and it is.
+
+Compression manufactures matches too: the 0.7.18 AppImage built at maximum
+compression contained a mixed-case spelling of the name in its xz output that
+the same source at normal compression did not.
+
 ---
 
 ## 1. The release process, which has not changed
