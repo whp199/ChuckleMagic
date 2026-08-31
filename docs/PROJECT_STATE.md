@@ -2569,8 +2569,57 @@ The named candidates still standing, in the order the evidence favours:
    either way. Same class as 0.3.1 B3's Cavern of Souls, and a rules bug
    rather than a coverage gap.
 
-The unshipped precon candidates and their measurements are kept in
-`docs/precon-candidates/`.
+**The unshipped precon candidates, and what measuring them found.** The ten
+official precons scored for 0.6.1 F9 and not selected. The decklists themselves
+were deleted in 0.7.17 — they were transcribed MTGJSON data, third-party content
+the project cannot license, and nothing in the app read them. The measurements
+are the part worth keeping, so they live here now.
+
+Two numbers decided the selection, and **the ranking flipped when the second was
+added**: *executable %* (share of resolved cards with a rung that produces a
+deterministic result, no model involved), and *does the COMMANDER execute* — the
+one card guaranteed to be cast every game. A silent commander does nothing in
+Practice Mode and is enactor-dependent with a model, which is a worse deck to
+hand someone than a lower-scoring list whose commander works.
+
+| Deck | Set | Commander | Executable | Silent | Commander rung |
+|---|---|---|---|---|---|
+| Animated Army | BLC | Bello, Bard of the Brambles | **75.0%** | 17 | **silent** |
+| Food and Fellowship | LTC | Frodo + Sam (**two** commanders) | **73.6%** | 16 | **silent** |
+| Blood Rites | LCC | Clavileño, First of the Blessed | **71.6%** | 15 | **silent** |
+| Built From Scratch | C14 | Daretti, Scrap Savant | 68.1% | **11** | `abilityCostOnly` |
+| Veloci-RAMP-tor | LCC | Pantlaza, Sun-Favored | 67.8% | 21 | **silent** |
+| Elven Empire | KHC | Lathril, Blade of the Elves | 65.8% | 15 | `registry` ✅ |
+| Explorers of the Deep | LCC | Hakbal of the Surging Soul | 64.6% | 17 | **silent** |
+| Mutant Menace | PIP | The Wise Mothman | 59.1% | **25** | `abilityExecutes` ✅ |
+| Breed Lethality | C16 | Atraxa, Praetors' Voice | 59.0% | 15 | **silent** |
+| Exit from Exile | CLB | Faldorn, Dread Wolf Herald | 57.0% | 15 | `abilityExecutes` ✅ |
+
+The five that shipped, for comparison: Lorehold Legacies 68.3%, Draconic Rage
+62.7%, Forces of the Imperium 57.8%, Mind Flayarrrs 57.3%, Planar Portal 52.0% —
+every one with a commander that is not silent.
+
+**The three highest-coverage decks in the whole field were rejected for a silent
+commander. That is the finding, not an oversight** — Atraxa is the most famous
+precon ever printed and proliferate is the least-served mechanic in it. Food and
+Fellowship additionally seats two commanders and the app seats one, so half its
+identity is unreachable before coverage is considered. Elven Empire is genuinely
+fine and was rejected only because Lathril already leads the house Elves deck at
+**84.6%** — ship it only if that deck is retired. Built From Scratch had the
+fewest silent cards of all fifteen and is the real near-miss, waiting on Daretti
+reaching only `abilityCostOnly` and on being a **planeswalker commander**, a path
+nothing in the suite exercises. Exit from Exile has the field's worst spell
+figure (16 non-executing) and duplicates Planar Portal's impulse-exile theme;
+Mutant Menace has the field's worst silent count and depends on unmodelled
+Fallout rad counters.
+
+**Animated Army, Blood Rites and Veloci-RAMP-tor become the obvious next three
+the moment their commanders stop being silent** — they already have the best
+decks around them. Re-measure after any milestone that moves the shapes named in
+`docs/milestones/precon-gaps-062.md`; the lists come back from MTGJSON
+(`https://mtgjson.com/api/v5/decks/<Deck>_<SET>.json`), which is where they came
+from, and should not be typed from memory — a 100-card decklist is exactly what a
+language model produces confidently and wrongly.
 
 
 ### 0.3.2, 0.3.3 — shipped

@@ -28,12 +28,11 @@ this project:
     the test fixtures under `src/engine/__tests__/` and `src/services/__tests__/`
     — chiefly `real-cards.js`, which states its own provenance.
 
-  * Official preconstructed decklists in `src/services/presetDecks.js` (those
-    carrying a `set` field) and in `docs/precon-candidates/`, transcribed from
-    MTGJSON's deck data. Several of these are crossover products whose
-    underlying properties belong to other rights-holders again — among them
-    Games Workshop (Warhammer 40,000), Middle-earth Enterprises (The Lord of
-    the Rings) and Bethesda Softworks (Fallout).
+  * Official preconstructed decklists in `src/services/presetDecks.js` — those
+    carrying a `set` field — transcribed from MTGJSON's deck data. One of them,
+    Forces of the Imperium, is a crossover product whose underlying property
+    belongs to Games Workshop (Warhammer 40,000). The two decks carrying no
+    `set` field are this project's own and are covered by the licence.
 
   * The names and personas of the seven planeswalkers in
     `src/services/opponents.js`. The portrait images in

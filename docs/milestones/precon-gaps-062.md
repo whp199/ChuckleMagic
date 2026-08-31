@@ -625,4 +625,6 @@ regression in this table (0.3.2's lesson, still true).
 - **The next three decks to ship are already measured.** Animated Army (75.0%),
   Food and Fellowship (73.6%) and Blood Rites (71.6%) are the three
   highest-coverage decks in the field and were passed over only because their
-  commanders are silent. Lists and reasoning: `docs/precon-candidates/`.
+  commanders are silent. Reasoning and the full measurement table:
+    `docs/PROJECT_STATE.md` (the decklists themselves were third-party
+    MTGJSON data and were deleted in 0.7.17).
