@@ -143,6 +143,43 @@ on the right.
 
 ---
 
+## Reporting a bug
+
+Bug reports go to the [issue tracker](../../issues). **Please attach a JSON
+debug log** — it is the difference between a fix and a "cannot reproduce."
+
+Most rules bugs here are decided by something that never appears on the board:
+a trigger that was never put on the stack, a priority window that opened and
+closed, the exact JSON the AI sent back. A screenshot cannot show any of that.
+The log can.
+
+To make one:
+
+1. Open **Judge & Rules Office** (the scales button in the sidebar).
+2. Turn on **Debug capture**.
+3. **Reproduce the problem** — capture records from the moment you switch it on,
+   so this step has to come after it.
+4. Click **Save Debug Log**. The game log prints the path.
+
+| Where it lands | |
+|---|---|
+| **Linux** | `~/.config/chucklemagic/debug/` — timestamped, plus `latest.json` |
+| **Windows** | `%APPDATA%\chucklemagic\debug\` |
+| **In a browser** | your Downloads folder |
+
+Logs are 1–4 MB and compress by about 90%, so zip one before attaching it.
+
+The log holds the game state at every transition, the game log, both decklists
+by card name, and the full prompts and responses exchanged with the AI. It does
+**not** hold your API key, and contains no file paths, username, or server
+address. The decklists and the AI prompts are the parts worth knowing about
+before you post one publicly.
+
+If the AI simply stopped playing, that is a bug too — and the log is the only
+thing that can tell a stalled model from a stalled game.
+
+---
+
 ## For developers
 
 ```bash
