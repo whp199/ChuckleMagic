@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-08-31 at v0.7.17 "Said in the Log".**
+**Written 2026-08-31 at v0.7.18 "What It Covers".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -112,9 +112,26 @@ npx electron-builder --linux deb --publish never
 
 Bump `package.json` in the same commit as the tag.
 
-**There is no automated release pipeline any more.** `.gitlab-ci.yml` runs the
-three gates and stops; building and publishing installers is a manual step
-(`npm run dist:linux`, `npm run dist:win`) until someone wires it up again.
+**`.gitlab-ci.yml` HAS a `package:linux` job on `v*` tags, and it has never
+run.** gitgud.io provides no working shared runners: its sole instance runner is
+`id=1`, status `stale`, last contacted **2016-05-11**, and every working pipeline
+on that host is served by a project- or group-registered runner. Queued jobs
+expire with `failure_reason: stuck_pending_no_matching_runners` — which is what
+the v0.7.17 tag pipeline did, three check jobs failing that way with
+`package:linux` skipped. Enabling `shared_runners_enabled` changes nothing.
+
+So **releases are built locally and uploaded**, and the job stays because it is
+correct and will work the day a runner is registered. Publishing needs a
+`GITLAB_TOKEN` CI/CD variable; if it is marked *protected*, `v*` must also be
+added under Protected tags or it will not reach the tag pipeline.
+
+**Windows builds work on Linux, with wine.** electron-builder needs it only for
+`signtool.exe` — NSIS ships a native Linux `makensis`. On Gentoo,
+`app-emulation/wine-vanilla` resolves with `wow64` and `ABI_X86="64 -32"`, so no
+32-bit multilib rebuild is required, and trimming USE
+(`-gstreamer -gecko -mono -X …`) takes it from 25 packages to 4. After emerging,
+`/etc/eselect/wine/bin` must be on PATH (`. /etc/profile`) or `wine` is not
+found and electron-builder dies with `spawn wine ENOENT`.
 
 **Whatever pipeline replaces it, COUNT THE ASSETS — SIX**: AppImage, exe,
 exe.blockmap, deb, `latest-linux.yml`, `latest.yml`. The two ymls are

@@ -1,6 +1,6 @@
 # ChuckleMagic — Project State
 
-**As of 2026-08-31 · shipped version 0.7.17 "Said in the Log"**
+**As of 2026-08-31 · shipped version 0.7.18 "What It Covers"**
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -2090,6 +2090,40 @@ time to find.
    through a permission the author does not hold.
 
 ## 5. Roadmap
+
+**0.7.18 "What It Covers" — SHIPPED 2026-08-31. Record in
+`docs/milestones/what-it-covers-0718.md`, milestone prefixes ZS–ZU.** No engine
+changes. The things a project needs before other people can have it.
+
+**ZS: a licence, scoped to the code and not to the cards.** There was none at
+all — no LICENSE in any commit, no `license` field, `"private": true` — which
+meant every published binary conveyed no rights to whoever downloaded it. Now
+AGPL-3.0-or-later. AGPL over GPL for exactly one reason: `base: './'` plus
+optional-chained native calls make `npm run build && serve dist` a working
+hosted instance, so a server-side fork is reachable and §13 is the only clause
+that reaches it. The scope clause in `LICENSE`/`NOTICE` is load-bearing, not
+boilerplate — see §4 rule 13, and do not cite the Fan Content Policy.
+`docs/precon-candidates/` (ten transcribed MTGJSON decklists) deleted; its
+analysis kept, above in this document.
+
+**ZT: the anonymity audit reads the tree, and the leak was in the build.** Every
+`.deb` from 0.1.0 through the v0.7.17 tag carried the old host's URL as
+`Homepage`, read from the untracked `.git/config` remote because `package.json`
+had no `homepage`. Nothing had been published, so nothing escaped. The same
+missing field would have failed `package:linux` inside fpm on any clean
+checkout, because `hosted-git-info` does not recognise `gitgud.io`.
+
+**ZU: bug reports arrive with the JSON log.** A GitLab issue template and a
+README section, both leading with the log rather than mentioning it last,
+because the defects here are decided by things with no visual trace. Turning
+capture on mid-game backfills the whole game log from turn one — measured, and
+said in the template.
+
+**Releases are built locally and uploaded.** gitgud.io has no working shared
+runners (sole instance runner `id=1`, stale, last contacted 2016-05-11), so
+every queued job expires `stuck_pending_no_matching_runners`. The
+`.gitlab-ci.yml` package job is correct and stays; it will work the day a runner
+is registered.
 
 **0.7.17 "Said in the Log" — SHIPPED 2026-08-31. Record in
 `docs/milestones/said-in-the-log-0717.md`, milestone prefixes ZQ–ZR.** Two
