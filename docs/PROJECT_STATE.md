@@ -2075,6 +2075,20 @@ time to find.
 
 ---
 
+13. **The licence is AGPL-3.0-or-later, and the scope clause goes with it.**
+   Added 0.7.17. This does NOT reverse 0.6.1's F8 (line 1037), which removed
+   *fake corporate furniture* from the UI — a licence is a real grant, and
+   without one a published binary conveys no rights to the person who downloads
+   it. AGPL over GPL for one reason only: `base: './'` plus optional-chained
+   native calls mean `npm run build && serve dist` is a working hosted instance,
+   so a server-side "play against our LLM" fork is reachable and §13 is the only
+   clause that reaches it. The scope clause in `LICENSE`/`NOTICE` is load-bearing
+   — an unscoped grant would purport to license Wizards of the Coast's text on
+   the same page the README concedes is theirs. Do not invoke the Fan Content
+   Policy anywhere: it is non-commercial and revocable, the AGPL forbids a
+   non-commercial field-of-use restriction, and citing it would purport to pass
+   through a permission the author does not hold.
+
 ## 5. Roadmap
 
 **0.7.17 "Said in the Log" — SHIPPED 2026-08-31. Record in
