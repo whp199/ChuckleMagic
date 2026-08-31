@@ -167,7 +167,17 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // A permission that says "without paying their mana costs" is an
           // alternative cost like any other — and it must still be live:
           // the stamp outlives the exile pile it was granted in.
-          castableFromExile(card, updated, 'ai');
+          //
+          // The `.free` half is load-bearing and was missing until 0.7.19.
+          // `castableFromExile` answers "may this card be cast from where it
+          // sits", NOT "is it free": the two playExiledWindow templates
+          // (abilities.js) both build `free: false`, because "until end of
+          // turn, you may PLAY those cards" — Light Up the Stage, Ignite the
+          // Future, Prosper, Laelia — grants permission and waives nothing.
+          // Without this check the AI cast those for no mana while the
+          // player's own path (Tabletop.jsx, which does test `.free`) charged
+          // the player in full.
+          (castableFromExile(card, updated, 'ai') && !!card.castPermission?.free);
         if (castsFree) {
           xValue = 0;
           logs.push(`[Alt cost] AI casts "${card.name}" without paying its mana cost.`);
