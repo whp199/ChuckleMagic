@@ -1,0 +1,258 @@
+# Next session — start here
+
+**Written 2026-08-31 at v0.7.16 "Say When It Breaks".**
+
+This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
+snapshot and §5 the roadmap. Delete or rewrite this at the next release.
+
+---
+
+## 0. Before anything else
+
+```bash
+# deck-playtest.txt is gitignored and MISSING on a clean checkout. Recreate it
+# as four decklist text exports separated by blank lines, commander first.
+npm run coverage-report -- deck-playtest.txt --merge
+npm test && npm run lint && npm run build
+```
+
+**Baseline to beat:** merged **253**/310 cards (81.6%) · **440**/580 abilities
+(75.9%). Suite: **2732 + 1 expected fail, 196 files**. Lint: 0 errors, 2
+standing warnings. Measured on `main` after ZP, not recalled.
+
+---
+
+## 1. The release process, which has not changed
+
+**`npm run build` is VITE, not electron-builder, so anything electron-builder
+reads (`author`, `build.*`, `productName`) has NO local gate.** Before tagging:
+
+```bash
+npx electron-builder --linux deb --publish never
+```
+
+Bump `package.json` in the same commit as the tag.
+
+**There is no automated release pipeline any more.** `.gitlab-ci.yml` runs the
+three gates and stops; building and publishing installers is a manual step
+(`npm run dist:linux`, `npm run dist:win`) until someone wires it up again.
+
+**Whatever pipeline replaces it, COUNT THE ASSETS — SIX**: AppImage, exe,
+exe.blockmap, deb, `latest-linux.yml`, `latest.yml`. The two ymls are
+electron-builder's auto-update manifests, and a release missing them is as
+incomplete as one missing the deb. (The docs said FOUR until a release
+measured it.) A packager that leaves the release as a DRAFT is normal — check
+before announcing.
+
+---
+
+## 2. What to do next, in order
+
+**(a) The three `resolution.js` sites that hand-roll their own opponent-side
+picker.** `:558-563` builds `oppField` from `state.playerBattlefield` and
+ignores `spec.ownSideOnly`/`opponentOnly`; `:1758/1772`, `:1805` and
+`:2075-2087` take `legalTargetsForSpec(...)[0]`. **The Thirteenth Doctor is a
+LIVE gift to the player there** — an unrestricted +1/+1 counter on "target
+creature", aimed at the opponent. `src/engine/polarity.js` already exists and
+`aimOrder` is safe to share.
+
+**THE SAFE DEFAULT DIFFERS AT THOSE SITES and this is the whole reason they are
+separate work.** They have NO veto behind them, so UNKNOWN must stay
+opponent-ONLY there — widening it to a fallback would have Sludge Monster slime
+its own creature, and `modeVeto` is structurally blind to a debuff on your own
+board (it neither removes a permanent nor leaves `mine.buffed` at zero). Only
+GIFT should flip the side. Do **not** push `aimOrder` down into
+`legalTargetsForSpec`: that is the LEGALITY answer, shared with the human's
+click-to-target UI, and `p4-target-kinds` + `g4-modal-abilities` both pin
+both-sides behaviour there.
+
+**(b) Make `triggerScopeOf` the single source for "is this a self trigger?"**
+`observesDies` re-derives that answer from raw oracle text and has now been
+patched FIVE times over five wordings (0.6.0 E11b, 0.7.4 T4, 0.7.6 V2, and twice
+in ZG). The compiled answer is already correct for every printed-text card.
+Skip a listener in the observer loop when its compiled abilities for that event
+are non-empty and ALL scope 'self'. It cannot be the whole fix — the
+reminder-text cards compile no dies-ability at all, so the reminder strip stays
+load-bearing — but it ends the treadmill.
+
+**(c) The alternate-zone activation surface** — cycling from hand, flashback and
+unearth from the graveyard. 15 compiled-but-unreachable abilities across 15
+cards, 13 scoring DEAD, and the largest dead-clause cluster in the EDHREC top
+1000. Highest structural cost on the list. Unchanged from 0.7.14.
+
+**(d) Adventure**, scoped in `docs/milestones/stacked-0713.md`. **Ask first:**
+zero adventure, split or modal-DFC cards in any measured deck.
+
+---
+
+## 3. THREE DEFECTS ARE OPEN AND EVIDENCED, none of them reported by a player
+
+All from an independent sweep of `debug-2026-08-31T03-05-02-158Z.json`. Full
+detail in `docs/milestones/read-the-log-0715.md` §7. Ranked:
+
+> **The sweep that found #2, and is worth re-running after any state change.**
+> Replay every `state` entry's `life` pair across every log in
+> `~/.config/chucklemagic/debug/` and flag each change with no explanatory log
+> line between it and the previous entry. It is ~20 lines of python and it turned
+> one reported gain into six across five games. Filter for INCREASES: a decrease
+> is nearly always an explained cost or damage, and a loose "is there any
+> life-ish line nearby" filter masks the real ones — "Player takes 11 total
+> damage (Player life: 26)" hid the reported lifelink gain from my first pass.
+> The same shape works for any silently-applied number.
+
+1. ~~**An AI backend outage is invisible.**~~ DONE in 0.7.16 — see
+   `docs/milestones/say-when-it-breaks-0716.md`. Toast + persistent nameplate
+   chip + game log, once per OUTAGE not per failure, plus an offer to finish the
+   match against the built-in opponent.
+2. ~~**Lifelink life gain is applied and never logged.**~~ DONE — combat now
+   names the creature and the amount on both sides, and fires independently of
+   `damageToDefender` so a BLOCKED lifelinker is explained too. A sweep of every
+   saved log found this in FIVE games, not one, and four of the six gains went
+   to the PLAYER.
+3. ~~**Combat damage does not count toward `lifeLostThisTurn`.**~~ DONE —
+   reproduced in a driven game first (a 3/3 connected, AI 40 → 37, tracker
+   `{player:0, ai:0}`, Davros made no Dalek and offered no choice), then fixed
+   and re-driven (tracker `{player:0, ai:3}`, Dalek Token created, AI faced the
+   choice). The false comment in `mutations.js` that started it is corrected.
+
+4. **A resolved trigger never names its victim.** This is what made Ashen
+   Rider's ETB look like it had not fired: the exile happened, and the only
+   trace was a generic "X moves to PLAYER's exile" line.
+5. **AI attackers are declared one at a time, with triggers resolving in
+   between** (CR 508.1). `aiExecutor` emits the `attack` event inside each
+   DECLARE_ATTACK.
+6. **"Sacrifice" is resolved as "destroy".** The enactor's choice vocabulary has
+   no sacrifice verb, so Archon of Cruelty's sacrifice was emitted as `destroy`.
+   Indestructible dodges it.
+
+---
+
+## 4. Traps — the standing set, plus 0.7.15's
+
+The standing set all held. Do not relitigate: memory-claims are not facts; run
+the FULL suite after touching a shared list; build-measure-claim; teach the
+report in the same commit; **gate on lint's FULL output, never its tail** (it
+caught a `no-undef` on `process` in a test this release); **anything
+electron-builder reads has NO local gate**; a population claim in a comment is a
+time bomb; a deferral outlives what it waited for; a toy measurement does not
+transfer; a legal answer is not a good answer; **a compile sweep cannot see a
+choice**; a veto beats a ranking when the weights would rot; a body count is not
+a valuation; `gameState` in a handler is that render's snapshot.
+
+New in 0.7.15, each earned:
+
+- **THE SUITE IS GREEN AGAINST A COMPLETELY BROKEN APP.** `npm test`, `npm run
+  lint` and `npm run build` do not load `index.html` and never mount
+  Tabletop.jsx. 0.7.16 shipped a commit that replaced the dev entry point with
+  hashed build output — the app rendered BLANK on `npm run dev` — with all three
+  gates green. **Load the page before you believe a UI change.**
+
+- **`git add -A` IS NOT REVIEW.** That same commit swept a stray built
+  `index.html` from the repo root. Neither `npm run build` nor `electron-builder`
+  produces it (both verified). Read the staged diff, especially the files you did
+  not mean to touch.
+
+- **NEVER READ `.scryfall-cache` AT RUN TIME IN A TEST. IT IS GITIGNORED.**
+  Green locally, ENOENT in CI, and the TAG BUILD is where you find out — twice
+  now, 0.7.9 and 0.7.15. `src/engine/__tests__/real-cards.js` exists for this;
+  put the card there (copied from the cache by script, never typed) and key into
+  it. A cache read is only ever allowed as a check ON `real-cards.js`.
+
+- **AN UNTESTED SKIP PATH IS NOT A PATH.** `describe.skipIf` still EXECUTES the
+  describe callback to collect its tests — it only marks the RESULTS skipped —
+  so setup in the callback body runs regardless of the condition. That is how
+  the guard above took CI down. Exercise the skip: move the directory away and
+  re-run all three gates, or use the `SCRYFALL_CACHE_ABSENT=1` escape hatch that
+  now exists for exactly this.
+
+- **A TEST FIXTURE THAT IS NOT VERBATIM IS A TEST THAT PROVES NOTHING.** ZG's
+  first commit shipped a fix, a green test, and five cards still broken — one of
+  which its own test scored green, because the fixture dropped the "Battle
+  Cannon —" ability word that was the entire reason the card was still broken.
+  Three more fixtures asserted wrapper shapes the app does not build. There is
+  now a guard: `zg-compound-self-dies.test.js` asserts every fixture string
+  equals `.scryfall-cache`'s (skipped when the cache is absent, since it is
+  gitignored). **It rejected a card on its first run.** Copy that pattern.
+
+- **A GUARD THAT RE-DERIVES SOMEBODY ELSE'S ANSWER IS PATCHED ONCE PER WORDING,
+  FOREVER.** See §2(b).
+
+- **REFUSING WHOLE IS THE FALLBACK, NOT THE GOAL.** 0.6.2 G8's rule is "do not
+  run half of it", and reading the other half satisfies it better. The
+  discriminator is whether the remainder PARSES.
+
+- **A PREFERENCE MUST NOT BE PUSHED INTO A LEGALITY ANSWER.** See §2(a).
+
+- **ENUMERATE THE VOCABULARY BEFORE WRITING THE CLASSIFIER.** The measurement
+  contradicted the polarity design twice: `tapTarget` carries an `untap`
+  boolean, and `pump` carries the sign. Two counter types in the proposed gift
+  set occur on no card at all.
+
+- **A DOC TABLE IS WRONG UNTIL RE-MEASURED — now four times.** This file's own
+  "Both logs were clean: zero `[Not applied]`" was false; the attached log has
+  three.
+
+---
+
+## 5. The sweeps
+
+Two kinds, and 0.7.15 needed both.
+
+**Routing / compile sweep** — any change to a registry `match`, a shared filter,
+`EFFECT_TEMPLATES`, or a parser. Compile all ~760 cached cards before and after
+and diff.
+
+**BEHAVIOUR sweep** — any change to a CHOICE. Drive the real chooser over
+fixture boards and diff. ZL's ran `generateDummyActions` / `generateDummyResponse`
+over every cached card on five boards (both sides populated, AI-only,
+player-only, hexproof, attacking) for 3819 decision rows. That is the sweep that
+found the 22 real changes and proved the polarity guard changes nothing yet.
+
+```bash
+git worktree add /tmp/wt-prev v0.7.14
+# throwaway zz-*.test.js in both trees; delete the probe and the worktree after
+```
+
+---
+
+## 6. You can play the game yourself. Use it.
+
+Unchanged from 0.7.14, and it was used again this release to verify ZN (all four
+mulligan pill states observed, the mulligan branch forced by temporarily
+inverting the keep predicate).
+
+**The key.** `or-key` in the repo root holds the user's OpenRouter key.
+Gitignored. **Never echo it, never put it in a tool call, never write it into a
+file.**
+
+**The decks.** `decks/` holds committed fixtures; its README covers loading a
+pair through `localStorage`. Standing permission to add more, NOT gitignored.
+
+**The harness.** `window.__chuckle.do` is DEV-only — `playLand`, `cast`, `pass`,
+`attack`, `until`, `board`, `log`, `load`. `window.__chuckle.state` is live.
+**Note:** `do.attack` now refuses outside declare attackers (ZK), so a driving
+script must step to combat first.
+
+**Four things that will bite you:** the 45s tool timeout is shorter than an AI
+turn (fire-and-forget into `window.__run` and poll); a mana-payment modal blocks
+everything silently; combat needs driving; restart the dev server before any UI
+A/B.
+
+---
+
+## 7. Known-and-deliberate, so nobody "fixes" them
+
+- **Serra's Emissary** refuses its as-enters choice on purpose (0.7.9 X2).
+- **Transform does not exist.**
+- **Colour is dropped from animation** (manlands).
+- **`unblockable` is granted by the compiled rung but is NOT in
+  `GRANTABLE_KEYWORDS`.**
+- **Mass bounce is unshipped on purpose**, behind ranking (§2a).
+- **Five X-cost instants** the practice AI cannot cast.
+- **The provider reasoning parameter is deliberately unset.**
+- **The first mulligan is free** — a Commander house rule, applied symmetrically
+  to both sides. Not the London mulligan, and not a bug.
+- **Cascade, Demonstrate and Replicate have no server**, so ZH deliberately
+  strips reminder text rather than waking them at the enactor.
+- **`crewedThisTurn` is written and never read.** Harmless, but it is why the
+  crew bolt looks like the fix when an attack is refused.

@@ -1,0 +1,37 @@
+{
+  "name": "cavern-restricted-mana",
+  "note": "0.5.0 B3. Cavern of Souls used to offer ALL FIVE COLOURS at cost 0 with no restriction, because nothing in the codebase had ever read 'Spend this mana only to cast a creature spell of the chosen type' — a grep for that phrase returned nothing. It was a five-colour land that paid for anything: the Ruinous Ultimatum failure again, and unlike a card that does nothing, nobody playing it would notice. Cavern here is chosen as Elf. Expect: Llanowar Elves (a creature of the chosen type) is castable off it; Counterspell is NOT, and neither is Grizzly Bears (a creature of the WRONG type). The colourless ability is unrestricted and still pays for anything. NOTE: an as-enters choice is part of the board, so the scenario states it explicitly (chosenType) — the loader mints straight onto the battlefield and never runs enterBattlefield.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      {
+        "name": "Cavern of Souls",
+        "chosenType": "Elf"
+      }
+    ],
+    "hand": [
+      "Llanowar Elves",
+      "Counterspell",
+      "Grizzly Bears"
+    ],
+    "library": [
+      "Forest",
+      "Island"
+    ]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": [
+      "Island"
+    ],
+    "hand": [],
+    "library": [
+      "Island",
+      "Island"
+    ]
+  }
+}

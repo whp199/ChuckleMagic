@@ -1,0 +1,20 @@
+{
+  "name": "noxious-trigger-target",
+  "note": "0.6.0 E7 — a compiled trigger that TARGETS. Noxious Gearhulk's ETB ('you may destroy another target creature. If a creature is destroyed this way, you gain life equal to its toughness') stacks, the player clicks the target through the existing flow, and the E7 resolution rung resolves it deterministically — destroy plus the toughness gain, no LLM. Esc declines the optional target and the trigger resolves as declined.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Swamp", "Swamp", "Swamp", "Swamp", "Swamp", "Swamp"],
+    "hand": ["Noxious Gearhulk"],
+    "library": ["Swamp", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Wall of Blossoms", "Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

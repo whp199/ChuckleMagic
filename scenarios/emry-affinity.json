@@ -1,0 +1,20 @@
+{
+  "name": "emry-affinity",
+  "note": "0.4.4 A3, reproduced from a reported debug log. The validator blocked the AI casting Emry four times with 'Not enough mana for {2}{U}' while its board was exactly [Vault of Whispers, Island]. Vault of Whispers is an ARTIFACT land, Emry has affinity for artifacts, so it cost {1}{U} — and the AI had exactly two mana. The cost-modifier layer has existed since 0.3.1 S4 but scans permanents on the two battlefields, and a spell being cast is in hand, so a reduction printed on the spell itself was never looked at by anything. Expect Emry to be castable and to resolve onto the battlefield, milling four.",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "ai",
+  "priority": "ai",
+  "player": {
+    "life": 40,
+    "battlefield": ["Forest"],
+    "hand": [],
+    "library": ["Forest", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Vault of Whispers", "Island"],
+    "hand": ["Emry, Lurker of the Loch"],
+    "library": ["Island", "Swamp", "Mountain", "Plains", "Forest"]
+  }
+}

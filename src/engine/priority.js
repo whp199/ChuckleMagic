@@ -1,0 +1,269 @@
+// Priority — who may act, and what happens when nobody wants to.
+//
+// 0.4.0 W2. Until now `rules.js` said it outright: "We don't model full
+// priority — instants/flash are allowed any time." That was a one-sided
+// permission, not an interaction: the player could cast an instant whenever
+// they liked, and the AI could only respond if the human clicked a button
+// asking it to. 36% of the most-played non-land cards in Commander are
+// instants. They were unreachable for one side of every game.
+//
+// This module is pure. It decides; it never resolves anything and never
+// touches React. The caller performs whatever action it returns.
+
+import { stepGrantsPriority } from './phases';
+// 0.6.6 L1 — the pure grant primitives live in a leaf so this module can import
+// sba.js without the cycle priority → sba → events → priority. Re-exported below
+// so every existing import path keeps working.
+import { opponentOf, grantPriority, afterStackPush } from './priorityCore';
+import { runStateBasedActions } from './sba';
+import { hasKeyword, parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
+import { activatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
+import { validateCosts, manaSourcesFor } from './abilityCosts';
+import { effectiveCost, computeStatics } from './statics';
+import { getEffectTargetSpec } from './effects';
+import { legalTargets } from './targeting';
+
+/** What `passPriority` decided the caller should do next. */
+export const PASS_RESULT = {
+  /** Everyone passed and the stack has something on it — resolve its top. */
+  RESOLVE: 'RESOLVE',
+  /** Everyone passed on an empty stack — the step ends. */
+  ADVANCE_STEP: 'ADVANCE_STEP',
+  /** One player passed; the other now has priority. */
+  HAND_OVER: 'HAND_OVER',
+  /** Nobody held priority to begin with. */
+  NONE: 'NONE'
+};
+
+
+// Defined in engine/phases.js — it is a property of a step, and gameEngine
+// needs it without pulling in the ability compiler. Re-exported so callers
+// can reach it from whichever module they already import.
+export { stepGrantsPriority };
+export { opponentOf, grantPriority, afterStackPush };
+
+export const hasPriority = (state, side) => state?.priorityPlayer === side;
+
+// ---------------------------------------------------------------------------
+// The state machine
+// ---------------------------------------------------------------------------
+
+/**
+ * The active player receives priority at the start of a step (CR 117.3a),
+ * except in steps that grant none.
+ *
+ * 0.6.6 L1 — and CR 704.3: state-based actions are checked whenever a player
+ * would receive priority. A step boundary is one of the two moments this engine
+ * can reach a new board state without a mutation having run (the other is a
+ * resolution settling), which is exactly what 0.6.5 K4 discovered when a
+ * finished Saga sat on the battlefield for a whole turn cycle.
+ */
+export const beginStepPriority = (state) =>
+  stepGrantsPriority(state?.currentPhase)
+    ? grantPriority(runStateBasedActions(state), state?.activePlayer)
+    : { ...runStateBasedActions(state), priorityPlayer: null, passedInSuccession: 0 };
+
+/** CR 117.3b — the active player receives priority after an object resolves. */
+export const afterResolution = (state) => grantPriority(runStateBasedActions(state), state?.activePlayer);
+
+/**
+ * The player with priority passes.
+ *
+ * Returns `{ state, action }`. The caller does the work: RESOLVE means resolve
+ * the top of the stack, ADVANCE_STEP means call progressPhase. In both of
+ * those the returned state has already handed priority back to the active
+ * player with a clean pass count, because both are things that happen
+ * *between* priority rounds.
+ */
+export const passPriority = (state) => {
+  const holder = state?.priorityPlayer;
+  if (!holder) return { state, action: PASS_RESULT.NONE };
+
+  const passes = (state.passedInSuccession || 0) + 1;
+
+  // Two players, so two passes in succession means all players have passed.
+  if (passes >= 2) {
+    // 0.6.6 L1 / CR 704.3 — everyone has passed, so the game is about to either
+    // resolve the top of the stack or end the step. Both hand priority back,
+    // and this is the check the engine was missing: 0.6.5 K4 measured a Saga
+    // that had finished its final chapter sitting on the battlefield through a
+    // full turn cycle, because nothing had applied a mutation since the stack
+    // emptied and `applyMutations` was the only place SBAs ran.
+    const settled = grantPriority(runStateBasedActions(state), state.activePlayer);
+    return {
+      state: settled,
+      action: (state.stack || []).length > 0
+        ? PASS_RESULT.RESOLVE
+        : PASS_RESULT.ADVANCE_STEP
+    };
+  }
+
+  return {
+    state: { ...state, priorityPlayer: opponentOf(holder), passedInSuccession: passes },
+    action: PASS_RESULT.HAND_OVER
+  };
+};
+
+// ---------------------------------------------------------------------------
+// canRespond — the primitive that makes real priority affordable
+// ---------------------------------------------------------------------------
+//
+// Real priority means a window after every single object goes on the stack and
+// at the start of every step. Consulting an LLM at each of those is both
+// unplayable and expensive, and stopping the human at each of them is worse.
+//
+// So both sides' auto-pass gates on one question: does this side have any
+// legal instant-speed play at all? When the answer is no — which is most
+// windows in most games — nobody is asked anything.
+//
+// This is strictly about INSTANT-SPEED capability. It is not "may this side
+// act right now": a sorcery in your main phase is a legal play but never a
+// response, and playing a land is a special action, not a priority response.
+
+const zonesFor = (side) => side === 'player'
+  ? { hand: 'playerHand', field: 'playerBattlefield', pool: 'playerManaPool', cmd: 'playerCommandZone' }
+  : { hand: 'aiHand', field: 'aiBattlefield', pool: 'aiManaPool', cmd: 'aiCommandZone' };
+
+const isInstantSpeed = (card) =>
+  (card?.typeLine || '').toLowerCase().includes('instant') || hasKeyword(card, 'flash');
+
+/**
+ * Can `side` pay `cost` from its pool plus its untapped permanents?
+ *
+ * X is solved at zero: an X spell is castable for X=0, so treating it as
+ * unaffordable would hide real responses. There is exactly one affordability
+ * path in this codebase (architecture rule 2) and this defers to it.
+ */
+// 0.5.0 B3 — `spell` lets a "spend this mana only to cast …" restriction be
+// checked. Without it the solver treats restricted mana as unusable, which is
+// the safe direction but would make the AI wrongly believe it cannot respond.
+const canPay = (state, side, cost, sources, spell = null) => {
+  const z = zonesFor(side);
+  const payment = solveManaPayment(cost, state[z.pool], sources, 0, {
+    battlefield: state[z.field] || [],
+    commanderIdentity: state[z.cmd]?.commander?.colorIdentity,
+    staticsMap: computeStatics(state),
+    // 0.7.3 review — the same answer the cast path gives: a Counterspell
+    // payable only by eating a Treasure IS payable, and auto-pass skipping
+    // that stop would deny a response the player actually has.
+    allowTokenSelfSac: true,
+    spell
+  });
+  return payment.ok;
+};
+
+/**
+ * 0.4.1 X3 — does this card have a KNOWN targeting spec that rules out every
+ * legal target right now? Only the shapes `getEffectTargetSpec` can read
+ * (chiefly "destroy/exile target <type>") get a spec at all; anything the
+ * compiler can't parse returns null and is left alone here exactly as it is
+ * everywhere else in this engine — an unknown spec is not evidence of "no
+ * target," it's evidence of nothing, and canRespond must never turn silence
+ * into a false negative. This only narrows a spell already ruled dead, never
+ * widens what counts as a response.
+ */
+const ruledOutByTargeting = (card, state, side) => {
+  const spec = getEffectTargetSpec(card);
+  if (!spec) return false;
+  const { legalIds } = legalTargets({
+    spec,
+    source: card,
+    sourceController: side,
+    playerField: state.playerBattlefield || [],
+    aiField: state.aiBattlefield || [],
+    // 0.6.3 H4 — granted shroud/hexproof narrows what the AI thinks it can
+    // respond to, exactly as a printed one does.
+    staticsMap: computeStatics(state)
+  });
+  return legalIds.size === 0;
+};
+
+/**
+ * Every instant-speed play `side` could legally make right now.
+ * `{ spells: [{ card, free }], abilities: [{ card, ability }] }`.
+ *
+ * Pass `{ firstOnly: true }` to stop at the first one found — `canRespond`
+ * does, because compiling a battlefield's oracle text on every priority window
+ * is the one thing here that is not cheap.
+ */
+export const respondableOptions = (state, side, { firstOnly = false } = {}) => {
+  const found = { spells: [], abilities: [] };
+  if (!state || state.gameOver || state.mulliganPhase) return found;
+
+  const z = zonesFor(side);
+  const battlefield = state[z.field] || [];
+  // 0.5.1 review — a TAPPED source whose mana was pre-floated must be in the
+  // solver's list, or its float is neither reserved nor restriction-checked
+  // and counts as anonymous pool mana for any instant: Cavern of Souls
+  // floated for a creature made canRespond over-claim a counterspell.
+  const untapped = battlefield.filter(c =>
+    !c.tapped || Object.values(c.floatingFrom || {}).some(v => v > 0));
+
+  // Instants and flash cards in hand, plus the commander if it somehow has
+  // flash. Free casts (Force of Will, Fierce Guardianship) count regardless of
+  // available mana — they are exactly the top-200 responses this release is
+  // about, and their whole point is being castable with lands tapped out.
+  const castable = [...(state[z.hand] || [])];
+  const commander = state[z.cmd]?.inZone ? state[z.cmd]?.commander : null;
+
+  for (const card of castable) {
+    if (!isInstantSpeed(card)) continue;
+    if (ruledOutByTargeting(card, state, side)) continue;
+    if (canCastFree(card, state, side)) {
+      found.spells.push({ card, free: true });
+      if (firstOnly) return found;
+      continue;
+    }
+    if (canPay(state, side, effectiveCost(card, parseManaCost(card.manaCost), state, side), untapped, card)) {
+      found.spells.push({ card, free: false });
+      if (firstOnly) return found;
+    }
+  }
+
+  if (commander && isInstantSpeed(commander) && !ruledOutByTargeting(commander, state, side)) {
+    const cost = effectiveCost(commander,
+      getCommanderCost(commander, state[z.cmd]?.taxCount), state, side);
+    if (canPay(state, side, cost, untapped, commander)) {
+      found.spells.push({ card: commander, free: false });
+      if (firstOnly) return found;
+    }
+  }
+
+  // Activated abilities. Mana abilities are already excluded by
+  // activatableAbilities — they resolve immediately and never use the stack,
+  // so tapping a land is not a response. Sorcery-speed abilities (equip,
+  // loyalty, "activate only as a sorcery") are not responses either.
+  for (const card of battlefield) {
+    for (const ability of activatableAbilities(card)) {
+      if (ability.timing === 'sorcery') continue;
+      if (!validateCosts(ability, card, state, side, { manaSolvable: true }).ok) continue;
+      // 0.6.3 H6b — an ability with a READABLE target spec and no legal target
+      // cannot be activated at all (CR 601.2c), so it is not a response. The
+      // spell walk has narrowed this way since 0.5.x (ruledOutByTargeting);
+      // this loop never did, so priority offered a stop for a play that then
+      // dead-ended on H6's refusal. An UNREADABLE spec is not evidence of "no
+      // target" — only a spec we can read may narrow.
+      const abilitySpec = triggerTargetSpec(ability);
+      if (abilitySpec && abilitySpec.zone !== 'stack') {
+        const { legalIds } = legalTargets({
+          spec: abilitySpec, source: card, sourceController: side,
+          playerField: state.playerBattlefield || [], aiField: state.aiBattlefield || [],
+          staticsMap: computeStatics(state)
+        });
+        if (legalIds.size === 0) continue;
+      }
+      const cost = manaCostOf(ability);
+      if (cost && !canPay(state, side, cost, manaSourcesFor(untapped, ability, card))) continue;
+      found.abilities.push({ card, ability });
+      if (firstOnly) return found;
+    }
+  }
+
+  return found;
+};
+
+/** Does `side` have any legal instant-speed play right now? */
+export const canRespond = (state, side) => {
+  const found = respondableOptions(state, side, { firstOnly: true });
+  return found.spells.length > 0 || found.abilities.length > 0;
+};

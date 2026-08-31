@@ -1,0 +1,5850 @@
+// Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
+// cost -> effect IR so the game can execute card text instead of card names.
+//
+// House style follows statics.js: a named registry for exactness, regex
+// templates for the common shapes, and *silently ignore what won't parse*.
+// An ability we can't read compiles with confidence 'unparsed', which keeps
+// the 0.2.1 ladder intact — registry, then oracle match, then the LLM enactor.
+//
+// The load-bearing correctness property, and the reason this module exists:
+// COSTS ARE ONLY EVER READ FROM THE LEFT OF THE COLON ON A SINGLE CLAUSE.
+// The code this replaces searched the whole card, so any card whose text
+// merely contained the word "sacrifice" destroyed itself on activation, and
+// "enters the battlefield tapped" was read as a tap cost. Structurally
+// impossible here: parseCostAtoms returns null unless EVERY comma-separated
+// segment left of the colon is a recognised cost atom, and a clause whose
+// costs don't parse is not an activated ability at all.
+//
+// Effect atoms compile to the existing enactor mutation vocabulary
+// (see aiValidation.js) rather than a new one, per the standing architecture
+// rule: there stays exactly one state applier.
+
+import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber } from '../services/rules';
+import { parseCdaStats, effectiveStats, attachClauseServed } from './statics';
+import { tokenCopySpec, addTypesToLine } from './tokens';
+import { audienceFor } from './decisions';
+import { permissionLapsed, windowExpiry } from './phases';
+
+const text = (card) => String(card?.rulesText || '');
+const name = (card) => String(card?.name || '');
+
+// ---------------------------------------------------------------------------
+// Text normalisation
+// ---------------------------------------------------------------------------
+
+// 0.7.1 Q8 — the teens were missing, and the gap was invisible until a card
+// printed one: Fractured Sanity mills FOURTEEN, so the sentence could not parse
+// however good the template was. Completed through twenty rather than to the
+// one number that was needed, because the next card to print "thirteen" would
+// be the same bug again.
+const NUMBER_WORDS = {
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+  seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
+  eighteen: 18, nineteen: 19, twenty: 20, x: 'X'
+};
+
+/** "three" | "3" | "X" -> 3 | 'X'. Returns null when it isn't a count. */
+export const toCount = (word) => {
+  if (word === undefined || word === null) return null;
+  const w = String(word).trim().toLowerCase();
+  if (/^\d+$/.test(w)) return parseInt(w, 10);
+  if (w in NUMBER_WORDS) return NUMBER_WORDS[w];
+  return null;
+};
+
+// Longest-first: an alternation that lists `six` before `sixteen` matches the
+// prefix and leaves "teen" behind.
+const COUNT_RE = '(\\d+|a|an|one|two|three|four|five|sixteen|seventeen|eighteen|nineteen|six|seven|eight|nine|thirteen|fourteen|fifteen|ten|eleven|twelve|twenty|X)';
+
+/**
+ * 0.6.4 J3b — peel a trailing "…, where X is <definition>" off a target phrase.
+ *
+ * Reminder-style tails ride INSIDE the captured noun phrase because the damage
+ * template's capture is greedy to end-of-sentence, so Scourge of Valkas parsed
+ * `target: "any target, where X is the number of Dragons you control"`. That
+ * matched no target vocabulary at all. The tail describes the AMOUNT.
+ */
+export const splitXDefinition = (phrase) => {
+  const m = /^(.*?),?\s*where x is\s+(.+?)\.?$/i.exec(String(phrase || '').trim());
+  if (!m) return { target: String(phrase || '').trim(), xDefinition: null };
+  return { target: m[1].trim(), xDefinition: m[2].trim() };
+};
+
+/**
+ * 0.6.4 J3b — an X defined by COUNTING permanents its controller has.
+ *
+ * A closed, measured vocabulary, the same shape and for the same reason as
+ * statics.js's AFFINITY_COUNTERS: a definition this cannot express returns null
+ * and the ability refuses, rather than being served with a number invented from
+ * a phrase nobody read. 0.6.2 already learned what the alternative costs — an
+ * amount the compiler could not compute became NaN, the applier's own `!amount`
+ * guard swallowed it, and Scourge of Valkas reported executable while doing
+ * nothing.
+ *
+ * Covers "the number of [tapped] <noun> you control", which is what the corpus
+ * actually carries: Scourge of Valkas ("Dragons"), Alibou ("tapped artifacts").
+ * Everything else — devotion, cards in hand, an opponent's board, life totals —
+ * is deliberately not here until a card in the corpus needs it.
+ */
+export const parseXCount = (definition) => {
+  const m = /^the number of (tapped |untapped )?([a-z' -]+?) you control$/i
+    .exec(String(definition || '').trim());
+  if (!m) return null;
+  const qualifier = (m[1] || '').trim().toLowerCase() || null;
+  const noun = m[2].trim().toLowerCase();
+  // Singularise the plural the wording always uses ("Dragons", "artifacts").
+  const singular = noun.endsWith('ies') ? noun.slice(0, -3) + 'y'
+    : noun.endsWith('s') ? noun.slice(0, -1)
+    : noun;
+  if (!singular || /\bother\b|\band\b|\bor\b/.test(singular)) return null;
+  return { noun: singular, tapped: qualifier === 'tapped' ? true : qualifier === 'untapped' ? false : null };
+};
+
+/**
+ * 0.6.4 J3b — evaluate a parseXCount descriptor against a battlefield.
+ *
+ * The noun is matched against the TYPE LINE, which covers a card type
+ * ("artifacts") and a subtype ("Dragons") with one test, because that is how
+ * Scryfall writes both.
+ */
+export const countXPermanents = (descriptor, battlefield) => {
+  if (!descriptor) return null;
+  const noun = descriptor.noun;
+  return (battlefield || []).filter(c => {
+    if (!new RegExp(`\\b${noun}s?\\b`, 'i').test(String(c?.typeLine || ''))) return false;
+    if (descriptor.tapped === true) return !!c.tapped;
+    if (descriptor.tapped === false) return !c.tapped;
+    return true;
+  }).length;
+};
+
+
+/**
+ * Strip parenthetical reminder text.
+ *
+ * A line that is *entirely* parenthesised is usually NOT reminder text at all —
+ * that is how Scryfall prints a land's real mana ability, "({T}: Add {B} or
+ * {G}.)" — so it is unwrapped rather than dropped.
+ *
+ * 0.6.7 M1 — but sometimes it genuinely is reminder text, and unwrapping it made
+ * the compiler mint an ability out of a sentence that CR 207.2 says has no rules
+ * meaning at all. Measured across the seven presets: THIRTEEN distinct
+ * wholly-parenthesised lines, and the split is total.
+ *
+ *   eleven  "{T}: Add {B} or {G}."     real mana abilities, every basic and dual
+ *   two     "Gain the next level as a sorcery to add its ability."   (Class)
+ *           "As this Saga enters and after your draw step, add a lore counter.
+ *            Sacrifice after III."                                  (Saga)
+ *
+ * The discriminator is what an ability printed this way always has and reminder
+ * text never does: a cost separator or a mana symbol. It is deliberately the
+ * CONSERVATIVE test — anything ability-shaped is kept — because the two error
+ * directions are not equal. A reminder wrongly kept is one dead row in a
+ * measure; a real ability wrongly dropped is a card that silently does less.
+ *
+ * This matters more since 0.6.5: both of those sentences describe machinery the
+ * engine now IMPLEMENTS (K3's levels, K4's lore counters), so counting them as
+ * abilities the card fails to execute was doubly wrong — and the enactor was
+ * being handed "Gain the next level as a sorcery" as something to resolve.
+ */
+const REMINDER_ONLY = (inner) => !/:/.test(inner) && !/\{[^}]+\}/.test(inner);
+
+export const stripReminder = (line) => {
+  const trimmed = String(line || '').trim();
+  const whole = trimmed.match(/^\((.*)\)$/s);
+  if (whole && !whole[1].includes('(')) {
+    return REMINDER_ONLY(whole[1]) ? '' : whole[1].trim();
+  }
+  return trimmed.replace(/\s*\([^()]*\)/g, '').trim();
+};
+
+// A keyword cost sitting at the end of a line, after another sentence:
+// "Equipped creature gets +3/+3 and has trample. Equip {2}." Scryfall puts
+// these on their own line, but the local card database and pasted decklists
+// often collapse them, so we peel them off rather than lose the ability.
+const TRAILING_KEYWORD_COST_RE =
+  /\.\s+((?:equip|cycling|flashback|reconfigure|fortify|unearth|embalm|eternalize)\s*[—-]?\s*(?:\{[^}]+\}\s*)+|crew \d+)\.?\s*$/i;
+
+/**
+ * Split oracle text into one clause per ability. Newlines are the oracle's
+ * own ability separator, so we trust them and do not split further — an
+ * activated ability's effect is frequently several sentences — except to peel
+ * a trailing keyword cost off a collapsed line.
+ */
+export const splitClauses = (rulesText) => {
+  const out = [];
+  String(rulesText || '').split(/\n+/).map(stripReminder).filter(Boolean).forEach(line => {
+    let rest = line;
+    const peeled = [];
+    let m;
+    while ((m = rest.match(TRAILING_KEYWORD_COST_RE)) !== null) {
+      peeled.unshift(m[1].trim());
+      rest = rest.slice(0, m.index + 1).trim();
+    }
+    if (rest) out.push(rest);
+    out.push(...peeled);
+  });
+  return out;
+};
+
+// ---------------------------------------------------------------------------
+// Cost parsing — left of the colon only
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse one comma-separated cost segment into an atom, or null if the segment
+ * is not a cost. Returning null is what stops prose from being read as a cost.
+ */
+const parseCostSegment = (segment, card) => {
+  const seg = String(segment || '').trim();
+  if (!seg) return null;
+  const lower = seg.toLowerCase();
+
+  // A run of mana symbols, possibly including {T}/{Q} without a comma.
+  if (/^(\{[^}]+\}\s*)+$/.test(seg)) {
+    const symbols = seg.match(/\{[^}]+\}/g) || [];
+    const atoms = [];
+    const manaSymbols = [];
+    symbols.forEach(sym => {
+      const inner = sym.slice(1, -1).toUpperCase();
+      if (inner === 'T') atoms.push({ kind: 'tap' });
+      else if (inner === 'Q') atoms.push({ kind: 'untap' });
+      else if (inner === 'E') atoms.push({ kind: 'energy', amount: 1 });
+      else manaSymbols.push(sym);
+    });
+    if (manaSymbols.length > 0) {
+      atoms.unshift({ kind: 'mana', cost: parseManaCost(manaSymbols.join('')) });
+    }
+    return atoms.length > 0 ? atoms : null;
+  }
+
+  // Pay N life
+  let m = lower.match(new RegExp(`^pay ${COUNT_RE} life$`, 'i'));
+  if (m) {
+    const n = toCount(m[1]);
+    return n === null ? null : [{ kind: 'life', amount: n }];
+  }
+
+  // Sacrifice <this> / Sacrifice N <filter>
+  m = seg.match(new RegExp(`^sacrifice (?:${COUNT_RE} )?(.+)$`, 'i'));
+  if (m) {
+    const filter = m[2].trim();
+    const self = filter.toLowerCase() === name(card).toLowerCase() ||
+      /^(this|it)\b/i.test(filter) ||
+      filter.toLowerCase() === 'this permanent' ||
+      filter.toLowerCase() === 'this creature';
+    return [{
+      kind: 'sacrifice',
+      self,
+      count: toCount(m[1]) ?? 1,
+      filter: self ? null : filter
+    }];
+  }
+
+  // Discard N card(s) / Discard your hand
+  m = lower.match(new RegExp(`^discard ${COUNT_RE} cards?$`, 'i'));
+  if (m) {
+    const n = toCount(m[1]);
+    return n === null ? null : [{ kind: 'discard', amount: n }];
+  }
+  if (/^discard your hand$/i.test(lower)) return [{ kind: 'discard', amount: 'hand' }];
+
+  // Remove N <type> counter(s) from ~
+  m = seg.match(new RegExp(`^remove ${COUNT_RE} ([\\w+/-]+) counters? from (.+)$`, 'i'));
+  if (m) {
+    const n = toCount(m[1]);
+    return n === null ? null : [{ kind: 'removeCounter', counterType: m[2], amount: n, from: m[3].trim() }];
+  }
+
+  // Exile <filter> from your graveyard
+  m = seg.match(/^exile (.+?) from your graveyard$/i);
+  if (m) return [{ kind: 'exile', zone: 'graveyard', filter: m[1].trim() }];
+
+  // Tap N untapped <filter> you control  (Lathril's second cost)
+  m = seg.match(new RegExp(`^tap ${COUNT_RE} untapped (.+?) you control$`, 'i'));
+  if (m) {
+    const n = toCount(m[1]);
+    // 0.7.4 review — toCount returns the STRING 'X' for an X count, and no
+    // cost consumer can handle one: the player modal's ready check
+    // (picked.length === 'X') can never be true and the AI's slice(0,'X')
+    // taps nothing while paying the rest. Latent until T7 revived
+    // Belisarius Cawl's "Tap X untapped creatures" — refusing here sends
+    // the clause back to honest unparsed instead of an unusable button.
+    return (n === null || n === 'X') ? null : [{ kind: 'tapOther', amount: n, filter: m[2].trim() }];
+  }
+
+  // Return <filter> you control to its owner's hand
+  m = seg.match(/^return (.+?) you control to (?:its|their) owner'?s? hand$/i);
+  if (m) return [{ kind: 'returnToHand', filter: m[1].trim() }];
+
+  return null;
+};
+
+/**
+ * Parse a full cost list. Returns null unless EVERY segment is a cost atom.
+ * This all-or-nothing rule is what prevents prose containing a colon from
+ * being misread as an activated ability.
+ */
+export const parseCostAtoms = (left, card) => {
+  const segments = String(left || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (segments.length === 0) return null;
+  const atoms = [];
+  for (const segment of segments) {
+    const parsed = parseCostSegment(segment, card);
+    if (!parsed) return null;
+    atoms.push(...parsed);
+  }
+  return atoms;
+};
+
+// ---------------------------------------------------------------------------
+// Effect parsing
+// ---------------------------------------------------------------------------
+
+const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green', 'colorless', 'multicolored'];
+const TOKEN_NOISE = ['artifact', 'creature', 'enchantment', 'legendary', 'token', 'tokens', 'and'];
+
+// Riders the CREATE_TOKEN applier cannot honour. A token clause carrying one
+// of these must NOT be compiled — the enactor's guess beats our wrong one.
+// Covers "that are tapped and attacking" (Hero of Bladehold), "a token that's
+// a copy of" (Scute Swarm), and "instead" (mode-switching clauses).
+const TOKEN_RIDERS = /\bthat(?:'s| are| is)\b|\bcopy of\b|\binstead\b|\btapped\b|\battacking\b/i;
+// A second, different token in the same sentence ("… token with deathtouch
+// and a 3/3 … token with lifelink" — Wurmcoil Engine).
+const TOKEN_SECOND = /\band\s+(?:a|an|one|two|three|\d+)\b[^.]*\btokens?\b/i;
+
+// Non-creature tokens whose characteristics the GAME defines, not the card
+// printing them. Keyed by the words between the count and "token(s)".
+export const PREDEFINED_TOKENS = {
+  treasure: {
+    subtype: 'Treasure', typeLine: 'Token Artifact — Treasure', color: null,
+    power: null, toughness: null,
+    rulesText: '{T}, Sacrifice this token: Add one mana of any color.'
+  },
+  clue: {
+    subtype: 'Clue', typeLine: 'Token Artifact — Clue', color: null,
+    power: null, toughness: null,
+    rulesText: '{2}, Sacrifice this token: Draw a card.'
+  },
+  food: {
+    subtype: 'Food', typeLine: 'Token Artifact — Food', color: null,
+    power: null, toughness: null,
+    rulesText: '{2}, {T}, Sacrifice this token: You gain 3 life.'
+  },
+  // 0.6.0 E7 — Cityscape Leveler's rider ("Its controller creates a tapped
+  // Powerstone token"). The restricted mana is real text the B3 restriction
+  // parser reads, exactly like Treasure's mana ability.
+  powerstone: {
+    subtype: 'Powerstone', typeLine: 'Token Artifact — Powerstone', color: null,
+    power: null, toughness: null,
+    rulesText: "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."
+  }
+};
+
+/**
+ * "create two 1/1 white Soldier creature tokens with flying" ->
+ * { kind:'token', amount:2, subtype:'Soldier', power:1, toughness:1, keywords:'flying' }
+ *
+ * Returns null unless the clause yields BOTH a power/toughness and a creature
+ * subtype, so "create a 1/1 token" (no subtype) is refused rather than making
+ * a token named "1/1".
+ */
+export const parseTokenSpec = (sentence) => {
+  let text = String(sentence || '');
+  // 0.6.0 E7 — "a TAPPED Powerstone token" is an adjective the applier can
+  // honour (CREATE_TOKEN takes `tapped`), unlike the "that are tapped and
+  // attacking" rider TOKEN_RIDERS exists to refuse. Strip it before the
+  // rider guard so the guard keeps catching the rider form.
+  let entersTapped = false;
+  const tappedPrefix = text.match(/^create (a|an|one|two|three|\d+) tapped /i);
+  if (tappedPrefix) {
+    entersTapped = true;
+    text = text.replace(/^create ((?:a|an|one|two|three|\d+)) tapped /i, 'create $1 ');
+  }
+  if (TOKEN_RIDERS.test(text) || TOKEN_SECOND.test(text)) return null;
+
+  // "named Koma's Coil" is a fixed printed name, not a rider: the token's
+  // characteristics are still fully stated in the clause, so it is honoured
+  // by carrying the name through — refusing it demoted every named-token
+  // maker (Koma) to the enactor.
+  const m = text.match(new RegExp(`^create ${COUNT_RE}\\s+(.+?)\\s+tokens?(?:\\s+named\\s+(.+?))?(?:\\s+with\\s+([^.]+))?$`, 'i'));
+  if (!m) return null;
+
+  const amount = toCount(m[1]);
+  if (amount === null || amount === 'X') return null;
+
+  const body = m[2];
+  const name = (m[3] || '').trim() || null;
+  // 0.6.0 E1 — a conditional inside the keyword tail ("with menace if an
+  // opponent lost 3 or more life this turn", Davros) is not a keyword list;
+  // claiming it made the Dalek unconditional every end step. Refuse — the
+  // enactor reads conditions correctly.
+  if (/\b(?:if|unless)\b/i.test(`${m[3] || ''} ${m[4] || ''}`)) return null;
+
+  // Predefined artifact tokens (0.3.3 U2b). These have no power/toughness, so
+  // the creature path below rejects them — and "create two Treasure tokens" is
+  // the second half of Big Score and Unexpected Windfall. Their rules text is
+  // fixed by the game, not by the card that makes them, so it is safe to
+  // supply here; the mana ability is real text that getManaProduction reads.
+  const predefined = PREDEFINED_TOKENS[body.trim().toLowerCase()];
+  if (predefined) return { kind: 'token', amount, ...predefined, ...(entersTapped ? { tapped: true } : {}) };
+
+  const pt = body.match(/(\d+)\s*\/\s*(\d+)/);
+  if (!pt) return null;
+
+  const subtype = body
+    .replace(/\d+\s*\/\s*\d+/, '')
+    .trim()
+    .split(/\s+/)
+    .filter(w => w && !COLOR_WORDS.includes(w.toLowerCase()) && !TOKEN_NOISE.includes(w.toLowerCase()))
+    .join(' ');
+  if (!subtype) return null;
+
+  const color = COLOR_WORDS.find(c => new RegExp(`\\b${c}\\b`, 'i').test(body)) || null;
+
+  return {
+    kind: 'token', amount, subtype, color,
+    power: parseInt(pt[1], 10),
+    toughness: parseInt(pt[2], 10),
+    keywords: (m[4] || '').trim(),
+    ...(name ? { name } : {}),
+    ...(entersTapped ? { tapped: true } : {})
+  };
+};
+
+/**
+ * 0.7.7 O1 — the filter of a to-hand recursion clause, read from the two
+ * capture slots its template offers ("<A> card or a <B> card").
+ *
+ * Exported because effects.js's `recursionHandFilter` answers the same
+ * question for the scripted rung, and a second copy of the join is exactly how
+ * the rung and the compiled atom would come to disagree about what a clause
+ * may pick. "card" means unrestricted — every caller reads it as "no filter",
+ * because `matchesFilter(c, 'card')` is false for every real card.
+ */
+export const recursionFilterOf = (m) =>
+  [m?.[1], m?.[2]].map(s => String(s || '').trim()).filter(Boolean).join(' or ') || 'card';
+
+/**
+ * 0.7.7 review — "return THIS card from your graveyard" names one specific
+ * card (itself), not a class of them. No filter can express that, so the
+ * template refuses and the clause falls to a rung that reads it properly.
+ * Corpus: Spit Flame, Metalwork Colossus — the second sacrifices two artifacts
+ * to activate, which is what makes an empty picker expensive rather than
+ * merely wrong.
+ */
+const SELF_REF_FILTER = /^(this|it|that|these|those)$/i;
+
+/**
+ * 0.7.7 review — can the card this hideaway is printed on ever GIVE BACK what
+ * hideaway exiles?
+ *
+ * Exiling is hideaway's cost half; the payoff is a separate clause with its own
+ * condition, and only a payoff the `playHideaway` template reads can return the
+ * card. Nothing downstream can substitute: the enactor is explicitly forbidden
+ * from granting play permissions. So a hideaway whose payoff is unreadable must
+ * not expand at all — see the refusal in classifyClause for why that is a
+ * strict improvement over exiling into a void.
+ *
+ * A TRAILING condition is the tell. "play the exiled card without paying its
+ * mana cost **if** creatures you control have total power 10 or greater" is one
+ * clause the template cannot read; Cemetery Tampering's leading "Then if there
+ * are twenty or more cards in your graveyard, you may play …" is a conditional
+ * wrapper H1 taught the compiler to read, and its payoff clause is bare.
+ */
+const hasReclaimablePayoff = (text) => {
+  const m = String(text || '').match(/play the exiled cards?[^.]*/i);
+  return !!m && !/\bif\b/i.test(m[0]);
+};
+
+// 0.7.15 ZJ — hoisted above EFFECT_TEMPLATES so a TEMPLATE can stop its own
+// capture at the same clause boundary the swallowed-clause guard uses. One
+// definition, read by both; two answers here would drift the way freshOnEntry
+// and cleanBattlefield did (0.7.8 W8).
+const CLAUSE_VERBS = [
+  'scry', 'surveil', 'mill', 'goad', 'draw', 'draws', 'gain', 'gains', 'lose', 'loses',
+  'destroy', 'exile', 'tap', 'untap', 'return', 'create', 'put', 'sacrifice',
+  'discard', 'shuffle', 'search', 'reveal', 'proliferate', 'investigate',
+  'regenerate', 'attach', 'transform', 'counter', 'copy', 'deal', 'deals'
+];
+
+const SWALLOWED_RE = new RegExp(
+  `[,;]?\\s+(?:and|then)\\s+(?:you\\s+|it\\s+|that\\s+\\w+\\s+|they\\s+)?(?:${CLAUSE_VERBS.join('|')})\\b`,
+  'i');
+
+export const swallowedClause = (text) => SWALLOWED_RE.test(String(text || ''));
+
+const EFFECT_TEMPLATES = [
+  // Mana abilities. Matched first: they never use the stack.
+  {
+    re: /^add ((?:\{[^}]+\}\s*)+)$/i,
+    build: (m) => ({ kind: 'mana', produces: m[1].trim() })
+  },
+  {
+    // The trailing qualifier ("…in your commander's color identity", "…that a
+    // land an opponent controls could produce") restricts WHICH colour, and
+    // rules.js getManaProduction is what actually resolves that. Consume it
+    // here so the U2 remainder rule does not read it as a dropped effect —
+    // otherwise Command Tower, Arcane Signet, Fellwar Stone and Exotic Orchard
+    // stop compiling as mana abilities at all.
+    re: new RegExp(`^add ${COUNT_RE} mana of any color.*$`, 'i'),
+    build: (m) => ({ kind: 'mana', anyColor: toCount(m[1]) ?? 1 })
+  },
+  {
+    re: /^add (?:an amount of )?(\{[^}]+\}) (?:for each|equal to) (.+)$/i,
+    build: (m) => ({ kind: 'mana', produces: m[1], variable: m[2].trim() })
+  },
+  { re: /^add (\{[^}]+\}) or (\{[^}]+\})$/i, build: (m) => ({ kind: 'mana', choice: [m[1], m[2]] }) },
+
+  // Card flow
+  // 0.6.0 E9a — Cultivator Colossus' loop payoff, one atom on purpose
+  // ("repeat this process" is the rung's loop, not a separate effect).
+  // Sits ABOVE the generic draw template, which would otherwise claim the
+  // "draw a card" prefix and leave "and repeat this process" unparsed.
+  {
+    re: /^draw a card and repeat this process\.?$/i,
+    build: () => ({ kind: 'drawAndRepeat' })
+  },
+  // 0.6.0 E9a — the put-land-from-hand decision (Growth Spiral's back
+  // half, Cultivator Colossus' opener). Which land is a real choice, so
+  // the atom emits nothing; the put-land rung serves it (the player's
+  // pendingCardPick over the hand's lands, the AI's fresh-name policy).
+  {
+    re: /^put a land card from your hand onto the battlefield( tapped)?\.?$/i,
+    build: (m) => ({ kind: 'putLandFromHand', tapped: !!m[1] })
+  },
+  // 0.6.0 E10a — the TYPED put ("put a Construct, Robot, or Vehicle card
+  // from your hand onto the battlefield", Dr. Eggman's villainous option).
+  // Sits BELOW the land form, which keeps its own kind for the E9a rung.
+  // Rung-only: which card is a choice.
+  {
+    re: /^put an? ((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) card from your hand onto the battlefield( tapped)?\.?$/i,
+    build: (m) => {
+      const types = m[1].split(/[,\s]+/).map(w => w.toLowerCase())
+        .filter(w => w && w !== 'or' && w !== 'a' && w !== 'an');
+      if (types.length === 0) return { kind: 'unparsed' };
+      return { kind: 'putFromHand', types, tapped: !!m[2] };
+    }
+  },
+  // 0.7.1 Q10 — Syphon Mind's payoff, and it must sit ABOVE the generic draw
+  // template below. That one is unanchored at the end, so "You draw a card for
+  // each card discarded this way" matches its "you draw a card" prefix and
+  // swallows the remainder — the 0.3.3 U2 bug class. The remainder guard
+  // currently catches it and files the clause unparsed, which is the safe
+  // answer; this is the specific one.
+  //
+  // The count is the number of cards actually discarded, which in a two-player
+  // game is one per other player who HELD one, so it is a board read rather
+  // than a fixed number: an opponent with an empty hand discards nothing and
+  // the caster draws nothing.
+  {
+    re: /^you draw a card for each card discarded this way\.?$/i,
+    build: () => ({ kind: 'drawPerDiscarded' })
+  },
+  {
+    re: new RegExp(`^(?:you )?draw ${COUNT_RE} cards?`, 'i'),
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'you' })
+  },
+  {
+    re: new RegExp(`^each opponent draws ${COUNT_RE} cards?`, 'i'),
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'opponent' })
+  },
+  {
+    // Symmetrical draw (Jace Beleren's +2, Howling Mine-style abilities)
+    re: new RegExp(`^each player draws ${COUNT_RE} cards?`, 'i'),
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'each' })
+  },
+  // 0.6.0 E7b — Bloodgift Demon: "target player draws a card and loses 1
+  // life." Must sit ABOVE the unanchored target-player-draws template, which
+  // would otherwise claim the prefix and split the card into two atoms the
+  // decision rung cannot recognise as one player-target choice.
+  {
+    re: /^target player draws (a|an|one|\d+) cards? and loses (\d+) life\.?$/i,
+    build: (m) => ({ kind: 'targetPlayerDrawLose', draw: toCount(m[1]) ?? 1, lose: parseInt(m[2], 10) })
+  },
+  // 0.6.0 E8c — the punisher's opening clause (Combustible Gearhulk): the
+  // TARGET OPPONENT decides whether the controller draws. Its other half is
+  // the "If the player doesn't, …" sentence, parsed by the ifTheyDont
+  // handler; solePunisher recognises the pair and only the punisher rung
+  // may serve it.
+  {
+    re: new RegExp(`^target opponent may have you draw ${COUNT_RE} cards?\\.?$`, 'i'),
+    build: (m) => ({ kind: 'punisherDraw', draw: toCount(m[1]) ?? 1 })
+  },
+  {
+    re: new RegExp(`^target player draws ${COUNT_RE} cards?`, 'i'),
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'target' })
+  },
+  // 0.6.0 E8c — the punisher's penalty, one atom on purpose: the damage
+  // amount is the milled cards' total mana value, known only to the rung
+  // that performs the mill, so splitting it would orphan the back-reference
+  // ("those cards"). Reached through the ifTheyDont wrapper.
+  // 0.7.15 ZJ — the same penalty sized by a COUNTER on the source rather than
+  // by a printed number, and worded as life loss rather than damage. The rung
+  // already emits CHANGE_LIFE for Gearhulk's "deals damage" (the 0.6.0 E7b
+  // limitation), so these are one atom kind and not two — `millFromCounters`
+  // is the only difference, and it is read at resolution because it counts a
+  // counter this very trigger may be about to add.
+  {
+    re: /^(?:you )?mill X cards?, where X is the number of ([\w+/-]+) counters? on (?:.+?), and that player loses life equal to the total mana value of those cards\.?$/i,
+    build: (m) => ({ kind: 'millSetDamage', millFromCounters: m[1].toLowerCase() })
+  },
+  {
+    re: new RegExp(`^(?:you )?mill ${COUNT_RE} cards?, then this creature deals damage to that player equal to the total mana value of those cards\\.?$`, 'i'),
+    build: (m) => ({ kind: 'millSetDamage', mill: toCount(m[1]) ?? 1 })
+  },
+  { re: new RegExp(`^mill ${COUNT_RE} cards?`, 'i'), build: (m) => ({ kind: 'mill', amount: toCount(m[1]) ?? 1 }) },
+  // 0.7.1 Q7b — Captain N'ghathrod: "Whenever a Horror you control deals combat
+  // damage to a player, THAT PLAYER MILLS THAT MANY CARDS." Both halves of that
+  // sentence come from the EVENT rather than the text — who was damaged, and
+  // how much — which is why it needed the trigger context widened rather than a
+  // cleverer regex.
+  {
+    re: /^that player mills that many cards\.?$/i,
+    build: () => ({ kind: 'millDamagedPlayer' })
+  },
+  // 0.7.1 Q8 — a mill aimed at PLAYERS rather than at the caster. The existing
+  // template is anchored `^mill N cards`, which is the "you mill" form, so
+  // every one of these compiled unparsed and rule 9 refused the whole card:
+  //   "Each opponent mills fourteen cards"   Fractured Sanity
+  //   "Each player mills ten cards"          Breach the Multiverse
+  //   "Each player mills two cards"          Extract from Darkness
+  //   "defending player mills ten cards"     Nemesis of Reason
+  //
+  // `defending player` folds into `opponent` and says so: this engine is
+  // two-player (`passedInSuccession >= 2` hardcodes it), so on an attack
+  // trigger the defending player IS the opponent. In a wider game it would not
+  // be, and that is the assumption to revisit rather than a shortcut to forget.
+  {
+    re: new RegExp(`^each (opponent|player) mills ${COUNT_RE} cards?$`, 'i'),
+    build: (m) => {
+      const amount = toCount(m[2]);
+      return typeof amount === 'number'
+        ? { kind: 'millPlayers', who: m[1].toLowerCase(), amount }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
+    re: new RegExp(`^defending player mills ${COUNT_RE} cards?$`, 'i'),
+    build: (m) => {
+      const amount = toCount(m[1]);
+      return typeof amount === 'number'
+        ? { kind: 'millPlayers', who: 'opponent', amount }
+        : { kind: 'unparsed' };
+    }
+  },
+  { re: new RegExp(`^scry ${COUNT_RE}`, 'i'), build: (m) => ({ kind: 'scry', amount: toCount(m[1]) ?? 1 }) },
+
+  // 0.4.3 Z3 — "look at the top N, then put them back in any order" (Ponder,
+  // Brainstorm's back half, Index). Emits NO mutations: the ORDER is a
+  // decision, so it is serviced by the reorder rung. `compiledSpellEffects`
+  // refuses any card carrying this atom that the rung will not take, for the
+  // same reason it refuses an unclaimed search — see the guard there.
+  {
+    re: new RegExp(`^look at the top ${COUNT_RE} cards? of your library,?\\s*(?:and |then )?put (?:them|it) back in any order$`, 'i'),
+    build: (m) => ({ kind: 'reorderTop', amount: toCount(m[1]) ?? 1 })
+  },
+  { re: new RegExp(`^surveil ${COUNT_RE}`, 'i'), build: (m) => ({ kind: 'surveil', amount: toCount(m[1]) ?? 1 }) },
+  // 0.6.0 E9b — Coiling Oracle's reveal-top-and-route trio. The three
+  // sentences compile to three atoms; revealRouteShape recognises the trio
+  // and toMutations emits ONE deterministic REVEAL_TOP_ROUTE — no decision
+  // exists once the card is revealed. A partial trio refuses whole (the
+  // guards in compiledTriggerMutations and compiledSpellEffects), so a lone
+  // "reveal the top card" can never half-resolve.
+  { re: /^reveal the top card of your library\.?$/i, build: () => ({ kind: 'revealTop' }) },
+  { re: /^if it's a land card, put it onto the battlefield\.?$/i, build: () => ({ kind: 'routeLandBattlefield' }) },
+  { re: /^otherwise, put (?:that card|it) into your hand\.?$/i, build: () => ({ kind: 'routeOtherHand' }) },
+  // 0.6.0 E8c — Oildeep Gearhulk's peek-and-pick, three sentences, three
+  // atoms: the look, the optional pick (arrives through the may-handler
+  // tagged optional), and the discard-then-draw payoff inside the ifYouDo
+  // wrapper. soleHandPeekPick recognises the trio; none of these atoms may
+  // ever emit inline — the pick is a decision only the rung can ask for.
+  { re: /^look at target player's hand\.?$/i, build: () => ({ kind: 'lookTargetHand' }) },
+  { re: /^choose a card from it\.?$/i, build: () => ({ kind: 'pickFromHand' }) },
+  // 0.6.0 E8c-3 — Burning-Rune Demon's split-search opener. MUST sit ABOVE
+  // the generic search template: that one whole-claims every "search your
+  // library for … card" sentence and declines the exactly-two phrasing via
+  // parseSearchSpec, and a matched-then-declined template BREAKS the loop.
+  {
+    re: /^search your library for exactly two cards not named ([^.]+?) that have different names\.?$/i,
+    build: (m) => ({ kind: 'searchTwoSplit', notNamed: m[1].trim() })
+  },
+  // Search consumes the WHOLE sentence, including the "put it onto the
+  // battlefield, then shuffle" tail. The tail is not a separate effect — it is
+  // part of one search, and under the U2 remainder rule an unconsumed tail
+  // would make every fetchland's text unparsed.
+  //
+  // 0.3.4 V1: the tail is now READ rather than merely swallowed, because where
+  // the card goes is the whole difference between Demonic Tutor and Vampiric
+  // Tutor. parseSearchSpec refuses anything it cannot place.
+  {
+    // The filter runs up to the word "card", NOT to the first comma — Farseek
+    // is "a Plains, Island, Swamp, or Mountain card", and stopping at the
+    // comma silently reduced it to Plains alone. A tutor that fetches the
+    // wrong land is precisely the kind of confident-wrong-answer this engine
+    // refuses elsewhere.
+    // 0.4.3 Z1 — "your" OR "their". Path to Exile says "ITS CONTROLLER may
+    // search THEIR library", and that whole shape was already handled: the
+    // `Its controller …` branch in parseSentence (0.3.4 V3) strips the subject
+    // and tags the atoms `who: 'targetController'`, and the `may` branch
+    // (0.3.3 U4) tags them `optional`. Both fire before the template loop is
+    // reached, so by the time this regex sees the sentence it reads
+    // "search their library for a basic land card, …" and the ONLY thing
+    // standing between the engine and rank #10 was the possessive pronoun.
+    //
+    // Worth recording plainly, because this project keeps re-learning it: the
+    // first draft of this milestone added a whole separate third-person
+    // template, which never matched — the earlier branch had already claimed
+    // the sentence. Check what already owns a clause before writing a rung
+    // for it.
+    re: /^search (?:your|their) library for (.+?)\s+cards?\b.*$/i, whole: true,
+    build: (m, sentence) => parseSearchSpec(m[1].trim(), sentence) || { kind: 'unparsed' }
+  },
+  // 0.6.0 E8c-3 — Burning-Rune Demon's split search: the follow-on atoms.
+  // (The searchTwoSplit opener sits ABOVE the generic search template — a
+  // matched-then-declined template BREAKS the loop, so below it these
+  // sentences would never be reached.)
+  { re: /^reveal those cards\.?$/i, build: () => ({ kind: 'revealChosen' }) },
+  { re: /^an opponent chooses one of them\.?$/i, build: () => ({ kind: 'opponentChoosesOne' }) },
+  {
+    re: /^put the chosen card into your hand and the other into your graveyard(?:, then shuffle(?: your library)?)?\.?$/i,
+    build: () => ({ kind: 'splitChosenHandGrave' })
+  },
+
+  // Discard (0.3.3 U2). "Discard N cards" — the discarding player picks, so
+  // like search this is UI-driven for the human; the AI heuristic picks its
+  // worst cards. toMutations emits a DISCARD the applier services.
+  {
+    re: new RegExp(`^(?:you )?discard ${COUNT_RE} cards?$`, 'i'),
+    build: (m) => ({ kind: 'discard', amount: toCount(m[1]) ?? 1, who: 'you' })
+  },
+  {
+    // 0.7.1 Q10 — "each OTHER player" was the one word that refused Syphon
+    // Mind. Reported live: the opponent cast it and the player was never asked
+    // to discard, because this template missed and rule 9 refused the whole
+    // spell. In a two-player game "each other player" IS the opponent, which is
+    // why it folds into the same `who` rather than needing a third value.
+    re: new RegExp(`^each (?:other )?(?:opponent|player) discards ${COUNT_RE} cards?$`, 'i'),
+    build: (m, sentence) => ({
+      kind: 'discard', amount: toCount(m[1]) ?? 1,
+      who: /each player/i.test(sentence) ? 'each' : 'opponent'
+    })
+  },
+  {
+    re: new RegExp(`^target (?:opponent|player) discards ${COUNT_RE} cards?$`, 'i'),
+    build: (m) => ({ kind: 'discard', amount: toCount(m[1]) ?? 1, who: 'opponent' })
+  },
+  // 0.6.0 E8c — Oildeep's payoff clause: "that card" is the pick the request
+  // channel carries, so this stays one atom with the draw folded in.
+  {
+    re: /^that player discards that card(?:, then draws a card)?\.?$/i,
+    build: (m) => ({ kind: 'discardChosen', draw: /then draws a card/i.test(m[0]) ? 1 : 0 })
+  },
+  // "…, then shuffle" / "shuffle your library" tails. A real mutation exists
+  // for this, so it is an atom rather than something to skip.
+  { re: /^shuffle(?: your library)?$/i, build: () => ({ kind: 'shuffle' }) },
+
+  // 0.6.0 E11a — the graveyard-gate cost (Kroxa and Kunoros: "you may
+  // exile five cards from your graveyard") and the graveyard-to-library-top
+  // recursion (Academy Ruins). WHICH cards is a choice; the graveyard-pick
+  // rungs serve both. Never emitted inline.
+  {
+    re: new RegExp(`^exile ${COUNT_RE} cards? from your graveyard\\.?$`, 'i'),
+    build: (m) => ({ kind: 'gyExileGate', count: toCount(m[1]) ?? 1 })
+  },
+  {
+    re: /^put target ((?:[\w-]+\s+){0,3})cards? from your graveyard on top of your library\.?$/i,
+    build: (m) => ({ kind: 'gyToTop', filter: (m[1] || '').trim() || 'card' })
+  },
+  // 0.6.0 E12a — the impulse-exile pair (Villainous Wealth; Kotis' half
+  // once event payloads reach the compiled path). X is the SPELL's X, read
+  // from the stack item at resolution, so both atoms are rung-only.
+  {
+    re: /^target opponent exiles the top x cards of their library\.?$/i,
+    build: () => ({ kind: 'exileTopTargetX' })
+  },
+  // 0.6.0 E12b — Kotis' opener. X is the COMBAT DAMAGE just dealt, which
+  // only the trigger's payload knows, so this is rung-only like its
+  // Villainous Wealth sibling.
+  {
+    re: /^exile the top x cards of their library, where x is the amount of damage dealt\.?$/i,
+    build: () => ({ kind: 'exileTopDamageX' })
+  },
+  {
+    // The may-handler strips "you may" and recurses before the template
+    // loop is reached, so the anchored form has to accept both.
+    re: /^(?:you may )?cast any number of spells with mana value x or less from among them without paying their mana costs\.?$/i,
+    build: () => ({ kind: 'castExiledFreeX' })
+  },
+  // 0.6.2 G3 — the roll itself. "Roll a d20" / "roll a d6" / "roll two dice".
+  // Rung-only: the RESULT decides which outcome row runs, and a number that
+  // does not exist yet cannot be turned into mutations at compile time.
+  {
+    re: new RegExp(`^rolls? (?:a |an )?(?:d(\\d+)|${COUNT_RE} dice)\\.?$`, 'i'),
+    build: (m) => ({
+      kind: 'rollDice',
+      count: m[1] ? 1 : (toCount(m[2]) ?? 1),
+      // "roll two dice" with no die named is a d20 in every printed case in
+      // this corpus; the die size is only ever spelled out as dN.
+      sides: m[1] ? parseInt(m[1], 10) : 20
+    })
+  },
+  // 0.6.2 G2 — look at the top N, take one, bottom the rest (Harald King of
+  // Skemfar, Elvish Rejuvenator, Belisarius Cawl). Three atoms because the
+  // three clauses are three sentences, and the middle one is the only part
+  // that varies: what may be taken and where it goes.
+  //
+  // This is NOT the search rung. A tutor sees the whole library and SHUFFLES
+  // afterwards; this sees exactly N cards and puts the leftovers on the
+  // BOTTOM, leaving the rest of the library in the order it was already in.
+  // Shuffling here would quietly destroy a scry or an Oracle of Mul Daya set-up.
+  {
+    re: new RegExp(`^look at the top ${COUNT_RE} cards? of your library\\.?$`, 'i'),
+    build: (m) => ({ kind: 'lookTopN', amount: toCount(m[1]) ?? 1 })
+  },
+  {
+    // "You may reveal an Elf, Warrior, or Tyvar card from among them and put
+    // it into your hand." / "You may put a land card from among them onto the
+    // battlefield tapped." The filter phrase goes through parseSearchFilter —
+    // the same parser the tutor rung uses, so a filter this can express is
+    // exactly a filter that rung can express, and the two cannot drift.
+    re: /^(?:you may )?(?:reveal|put) ((?:[\w'-]+[,\s]+){0,6}?[\w'-]+) cards? from among them(?: and put (?:it|that card))? (?:into your hand|onto the battlefield)( tapped)?\.?$/i,
+    build: (m, raw) => {
+      const filter = parseSearchFilter(m[1]);
+      if (!filter) return { kind: 'unparsed', raw };
+      return {
+        kind: 'takeLooked',
+        filter,
+        to: /onto the battlefield/i.test(raw) ? 'battlefield' : 'hand',
+        tapped: Boolean(m[2]),
+        // Every printed form of this is "you MAY". A mandatory one would need
+        // the picker to refuse an empty answer, which it cannot do today.
+        optional: /you may/i.test(raw)
+      };
+    }
+  },
+  {
+    // The leftovers. "in a random order" is the printed wording and it is
+    // load-bearing: a deterministic bottom is a stacked deck the player can
+    // read off later.
+    re: /^put the rest on the bottom of your library in a random order\.?$/i,
+    build: () => ({ kind: 'bottomRest' })
+  },
+  // 0.6.2 G1 — the SELF impulse: exile the top N of YOUR OWN library, then
+  // play them inside a WINDOW. Its E12a sibling above exiles a target
+  // opponent's library for free casts that never expire; this one is your
+  // own library, at full cost, and it closes.
+  //
+  // Two atoms rather than one because the halves appear apart: Tectonic
+  // Giant puts "Choose one of them." between them, which is a pick nothing
+  // serves yet — so it compiles to three effects, `soleSelfImpulse` refuses
+  // it, and the card stays honestly silent instead of half-resolving.
+  {
+    re: new RegExp(`^exile the top (?:${COUNT_RE} )?cards? of your library\\.?$`, 'i'),
+    build: (m) => ({ kind: 'exileTopSelf', amount: toCount(m[1]) ?? 1 })
+  },
+  {
+    // "Until the end of your next turn, you may play those cards."  (Prosper,
+    // Light Up the Stage, Ignite the Future)
+    // "Until end of turn, you may cast spells from among them."     (Apex of Power)
+    // The duration is the whole difference between the two, and getting it
+    // wrong is invisible: a window that closes a turn late is a free extra
+    // card, and one that closes early is a card the player watched vanish.
+    re: /^until (?:the )?end of (your next )?turn, you may (?:play|cast) (?:that card|those cards|spells from among (?:them|those exiled cards))\.?$/i,
+    build: (m, raw) => ({
+      kind: 'playExiledWindow',
+      duration: m[1] ? 'endOfNextTurn' : 'endOfTurn',
+      // PLAY covers playing a land; CAST does not. Villainous Wealth says
+      // cast, which is why the E12a stamp skips lands unconditionally — this
+      // shape needs the distinction rather than that assumption.
+      verb: /you may play/i.test(raw) ? 'play' : 'cast',
+      free: false
+    })
+  },
+  {
+    // 0.7.3 S4 — the same window in its other printed templating: "You may
+    // play it this turn." (Chaos Channeler's dice rows, Laelia-era wording).
+    // The may-handler strips the leading "you may" and recurses, so this
+    // template matches the STRIPPED inner form (and tolerates the unstripped
+    // one, should a path reach it whole). Duration is end of THIS turn;
+    // verb distinction as above.
+    re: /^(?:you may )?(play|cast) (?:it|them|that card|those cards) this turn\.?$/i,
+    build: (m) => ({
+      kind: 'playExiledWindow',
+      duration: 'endOfTurn',
+      verb: m[1].toLowerCase() === 'play' ? 'play' : 'cast',
+      free: false
+    })
+  },
+  // 0.6.0 E11b — Scrap Trawler's inverted recursion: "return to your hand
+  // target artifact card in your graveyard with lesser mana value" — the
+  // comparison is against the trigger SUBJECT (the artifact that just
+  // died), known only to the rung. Rung-only.
+  {
+    re: /^return to your hand target ((?:[\w-]+\s+){0,3})cards? in your graveyard with lesser mana value(?:\s+than\s+(?:it|that\s+\w+))?\.?$/i,
+    build: (m) => ({ kind: 'gyToHandLesser', filter: (m[1] || '').trim() || 'card' })
+  },
+  // 0.7.7 H2 — hideaway's payoff half. "You may play the exiled card without
+  // paying its mana cost" refers to the ONE card this permanent hid away, which
+  // 0.7.7 W5 tagged `hideawayOf` when it exiled it — so the emitter has a way
+  // to find it that does not depend on guessing which exiled card was meant.
+  {
+    re: /^plays? the exiled cards?(?:\s+without paying (?:its|their) mana costs?)?\.?$/i,
+    build: () => ({ kind: 'playHideaway', free: true })
+  },
+
+  // Graveyard recursion (0.3.1 S3). Like `search`, these are UI-driven — the
+  // player picks the card — so toMutations deliberately emits nothing and the
+  // registry entry in effects.js services the choice. Parsing them here still
+  // matters: it is what makes a loyalty ability like Liliana's −3 readable,
+  // and what stops them counting as unknown text in the coverage report.
+  {
+    re: /^(?:you may\s+)?(?:returns?|puts?)\s+(?:target\s+|a\s+|each\s+)?((?:[\w-]+\s+){0,3})creature\s+cards?\s+from\s+(?:your|a|their)\s+graveyard\s+(?:to|onto)\s+the\s+battlefield/i,
+    build: (m) => ({ kind: 'reanimate', filter: `${m[1] || ''}creature`.trim() })
+  },
+  {
+    // 0.7.7 O1 — the filter slot reads a SECOND alternative: Overlord of the
+    // Balemurk's "a non-Avatar creature card or a planeswalker card". One
+    // 3-word run followed by `card` cannot reach across eight words and an
+    // `or`, and there is no backtrack path, so the whole clause — mill and
+    // all — collapsed to a single `unparsed` atom and the trigger did nothing
+    // four times in one game. The two runs are joined with " or " because
+    // `matchesFilter` already splits filters on `or` (abilityCosts.js), so the
+    // disjunction is answered in the one place every filtered pool asks.
+    re: /^(?:you may\s+)?returns?\s+(?:another\s+)?(?:target\s+|an\s+|a\s+)?((?:[\w-]+\s+){0,3})cards?(?:\s+or\s+(?:an\s+|a\s+)?((?:[\w-]+\s+){0,3})cards?)?\s+from\s+(?:your|a|their)\s+graveyard\s+to\s+(?:your|their)\s+hand/i,
+    build: (m) => {
+      const filter = recursionFilterOf(m);
+      // Declining the way every other template does — "not mine", so the
+      // sentence stays unread rather than becoming a filter nothing matches.
+      return SELF_REF_FILTER.test(filter) ? { kind: 'unparsed' } : { kind: 'regrowth', filter };
+    }
+  },
+
+  // Life
+  {
+    re: new RegExp(`^you gain ${COUNT_RE} life`, 'i'),
+    build: (m) => ({ kind: 'life', amount: toCount(m[1]) ?? 1, who: 'you' })
+  },
+  {
+    re: new RegExp(`^you lose ${COUNT_RE} life`, 'i'),
+    build: (m) => ({ kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'you' })
+  },
+  {
+    re: new RegExp(`^(?:each opponent|target player|target opponent) loses ${COUNT_RE} life`, 'i'),
+    build: (m) => ({ kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'opponent' })
+  },
+
+  // 0.7.13 — "Target player gains N life" (Titan of Industry mode 1).
+  //
+  // TWO things here are load-bearing and neither is obvious.
+  //
+  // `who: 'target'` rather than a hardcoded 'you'. There is no target-PLAYER
+  // session anywhere in this engine — `legalTargets` iterates battlefields —
+  // and this atom does not need one, because `audienceFor` (decisions.js)
+  // already resolves 'target' to the controller, which is the same default four
+  // corpus cards already ride through the `draw` template. Tagging it 'target'
+  // rather than 'you' means that when a real player-target session does exist,
+  // the atom is ALREADY marked as targeted and only the emitter changes.
+  //
+  // The numeric guard is not decoration: an X amount has no number to gain, and
+  // \`amount: undefined\` would emit a CHANGE_LIFE of NaN.
+  //
+  // POPULATION CLAIM, WITH ITS EXPIRY: Titan of Industry is the only printing of
+  // this shape in the 706-card cache as of 0.7.13. Per the 0.7.12 lesson that a
+  // population claim in a comment is a time bomb with no fuse, the regression
+  // test pins the refusals so the claim fails loudly rather than rotting.
+  {
+    re: new RegExp(`^target player gains ${COUNT_RE} life`, 'i'),
+    build: (m) => {
+      const n = toCount(m[1]);
+      return typeof n === 'number' ? { kind: 'life', amount: n, who: 'target' } : { kind: 'unparsed' };
+    }
+  },
+
+  // 0.4.3 Z7 — a life amount READ OFF THE TARGET rather than printed. Feed the
+  // Swarm (#84) is "Destroy target creature or enchantment. You lose life
+  // equal to that permanent's mana value", and it was one of the three cards
+  // 0.4.2 Y9 deliberately gave back when `generic-removal` stopped claiming
+  // riders it could not execute.
+  //
+  // `amountRef` rather than a number, resolved at resolution against the live
+  // board. The Y10 rule applies with force here: a non-numeric amount must
+  // become a NUMBER before any arithmetic, and if it cannot be resolved the
+  // atom emits NOTHING. "Pay X life" once did `playerLife - "X"` and set the
+  // life total to NaN, which Math.max(0, NaN) cheerfully preserved.
+  // ONE template, not two. "Its controller loses life equal to…" is the same
+  // sentence in the third person, and parseSentence already strips the subject
+  // and tags the atoms `who: 'targetController'` (0.3.4 V3) before the template
+  // loop is reached — `loses` is deconjugated to `lose` on the way. Writing a
+  // second template for it produces one that never matches, which is precisely
+  // what the first draft of Z1 did.
+  {
+    re: /^(?:you\s+)?lose life equal to (?:that permanent'?s?|its) (?:mana value|converted mana cost)$/i,
+    build: () => ({ kind: 'life', amountRef: 'targetMv', sign: -1, who: 'you' })
+  },
+
+  // 0.6.0 E7b — "this/that creature deals damage equal to its power to any
+  // target" (Terror of the Peaks, Flayer of the Hatebound). The amount reads
+  // the TRIGGERING creature's snapshot; WHO takes it is a choice the E7b
+  // trigger rung asks on the Z5 channel. Never emitted inline.
+  {
+    re: /^(?:this creature|that creature|it) deals damage equal to (?:that creature's|its) power to any target\.?$/i,
+    build: () => ({ kind: 'damageSubjectPower' })
+  },
+  // 0.6.0 E10a — the villainous choice (CR 701.39): the OPPONENT facing
+  // it chooses between the two options. Both options must parse whole or
+  // the sentence refuses — Missy's "chaos ensues" keeps her honest.
+  //
+  // 0.7.12 Z5 — the lost-life qualifier (Davros, Dalek Creator) used to refuse
+  // here, "until a life-lost-this-turn tracker exists (declared)". It shipped in
+  // 0.6.7 M3 and nobody came back for it, so for two releases Davros fell to the
+  // enactor — which, having no verb for handing a decision back, invented the
+  // answer. Reported live, and it varied between resolutions of the SAME
+  // trigger: once it created the token and silently skipped the choice while
+  // logging that the player had faced one, once it chose "discard" for the
+  // player and discarded a real card, once it chose twice under The Valeyard.
+  // A half-resolved trigger narrated as complete is the confident wrong answer
+  // this ladder exists to prevent — and the unapplied-clause guard could not
+  // see it, because the token it DID create satisfied the only arm that looked.
+  //
+  // The qualifier is now carried, and the rung checks it against the tracker.
+  {
+    re: /^(?:then )?each opponent(?: who lost (\w+) or more life this turn)? faces a villainous choice — (.+?), or (.+)$/i, whole: true,
+    build: (m) => {
+      const optA = parseVillainousOption(m[2]);
+      const optB = parseVillainousOption(m[3]);
+      if (!optA || !optB) return { kind: 'unparsed' };
+      const lost = m[1] ? toCount(m[1]) : null;
+      if (m[1] && (lost === null || lost === 'X')) return { kind: 'unparsed' };
+      return {
+        kind: 'villainousChoice', optA, optB, rawA: m[2].trim(), rawB: m[3].trim(),
+        ...(lost !== null ? { lostLifeAtLeast: lost } : {})
+      };
+    }
+  },
+  // Damage
+  // 0.6.4 J3b — an amount that comes from the COST, not from the board.
+  // Bosh, Iron Golem: "{3}{R}, Sacrifice an artifact: … deals damage equal to
+  // the sacrificed artifact's mana value to any target." Nothing on the
+  // battlefield can answer this at resolution — the artifact is already in the
+  // graveyard — so the value has to be carried forward from the payment, and
+  // the atom records only WHERE it comes from. The rung refuses if the stack
+  // item did not bring one, which is what keeps this from inventing a number.
+  // Sits ABOVE the generic damage template, whose COUNT_RE cannot match "equal
+  // to …" and which would otherwise leave the whole sentence unparsed.
+  {
+    re: /deals? damage equal to the sacrificed [a-z]+['\u2019]s mana value to (.+)$/i,
+    build: (m) => {
+      const { target, xDefinition } = splitXDefinition(m[1].trim());
+      const atom = { kind: 'damage', amount: 'X', target, amountFromCost: 'sacrificedMv' };
+      if (xDefinition) atom.xDefinition = xDefinition;
+      return atom;
+    }
+  },
+  {
+    re: new RegExp(`deals? ${COUNT_RE} damage to (.+)$`, 'i'),
+    build: (m) => {
+      // 0.6.0 E1 — this template is unanchored, so it matched INSIDE Missy's
+      // villainous-choice sentence and dealt 1 unconditional damage every end
+      // step, no choice offered. A damage target is a noun phrase: a capture
+      // that runs into another clause (", or …") or lives inside a villainous
+      // choice is not this template's to claim.
+      if (/faces a villainous choice/i.test(m.input || '')) return { kind: 'unparsed' };
+      if (/,\s*or\b/i.test(m[2])) return { kind: 'unparsed' };
+      // 0.6.4 J3b — "X damage to any target, WHERE X IS the number of Dragons
+      // you control" put the whole definition inside the target phrase, so the
+      // target read as `any target, where X is …` and matched nothing. The tail
+      // is a separate fact about the AMOUNT, not part of the noun phrase.
+      // Split it off; `xCount` is null when the definition is outside the
+      // closed vocabulary, and the atom then still refuses on its non-finite
+      // amount exactly as before.
+      const { target, xDefinition } = splitXDefinition(m[2].trim());
+      const atom = { kind: 'damage', amount: toCount(m[1]) ?? 1, target };
+      if (xDefinition) {
+        atom.xDefinition = xDefinition;
+        const counted = parseXCount(xDefinition);
+        if (counted) atom.xCount = counted;
+      }
+      return atom;
+    }
+  },
+
+  // Counters
+  {
+    // 0.7.15 ZJ — the target capture used to be a greedy `(.+)$`, so it ate the
+    // NEXT clause: "put an influence counter on Palantír of Orthanc AND SCRY 2"
+    // came back with target "Palantír of Orthanc and scry 2". The 0.6.2 G8
+    // guard then correctly refused the whole sentence rather than silently
+    // dropping the scry — and Palantír is literally the worked example in that
+    // guard's own comment. Stopping at the SAME boundary G8 detects fixes the
+    // cause instead of the symptom: still ^-anchored, so the "leftover is the
+    // suffix" invariant holds and the existing suffix walk parses "scry 2" as
+    // its own atom. G8 stays exactly as it is; it simply stops firing here.
+    re: new RegExp(`^put ${COUNT_RE} ([\\w+/-]+) counters? on (.+?)(?=${SWALLOWED_RE.source}|$)`, 'i'),
+    build: (m) => ({ kind: 'counter', amount: toCount(m[1]) ?? 1, counterType: m[2], target: m[3].trim() })
+  },
+
+  // 0.4.3 Z5 — "create a Treasure token OR a Food token" (Tireless
+  // Provisioner, #180). Two tokens the card lets you pick between, which is a
+  // choice and therefore emits NOTHING here: `compiledTriggerMutations`
+  // refuses any ability carrying one, so the trigger goes on the STACK, where
+  // the request channel already works.
+  //
+  // Both halves must parse. If either does not, the whole clause is unreadable
+  // rather than half-offered — a picker showing one option when the card
+  // offers two is a confident wrong answer with a UI attached.
+  {
+    re: /^create (?:a|an|one) (.+?) tokens? or (?:a|an|one) (.+?) tokens?$/i,
+    build: (m) => {
+      const a = parseTokenSpec(`create a ${m[1].trim()} token`);
+      const b = parseTokenSpec(`create a ${m[2].trim()} token`);
+      if (!a || !b) return { kind: 'unparsed' };
+      return {
+        kind: 'chooseOne',
+        options: [[a], [b]],
+        labels: [`Create a ${m[1].trim()} token`, `Create a ${m[2].trim()} token`]
+      };
+    }
+  },
+
+  // Tokens. parseTokenSpec refuses anything it can't build faithfully, so the
+  // sentence stays unparsed and falls through to the enactor.
+  // 0.6.0 E8b — Archfiend of Depravity: "that player chooses up to two
+  // creatures they control, then sacrifices the rest." A decision made by
+  // the STEP player (the opponent of the trigger's controller); served by
+  // the keep-sacrifice rung, never emitted inline.
+  // 0.6.7 M3 — Warlock Class's level 3. The amount is not on the card and not
+  // on the board: it is how much life the opponent has LOST this turn, which
+  // only a tracker can answer. Read at RESOLUTION, which is when the number is
+  // final — the same reason Scourge of Valkas counts its Dragons then (J3b).
+  {
+    re: /^each opponent loses life equal to the life they lost this turn\.?$/i,
+    build: () => ({ kind: 'drainEqualLifeLost' })
+  },
+
+  // 0.6.7 M2 — the DUAL of the line below, and the more common printing:
+  // "Each opponent sacrifices a creature of their choice." Same decision, made
+  // by the same player, served by the same rung — stated as how many go rather
+  // than how many stay. Birth of the Imperium's chapter II, Earth-Cult
+  // Elemental's dice rows, and Dusk Mangler's ETB all use it, and the filter is
+  // not always `creature`: Earth-Cult says `permanent`.
+  {
+    // "each OPPONENT" only. "Each player sacrifices …" also takes the card's own
+    // controller, and the one corpus card printing it — Earth-Cult Elemental —
+    // prints it in a DICE ROW, which refuses regardless (see diceTable). Support
+    // for it was written and then removed: machinery whose only consumer cannot
+    // reach it reads as coverage that does not exist, which is the class 0.5.1
+    // named and 0.6.4 already reverted a scry rider over.
+    re: /^each opponent sacrifices (a|an|one|two|three|\d+) (creature|permanent|artifact|enchantment|land)s? of their choice\.?$/i,
+    build: (m) => ({
+      kind: 'keepSacrifice',
+      sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1),
+      filter: m[2].toLowerCase()
+    })
+  },
+  {
+    re: /^(?:that player|each opponent) chooses up to (one|two|three|\d+) creatures? they control, then sacrifices the rest\.?$/i,
+    build: (m) => ({ kind: 'keepSacrifice', keep: toCount(m[1]) ?? 1, filter: 'creature' })
+  },
+  // 0.6.0 E8 — Mirrorworks' payoff: "create a token that's a copy of that
+  // artifact." A copy-LITE — name, type line, stats and rules text lifted
+  // from the TRIGGERING artifact's snapshot on the stack item — well short
+  // of CR 707, and emitting nothing without ctx.subject (silence).
+  {
+    re: /^create a token that's a copy of (?:that (?:artifact|creature|permanent)|it)\.?$/i,
+    build: () => ({ kind: 'tokenCopyOfSubject' })
+  },
+  // 0.7.1 Q2 — Second Harvest. "For each token you control, create a token
+  // that's a copy of that permanent." A pure board read over the controller's
+  // own battlefield: no target, no choice, no rider. `that permanent` is the
+  // token being iterated, which is why this is one atom and not a loop the
+  // emitter has to be told about.
+  //
+  // Ordered ABOVE the generic token template deliberately: TOKEN_RIDERS refuses
+  // `copy of` for parseTokenSpec, so without an earlier match this sentence
+  // falls through to unparsed — which is exactly where it has been.
+  {
+    re: /^for each token you control, create a token that's a copy of that permanent\.?$/i,
+    build: () => ({ kind: 'tokenCopyEachToken' })
+  },
+  // 0.7.1 Q4 — Rite of Replication. The kicked count is folded into THIS atom
+  // by the post-pass in parseEffectAtoms, never emitted as a second one: the
+  // card says "create five of those tokens INSTEAD", and two atoms would make
+  // six.
+  // 0.7.3 S3 — Endless Evil. "Create a token that's a copy of enchanted
+  // creature, except the token is 1/1." The subject is a HOST BINDING — the
+  // permanent the source is attached to — which no other copy atom can
+  // express: in live play the trigger fell to the enactor, whose context
+  // never mentions attachment, and the token copied the AI's OTHER creature.
+  // The except-rider is applied at emit time, at the call site, so the
+  // shared minter stays six fields for everyone else.
+  {
+    re: /^create a token that's a copy of (?:enchanted|equipped) (?:creature|permanent)(?:, except the token is (\d+)\/(\d+))?\.?$/i,
+    build: (m) => ({
+      kind: 'tokenCopyOfHost',
+      ...(m[1] ? { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) } } : {})
+    })
+  },
+  {
+    re: /^create a token that's a copy of target creature\.?$/i,
+    build: () => ({ kind: 'tokenCopyOfTarget', target: 'creature', amount: 1 })
+  },
+  {
+    re: /^if this spell was kicked, create (a|one|two|three|four|five|\d+) of those tokens instead\.?$/i,
+    build: (m) => ({ kind: 'kickedInstead', amount: toCount(m[1]) ?? 1 })
+  },
+  // 0.7.1 Q3 — a copy of the permanent whose OWN trigger this is, behind the
+  // intervening-if that always accompanies it:
+  //   Gruff Triplets    "if it isn't a token, create two tokens that are copies of it"
+  //   Vaultborn Tyrant  "if it's not a token, create a token that's a copy of it,
+  //                      except it's an artifact in addition to its other types"
+  //
+  // The intervening-if is not decoration and is not optional: without it, a
+  // token copy makes its own copies and one Gruff Triplets fills the board.
+  // It is carried as a flag on the atom and checked at EMIT time, when the
+  // subject is known — the same shape Squad's `delete copyBase.squadCount`
+  // uses to stop the same runaway.
+  //
+  // The `except` tail is served here and NOT on 0.7.0 P6's Aura path, and the
+  // difference is real: a minted token's type line is written once at creation
+  // and read by everyone as printed, so there is no layer to thread.
+  {
+    re: /^if it(?:'s| is)? (?:not|isn't) a token, create (a|an|one|two|three|four|five|\d+) tokens? that(?:'s a copy| is a copy| are copies) of it(?:, except it's an? ([A-Za-z]+) in addition to its other types)?\.?$/i,
+    build: (m) => ({
+      kind: 'tokenCopyOfSelf',
+      amount: toCount(m[1]) ?? 1,
+      notToken: true,
+      ...(m[2] ? { addTypes: [m[2][0].toUpperCase() + m[2].slice(1).toLowerCase()] } : {})
+    })
+  },
+  {
+    // `whole`: the regex is only a trigger — parseTokenSpec reads the entire
+    // sentence, so there is no remainder for the U2 remainder rule to chase.
+    // Without this the match ("create ") looks like a 7-character prefix and
+    // the rest of the sentence reads as unconsumed.
+    // (The E8 copy-lite template must sit ABOVE this catch-all, which claims
+    // every sentence starting with "create ".)
+    re: /^create /i, whole: true,
+    build: (m, sentence) => parseTokenSpec(sentence) || { kind: 'unparsed' }
+  },
+
+  // Removal / movement
+  // 0.6.0 E8c — Chaos Defiler's pair: choose per opponent, then destroy at
+  // random among the chosen. In heads-up the choice set is ONE permanent,
+  // so the random pick is the chosen one — the CONTROLLER's decision, not a
+  // target (no ward/hexproof), served only by the pick rung. Fires on
+  // "enters or dies" — both events (triggerEventsOf).
+  {
+    re: /^for each opponent, choose an? (nonland permanent|permanent|creature|artifact|enchantment) that player controls\.?$/i,
+    build: (m) => ({ kind: 'choosePerOpponent', filter: m[1].toLowerCase() })
+  },
+  {
+    re: /^destroy one of them chosen at random\.?$/i,
+    build: () => ({ kind: 'destroyChosenRandom' })
+  },
+  // 0.6.0 E8c — Demonic Junker: up to one TARGET creature per player (both
+  // sides), plus the own-casualty counter rider. Targets, so canTarget
+  // applies; the pick rung chains one request per side.
+  {
+    re: /^for each player, destroy up to one target creature that player controls\.?$/i,
+    build: () => ({ kind: 'destroyPerPlayer' })
+  },
+  {
+    re: new RegExp(`^if a creature you controlled was destroyed this way, put ${COUNT_RE} \\+1/\\+1 counters? on this (?:vehicle|creature|permanent)\\.?$`, 'i'),
+    build: (m) => ({ kind: 'ownCasualtyCounters', amount: toCount(m[1]) ?? 1 })
+  },
+  // "up to one" and "another" are trigger phrasings (Cityscape Leveler,
+  // Noxious Gearhulk); "up to one" makes the target optional — declining is a
+  // real answer the E7 trigger rung honours. 0.6.0 E7.
+  {
+    re: /^destroy (?:(up to one) )?(?:another )?target (.+?)\.?$/i,
+    build: (m) => ({
+      kind: 'destroy', target: m[2].trim(),
+      ...(m[1] ? { optional: true } : {})
+    })
+  },
+  // (parseWipeFilter is defined below EFFECT_TEMPLATES; hoisted `function`
+  //  declarations are in scope here because build() runs at match time.)
+  // The wipe filter has to be one DESTROY_ALL can actually express, so this
+  // takes a bare plural type word and an optional controller qualifier. It
+  // used to accept any trailing text and pass it through as a "type", which
+  // produced a filter matching nothing while still reporting the spell as
+  // resolved — Ruinous Ultimatum ("destroy all nonland permanents your
+  // opponents control") became a confident no-op. Anything not covered here
+  // stays unparsed and goes to the enactor, which can read the real clause.
+  // 0.7.5 U3 — Fell the Mighty: a wipe whose THRESHOLD is a target's stat.
+  // parseWipeFilter's vocabulary is types-only, so this sentence compiled
+  // unparsed, no cast-time target was ever collected, and the enactor —
+  // handed a targeted spell with no target — correctly fizzled it under CR
+  // 608.2b every single time. Anchored both ends; ordered ABOVE the generic
+  // destroy-all so its capture never reaches parseWipeFilter.
+  {
+    re: /^destroy all creatures with power greater than target creature's power\.?$/i,
+    build: () => ({
+      kind: 'wipe', filter: 'creature', side: 'both', target: 'creature',
+      threshold: { stat: 'power', cmp: 'gt', from: 'target' }
+    })
+  },
+  {
+    re: /^destroy all (.+?)\.?$/i,
+    build: (m, sentence) => parseWipeFilter(m[1].trim()) || { kind: 'unparsed', raw: sentence }
+  },
+  // 0.7.13 — "Exile target player's graveyard" (Bojuka Bog, Nautiloid Ship,
+  // Rakdos Charm's first mode).
+  //
+  // POSITION IS LOAD-BEARING: this must sit ABOVE the zone-noun refusal below,
+  // not beside "exile all graveyards" further down. Placed there it is dead —
+  // the generic `exile target …` template matches first and returns unparsed,
+  // and a routing sweep over the whole corpus comes back byte-identical.
+  //
+  // "Target player" degenerates to the OPPONENT, which is not new policy: it is
+  // the rule the damage emitter's FACE_PHRASE has used since 0.6.3 H7 and the
+  // one resolution.js states in prose ("the only pick worth offering" in
+  // heads-up). Only the possessive GRAVEYARD form — "hand", "library" and
+  // "exile" keep falling to the refusal below, because EXILE_ZONE serves the
+  // graveyard and nothing else.
+  {
+    re: /^exile target (?:player|opponent)['’]s graveyard\.?$/i,
+    build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent' })
+  },
+  // 0.6.0 E8c-2 review — the captured noun must be a PERMANENT. "Exile
+  // target player's graveyard" (Nautiloid Ship) is a ZONE, which
+  // legalForFilter's catch-all would happily read as "any permanent" — the
+  // AI then exiles a battlefield card in place of a graveyard, a
+  // deterministic wrong action.
+  //
+  // 0.7.13 CORRECTS THE SECOND HALF of what this comment used to say. It read
+  // "A zone noun refuses the sentence whole; the trigger stacks and the enactor
+  // reads all of it." The first clause is still true and still the point — the
+  // WRONG reading is refused here. But the graveyard form is no longer left to
+  // the enactor: the template directly above serves it. Every other zone noun
+  // still refuses exactly as before.
+  {
+    re: /^exile target (.+?)\.?$/i,
+    build: (m) => /\b(graveyard|hand|library|exile)\b/i.test(m[1])
+      ? { kind: 'unparsed' }
+      : { kind: 'exileTarget', target: m[1].trim() }
+  },
+  // Back-reference to the target an earlier clause already chose — Dispatch
+  // taps a creature, then exiles "that creature". Same targetId, so this is
+  // just the same mutation without a fresh target.
+  {
+    re: /^(destroy|exile) (?:that|it)(?:\s+(?:creature|permanent|artifact|card))?\.?$/i,
+    build: (m) => ({ kind: m[1].toLowerCase() === 'exile' ? 'exileTarget' : 'destroy', target: 'that' })
+  },
+  {
+    re: /^return target (.+?) to (?:its|their) owner'?s? hand/i,
+    build: (m) => ({ kind: 'bounce', target: m[1].trim() })
+  },
+  // 0.6.7 M4 — Kiora Bests the Sea God's chapter II, which is TWO sentences:
+  // "Tap all nonland permanents target opponent controls." then "They don't
+  // untap during their controller's next untap step." The second says "they",
+  // meaning the ones just tapped, so it folds into the first in toMutations —
+  // the pattern Act of Treason's "Untap it." already uses. Parsed as two atoms
+  // because that is how the oracle prints them; delivered as one action.
+  {
+    re: /^tap all (nonland permanents|creatures|permanents|artifacts) target opponent controls\.?$/i,
+    build: (m) => ({ kind: 'tapAllTargetOpponent', filter: m[1].toLowerCase() })
+  },
+  {
+    // The possessive is the fiddly part and it is worth spelling out: Scryfall
+    // prints "their controller's" (curly apostrophe, s AFTER it) and would print
+    // "their controllers'" for a plural. `controllers?['\u2019]?s?` accepts both
+    // and neither reading loses the "next", which is what separates this
+    // one-shot from Shipbreaker Kraken's ongoing "during their controllers'
+    // untap steps for as long as you control this creature".
+    re: /^they don'?[\u2019]?t untap during their controllers?['\u2019]?s? next untap step\.?$/i,
+    build: () => ({ kind: 'skipNextUntap' })
+  },
+  { re: /^(tap|untap) target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', untap: /untap/i.test(m[1]), target: m[2].trim() }) },
+
+  // Counterspells (0.3.3 U3). The registry has had an entry since 0.2.x, but
+  // it is name-matched against a hard-coded list ('counterspell', 'cancel',
+  // 'deny', 'arcane denial') — Negate and every other counter in the game
+  // missed it. This is the general form; the named entries still win, per the
+  // ladder.
+  //
+  // No stack-targeting UI is needed: castWithPayment already defaults a
+  // non-commander spell's target to the top of the stack, which is exactly
+  // what a counterspell wants. The restriction is checked at APPLY time,
+  // where the stack is actually visible.
+  {
+    re: /^counter target (.+?)\.?$/i,
+    build: (m) => {
+      const what = m[1].trim().toLowerCase();
+      // "unless its controller pays {3}" is an intervention — it needs the
+      // choice UI the registry's hand-written entries provide. Refusing keeps
+      // Rhystic-class cards on the rung that can actually ask.
+      if (/\bunless\b|\bif its controller\b/.test(what)) return { kind: 'unparsed' };
+      const filter = parseCounterFilter(what);
+      if (!filter) return { kind: 'unparsed' };
+      return { kind: 'counterSpell', filter, filterText: what };
+    }
+  },
+
+  // Control change (0.3.2 T3). Two printed shapes and no more.
+  //
+  // Silence is the safe answer here more than anywhere else in the compiler: a
+  // half-read control effect strands a permanent on the wrong side of the
+  // board with no reversion marker, which no later sweep can undo. Anything
+  // that does not match exactly compiles to nothing and falls to the enactor.
+  //
+  // The "until end of turn" form must be tested FIRST — the permanent form's
+  // pattern is a prefix of it.
+  {
+    re: /^gain control of target (.+?) until end of turn$/i,
+    build: (m) => ({ kind: 'gainControl', target: m[1].trim(), duration: 'endOfTurn' })
+  },
+  // 0.7.4 T3 — "for as long as you control this creature" (Mind Flayer's
+  // Dominate Monster). Reported live: the steal never ended. The guard
+  // below refuses conditional durations because "this engine has no marker
+  // for" them — but since 0.3.2 T3 `controlSourceId` IS that marker: the
+  // SBA sweep hands the permanent back when the source leaves play, and the
+  // T3 side-check below completes the "you control" half. Only the
+  // SELF-referencing form is claimed; Xantcha-class conditions stay refused.
+  {
+    re: /^gain control of target (.+?) for as long as you control (?:this creature|this permanent|it)\.?$/i,
+    build: (m) => ({ kind: 'gainControl', target: m[1].trim(), boundToSource: true })
+  },
+  {
+    re: /^gain control of target (.+?)\.?$/i,
+    // "…for as long as you control Xantcha", "…until you lose control of…" —
+    // conditional durations this engine has no marker for. Reading them as
+    // permanent control would strand the creature with no way back.
+    build: (m) => /\b(?:for as long as|as long as|until|unless|instead)\b/i.test(m[1])
+      ? { kind: 'unparsed' }
+      : { kind: 'gainControl', target: m[1].trim() }
+  },
+  // Act of Treason's follow-up sentences. They are separate sentences in the
+  // oracle text, so they parse as their own atoms and fold into the preceding
+  // gainControl in toMutations.
+  { re: /^untap it$/i, build: () => ({ kind: 'untapIt' }) },
+
+  // 0.6.5 K3 — a Class's level-up. The whole effect of "{1}{R}: Level 2" is
+  // the words "Level 2": it puts the permanent into a band, and everything
+  // printed under that band becomes an ability it has (see `abilityIsLive`).
+  // The structure was already right — the clause compiled as an ACTIVATED
+  // ability with the correct cost — and only this atom was missing, so the
+  // effect read `unparsed` and the ability charged mana and did nothing.
+  { re: /^level (\d+)$/i, build: (m) => ({ kind: 'levelUp', to: Number(m[1]) }) },
+
+  // 0.4.2 — "It can't be regenerated." This engine has no regeneration at
+  // all, so the clause has nothing to prevent: it is a genuine no-op, not a
+  // clause being quietly dropped. Recognising it lets Pongify and friends
+  // reach the compiled rung with their REAL riders (the 3/3 token) intact,
+  // instead of being claimed by generic-removal, which executed the destroy
+  // and threw the token away.
+  //
+  // 0.7.12 Z3 — widened to the wordings actually printed. Damn says "A creature
+  // destroyed this way can't be regenerated.", and that one unread sentence
+  // made the whole card `unparsed`: its normal cast survived only because the
+  // named generic-removal rung claimed it, and its OVERLOAD was never offered
+  // at all, because `overloadEffects` refuses a card with no compiled spell
+  // effects. Reported live: "I went to board wipe with Damn and was not offered
+  // to overload it to destroy all creatures."
+  {
+    re: /^(?:it|they|that (?:creature|permanent)|those (?:creatures|permanents)|(?:an?|those|the) (?:creature|permanent)s? destroyed this way|(?:creatures|permanents) destroyed this way) can'?t be regenerated\.?$/i,
+    build: () => ({ kind: 'noop' })
+  },
+
+  // 0.4.2 — Swords to Plowshares' rider. The amount is not in the text; it is
+  // the exiled creature's power, read off the board at resolution. Dropping it
+  // made the most-played removal in the format strictly better than printed:
+  // the victim never got their life.
+  //
+  // Matched WITHOUT the "Its controller" prefix on purpose: parseSentence's
+  // 0.3.4 V3 handler strips that prefix, deconjugates ("gains" → "gain") and
+  // recurses, then tags whatever comes back with `who: 'targetController'`.
+  // Writing the prefixed form here would never be reached.
+  {
+    re: /^gain life equal to (?:its|that creature'?s) power\.?$/i,
+    build: () => ({ kind: 'lifeTargetPower' })
+  },
+  // 0.6.0 E7 — Noxious Gearhulk's rider. "Destroyed this way" is the
+  // ability's own destroy: when the target is declined (the destroy is
+  // optional), no mutations emit and the gain rightly never happens.
+  {
+    re: /^if a creature is destroyed this way, you gain life equal to its toughness\.?$/i,
+    build: () => ({ kind: 'lifeTargetToughness' })
+  },
+
+  // 0.4.2 Y6 — "Untap up to three lands." (Frantic Search). The rest of that
+  // card — draw three, discard two — already compiled; this one clause was
+  // all that kept it off the spell rung, and all-or-nothing meant the whole
+  // card fell to the enactor.
+  //
+  // "up to" is a choice, but untapping your own land is pure upside with no
+  // downside mode, so declining is never right and the count is capped by how
+  // many are actually tapped. What the player would still choose is WHICH —
+  // see the picker note in toMutations.
+  {
+    re: /^untap up to (\w+) lands?(?: you control)?$/i,
+    build: (m) => {
+      const n = toCount(m[1]);
+      return n === null ? { kind: 'unparsed' } : { kind: 'untapLands', amount: n };
+    }
+  },
+  {
+    re: /^untap (\w+) lands?(?: you control)?$/i,
+    build: (m) => {
+      const n = toCount(m[1]);
+      return n === null ? { kind: 'unparsed' } : { kind: 'untapLands', amount: n };
+    }
+  },
+
+  // 0.4.2 Y6 — the Windfall template, shared by Whispering Madness and Molten
+  // Psyche. Everyone pitches their hand and redraws to the LARGEST hand that
+  // was pitched, so the count is not knowable from the text — it is read off
+  // the board at resolution.
+  {
+    re: /^each player discards their hand,? then draws cards equal to the greatest number of cards (?:a|any) player discarded this way$/i,
+    build: () => ({ kind: 'windfall' })
+  },
+  { re: /^it gains haste until end of turn$/i, build: () => ({ kind: 'grantHasteIt' }) },
+
+  // 0.6.0 E4 — Deadly Tempest's rider sentence. The amount is computed by
+  // the DESTROY_ALL applier itself (the count exists nowhere else), so this
+  // atom only marks the preceding wipe.
+  {
+    re: /^each player loses life equal to the number of creatures (?:they controlled )?(?:that were )?destroyed this way\.?$/i,
+    build: () => ({ kind: 'wipeLifeLoss' })
+  },
+
+  // 0.3.4 V4 — mass and targeted "until end of turn" effects.
+  //
+  // These are what modal spells are MADE of. Measuring the seven modal cards
+  // in the top 200 showed the choice UI was never the blocker: almost none of
+  // their modes compiled, so a mode picker would have unlocked nothing. Boros
+  // Charm, Akroma's Will and Return of the Wildspeaker are all mass grants and
+  // pumps, and those pay off well beyond modal.
+  //
+  // GRANT_TEMP already existed for these; what was missing was any way to
+  // reach it from oracle text, and an exact cleanup (see mutations.js).
+  {
+    re: /^(?:(.+?)\s+)?(creatures?|permanents?) you control (?:gain|gains|have|has) (.+?) until end of turn\.?$/i,
+    build: (m) => {
+      // 0.6.0 E1 — "TARGET creature you control gains …" matched here with
+      // filter='target', which matches nothing on any battlefield: a claimed
+      // clause that granted nobody anything. A targeted grant is a different
+      // shape (targetGrant); refuse rather than mass-apply.
+      if (/\btarget\b/i.test(m[1] || '')) return { kind: 'unparsed' };
+      const parsed = parseKeywordList(m[3]);
+      if (!parsed) return { kind: 'unparsed' };
+      return {
+        kind: 'massGrant', keywords: parsed.keywords, protection: parsed.protection,
+        filter: (m[1] || '').trim().toLowerCase() || null,
+        scope: /permanent/i.test(m[2]) ? 'permanent' : 'creature'
+      };
+    }
+  },
+  {
+    re: /^(?:(.+?)\s+)?creatures? you control gets? ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
+    build: (m) => {
+      if (/\btarget\b/i.test(m[1] || '')) return { kind: 'unparsed' };  // E1, as above
+      return {
+        kind: 'massPump',
+        filter: (m[1] || '').trim().toLowerCase() || null,
+        power: parseInt(m[2], 10), toughness: parseInt(m[3], 10)
+      };
+    }
+  },
+  {
+    // "(?: you control)?" — 0.6.0 E3: the E1 fix stopped the MASS templates
+    // from claiming "Target creature you control gains …"; this is the
+    // template that actually owns that shape.
+    re: /^target (creature|permanent)( you control)? gains? (.+?) until end of turn\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[3]);
+      // 0.7.0 P4 — carry the FILTER. Without `target` the atom is invisible to
+      // TARGETING_KINDS, so nothing ever aimed it and the emitter's
+      // `if (targetId)` was never true. "you control" rides along so
+      // `ownSideOnly` can narrow the picker to the caster's own board.
+      return parsed
+        ? { kind: 'targetGrant', target: `${m[1]}${m[2] || ''}`.trim(),
+          keywords: parsed.keywords, protection: parsed.protection }
+        : { kind: 'unparsed' };
+    }
+  },
+  // 0.6.0 E3 — pump AND grant in one sentence: "Target creature you control
+  // gets +3/+3 and gains trample, hexproof, and indestructible until end of
+  // turn." (Overprotect). GRANT_TEMP carries both halves in one mutation.
+  {
+    re: /^target creature(?: you control)? gets ([+-]\d+)\s*\/\s*([+-]\d+) and gains (.+?) until end of turn\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[3]);
+      if (!parsed) return { kind: 'unparsed' };
+      return {
+        kind: 'targetPumpGrant',
+        power: parseInt(m[1], 10), toughness: parseInt(m[2], 10),
+        keywords: parsed.keywords, protection: parsed.protection
+      };
+    }
+  },
+  // 0.6.0 E6 — "Target creature can't be blocked this turn." (Rogue's
+  // Passage). `unblockable` is a granted flag the block-legality checks
+  // read (combat.js isUnblockableAttacker); GRANT_TEMP's cleanup wears it
+  // off with every other until-end-of-turn grant.
+  {
+    re: /^target creature can't be blocked this turn\.?$/i,
+    build: () => ({ kind: 'targetGrant', target: 'creature', keywords: ['unblockable'], protection: [] })
+  },
+  // 0.6.0 E3 — "It gains hexproof until end of turn." after a targeted
+  // sentence (Snakeskin Veil). The haste-only form above keeps its Act of
+  // Treason fold; this general one grants the SPELL'S target.
+  //
+  // 0.7.0 P4 — "That creature gains …" is the same sentence with the pronoun
+  // spelled out, and was unparsed purely because the template only knew "it".
+  // Both refer to the target the preceding sentence named; nothing about the
+  // effect differs.
+  {
+    re: /^(?:it|that (?:creature|permanent|artifact|land)) gains (.+?) until end of turn\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[1]);
+      return parsed
+        ? { kind: 'grantKeywordsIt', keywords: parsed.keywords, protection: parsed.protection }
+        : { kind: 'unparsed' };
+    }
+  },
+  // 0.7.4 T7 — the SELF form: "This creature gains indestructible until end
+  // of turn" (Arco-Flagellant's Endurant). Same closed keyword set; the
+  // grant lands on the resolving SOURCE, no target session involved — the
+  // S7 self-reference/target distinction, applied to grants.
+  {
+    re: /^this (?:creature|permanent) gains (.+?) until end of turn\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[1]);
+      return parsed
+        ? { kind: 'grantKeywordsSelf', keywords: parsed.keywords, protection: parsed.protection }
+        : { kind: 'unparsed' };
+    }
+  },
+  // 0.7.12 Z8 — MANLANDS. "Until end of turn, this land becomes a 4/4 white
+  // and blue Elemental creature with flying and vigilance."
+  //
+  // The verb has existed since 0.7.10 Y1 (ANIMATE_PERMANENT) and the teardown
+  // since 0.7.9 W8, but only the ENACTOR could reach it: no compiled template
+  // emitted one. So a manland's ability compiled `partial`, rendered its
+  // Activate button, CHARGED the mana — and then emitted nothing, which every
+  // rung reads as "fall through". In Practice Mode that is mana spent and a
+  // land unchanged, silently.
+  //
+  // Both printed templatings, and the SELF forms only. Modern oracle text says
+  // "this land"; the named form ("Celestial Colonnade becomes …") is not served
+  // because a template sees the sentence and never the card, and the app always
+  // resolves current Scryfall text.
+  //
+  // WHAT IT DELIBERATELY REFUSES, all of it by falling through parseKeywordList
+  // or the subtype check, so the ability stays on the enactor rung rather than
+  // becoming a half-right animation:
+  //   Mutavault, Faceless Haven   "with all creature types"  — changeling
+  //                               reaches nothing in this engine
+  //   Den of the Bugbear          a QUOTED granted ability
+  //   Hall of Storm Giants        "with ward {3}" — 0.6.3 H4: the statics
+  //                               record has no room for the cost
+  //   Inkmoth Nexus               infect, and an `artifact` in the type blob
+  //   Lair of the Hydra           X/X — no number to set
+  //   Creeping Tar Pit            its third sentence, "It can't be blocked this
+  //                               turn", which nothing here can grant
+  //
+  // THE ONE THING IT DROPS ON PURPOSE is the colour ("white and blue"). The
+  // animation verb has no colour field, and combat.js's `colorsOf` reads mana
+  // cost and type line — a land has neither colour. The only consumers are
+  // protection-from-colour and printed colour block restrictions, and losing it
+  // makes MORE blocks legal rather than fewer, which is the narrowing
+  // direction. Recorded here rather than left to be rediscovered.
+  {
+    re: /^(?:until end of turn,\s*)?(?:this (?:land|creature|permanent)|it) becomes an? (\d+)\/(\d+)\s+([^.]*?)creature(?:\s+with\s+(.+?))?(?:\s+until end of turn)?\.?$/i,
+    build: (m) => {
+      const COLOR_WORDS = new Set([...ALL_COLORS, 'colorless', 'and', 'or', '']);
+      const blob = String(m[3] || '').trim();
+      const rest = blob.split(/\s+/).filter(w => !COLOR_WORDS.has(w.toLowerCase()));
+      // A creature subtype is always capitalised. Anything lowercase left in
+      // the blob is a CARD type ("artifact") or a word this cannot read, and
+      // either way the sentence has not been understood.
+      if (rest.some(w => !/^[A-Z][A-Za-z'-]*$/.test(w))) return { kind: 'unparsed' };
+      let keywords = [];
+      if (m[4]) {
+        const parsed = parseKeywordList(m[4]);
+        // Protection has no home on the animation verb's boolean flags (0.6.3
+        // H4), so a protection rider refuses rather than being dropped.
+        if (!parsed || (parsed.protection || []).length > 0) return { kind: 'unparsed' };
+        keywords = parsed.keywords;
+      }
+      return {
+        kind: 'animateSelf',
+        power: Number(m[1]), toughness: Number(m[2]),
+        subtypes: rest.slice(0, 3), keywords
+      };
+    }
+  },
+  // 0.7.12 Z8 — "It can't be blocked this turn."
+  //
+  // Creeping Tar Pit's third sentence, and the reason the ONE manland in the
+  // measured corpus would otherwise still refuse. combat.js has read a granted
+  // `unblockable` flag since 0.6.0 E6 (Rogue's Passage grants it through
+  // GRANT_TEMP), and `stripUntilEndOfTurn` removes whatever `tempGrants`
+  // records — so the whole path already existed and nothing printed reached it.
+  //
+  // Deliberately NOT added to GRANTABLE_KEYWORDS: that set is the ENACTOR's
+  // grant vocabulary, and widening it is a corpus-wide routing change that
+  // wants its own sweep. This is one compiled atom with one emitter.
+  //
+  // Aimed the way the engine already disambiguates "it": at the spell's target
+  // when there is one ("Target creature gets +2/+0. It can't be blocked this
+  // turn.") and at the source when there is not, which is the manland case.
+  {
+    re: /^it can'?t be blocked this turn\.?$/i,
+    build: () => ({ kind: 'grantUnblockable' })
+  },
+  // 0.7.12 Z8 — the sentence that always rides beside it. ANIMATE_PERMANENT
+  // ADDS Creature to the type line without removing Land, so "It's still a
+  // land." is honoured structurally and there is genuinely nothing to do — the
+  // same class of readable-but-inert rider as "can't be regenerated" above,
+  // and recognising it is what lets the animation clause reach the rung at all
+  // (a compiled ability refuses whole on any unparsed sibling).
+  {
+    re: /^it'?s still an? (land|artifact|creature|enchantment)\.?$/i,
+    build: () => ({ kind: 'noop' })
+  },
+  // 0.6.0 E3 — "Draw cards equal to the greatest mana value among artifacts
+  // you control." (One with the Machine) — a board read, like greatestPower.
+  {
+    re: /^draw cards equal to the greatest mana value among artifacts you control\.?$/i,
+    build: () => ({ kind: 'draw', variable: 'greatestArtifactMv' })
+  },
+  // "Exile all graveyards" — a ZONE wipe, not a permanent wipe. Farewell's
+  // fourth mode, and the reason the card refused entirely after V4 taught the
+  // other three. Checked before the permanent form below, which would
+  // otherwise try to read "graveyards" as a card type.
+  {
+    re: /^exile all graveyards\.?$/i,
+    build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'both' })
+  },
+  // "Exile all artifacts" — the wipe template only ever read "destroy all",
+  // which is three of Farewell's four modes.
+  {
+    re: /^exile all (.+?)\.?$/i,
+    build: (m, sentence) => {
+      const spec = parseWipeFilter(m[1].trim());
+      return spec ? { ...spec, exile: true } : { kind: 'unparsed', raw: sentence };
+    }
+  },
+  // "Draw cards equal to the greatest power among non-Human creatures you
+  // control" — Return of the Wildspeaker. A board-derived count, so like the
+  // conditionals it is resolved against live state in toMutations.
+  {
+    re: /^draw cards equal to the greatest power among (.+?) you control\.?$/i,
+    build: (m) => {
+      const raw = m[1].trim().toLowerCase().replace(/\bcreatures?\b/, '').trim();
+      return { kind: 'draw', who: 'you', variable: 'greatestPower', filter: raw || null };
+    }
+  },
+
+  // Pump
+  {
+    re: /^target (.+?) gets ([+-]\d+)\s*\/\s*([+-]\d+)(?: until end of turn)?/i,
+    build: (m) => ({
+      kind: 'pump', target: m[1].trim(),
+      power: parseInt(m[2], 10), toughness: parseInt(m[3], 10), duration: 'endOfTurn'
+    })
+  }
+];
+
+/**
+ * "destroy all X" → a DESTROY_ALL filter, or null when the wording asks for
+ * something the filter vocabulary cannot express.
+ *
+ * DESTROY_ALL understands { types, side, mvMax, mvMin, toughnessMax }. It has
+ * no concept of "nonland", "non-Human", "with flying", "you don't control",
+ * or any other exclusion, so those must NOT be smuggled through as a bogus
+ * type — a filter that matches nothing still reports the spell as resolved.
+ */
+function parseWipeFilter(raw) {
+  let text = String(raw).toLowerCase().trim();
+
+  // Controller qualifier, stripped before the type is read.
+  let side = 'both';
+  const controlMatch = text.match(/\s+(you control|your opponents? controls?|each opponent controls?)$/);
+  if (controlMatch) {
+    side = /you control/.test(controlMatch[1]) ? 'self' : 'opponent';
+    text = text.slice(0, controlMatch.index).trim();
+  }
+
+  const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'permanent', 'battle'];
+
+  // 0.7.13 — a COMPOUND type filter: "Destroy all artifacts and enchantments"
+  // (Cleansing Nova mode 2).
+  //
+  // THE APPLIER IS THE AUTHORITY, and it could already do this: DESTROY_ALL's
+  // `filter.types` has been read DISJUNCTIVELY (`types.some(...)`,
+  // mutations.js) since it was written, and the emitter below was collapsing it
+  // to a one-element array. So this promises the applier nothing new — which is
+  // the only ground on which widening this filter is allowed at all, after
+  // 0.3.2's Ruinous Ultimatum shipped as a confident no-op.
+  //
+  // Three placement facts, each measured rather than reasoned:
+  //  * AFTER the controller strip above, so ONE trailing qualifier covers both
+  //    halves ("all artifacts and enchantments you control"). A PER-HALF
+  //    qualifier leaves a half that is not a bare type, and the sentence
+  //    refuses whole — which is what keeps In Garruk's Wake refused.
+  //  * BEFORE the `non-` loop below, because `notTypes` is a SINGLE GLOBAL
+  //    exclusion in the applier: merged across a compound it would silently
+  //    apply to the other half too. A compound carrying an exclusion refuses.
+  //  * " and " only, never " or ". Nothing prints "destroy all X or Y", and
+  //    widening to `or` would let the overload converter turn a "destroy target
+  //    A or B" clause into a two-type wipe.
+  const parts = text.split(/\s+and\s+(?:all\s+)?/);
+  if (parts.length > 1) {
+    const types = [];
+    for (const part of parts) {
+      const one = part.trim().replace(/s$/, '');
+      if (!TYPES.includes(one)) return null;
+      types.push(one);
+    }
+    return { kind: 'wipe', filter: types, side };
+  }
+
+  // 0.6.0 E4 — type EXCLUSIONS. "nonartifact creatures" (Their Name Is
+  // Death) and "nonland permanents" (Ruinous Ultimatum — the governing
+  // principle's poster card) were refused since 0.3.2 because DESTROY_ALL
+  // had no notTypes; now it does, so the prefix parses. An exclusion word
+  // that is not a plain type still refuses ("non-Human" stays out — the
+  // filter cannot express subtypes).
+  const notTypes = [];
+  let ex;
+  while ((ex = text.match(/^non-?([a-z]+)\s+/))) {
+    if (!TYPES.includes(ex[1])) return null;
+    notTypes.push(ex[1]);
+    text = text.slice(ex[0].length).trim();
+  }
+
+  const singular = text.replace(/s$/, '');
+  if (!TYPES.includes(singular)) return null; // adjectives, subtypes
+
+  // 'self'/'opponent' are relative to the spell's controller, which toMutations
+  // resolves — the filter itself only speaks 'player'/'ai'/'both'.
+  return { kind: 'wipe', filter: singular, side, ...(notTypes.length > 0 ? { notTypes } : {}) };
+}
+
+/**
+ * One sentence -> one or more atoms.
+ *
+ * 0.3.3 U2 — REMAINDER AWARENESS. Templates are anchored at the start but most
+ * are not anchored at the end, so a template used to match a prefix and the
+ * rest of the sentence vanished without trace:
+ *
+ *   "Draw two cards, then discard two cards"   -> draw 2.   Discard dropped.
+ *   "you gain 2 life and draw two cards"       -> gain 2.   Draw dropped.
+ *   "Draw two cards and create two Treasure tokens" -> draw 2. Tokens dropped.
+ *
+ * Twenty-odd cards across the four measured decks were affected; Cloudblazer
+ * and Archon of Cruelty were doing half their ETB in real games. This is the
+ * silent-drop failure the ladder exists to prevent, so the rule is now:
+ *
+ *   **a template that consumes only part of a sentence must let the remainder
+ *   parse too, or the WHOLE sentence is unparsed.**
+ *
+ * Half a sentence is worse than none — the enactor can read the whole thing,
+ * and it cannot know which half we already did.
+ */
+const SUBJECT_PREFIX = {
+  each: 'each player ',
+  opponent: 'each opponent ',
+  you: 'you '
+};
+
+// Oracle text conjugates for its subject ("Its controller CREATES a token").
+// Removing the subject leaves a third-person verb that no template matches,
+// since every template is written in the imperative. This is the mirror image
+// of SUBJECT_PREFIX above, which adds a subject back onto a bare tail.
+const THIRD_PERSON = {
+  creates: 'create', draws: 'draw', gains: 'gain', loses: 'lose',
+  discards: 'discard', sacrifices: 'sacrifice', puts: 'put', exiles: 'exile',
+  destroys: 'destroy', shuffles: 'shuffle', mills: 'mill', taps: 'tap',
+  untaps: 'untap', returns: 'return', searches: 'search'
+};
+
+const deconjugate = (text) =>
+  String(text || '').replace(/^(\w+)/, (verb) => THIRD_PERSON[verb.toLowerCase()] || verb);
+
+// ---------------------------------------------------------------------------
+// Search / tutors (0.3.4 V1)
+// ---------------------------------------------------------------------------
+//
+// 31 of the 200 most-played Commander cards say "search your library", and 22
+// were already covered — fetchlands by landEntry.js, Cultivate and friends by
+// named registry entries. Checking that first is what kept this from being a
+// pile of templates for cards that already work. The remaining 9 are the
+// target, and they differ from each other in exactly one way: WHERE the card
+// goes. Demonic Tutor and Vampiric Tutor have near-identical text and put the
+// card in opposite places.
+//
+// So the destination is parsed, not assumed, and a search whose destination
+// cannot be placed refuses outright.
+
+const LAND_SUBTYPES = ['plains', 'island', 'swamp', 'mountain', 'forest'];
+const CARD_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery',
+  'planeswalker', 'land', 'battle'];
+// 0.6.0 E3 — tutors with a NON-land subtype filter ("Search your library for
+// a Construct card" — Scrapyard Recombiner). A CLOSED list on purpose, like
+// AFFINITY_COUNTERS: an unrecognised word must refuse the search rather than
+// become a filter that matches nothing — or worse, an adjective
+// ("nonlegendary", a colour) silently read as a creature type.
+// 0.6.2 G2 — legend names that appear INSIDE a printed filter list, as
+// opposed to creature types. Grows by measurement, one card at a time; see the
+// note in parseSearchFilter for why this cannot be a heuristic.
+const TUTOR_NAMES = ['tyvar'];
+
+const TUTOR_SUBTYPES = [
+  'construct', 'golem', 'thopter', 'myr', 'equipment', 'vehicle', 'aura',
+  'elf', 'goblin', 'zombie', 'vampire', 'merfolk', 'human', 'wizard',
+  'cleric', 'warrior', 'soldier', 'knight', 'rogue', 'pirate', 'dragon',
+  'demon', 'angel', 'spirit', 'elemental', 'giant', 'sliver', 'dinosaur',
+  'cat', 'dog', 'bird', 'rat', 'squirrel', 'insect', 'spider', 'snake',
+  'serpent', 'kraken', 'saga', 'gate'
+];
+
+/**
+ * The filter phrase between "for" and "card" -> an explicit descriptor the
+ * search UI and the AI heuristic both read. Returns null for wording this
+ * cannot represent faithfully.
+ *
+ *   "a card"                              -> { any: true }
+ *   "a basic land"                        -> { types: ['land'], basicOnly: true }
+ *   "an artifact or enchantment"          -> { types: ['artifact','enchantment'] }
+ *   "a Plains, Island, Swamp, or Mountain"-> { subtypes: [...] }
+ */
+const parseSearchFilter = (phrase) => {
+  // The article strip needs a word BOUNDARY, not trailing whitespace: Demonic
+  // Tutor's filter phrase is the single word "a" ("search your library for a
+  // card"), and requiring a space after the article refused the two most
+  // played tutors in the format.
+  let t = String(phrase || '').toLowerCase().trim()
+    .replace(/\bcards?\b/g, '')
+    .replace(/^(?:up to \w+|a|an|one|two|three)\b\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!t) return { any: true };
+
+  const basicOnly = /\bbasic\b/.test(t);
+  t = t.replace(/\bbasic\b/g, '').trim();
+  if (!t) return { types: ['land'], basicOnly: true };
+
+  // Split on the printed "or" / comma list.
+  const parts = t.split(/,|\bor\b/).map(s => s.trim()).filter(Boolean);
+  if (parts.length === 0) return { any: true };
+
+  const subtypes = parts.filter(p => LAND_SUBTYPES.includes(p));
+  if (subtypes.length === parts.length) {
+    return { subtypes, types: ['land'], basicOnly };
+  }
+  const types = parts.filter(p => CARD_TYPES.includes(p));
+  if (types.length === parts.length) return { types, basicOnly };
+
+  // 0.6.0 E3 — a non-land subtype filter ("a Construct card"). The subtypes
+  // field already drives matchesSearchFilter's type-line check; only the
+  // closed vocabulary was missing.
+  const tutorSubtypes = parts.filter(p => TUTOR_SUBTYPES.includes(p));
+  if (tutorSubtypes.length === parts.length) {
+    return { subtypes: tutorSubtypes, basicOnly };
+  }
+
+  // 0.6.2 G2 — a legend NAME in the list ("an Elf, Warrior, or Tyvar card").
+  // Kaldheim prints these, and Harald leads the house Elves deck, so refusing
+  // the whole filter over one word costs a real card.
+  //
+  // A CLOSED LIST, like every other vocabulary here, and the E3 test is why:
+  // it pins that "a Lhurgoyf card" must still refuse. Capitalisation cannot
+  // tell an unrecognised creature TYPE from a legend NAME — Lhurgoyf and Tyvar
+  // are both single capitalised words, and reading Lhurgoyf as a name would
+  // match cards with it in their title rather than cards of that type. Guessing
+  // in this direction is the over-claim, so anything not on the list refuses.
+  const rest = parts.filter(p => !tutorSubtypes.includes(p) && !types.includes(p));
+  if (rest.length > 0 && rest.every(p => TUTOR_NAMES.includes(p))) {
+    return {
+      ...(tutorSubtypes.length > 0 ? { subtypes: tutorSubtypes } : {}),
+      ...(types.length > 0 ? { types } : {}),
+      names: rest,
+      basicOnly
+    };
+  }
+
+  return null; // an adjective or restriction this cannot express
+};
+
+/**
+ * A whole "search your library …" sentence -> a search atom, or null.
+ *
+ * The destination is found by scanning the entire sentence rather than by
+ * position, because oracle text puts it on either side of the shuffle:
+ *   "…put that card into your hand, then shuffle"
+ *   "…then shuffle and put that card on top"
+ */
+function parseSearchSpec(filterPhrase, sentence) {
+  const s = String(sentence || '').toLowerCase();
+  const filter = parseSearchFilter(filterPhrase);
+  if (!filter) return null;
+
+  // 0.6.0 E4 — "up to N" cards to ONE destination is expressible (Buried
+  // Alive: the modal's slot already takes a count, and taking fewer is the
+  // player's call). What still refuses: an exact plural ("two cards" must
+  // find exactly two — the UI cannot force it) and any search whose finds
+  // SPLIT across destinations (Cultivate: one to battlefield, one to hand),
+  // which the destination scan below catches by seeing two of them.
+  const phrase = filterPhrase.toLowerCase();
+  const upTo = phrase.match(/\bup to (two|three|four|\d+)\b/);
+  const amount = upTo ? (toCount(upTo[1]) ?? 1) : 1;
+  if (!upTo && /\btwo\b|\bthree\b/.test(phrase)) return null;
+
+  // Both persons, because 0.4.3 Z1 reads searches the OPPONENT performs:
+  // Path to Exile says "into their hand" where Demonic Tutor says "into your
+  // hand". Same destination, and a card whose destination cannot be placed
+  // still refuses outright.
+  const DEST_RES = [
+    ['battlefield', /onto the battlefield/],
+    ['hand', /into (?:your|their) hand/],
+    ['top', /on top(?: of (?:your|their) library)?/],
+    ['graveyard', /into (?:your|their) graveyard/]
+  ];
+  const hits = DEST_RES.filter(([, re]) => re.test(s));
+  if (hits.length !== 1) return null;   // none, or a Cultivate-style split
+  const destination = hits[0][0];
+
+  return {
+    kind: 'search',
+    filter,
+    destination,
+    tapped: destination === 'battlefield' && /\btapped\b/.test(s),
+    amount
+  };
+}
+
+/**
+ * The single modal clause on a card, if it is fully readable and is the only
+ * thing the card does. Like search, a modal alongside other effects cannot be
+ * ordered correctly across the request/mutation split, so it refuses.
+ */
+export const soleModalClause = (card) => {
+  const all = compileAbilities(card).filter(a =>
+    a.kind !== 'property' && a.kind !== 'altCast' && a.kind !== 'additionalCost');
+  if (all.length !== 1) return null;
+  const modal = all[0];
+  if (modal.kind !== 'modal' || modal.confidence === 'unparsed') return null;
+  return modal;
+};
+
+/**
+ * 0.6.2 G4 — the modal clause carried by an ABILITY (a trigger or an activated
+ * ability), rather than by a spell. Returns the ability itself when its modes
+ * are all readable, so it can be handed to the same `modalChoiceRange` /
+ * `modalMutations` / `modalTargetSpecs` the spell rung uses — one modal
+ * implementation, two entry points.
+ *
+ * All-or-nothing per mode, the same rule modal spells are held to: a player
+ * could have picked the unreadable one.
+ */
+export const modalAbilityClause = (ability) => {
+  if (!ability || !Array.isArray(ability.modes) || ability.modes.length === 0) return null;
+  if (ability.kind !== 'triggered' && ability.kind !== 'activated') return null;
+  if (ability.confidence === 'unparsed') return null;
+  return ability;
+};
+
+/**
+ * How many modes may be chosen — a RANGE, not a count.
+ *
+ * "Choose one or more" is a minimum of one, not "choose all of them", and
+ * "you may choose both instead" is permission rather than obligation. Treating
+ * either as an exact count locks the player out: Farewell sat at a disabled
+ * "Resolve (2 / 4)" until this was a range.
+ */
+export const modalChoiceRange = (modal, state, controller) => {
+  if (!modal) return { min: 0, max: 0 };
+  const total = modal.modes.length;
+  if (modal.choose === 'any') return { min: 1, max: total };
+  if (modal.bothIfCommander) {
+    const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    if ((state?.[fieldKey] || []).some(c => c.isCommander)) {
+      return { min: 1, max: Math.min(2, total) };
+    }
+  }
+  const n = Math.min(modal.choose, total);
+  return { min: n, max: n };
+};
+
+/** The MAXIMUM number of modes choosable. Kept for callers that want one number. */
+export const modalChooseCount = (modal, state, controller) =>
+  modalChoiceRange(modal, state, controller).max;
+
+/**
+ * Mutations for a set of chosen mode indices. `targetsByMode` (optional) maps
+ * mode index -> targetId, so each targeted mode resolves against ITS OWN
+ * target — one shared ctx.targetId aimed every destroy mode at the same
+ * permanent, which is how Casualties of War "destroyed" one Sphere five times.
+ */
+export const modalMutations = (modal, indices, ctx, targetsByMode = null) =>
+  (indices || []).flatMap(i =>
+    toMutations({ effects: modal.modes[i]?.effects || [] },
+      targetsByMode && Object.prototype.hasOwnProperty.call(targetsByMode, i)
+        ? { ...ctx, targetId: targetsByMode[i] }
+        : ctx));
+
+/**
+ * Per-mode cast-time targeting specs for a sole modal clause, aligned by mode
+ * index: `{ legal, hint }` where the mode's effect targets a permanent, null
+ * where it does not (an untargeted mode needs no click). Returns null when the
+ * card is not a sole modal — callers fall back to the single-target flow.
+ * One target per mode: that is every printed mode this engine compiles today,
+ * and the stack item's `modeTargets` shape assumes it.
+ */
+export const modalTargetSpecs = (card) => {
+  const modal = soleModalClause(card);
+  return modal ? modeTargetSpecs(modal) : null;
+};
+
+/** The same per-mode specs for a modal ABILITY (0.6.2 G4). */
+export const modalAbilityTargetSpecs = (ability) => {
+  const modal = modalAbilityClause(ability);
+  return modal ? modeTargetSpecs(modal) : null;
+};
+
+const modeTargetSpecs = (modal) => modal.modes.map(mode => {
+  const atom = (mode.effects || []).find(e => TARGETING_KINDS[e.kind] && e.target);
+  return atom ? TARGETING_KINDS[atom.kind](atom) : null;
+});
+
+/**
+ * 0.4.3 Z5 — the single `chooseOne` on an ability, if the ability is nothing
+ * BUT that choice (plus its `optional` flag). Anything alongside it would have
+ * to be ordered around the answer, which the request/mutation split cannot
+ * express — the same rule search and reorder are held to.
+ */
+export const soleChoiceAtom = (ability) => {
+  const effects = ability?.effects || [];
+  const choices = effects.filter(e => e.kind === 'chooseOne');
+  if (choices.length !== 1) return null;
+  if (effects.some(e => e.kind !== 'chooseOne')) return null;
+  return choices[0];
+};
+
+/** Mutations for one chosen option of a `chooseOne` atom. */
+export const choiceOptionMutations = (choice, index, ctx) =>
+  toMutations({ effects: choice?.options?.[index] || [] }, ctx);
+
+/** Does a library card satisfy a parsed search filter? */
+export const matchesSearchFilter = (card, filter) => {
+  if (!filter || filter.any) return true;
+  const typeLine = String(card?.typeLine || '').toLowerCase();
+  const name = String(card?.name || '').toLowerCase();
+  if (filter.basicOnly && !typeLine.includes('basic')) return false;
+  if (filter.types && filter.types.length > 0) {
+    if (!filter.types.some(t => typeLine.includes(t))) return false;
+  }
+  // 0.6.2 G2 — subtypes and NAMES are one disjunctive pool, because the
+  // printed filter is one list: "an Elf, Warrior, or Tyvar card" is satisfied
+  // by any of the three. `types` and `basicOnly` stay conjunctive qualifiers
+  // ("a basic LAND card" is both). With no `names` — every filter written
+  // before this — the pool is exactly the old subtype check.
+  const pool = [
+    ...(filter.subtypes || []).map(sub => () => typeLine.includes(sub) || name === sub),
+    ...(filter.names || []).map(n => () => name.includes(n))
+  ];
+  if (pool.length > 0 && !pool.some(test => test())) return false;
+  return true;
+};
+
+/**
+ * The single compiled search on an ability, if it is the ONLY thing that
+ * ability does. Anything alongside it would need the search's result before it
+ * could be ordered correctly, and the request/mutation split cannot express
+ * that — so a mixed clause stays on the enactor.
+ */
+// 0.4.2 Y3 — riders the SEARCH rung can service by itself.
+//
+// 0.3.4 V1's rule is unchanged and non-negotiable: a search atom is
+// serviceable only by the search rung, and if that rung declines, nobody may
+// (Vampiric Tutor once paid 2 life and never searched). What changes is what
+// the rung ACCEPTS. A life payment needs no decision and no second UI — the
+// search request already carries a `lifeCost` for fetch lands — so refusing
+// the whole card over it left Vampiric, Imperial Seal and Grim Tutor
+// executing nothing at all.
+//
+// Anything else still refuses the card outright. Widening this set is how a
+// tutor comes to half-resolve, which is worse than delegating it.
+//
+// 0.4.3 Z1 adds the two REMOVAL riders, and they are a different kind of
+// rider from `life`: a life payment is CHARGED by the request itself, while a
+// removal must be APPLIED as a mutation before the request is issued (Path to
+// Exile exiles the creature, and only then does its controller go looking for
+// a land). They ride out in `riderEffects` for the caller to emit.
+//
+// The safety rule that comes with them is the 0.4.2 Y9 lesson stated as code:
+// **a rider this set accepts must actually be executed.** `generic-removal`
+// claimed five cards' riders and silently skipped them, which reported success
+// while handing somebody a better deal than the one printed. So the caller
+// emits `riderEffects` and refuses the whole card if they produce no
+// mutations — see resolution.js.
+const SERVICEABLE_SEARCH_RIDERS = new Set(['life', 'exileTarget', 'destroy']);
+
+export const soleSearchSpec = (abilities) => {
+  const all = (abilities || []).flatMap(a => a.effects || []);
+  const searches = all.filter(e => e.kind === 'search');
+  if (searches.length !== 1) return null;
+  const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle');
+  if (others.some(e => !SERVICEABLE_SEARCH_RIDERS.has(e.kind))) return null;
+  // Only life LOSS, which is a cost. A life gain rider would have to be
+  // applied rather than charged, and the request has nowhere to put it — so
+  // refuse instead of silently dropping the upside.
+  if (others.some(e => e.kind === 'life' && !(typeof e.amount === 'number' && e.amount < 0))) return null;
+  const lifeCost = others
+    .filter(e => e.kind === 'life')
+    .reduce((n, e) => n + Math.abs(e.amount), 0);
+  const riderEffects = others.filter(e => e.kind !== 'life');
+  return { ...searches[0], lifeCost, riderEffects };
+};
+
+// 0.4.3 Z3 — riders the REORDER rung services itself, applied AFTER the order
+// is chosen. Ponder is the shape: look at three, put them back in any order,
+// you may shuffle, draw a card. The shuffle and the draw are both ordinary
+// mutations and both must happen after the decision, or Ponder draws the card
+// the player just chose to bury.
+//
+// Deliberately tiny, for the same reason SERVICEABLE_SEARCH_RIDERS is: every
+// kind added here is a kind the rung promises to execute, and a rider claimed
+// but not executed is the 0.4.2 Y9 failure.
+const SERVICEABLE_REORDER_RIDERS = new Set(['shuffle', 'draw']);
+
+/**
+ * The single compiled top-of-library reorder, if the rung can service the
+ * whole card. Returns the atom plus `thenEffects` — what runs once the player
+ * has answered, in printed order.
+ */
+export const soleReorderSpec = (abilities) => {
+  const all = (abilities || []).flatMap(a => a.effects || []);
+  const reorders = all.filter(e => e.kind === 'reorderTop');
+  if (reorders.length !== 1) return null;
+  const others = all.filter(e => e.kind !== 'reorderTop');
+  if (others.some(e => !SERVICEABLE_REORDER_RIDERS.has(e.kind))) return null;
+  return { ...reorders[0], thenEffects: others };
+};
+
+/**
+ * 0.7.7 H1 — "twenty or more cards in your graveyard" -> a graveyard-SIZE
+ * condition, the first this compiler can read for any zone but the
+ * battlefield. Cemetery Tampering's upkeep payoff is gated on it, and without
+ * a reader the whole sentence stayed `unparsed`, which took the readable mill
+ * beside it down with it (architecture rule 9 refuses the ability whole).
+ *
+ * Narrow in the same way its battlefield sibling is: a plain count of CARDS.
+ * "twenty or more creature cards in your graveyard" is a different question
+ * and returns null rather than being answered as if the filter were not there.
+ */
+const parseGraveyardCondition = (text, whose) => {
+  const m = String(text || '').toLowerCase().trim()
+    .match(new RegExp(`^${COUNT_RE} or more cards?$`, 'i'));
+  if (!m) return null;
+  const n = toCount(m[1]);
+  if (n === null || n === 'X') return null;
+  return { kind: 'graveyardCount', min: n, who: /opponent/i.test(whose || '') ? 'opponent' : 'you' };
+};
+
+/**
+ * "another Elf" / "an artifact" / "three or more artifacts" ->
+ * { filter, min, another } — or null when the wording is beyond this.
+ *
+ * Deliberately narrow: ONE type or subtype word, an optional count, and an
+ * optional "another". Compound conditions ("a Swamp or a Forest") are refused,
+ * because a condition read half-right fires an effect that should not happen —
+ * and unlike a mis-parsed effect there is nothing in the log to notice.
+ */
+const parseControlCondition = (text) => {
+  const t = String(text || '').trim().toLowerCase().replace(/\.$/, '');
+
+  // "three or more artifacts" FIRST — the "or" here is part of the count, not
+  // a compound condition. Checking the compound guard before this rejected
+  // every metalcraft/threshold card, Dispatch included.
+  let m = t.match(new RegExp(`^${COUNT_RE} or more ([\\w-]+?)s?$`, 'i'));
+  if (m) {
+    const n = toCount(m[1]);
+    return n === null || n === 'X' ? null : { filter: m[2], min: n, another: false };
+  }
+
+  // A genuine compound ("a Swamp or a Forest", "an artifact and a creature")
+  // is beyond this, and a half-read condition fires an effect that should not
+  // happen — with nothing in the log to notice.
+  if (/\bor\b|\band\b/.test(t)) return null;
+
+  m = t.match(/^(another|an|a)\s+([\w-]+?)s?$/i);
+  if (m) return { filter: m[2], min: 1, another: m[1].toLowerCase() === 'another' };
+  return null;
+};
+
+/**
+ * The condition on a free cast. "you control a commander" / "you control your
+ * commander" is its own kind — a commander is not a type line, it is the
+ * `isCommander` flag — so it does not go through parseControlCondition.
+ * Anything else returns null and the spell is simply hard-cast.
+ */
+const parseCastCondition = (text) => {
+  const t = String(text || '').toLowerCase().trim();
+  if (/^you control (?:a|your) commander$/.test(t)) return { kind: 'controlCommander' };
+  const control = t.match(/^you control (.+)$/);
+  if (control) {
+    const parsed = parseControlCondition(control[1]);
+    if (parsed) return { kind: 'controlCount', ...parsed };
+  }
+  return null;
+};
+
+/**
+ * The free-cast option on a card, if it has one this engine can evaluate.
+ * Returns `{ condition }` or null.
+ */
+export const freeCastOption = (card) => {
+  const clause = compileAbilities(card).find(a => a.kind === 'altCast' && a.freeCastCondition);
+  return clause ? { condition: clause.freeCastCondition } : null;
+};
+
+/**
+ * May this card be cast for free right now? Free is strictly better than
+ * paying — there is no downside to decline — so callers take it automatically,
+ * the same reasoning 0.3.3 U4 uses for "you may <upside>".
+ */
+/**
+ * 0.4.2 Y7 — the overload cost printed on a card, or null.
+ *
+ * The rewrite it implies ("replace all instances of `target` with `each`") is
+ * applied by `overloadEffects` rather than by editing the card's text, so the
+ * normal cast and the overloaded cast compile from exactly the same source and
+ * cannot drift apart.
+ */
+export const overloadCost = (card) =>
+  compileAbilities(card).find(a => a.kind === 'altCast' && a.overloadCost)?.overloadCost || null;
+
+/**
+ * The compiled spell effects of `card` as they resolve when OVERLOADED: every
+ * single-target atom becomes its mass equivalent.
+ *
+ * Only the shapes with a real mass counterpart are converted. Anything else
+ * returns null and the caller must refuse the overload — an overload that
+ * quietly resolves as a single target is the confident wrong answer, and an
+ * eight-mana Cyclonic Rift that bounces one creature is a disaster the player
+ * cannot undo.
+ */
+export const overloadEffects = (card) => {
+  const abilities = compiledSpellEffects(card);
+  if (abilities.length === 0) return null;
+  const converted = [];
+  for (const ability of abilities) {
+    const effects = [];
+    for (const e of (ability.effects || [])) {
+      if (e.kind === 'bounce') effects.push({ kind: 'massBounce', filter: e.target });
+      // 0.7.12 Z3 — a clause that is genuinely nothing stays nothing when
+      // overloaded. Without this arm, teaching the compiler Damn's
+      // can't-be-regenerated rider would have made the card compile and STILL
+      // refuse the overload, one line further down.
+      else if (e.kind === 'noop') effects.push(e);
+      // 0.7.12 Z3 — the mass form of `destroy` is the `wipe` atom the compiler
+      // already owns, and `toMutations` already turns into DESTROY_ALL. Until
+      // now `bounce` was the ONLY atom with a mass counterpart, so overload
+      // reached exactly one card in Magic (Cyclonic Rift) out of twenty-eight.
+      //
+      // Routing through parseWipeFilter is what keeps this honest: a filter
+      // DESTROY_ALL cannot express — Vandalblast's "artifact you don't
+      // control", Break the Ice's "land that is snow" — comes back null and the
+      // overload is refused, rather than becoming a wipe that hits the wrong
+      // set. That is the 0.3.2 Ruinous Ultimatum lesson, and it is the reason
+      // this converts through the filter parser instead of trusting `e.target`.
+      else if (e.kind === 'destroy' && !e.optional) {
+        const wipe = parseWipeFilter(e.target);
+        if (!wipe) return null;
+        effects.push(wipe);
+      }
+      else return null;                       // no known mass form — refuse
+    }
+    converted.push({ ...ability, effects });
+  }
+  return converted;
+};
+
+/**
+ * 0.6.0 E12a — may `controller` cast this card from where it currently
+ * sits in EXILE? The permission stamped by an impulse exile is only worth
+ * anything while the card is still in the exile pile it was stamped in:
+ * the stamp rides the card object, and a card object outlives its zone
+ * (it resolves, it dies, it gets recurred). The review drove the
+ * consequence — a spent Doom Blade sitting stamped in a graveyard offered
+ * CAST FREE forever. One answer, consulted by every read site, so the
+ * zone check cannot be forgotten at one of them.
+ */
+export const castableFromExile = (card, state, controller) => {
+  if (!card || card.castPermission?.by !== controller) return false;
+  // 0.6.2 G1 — a window that has closed is not a permission any more. The
+  // end-of-turn sweep strips lapsed stamps, but this is the answer every read
+  // site consults, and a stamp can reach a read site the sweep never saw: a
+  // match saved mid-window and resumed, or a scenario built by hand. Same
+  // reasoning as the zone check below — one answer, so it cannot be forgotten
+  // at one of them.
+  if (permissionLapsed(card.castPermission, state)) return false;
+  return ['playerExile', 'aiExile']
+    .some(k => (state?.[k] || []).some(c => c.instanceId === card.instanceId));
+};
+
+/**
+ * 0.7.2 — the Arena-style hand surface: every card `controller` may cast or
+ * play RIGHT NOW from a zone other than their hand, tagged with the zone it
+ * actually sits in so the hand fan can dress it in that zone's colour.
+ * Exile is the only zone the engine grants today (the impulse castPermission
+ * above) — and a permission for one side routinely sits in the OTHER side's
+ * pile (E12a: exile is owner-keyed, Villainous Wealth casts out of the
+ * opponent's), so both piles are scanned and castableFromExile re-checks
+ * membership. A graveyard mechanic (flashback, escape, unearth…) joins as a
+ * second entry here, not as a second surface.
+ */
+/**
+ * 0.7.6 V6 — a spell whose targets are "any number of target …" (the Strive
+ * family: Launch the Fleet, and the seven other variable-target cards in the
+ * corpus).
+ *
+ * NOTHING in this engine can serve one: there is no variable-length target
+ * session (only the mode-bound modal one), no channel for a granted quoted
+ * ability, and no `attacking` field on CREATE_TOKEN — three absent layers,
+ * measured. The enactor cannot cover for it either, because GRANT_TEMP is
+ * scripted-only and outside the LLM's vocabulary.
+ *
+ * So the card is refused at CAST time, out loud. Reported live as "Launch the
+ * Fleet also did not allow me to select one or more targets" — what the
+ * player actually saw was the enactor correctly ruling "0 targets" on a
+ * targeted spell nobody had asked them to aim, and their card going to the
+ * graveyard. Rule 9 says a rung must not claim what it cannot execute; a
+ * refusal the player can read beats a spell that eats itself.
+ */
+export const needsVariableTargets = (card) => {
+  // 0.7.6 review — the SPELL's own text only. Reading the whole card refused
+  // any PERMANENT whose ABILITY happens to say it: Perpetual Timepiece
+  // ("{2}, Exile this artifact: Shuffle any number of target cards…") and
+  // Ancient Brass Dragon, both in the user's own deck, became uncastable
+  // with a message that misdescribed them. An activated or triggered ability
+  // asks for its targets on its own rung, not at cast time.
+  const tl = String(card?.typeLine || '').toLowerCase();
+  if (!/\binstant\b|\bsorcery\b/.test(tl)) return false;
+  return /\bany number of target\b/i.test(String(card?.rulesText || ''));
+};
+
+/**
+ * 0.7.9 X6 — can this card be cast from a GRAVEYARD, and for what?
+ *
+ * Reported live: "Faithless Looting in graveyard with no indication it can be
+ * cast from there", by a player holding zero cards. The parser was never the
+ * gap — `compileAbilities` has yielded `{kind:'activated', keyword:'flashback',
+ * confidence:'exact'}` with a parsed cost for a long time. The gap is that the
+ * ghost hand is a view over one permission MECHANISM (`castPermission`, stamped
+ * by impulse exile) rather than over the question "can this be cast from where
+ * it is", so a graveyard card with printed flashback is invisible by
+ * construction.
+ *
+ * DELIBERATELY NARROW, and the narrowness is a loop guard, not timidity.
+ * Flashback exiles the card on resolution (CR 702.34a); miss that and the card
+ * returns to the graveyard castable again, forever. Disposal happens at seven
+ * different sites in this codebase, and only ONE of them — the compiled-spell
+ * path — is patched by this change. So the option is offered only for a card
+ * whose disposal provably goes through that path:
+ *
+ *   `compiledSpellEffects(card).length > 0`
+ *
+ * Measured over the corpus, that admits exactly Faithless Looting. Unburial
+ * Rites and Momentary Blink are excluded because a REGISTRY entry serves them
+ * and returns a request, so their disposal is the UI handler's unconditional
+ * graveyard push — flashback there would be unbounded {3}{W} reanimation.
+ * Ignite the Future is excluded because it falls to the enactor. Widening this
+ * gate means patching the other six sites first; the countered-fizzle path is
+ * the one a reviewer finds and the graveyardPick handler is the one that bites.
+ *
+ * A flashback line carrying any NON-mana cost also refuses — "Flashback—{1}{B},
+ * Sacrifice a creature" is a cost this returns no shape for.
+ */
+export const graveyardCastOption = (card) => {
+  const fb = compileAbilities(card).find(a => a.kind === 'activated' && a.keyword === 'flashback');
+  if (!fb) return null;
+  const costs = fb.costs || [];
+  if (costs.length !== 1 || costs[0].kind !== 'mana' || !costs[0].cost) return null;
+  if (compiledSpellEffects(card).length === 0) return null;
+  return { keyword: 'flashback', cost: costs[0].cost, exileOnResolve: true };
+};
+
+/**
+ * Every card `controller` may cast or play RIGHT NOW from a zone other than
+ * their hand, tagged with the zone it sits in so the hand fan can dress it in
+ * that zone's colour.
+ *
+ * 0.7.9 X6 — the graveyard arm. Own pile only: flashback reads "from YOUR
+ * graveyard", and since owner is stamped and never inferred (architecture rule
+ * 8) `playerGraveyard` holds only that player's cards — so the two-pile scan
+ * the exile arm needs would be wrong here, not merely redundant.
+ */
+export const ghostHandEntries = (state, controller) => {
+  const exiled = ['playerExile', 'aiExile']
+    .flatMap(k => state?.[k] || [])
+    .filter(c => castableFromExile(c, state, controller))
+    .map(card => ({ card, zone: 'exile' }));
+  const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+  const buried = (state?.[graveKey] || [])
+    .map(card => ({ card, zone: 'graveyard', option: graveyardCastOption(card) }))
+    .filter(e => e.option);
+  return [...exiled, ...buried];
+};
+
+export const canCastFree = (card, state, controller) => {
+  const option = freeCastOption(card);
+  if (!option) return false;
+  const { condition } = option;
+  if (condition.kind === 'controlCommander') {
+    const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    return (state?.[fieldKey] || []).some(c => c.isCommander);
+  }
+  if (condition.kind === 'controlCount') return evaluateCondition(state, condition, controller, card);
+  return false;
+};
+
+/**
+ * Is a control-condition true right now? Counts permanents on the controller's
+ * battlefield whose type line mentions the filter word, which covers both card
+ * types ("artifact") and creature subtypes ("Elf").
+ */
+export const evaluateCondition = (state, condition, controller, sourceCard) => {
+  if (!condition) return false;
+  // 0.7.7 H1 — the graveyard arm lives HERE, next to the battlefield one, so
+  // there is one answer to "did this condition hold" rather than a copy at each
+  // call site. CORRECTED by the 0.7.7 review, which checked the claim this
+  // comment used to make: there are exactly TWO non-test callers, and only one
+  // of them can reach a `graveyardCount`. `canCastFree` (just above) dispatches
+  // on `kind === 'controlCount'` and returns false otherwise, so a graveyard
+  // condition never arrives there — a free-cast gated on graveyard size would
+  // need that arm widened too. The conditional atom's emitter is the real
+  // consumer today. No shape helper calls this at all.
+  if (condition.kind === 'graveyardCount') {
+    const mine = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+    const theirs = controller === 'player' ? 'aiGraveyard' : 'playerGraveyard';
+    return (state?.[condition.who === 'opponent' ? theirs : mine] || []).length >= (condition.min ?? 1);
+  }
+  // 0.7.12 Z5 — "if an opponent lost 3 or more life this turn" (Davros, Dalek
+  // Creator). The tracker this waited on shipped in 0.6.7 M3 —
+  // `state.lifeLostThisTurn`, maintained at the one applier every life change
+  // goes through and reset on every turn advance — and nothing came back to
+  // collect it, so the clause went on refusing for two more releases.
+  if (condition.kind === 'lifeLost') {
+    const lost = state?.lifeLostThisTurn;
+    // No tracker in the state (a pure parse, the coverage probe) is unknowable,
+    // not false — but the caller treats false as "condition not met", and for
+    // this atom that is the narrowing direction: nothing happens.
+    if (!lost) return false;
+    const opponent = controller === 'player' ? 'ai' : 'player';
+    return (lost[condition.who === 'opponent' ? opponent : controller] || 0) >= (condition.min ?? 1);
+  }
+  const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  const want = String(condition.filter || '').toLowerCase();
+  if (!want) return false;
+  const count = (state?.[fieldKey] || []).filter(c => {
+    if (condition.another && sourceCard && c.instanceId === sourceCard.instanceId) return false;
+    return String(c.typeLine || '').toLowerCase().includes(want);
+  }).length;
+  return count >= (condition.min ?? 1);
+};
+
+// Effect atoms that COST their controller something. "You may <upside>" can be
+// auto-taken; "You may <cost>" cannot, because the answer is a real decision.
+const isSelfCost = (atom) =>
+  (atom.kind === 'discard' && atom.who !== 'opponent') ||
+  (atom.kind === 'life' && atom.amount < 0 && atom.who !== 'opponent') ||
+  atom.kind === 'sacrifice';
+
+/**
+ * 0.6.0 E10a — one villainous-choice OPTION. "That player …" re-anchors
+ * the subject to the FACING opponent (tagged who:'facingOpponent'); a
+ * bare option keeps the controller as its subject ("You draw a card",
+ * "you may put a … card from your hand …"). An unreadable option returns
+ * null and the whole sentence refuses — a choice the opponent cannot
+ * actually make both halves of is no choice at all.
+ */
+const parseVillainousOption = (text) => {
+  let t = String(text || '').trim().replace(/\.$/, '');
+  let facing = false;
+  const thatPlayer = t.match(/^that (?:player|opponent)\s+(.+)$/i);
+  if (thatPlayer) {
+    facing = true;
+    t = deconjugate(thatPlayer[1].trim());
+  }
+  const atoms = parseSentence(t);
+  if (atoms.some(a => a.kind === 'unparsed')) return null;
+  return facing ? atoms.map(a => ({ ...a, who: 'facingOpponent' })) : atoms;
+};
+
+/**
+ * 0.6.2 — did a template SWALLOW a second clause it never compiled?
+ *
+ * A template's capture group takes the rest of the sentence, so a sentence that
+ * joins two effects lands entirely inside one atom's field:
+ *
+ *   Alibou     damage.target  = "any target and you scry X, where X is …"
+ *   Karazikar  tapTarget.target = "creature that player controls and goad it"
+ *   Palantír   counter.target = "Palantír of Orthanc and scry 2"
+ *
+ * The atom then executes its first half and the rest is gone — silently, and
+ * reported as a working card. This is the statics lesson (0.6.0 E1, a claim
+ * that drops a sibling restriction is not coverage) applied one level down, at
+ * the sentence.
+ *
+ * The discriminator is what follows the conjunction, and it has to be a
+ * discriminator rather than a ban, because a target LIST reads the same way:
+ *
+ *   Plague Spitter  "each creature and each player"                 — one effect
+ *   Magmaquake      "each creature without flying and each planeswalker"
+ *   Hornet Queen    token.keywords "flying and deathtouch"
+ *
+ * A new clause starts with a SUBJECT PRONOUN or an effect VERB; a continued
+ * list starts with a determiner or a noun. The verb list is closed, like every
+ * other vocabulary in this file, and grows by measurement.
+ */
+const parseSentence = (sentence, depth = 0) => {
+  if (depth > 6) return [{ kind: 'unparsed', raw: sentence }];
+
+  // 0.7.15 ZJ — a leading "Then" LINKS this sentence to the one before it and
+  // is never an effect of its own. The word is already stripped in three places
+  // downstream — the suffix walk, the conditional arm, and the villainous
+  // regex — and the sentence HEAD had no copy, so every template anchored with
+  // `^` missed a sentence that opened with it. Measured over the corpus: 13
+  // such clauses on 13 cards, of which exactly 2 become readable.
+  //
+  // The raw text of a refusal is restored to the ORIGINAL sentence, so an
+  // unparsed atom handed to the enactor still reads what the card prints.
+  const linked = sentence.replace(/^then\s+/i, '');
+  if (linked !== sentence) {
+    return parseSentence(linked, depth + 1)
+      .map(a => (a.kind === 'unparsed' ? { ...a, raw: sentence } : a));
+  }
+
+  // 0.3.3 U4 — optional effects. "You may create a 1/1 Elf token" is the
+  // single most common unreadable shape in the measured decks (54 clauses).
+  //
+  // Stripping "you may" and taking the effect follows precedent already in
+  // this file: the reanimate and regrowth templates carry `(?:you may\s+)?`
+  // and have since 0.3.1. It is safe ONLY for pure upside — a "may" whose
+  // effect costs the controller something is a real decision, and guessing
+  // yes would discard the player's cards for them. Those refuse, which is why
+  // Thrilling Discovery and Bitter Reunion stay on the enactor.
+  // 0.3.3 U4 — board conditionals. "Metalcraft — If you control three or more
+  // artifacts, exile that creature." An ability-word prefix ("Metalcraft —",
+  // "Landfall —", "Spell mastery —") is flavour naming the condition, not a
+  // separate effect, so it is stripped.
+  // 0.7.7 H1 — the same conditional shape counting a GRAVEYARD rather than a
+  // battlefield: Cemetery Tampering's "Then if there are twenty or more cards
+  // in your graveyard, you may play the exiled card…". A leading "Then" is the
+  // sentence's link to the mill before it, not a separate effect.
+  const cond = sentence.match(/^(?:[\w'\s]+\s*—\s*)?(?:then\s+)?if (?:you control\s+([^,]+)|there are\s+([^,]+?)\s+in (your|their|an opponent's) graveyard),\s*(.+)$/i);
+  if (cond) {
+    const condition = cond[1]
+      ? parseControlCondition(cond[1])
+      : parseGraveyardCondition(cond[2], cond[3]);
+    const then = condition ? parseSentence(cond[4].trim(), depth + 1) : null;
+    if (condition && then && !then.some(a => a.kind === 'unparsed')) {
+      // 0.7.7 H1 — "if X, you may Y" IS an optional effect, and saying so is
+      // what lets the may-gate see a contiguous optional tail. Only when EVERY
+      // then-atom is optional: "if you control three artifacts, exile that
+      // creature" stays mandatory, as printed.
+      const allOptional = then.length > 0 && then.every(a => a.optional);
+      return [{ kind: 'conditional', condition, then, raw: sentence, ...(allOptional ? { optional: true } : {}) }];
+    }
+    return [{ kind: 'unparsed', raw: sentence }];
+  }
+
+  // 0.7.12 Z5 — the intervening-if printed at the END of the sentence.
+  //
+  // Davros, Dalek Creator: "create a 3/3 black Dalek artifact creature token
+  // with menace IF AN OPPONENT LOST 3 OR MORE LIFE THIS TURN." The block above
+  // reads only a LEADING `if`, so the whole sentence was unreadable and the
+  // card's entire end-step trigger fell to the enactor — which created the
+  // token, narrated a villainous choice, and never asked anybody.
+  //
+  // Deliberately ONE condition wording rather than a general trailing-if
+  // handler: a trailing clause is only a condition when it is one, and
+  // "destroy target creature if it attacked this turn" is a different question
+  // about a different subject. This matches the life-lost condition alone, and
+  // only when the remainder parses whole.
+  const trailingIf = sentence.match(/^(.+?)\s+if an opponent lost\s+(\w+)\s+or more life this turn\.?$/i);
+  if (trailingIf) {
+    const n = toCount(trailingIf[2]);
+    const then = (n === null || n === 'X') ? null : parseSentence(trailingIf[1].trim(), depth + 1);
+    if (then && then.length > 0 && !then.some(a => a.kind === 'unparsed')) {
+      return [{
+        kind: 'conditional',
+        condition: { kind: 'lifeLost', min: n, who: 'opponent' },
+        then, raw: sentence
+      }];
+    }
+    return [{ kind: 'unparsed', raw: sentence }];
+  }
+
+  // 0.3.4 V3 — "Its controller <effect>". The subject is the controller of the
+  // spell this one targeted, which is knowable only at resolution, so the
+  // atoms are tagged and toMutations resolves the side from the live stack.
+  //
+  // Unlocks Swan Song's Bird and An Offer You Can't Refuse's Treasures — both
+  // counters whose whole card was unreadable because of this one clause.
+  // 0.6.0 E3 widened the subject: "That creature's controller creates a 3/3
+  // green Frog Lizard creature token" (Rapid Hybridization) is the same
+  // person as "its controller" — the controller of what this spell targeted.
+  const itsController = sentence.match(/^(?:its|that (?:creature|permanent|card)'?s?) controller\s+(.+)$/i);
+  if (itsController) {
+    const inner = parseSentence(deconjugate(itsController[1].trim()), depth + 1);
+    if (inner.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return inner.map(a => ({ ...a, who: 'targetController' }));
+  }
+
+  // 0.6.0 E8 — the controller pay-gate pair. "You may pay {2}." / "Then you
+  // may discard two cards." is a real DECISION with a cost — exactly what
+  // the may-handler's isSelfCost refusal below was protecting against
+  // guessing. It compiles as a payGate atom the resolution rung serves with
+  // a prompt (player) or a policy (AI); "If you do, <effect>" is its other
+  // half. Checked BEFORE the may handler, which would otherwise eat it.
+  const payGateMana = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
+  if (payGateMana) {
+    return [{ kind: 'payGate', manaCost: payGateMana[1], raw: sentence }];
+  }
+  const payGateDiscard = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+discard\s+(a|an|one|two|three|\d+)\s+cards?\.?$/i);
+  if (payGateDiscard) {
+    return [{ kind: 'payGate', discard: toCount(payGateDiscard[1]) ?? 1, raw: sentence }];
+  }
+  const ifYouDo = sentence.match(/^if you do,\s*(.+)$/i);
+  if (ifYouDo) {
+    const then = parseSentence(deconjugate(ifYouDo[1].trim()), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'ifYouDo', then, raw: sentence }];
+  }
+  // 0.6.0 E8c — the punisher's other half (Combustible Gearhulk): the branch
+  // taken when the TARGET OPPONENT declines. Same recursion contract as
+  // ifYouDo — an unreadable tail refuses the whole sentence.
+  // 0.6.0 E11a — the REFLEXIVE gate (CR 603.12): "When you do, <effect>"
+  // fires only if the may-cost just above it was actually paid (Kroxa and
+  // Kunoros). Same recursion contract as ifYouDo.
+  const whenYouDo = sentence.match(/^when you do,\s*(.+)$/i);
+  if (whenYouDo) {
+    const then = parseSentence(deconjugate(whenYouDo[1].trim()), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'whenYouDo', then, raw: sentence }];
+  }
+  const ifTheyDont = sentence.match(/^if (?:the|that) player doesn'?t,\s*(.+)$/i);
+  if (ifTheyDont) {
+    const then = parseSentence(deconjugate(ifTheyDont[1].trim()), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'ifTheyDont', then, raw: sentence }];
+  }
+
+  const may = sentence.match(/^(?:you\s+)?may\s+(.+)$/i);
+  if (may) {
+    const inner = parseSentence(may[1].trim(), depth + 1);
+    if (inner.some(a => a.kind === 'unparsed' || isSelfCost(a))) {
+      return [{ kind: 'unparsed', raw: sentence }];
+    }
+    return inner.map(a => ({ ...a, optional: true }));
+  }
+
+  for (const { re, build, whole } of EFFECT_TEMPLATES) {
+    const m = sentence.match(re);
+    if (!m) continue;
+
+    const atom = { ...build(m, sentence), raw: sentence };
+    // A template may decline the match (parseTokenSpec, the wipe filter, the
+    // conditional-duration guard on control). Declining means "not mine" —
+    // keep looking rather than treating the sentence as read.
+    if (atom.kind === 'unparsed') break;
+    // 0.6.2 — ONE place, every template: if a capture swallowed a second
+    // clause, the sentence was not read and must not pretend it was. Applied
+    // here rather than inside each template so a template added later inherits
+    // the guard instead of having to remember it.
+    if (Object.entries(atom).some(([k, v]) =>
+      k !== 'raw' && typeof v === 'string' && swallowedClause(v))) {
+      return [{ kind: 'unparsed', raw: sentence }];
+    }
+    if (whole) return [atom];
+
+    // Every remaining template is either ^-anchored or $-anchored, so the
+    // leftover is always the suffix.
+    const rest = sentence
+      .slice((m.index || 0) + m[0].length)
+      .replace(/^[\s,.;]*(?:and then|then|and)?\s*/i, '')
+      .trim();
+    if (!rest) return [atom];
+
+    let restAtoms = parseSentence(rest, depth + 1);
+
+    // Subject inheritance. Oracle text names the subject once and lets the
+    // following clauses share it: "Each player draws a card, then discards a
+    // card". The bare tail matches no template, so re-try it with the first
+    // atom's subject restored.
+    //
+    // Deliberately NOT done for `who: 'target'` — "target player draws a card
+    // and loses 1 life" is genuinely ambiguous without a targeting UI, and a
+    // confident guess about who loses the life is worse than delegating.
+    if (restAtoms.some(a => a.kind === 'unparsed') && SUBJECT_PREFIX[atom.who]) {
+      const retried = parseSentence(SUBJECT_PREFIX[atom.who] + rest, depth + 1);
+      if (!retried.some(a => a.kind === 'unparsed')) restAtoms = retried;
+    }
+
+    if (restAtoms.some(a => a.kind === 'unparsed')) {
+      return [{ kind: 'unparsed', raw: sentence }];
+    }
+    // The trailing atoms carry the whole sentence as `raw` for the enactor's
+    // benefit only if they are ever surfaced; their own text is more useful.
+    return [atom, ...restAtoms];
+  }
+  return [{ kind: 'unparsed', raw: sentence }];
+};
+
+/**
+ * Parse the right side of a clause into effect atoms. Sentences that match no
+ * template are preserved as { kind: 'unparsed' } so the enactor can still be
+ * handed the original wording.
+ */
+export const parseEffectAtoms = (right) => {
+  const sentences = String(right || '')
+    // Reminder text in parentheses is never rules text.
+    .replace(/\([^)]*\)/g, ' ')
+    .split(/(?<=\.)\s+/)
+    .map(s => s.trim().replace(/\.$/, ''))
+    .filter(Boolean);
+
+  const atoms = sentences.flatMap(sentence => parseSentence(sentence));
+
+  // 0.6.0 E9b review — the route atoms are known to the parser but only
+  // the EXACT mandatory trio is known to the emitter; anything else would
+  // leak past every acceptor keyed on 'unparsed' alone (the modal gate,
+  // the shape helpers, the targeted-trigger rung — four confirmed holes,
+  // one cause). A partial or optional trio re-reads as unparsed HERE, so
+  // every existing 'unparsed' refusal closes them without carrying its
+  // own route list — one answer, no drift (rule 10).
+  const ROUTE_KINDS = ['revealTop', 'routeLandBattlefield', 'routeOtherHand'];
+  if (atoms.some(a => ROUTE_KINDS.includes(a.kind)) && !revealRouteShape(atoms)) {
+    return atoms.map(a => ROUTE_KINDS.includes(a.kind) ? { kind: 'unparsed', raw: a.raw } : a);
+  }
+
+  // 0.7.1 Q4 — "If this spell was kicked, create five of those tokens INSTEAD"
+  // modifies the sentence before it; it is not an effect of its own. Folded
+  // here, at parse time, for the same reason E9b normalises its route atoms
+  // here: a rider that reached the emitter as a separate atom would make Rite
+  // of Replication produce SIX tokens, and a rider with no partner would leak
+  // past every acceptor keyed on 'unparsed'. One answer, no list to drift.
+  const kickIdx = atoms.findIndex(a => a.kind === 'kickedInstead');
+  if (kickIdx !== -1) {
+    const copyIdx = atoms.findIndex(a => a.kind === 'tokenCopyOfTarget');
+    if (copyIdx === -1) {
+      return atoms.map(a => a.kind === 'kickedInstead' ? { kind: 'unparsed', raw: a.raw } : a);
+    }
+    const folded = atoms.slice();
+    folded[copyIdx] = { ...folded[copyIdx], kickedAmount: atoms[kickIdx].amount };
+    folded.splice(kickIdx, 1);
+    return folded;
+  }
+  return atoms;
+};
+
+// ---------------------------------------------------------------------------
+// Clause classification
+// ---------------------------------------------------------------------------
+
+// Shapes statics.js already owns — skipped here so there is one owner.
+// Mirrors that module's LORD_RE (including the bare-plural form, "Other Elves
+// you control get …"), its keyword-grant form, and its cost-modifier layer.
+//
+// The cost half was added in 0.3.1 S6. Without it, Etherium Sculptor, Foundry
+// Inspector, Enthusiastic Mechanaut and Lodestone Golem compiled as unreadable
+// spell text and were reported as doing nothing — even though statics.js had
+// been discounting their spells correctly since S4. Every rung has to know
+// which other rung owns a clause, or the measurement lies about the engine.
+const STATIC_RE = new RegExp([
+  '(?:other\\s+)?[\\w\' ]*\\byou control (?:get|have|gain)\\b',
+  '(?:equipped|enchanted) creature (?:gets|has)',
+  // "Artifact spells you cast cost {1} less to cast" / "Nonartifact spells
+  // cost {1} more to cast" — the S4 cost-adjustment layer.
+  '\\bspells?(?:\\s+you\\s+cast)?\\s+cost\\s+\\{\\d+\\}\\s+(?:less|more)\\s+to\\s+cast'
+].join('|'), 'i');
+
+// Keywords a GRANT_TEMP flag can actually express — hasKeyword reads
+// `card[kw] === true`, and the end-of-turn cleanup removes exactly what was
+// granted. A closed list on purpose: granting a keyword nothing implements
+// would look like it worked and change nothing in play.
+// 0.7.10 Y2 — exported so the enactor validator bounds its GRANT_TEMP with
+// THIS list rather than a second copy of it. Two teardowns of one concept
+// drift, and the suite cannot see it (0.7.9 W8's lesson, one release old).
+export const GRANTABLE_KEYWORDS = new Set([
+  'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
+  'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
+  'reach', 'shroud', 'defender'
+]);
+
+const ALL_COLORS = ['white', 'blue', 'black', 'red', 'green'];
+
+/**
+ * "flying, vigilance, and double strike" -> { keywords, protection }, or null
+ * if any entry is unknown.
+ *
+ * Protection is separated out because it is not a boolean: targeting.js reads
+ * a LIST of colours, so granting it needs the colours carried explicitly
+ * (0.3.4 V5). "protection from all colors" is Akroma's Will.
+ */
+const parseKeywordList = (text) => {
+  const parts = String(text || '').toLowerCase()
+    .split(/,|\band\b/).map(s => s.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+
+  const keywords = [];
+  const protection = [];
+  for (const p of parts) {
+    // "protection from EACH color" is what Akroma's Will actually prints —
+    // the fixture written from memory said "all colors" and the card refused.
+    const prot = p.match(/^protection from (each colou?r|all colou?rs|white|blue|black|red|green)$/);
+    if (prot) {
+      if (/colou?rs?$/.test(prot[1]) && /^(each|all)/.test(prot[1])) protection.push(...ALL_COLORS);
+      else protection.push(prot[1]);
+      continue;
+    }
+    if (!GRANTABLE_KEYWORDS.has(p)) return null;
+    keywords.push(p);
+  }
+  return { keywords, protection: [...new Set(protection)] };
+};
+
+// Properties of the spell honoured by other rungs (see classifyClause).
+const SPELL_PROPERTY_RE = /^this spell can'?t be countered\.?$/i;
+
+// ---------------------------------------------------------------------------
+// Alternative casting costs — "pitch" spells (0.3.4 V2)
+// ---------------------------------------------------------------------------
+//
+// "If you control a commander, you may cast this spell without paying its mana
+// cost." Four of these sit in the top 200 and every one of them was fully
+// blocked by this single line: Fierce Guardianship compiled its counter
+// perfectly and still fell to the enactor.
+//
+// IGNORING AN ALTERNATIVE COST IS SAFE; ignoring an ADDITIONAL one is not.
+// Paying a spell's printed mana cost is always legal, so a card whose
+// alternative cost we cannot model simply gets cast the normal way. That is
+// the opposite of 0.3.3 U2b's additional costs, which MUST be charged or the
+// player gets the effect for free — hence the two are separate clause kinds.
+const ALT_COST_RE = /\brather than pay (?:this spell'?s|its) mana cost\b|\bcast this spell without paying its mana cost\b/i;
+
+// 0.4.2 Y7 — Overload (Cyclonic Rift, #48 and the highest-ranked card this
+// release can still reach).
+//
+// Overload is an ALTERNATIVE COST, exactly like the ones 0.3.4 V2 already
+// classifies, and V2's reasoning transfers without change: ignoring an
+// alternative cost is safe because paying the printed cost is always legal.
+// A Cyclonic Rift cast for {1}{U} really does bounce one permanent — that is
+// the card, not an approximation of it. What was happening instead was worse:
+// the unreadable "Overload {6}{U}" line sank the whole spell under
+// all-or-nothing, so the card did NOTHING at either cost.
+//
+// The overload MODE itself — "replace all instances of target with each" —
+// rides on this as a cast-time choice; see `overloadCost` below.
+const OVERLOAD_RE = /^overload\s+((?:\{[^}]+\}\s*)+)$/i;
+
+// The free-cast half we CAN model: no cost at all, gated on a board condition.
+// "If you control a commander, you may cast this spell without paying its mana
+// cost." Force of Will's "pay 1 life and exile a blue card" is a real cost and
+// is deliberately not modelled — that card just gets hard-cast.
+const FREE_CAST_RE = /^if (.+?), you may cast this spell without paying its mana cost\.?$/i;
+
+// Printed counter restrictions -> a serialisable filter the applier evaluates
+// against the stack item. Deliberately a closed list: a restriction that is
+// not here leaves the clause unparsed, because countering the wrong spell is
+// exactly as bad as countering nothing and much harder to notice.
+const COUNTER_FILTERS = {
+  'spell': { any: true },
+  'noncreature spell': { exclude: ['creature'] },
+  'noncreature spell or ability': { exclude: ['creature'] },
+  'activated or triggered ability': { abilityOnly: true }
+};
+
+const COUNTERABLE_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'battle'];
+
+/**
+ * A printed counter restriction -> a serialisable filter, or null.
+ *
+ * The named table above holds the shapes that are not simple type lists.
+ * Everything else is parsed: "instant or sorcery spell", "enchantment,
+ * instant, or sorcery spell" (Swan Song) and any other comma/or list of card
+ * types. Still a closed vocabulary — an unknown word anywhere in the list
+ * refuses the whole thing, because countering the wrong spell is as bad as
+ * countering nothing and much harder to notice.
+ */
+const parseCounterFilter = (what) => {
+  const t = String(what || '').toLowerCase().trim();
+  if (t in COUNTER_FILTERS) return COUNTER_FILTERS[t];
+
+  const m = t.match(/^(.+?)\s+spell$/);
+  if (!m) return null;
+  const parts = m[1].split(/,|\bor\b/).map(s => s.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  if (!parts.every(p => COUNTERABLE_TYPES.includes(p))) return null;
+  return { include: parts };
+};
+
+// "As an additional cost to cast this spell, discard a card."
+// Wizards also prints "…to cast this ability" and names the card outright.
+const ADDITIONAL_COST_RE =
+  /^as an additional cost to (?:cast|activate) (?:this spell|this ability|.+?),\s*(.+)$/i;
+
+// Keyword costs that are activated abilities written without a colon.
+const KEYWORD_COST_RE = /^(equip|cycling|flashback|reconfigure|fortify|unearth|embalm|eternalize)\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+
+// 0.7.9 — which zone each of those is activated (or cast) FROM. They are all
+// written the same way, without a colon, which is why they share a regex — but
+// they do not share a zone, and nothing recorded that. `activatableAbilities`
+// is the BATTLEFIELD surface, so it was offering all of them on a permanent in
+// play: measured, "Unearth {8}" on Cityscape Leveler and "Cycling {3}" on a
+// Zagoth Triome, both of which charge real mana and emit nothing. Anything not
+// listed here defaults to 'battlefield'.
+const KEYWORD_ZONE = {
+  cycling: 'hand',
+  flashback: 'graveyard',
+  unearth: 'graveyard',
+  embalm: 'graveyard',
+  eternalize: 'graveyard'
+};
+const CREW_RE = /^crew (\d+)$/i;
+// 0.7.1 Q4 — the printed keyword line only; `getKickerCost` still owns the cost.
+const KICKER_LINE_RE = /^kicker\s*(?:\{[^}]+\}\s*)+$/i;
+
+const isMana = (effects) => effects.length > 0 && effects.every(e => e.kind === 'mana');
+
+/** Loyalty abilities use U+2212 MINUS SIGN in oracle text, not a hyphen. */
+const LOYALTY_RE = /^([+−-]?\d+):\s*(.+)$/s;
+
+// An ABILITY WORD ("Landfall — ", "Magecraft — ", "Imprint — ") is italic
+// flavor with no rules meaning whatsoever (CR 207.2c). The trigger regexes
+// anchor on when/whenever/at, so the prefix made every such card compile as an
+// unparsed SPELL and go silent — Tireless Provisioner and Storm-Kiln Artist
+// both did nothing at all, despite their trigger text parsing perfectly the
+// moment the prefix is removed.
+//
+// The trailing trigger keyword is the whole guard, and it is load-bearing:
+// modal spells open with "Choose one —" against the same em-dash, and that IS
+// a real rules structure owned by the modal rung (0.3.4 V4). "Choose one" is
+// never followed by a trigger keyword, so requiring one cannot eat a mode
+// list.
+// 0.6.5 K2 — the optional leading bullet. A mode chapter is printed
+// "• Dragons — Whenever a creature you control leaves the battlefield, …", and
+// the bullet alone broke the ^[A-Z] anchor, so the entire chapter compiled as an
+// unparsed SPELL. Its damage atom was correct and sitting right there; nothing
+// could reach it because the ability was the wrong KIND and carried no trigger.
+// The trailing trigger-keyword guard below is untouched and still does the real
+// work: a modal spell's "• Destroy target artifact." has no em-dash, and
+// "• Break Their Chains — Destroy target artifact." has one but is not followed
+// by a trigger word, so neither is eaten.
+// 0.7.6 V4 — the name may be longer than three words, and may be hyphenated.
+// Measured live: "Benediction of the Omnissiah — When this creature enters,
+// draw a card" (Sicarian Infiltrator) is FOUR words, so the ability word was
+// never stripped, the clause never classified as triggered, and all four of a
+// Squad-3 cast's ETBs fell to the LLM instead of drawing deterministically.
+// "Grav-cannon" (Space Marine Devastator) needs the hyphen for the same
+// reason. The trailing lookahead is the load-bearing guard and is untouched:
+// it is what keeps "Choose one —" mode lists and bullet chapters from being
+// eaten, because neither is followed by a trigger word.
+const ABILITY_WORD_RE = /^(?:•\s*)?[A-Z][A-Za-z'’-]*(?: [A-Z]?[a-z'’-]+){0,4}\s+—\s+(?=(?:when|whenever|at the beginning)\b)/i;
+
+const stripAbilityWord = (clause) => clause.replace(ABILITY_WORD_RE, '');
+
+// 0.6.5 K4 — "I — <effect>", "II — <effect>", "III — <effect>". Anchored, and
+// only consulted for a card whose type line says Saga, so an ordinary sentence
+// opening with a capital I cannot be mistaken for chapter one.
+const CHAPTER_CLAUSE_RE = /^(I{1,3}|IV|V)\s*[—–-]\s*(.+)$/s;
+
+/**
+ * Split "When[ever] <condition>, <effect>" at the comma that ends the
+ * condition — NOT simply the first comma, because legendary card names carry
+ * their own: "Whenever Lathril, Blade of the Elves deals combat damage to a
+ * player, create ..." must not split after "Whenever Lathril".
+ *
+ * The card's own name is masked to an equal-length string with its commas
+ * neutralised, so indices map straight back onto the original clause.
+ */
+const splitTriggerClause = (clause, card) => {
+  const cardName = name(card);
+  let masked = clause;
+  if (cardName.includes(',')) {
+    masked = clause.split(cardName).join(cardName.replace(/,/g, ' '));
+    // Also mask the short form ("Aesi" from "Aesi, Tyrant of Gyre Strait")
+  }
+  const idx = masked.indexOf(',');
+  if (idx === -1) return null;
+  return {
+    trigger: clause.slice(0, idx).trim(),
+    effect: clause.slice(idx + 1).trim()
+  };
+};
+
+const classifyClause = (clause, card, index) => {
+  const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+
+  // Additional cast cost (0.3.3 U2b). "As an additional cost to cast this
+  // spell, discard a card." is a COST, not spell text — it is paid on the way
+  // to the stack, not on resolution. Classifying it here keeps it out of the
+  // effect atoms entirely, so the spell rung sees only what the spell does.
+  //
+  // Rule 1 applies unchanged: parseCostAtoms is all-or-nothing, so a cost this
+  // engine cannot charge leaves the clause unparsed and the whole card falls
+  // to the enactor rather than being cast for free.
+  // Casting/resolution PROPERTIES of the spell itself, not things it does.
+  // "This spell can't be countered" is honoured by the COUNTER_STACK_ITEM
+  // applier, which reads the card's own text — so it is a clause another rung
+  // already owns, exactly like an anthem belongs to statics.js. Without this
+  // Dovin's Veto compiled its counter perfectly and still fell to the enactor
+  // because of the line above it.
+  // An alternative casting cost is not something the spell DOES.
+  if (ALT_COST_RE.test(clause)) {
+    const free = clause.match(FREE_CAST_RE);
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact',
+      freeCastCondition: free ? parseCastCondition(free[1]) : null
+    };
+  }
+
+  // 0.4.2 Y7 — "Overload {6}{U}". Same class as any other alternative cost.
+  const overload = clause.match(OVERLOAD_RE);
+  if (overload) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null,
+      overloadCost: parseManaCost(overload[1].trim())
+    };
+  }
+
+  if (SPELL_PROPERTY_RE.test(clause)) {
+    return {
+      ...base, kind: 'property', costs: [], effects: [], timing: null,
+      targetSpec: null, confidence: 'exact'
+    };
+  }
+
+  const additional = clause.match(ADDITIONAL_COST_RE);
+  if (additional) {
+    const costs = parseCostAtoms(additional[1].trim().replace(/\.$/, ''), card);
+    // Only costs the cast flow can actually charge. `discard` has a picker for
+    // the player and a heuristic for the AI; `life` needs no choice at all;
+    // `sacrifice` reuses the activated-ability cost picker (0.4.2 Y1b) and is
+    // charged through payNonManaCosts, so it fires `dies` like any other
+    // sacrifice. Anything else (exile from graveyard, reveal…) would need its
+    // own selection UI, and charging a cost partially — or skipping it —
+    // hands the player a free spell. Leave it unparsed so the whole card goes
+    // to the enactor.
+    const CHARGEABLE = new Set(['discard', 'life', 'sacrifice']);
+    if (costs && costs.length > 0 && costs.every(c => CHARGEABLE.has(c.kind))) {
+      return {
+        ...base, kind: 'additionalCost', costs, effects: [], timing: null,
+        targetSpec: null, confidence: 'exact'
+      };
+    }
+    return {
+      ...base, kind: 'spell', costs: [], timing: null, targetSpec: null,
+      effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed'
+    };
+  }
+
+  // 0.6.5 K4 — a Saga chapter. "I — Create an 8/8 blue Kraken creature token
+  // with hexproof." is a TRIGGERED ability (CR 714.2b: it triggers when the
+  // lore counter arrives), and the printed roman-numeral prefix is the only
+  // thing that made it read as unparsed spell text. Stripped for
+  // classification exactly as an ability word is; `base.raw` keeps the print.
+  //
+  // The chapter NUMBER is not encoded in the trigger text — it is already on
+  // the ability's `stage`, and `abilityIsLive` compares it to the permanent's
+  // lore count. That is why the event can be a single "a lore counter arrived"
+  // rather than one event per chapter: exactly one chapter is live at a time,
+  // and the layer that owns the answer decides which.
+  const chapter = CHAPTER_CLAUSE_RE.exec(clause);
+  if (chapter && /\bsaga\b/i.test(String(card?.typeLine || ''))) {
+    const effectText = chapter[2].trim();
+    const effects = parseEffectAtoms(effectText);
+    return {
+      ...base, kind: 'triggered', costs: [], timing: 'triggered',
+      trigger: 'a lore counter is put on this Saga',
+      effectText, effects, targetSpec: null,
+      confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed'
+    };
+  }
+
+  // Triggered — checked before the colon test so "When ...: ..." can't be
+  // mistaken for an activated ability. An ability-word prefix is stripped for
+  // classification only; `base.raw` keeps the printed text so logs and the
+  // enactor still see what the card actually says.
+  const triggerText = stripAbilityWord(clause);
+  if (/^(when|whenever|at )/i.test(triggerText)) {
+    const split = splitTriggerClause(triggerText, card);
+    const effectText = split ? split.effect : '';
+    // CR 614 replacement. "…instead" rewrites what a SIBLING sentence does, so
+    // compiling the siblings and dropping the replacement is a confident wrong
+    // answer — Scute Swarm would make a 1/1 Insect on its sixth land when the
+    // card says it makes a copy of itself. This engine has no replacement
+    // layer (PROJECT_STATE §3), so the whole ability is refused and falls to
+    // the enactor. TOKEN_RIDERS already refuses "instead" per SENTENCE; this
+    // is the same rule at the ability level, where the replacement lives in a
+    // different sentence from the thing it replaces.
+    const hasReplacement = /\binstead\b/i.test(effectText);
+    if (hasReplacement) {
+      return {
+        ...base, kind: 'triggered', costs: [], timing: 'triggered',
+        trigger: split ? split.trigger : triggerText,
+        effectText,
+        effects: [{ kind: 'unparsed', raw: clause }],
+        targetSpec: null, confidence: 'unparsed'
+      };
+    }
+    return {
+      ...base, kind: 'triggered', costs: [], timing: 'triggered',
+      trigger: split ? split.trigger : triggerText,
+      effectText,
+      effects: parseEffectAtoms(effectText),
+      targetSpec: null,
+      confidence: split ? 'parsed' : 'unparsed'
+    };
+  }
+
+  // Loyalty
+  const loyalty = clause.match(LOYALTY_RE);
+  if (loyalty) {
+    const delta = parseInt(loyalty[1].replace('−', '-'), 10);
+    const effects = parseEffectAtoms(loyalty[2]);
+    return {
+      ...base, kind: 'loyalty',
+      costs: [{ kind: 'loyalty', amount: delta }],
+      // Without this the log reads "+2: +2: Each player draws a card."
+      effectText: loyalty[2].trim(),
+      effects,
+      timing: 'sorcery', targetSpec: null,
+      confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'partial'
+    };
+  }
+
+  // Keyword costs (Equip {2}, Cycling {1}, Crew 3)
+  const keyword = clause.match(KEYWORD_COST_RE);
+  if (keyword) {
+    return {
+      ...base, kind: 'activated',
+      keyword: keyword[1].toLowerCase(),
+      // 0.7.9 — WHERE it is activated from. Every one of these is written the
+      // same way, without a colon, but they do not all live in the same zone:
+      // equip/fortify/reconfigure act on the battlefield, cycling is activated
+      // from HAND, and unearth/embalm/eternalize from the GRAVEYARD. Nothing
+      // recorded that, so `activatableAbilities` — which is the battlefield
+      // surface — offered all of them on a permanent in play.
+      activationZone: KEYWORD_ZONE[keyword[1].toLowerCase()] || 'battlefield',
+      costs: [{ kind: 'mana', cost: parseManaCost(keyword[2].replace(/\s+/g, '')) }],
+      effects: [{ kind: keyword[1].toLowerCase(), raw: clause }],
+      timing: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? 'sorcery' : 'instant',
+      targetSpec: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
+      confidence: 'exact'
+    };
+  }
+  // 0.7.1 Q4 — a bare "Kicker {N}" LINE. The cost is already charged: the cast
+  // flow reads it straight off the rules text through `getKickerCost`, exactly
+  // as Squad's is. What the line did was compile as unparsed SPELL text, and
+  // architecture rule 9 then refused the whole card for it — Rite of
+  // Replication's real clause never got a hearing. Filed as an additionalCost
+  // carrying NO cost atoms: it charges nothing (additionalCastCosts flatMaps
+  // `a.costs || []`) and leaves the ability denominator, mirroring the 0.6.2
+  // Squad audit fix rather than inventing a new shape.
+  if (KICKER_LINE_RE.test(clause)) {
+    return {
+      ...base, kind: 'additionalCost', costs: [], effects: [], timing: null,
+      targetSpec: null, confidence: 'exact'
+    };
+  }
+
+  // 0.7.4 T4 — Fabricate N. The reminder text is the ONLY place the rules
+  // meaning is written, and stripReminder deletes it, so the bare keyword
+  // line compiled as unparsed spell text and no ETB ever existed — reported
+  // live as "Marionette Master did not ask me which fabricate trigger I
+  // wanted". Expanded here into the real two-option choice ETB (a synthetic
+  // trigger, the Saga-chapter precedent), served end to end by machinery
+  // that already exists: the funnel refuses any chooseOne inline, the
+  // trigger stacks, and the Z5 choice rung asks the player (the AI takes
+  // option 0, the printed first option — counters). The token option's
+  // explicit typeLine is load-bearing: TOKEN_NOISE drops 'artifact', and a
+  // non-artifact Servo would never feed Marionette's own drain.
+  // 0.7.7 W5 — Hideaway N. Reported live: "No hideaway triggers for Cemetery
+  // Tampering." Like Fabricate below it, the keyword's rules meaning lives
+  // ONLY in the reminder text that stripReminder deletes, so the line
+  // compiled as unparsed spell text — and the bus still stacked a hollow ETB
+  // (hasSelfTrigger reads the raw reminder), handing the enactor a wrapper
+  // whose text read only "Enters the battlefield ability of X." The enactor
+  // cannot serve it either: it is not allowed to grant play permissions.
+  // Expanded here into the look-pick shape the engine already serves, with
+  // 'exile' as the destination.
+  //
+  // DECLARED LIMIT: the card is exiled FACE UP. There is no face-down
+  // representation anywhere in this engine, and the enactor prompt names
+  // every exiled card, so hiding it would be a claim the code cannot keep.
+  const hideaway = clause.match(/^hideaway (\d+)\.?$/i);
+  if (hideaway) {
+    const n = parseInt(hideaway[1], 10);
+    // 0.7.7 review — DO NOT hide a card away that can never come back.
+    //
+    // Exiling is the cost half of hideaway; the payoff is a separate sentence
+    // ("you may play the exiled card…") with its own condition. Cemetery
+    // Tampering's condition is a graveyard count, which H1 taught the compiler
+    // to read. Mosswort Bridge's is "creatures you control have total power 10
+    // or greater" and Spinerock Knoll's is "an opponent was dealt 7 or more
+    // damage this turn" — neither readable, and the enactor is explicitly
+    // forbidden from granting play permissions, so nothing downstream can give
+    // the card back. Expanding anyway turns a land that did NOTHING at v0.7.6
+    // into a strict one-card loss every game, which is worse than the bug.
+    //
+    // Found by the whole-diff review after H4 made these two lands' ETB fire
+    // for the first time. Rule 9: refuse the keyword whole, and the card falls
+    // to the enactor exactly as it did before.
+    //
+    // The discriminator is where the condition sits. Cemetery Tampering's is
+    // LEADING — "Then if there are twenty or more cards in your graveyard, you
+    // may play the exiled card" — which H1's conditional parser reads. The two
+    // lands' are TRAILING — "play the exiled card without paying its mana cost
+    // IF creatures you control have total power 10 or greater" — which the
+    // playHideaway template does not, and which is exactly why their payoff
+    // compiles to `unparsed`.
+    if (!hasReclaimablePayoff(stripReminder(card?.rulesText || ''))) {
+      return { ...base, kind: 'spell', effects: [{ kind: 'unparsed', raw: clause }], confidence: 'none' };
+    }
+    return {
+      ...base, kind: 'triggered', keyword: 'hideaway',
+      trigger: 'When this permanent enters',
+      effects: [
+        { kind: 'lookTopN', amount: n, raw: `look at the top ${n} cards of your library` },
+        // `{ any: true }` rather than a noun: hideaway hides ANY one of the
+        // looked-at cards, and this is the one filter shape BOTH readers
+        // understand — matchesSearchFilter (the AI's pick) and the picker's
+        // buildSelectableCheck (the player's). A bare string satisfies
+        // neither, which is how the first cut left every card unselectable.
+        { kind: 'takeLooked', filter: { any: true }, to: 'exile', hideaway: true, raw: 'exile one' },
+        { kind: 'bottomRest', raw: 'put the rest on the bottom in a random order' }
+      ],
+      costs: [], timing: null, targetSpec: null, confidence: 'exact'
+    };
+  }
+
+  const fabricate = clause.match(/^fabricate (\d+)\.?$/i);
+  if (fabricate) {
+    const n = parseInt(fabricate[1], 10);
+    return {
+      ...base, kind: 'triggered', keyword: 'fabricate',
+      trigger: 'When this creature enters',
+      effects: [{
+        kind: 'chooseOne',
+        options: [
+          [{ kind: 'counter', amount: n, counterType: '+1/+1', target: 'this creature', raw: `put ${n} +1/+1 counter(s) on it` }],
+          [{ kind: 'token', amount: n, power: 1, toughness: 1, color: 'colorless',
+             name: 'Servo', subtype: 'Servo', typeLine: 'Token Artifact Creature — Servo',
+             raw: `create ${n} 1/1 colorless Servo artifact creature token(s)` }]
+        ],
+        labels: [`Put ${n} +1/+1 counter${n === 1 ? '' : 's'} on it`,
+                 `Create ${n} 1/1 colorless Servo artifact creature token${n === 1 ? '' : 's'}`],
+        raw: clause
+      }],
+      costs: [], timing: null, targetSpec: null, confidence: 'exact'
+    };
+  }
+
+  const crew = clause.match(CREW_RE);
+  if (crew) {
+    return {
+      ...base, kind: 'activated', keyword: 'crew',
+      costs: [{ kind: 'crew', power: parseInt(crew[1], 10) }],
+      effects: [{ kind: 'crew', raw: clause }],
+      timing: 'instant', targetSpec: null, confidence: 'exact'
+    };
+  }
+
+  // Activated: <costs> : <effects>. The cost list must parse in full.
+  const colon = clause.indexOf(':');
+  if (colon > 0) {
+    // 0.7.4 T7 — an ability WORD on an activated ability ("Endurant — Pay 3
+    // life: …"). stripAbilityWord fires only before trigger keywords (its
+    // lookahead is load-bearing for "Choose one —" lists), so every
+    // Word — cost: effect clause compiled as dead unparsed text — SEVEN
+    // corpus abilities, Arco-Flagellant's Endurant and Inquisitor Greyfax's
+    // Hunt for Heresy among them. The retry is gated on parseCostAtoms's
+    // all-or-nothing rule, which is the same guard the lookahead provides:
+    // a mode list's left-of-colon never parses entirely as cost atoms.
+    let left = clause.slice(0, colon);
+    let costs = parseCostAtoms(left, card);
+    if (!costs) {
+      const stripped = left.replace(/^(?:•\s*)?[A-Z][\w'’-]*(?: [A-Za-z'’-]+){0,2}\s+—\s+/, '');
+      if (stripped !== left) {
+        const retry = parseCostAtoms(stripped, card);
+        if (retry) costs = retry;
+      }
+    }
+    if (costs) {
+      const effectText = clause.slice(colon + 1).trim();
+      const effects = parseEffectAtoms(effectText);
+      const mana = isMana(effects);
+      return {
+        ...base,
+        kind: mana ? 'mana' : 'activated',
+        costs,
+        effects,
+        // The clause right of the colon — what the ability actually does,
+        // without repeating the cost. Logs and the enactor read this.
+        effectText,
+        // Mana abilities never use the stack; everything else is instant
+        // speed unless a sorcery-only rider says otherwise.
+        // 0.6.5 K3 — CR 716.2b: a Class's level-up is sorcery-speed, and the
+        // card states it once in reminder text at the top ("Gain the next level
+        // as a sorcery to add its ability") rather than on each level line, so
+        // the rider test below can never see it.
+        timing: effects.some(e => e.kind === 'levelUp') ? 'sorcery'
+          : /activate (?:this ability )?only (?:any time you could cast a sorcery|during your turn)/i.test(clause)
+            ? 'sorcery' : 'instant',
+        targetSpec: effects.some(e => /^target/i.test(e.raw || '')) ? { scope: 'any' } : null,
+        // 'partial' = the cost is known but at least one effect isn't. Still
+        // activatable: we can charge the right cost and hand ability.raw to
+        // the enactor. Refusing to activate these would throw away most of
+        // the parser's value.
+        confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'partial'
+      };
+    }
+  }
+
+  // CDA-defined P/T (CR 604.3) — statics.js owns it, exactly like an anthem:
+  // computeStatics evaluates the count and getStats reads the base. Claim
+  // ONLY what parseCdaStats itself says it can read — the same function the
+  // engine executes with, so this cannot drift into claiming Tarmogoyf's
+  // "card types among cards", which stays unparsed and scores honestly.
+  if (parseCdaStats(card, clause)?.readable) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+
+  // Static — statics.js owns these. Checked after the activated test so that
+  // "{2}: Creatures you control get +1/+1 until end of turn" stays an
+  // activated ability rather than becoming a permanent anthem.
+  //
+  // 0.3.4 V4: "until end of turn" is the line between the two. An ANTHEM is
+  // ongoing and belongs to statics.js; a PUMP is a one-shot and belongs to the
+  // mass-grant/mass-pump templates. STATIC_RE matches "creatures you control
+  // get/gain" either way, so without this guard Boros Charm's and Return of
+  // the Wildspeaker's modes compiled to an empty static and did nothing.
+  // 0.7.0 P6 — STATIC_RE requires "(equipped|enchanted) creature (gets|has)"
+  // ADJACENT, so a conditional attach clause ("As long as enchanted creature is
+  // green, it gets +1/+1 and has vigilance") never reached this branch and
+  // compiled as unparsed spell text. `attachClauseServed` is statics.js's own
+  // answer to whether its scan can read the sentence — asked rather than
+  // re-derived, so architecture rule 9 holds: the compiler claims the clause
+  // only where the rung can actually execute it.
+  if ((STATIC_RE.test(clause) || attachClauseServed(clause)) && !/until end of turn/i.test(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+
+  // Everything else is spell text / an unreadable clause.
+  const effects = parseEffectAtoms(clause);
+  return {
+    ...base, kind: 'spell', costs: [], effects, timing: null, targetSpec: null,
+    confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed'
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Registry — exact overrides for cards the templates get wrong
+// ---------------------------------------------------------------------------
+
+const REGISTRY = {};
+
+/** Register an exact ability list for a card name (overrides the parser). */
+export const registerAbilities = (cardName, abilities) => {
+  REGISTRY[String(cardName).toLowerCase()] = abilities;
+};
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+/**
+ * compileAbilities(card) -> Ability[]. Pure and cheap; callers that need it
+ * per-render memoize on card identity.
+ */
+// ---------------------------------------------------------------------------
+// Modal spells (0.3.4 V4)
+// ---------------------------------------------------------------------------
+//
+// "Choose one —" followed by • bullet lines. splitClauses hands those back as
+// separate clauses, so they are regrouped here before classification.
+//
+// Measuring first showed the choice UI was never what blocked these cards:
+// almost none of the MODES compiled, so a picker would have unlocked nothing.
+// The mass grant / mass pump / exile-all templates came first for that reason,
+// and this is what completes the arc.
+const MODAL_HEAD_RE = /^choose (one|two|three|one or more|up to one|up to two)\s*[—-]?\s*\.?$/i;
+// 0.6.2 G4 — the same header with a TRIGGER or COST in front of it: "When this
+// creature enters, choose one —". A modal SPELL prints the header on its own
+// line, which is why only the bare form existed; a modal ABILITY prints its
+// condition first, and the bullets that follow were being compiled as three
+// unrelated unreadable clauses.
+const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*,\s*choose (one|two|three|one or more|up to one|up to two)\s*[—–-]?\s*\.?$/i;
+// Akroma's Will and Jeska's Will: "Choose one. If you control a commander as
+// you cast this spell, you may choose both instead."
+const MODAL_HEAD_COMMANDER_RE = /^choose (one|two)\.\s*if you control (?:a|your) commander[^.]*\.?$/i;
+
+const CHOOSE_COUNTS = { one: 1, two: 2, three: 3, 'one or more': 'any', 'up to one': 1, 'up to two': 2 };
+
+/**
+ * Regroups a "Choose one —" header and its bullets into one modal clause.
+ * Returns the clause list with the group replaced, or the input unchanged.
+ */
+const groupModalClauses = (clauses) => {
+  const out = [];
+  for (let i = 0; i < clauses.length; i++) {
+    const head = clauses[i];
+    const plain = head.match(MODAL_HEAD_RE);
+    const withCommander = head.match(MODAL_HEAD_COMMANDER_RE);
+    const asAbility = (!plain && !withCommander) ? head.match(MODAL_ABILITY_HEAD_RE) : null;
+    if (!plain && !withCommander && !asAbility) { out.push(head); continue; }
+
+    const modes = [];
+    let j = i + 1;
+    while (j < clauses.length && /^\s*•/.test(clauses[j])) {
+      modes.push(clauses[j].replace(/^\s*•\s*/, '').trim());
+      j++;
+    }
+    if (modes.length === 0) { out.push(head); continue; }
+    const matched = plain || withCommander || asAbility;
+    out.push({
+      __modal: true,
+      raw: [head, ...modes.map(m => `• ${m}`)].join('\n'),
+      // 0.6.2 G4 — the condition the modes hang off, or null for a modal
+      // spell (whose "condition" is simply being cast).
+      condition: asAbility ? asAbility[1].trim() : null,
+      choose: CHOOSE_COUNTS[matched[asAbility ? 2 : 1].toLowerCase()] ?? 1,
+      bothIfCommander: !!withCommander,
+      modes
+    });
+    i = j - 1;
+  }
+  return out;
+};
+
+/**
+ * 0.6.5 K1 — which STAGE of its card an ability belongs to.
+ *
+ * Three printed families put several abilities on one permanent and let the
+ * permanent's state decide which of them exist:
+ *
+ *   Class    "{1}{R}: Level 2" and everything printed AFTER it, until the next
+ *            level marker. Positional — the card states the band by layout, not
+ *            by wording, which is why this runs over the clause list rather than
+ *            over each clause alone.
+ *   Saga     "I —", "II —", "III —".
+ *   mode     "• Khans —", "• Dragons —" under an as-enters "choose X or Y".
+ *
+ * An ability with no stage is unstaged and always live, so every card that works
+ * today is untouched.
+ *
+ * THE BUG THIS EXISTS FOR: Barbarian Class's level-3 ability
+ * ("Whenever a creature you control attacks alone…") was classified, matched by
+ * `matchTriggeredAbilities` on the attack event, and `triggerReachable` returned
+ * true — while the Class sat at level 1 with no level counters at all. Measured,
+ * not inferred. Practice Mode was saved only by accident: the effect is unparsed
+ * so it emits nothing and drops to the enactor, which with an LLM configured is
+ * handed a trigger the card does not have yet. 0.6.3 H3 closed exactly this for
+ * the STATICS rung and left the trigger rung open.
+ */
+const LEVEL_MARKER_RE = /^(?:\{[^}]*\}\s*,?\s*)+:\s*level\s+(\d+)$/i;
+const CHAPTER_MARKER_RE = /^(I{1,3}|IV|V)\s*[—–-]\s*/;
+const MODE_BULLET_RE = /^\s*•\s*([A-Za-z][\w' -]*?)\s*[—–-]\s*/;
+const AS_ENTERS_MODE_RE = /\bas [^,]+ enters(?: the battlefield)?, choose ([A-Za-z]+) or ([A-Za-z]+)\b/i;
+
+const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5 };
+
+const stagesForClauses = (clauses, card) => {
+  const typeLine = String(card?.typeLine || '').toLowerCase();
+  const isClass = /\bclass\b/.test(typeLine);
+  const isSaga = /\bsaga\b/.test(typeLine);
+  const modeNames = AS_ENTERS_MODE_RE.exec(String(card?.rulesText || ''));
+
+  const stages = new Array(clauses.length).fill(null);
+  let level = null;
+  clauses.forEach((clause, i) => {
+    const raw = typeof clause === 'string' ? clause.trim() : String(clause?.raw || '').trim();
+
+    if (isClass) {
+      const marker = LEVEL_MARKER_RE.exec(raw);
+      if (marker) {
+        // The level-up ability itself is always available — it is how you get
+        // there. Everything printed after it belongs to the level it grants.
+        level = Number(marker[1]);
+        return;
+      }
+      if (level !== null) stages[i] = { kind: 'level', n: level };
+      return;
+    }
+
+    if (isSaga) {
+      const chapter = CHAPTER_MARKER_RE.exec(raw);
+      if (chapter) stages[i] = { kind: 'chapter', n: ROMAN[chapter[1].toLowerCase()] };
+      return;
+    }
+
+    if (modeNames) {
+      const bullet = MODE_BULLET_RE.exec(raw);
+      if (!bullet) return;
+      const picked = bullet[1].toLowerCase();
+      // Only the names the header actually offered. A bullet naming anything
+      // else is not a mode of this card and must not be gated as one.
+      if (picked === modeNames[1].toLowerCase() || picked === modeNames[2].toLowerCase()) {
+        stages[i] = { kind: 'mode', name: picked };
+      }
+    }
+  });
+  return stages;
+};
+
+/**
+ * 0.6.5 K1 — does this permanent currently HAVE this ability?
+ *
+ * THE shared answer, with the same no-drift contract `ownsStaticGrant`,
+ * `decisionServedTrigger` and `hasCostModifier` already carry: every consumer
+ * that decides whether an ability exists asks this, and `coverage-report` asks
+ * it too, so the measurement cannot count an ability the game will not fire.
+ *
+ * Unstaged is always live. A stage the permanent has not reached is not.
+ */
+/**
+ * 0.6.5 K1 — can the engine put a permanent INTO this stage at all?
+ *
+ * Separate from `abilityIsLive`, and the separation is the point.
+ * `abilityIsLive` answers "does this permanent have this ability right now",
+ * which is a question about the board. This answers "could it ever", which is a
+ * question about what the ENGINE can do — and it is what `coverage-report` has
+ * to ask, because counting an ability whose stage nothing can reach is the
+ * over-count trap this project has hit at every new rung.
+ *
+ * It is a hand-maintained capability list on purpose. Each milestone that builds
+ * one of these flips its flag in the same commit, so the coverage movement it
+ * claims is exactly the movement it caused:
+ *
+ *   mode     K2 — the as-enters named-mode choice
+ *   level    K3 — the `Level N` atom and LEVEL_UP
+ *   chapter  K4 — lore counters on entry and after the draw step
+ *
+ * Same no-drift contract as `triggerReachable`: one answer, engine and report.
+ */
+export const STAGE_MACHINERY = {
+  mode: true,      // K2 — the as-enters named-mode choice
+
+  level: true,     // K3 — the `Level N` atom and LEVEL_UP
+  chapter: true   // K4 — lore counters on entry and after the draw step
+};
+
+export const stageReachable = (ability) => {
+  const stage = ability?.stage;
+  if (!stage) return true;
+  return !!STAGE_MACHINERY[stage.kind];
+};
+
+/**
+ * 0.6.5 K3 — CR 716.2c: a Class's level-up ability can be activated only if the
+ * Class's level is EXACTLY one less than the level it grants.
+ *
+ * Without this, "{2}{R}: Level 3" is activatable on a level-1 Class and skips
+ * level 2 entirely — the player pays one cost and gains two bands, including the
+ * abilities from the band they never bought. That is the over-claim direction,
+ * and it is the one nobody notices because the card appears to work.
+ *
+ * Not folded into `abilityIsLive`: the level-up abilities themselves are
+ * UNSTAGED and always present — they are how you get to the next band — and this
+ * is a timing restriction on activating one, not a question about which
+ * abilities the permanent has.
+ */
+export const canLevelUp = (card, ability) => {
+  const step = (ability?.effects || []).find(e => e.kind === 'levelUp');
+  if (!step) return true;
+  const current = normalizeCounters(card).level || 1;
+  return current === step.to - 1;
+};
+
+export const abilityIsLive = (card, ability) => {
+  const stage = ability?.stage;
+  if (!stage) return true;
+  const counters = normalizeCounters(card);
+  if (stage.kind === 'level') return (counters.level || 1) >= stage.n;
+  if (stage.kind === 'chapter') return (counters.lore || 0) === stage.n;
+  if (stage.kind === 'mode') {
+    return String(card?.chosenMode || '').toLowerCase() === String(stage.name || '').toLowerCase();
+  }
+  return true;
+};
+
+export const compileAbilities = (card) => {
+  if (!card) return [];
+  const override = REGISTRY[name(card).toLowerCase()];
+  if (override) {
+    return override.map((a, i) => ({
+      id: `${card.instanceId || name(card)}#r${i}`,
+      source: card.instanceId ?? null,
+      confidence: 'exact',
+      ...a
+    }));
+  }
+  const clauses = groupModalClauses(splitClauses(text(card)));
+  // 0.6.5 K1 — the stage is a property of WHERE the clause sits on the card, so
+  // it is computed over the whole list before any clause is classified.
+  const stages = stagesForClauses(clauses, card);
+  return clauses.map((clause, i) => {
+    const ability = (clause && clause.__modal)
+      ? classifyModal(clause, card, i)
+      : classifyClause(clause, card, i);
+    return stages[i] ? { ...ability, stage: stages[i] } : ability;
+  });
+};
+
+/**
+ * A modal clause -> an ability whose `modes` each carry their own effect
+ * atoms. All-or-nothing per mode: a mode whose text is unreadable makes the
+ * WHOLE card unreadable, because the player could have picked that one.
+ */
+const classifyModal = (clause, card, index) => {
+  const modes = clause.modes.map(text => ({ text, effects: parseEffectAtoms(text) }));
+  const allReadable = modes.every(m => m.effects.every(e => e.kind !== 'unparsed'));
+  const base = {
+    id: `${card.instanceId || name(card)}#${index}`,
+    source: card.instanceId ?? null,
+    raw: clause.raw,
+    costs: [], effects: [], targetSpec: null,
+    choose: clause.choose,
+    bothIfCommander: clause.bothIfCommander,
+    modes,
+    confidence: allReadable ? 'parsed' : 'unparsed'
+  };
+
+  // 0.6.2 G4 — a modal ABILITY is a triggered (or activated) ability that
+  // happens to be modal, and it has to LOOK like one: `matchTriggeredAbilities`
+  // finds triggers by `kind` and `trigger`, so classifying this as a bare
+  // `modal` would leave it unreachable from the event bus no matter how well
+  // its modes compiled.
+  if (clause.condition) {
+    const colon = clause.condition.indexOf(':');
+    if (colon > 0) {
+      const costs = parseCostAtoms(clause.condition.slice(0, colon), card);
+      if (costs) {
+        return {
+          ...base, kind: 'activated', costs, timing: 'instant',
+          effectText: clause.raw
+        };
+      }
+      return { ...base, kind: 'spell', timing: null, confidence: 'unparsed' };
+    }
+    return {
+      ...base, kind: 'triggered', timing: 'triggered',
+      trigger: clause.condition,
+      effectText: clause.raw
+    };
+  }
+
+  return { ...base, kind: 'modal', timing: null };
+};
+
+// ---------------------------------------------------------------------------
+// Compiled SPELL text (0.3.2 T3)
+// ---------------------------------------------------------------------------
+//
+// Until now the compiled rung was reachable only for activated and triggered
+// abilities. A sorcery whose text the compiler read perfectly still went to
+// the LLM enactor, because resolution.js had no branch for `kind: 'spell'` —
+// and in Practice Mode it fell through to the standard cleanup and did
+// nothing at all. `deck-report` counted those cards as readable, so the
+// coverage number described what the PARSER understood rather than what the
+// ENGINE did. This is the missing rung.
+//
+// The bar for using it is deliberately higher than for abilities: EVERY
+// clause must be readable. Resolving half of a two-clause spell is worse than
+// delegating the whole thing, and unlike an activated ability there is no
+// cost already paid that would be wasted by falling through.
+
+const isSpellClause = (a) => a.kind === 'spell';
+
+// Keyword abilities that change how a spell is CAST, not what it does when it
+// resolves. They are `kind: 'activated'`, so without this a single "Flashback
+// {2}{R}" line made the whole card ineligible for the spell rung — Faithless
+// Looting compiled its draw and discard perfectly and still went to the LLM.
+//
+// Ignoring them here is only safe because casting from the graveyard is not
+// implemented at all (it is on the backlog as "cast-from-exile UI"). A hard
+// cast resolves correctly, which is the only cast that can happen. If
+// alternative casting zones ever land, this set must be revisited — the
+// self-exile rider on flashback is a resolution effect.
+// 0.7.1 Q8 — `cycling` joined them, and it is the safest member of the set.
+// Flashback and friends are ignored here on the argument that casting from the
+// graveyard is unimplemented, so only a hard cast can happen; cycling does not
+// CAST the card at all — it discards it and draws — so there is no resolution
+// path for this rung to get wrong. Without it, Fractured Sanity's one printed
+// clause ("Each opponent mills fourteen cards") compiled perfectly and the card
+// still went to the enactor, refused whole for a line that has nothing to do
+// with what the spell does.
+const CASTING_MODIFIER_KEYWORDS = new Set(['flashback', 'retrace', 'jump-start', 'cycling']);
+const isCastingModifier = (a) =>
+  (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||
+  // 0.7.1 Q8 — the TRIGGER that belongs to one of those keywords. "When you
+  // cycle this card, each opponent mills four cards" fires when the card is
+  // DISCARDED, which is a path on which the spell was never cast at all, so it
+  // is no more part of resolution than the cycling cost is.
+  //
+  // Deliberately this narrow, and NOT "any triggered ability on a spell": a
+  // DELAYED trigger genuinely is part of what a spell does — "Exile target
+  // creature. At the beginning of the next end step, return it" would exile
+  // permanently if this rung skipped the return. Anchored on the keyword's own
+  // event, so only the companion is skipped.
+  (a.kind === 'triggered' && /^when(?:ever)? you cycle this card\b/i.test(a.trigger || '')) ||
+  // 0.3.3 U2b: an additional cast cost is charged on the way to the stack, so
+  // it is not part of what the spell DOES. The cast flow reads it separately
+  // via additionalCastCosts(); ignoring it here is what lets Tormenting Voice
+  // and friends reach the spell rung at all.
+  a.kind === 'additionalCost' ||
+  // 0.3.3 U3: "This spell can't be countered" is a property another rung
+  // honours, not an effect this one has to produce.
+  a.kind === 'property' ||
+  // 0.3.4 V2: an alternative casting cost is read by the cast flow, not by
+  // resolution. Safe to skip here precisely because paying the printed cost is
+  // always legal — unlike an ADDITIONAL cost, which must be charged.
+  a.kind === 'altCast';
+
+/**
+ * The additional cast costs printed on a card, as cost atoms — the same
+ * vocabulary activated abilities use, so validateCosts / costNeeds /
+ * autoCostChoices / payNonManaCosts all service them unchanged. That reuse is
+ * the point: there stays exactly one place that charges a cost.
+ *
+ * Returns [] when the card has none, or when the printed cost is one this
+ * engine cannot charge (parseCostAtoms is all-or-nothing).
+ */
+export const additionalCastCosts = (card) =>
+  compileAbilities(card)
+    .filter(a => a.kind === 'additionalCost')
+    .flatMap(a => a.costs || []);
+
+/**
+ * 0.6.0 E8c→E11a — the effect kinds only a DECISION RUNG may serve. They
+ * emit no mutations, so any generic emitter (the spell rung, the compiled
+ * trigger path, the compiled-ability rung via toMutations' head guard)
+ * must refuse a list containing one WHOLE. One list, three consumers —
+ * the E11a review found the activated path guarding nothing precisely
+ * because this used to live inline in compiledSpellEffects alone.
+ */
+const RUNG_ONLY_EFFECT_KINDS = [
+  'lookTargetHand', 'pickFromHand', 'discardChosen',
+  'punisherDraw', 'ifTheyDont', 'millSetDamage',
+  'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
+  'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
+  'searchTwoSplit', 'revealChosen', 'opponentChoosesOne', 'splitChosenHandGrave',
+  'villainousChoice', 'putFromHand', 'gyExileGate', 'whenYouDo', 'gyToTop', 'gyToHandLesser',
+  // 0.7.1 Q6b — `ifYouDo` was missing from the one list whose purpose is
+  // "kinds only a decision rung may serve". Its own sibling `whenYouDo` is
+  // right there, FIVE shape helpers already treat it as undeliverable, and
+  // toMutations has never had a case for it — so it fell to `default:` and was
+  // silently dropped.
+  //
+  // Reported live: Wharf Infiltrator's "you may draw a card. If you do,
+  // discard a card." The draw was emitted (the `optional` flag is not read
+  // either) and the discard vanished, so the trigger was a FREE CARD — strictly
+  // better than printed, which is the over-claim direction nobody notices
+  // because the card appears to work.
+  //
+  // Same class as 0.6.0 E9b: an atom the parser knows and the emitter does not
+  // leaks past every acceptor keyed on 'unparsed' unless this list knows it.
+  'ifYouDo',
+  'exileTopTargetX', 'exileTopDamageX', 'castExiledFreeX',
+  'exileTopSelf', 'playExiledWindow',
+  'lookTopN', 'takeLooked', 'bottomRest',
+  'rollDice',
+  // 0.7.7 O3 — the graveyard recursions, which have said so in prose since
+  // 0.3.1 S3 and were never on the list: "toMutations deliberately emits
+  // nothing and the registry entry in effects.js services the choice". Stated
+  // intent is not a guard. Any generic emitter handed a list containing one
+  // accepted it and delivered [] for that atom — the same silent drop `ifYouDo`
+  // was making right above, found the same way.
+  //
+  // They are the first entries here a rung serves by OPENING A PICKER rather
+  // than by emitting, which is what MAY_GATE_PICKER_KINDS below is for.
+  'regrowth', 'reanimate'
+];
+
+/**
+ * 0.7.7 O3 — the rung-only kinds the MAY-GATE rung can nonetheless deliver,
+ * because it delivers them by opening the graveyard picker the scripted
+ * recursion entries already use, not by emitting mutations.
+ *
+ * They stay in RUNG_ONLY_EFFECT_KINDS: every generic emitter must still refuse
+ * a list containing one. This is the narrower statement that exactly one rung
+ * knows what to do with them, and only in the optional tail it prompts for —
+ * `pre` is emitted through toMutations and has no picker to open.
+ */
+export const MAY_GATE_PICKER_KINDS = ['regrowth', 'reanimate'];
+
+/**
+ * 0.7.7 H3 — split an effect list at its first CONDITIONAL.
+ *
+ * "You may mill three cards. THEN if there are twenty or more cards in your
+ * graveyard, you may play the exiled card." The three cards the mill just put
+ * there count toward the twenty. `toMutations` computes a whole list against
+ * ONE state, so a condition sitting after a mill is judged on a graveyard that
+ * no longer exists by the time the payoff would happen — and wrong at exactly
+ * the boundary the card is printed for (18 + 3 reads as false).
+ *
+ * Callers emit the head, APPLY it, then emit the tail against the result. The
+ * split is returned rather than done here because only the caller has
+ * `applyMutations`; doing it inside this file would be a cycle.
+ */
+export const splitAtCondition = (effects) => {
+  const i = (effects || []).findIndex(e => e.kind === 'conditional');
+  return i === -1
+    ? { head: effects || [], tail: [] }
+    : { head: effects.slice(0, i), tail: effects.slice(i) };
+};
+
+/**
+ * The compiled spell abilities of a card, or [] when the card is not a fully
+ * readable instant/sorcery. Permanents are excluded — they enter the
+ * battlefield, their text becomes statics/triggers, and their "spell" clauses
+ * are descriptions of what they do later, not one-shot effects.
+ */
+export const compiledSpellEffects = (card) => {
+  const typeLine = (card?.typeLine || '').toLowerCase();
+  if (!/instant|sorcery/.test(typeLine)) return [];
+  if (card?.isToken || card?.isAbility || card?.isTrigger) return [];
+
+  const all = compileAbilities(card);
+  if (all.length === 0) return [];
+  const abilities = all.filter(a => !isCastingModifier(a));
+  if (abilities.length === 0) return [];
+  // All-or-nothing: one unreadable clause and the whole card falls through.
+  if (!abilities.every(a => isSpellClause(a) && a.confidence !== 'unparsed')) return [];
+  if (abilities.some(a => (a.effects || []).some(e => e.kind === 'unparsed'))) return [];
+
+  // 0.3.4 V1. A `search` atom emits NO mutations — it is serviced by the
+  // search rung, which only takes a card whose sole effect is the search. So a
+  // card that pairs a search with anything else would resolve the "anything
+  // else" and drop the search on the floor.
+  //
+  // Caught in live play, not by tests: Vampiric Tutor is "Search your library
+  // … put that card on top. You lose 2 life." It paid the 2 life and never
+  // searched — a confident wrong answer, and one that costs the player life
+  // for nothing. If the search rung will not take it, nobody may.
+  const hasSearch = abilities.some(a => (a.effects || []).some(e => e.kind === 'search'));
+  if (hasSearch && !soleSearchSpec(abilities)) return [];
+
+  // 0.4.3 Z3 — identical rule for the reorder atom, and it is worth spelling
+  // out because the failure is subtler than the tutor's. Ponder is
+  // [reorderTop, shuffle?, draw]: the moment `reorderTop` PARSES, this rung
+  // would happily emit the shuffle and the draw and report success, having
+  // silently skipped the only part of the card the player cares about. A
+  // decision that emits no mutations always looks like nothing to the rung
+  // above it, which is why every request-serviced atom needs this guard.
+  const hasReorder = abilities.some(a => (a.effects || []).some(e => e.kind === 'reorderTop'));
+  if (hasReorder && !soleReorderSpec(abilities)) return [];
+
+  // 0.6.0 E8 — a pay-gate is a decision only the pay rung may serve: without
+  // this guard the plain spell rung would apply the PRE-atoms and silently
+  // drop the gate and its payoff (Thrilling Discovery gaining 2 and doing
+  // nothing else — the half-resolution trap). A shape the rung will not take
+  // refuses the whole card.
+  //
+  // 0.7.1 Q6b — this now ESCAPES explicitly rather than merely declining to
+  // refuse. It used to rely on `ifYouDo` being absent from
+  // RUNG_ONLY_EFFECT_KINDS, so a gate shape simply fell past this guard and
+  // past that one. Adding the kind to the list — which is where it always
+  // belonged — made the later check refuse Thrilling Discovery, and only its
+  // test said so. The escape is the same shape `soleImpulseExile` and
+  // `soleSelfImpulse` use below: a shape a rung WILL take returns here.
+  const hasGate = abilities.some(a => (a.effects || []).some(e => e.kind === 'payGate' || e.kind === 'ifYouDo'));
+  if (hasGate) {
+    return (abilities.length === 1 && solePayGateShape(abilities[0])) ? abilities : [];
+  }
+
+  // 0.6.0 E8c — the decision atoms the TRIGGER rungs own emit no mutations,
+  // so a spell carrying one would half-resolve exactly like an unclaimed
+  // search. No spell in the measured corpus carries these shapes today
+  // (spells phrase punishers as "any player may…"), but the invariant is
+  // cheap: if no rung will take the decision, nobody may.
+  // 0.6.0 E12a — the impulse-exile pair escapes for its own rung, the way
+  // the pay-gate and put-land shapes do: the rung reads the spell's X off
+  // the stack item, which only resolution knows.
+  // E12b review — the SPELL escape takes only the spell-X member. The
+  // damage member is a trigger's, and letting it through here would land
+  // it on the generic spell rung, which emits nothing and reports success.
+  if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
+  // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
+  // stamp a window whose expiry only the live turn ordinal knows.
+  if (abilities.length === 1 && soleSelfImpulse(abilities[0])) return abilities;
+  if (abilities.some(a => (a.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind)))) return [];
+
+  // 0.6.0 E9a — putLandFromHand mirrors the pay-gate escape: a spell whose
+  // SOLE shape is pre-atoms + one put-land passes through for the put-land
+  // rung; any other arrangement would half-resolve and refuses whole.
+  const hasPutLand = abilities.some(a => (a.effects || []).some(e =>
+    e.kind === 'putLandFromHand' || e.kind === 'drawAndRepeat'));
+  if (hasPutLand && !(abilities.length === 1 && solePutLandShape(abilities[0]))) return [];
+
+  // (E9b's partial-trio hazard is closed at PARSE time: parseEffectAtoms
+  // re-reads a partial or optional trio as unparsed, which the guards
+  // above already refuse — one answer, no list to drift.)
+
+  return abilities;
+};
+
+/** Effect kinds that need a target chosen before the spell can resolve. */
+const specFor = (e) => ({
+  legal: legalForFilter(e.target),
+  hint: e.target,
+  // 0.6.2 G4 — battlefield unless the filter says "spell", in which case the
+  // question is about the stack. Every consumer reads this rather than
+  // assuming the battlefield.
+  zone: targetZoneFor(e.target),
+  // "you don't control" / "an opponent controls" — whose objects qualify.
+  opponentOnly: /\byou don'?t control\b|\ban opponent controls\b/i.test(String(e.target || '')),
+  // 0.7.0 P4 — the sibling, and it is NOT optional. `opponentOnly` existed
+  // alone, so "target creature YOU CONTROL" offered the whole table. Every
+  // other spec in this file narrows; this was the one direction that widened,
+  // and adding `counter` below is what would have made it reachable: Snakeskin
+  // Veil is "Put a +1/+1 counter on target creature you control", and offering
+  // the opponent's board would have let the player buff the AI's blocker.
+  ownSideOnly: /\byou control\b/i.test(String(e.target || '')) &&
+    !/\byou don'?t control\b/i.test(String(e.target || ''))
+});
+
+/**
+ * 0.7.0 P4 — `specFor`, but only for a clause whose `target` field actually
+ * SAYS "target".
+ *
+ * This is `counter`'s guard specifically, and it is the same test
+ * `toMutations`' ADD_COUNTER branch makes before refusing an unaimed atom — so
+ * the spec and the emitter cannot disagree about which clauses are aimable. It
+ * matters because a `counter` atom's `target` holds the whole phrase, and on a
+ * SELF counter that phrase is the card's own name: Chasm Skulker's "put a
+ * +1/+1 counter on Chasm Skulker" is truthy there, and turning it into a target
+ * spec made the trigger demand a target nobody supplies, so the counter never
+ * landed at all. An existing test caught exactly that.
+ */
+const targetedSpecFor = (e) =>
+  /\btarget\b/i.test(String(e.target || '')) ? specFor(e) : null;
+
+const TARGETING_KINDS = {
+  gainControl: specFor,
+  destroy: specFor,
+  // 0.7.5 U3 — the thresholded wipe carries a real target ref. Plain wipes
+  // (Day of Judgment) compile with NO e.target field, and the `!e.target`
+  // guard below this table keeps them spec-less — the S1 phantom-target
+  // lesson, honored by field discipline rather than by keeping the kind out.
+  wipe: specFor,
+  exileTarget: specFor,
+  bounce: specFor,
+  tapTarget: specFor,
+  pump: specFor,
+  // 0.7.0 P4 — two atoms whose emitters have worked all along and which were
+  // never in this table, so nothing ever aimed them.
+  //
+  // H7a's warning above is about adding a kind whose EMITTER CANNOT SERVE it.
+  // These are the opposite case and the precedent supports them: `ADD_COUNTER`
+  // already refuses an unaimed atom of its own accord, so handed a targetId it
+  // emits the complete effect and handed none it emits nothing. Measured:
+  // Snakeskin Veil went from `spellParsedNoEmit` to executing, Eutropia from
+  // silent, and Rogue's Passage's "{4}, {T}: Target creature can't be blocked
+  // this turn" from dead.
+  //
+  // Both use the DECLINING builder, exactly as H7 gave `damage`. `e.target` is
+  // truthy on a SELF counter too — Chasm Skulker's "put a +1/+1 counter on
+  // Chasm Skulker" carries its own name there — and turning that into a target
+  // spec makes the trigger demand a target nobody supplies, so the counter
+  // never lands. Which is what happened the first time this table grew, and
+  // what an existing test caught. The discriminator is the one the emitter
+  // itself uses: the clause must literally say "target".
+  // 0.7.1 Q4 — Rite of Replication. The emitter refuses without a targetId and
+  // the atom carries its filter, so this behaves exactly like `destroy` above.
+  tokenCopyOfTarget: specFor,
+  counter: targetedSpecFor,
+  // `targetGrant` needs no such guard: the kind exists ONLY for a clause that
+  // begins "Target …", and both templates that build it now carry the filter
+  // in `target` ("creature", "creature you control"). specFor is reached only
+  // when that field is set, so an atom without one still aims nothing.
+  targetGrant: specFor,
+  // 0.6.3 H7a — `damage` was ADDED here and then TAKEN BACK OUT. Measured over
+  // the 710-card corpus, adding it delivered exactly ONE new working effect and
+  // that effect was a bug: Rip Apart's "target creature or planeswalker" became
+  // askable, and DAMAGE_CREATURE annihilated the walker. Meanwhile 18 rows —
+  // Desert among them — gained a spec the emitter could not serve, so they
+  // demanded a target, charged a cost and did nothing: the exact 0.6.3 H6 hole
+  // this milestone's own warning was written to prevent, reproduced by the
+  // milestone that quoted it.
+  //
+  // The emitter (toMutations' `case damage:`) is the part that carries the
+  // value and it stays: damage now goes to the thing the card names instead of
+  // to the caster's face. Aiming it needs the E7b decision rung widened to
+  // spells and activated abilities, not a battlefield-only target spec —
+  // recorded as follow-up 6b in docs/milestones/granted-keywords-063.md.
+};
+
+/** A permanent-type filter from oracle wording ("creature", "artifact you control"). */
+const legalForFilter = (filter) => {
+  const want = String(filter || '').toLowerCase();
+  // 0.6.2 G4 — "nonland" contains "land", and the type scan below matched it:
+  // "target nonland permanent" resolved to type 'land', which then rejected
+  // every non-land for not being a land AND every land for being one. NO
+  // permanent was a legal target for that filter, on any card that used it.
+  // Found by G4's first test of the shape; the wording is older than G4 by
+  // several releases.
+  const nonland = /\bnonland\b/.test(want);
+  const scan = want.replace(/\bnonland\b/g, ' ');
+  const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land'];
+
+  // 0.6.3 H6b — EVERY type word in the filter, not just the first one, and
+  // whether they are an OR-list or a conjunction. `TYPES.find` dropped the
+  // rest of the phrase, and 0.6.3 H6 turned that from a silent miss into a
+  // stated falsehood by putting the filter in front of the player:
+  //   "artifact or enchantment"  (Dispeller's Capsule) matched `artifact`
+  //     first, so no enchantment was a legal target — while the refusal read
+  //     «that ability targets artifact or enchantment».
+  //   "artifact creature"        (Pia Nalaar) matched `creature` first, so
+  //     Llanowar Elves was offered to the player AND accepted from the AI.
+  // An "or" list is satisfied by ANY of its types; anything else is a
+  // qualifier chain and must satisfy ALL of them.
+  const types = TYPES.filter(t => scan.includes(t));
+  const anyOf = /\bor\b/.test(scan);
+  return (c) => {
+    const tl = (c?.typeLine || '').toLowerCase();
+    if (nonland && tl.includes('land')) return false;
+    if (types.length === 0) return true;         // "target permanent"
+    return anyOf ? types.some(t => tl.includes(t)) : types.every(t => tl.includes(t));
+  };
+};
+
+/**
+ * 0.6.2 G4 — which ZONE a target filter is asking about.
+ *
+ * "target spell" is an object on the STACK, and nothing here knew that: the
+ * type scan above finds no permanent type in "spell you don't control", falls
+ * through to its "target permanent" default, and would have let Hullbreaker
+ * Horror's first mode bounce any permanent on the board. A filter naming a
+ * spell and a filter naming a permanent are different questions asked of
+ * different zones, and the spec has to carry which.
+ */
+const targetZoneFor = (filter) =>
+  /\bspell\b/i.test(String(filter || '')) ? 'stack' : 'battlefield';
+
+/**
+ * 0.6.0 E8 — the pay-gate shape: readable pre-atoms, ONE payGate, then ONE
+ * ifYouDo whose atoms are all readable (Thrilling Discovery: gain 2 /
+ * may-discard-two / draw 3; Mirrorworks: may-pay-{2} / copy token). Any
+ * other arrangement is a decision the rung cannot faithfully order — null,
+ * and the whole card stays on the enactor.
+ */
+export const solePayGateShape = (ability) => {
+  const effects = ability?.effects || [];
+  const gi = effects.findIndex(e => e.kind === 'payGate');
+  if (gi === -1) return null;
+  const pre = effects.slice(0, gi);
+  const rest = effects.slice(gi + 1);
+  if (rest.length !== 1 || rest[0].kind !== 'ifYouDo') return null;
+  // E9a review closed the same latent hole here as in solePutLandShape: a
+  // targeted atom resolved with targetId null silently ignores the target.
+  // E11a: the whole rung-only family is undeliverable here — toMutations
+  // refuses lists containing one, so a gate accepting it would PAY into
+  // an empty payoff.
+  const undeliverable = (e) => ['unparsed', 'payGate', 'ifYouDo', 'chooseOne', 'search', 'reorderTop', 'putLandFromHand', 'drawAndRepeat'].includes(e.kind) ||
+    RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+    !!(TARGETING_KINDS[e.kind] && e.target);
+  if (pre.some(undeliverable)) return null;
+  if ((rest[0].then || []).some(undeliverable)) return null;
+  return { pre, gate: effects[gi], then: rest[0].then || [] };
+};
+
+/**
+ * 0.7.3 S7 — the may-gate shape: "you may <effect>" with NO payment attached,
+ * the payGate's free sibling. The parser has tagged these atoms `optional`
+ * since 0.3.3 U4 and no emitter ever read the flag, so every may that
+ * compiled took itself — 22 abilities measured across corpus+presets, two of
+ * them rules violations nobody could refuse (Frilled Mystic auto-countered,
+ * including its controller's own wanted spell; Vrondiss auto-damaged its own
+ * creature on every roll).
+ *
+ * The shape: every atom deliverable (the payGate predicate, which also
+ * excludes every rung-served decision family via RUNG_ONLY — so the 19
+ * already-served optionals, gyExileGate through the search family, are never
+ * double-asked), no targeted optional (those are the E7 rung's Esc-decline
+ * seam), and the optional atoms forming a contiguous TAIL so a mandatory
+ * atom never resolves after the ask. Anything else stays on the enactor,
+ * which can read a may.
+ */
+export const soleMayGateShape = (ability) => {
+  const effects = ability?.effects || [];
+  const firstOpt = effects.findIndex(e => e.optional);
+  if (firstOpt === -1) return null;
+  // A SELF-reference is not a target: Forgotten Ancient's counter atom
+  // carries target "this creature", which toMutations resolves through
+  // sourceCard with no session. The parser strips the word "target" from the
+  // filter but keeps it in `raw`, so the RAW is what discriminates — only an
+  // atom whose printed clause actually says TARGET belongs to the E7 rung's
+  // Esc-decline seam.
+  const reallyTargets = (e) =>
+    !!(TARGETING_KINDS[e.kind] && e.target && /\btarget\b/i.test(String(e.raw || '')));
+  // 0.7.7 O3 — a picker kind is deliverable HERE and only here, and only in
+  // the optional tail: `pre` goes through toMutations, which has no picker to
+  // open. One picker per prompt, so a tail carrying two of them stays on the
+  // enactor rather than silently serving the first.
+  const servedByPicker = (e, i) => i >= firstOpt && MAY_GATE_PICKER_KINDS.includes(e.kind);
+  const undeliverable = (e, i) => ['unparsed', 'payGate', 'ifYouDo', 'chooseOne', 'search', 'reorderTop', 'putLandFromHand', 'drawAndRepeat'].includes(e.kind) ||
+    (RUNG_ONLY_EFFECT_KINDS.includes(e.kind) && !servedByPicker(e, i)) ||
+    reallyTargets(e);
+  if (effects.some(undeliverable)) return null;
+  if (effects.slice(firstOpt).some(e => !e.optional)) return null;
+  if (effects.filter((e, i) => servedByPicker(e, i)).length > 1) return null;
+  return { pre: effects.slice(0, firstOpt), may: effects.slice(firstOpt) };
+};
+
+/**
+ * 0.6.0 E8b — the keep-N-sacrifice-the-rest shape (Archfiend of Depravity),
+ * as the ability's ONLY effect. The audience is the step player.
+ */
+export const soleKeepSacrifice = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'keepSacrifice') return null;
+  return effects[0];
+};
+
+/**
+ * 0.6.7 M2 — what a keep-sacrifice choice may pick from.
+ *
+ * THE shared answer, because this question is asked in four places: the rung
+ * that decides whether anything happens, the AI's policy pick, the modal's
+ * candidate list, and the completion handler that works out what was left
+ * behind. Three of those hardcoded `creature`, which was right while Archfiend
+ * was the only card with the shape and silently wrong the moment Earth-Cult
+ * Elemental's "permanent" arrived. A pool computed four ways is four chances to
+ * disagree about what the player was even choosing from.
+ */
+export const sacrificePool = (cards, filter = 'creature') =>
+  (cards || []).filter(c => String(c?.typeLine || '').toLowerCase().includes(filter));
+
+/**
+ * How many of the pool actually go, for either printing of the shape.
+ * `keep` counts what stays (Archfiend), `sacrifice` counts what goes.
+ */
+export const sacrificeCountFor = (shape, poolSize) => {
+  if (!shape) return 0;
+  if (Number.isFinite(shape.sacrifice)) return Math.min(shape.sacrifice, poolSize);
+  return Math.max(0, poolSize - (shape.keep ?? 0));
+};
+
+/**
+ * 0.6.0 E8c — Oildeep Gearhulk's peek-and-pick shape: look at target
+ * player's hand / may choose a card from it / if you do, that player
+ * discards that card (then draws). Exactly these three atoms, in order.
+ * The decision is the CONTROLLER's; only the hand-pick rung may serve it.
+ */
+export const soleHandPeekPick = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 3) return null;
+  const [look, pick, gate] = effects;
+  if (look.kind !== 'lookTargetHand' || pick.kind !== 'pickFromHand') return null;
+  if (gate.kind !== 'ifYouDo') return null;
+  const then = gate.then || [];
+  if (then.length !== 1 || then[0].kind !== 'discardChosen') return null;
+  return { draw: then[0].draw || 0 };
+};
+
+/**
+ * 0.6.0 E8c — Chaos Defiler's choose-and-destroy shape: choose a permanent
+ * per opponent, destroy at random among the chosen — which in heads-up is
+ * the chosen one. The CONTROLLER decides; only the pick rung may serve it.
+ */
+export const soleChooseDestroy = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  if (effects[0].kind !== 'choosePerOpponent' || effects[1].kind !== 'destroyChosenRandom') return null;
+  return { filter: effects[0].filter };
+};
+
+/**
+ * 0.6.0 E8c — Demonic Junker's per-player destroy shape: up to one target
+ * creature per player, with the own-casualty counter rider. The CONTROLLER
+ * targets both sides; only the pick rung may serve it.
+ */
+export const soleDestroyPerPlayer = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  if (effects[0].kind !== 'destroyPerPlayer' || effects[1].kind !== 'ownCasualtyCounters') return null;
+  return { counters: effects[1].amount || 0 };
+};
+
+/**
+ * 0.6.0 E11a — Kroxa and Kunoros' reflexive graveyard gate: may exile N
+ * cards from your graveyard / When you do, reanimate a target creature
+ * from it. The CONTROLLER pays and picks; only the graveyard-gate rung
+ * may serve it.
+ */
+export const soleGraveyardGate = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  const [gate, then] = effects;
+  if (gate.kind !== 'gyExileGate' || then.kind !== 'whenYouDo') return null;
+  const inner = then.then || [];
+  if (inner.length !== 1 || inner[0].kind !== 'reanimate') return null;
+  return { exileCount: gate.count || 1, filter: inner[0].filter || 'creature' };
+};
+
+/**
+ * 0.6.0 E11a — Academy Ruins' shape: an ability whose sole effect puts a
+ * target card from your graveyard on top of your library.
+ */
+export const soleGyToTop = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'gyToTop') return null;
+  return { filter: effects[0].filter || 'card' };
+};
+
+/**
+ * 0.6.0 E12a — the impulse-exile shape: exile the top X of a target
+ * opponent's library, then MAY cast the cheap ones for free from exile
+ * (Villainous Wealth). Both halves are one action to the rung: the exile
+ * stamps a cast PERMISSION on each card, and the permission is what the
+ * cast pipeline later honours.
+ */
+export const soleImpulseExile = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  if (effects[1].kind !== 'castExiledFreeX') return null;
+  // WHERE X comes from is the whole difference between the two members:
+  // the spell's own X (Villainous Wealth) or the combat damage just dealt
+  // (Kotis), which lives on the trigger's payload.
+  const xFrom = effects[0].kind === 'exileTopTargetX' ? 'spellX'
+    : effects[0].kind === 'exileTopDamageX' ? 'damage'
+      : null;
+  if (!xFrom) return null;
+  return { xFrom, free: true };
+};
+
+/**
+ * 0.6.2 G3 — a die roll and its outcome table.
+ *
+ * The rows print as their own lines ("1—9 | Exile the top card of your
+ * library.") and therefore compile as their own abilities, which is why this
+ * is assembled at the CARD level rather than inside one clause: the roll and
+ * its consequences are separate abilities that only mean anything together.
+ *
+ * Returns { sides, count, ability, rows: [{ min, max, effects, text }] } for
+ * the ability that rolls, or null. A table with a gap or an unreadable row is
+ * refused WHOLE — a d20 that silently does nothing on a 12 is worse than one
+ * the engine admits it cannot run.
+ */
+const ROW_RE = /^(\d+)(?:\s*[—–-]\s*(\d+))?\s*\|\s*(.+)$/;
+
+export const diceTable = (card) => {
+  const abilities = compileAbilities(card);
+  const rollIndex = abilities.findIndex(a =>
+    (a.effects || []).some(e => e.kind === 'rollDice'));
+  if (rollIndex === -1) return null;
+  const roll = (abilities[rollIndex].effects || []).find(e => e.kind === 'rollDice');
+
+  const rows = [];
+  for (let i = rollIndex + 1; i < abilities.length; i++) {
+    const m = String(abilities[i].raw || '').match(ROW_RE);
+    if (!m) break;                       // the table ends at the first non-row
+    const effects = parseEffectAtoms(m[3]);
+    // 0.7.3 S4 — a row that IS the G1 self-impulse shape is servable after
+    // all: the dice rung hands it to selfImpulseMutation exactly as the G1
+    // trigger rung does for the identical sentence pair, so the row is
+    // TAGGED here and read there — never resolved as plain mutations. An X
+    // impulse stays refused: a dice row has no X to read. This is what turns
+    // Chaos Channeler's three tiers into one/two/three ghost cards in hand.
+    const impulse = soleSelfImpulse({ effects });
+    if (impulse && !impulse.fromX && impulse.amount !== null) {
+      rows.push({
+        min: parseInt(m[1], 10),
+        max: m[2] ? parseInt(m[2], 10) : parseInt(m[1], 10),
+        effects,
+        text: m[3],
+        selfImpulse: impulse
+      });
+      continue;
+    }
+    if (effects.some(e => e.kind === 'unparsed')) return null;   // refuse whole
+    // 0.6.7 M2b — and refuse a row carrying a RUNG-ONLY shape, which is a
+    // different failure from being unreadable and a worse one.
+    //
+    // Rows resolve as plain mutations. A rung-only atom emits nothing inline by
+    // design — that is what makes it rung-only — so such a row would parse
+    // perfectly, emit an empty list, and the card would roll its die and do
+    // NOTHING while reporting executable. 0.6.2 G3 pinned Earth-Cult Elemental
+    // as refused with exactly this reasoning in its comment, and that test is
+    // what caught it when M2 taught the parser its sacrifice rows: the parse
+    // succeeded and the guard below did not yet exist.
+    //
+    // Checked against the shared list rather than by naming kinds here, so a
+    // future rung cannot quietly become servable in a dice row it was never
+    // written for.
+    if (effects.some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind))) return null;
+    rows.push({
+      min: parseInt(m[1], 10),
+      max: m[2] ? parseInt(m[2], 10) : parseInt(m[1], 10),
+      effects,
+      text: m[3]
+    });
+  }
+  if (rows.length === 0) return null;
+
+  // Every face has to land somewhere. A d20 whose rows cover 1-19 would do
+  // nothing at all on a 20 and report success doing it.
+  const covered = new Set();
+  rows.forEach(r => { for (let n = r.min; n <= r.max; n++) covered.add(n); });
+  for (let face = 1; face <= roll.sides; face++) if (!covered.has(face)) return null;
+
+  return { sides: roll.sides, count: roll.count, ability: abilities[rollIndex], rows };
+};
+
+/** The row a result lands in, or null when the table does not cover it. */
+export const diceRowFor = (table, result) =>
+  (table?.rows || []).find(r => result >= r.min && result <= r.max) || null;
+
+/**
+ * 0.6.2 G2 — look at the top N, take at most one, bottom the rest.
+ *
+ * One answer for the resolution rung, `decisionServedTrigger` and
+ * coverage-report. An X count (Belisarius Cawl's "look at the top X cards",
+ * where X is the number of creatures tapped to pay the cost) is refused: the
+ * cost payment knows X and this rung does not, and G1 already paid for
+ * learning that a silent 0 reads as executable.
+ */
+export const soleLookPick = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 3) return null;
+  if (effects[0].kind !== 'lookTopN') return null;
+  if (effects[1].kind !== 'takeLooked') return null;
+  if (effects[2].kind !== 'bottomRest') return null;
+  const amount = effects[0].amount;
+  if (typeof amount !== 'number' || amount <= 0) return null;
+  return {
+    amount,
+    filter: effects[1].filter,
+    to: effects[1].to,
+    tapped: Boolean(effects[1].tapped),
+    optional: Boolean(effects[1].optional),
+    // 0.7.7 W5 — present ONLY for hideaway, so every existing consumer and
+    // the shape tests that pin this object with toEqual see it unchanged.
+    // The exiled card is tagged with its source so the payoff ("you may play
+    // the exiled card") finds exactly the one this permanent hid.
+    ...(effects[1].hideaway ? { hideaway: true } : {})
+  };
+};
+
+/**
+ * 0.6.2 G1 — the self-impulse shape: exile the top N of your own library,
+ * then play them until a window closes. Prosper's Mystic Arcanum, Light Up
+ * the Stage, Ignite the Future.
+ *
+ * One answer, consulted by the resolution rung, the spell escape,
+ * `decisionServedTrigger` and coverage-report — the E12b review's lesson was
+ * that a shape read in four places by four different truthiness checks drifts,
+ * and the report is one of the four.
+ */
+export const soleSelfImpulse = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  if (effects[0].kind !== 'exileTopSelf') return null;
+  if (effects[1].kind !== 'playExiledWindow') return null;
+  // `toCount` returns the STRING 'X' for an X count, and Commune with Lava
+  // ("exile the top X cards of your library") is in a shipped deck. Coercing
+  // that to a number yields NaN, which slices ZERO cards — the card would
+  // have reported executable and done nothing, which is the over-claim this
+  // project has been burned by six times. X is its own member of the shape,
+  // and only a rung that HAS an X may serve it.
+  const raw = effects[0].amount ?? 1;
+  const fromX = raw === 'X';
+  const amount = fromX ? null : Math.max(0, parseInt(raw, 10) || 0);
+  return {
+    amount,
+    fromX,
+    duration: effects[1].duration === 'endOfNextTurn' ? 'endOfNextTurn' : 'endOfTurn',
+    verb: effects[1].verb === 'play' ? 'play' : 'cast',
+    free: Boolean(effects[1].free)
+  };
+};
+
+/**
+ * 0.6.0 E11b — Scrap Trawler's shape: a trigger whose sole effect returns
+ * a lesser-mana-value card from the graveyard to hand, compared against
+ * the trigger's SUBJECT (the artifact that just hit the graveyard).
+ */
+export const soleGyToHandLesser = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'gyToHandLesser') return null;
+  return { filter: effects[0].filter || 'card' };
+};
+
+/**
+ * 0.6.0 E11a — the ACTIVATED-ability twin of decisionServedTrigger: one
+ * shared answer for the engine's rung and the coverage report, so the two
+ * cannot drift. True when an activated ability's effect is fully served
+ * by a decision rung despite emitting no inline mutations.
+ */
+export const decisionServedActivated = (ability) => {
+  if (ability?.kind !== 'activated') return false;
+  if (soleGyToTop(ability)) return true;
+  // 0.6.4 J3 — Shivan Hellkite's `{1}{R}: deals 1 damage to any target`. The
+  // resolution rung asks the player (or answers for the AI) and emits nothing
+  // inline, which is exactly the shape this answer exists to record.
+  //
+  // Taught here in the SAME commit as the rung, because this project has been
+  // bitten by the alternative often enough to have written the rule down: a
+  // rung that resolves by asking the UI measures as zero movement until the
+  // report learns about it, and then the milestone looks like it did nothing.
+  return !!soleAnyTargetDamage(ability);
+};
+
+/**
+ * 0.7.15 ZJ — can a PRE-ATOM be delivered alongside a decision atom?
+ *
+ * One answer, read by both `soleVillainous` and `solePunisher`. It lived
+ * inline in the first of those and the second had no copy at all, which is why
+ * `solePunisher` demanded EXACTLY two effects and refused Palantír of Orthanc
+ * — a card whose readable counter and scry sit in front of the same shape.
+ * Two answers here would drift the way freshOnEntry and cleanBattlefield did.
+ */
+const undeliverablePreAtom = (e) => [
+  'unparsed', 'payGate', 'ifYouDo', 'ifTheyDont', 'chooseOne', 'search',
+  'reorderTop', 'putLandFromHand', 'drawAndRepeat'
+].includes(e.kind) ||
+  RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+  // 0.7.15 ZJ — THE WORD, not the presence of the field. `e.target` holds the
+  // subject PHRASE, and a SELF-REFERENCE fills it too ("Palantír of Orthanc",
+  // "this creature"), which a decision rung can deliver perfectly well — the
+  // emitters resolve it to the source themselves. This is verbatim the rule
+  // the counter emitter states in its own comment, and reading the field as a
+  // flag here refused Palantír's readable influence counter and scry, and with
+  // them the whole card. A phrase that says "target" still needs a chosen
+  // target no rung can ask for, and still refuses.
+  !!(TARGETING_KINDS[e.kind] && /\btarget\b/i.test(e.target || ''));
+
+/**
+ * 0.6.0 E10a — the villainous-choice shape: readable pre-atoms (Dr.
+ * Eggman's draw), then ONE villainousChoice as the LAST effect. The
+ * FACING opponent decides; only the villainous rung may serve it.
+ */
+export const soleVillainous = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length === 0) return null;
+  const last = effects[effects.length - 1];
+  if (last.kind !== 'villainousChoice') return null;
+  const pre = effects.slice(0, -1);
+  if (pre.some(undeliverablePreAtom)) return null;
+  return {
+    pre, optA: last.optA, optB: last.optB, rawA: last.rawA, rawB: last.rawB,
+    // 0.7.12 Z5 — carried through so the rung can check it against the live
+    // tracker; the shape helper stays pure and reads no state.
+    ...(last.lostLifeAtLeast != null ? { lostLifeAtLeast: last.lostLifeAtLeast } : {})
+  };
+};
+
+/**
+ * 0.6.0 E9b — Coiling Oracle's trio: reveal top / land → battlefield /
+ * otherwise → hand, in the printed order. Deterministic once revealed, so
+ * toMutations emits ONE REVEAL_TOP_ROUTE for the whole ability — inline,
+ * no rung. A PARTIAL trio refuses whole everywhere.
+ */
+export const revealRouteShape = (effects) => {
+  const e = effects || [];
+  if (e.length !== 3) return null;
+  if (e[0].kind !== 'revealTop' || e[1].kind !== 'routeLandBattlefield' || e[2].kind !== 'routeOtherHand') return null;
+  // An OPTIONAL reveal ("you may reveal …") is a decision this emitter
+  // would wrongly auto-take — not the trio; refused (→ unparsed upstream).
+  if (e.some(a => a.optional)) return null;
+  return { match: 'land', matchTo: 'battlefield', otherTo: 'hand' };
+};
+
+/**
+ * 0.6.0 E9a — the put-land-from-hand shape: readable pre-atoms (Growth
+ * Spiral's draw), then ONE putLandFromHand as the LAST effect. WHICH land
+ * is the decision only the put-land rung may serve; compiledSpellEffects
+ * lets a sole-shape spell through for that rung the way it does pay-gates.
+ */
+export const solePutLandShape = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length === 0) return null;
+  const last = effects[effects.length - 1];
+  if (last.kind !== 'putLandFromHand') return null;
+  const pre = effects.slice(0, -1);
+  const undeliverable = (e) => [
+    'unparsed', 'payGate', 'ifYouDo', 'ifTheyDont', 'chooseOne', 'search',
+    'reorderTop', 'putLandFromHand', 'drawAndRepeat'
+  ].includes(e.kind) ||
+    RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+    // E9a review — a TARGETED pre-atom would resolve with targetId null
+    // and silently ignore the player's chosen target. No corpus card
+    // pairs one with a put-land today; refuse whole if one ever does.
+    !!(TARGETING_KINDS[e.kind] && e.target);
+  if (pre.some(undeliverable)) return null;
+  return { pre, tapped: !!last.tapped, optional: !!last.optional };
+};
+
+/**
+ * 0.6.0 E9a — Cultivator Colossus' repeating opener: may put a land from
+ * hand (tapped) / if you do, draw a card and repeat. The rung owns the
+ * loop; "repeat this process" is not a separate effect.
+ */
+export const soleLandRepeat = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  const [put, gate] = effects;
+  if (put.kind !== 'putLandFromHand' || gate.kind !== 'ifYouDo') return null;
+  const then = gate.then || [];
+  if (then.length !== 1 || then[0].kind !== 'drawAndRepeat') return null;
+  return { tapped: !!put.tapped, draw: 1 };
+};
+
+/**
+ * 0.6.0 E8c-3 — Burning-Rune Demon's split-search shape: may search for
+ * exactly two differently named cards / if you do, reveal them / an
+ * opponent chooses one / chosen to hand, other to graveyard, shuffle.
+ * Two deciders: the CONTROLLER searches, the OPPONENT splits.
+ */
+export const soleSearchSplit = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 4) return null;
+  const [search, gate, chooses, split] = effects;
+  if (search.kind !== 'searchTwoSplit' || gate.kind !== 'ifYouDo') return null;
+  const then = gate.then || [];
+  if (then.length !== 1 || then[0].kind !== 'revealChosen') return null;
+  if (chooses.kind !== 'opponentChoosesOne' || split.kind !== 'splitChosenHandGrave') return null;
+  return { notNamed: search.notNamed, optional: !!search.optional };
+};
+
+/**
+ * 0.6.0 E8c — Combustible Gearhulk's punisher shape: target opponent may
+ * have you draw N; if they don't, mill M and deal the milled total mana
+ * value to that player. The decision is the TARGET OPPONENT's; only the
+ * punisher rung may serve it.
+ */
+export const solePunisher = (ability) => {
+  const effects = ability?.effects || [];
+  // 0.7.15 ZJ — readable PRE-ATOMS, the treatment soleVillainous has had since
+  // 0.6.0 E10a and this never got. Palantír of Orthanc puts an influence
+  // counter on itself and scries 2 BEFORE the same punisher pair, so `!== 2`
+  // refused the whole card and it fell to the enactor — which has no verb for
+  // handing a non-card-pick decision to a human, so the model took the
+  // player's choice for them.
+  if (effects.length < 2) return null;
+  const [drawAtom, gate] = effects.slice(-2);
+  if (drawAtom.kind !== 'punisherDraw' || gate.kind !== 'ifTheyDont') return null;
+  const then = gate.then || [];
+  if (then.length !== 1 || then[0].kind !== 'millSetDamage') return null;
+  const pre = effects.slice(0, -2);
+  if (pre.some(undeliverablePreAtom)) return null;
+  return {
+    pre, draw: drawAtom.draw, mill: then[0].mill,
+    // Null for Gearhulk, whose mill is printed. When set, the rung counts the
+    // named counter on the SOURCE after the pre-atoms have landed.
+    millFromCounters: then[0].millFromCounters || null
+  };
+};
+
+/**
+ * 0.6.0 E8/E7b — is this triggered ability fully served by one of the
+ * DECISION rungs (pay-gate, keep-sacrifice, any-target damage, player
+ * target)? One answer for the engine's refusal guard and the coverage
+ * report both, so the two can never drift.
+ */
+/**
+ * 0.6.4 J3 — a compiled ability that is NOTHING BUT flat damage to "any target".
+ *
+ * SOLE atom, deliberately. Alibou is "deals X damage to any target AND you scry
+ * X" and must refuse whole rather than silently drop the scry — 0.6.0 E1's
+ * swallowed-remainder rule, which this project has now been bitten by often
+ * enough to make it the default answer.
+ *
+ * A non-finite amount also refuses. Scourge of Valkas ("X, where X is the number
+ * of Dragons you control") and Bosh ("equal to the sacrificed artifact's mana
+ * value") parse an amount this rung cannot compute, and 0.6.2 already learned
+ * that emitting NaN produces a mutation the applier's own guard swallows — an
+ * ability that reports success and does nothing. Refusing drops them to the
+ * enactor, which is honest. Recorded as follow-up J3b.
+ */
+export const soleAnyTargetDamage = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1) return null;
+  const atom = effects[0];
+  if (atom.kind !== 'damage') return null;
+  if (!/^any target$/i.test(String(atom.target || '').trim())) return null;
+  const amount = Number(atom.amount);
+  if (Number.isFinite(amount) && amount > 0) return { amount };
+  // 0.6.4 J3b — an X the closed count vocabulary CAN evaluate is served too;
+  // the rung computes it from the board at resolution.
+  if (atom.xCount) return { xCount: atom.xCount };
+  // …and an amount carried forward from the COST (Bosh). The rung reads it off
+  // the stack item and refuses if the payment did not record one, so this
+  // never becomes a number nobody measured.
+  if (atom.amountFromCost) return { fromCost: atom.amountFromCost };
+  return null;
+};
+
+export const decisionServedTrigger = (ability) => {
+  if (ability?.kind !== 'triggered') return false;
+  // A ZONE-qualified enter trigger ("enters from your graveyard" — Flayer of
+  // the Hatebound) is unreadable to the trigger classifier: probed, it both
+  // over-fires (its own hand-cast ETB) and under-fires (another reanimated
+  // creature). Serving its effect would execute a mis-firing trigger with
+  // confidence — refuse whole, enactor owns it, declared in the plan.
+  if (/enters from/i.test(ability.trigger || '')) return false;
+  if (solePayGateShape(ability)) return true;
+  // 0.7.3 S7 — the may-gate rung asks the player or answers for the AI.
+  // Taught in the SAME commit as the funnel refusal, or 22 rows flip to
+  // "dead" and the baseline falsely drops (the Q2/Q4 trap).
+  if (soleMayGateShape(ability)) return true;
+  if (soleKeepSacrifice(ability)) return true;
+  if (soleHandPeekPick(ability)) return true;
+  if (solePunisher(ability)) return true;
+  if (soleChooseDestroy(ability)) return true;
+  if (soleDestroyPerPlayer(ability)) return true;
+  if (soleSearchSplit(ability)) return true;
+  if (soleLandRepeat(ability)) return true;
+  if (solePutLandShape(ability)) return true;
+  if (soleVillainous(ability)) return true;
+  if (soleGraveyardGate(ability)) return true;
+  if (soleGyToHandLesser(ability)) return true;
+  // E12b review — narrowed to the member a TRIGGER rung actually serves.
+  // soleImpulseExile grew a second member (the spell's own X), and a bare
+  // truthy check here claimed it as decision-served while nothing served
+  // it: coverage-report consumes this as THE shared answer, so the bare
+  // check would have over-counted exactly the gate the milestone reports.
+  // A multi-member shape must be narrowed at every consumer.
+  if (soleImpulseExile(ability)?.xFrom === 'damage') return true;
+  // 0.6.2 G1 — Prosper's Mystic Arcanum: the trigger rung stamps the window,
+  // emitting nothing inline. NARROWED to the fixed-count member — a trigger
+  // has no spell X to read, so an X-count trigger is served by nothing and
+  // must not be claimed here. A multi-member shape is narrowed at every
+  // consumer (E12b's lesson, and this shape grew its second member the same
+  // way soleImpulseExile did).
+  if (soleSelfImpulse(ability)?.fromX === false) return true;
+  // 0.6.2 G2 — Harald and Elvish Rejuvenator: the look-pick rung asks the
+  // player (or answers for the AI) and emits nothing inline.
+  if (soleLookPick(ability)) return true;
+  // 0.6.4 J3 — flat "any target" damage, NARROWED to the served member. `damage`
+  // is a multi-member kind: "to each creature", "to itself", "to target
+  // opponent" and X-amount forms all parse to it, and none of those is served
+  // by this rung. Claiming the kind outright would over-count exactly the way
+  // E12b and G1 did — and this answer is what `coverage-report` consumes, so an
+  // over-claim here becomes a lie in the measurement the roadmap is steered by.
+  if (soleAnyTargetDamage(ability)) return true;
+  // 0.6.8 N2 — any-colour mana on a trigger: the rung asks which colour and
+  // emits nothing inline, which is exactly the shape this answer records.
+  if (soleAnyColorMana(ability)) return true;
+  const effects = ability?.effects || [];
+  return effects.length === 1 &&
+    ['damageSubjectPower', 'targetPlayerDrawLose'].includes(effects[0].kind);
+};
+
+/**
+ * 0.6.0 E7 — does this compiled ability contain an atom that TARGETS a
+ * permanent? Inline emission (compiledTriggerMutations) cannot ask anybody
+ * anything, so such an ability must go to the STACK, where the targeting
+ * flow and the resolution rung exist.
+ */
+export const hasTargetedEffect = (ability) =>
+  (ability?.effects || []).some(e => {
+    const build = TARGETING_KINDS[e.kind];
+    // 0.6.3 H7 — ask the BUILDER, not just the table. `damage` is in the table
+    // now, and its `target` field holds the subject phrase, so a
+    // self-reference fills it: Vrondiss's "this creature deals 1 damage to
+    // itself" read as a targeted effect the moment damage joined, which routed
+    // its dice trigger to the stack and stopped it firing at all.
+    return !!build && !!e.target && !!build(e);
+  });
+
+/**
+ * 0.6.0 E7 — the target spec for a TRIGGERED ability with exactly ONE
+ * targeted atom (Noxious Gearhulk's destroy). More than one is a shape the
+ * single-targetId stack item cannot express — null, enactor. `optional`
+ * carries "up to one" / "you may": declining is a real answer.
+ */
+export const triggerTargetSpec = (ability) => {
+  const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target);
+  if (targeted.length !== 1) return null;
+  // 0.6.3 H7 — a builder may DECLINE (return null) for a phrase its rung
+  // cannot aim, which is how `damage` refuses "any target" and player targets.
+  const spec = TARGETING_KINDS[targeted[0].kind](targeted[0]);
+  if (!spec) return null;
+  return { ...spec, optional: !!targeted[0].optional };
+};
+
+/**
+ * Cast-time targeting spec for a compiled spell, mirroring the registry's
+ * { legal, hint } shape. Returns null when the spell targets nothing.
+ */
+export const compiledSpellTargetSpec = (card) => {
+  for (const ability of compiledSpellEffects(card)) {
+    for (const e of ability.effects || []) {
+      const build = TARGETING_KINDS[e.kind];
+      if (!build || !e.target) continue;
+      // 0.6.3 H7 — a declining builder means "this clause targets something
+      // this rung cannot aim", so keep looking rather than returning null and
+      // ending the search on the first such clause.
+      const spec = build(e);
+      if (spec) return spec;
+    }
+  }
+  return null;
+};
+
+/**
+ * Abilities a controller can actually activate. Mana abilities are excluded
+ * (they resolve immediately and never use the stack). Abilities with an
+ * unreadable effect ARE included — the cost is known, so we charge it
+ * correctly and let the enactor resolve ability.raw.
+ */
+export const activatableAbilities = (card) =>
+  // 0.6.5 K1 — and it must not offer an ability the permanent has not reached.
+  // A Class's level-3 activated ability is not activatable at level 1, and the
+  // trigger rung's gate would not have covered this list.
+  compileAbilities(card)
+    .filter(a => abilityIsLive(card, a))
+    // 0.6.5 K3 — CR 716.2c, one band at a time.
+    .filter(a => canLevelUp(card, a))
+    // 0.7.9 — this list is the BATTLEFIELD surface (CardWidget gates its
+    // ability button on it), so an ability activated from another zone does
+    // not belong on it. Reported class: "Unearth {8}" was offered on Cityscape
+    // Leveler in play — unearth returns a card FROM THE GRAVEYARD, so on the
+    // battlefield it is wrong twice over — and it emits no mutations, so up to
+    // {8} was charged for nothing. Same for "Cycling {3}" on a Zagoth Triome,
+    // which is a HAND ability. Five cards across the corpus.
+    //
+    // Deliberately NOT gated on "does this emit mutations": most activated
+    // abilities are served by the registry or a decision rung and legitimately
+    // emit nothing here. The zone is the honest question.
+    .filter(a => (a.activationZone || 'battlefield') === 'battlefield')
+    .filter(a => a.kind === 'activated' || a.kind === 'loyalty');
+
+/** Mana abilities, which resolve immediately and never use the stack. */
+export const manaAbilities = (card) =>
+  compileAbilities(card).filter(a => abilityIsLive(card, a) && a.kind === 'mana');
+
+// 0.4.2 Y1c — the mana abilities NO rung was running.
+//
+// `rules.js getManaProduction` owns the auto-tappable sources, and it
+// deliberately skips any activation containing sacrifice/pay/discard/exile —
+// that exclusion is load-bearing and must never be loosened, because
+// `solveManaPayment` would otherwise sacrifice a creature to Ashnod's Altar on
+// its own initiative just to pay for a spell the player was casting.
+//
+// `activatableAbilities` excludes mana abilities for a different and equally
+// correct reason: they use no stack (CR 605.3), and `canRespond` reads that
+// list, so counting one as a "response" would be wrong.
+//
+// Both are right, and between them Lotus Petal and Ashnod's Altar were owned
+// by nobody and did nothing at all. These are the orphans: mana abilities
+// whose cost is something other than tapping and paying mana, which is
+// exactly the set `getManaProduction` refuses. They are activated by hand,
+// never by the solver.
+const TAP_FLOW_COSTS = new Set(['tap', 'mana']);
+
+export const orphanedManaAbilities = (card) =>
+  compileAbilities(card).filter(a =>
+    abilityIsLive(card, a) &&
+    a.kind === 'mana' && (a.costs || []).some(c => !TAP_FLOW_COSTS.has(c.kind)));
+
+/**
+ * The single mana-producing effect of a mana ability, when it has exactly one.
+ * `anyColor` needs the player to pick, so the caller has to prompt rather than
+ * guess a colour — guessing is the confident-wrong-answer failure.
+ */
+/**
+ * 0.6.8 N2 — a TRIGGERED ability whose whole effect is "add one mana of any
+ * color" (Lotus Cobra's landfall).
+ *
+ * The colour is a CHOICE, and `toMutations`' mana arm refuses every choice-shaped
+ * production outright — `if (!e.produces || e.variable || e.choice || e.anyColor)
+ * break;` — because guessing a colour is the confident-wrong-answer failure this
+ * codebase names in `manaAbilityProduction` right below. That refusal is correct
+ * and stays; what was missing is anybody to ASK.
+ *
+ * The ACTIVATED half has always had an asker: the click flow prompts before it
+ * charges the cost (`setManaColorChoice`). A trigger has no click, so it needs
+ * the resolution rung and the decision has to ride GAME state — a decision the
+ * step funnel cannot see is a decision the game walks over, which this project
+ * has now learned three times.
+ *
+ * Measured before building: fourteen cards in the corpus produce any-colour
+ * mana and eleven are activated and already work. Of the three triggered ones,
+ * two (Shiny Impetus, Tireless Provisioner) make Treasure or Food tokens and
+ * only mention a colour inside the TOKEN's reminder text. Lotus Cobra is the
+ * only card with this shape — scoped from a player's real game rather than from
+ * reach, which is how 0.6.3 was scoped too.
+ */
+export const soleAnyColorMana = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1) return null;
+  const e = effects[0];
+  if (e.kind !== 'mana') return null;
+  // NARROWED to the any-colour member. `mana` covers fixed symbols, variable
+  // amounts and restricted productions too, and claiming the kind outright
+  // would have this rung swallow abilities it cannot serve — the multi-member
+  // lesson E12b and G1 each paid for.
+  if (!e.anyColor || e.variable || e.produces) return null;
+  return { amount: Number(e.anyColor) || 1 };
+};
+
+/**
+ * 0.6.8 N2 — which colour the AI takes, and the DEFAULT the player's prompt
+ * opens on. Reproducible rather than clever, exactly like
+ * `defaultAsEntersAnswer`: the colour that side's own cards want most.
+ */
+export const preferredManaColor = (state, side) => {
+  const zones = side === 'player'
+    ? ['playerHand', 'playerBattlefield', 'playerLibrary']
+    : ['aiHand', 'aiBattlefield', 'aiLibrary'];
+  const pips = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+  zones.forEach(z => (state?.[z] || []).forEach(c => {
+    String(c?.manaCost || '').replace(/\{([WUBRG])\}/g, (_, sym) => { pips[sym] += 1; return ''; });
+  }));
+  const best = Object.entries(pips).sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] > 0 ? best[0] : 'G';
+};
+
+export const manaAbilityProduction = (ability) => {
+  const effects = (ability?.effects || []).filter(e => e.kind === 'mana');
+  if (effects.length !== 1) return null;
+  const e = effects[0];
+  if (e.variable) return null;                       // "equal to your devotion"
+  if (e.anyColor || e.choice) return { anyColor: true };
+  const symbols = String(e.produces || '').match(/\{([^}]+)\}/g) || [];
+  if (symbols.length === 0) return null;
+  const mana = {};
+  for (const sym of symbols) {
+    const inner = sym.slice(1, -1).toUpperCase();
+    if (!MANA_COLORS.includes(inner)) return null;   // hybrid, snow, phyrexian
+    mana[inner] = (mana[inner] || 0) + 1;
+  }
+  return { mana };
+};
+
+/** The total mana component of a cost list, or null when it has none. */
+export const manaCostOf = (ability) => {
+  const atom = (ability?.costs || []).find(c => c.kind === 'mana');
+  return atom ? atom.cost : null;
+};
+
+/** Human-readable cost, for buttons and logs: "{2}{G}, {T}, Sacrifice a creature". */
+export const describeCost = (ability) =>
+  (ability?.costs || []).map(c => {
+    switch (c.kind) {
+      case 'mana': {
+        const { generic, pips, x } = c.cost;
+        const parts = [];
+        if (x) parts.push('{X}'.repeat(x));
+        if (generic) parts.push(`{${generic}}`);
+        Object.entries(pips).forEach(([color, n]) => { for (let i = 0; i < n; i++) parts.push(`{${color}}`); });
+        return parts.join('');
+      }
+      case 'tap': return '{T}';
+      case 'untap': return '{Q}';
+      case 'life': return `Pay ${c.amount} life`;
+      case 'sacrifice': return c.self ? 'Sacrifice this' : `Sacrifice ${c.filter}`;
+      case 'discard': return c.amount === 'hand' ? 'Discard your hand' : `Discard ${c.amount} card(s)`;
+      case 'removeCounter': return `Remove ${c.amount} ${c.counterType} counter(s)`;
+      case 'tapOther': return `Tap ${c.amount} untapped ${c.filter}`;
+      case 'returnToHand': return `Return ${c.filter} to hand`;
+      case 'exile': return `Exile ${c.filter} from your graveyard`;
+      case 'loyalty': return c.amount >= 0 ? `+${c.amount}` : String(c.amount);
+      case 'crew': return `Crew ${c.power}`;
+      case 'energy': return '{E}';
+      default: return c.kind;
+    }
+  }).filter(Boolean).join(', ');
+
+/**
+ * Compile effect atoms to enactor mutations (aiValidation.js vocabulary), so
+ * abilities flow through the one existing state applier.
+ *
+ * ctx: { controller: 'player'|'ai', sourceCard, targetId }
+ * Atoms with no clean mutation mapping are omitted; the caller falls back to
+ * the enactor with ability.raw.
+ */
+export const toMutations = (ability, ctx = {}) => {
+  const { controller = 'player', sourceCard = null, targetId = null, state = null } = ctx;
+  const opponent = controller === 'player' ? 'ai' : 'player';
+  const out = [];
+
+  // 0.6.0 E11a review — a RUNG-ONLY decision atom emits nothing here, so a
+  // MIXED list containing one must refuse WHOLE: emitting the readable
+  // half and logging full success is the E5 half-resolution. Spells and
+  // triggers are guarded upstream; this closes the compiled-ABILITY rung
+  // (which had no guard) and every future caller at the one place that
+  // cannot drift. The full-trio route atoms never reach here partial
+  // (parse-time normalization); the sole-shape rungs never call
+  // toMutations with these kinds (their pre-lists filter them).
+  if ((ability?.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind))) {
+    return [];
+  }
+
+  // 0.6.3 H6b — the same rule one step further out: an UNPARSED sibling means
+  // nobody can read the whole ability, so emitting the readable half and
+  // logging the FULL oracle text at resolution.js's `[Ability] "X" resolves:
+  // <raw>` is the E5 half-resolution again. Spells already refuse whole
+  // (compiledSpellEffects is all-or-nothing) and triggers already refuse whole
+  // (the rule-9 guard); the compiled-ABILITY rung was the one that did not.
+  //
+  // Measured in the shipped decks, all four half-resolving today:
+  //   Hoard-Smelter Dragon  "Destroy target artifact. This creature gets +X/+0
+  //                          …"          -> destroyed it, Dragon's power UNCHANGED
+  //   Deathrite Shaman {B}  "Exile target instant or sorcery card from a
+  //                          graveyard. Each opponent loses 2 life."
+  //                                      -> drained, exiled nothing
+  //   Deathrite Shaman {G}  same shape   -> gained life, exiled nothing
+  //   Tasha, the Witch Queen +1          -> drew, exiled nothing
+  //
+  // Hoard-Smelter is 0.6.3 H6's own regression: before H6 the item carried no
+  // target, so this emitted [] and the whole clause reached the enactor. H6
+  // supplied the target and turned a clean hand-off into a half-effect.
+  if ((ability?.effects || []).some(e => e.kind === 'unparsed')) {
+    return [];
+  }
+
+  // 0.6.0 E9b — the reveal-top-and-route trio is ONE deterministic action
+  // (Coiling Oracle): reveal, land → battlefield, else → hand. Recognised
+  // whole here so it can emit INLINE — no decision, no rung needed.
+  const route = revealRouteShape(ability?.effects);
+  if (route) {
+    return [{ type: 'REVEAL_TOP_ROUTE', controller, ...route }];
+  }
+
+  /**
+   * 0.3.4 V3 — the side an atom's effect applies to.
+   *
+   * `targetController` is the controller of the spell this one is countering,
+   * which only the live stack knows. Without state, or with no identifiable
+   * target, it returns null and the atom emits nothing: creating Swan Song's
+   * Bird for the wrong player is a confident wrong answer that hands an
+   * opponent a blocker.
+   *
+   * 0.4.3 Z1 moved the body to `engine/decisions.js`, because the decision
+   * channel has to answer the identical question ("who does this address?")
+   * and two functions that mean the same thing drift.
+   */
+  const sideFor = (e) => audienceFor(e.who, { controller, state, targetId, sourceCard });
+
+  /**
+   * 0.4.3 Z7 — the mana value of the atom's referenced permanent, or null.
+   *
+   * Null is a real answer meaning "not knowable here", and every caller must
+   * treat it as "emit nothing" rather than falling back to 0. A zero here is
+   * not a smaller version of the right answer: Feed the Swarm charging 0 life
+   * is free removal, which is the exact deal 0.4.2 Y9 spent a milestone
+   * removing from five cards.
+   */
+  const mvOfTarget = (e) => {
+    if (e.amountRef !== 'targetMv') return null;
+    if (!state || !targetId) return null;
+    const found = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+      .find(c => c.instanceId === targetId);
+    if (!found) return null;
+    const mv = found.cmc ?? found.manaValue ?? found.convertedManaCost;
+    return typeof mv === 'number' && Number.isFinite(mv) ? mv : null;
+  };
+
+  const emit = (atoms) => atoms.forEach((e, idx, effects) => {
+    switch (e.kind) {
+      // 0.3.3 U4 — board conditionals. Evaluated HERE because this is the
+      // moment of resolution and `state` is the board as it stands; a
+      // condition checked any earlier would read a stale board.
+      //
+      // Without state (the coverage probe, unit tests of the pure parse) the
+      // condition cannot be evaluated, so it emits nothing. Silence is the
+      // safe answer: guessing "true" would fire Dwynen's Elite's token with no
+      // other Elf in play.
+      case 'conditional':
+        if (!state) break; // condition unknowable — say nothing
+        if (evaluateCondition(state, e.condition, controller, sourceCard)) {
+          emit(e.then || []);
+        } else {
+          // A condition that is KNOWN FALSE must not look the same as text we
+          // could not read. Emitting nothing at all would leave the ability
+          // with zero mutations, which every rung reads as "fall through to
+          // the enactor" — and the enactor, not knowing the condition failed,
+          // would happily create the token anyway. This log line is what makes
+          // "deliberately did nothing" distinguishable from "did not
+          // understand".
+          out.push({
+            type: 'LOG_MESSAGE',
+            message: `${sourceCard?.name || 'This ability'}: condition not met (${e.condition?.kind === 'graveyardCount'
+              ? `${e.condition.min}+ cards in ${e.condition.who === 'opponent' ? "an opponent's" : 'your'} graveyard`
+              : `${e.condition?.min ?? 1}+ ${e.condition?.filter}${e.condition?.another ? ', another' : ''}`}) — no effect.`
+          });
+        }
+        break;
+      case 'draw': {
+        // 0.6.0 E3 — "the greatest mana value among artifacts you control"
+        // (One with the Machine), the mana-value sibling of greatestPower.
+        if (e.variable === 'greatestArtifactMv') {
+          if (!state) break;
+          const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+          const best = (state[fieldKey] || [])
+            .filter(c => String(c.typeLine || '').toLowerCase().includes('artifact'))
+            .reduce((n, c) => Math.max(n, c.cmc || 0), 0);
+          if (best > 0) out.push({ type: 'DRAW_CARDS', controller, amount: best });
+          break;
+        }
+        // 0.3.4 V5: "cards equal to the greatest power among X you control" is
+        // a board read, so it needs state and emits nothing without it.
+        if (e.variable === 'greatestPower') {
+          if (!state) break;
+          const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+          const matching = (state[fieldKey] || []).filter(c => {
+            const tl = String(c.typeLine || '').toLowerCase();
+            if (!tl.includes('creature')) return false;
+            if (!e.filter) return true;
+            const neg = e.filter.match(/^non-?(.+)$/);
+            return neg ? !tl.includes(neg[1].toLowerCase()) : tl.includes(e.filter);
+          });
+          const best = matching.reduce((n, c) => Math.max(n, effectiveStats(state, c).power || 0), 0);
+          if (best > 0) out.push({ type: 'DRAW_CARDS', controller, amount: best });
+          break;
+        }
+        // The applier reads `controller` here, not `target` (mutations.js:398)
+        if (e.who === 'each') {
+          out.push({ type: 'DRAW_CARDS', controller, amount: e.amount });
+          out.push({ type: 'DRAW_CARDS', controller: opponent, amount: e.amount });
+        } else if (e.who === 'target') {
+          // No targeting UI for players yet — default to the opponent, which
+          // is what a "target player draws" ability is nearly always aimed at
+          // when its controller chose to activate it for value.
+          out.push({ type: 'DRAW_CARDS', controller, amount: e.amount });
+        } else {
+          out.push({ type: 'DRAW_CARDS', controller: e.who === 'opponent' ? opponent : controller, amount: e.amount });
+        }
+        break;
+      }
+      case 'life': {
+        // 0.4.3 Z7 — an amount read off the TARGET (Feed the Swarm's "life
+        // equal to that permanent's mana value") rather than printed.
+        //
+        // The 0.4.2 Y10 rule, which cost a shipped NaN life total, applies at
+        // full force: resolve to a NUMBER first, and if it cannot be resolved
+        // emit NOTHING. `playerLife - "X"` is NaN and Math.max(0, NaN) is NaN
+        // too, so a bad amount does not fail loudly — it silently destroys the
+        // life total. Silence is the safe answer; the card falls to the
+        // enactor whole.
+        let amount = e.amount;
+        if (e.amountRef) {
+          const mv = mvOfTarget(e);
+          if (mv === null) break;
+          // `+ 0` normalises -0, which JS produces for -1 * 0 and which reads
+          // as "loses -0 life" in a game log.
+          amount = (e.sign ?? 1) * mv + 0;
+        }
+        if (typeof amount !== 'number' || !Number.isFinite(amount)) break;
+        const side = e.who === 'opponent' ? opponent : sideFor(e);
+        if (!side) break;
+        out.push({ type: 'CHANGE_LIFE', target: side, amount });
+        break;
+      }
+
+      // 0.3.3 U2. Who discards is resolved here, exactly as `draw` does.
+      case 'discard':
+        if (e.who === 'each') {
+          out.push({ type: 'DISCARD', controller, amount: e.amount });
+          out.push({ type: 'DISCARD', controller: opponent, amount: e.amount });
+        } else {
+          out.push({
+            type: 'DISCARD',
+            controller: e.who === 'opponent' ? opponent : controller,
+            amount: e.amount
+          });
+        }
+        break;
+
+      // 0.7.1 Q10 — "You draw a card for each card discarded this way."
+      // Counted from the board BEFORE the discard resolves, which is sound
+      // here and only here: this engine is two-player, so "each other player"
+      // is exactly one opponent and the count is 1 if they hold a card and 0 if
+      // they do not. Without `state` there is no count to read, and an amount
+      // nobody can compute must not become a mutation.
+      case 'drawPerDiscarded': {
+        if (!state) break;
+        const oppHand = state[opponent === 'player' ? 'playerHand' : 'aiHand'] || [];
+        if (oppHand.length === 0) break;
+        out.push({ type: 'DRAW_CARDS', controller, amount: 1 });
+        break;
+      }
+
+      case 'shuffle':
+        out.push({ type: 'SHUFFLE_LIBRARY', controller });
+        break;
+
+      case 'exileZone':
+        // 0.7.13 — the symbolic 'opponent' is resolved HERE, so every emitted
+        // mutation carries a concrete 'player'/'ai' and neither the applier nor
+        // the enactor validator ever sees a side it has to interpret.
+        out.push({
+          type: 'EXILE_ZONE', zone: e.zone,
+          side: e.side === 'opponent' ? opponent : (e.side || 'both')
+        });
+        break;
+
+      // 0.3.4 V4 — mass grants and pumps. The set of affected permanents is a
+      // board read, so like conditionals these need state; without it they
+      // emit nothing rather than guessing at an empty board.
+      case 'massGrant':
+      case 'massPump': {
+        if (!state) break;
+        const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+        const wantCreature = e.kind === 'massPump' || e.scope !== 'permanent';
+        const ids = (state[fieldKey] || []).filter(c => {
+          const tl = String(c.typeLine || '').toLowerCase();
+          if (wantCreature && !tl.includes('creature')) return false;
+          if (!e.filter) return true;
+          // "Non-Human creatures you control" and friends.
+          const neg = e.filter.match(/^non-?(.+)$/);
+          if (neg) return !tl.includes(neg[1].toLowerCase());
+          return tl.includes(e.filter);
+        }).map(c => c.instanceId);
+        if (ids.length === 0) break;
+        out.push(e.kind === 'massPump'
+          ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: e.power, tempToughness: e.toughness }
+          : { type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection });
+        break;
+      }
+
+      // 0.7.0 P7 — crew. The COST did the work (it tapped the creatures); the
+      // effect is the type change, and it is the source itself, never a target.
+      // `ctx.sourceCard` absent means nobody can say WHICH Vehicle became a
+      // creature, so this emits nothing rather than guessing — silence is the
+      // safe answer.
+      case 'crew':
+        if (ctx.sourceCard?.instanceId) {
+          out.push({
+            type: 'BECOME_CREATURE',
+            cardIds: [ctx.sourceCard.instanceId],
+            sourceName: ctx.sourceCard.name
+          });
+        }
+        break;
+
+      case 'targetGrant':
+        if (targetId) {
+          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection });
+        }
+        break;
+
+      // 0.6.0 E3 — Overprotect's combined pump+grant, one GRANT_TEMP (the
+      // applier reads tempPower/tempToughness, flags and protection from a
+      // single mutation, and the end-of-turn cleanup already clears all of
+      // them together).
+      case 'targetPumpGrant':
+        if (targetId) {
+          out.push({
+            type: 'GRANT_TEMP', cardIds: [targetId],
+            tempPower: e.power, tempToughness: e.toughness,
+            flags: e.keywords, protection: e.protection
+          });
+        }
+        break;
+
+      // 0.6.0 E3 — "It gains <keywords> until end of turn" aimed at the
+      // spell's own target (Snakeskin Veil's second sentence).
+      case 'grantKeywordsIt':
+        if (targetId) {
+          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection });
+        }
+        break;
+
+      // 0.7.4 T7 — the self grant: lands on the resolving source, silence
+      // without one.
+      case 'grantKeywordsSelf':
+        if (ctx.sourceCard?.instanceId) {
+          out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], flags: e.keywords, protection: e.protection });
+        }
+        break;
+
+      // 0.7.12 Z8 — "It can't be blocked this turn.", on the target if the
+      // sentence before it named one, otherwise on the source.
+      case 'grantUnblockable': {
+        const id = targetId || ctx.sourceCard?.instanceId;
+        if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], flags: ['unblockable'] });
+        break;
+      }
+
+      // 0.7.12 Z8 — a manland animating ITSELF. Same self-anchored shape as
+      // grantKeywordsSelf above, and the same silence without a source: an
+      // animation that names no permanent is the false-claim the verb's own
+      // applier refuses to log.
+      case 'animateSelf':
+        if (ctx.sourceCard?.instanceId) {
+          out.push({
+            type: 'ANIMATE_PERMANENT',
+            cardIds: [ctx.sourceCard.instanceId],
+            power: e.power, toughness: e.toughness,
+            subtypes: e.subtypes || [],
+            flags: e.keywords || []
+          });
+        }
+        break;
+
+      // 0.3.4 V2 — ritual mana ("Add {B}{B}{B}." on an instant).
+      //
+      // Only the fixed-symbol form. `anyColor`, `choice` and `variable` all
+      // require a decision or a board count at resolution, and a ritual that
+      // guesses the colour is worse than one that asks. A land's mana ability
+      // never reaches here — those resolve through getManaProduction and the
+      // tap flow, and mana-kind abilities are excluded from activatable ones.
+      case 'mana': {
+        if (!e.produces || e.variable || e.choice || e.anyColor) break;
+        const symbols = String(e.produces).match(/\{([^}]+)\}/g) || [];
+        const mana = {};
+        let readable = symbols.length > 0;
+        symbols.forEach(sym => {
+          const inner = sym.slice(1, -1).toUpperCase();
+          if (!MANA_COLORS.includes(inner)) { readable = false; return; }
+          mana[inner] = (mana[inner] || 0) + 1;
+        });
+        if (readable) out.push({ type: 'ADD_MANA', controller, mana });
+        break;
+      }
+
+      // 0.3.3 U3. `stackItemId` may be null — the applier then takes the top
+      // of the stack, which by resolution time is the spell beneath this one.
+      // The restriction travels with the mutation because only the applier can
+      // see what is actually up there.
+      case 'counterSpell':
+        out.push({
+          type: 'COUNTER_STACK_ITEM',
+          stackItemId: targetId || null,
+          filter: e.filter || { any: true },
+          filterText: e.filterText || 'spell'
+        });
+        break;
+      case 'damage':
+        // 0.6.2 audit — an amount the compiler could not compute is not a
+        // number, and must not become a mutation. "X damage, where X is the
+        // number of Dragons you control" parses `amount: 'X'`; the emitted
+        // CHANGE_LIFE then carried NaN, which the applier's own `!amount`
+        // guard swallowed — so Scourge of Valkas, Chain Reaction and
+        // Magmaquake each reported executable and did NOTHING, two of them
+        // board wipes. Refusing here makes the ability emit nothing, which is
+        // what the report reads as not executable. Found by sweeping every
+        // preset for non-finite mutation amounts.
+        if (!Number.isFinite(Number(e.amount))) break;
+        // 0.6.2 G3 — "deal N damage to ITSELF" (Vrondiss) is damage to the
+        // SOURCE PERMANENT, not to its controller. The old line read every
+        // target that was not an opponent or a player as "the controller", so
+        // Vrondiss's dice ability drained its own controller's life — a
+        // wrong-but-executable outcome, and one nothing could see until G3
+        // made the trigger fire at all.
+        if (/^(itself|himself|herself|themselves)$/i.test(String(e.target || '').trim())) {
+          if (sourceCard?.instanceId) {
+            out.push({ type: 'DAMAGE_CREATURE', cardId: sourceCard.instanceId, amount: e.amount });
+          }
+          break;
+        }
+        // 0.6.3 H7 — AIM IT. The line this replaces was
+        //   target: /opponent|player/i.test(e.target) ? opponent : controller
+        // which sent every phrase it could not read to a FACE, and to the
+        // ability controller's own face at that. Measured across the shipped
+        // decks, all of these were live:
+        //   Bituminous Blast  "deals 4 damage to target creature"  -> 4 to the CASTER
+        //   Spit Flame        "deals 4 damage to target creature"  -> 4 to the CASTER
+        //   Shivan Hellkite   "deals 1 damage to any target"       -> 1 to its controller
+        //   Outpost Siege / Sanguinary Priest, same shape          -> same
+        //   Blasphemous Act   "deals 13 damage to each creature"   -> 13 to the CASTER
+        // A permanent is damaged with DAMAGE_CREATURE, which this same switch
+        // has used for the "itself" arm since 0.6.2 G3.
+        {
+          const phrase = String(e.target || '').trim();
+          // THE PHRASE decides the KIND of destination; the target id only
+          // decides WHICH permanent. A face is a legal destination when the
+          // phrase names a player and carries nothing this rung would have to
+          // drop — a closed list, built from the corpus, and anchored so that
+          // Demanding Dragon's "target opponent unless that player sacrifices
+          // a creature of their choice" does NOT match: the unless-clause is
+          // the half that would be swallowed (0.6.2 G8).
+          // "or planeswalker" is allowed as a tail because hitting the face is
+          // a legal choice of that card (Theater of Horrors); the planeswalker
+          // half stays unreachable and is recorded in docs/milestones/granted-keywords-063.md.
+          const FACE_PHRASE =
+            /^(you|each opponent|each player|that player|its controller|target opponent|target player)( or planeswalker)?$/i;
+          if (FACE_PHRASE.test(phrase)) {
+            const ownFace = /^you$/i.test(phrase) || /its controller/i.test(phrase);
+            out.push({ type: 'CHANGE_LIFE', target: ownFace ? controller : opponent, amount: -e.amount });
+            break;
+          }
+          // Everything else needs a permanent to point at — and only a phrase
+          // that actually SAYS "target" may consume one. "Each creature" is
+          // mass damage, not a single hit: without this it would take whatever
+          // id happened to ride the stack item (the AI stamps
+          // `action.targetCardId` on any ability) and deal Blasphemous Act's
+          // thirteen to exactly one creature. The same word-test the `counter`
+          // atom uses, and for the same reason.
+          if (!/\btarget\b/i.test(phrase)) break;
+          // Without one it emits nothing and the ability drops to the enactor —
+          // which is how Shivan Hellkite stops burning its own controller, and
+          // how Blasphemous Act stops dealing 13 to the player who cast it.
+          if (!targetId) break;
+          out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: e.amount, sourceName: sourceCard?.name });
+        }
+        break;
+      case 'counter':
+        // 0.6.3 H6 — an atom whose subject phrase says TARGET, with no target
+        // supplied, emits NOTHING. The `|| sourceCard` fallback is right for
+        // "put a +1/+1 counter on THIS CREATURE" and catastrophically wrong for
+        // "…on TARGET creature": Immaculate Magistrate (Golgari Elves) put its
+        // counter on ITSELF and logged `[Ability] "Immaculate Magistrate"
+        // resolves: Put a +1/+1 counter on target creature for each Elf you
+        // control.` — a wrong effect on the wrong permanent, reported as a
+        // success. Emitting nothing drops the ability to the enactor instead.
+        //
+        // The test is the WORD, not the presence of `e.target`: that field
+        // holds the subject PHRASE, and a self-reference fills it too —
+        // "Chasm Skulker", "this creature". Reading it as a flag stopped Chasm
+        // Skulker's draw trigger from ever putting a counter on itself, which
+        // is how this guard was caught.
+        if (/\btarget\b/i.test(e.target || '') && !targetId) break;
+        // 0.7.5 U4 — "…on EACH <filter> [you control]" is a board sweep, not
+        // a single placement. The self-fallback below ate the word: Steel
+        // Overseer buffed only ITSELF every activation (seen in a live log —
+        // the same card ID three turns running), and Avenger of Zendikar's
+        // landfall has the identical shape. One ADD_COUNTER per matching
+        // permanent, own side unless the phrase says otherwise; no board in
+        // ctx emits nothing rather than guessing.
+        {
+          const eachM = (e.target || '').match(/^each\s+(.+?)(\s+you control)?$/i);
+          if (eachM) {
+            if (!state) break;
+            const ownKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+            const fields = eachM[2]
+              ? [state[ownKey] || []]
+              : [state.playerBattlefield || [], state.aiBattlefield || []];
+            // 0.7.5 review — "each OTHER creature" EXCLUDES the source
+            // (Thunderwolf Cavalry was buffing itself every combat). The
+            // word is stripped from the type vocabulary AND enforced.
+            const excludeSelf = /\bother\b/i.test(eachM[1]);
+            const words = eachM[1].toLowerCase().split(/\s+/).filter(w => w !== 'other');
+            fields.flat().forEach(c => {
+              if (excludeSelf && c.instanceId === ctx.sourceCard?.instanceId) return;
+              const tl = (c.typeLine || '').toLowerCase();
+              if (words.every(w => tl.includes(w.replace(/s$/, '')))) {
+                out.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: e.counterType, amount: e.amount });
+              }
+            });
+            break;
+          }
+        }
+        out.push({ type: 'ADD_COUNTER', cardId: targetId || sourceCard?.instanceId, counterType: e.counterType, amount: e.amount });
+        break;
+      case 'token': {
+        // 0.3.4 V3: "Its controller creates …" aims the token at the countered
+        // spell's controller, not at whoever cast this one.
+        const tokenSide = sideFor(e);
+        if (!tokenSide) break;
+        out.push({
+          type: 'CREATE_TOKEN', controller: tokenSide,
+          ...(e.tapped ? { tapped: true } : {}),
+          // A printed token name ("… token named Koma's Coil") wins over the
+          // generic "<Subtype> Token" label.
+          name: e.name || `${e.subtype} Token`,
+          // A predefined artifact token (Treasure/Clue/Food) brings its own
+          // type line and real rules text — that text is what makes a Treasure
+          // actually tap for mana, since getManaProduction reads it.
+          typeLine: e.typeLine || `Token Creature — ${e.subtype}`,
+          power: e.power, toughness: e.toughness, color: e.color,
+          amount: e.amount,
+          // Keywords ride in the rules text: hasKeyword reads it by regex, so
+          // a Drake "with flying" actually flies in combat.
+          rulesText: e.rulesText ||
+            `${e.power}/${e.toughness} ${e.color || ''} ${e.subtype} creature token${e.keywords ? ` with ${e.keywords}` : ''}.`.replace(/\s+/g, ' '),
+          custom: true
+        });
+        break;
+      }
+      case 'destroy':
+      case 'exileTarget':
+        if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: e.kind === 'destroy' ? 'graveyard' : 'exile' });
+        break;
+      case 'bounce':
+        if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'hand' });
+        break;
+
+      // 0.4.2 Y7 — the overloaded form of `bounce`. The filter is the same
+      // phrase the targeted version reads ("nonland permanent you don't
+      // control"), so the two modes cannot describe different sets of cards.
+      case 'massBounce': {
+        const f = String(e.filter || '').toLowerCase();
+        const side = /you don'?t control/.test(f) ? opponent
+          : /you control/.test(f) ? controller
+            : 'both';
+        const TYPE_WORDS = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land'];
+        const type = TYPE_WORDS.find(t => new RegExp(`\\b${t}\\b`).test(f.replace(/nonland/g, '')));
+        out.push({
+          type: 'BOUNCE_ALL',
+          filter: {
+            side,
+            nonland: /\bnonland\b/.test(f),
+            types: type ? [type] : undefined
+          }
+        });
+        break;
+      }
+
+      // 0.3.2 T3. An untargeted control effect has nowhere to put the
+      // permanent, so it emits nothing and the enactor sees the raw text.
+      case 'gainControl':
+        if (targetId) {
+          out.push({
+            type: 'GAIN_CONTROL',
+            cardId: targetId,
+            controller,
+            duration: e.duration,
+            // A permanent granting control indefinitely hands the creature
+            // back when it leaves — Mind Control's aura is the source.
+            sourceId: e.duration ? undefined : sourceCard?.instanceId
+          });
+        }
+        break;
+
+      // "Untap it." / "It gains haste until end of turn." — Act of Treason's
+      // follow-up sentences. They fold into the GAIN_CONTROL this ability
+      // already emitted rather than becoming mutations of their own, so a
+      // stray "Untap it" with no control clause does nothing at all.
+      // A clause that is genuinely nothing in this engine ("can't be
+      // regenerated"). It emits no mutation BY DESIGN, and that is different
+      // from an unparsed clause: it must not block the card.
+      case 'noop':
+        break;
+
+      // 0.4.2 — "Its controller gains life equal to its power" (Swords to
+      // Plowshares). Read from the board at resolution, because the amount
+      // depends on the creature being exiled, not on the spell's own text.
+      // Emits nothing without a board or a target: silence beats a guess at
+      // how much life somebody gains.
+      case 'lifeTargetPower': {
+        if (!state || !targetId) break;
+        const victim = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+          .find(c => c.instanceId === targetId);
+        if (!victim) break;
+        const side = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+        const power = effectiveStats(state, victim).power;
+        if (!Number.isFinite(power) || power <= 0) break;
+        out.push({ type: 'CHANGE_LIFE', target: side === 'player' ? 'Player' : 'AI', amount: power });
+        break;
+      }
+
+      // 0.6.0 E8 — the copy-lite token. Needs the triggering subject's
+      // snapshot (the E8 pay-gate rung passes it); silence without one.
+      case 'tokenCopyOfSubject': {
+        // 0.7.1 Q1 — through the shared minter. Same six fields, one definition.
+        const spec = tokenCopySpec(ctx.subject, { controller, amount: 1 });
+        if (spec) out.push(spec);
+        break;
+      }
+
+      // 0.7.1 Q4 — a copy of a CHOSEN creature, on either battlefield. The
+      // kicked count rides on the same atom and is read off the stack item,
+      // which is what `sourceCard` is at the spell rung.
+      case 'tokenCopyOfTarget': {
+        if (!targetId) break;
+        const target = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+          .find(c => c.instanceId === targetId);
+        if (!target) break;
+        const amount = (ctx.sourceCard?.isKicked && e.kickedAmount) ? e.kickedAmount : (e.amount || 1);
+        const spec = tokenCopySpec(target, { controller, amount });
+        if (spec) out.push(spec);
+        break;
+      }
+
+      // 0.7.3 S3 — a copy of the permanent the SOURCE is attached to.
+      // Missing host or missing state emits nothing, matching tokenCopySpec's
+      // null contract — an orphaned aura's upkeep makes no token.
+      case 'tokenCopyOfHost': {
+        const hostId = ctx.sourceCard?.attachedTo;
+        if (!hostId) break;
+        const host = [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])]
+          .find(c => c.instanceId === hostId);
+        if (!host) break;
+        const spec = tokenCopySpec(host, { controller, amount: 1 });
+        if (!spec) break;
+        if (e.exceptPT) {
+          spec.power = e.exceptPT.power;
+          spec.toughness = e.exceptPT.toughness;
+        }
+        out.push(spec);
+        break;
+      }
+
+      // 0.7.1 Q3 — a copy of the permanent this trigger belongs to.
+      case 'tokenCopyOfSelf': {
+        const subj = ctx.subject || ctx.sourceCard;
+        if (!subj) break;
+        // The intervening-if, checked where the subject is known. A token that
+        // copies itself is how one Gruff Triplets fills a battlefield.
+        if (e.notToken && subj.isToken) break;
+        const spec = tokenCopySpec(subj, { controller, amount: e.amount || 1 });
+        if (!spec) break;
+        if (e.addTypes?.length) spec.typeLine = addTypesToLine(spec.typeLine, e.addTypes);
+        out.push(spec);
+        break;
+      }
+
+      // 0.7.1 Q2 — Second Harvest. One copy per token already on the
+      // controller's battlefield, read at emit time. A board with no tokens
+      // emits nothing, which is what the card does.
+      case 'tokenCopyEachToken': {
+        const field = ctx.state?.[controller === 'player' ? 'playerBattlefield' : 'aiBattlefield'] || [];
+        field.filter(c => c.isToken).forEach(token => {
+          const spec = tokenCopySpec(token, { controller, amount: 1 });
+          if (spec) out.push(spec);
+        });
+        break;
+      }
+
+      // 0.6.0 E7 — Noxious Gearhulk: the CONTROLLER gains the destroyed
+      // creature's toughness. Read off the board at emit time, while the
+      // victim is still on it; no target chosen (the optional destroy was
+      // declined) means no gain, correctly.
+      case 'lifeTargetToughness': {
+        if (!state || !targetId) break;
+        const victim = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+          .find(c => c.instanceId === targetId);
+        if (!victim) break;
+        const toughness = effectiveStats(state, victim).toughness;
+        if (!Number.isFinite(toughness) || toughness <= 0) break;
+        out.push({ type: 'CHANGE_LIFE', target: controller === 'player' ? 'Player' : 'AI', amount: toughness });
+        break;
+      }
+
+      case 'untapIt':
+      case 'grantHasteIt': {
+        const take = [...out].reverse().find(m => m.type === 'GAIN_CONTROL');
+        if (take) {
+          if (e.kind === 'untapIt') take.untap = true;
+          else take.haste = true;
+        }
+        break;
+      }
+      case 'tapTarget':
+        if (targetId) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !e.untap });
+        break;
+
+      // 0.4.2 Y6 — untap up to N of your own tapped lands.
+      //
+      // No state means no board to read, so emit nothing rather than guess —
+      // silence is the safe answer and the caller falls through.
+      //
+      // WHICH lands is a real choice when more than N are tapped, and this
+      // picks rather than prompts: distinct names first, so the player keeps
+      // the widest range of colours available. That is a heuristic, not the
+      // rule — but unlike a wrong target or a dropped clause it cannot
+      // reverse what the card does, only leave a slightly worse mana mix. If
+      // it ever matters in play it becomes a picker.
+      // 0.4.2 Y6 — Windfall. Both hands are pitched and both players redraw
+      // to the LARGEST hand pitched, so the count comes off the board at
+      // resolution rather than out of the text. Read BEFORE the discards are
+      // applied, which is correct: the discards are simultaneous, and the
+      // number is locked in as they happen.
+      //
+      // The resolving spell is already on the stack, so it is not in hand and
+      // cannot count toward its own total.
+      case 'windfall': {
+        if (!state) break;
+        const pHand = (state.playerHand || []).length;
+        const aHand = (state.aiHand || []).length;
+        const redraw = Math.max(pHand, aHand);
+        if (pHand > 0) out.push({ type: 'DISCARD', controller: 'player', amount: pHand });
+        if (aHand > 0) out.push({ type: 'DISCARD', controller: 'ai', amount: aHand });
+        if (redraw > 0) {
+          out.push({ type: 'DRAW_CARDS', controller: 'player', amount: redraw });
+          out.push({ type: 'DRAW_CARDS', controller: 'ai', amount: redraw });
+        }
+        break;
+      }
+
+      case 'untapLands': {
+        if (!state) break;
+        const field = state[controller === 'player' ? 'playerBattlefield' : 'aiBattlefield'] || [];
+        const tappedLands = field.filter(c =>
+          c.tapped && /\bland\b/i.test(c.typeLine || ''));
+        const seen = new Set();
+        const distinct = [];
+        const duplicates = [];
+        tappedLands.forEach(c => {
+          if (seen.has(c.name)) duplicates.push(c);
+          else { seen.add(c.name); distinct.push(c); }
+        });
+        const chosen = [...distinct, ...duplicates].slice(0, e.amount || 0);
+        chosen.forEach(c => out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false }));
+        if (chosen.length > 0) {
+          out.push({ type: 'LOG_MESSAGE', message: `${controller.toUpperCase()} untaps ${chosen.map(c => `"${c.name}"`).join(', ')}.` });
+        }
+        break;
+      }
+      case 'wipe': {
+        // 'self'/'opponent' are relative to whoever is resolving this.
+        const side = e.side === 'self' ? controller
+          : e.side === 'opponent' ? opponent
+            : 'both';
+        // 0.7.5 U3 — a threshold read off the CHOSEN target (Fell the
+        // Mighty: "power greater than target creature's power"). The stat is
+        // the printed power, mirroring toughnessMax's applier read — a
+        // deliberate pair; change both or neither. No computable target →
+        // emit nothing (the 0.6.2 rule): a wipe sized by a stat nobody can
+        // read must refuse, not guess at zero.
+        let thresholdFields = {};
+        if (e.threshold?.from === 'target') {
+          if (!targetId || !state) break;
+          const chosen = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+            .find(c => c.instanceId === targetId);
+          // 0.7.5 review — LIVE power, counters and anthems folded in: the
+          // card's canonical play is targeting your counter-laden small
+          // commander, and a printed read destroyed the caster's own
+          // now-bigger creatures. The applier's powerGt comparison reads
+          // live power too — a deliberate pair; change both or neither.
+          // (toughnessMax keeps its printed read: its shipped cards were
+          // measured against it, and changing it needs its own pass.)
+          const p0 = chosen ? effectiveStats(state, chosen).power : NaN;
+          if (!Number.isFinite(p0)) break;
+          thresholdFields = { powerGt: p0 };
+        }
+        // 0.3.4 V4: `exile` rides on the same mutation — Farewell's four
+        // modes are all "Exile all <type>".
+        out.push({
+          type: 'DESTROY_ALL',
+          filter: {
+            // 0.7.13 — a compound filter arrives as an array already; the
+            // applier has always read this disjunctively.
+            types: Array.isArray(e.filter) ? e.filter : [e.filter], side,
+            ...(e.notTypes ? { notTypes: e.notTypes } : {}),
+            ...thresholdFields
+          },
+          exile: !!e.exile
+        });
+        break;
+      }
+
+      // 0.6.0 E4 — Deadly Tempest's second sentence. Folds onto the wipe the
+      // way untapIt folds onto GAIN_CONTROL: the count exists only inside the
+      // applier, so the rider is a flag on the mutation, not a guess here.
+      case 'wipeLifeLoss': {
+        const wipeMut = [...out].reverse().find(m => m.type === 'DESTROY_ALL');
+        if (wipeMut) wipeMut.lifePerDestroyed = true;
+        break;
+      }
+      // 0.6.0 E5 — mill and scry/surveil finally have a verb. The atoms have
+      // compiled since 0.2.x while this switch said "handled elsewhere", and
+      // nowhere was elsewhere: Emry's ETB milled nothing, Doom Whisperer's
+      // surveil did nothing. MILL is pure state; LOOK_TOP carries the
+      // decision to the player as a pending request (the DISCARD precedent).
+      case 'mill':
+        out.push({ type: 'MILL', controller, amount: e.amount ?? 1 });
+        break;
+      // 0.7.7 H2 — hideaway's payoff. The card it may play is the one this
+      // permanent hid away, found by the `hideawayOf` tag W5 stamps at exile
+      // time rather than by guessing which exiled card was meant.
+      //
+      // The EXPIRY is the part that would go wrong silently: `permissionLapsed`
+      // treats a non-finite `expiresAfterTurn` as NEVER lapsing (correctly —
+      // that is Villainous Wealth's shape), so omitting it here would park a
+      // free-castable card in the ghost hand for the rest of the game. The
+      // printed permission is for this resolution only; the narrowest window
+      // this engine has is the turn, so that is what it gets, and it is
+      // deliberately more generous than printed rather than unbounded.
+      case 'playHideaway':
+        if (!sourceCard?.instanceId) break;
+        out.push({
+          type: 'GRANT_HIDEAWAY_CAST',
+          controller,
+          sourceId: sourceCard.instanceId,
+          sourceName: sourceCard.name,
+          free: e.free !== false,
+          expiresAfterTurn: windowExpiry(state, controller, 'endOfTurn')
+        });
+        break;
+      // 0.7.1 Q7b — "that player mills that many cards". "That player" is the
+      // one who was dealt the combat damage, which in a two-player game is the
+      // ability controller's opponent; "that many" is the damage itself.
+      //
+      // An amount nobody can compute must NOT become a mutation (0.6.2's rule),
+      // so a context with no damage in it emits nothing rather than milling one
+      // card or zero. That is also what keeps this honest on every OTHER event:
+      // the atom only ever appears on a combat-damage trigger, and only that
+      // event supplies the number.
+      // 0.7.1 Q8 — one MILL mutation per player the sentence names. `each
+      // player` includes the caster, which is the whole difference between
+      // Fractured Sanity and Breach the Multiverse and is why the subject is
+      // carried rather than assumed.
+      case 'millPlayers': {
+        const sides = e.who === 'opponent' ? [opponent] : ['player', 'ai'];
+        sides.forEach(side => out.push({ type: 'MILL', controller: side, amount: e.amount }));
+        break;
+      }
+
+      case 'millDamagedPlayer': {
+        const dealt = toNumber(ctx.damage);
+        if (!Number.isFinite(dealt) || dealt <= 0) break;
+        out.push({ type: 'MILL', controller: opponent, amount: dealt });
+        break;
+      }
+      // 0.6.7 M4 — tap them all, and if the NEXT atom is the skip-untap rider,
+      // stamp it on the same permanents in the same mutation. Emitting the tap
+      // without the rider would be a half-resolution that logs success, which
+      // is what 0.6.0 E1's whole-sentence rule exists to prevent.
+      case 'tapAllTargetOpponent': {
+        const oppKey = opponent === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+        const wantsNonland = /nonland/.test(e.filter || '');
+        const noun = (e.filter || '').replace('nonland ', '').replace(/s$/, '');
+        const victims = (state?.[oppKey] || []).filter(c => {
+          const type = String(c.typeLine || '').toLowerCase();
+          if (wantsNonland && type.includes('land')) return false;
+          return noun === 'permanent' ? true : type.includes(noun);
+        });
+        const rider = effects[idx + 1]?.kind === 'skipNextUntap';
+        victims.forEach(c => out.push({
+          type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: true,
+          ...(rider ? { skipNextUntap: true } : {})
+        }));
+        break;
+      }
+      // Consumed by the atom above; on its own it names no permanents.
+      case 'skipNextUntap':
+        break;
+
+      // 0.6.7 M3 — the amount comes from the turn tracker, not from the card.
+      // No tracker in ctx means no number, so it emits NOTHING rather than
+      // guessing zero: a silent 0 reads as executable, which is exactly what
+      // 0.6.2 paid for learning.
+      case 'drainEqualLifeLost': {
+        const lost = state?.lifeLostThisTurn?.[opponent];
+        if (!Number.isFinite(lost) || lost <= 0) break;
+        out.push({ type: 'CHANGE_LIFE', target: opponent === 'player' ? 'Player' : 'AI', amount: -lost });
+        break;
+      }
+
+      // 0.6.5 K3 — the level band is a COUNTER, deliberately: saves, the counter
+      // UI and the CR 614 replacement layer all work on counters already, so a
+      // Class's level needs no plumbing of its own.
+      case 'levelUp':
+        out.push({ type: 'LEVEL_UP', cardId: sourceCard?.instanceId, to: e.to });
+        break;
+      case 'scry':
+      case 'surveil':
+        out.push({
+          type: 'LOOK_TOP', mode: e.kind, controller,
+          amount: e.amount ?? 1, sourceName: sourceCard?.name
+        });
+        break;
+
+      default:
+        break; // unparsed / mana / search — handled elsewhere
+    }
+  });
+
+  emit(ability?.effects || []);
+  return out;
+};

@@ -1,0 +1,29 @@
+{
+  "name": "ability-targeting",
+  "note": "0.6.3 H6. Thousand-Year Elixir reads '{1}, {T}: Untap target creature'. Activate it: the game must now ASK which creature, before charging anything — targets are chosen when the ability goes on the stack (CR 601.2c), and Esc must back out with no mana spent and the Elixir untapped. Before the fix the ability went to the stack with targetCardId: null, nothing was ever asked, and it resolved doing nothing. Immaculate Magistrate is on the board as the worse case: '{T}: Put a +1/+1 counter on target creature for each Elf you control' used to put the counter on THE MAGISTRATE and log a line that read like success. It now refuses to the enactor instead. Two creatures are tapped so you can see the Elixir untap the one you picked and not the other.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "commander": "Lathril, Blade of the Elves",
+    "battlefield": [
+      "Thousand-Year Elixir",
+      "Immaculate Magistrate",
+      { "name": "Grizzly Bears", "tapped": true },
+      { "name": "Llanowar Elves", "tapped": true },
+      "Forest",
+      "Forest"
+    ],
+    "hand": [],
+    "library": ["Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "commander": "Aesi, Tyrant of Gyre Strait",
+    "battlefield": ["Island", "Island"],
+    "hand": [],
+    "library": ["Island"]
+  }
+}

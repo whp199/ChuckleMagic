@@ -1,0 +1,29 @@
+{
+  "name": "combat-priority-deadlock",
+  "note": "0.4.0's worst bug, from a reported game. hasTurnBasedAction checked the stack in the main-phase branch ONLY, so the AI casting a permanent in its own declare-attackers step left a turn-based window open with something on the stack: the priority loop deferred to the action queue, and the queue was parked waiting for the stack to drain. Neither moved. The same shape froze declare-blockers for whoever was being attacked, which means a player casting a combat trick during the AI's attack hung the game -- the flagship window of the release. Load this and the stack must resolve and the step must advance; a trace ending in silence is the deadlock.",
+  "turn": 6,
+  "phase": "declareAttackers",
+  "activePlayer": "ai",
+  "priority": "ai",
+  "passedInSuccession": 0,
+  "player": {
+    "life": 34,
+    "battlefield": ["Grizzly Bears", "Forest", "Forest", "Swamp"],
+    "hand": ["Llanowar Elves"],
+    "library": ["Forest", "Swamp", "Grizzly Bears"]
+  },
+  "ai": {
+    "life": 38,
+    "battlefield": [
+      { "name": "Serra Angel", "attacking": true },
+      "Island",
+      "Island",
+      "Island"
+    ],
+    "hand": ["Counterspell"],
+    "library": ["Island", "Island"]
+  },
+  "stack": [
+    { "card": "Lightning Greaves", "controller": "ai" }
+  ]
+}

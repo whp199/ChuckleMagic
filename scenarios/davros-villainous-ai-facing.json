@@ -1,0 +1,23 @@
+{
+  "name": "davros-villainous-ai-facing",
+  "note": "0.7.13 Z5 / 0.7.14. The villainous choice from the AI's side, which is the half that was rewritten and had never run live. Davros is on the PLAYER's battlefield, so the AI is the one facing the choice and `villainousCostToFacing` (engine/resolution.js) is what decides it — not the chooseOne modal. Davros needs an opponent to have lost 3 or more life this turn, so this starts at declareAttackers with Davros ready to swing and the AI holding no blockers: attack, deal 3, and the end-step trigger fires with the condition met. WHAT TO CHECK: the AI should take the DISCARD (its own card, its choice) rather than letting the player draw — printed order puts the player's draw FIRST, and taking the first option is exactly the bug 0.7.14 fixed. With an empty AI hand the discard is free and it should still take it.",
+  "turn": 7,
+  "phase": "declareAttackers",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Davros, Dalek Creator", "isCommander": true },
+      "Island", "Island", "Swamp", "Swamp", "Mountain", "Mountain"
+    ],
+    "hand": [],
+    "library": ["Island", "Swamp", "Mountain"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Forest", "Forest", "Plains"],
+    "hand": ["Grizzly Bears"],
+    "library": ["Forest", "Plains", "Island"]
+  }
+}

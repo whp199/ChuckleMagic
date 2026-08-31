@@ -1,0 +1,20 @@
+{
+  "name": "overload-cyclonic-rift",
+  "note": "0.4.2 Y7. Cyclonic Rift's bounce clause always compiled; the card did nothing anyway because 'Overload {6}{U}' was unreadable and a compiled spell is all-or-nothing, so the highest-ranked card left in the release was dead at BOTH costs. Overload is an alternative cost -- the class 0.3.4 V2 already handles -- and the overloaded MODE compiles from the same source with 'target' rewritten to 'each'. With 8 lands the player should be OFFERED the choice; overloading must bounce every nonland permanent the AI controls, leave the AI's lands and the player's whole board alone, return each card to its OWNER's hand, and make the token cease to exist.",
+  "turn": 8,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Island", "Island", "Island", "Island", "Island", "Island", "Island", "Island", "Grizzly Bears"],
+    "hand": ["Cyclonic Rift"],
+    "library": ["Island", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Llanowar Elves", "Sol Ring", "Forest", "Island", "Grizzly Bears"],
+    "hand": [],
+    "library": ["Forest"]
+  }
+}

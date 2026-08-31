@@ -1,0 +1,24 @@
+{
+  "name": "damage-assignment-order",
+  "note": "0.4.3 Z2 / CR 510.1c, from a reported game with a debug log — the top carried item in PROJECT_STATE §2f since 0.4.2. Lathril (2/3) is double-blocked by a 0/4 Wall of Omens and a 1/1 Llanowar Elves. The engine dealt BOTH points to the Wall, killed nothing, and offered no way to choose otherwise, because it used whatever order the blocks happened to be declared in. CR 510.1c gives that order to the ATTACKING player. 0.4.2 replaced declaration order with an ascending-lethal sort — defensible, and still the engine deciding for you. Expected now: pressing 'Resolve Damage & Clash' opens the damage-order prompt, pre-seeded with the ascending-lethal order (confirming unchanged reproduces v0.4.2 exactly, killing the Elves), and dragging the Wall to first instead lets 2 damage vanish into it and kill nothing — which is a legal play the engine previously made impossible. Only opens for a MULTI-blocked attacker, so ordinary combat never sees it.",
+  "turn": 6,
+  "phase": "declareBlockers",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Lathril, Blade of the Elves", "attacking": true, "blockedBy": ["Wall of Omens", "Llanowar Elves"] },
+      "Forest",
+      "Forest"
+    ],
+    "hand": [],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Wall of Omens", "Llanowar Elves", "Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

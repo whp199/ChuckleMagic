@@ -1,0 +1,34 @@
+{
+  "name": "tireless-provisioner-choice",
+  "note": "0.4.3 Z5. Tireless Provisioner (#180) — 'Landfall — Whenever a land you control enters, create a Food token or a Treasure token.' The choice IS the card, and triggers had no way to ask anybody anything: compiled triggers resolve inline in events.js, applying mutations directly. An ability carrying a choice emits nothing there, so the trigger goes on the STACK, where the request channel works (CR 603.3 says a triggered ability uses the stack anyway). Play the Forest and expect a prompt offering Food or Treasure — MANDATORY, one must be chosen; the card does not say 'you may', which the first draft of the unit fixture assumed from memory and §6 warns about. This scenario also covers the shipped bug Z5 uncovered: after 0.4.2 Y1a stripped the 'Landfall — ' prefix, 'Whenever a land you control enters' no longer matched the landfall pattern and classified as etb — so the compiled rung never fired on a land drop, for ANY landfall card (Lotus Cobra, Scute Swarm, this one).",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "hasPlayedLandThisTurn": false,
+  "player": {
+    "life": 40,
+    "battlefield": [
+      "Tireless Provisioner",
+      "Forest"
+    ],
+    "hand": [
+      "Forest"
+    ],
+    "library": [
+      "Island",
+      "Island"
+    ]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": [
+      "Swamp"
+    ],
+    "hand": [],
+    "library": [
+      "Swamp",
+      "Swamp"
+    ]
+  }
+}

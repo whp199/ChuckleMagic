@@ -1,0 +1,553 @@
+// Built-in "Practice Mode" opponent: a scripted heuristic AI with the exact
+// same response contract as queryGeminiAi ({ thoughtProcess, dialogue, actions }).
+// Zero network, deterministic enough for E2E tests, legal by construction
+// (its output passes the same validator as LLM output).
+
+import { parseManaCost, solveManaPayment, getCommanderCost, canDeclareAttacker, getStats, totalManaCost } from './rules';
+import { activatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations } from '../engine/abilities';
+import { allowedModes } from './modeChoice';
+import { validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
+import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
+import { effectiveCost, computeStatics } from '../engine/statics';
+import { normalizeStep } from '../engine/phases';
+import { respondableOptions } from '../engine/priority';
+import { shouldHoldUp } from '../engine/manaHold';
+import { isAura, enchantScope, canEnchant } from '../engine/auras';
+import { canTarget } from '../engine/targeting';
+import { aimFieldKeys } from '../engine/polarity';
+
+/**
+ * 0.7.0 P3 — which permanent the practice AI puts an Aura on.
+ *
+ * Hosts are searched across BOTH battlefields, because that is what "Enchant
+ * creature" means and because a Control-Magic-shaped Aura is useless otherwise.
+ * `canEnchant` is the engine's own legality answer, already used by the
+ * player's path, so the two sides cannot disagree about what is a legal host.
+ *
+ * The side is chosen from a CLOSED list of detrimental wordings. Anything this
+ * list does not recognise goes on the AI's OWN biggest creature, which is the
+ * safe direction: the worst case is an Aura spent on a creature that did not
+ * need it, where the other default's worst case is handing the player a free
+ * buff. An Aura with no legal host anywhere is HELD, never cast.
+ */
+const DETRIMENTAL_AURA =
+  /gain(?:s)? control|can't attack|can't block|doesn't untap|loses all abilities|enchanted creature gets -|is a .{0,24}\bland\b/i;
+
+const bestAuraHost = (gameState, aura) => {
+  const detrimental = DETRIMENTAL_AURA.test(aura.rulesText || '');
+  const own = gameState.aiBattlefield || [];
+  const theirs = gameState.playerBattlefield || [];
+  const order = detrimental ? [theirs, own] : [own, theirs];
+  for (const side of order) {
+    const legal = side.filter(c => canEnchant(aura, c));
+    if (legal.length === 0) continue;
+    // Biggest first, whichever direction: the best thing to buff and the best
+    // thing to neutralise are the same creature.
+    return [...legal].sort((a, b) => getStats(b).power - getStats(a).power)[0];
+  }
+  return null;
+};
+
+const DIALOGUE = {
+  land: [
+    'Another land for my collection.',
+    'Building up my resources, nice and steady.',
+    'The ground rumbles as my domain expands.'
+  ],
+  cast: [
+    'Let me put this into play.',
+    'A new ally joins my side of the table.',
+    'Watch closely — this one matters.'
+  ],
+  attack: [
+    'Time to turn my creatures sideways!',
+    'My forces charge into battle!',
+    'Defend yourself — here they come!'
+  ],
+  pass: [
+    'I will bide my time this phase.',
+    'Nothing more from me for now.',
+    'Your move, planeswalker.'
+  ]
+};
+
+const pick = (list, seed) => list[seed % list.length];
+
+// 0.7.14 — the instants `generateDummyResponse` can actually spend, and
+// therefore the only ones worth holding out of a main phase.
+//
+// These two patterns are not a guess at what a good player holds: they are
+// LIFTED FROM the response rung below, which spends an instant on a counter
+// (`/counter target/`, against a real spell on the stack) or on removal aimed
+// at the biggest attacker (`/destroy target|exile target/`). An instant
+// matching neither can never be cast in any window, so holding it is not
+// patience — it is a dead card.
+//
+// Defined here rather than inlined at both sites so the two policies cannot
+// drift apart. If the response rung learns a third shape, this list is where it
+// has to be added, and the comment above it is the reminder.
+const RESPONSE_SPENDABLE = /counter target|destroy target|exile target/;
+
+const heldForResponse = (card) => {
+  const typeLine = (card?.typeLine || '').toLowerCase();
+  if (!typeLine.includes('instant')) return false;
+  return RESPONSE_SPENDABLE.test((card?.rulesText || '').toLowerCase());
+};
+
+// Effects the practice opponent understands well enough to want. Equip is
+// included because a free +X/+X on its best creature is always fine; anything
+// it can't read is skipped rather than fired blindly.
+const WANTED = new Set(['draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip']);
+
+const abilityValue = (ability) => {
+  if (ability.keyword === 'equip') return 3;
+  // 0.7.0 P7 — crew. Modest: worth doing when nothing better is available, and
+  // gated separately in pickAbility on whether it actually gains any power.
+  if (ability.keyword === 'crew') return 2;
+  const kinds = (ability.effects || []).map(e => e.kind);
+  // Loyalty abilities are free value once per turn; a plus ability that also
+  // grows the walker is the best thing a planeswalker can be doing (R5).
+  if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
+    return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 6;
+  }
+  if (!kinds.some(k => WANTED.has(k))) return 0;
+  // Prefer cheap, repeatable value; deprioritise anything that costs cards.
+  const cost = (ability.costs || []);
+  if (cost.some(c => c.kind === 'sacrifice' || c.kind === 'discard')) return 1;
+  return kinds.includes('draw') ? 5 : 4;
+};
+
+/**
+ * Best activated ability the practice opponent can legally pay for right now.
+ * Returns { card, ability } or null.
+ */
+const pickAbility = (gameState, battlefield, availableSources) => {
+  const options = [];
+  battlefield.forEach(card => {
+    activatableAbilities(card).forEach(ability => {
+      const value = abilityValue(ability);
+      if (value === 0) return;
+      if (ability.kind === 'loyalty' && !canActivateLoyalty(card).ok) return;
+      const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
+      if (!check.ok) return;
+      // 0.7.0 P7 — crewing TAPS creatures that could have attacked instead, so
+      // it is only worth doing when the Vehicle hits for more than the
+      // creatures it costs to animate. Without this the practice AI would tap
+      // its whole board to animate a 2/2 Vehicle — legal, and the kind of play
+      // that makes an opponent look broken. Asked of `autoCostChoices`, so the
+      // creatures it weighs are exactly the ones it would tap.
+      if (ability.keyword === 'crew') {
+        if (normalizeStep(gameState.currentPhase) !== 'main1') return;
+        const picks = autoCostChoices(gameState, ability, card, 'ai');
+        const wouldTap = (picks[0] || [])
+          .map(id => battlefield.find(c => c.instanceId === id)).filter(Boolean);
+        if (wouldTap.length === 0) return;
+        const given = wouldTap.reduce((n, c) => n + getStats(c).power, 0);
+        if (getStats(card).power <= given) return;
+      }
+      const cost = manaCostOf(ability);
+      if (cost) {
+        const payment = solveManaPayment(cost, gameState.aiManaPool,
+          manaSourcesFor(availableSources, ability, card), 0, {
+            battlefield,
+            commanderIdentity: gameState.aiCommandZone?.commander?.colorIdentity,
+            staticsMap: computeStatics(gameState)
+          });
+        if (!payment.ok) return;
+      }
+      options.push({ card, ability, value });
+    });
+  });
+  options.sort((a, b) => b.value - a.value);
+  return options[0] || null;
+};
+
+/**
+ * Produces the practice opponent's actions for the current phase.
+ */
+export const generateDummyActions = (gameState) => {
+  const {
+    aiHand = [], aiBattlefield = [], playerBattlefield = [],
+    aiCommandZone, currentPhase, activePlayer, turnNumber = 1,
+    landsPlayedThisTurn = 0, aiManaPool
+  } = gameState || {};
+
+  const seed = turnNumber + (currentPhase || '').length;
+  const actions = [];
+  const thoughts = [];
+
+  if (activePlayer !== 'ai') {
+    return { thoughtProcess: 'Not my turn.', dialogue: '', actions: [{ type: 'PASS_PHASE' }] };
+  }
+
+  if (currentPhase === 'main1' || currentPhase === 'main2') {
+    // 1. Play a land
+    let virtualBattlefield = [...aiBattlefield];
+    if (landsPlayedThisTurn < 1) {
+      const land = aiHand.find(c => (c.typeLine || '').toLowerCase().includes('land'));
+      if (land) {
+        actions.push({ type: 'PLAY_LAND', cardId: land.instanceId });
+        virtualBattlefield = [...virtualBattlefield, { ...land, tapped: false }];
+        thoughts.push(`Playing ${land.name} as my land for the turn.`);
+      }
+    }
+
+    // 2. Cast the cheapest affordable spell (commander included as a candidate)
+    //
+    // 0.4.0 W4: INSTANTS ARE HELD. Before priority existed there was nowhere
+    // else for them to go, so the practice opponent fired them at sorcery
+    // speed into an empty stack — a driven game logged four Counterspells in
+    // a row, each one "resolves, but there was no spell to counter." Holding
+    // them is both correct play and the thing that makes the response policy
+    // in generateDummyResponse reachable at all: a counter it already threw
+    // away cannot answer anything.
+    //
+    // 0.7.14 — BUT ONLY THE ONES THE RESPONSE RUNG CAN ACTUALLY SPEND.
+    // W4's reasoning is exactly right about counters and about removal saved
+    // for an attacker, and exactly wrong about everything else, because it held
+    // ALL instants. `generateDummyResponse` spends an instant on precisely two
+    // shapes — a counter, or removal aimed at the biggest attacker — so an
+    // instant matching neither is not being *held*, it is being *buried*.
+    // Measured across the preset decks: 46 instants the practice opponent could
+    // never cast in a main phase, 25 of which the response rung can never cast
+    // either. Akroma's Will, Fact or Fiction, Growth Spiral, Heroic
+    // Intervention and Cyclonic Rift were dead cards in every practice game.
+    //
+    // `heldForResponse` is defined FROM the response rung's own two patterns,
+    // so the two policies cannot drift into disagreement: whatever that rung
+    // learns to spend, this one starts holding.
+    const availableSources = virtualBattlefield.filter(c => !c.tapped);
+    const candidates = aiHand
+      .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
+      .filter(c => !heldForResponse(c))
+      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.manaCost), gameState, 'ai') }));
+    // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
+    // owner-keyed, so the opponent's pile counts too (that is where
+    // Villainous Wealth puts them). A free cast sorts to the front below
+    // because its cost is empty.
+    [...(gameState.aiExile || []), ...(gameState.playerExile || [])]
+      .filter(c => c.castPermission?.by === 'ai' && c.castPermission.free)
+      .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
+      .filter(c => !heldForResponse(c))
+      .forEach(c => candidates.push({ card: c, cost: parseManaCost('') }));
+    if (aiCommandZone?.inZone && aiCommandZone.commander) {
+      candidates.push({
+        card: aiCommandZone.commander,
+        cost: effectiveCost(aiCommandZone.commander,
+          getCommanderCost(aiCommandZone.commander, aiCommandZone.taxCount), gameState, 'ai')
+      });
+    }
+    candidates.sort((a, b) => totalManaCost(a.cost) - totalManaCost(b.cost));
+
+    for (const { card, cost } of candidates) {
+      if (cost.x > 0) continue; // practice AI skips X spells
+      const payment = solveManaPayment(cost, aiManaPool, availableSources, 0, {
+        battlefield: virtualBattlefield,
+        commanderIdentity: aiCommandZone?.commander?.colorIdentity,
+        staticsMap: computeStatics(gameState),
+        // 0.7.3 S5 — planning parity: the executor's payment can eat a
+        // Treasure in its second pass, so the planner must see those casts.
+        allowTokenSelfSac: true,
+        spell: card
+      });
+      if (payment.ok) {
+        // 0.4.0 W5 — hold up mana. Keeping a Counterspell (W4) is only half
+        // of it; an opponent that then taps out for a creature is holding a
+        // counter it cannot cast. Cheaper candidates were tried first, so
+        // declining here still leaves room to develop on a later loop.
+        const holdUp = shouldHoldUp(gameState, 'ai', payment, availableSources, card.instanceId);
+        if (holdUp.hold) {
+          thoughts.push(`Not casting ${card.name} — ${holdUp.reason}.`);
+          continue;
+        }
+        // 0.5.2 — a MODAL spell must be cast with modes and per-mode targets
+        // or it resolves choosing nothing (six mana for a blank Casualties of
+        // War, every practice game). Pick every mode that needs no target or
+        // has a legal player-side target, one distinct permanent per mode
+        // (CR 601.2c), biggest threats first. Skip the card entirely when
+        // that yields nothing.
+        const modal = soleModalClause(card);
+        if (modal) {
+          const { min, max } = modalChoiceRange(modal, gameState, 'ai');
+          const specs = modalTargetSpecs(card) || [];
+          const taken = new Set();
+          const modalStatics = computeStatics(gameState);
+          // 0.7.15 ZL — THE SIDE COMES FROM THE MODE, not from an assumption.
+          //
+          // This used to be one array called `threats`, built from
+          // `playerBattlefield` unconditionally, before anything had looked at
+          // what the mode DOES. Boros Charm mode 2 — "target creature gains
+          // double strike" — is spec-legal on the player's creature and would
+          // hand it to them; printed order was the only thing keeping it out of
+          // reach, which is not a guard. `aimOrder` reads the compiled atom's
+          // polarity and puts the right board first. It never REMOVES a side,
+          // so a gift with no own-side target still falls through to the
+          // opponent and `modeVeto` refuses it with a stated reason — the
+          // 0.7.14 backstop doing exactly what it was built for, rather than
+          // the candidate silently disappearing.
+          //
+          // `canTarget` joins it here, and that is the half with a LIVE bug
+          // rather than a latent one: this loop never checked it while
+          // `aiValidation` does, so the two disagreed. Measured — the AI
+          // holding Rip Apart against a hexproof artifact and a plain one aimed
+          // at the hexproof, the validator rejected the whole cast, and the
+          // turn was wasted with a legal target sitting next to it.
+          const aimAt = (spec, i) => aimFieldKeys(spec, modal.modes?.[i]?.effects, 'ai')
+            .flatMap(key => [...(gameState[key] || [])]
+              .sort((a, b) => getStats(b).power - getStats(a).power)
+              .map(c => ({ card: c, side: key === 'playerBattlefield' ? 'player' : 'ai' })))
+            // Biggest first WITHIN each side: the best thing to buff and the
+            // best thing to neutralise are the same creature.
+            .find(({ card: c, side }) => !taken.has(c.instanceId) && spec.legal(c)
+              && canTarget(card, 'ai', c, side, modalStatics));
+          // 0.7.14 — EVERY viable mode is collected first, then RANKED by what
+          // it would actually do to the board. This used to take the modes in
+          // printed order and stop at `max`, which was accidentally right for
+          // every untargeted mode the engine served before 0.7.13 (all of them
+          // own-side upside) and visibly wrong for the two that followed:
+          // Cleansing Nova, whose first mode is a SYMMETRIC wipe the AI would
+          // happily point at its own better board, and Rip Apart, whose first
+          // mode emits nothing at all without a target and burned two mana a
+          // turn on it. See services/modeChoice.js for why ranking simulates
+          // rather than counts.
+          const viable = [];
+          specs.forEach((spec, i) => {
+            if (!spec) { viable.push({ index: i, targetId: null }); return; }
+            const target = aimAt(spec, i);
+            if (!target) return;
+            taken.add(target.card.instanceId);
+            viable.push({ index: i, targetId: target.card.instanceId });
+          });
+
+          const allowed = allowedModes(gameState, viable.map(v => ({
+            ...v,
+            mutations: modalMutations(modal, [v.index],
+              { controller: 'ai', sourceCard: card, state: gameState, targetId: v.targetId })
+          })), 'ai');
+
+          // PRINTED ORDER IS PRESERVED — this is a veto, not a ranking. A mode
+          // is only reached when every mode before it was refused for a stated
+          // reason. 0.7.15 ZL: printed order is no longer what protects the
+          // landmines it used to hide. Boros Charm's "target creature gains
+          // double strike" is now AIMED CORRECTLY — at the AI's own board —
+          // so reaching it is safe rather than merely unlikely; Rakdos Charm's
+          // "each creature deals 1 damage to its controller" is untargeted and
+          // still rests on the veto, which refuses it when it is self-harming.
+          const picked = allowed.slice(0, max);
+          const chosenModes = picked.map(p => p.index);
+          const targetCardIds = picked.map(p => p.targetId).filter(Boolean);
+          if (chosenModes.length < Math.max(1, min)) {
+            // Every mode was evaluated and found blank or self-harming. Casting
+            // anyway is the original 0.5.2 bug (a six-mana Casualties of War
+            // that chose nothing); the card keeps until the board changes.
+            const why = allowed.length === 0 && viable.length > 0
+              ? (viable.length === 1 ? 'its only mode' : 'no mode')
+              : 'no legal mode';
+            thoughts.push(`Holding ${card.name} — ${why} would help right now.`);
+            continue;
+          }
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, chosenModes, targetCardIds });
+          thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana), ${chosenModes.length} mode(s).`);
+          break;
+        }
+        // 0.7.0 P3 — an AURA must be cast AT something. Without a
+        // `targetCardId`, `attachAuraOnResolve` falls through to
+        // `return card; // no/vanished target: enters unattached`, and
+        // `sweepOrphanedAuras` filters on `attachedTo` being set — so an Aura
+        // that was NEVER attached is not orphaned by that test and is never
+        // swept. It sat on the AI's battlefield for the rest of the game,
+        // granting nothing, enchanting nothing, and impossible to remove.
+        // The player's path has always forced the choice; the AI equips
+        // correctly through its own inline branch. Auras had no second chance.
+        if (isAura(card) && enchantScope(card) !== 'player') {
+          const host = bestAuraHost(gameState, card);
+          if (!host) {
+            // HOLD it. Casting anyway and letting it enter unattached is the
+            // bug this fixes, with a target picker bolted on.
+            thoughts.push(`Holding ${card.name} — nothing legal to enchant.`);
+            continue;
+          }
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: host.instanceId });
+          thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana) on ${host.name}.`);
+          break;
+        }
+        actions.push({ type: 'CAST_SPELL', cardId: card.instanceId });
+        thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana).`);
+        // Spells pause the queue on the stack; only plan one per decision cycle
+        break;
+      }
+    }
+
+    // 3. Use an activated ability (0.3.0 R3). Only when nothing was cast —
+    // both pause the queue on the stack, so one per decision cycle.
+    if (!actions.some(a => a.type === 'CAST_SPELL')) {
+      const ability = pickAbility(gameState, virtualBattlefield, availableSources);
+      if (ability) {
+        actions.push({ type: 'ACTIVATE_ABILITY', cardId: ability.card.instanceId, abilityId: ability.ability.id });
+        thoughts.push(`Activating ${ability.card.name}: ${ability.ability.effectText || ability.ability.raw}`);
+      }
+    }
+  }
+
+  // 0.4.0 W1: attacks are declared in the declare-attackers step. `combat` is
+  // the pre-0.4.0 name for it and normalizes here, so a legacy state still
+  // gets an attack out of the practice opponent.
+  if (normalizeStep(currentPhase) === 'declareAttackers') {
+    // 0.6.3 — the practice opponent reads granted haste too. Without the
+    // statics map it equips Swiftfoot Boots to a fresh creature and then
+    // declines to swing with it, which looks like the AI forgetting its own play.
+    const attackStatics = computeStatics(gameState);
+    const legalAttackers = aiBattlefield.filter(c => canDeclareAttacker(c, attackStatics).ok);
+    const myPower = legalAttackers.reduce((n, c) => n + getStats(c).power, 0);
+    const theirBlockPotential = playerBattlefield
+      .filter(c => (c.typeLine || '').toLowerCase().includes('creature') && !c.tapped)
+      .reduce((n, c) => n + getStats(c).toughness, 0);
+
+    // Attack when we out-muscle the defense, or late-game regardless
+    if (legalAttackers.length > 0 && (myPower >= theirBlockPotential || turnNumber >= 6)) {
+      // 0.3.0 R5: send exactly enough power at the lowest-loyalty walker to
+      // kill it, and the rest at the player. Chipping a walker for less than
+      // lethal mostly wastes the attack.
+      const walker = planeswalkersOn(playerBattlefield)
+        .sort((a, b) => loyaltyOf(a) - loyaltyOf(b))[0];
+      let budget = walker ? loyaltyOf(walker) : 0;
+      let atWalker = 0;
+      legalAttackers.forEach(c => {
+        if (walker && budget > 0) {
+          actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: walker.instanceId });
+          budget -= getStats(c).power;
+          atWalker += 1;
+        } else {
+          actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: 'Player' });
+        }
+      });
+      thoughts.push(atWalker > 0
+        ? `Attacking with ${legalAttackers.length} creature(s); ${atWalker} sent at "${walker.name}" (${loyaltyOf(walker)} loyalty).`
+        : `Attacking with ${legalAttackers.length} creature(s) totaling ${myPower} power.`);
+    } else {
+      thoughts.push('Holding my creatures back this turn.');
+    }
+  }
+
+  actions.push({ type: 'PASS_PHASE' });
+
+  const mood = actions.some(a => a.type === 'DECLARE_ATTACK') ? 'attack'
+    : actions.some(a => a.type === 'CAST_SPELL') ? 'cast'
+    : actions.some(a => a.type === 'PLAY_LAND') ? 'land'
+    : 'pass';
+
+  return {
+    thoughtProcess: thoughts.join(' ') || 'Nothing useful to do; passing.',
+    dialogue: pick(DIALOGUE[mood], seed),
+    actions
+  };
+};
+
+/**
+ * The practice opponent is holding priority and may respond. 0.4.0 W4.
+ *
+ * Until now `generateDummyActions` returned 'Not my turn.' → PASS_PHASE for
+ * every window where the AI was not the active player, which meant **the
+ * practice opponent had never once cast an instant on the player's turn** —
+ * not even when the player clicked the old "Ask AI to Respond" button. Every
+ * counterspell and removal instant in its deck was decoration.
+ *
+ * The policy is deliberately small and legible, because a practice opponent
+ * that is hard to predict is hard to test against:
+ *
+ *   1. counter the player's spell, if it holds a counter it can pay for
+ *   2. otherwise kill the biggest thing attacking it, at instant speed
+ *   3. otherwise pass
+ *
+ * Callers gate on canRespond first, so by the time this runs there is at
+ * least one legal instant-speed play available.
+ */
+export const generateDummyResponse = (gameState) => {
+  const pass = (why) => ({ thoughtProcess: why, dialogue: '', actions: [] });
+  if (!gameState) return pass('No state.');
+
+  const options = respondableOptions(gameState, 'ai');
+  if (options.spells.length === 0 && options.abilities.length === 0) {
+    return pass('Nothing I can cast at instant speed.');
+  }
+
+  const stack = gameState.stack || [];
+  const top = stack[stack.length - 1];
+  const text = (c) => (c?.rulesText || '').toLowerCase();
+
+  // 1. Counter the player's spell. Only a real spell — countering a trigger
+  //    or an ability is a different (and usually wrong) thing to spend on.
+  if (top && top.controller === 'player' && !top.isAbility && !top.card?.isAbility && !top.countered) {
+    const counter = options.spells.find(({ card }) => /counter target/.test(text(card)));
+    if (counter) {
+      return {
+        thoughtProcess: `Countering "${top.card?.name || 'that spell'}" with ${counter.card.name}.`,
+        dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 1),
+        actions: [{
+          type: 'CAST_SPELL',
+          cardId: counter.card.instanceId,
+          targetCardId: top.instanceId
+        }]
+      };
+    }
+  }
+
+  // 2. Instant-speed removal, aimed at the biggest attacker. Held until
+  //    something is actually attacking — burning removal on a creature that
+  //    is sitting still is how a practice game becomes unwinnable for nobody.
+  const attackers = (gameState.playerBattlefield || [])
+    .filter(c => c.attacking)
+    .sort((a, b) => getStats(b).power - getStats(a).power);
+  if (attackers.length > 0) {
+    const removal = options.spells.find(({ card }) =>
+      /destroy target|exile target/.test(text(card)));
+    if (removal) {
+      // 0.5.2 — a MODAL removal spell (Casualties of War) must choose its
+      // creature mode and aim that mode; the bare single-target shape would
+      // feed resolution a target with no mode attached.
+      // 0.7.15 ZL — `canTarget` here too, on BOTH branches. This responder is
+      // the fourth site with the same hole, and it reproduces the identical
+      // validator rejection on a hexproof attacker: the pick was
+      // `attackers[0]`, unconditionally, while `aiValidation` enforces
+      // targeting legality and drops the whole cast. Taking the biggest one it
+      // may LAWFULLY aim at is the same policy, correctly applied.
+      //
+      // No polarity question arises here: the pool is `attacking` creatures on
+      // the player's board and the spell was chosen for saying "destroy
+      // target"/"exile target".
+      const respStatics = computeStatics(gameState);
+      const aimable = attackers.find(a => canTarget(removal.card, 'ai', a, 'player', respStatics));
+      const modal = soleModalClause(removal.card);
+      if (!aimable) return pass('Holding my instants for a better moment.');
+      if (modal) {
+        const specs = modalTargetSpecs(removal.card) || [];
+        const creatureMode = specs.findIndex(sp => sp && sp.legal(aimable));
+        if (creatureMode >= 0) {
+          return {
+            thoughtProcess: `Removing "${aimable.name}" before damage.`,
+            dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
+            actions: [{
+              type: 'CAST_SPELL',
+              cardId: removal.card.instanceId,
+              chosenModes: [creatureMode],
+              targetCardIds: [aimable.instanceId]
+            }]
+          };
+        }
+        // No mode of the modal spell can hit the attacker — hold it.
+        return pass('Holding my instants for a better moment.');
+      }
+      return {
+        thoughtProcess: `Removing "${aimable.name}" before damage.`,
+        dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
+        actions: [{
+          type: 'CAST_SPELL',
+          cardId: removal.card.instanceId,
+          targetCardId: aimable.instanceId
+        }]
+      };
+    }
+  }
+
+  return pass('Holding my instants for a better moment.');
+};

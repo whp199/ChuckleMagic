@@ -1,0 +1,46 @@
+# Gates. Same three the project has always run locally before a tag:
+# lint must be CLEAN of errors, the suite must be green, and the Vite build
+# must succeed. A red pipeline here means the tree is not shippable.
+#
+# NOTE for anyone adding a test: `.scryfall-cache/` is gitignored and does NOT
+# exist in CI. A test that reads it at run time is green locally and ENOENT
+# here — that has taken a release build down twice. Card fixtures belong in
+# `src/engine/__tests__/real-cards.js`.
+
+default:
+  image: node:22
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+
+stages: [check]
+
+lint:
+  stage: check
+  script: npm run lint
+
+test:
+  stage: check
+  script: npm test
+
+build:
+  stage: check
+  script: npm run build
+
+# Network-dependent, so it does not gate a merge. Wizards rewords oracle text
+# periodically; when that happens the offline fixtures and live Scryfall
+# diverge and every regex written against the old wording keeps passing its
+# tests while failing in real games. That shipped once already (0.3.0: triomes
+# and check lands entered untapped online behind a fully green suite).
+oracle-drift:
+  stage: check
+  script: npm run verify-oracle
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

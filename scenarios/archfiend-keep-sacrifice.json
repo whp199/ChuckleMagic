@@ -1,0 +1,20 @@
+{
+  "name": "archfiend-keep-sacrifice",
+  "note": "0.6.0 E8b — the opponent's keep-sacrifice choice. The AI controls Archfiend of Depravity ('At the beginning of each opponent's end step, that player chooses up to two creatures they control, then sacrifices the rest'); at the PLAYER's end step the cross-side pass stacks the trigger and resolution opens the keep picker aimed at the player. Choosing two keeps them and sacrifices the third through MOVE_CARD, so dies-observers fire.",
+  "turn": 5,
+  "phase": "main2",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Llanowar Elves", "Grizzly Bears", "Wall of Blossoms", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Archfiend of Depravity", "Swamp"],
+    "hand": [],
+    "library": ["Swamp", "Swamp"]
+  }
+}

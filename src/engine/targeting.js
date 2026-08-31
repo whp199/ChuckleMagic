@@ -1,0 +1,144 @@
+// Targeting rules (0.2.2 Q4). Pure predicates for who can be targeted by
+// whom, plus ward/protection/shroud enforcement. The UI consumes these for
+// legal-target highlighting and for blocking illegal clicks; the resolution
+// engine consumes them for fizzle checks.
+//
+// Color identity: a card's colors come from its mana cost pips + any color
+// words in its type line (for tokens). Good enough for protection checks in
+// a 1v1 commander game.
+
+import { hasKeyword, hasKeywordWithStatics, toNumber } from '../services/rules';
+import { staticsFor } from './statics';
+
+const text = (card) => (card?.rulesText || '').toLowerCase();
+
+/**
+ * Ward {N}: parse "Ward {2}" → 2 (generic). Returns 0 when no ward.
+ *
+ * 0.6.3 H4 — gated on the card actually HAVING ward, because the cost is read
+ * off its own rules text and an Equipment reading "Equipped creature has ward
+ * {2}" would otherwise charge the opponent to target the EQUIPMENT. hasKeyword
+ * answers that from Scryfall's structured array now, so the gate is exact.
+ *
+ * A ward that arrives through the statics layer is deliberately NOT read here:
+ * grantedKeywords carries the bare word with no cost attached, and charging {0}
+ * is not what the card says. statics.js refuses to grant it at all for the same
+ * reason (0.6.3 H3), so the two agree.
+ */
+export const wardCost = (card, staticsMap = null) => {
+  // 0.7.0 P6 — a ward the STATICS layer granted, which the record can now
+  // carry with its cost. The note above records why this was withheld before:
+  // grantedKeywords held the bare word, and charging {0} is not what the card
+  // says. It holds the number now, so Winged Boots' ward {4} and Brotherhood
+  // Regalia's ward {2} are real for the first time.
+  const granted = staticsMap
+    ? toNumber(staticsFor(staticsMap, card).keywordParams?.ward) : 0;
+  if (!hasKeyword(card, 'ward')) return granted;
+  const m = text(card).match(/ward\s+\{(\d+)\}/);
+  // MAX, not the sum. Two wards are two separate triggers in real Magic and
+  // this engine's ward flow charges one; summing would OVER-charge.
+  return Math.max(m ? parseInt(m[1], 10) : 0, granted);
+};
+
+/**
+ * Shroud / hexproof, from the printed keyword OR the continuous-effects layer.
+ *
+ * 0.6.3 H4 — `staticsMap` is optional but every real caller passes it. These
+ * are the two keywords most often GRANTED rather than printed: Lightning
+ * Greaves grants shroud, Swiftfoot Boots grants hexproof, and until this took
+ * a map both of them protected exactly nobody. H1 made the haste half of those
+ * cards real; this is the other half.
+ */
+export const hasShroud = (card, staticsMap = null) =>
+  hasKeywordWithStatics(card, 'shroud', staticsMap);
+export const hasHexproof = (card, staticsMap = null) =>
+  hasKeywordWithStatics(card, 'hexproof', staticsMap);
+
+const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green'];
+const COLOR_LETTERS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+
+/** The set of colors a card is (lowercase words). */
+export const cardColors = (card) => {
+  const colors = new Set();
+  const cost = card?.manaCost || '';
+  const pips = cost.match(/\{[^}]+\}/g) || [];
+  pips.forEach(p => {
+    const inner = p.slice(1, -1).toUpperCase();
+    if (COLOR_LETTERS[inner]) colors.add(COLOR_LETTERS[inner]);
+  });
+  const tl = (card?.typeLine || '').toLowerCase();
+  COLOR_WORDS.forEach(w => { if (tl.includes(w)) colors.add(w); });
+  return colors;
+};
+
+/**
+ * "Protection from <color>" clauses on this card → array of color words.
+ *
+ * 0.6.3 H4 — the printed half is gated on the card HAVING protection, for the
+ * same reason wardCost is: an artifact reading "Creatures you control have
+ * protection from red" was reading itself as protected from red. `tempProtection`
+ * below is a granted flag and is always honoured.
+ *
+ * Protection is NOT in statics.js's KEYWORD_WORDS, so a protection granted by an
+ * anthem or an Equipment still reaches nobody. Named in docs/milestones/granted-keywords-063.md
+ * rather than half-implemented here.
+ */
+export const protectionFrom = (card) => {
+  const out = [];
+  const t = text(card);
+  if (hasKeyword(card, 'protection')) {
+    const re = /protection from (white|blue|black|red|green)/g;
+    let m;
+    while ((m = re.exec(t)) !== null) out.push(m[1]);
+    // "protection from black and from red" — the `and from` continuation
+    const cont = /and from (white|blue|black|red|green)/g;
+    while ((m = cont.exec(t)) !== null) out.push(m[1]);
+  }
+  // 0.3.4 V5: protection GRANTED until end of turn (Akroma's Will). This reads
+  // rules text, so a boolean flag would have granted nothing at all — the
+  // colours have to be carried explicitly. Cleared by the end-of-turn sweep.
+  //
+  // Note this is the same PARTIAL protection the printed keyword already gets:
+  // the engine implements protection's targeting half only, not damage
+  // prevention or blocking restrictions.
+  (card?.tempProtection || []).forEach(c => out.push(String(c).toLowerCase()));
+  return [...new Set(out)];
+};
+
+/**
+ * Can `source` (a spell/ability cast by `sourceController`) legally target
+ * `target` (a permanent controlled by `targetController`)?
+ * Hexproof blocks opponent-targeting; shroud blocks ALL targeting;
+ * protection from <color> blocks sources of that color.
+ */
+export const canTarget = (source, sourceController, target, targetController, staticsMap = null) => {
+  if (!target) return false;
+  const sameSide = sourceController === targetController;
+  if (hasShroud(target, staticsMap)) return false;
+  if (!sameSide && hasHexproof(target, staticsMap)) return false;
+  const prot = protectionFrom(target);
+  if (prot.length > 0 && source) {
+    const srcColors = cardColors(source);
+    if (prot.some(c => srcColors.has(c))) return false;
+  }
+  return true;
+};
+
+/**
+ * Legal targets for a targeting session: every battlefield permanent the
+ * spec accepts AND that passes canTarget. Returns { legalIds: Set, wardBy: Map } —
+ * wardBy maps a legal target's instanceId → its ward cost (0 when no ward).
+ */
+export const legalTargets = ({ spec, source, sourceController, playerField, aiField, staticsMap = null }) => {
+  const legalIds = new Set();
+  const wardBy = new Map();
+  const consider = (card, controller) => {
+    if (spec && !spec.legal(card)) return;
+    if (!canTarget(source, sourceController, card, controller, staticsMap)) return;
+    legalIds.add(card.instanceId);
+    wardBy.set(card.instanceId, wardCost(card, staticsMap));
+  };
+  (playerField || []).forEach(c => consider(c, 'player'));
+  (aiField || []).forEach(c => consider(c, 'ai'));
+  return { legalIds, wardBy };
+};

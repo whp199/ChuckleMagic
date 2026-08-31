@@ -1,0 +1,20 @@
+{
+  "name": "replacement-stacking",
+  "note": "0.5.0 B1 / CR 616.1. Doubling Season and Hardened Scales out together, putting one +1/+1 counter on a creature. The answer is FOUR or THREE depending on which replacement is applied first — (1+1)×2 versus 1×2+1 — and the rules give that choice to the affected player. Prompting on every counter would be unplayable, so the engine takes the order that favours them (additive first) and LOGS which order it took, so it is never silently surprising. Also present: a token creation, which Doubling Season doubles and Hardened Scales must leave alone. The layer sits in applyMutations in front of the switch, so this works identically whether the counter came from the named registry, the compiled IR or the LLM enactor.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Doubling Season", "Hardened Scales", "Llanowar Elves", "Forest", "Forest", "Forest", "Forest", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Grizzly Bears", "Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

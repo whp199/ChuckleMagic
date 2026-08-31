@@ -1,0 +1,100 @@
+// Token copies (0.7.1 Q1). One place that answers "what does a token copy of
+// this permanent look like?".
+//
+// Before this module the answer was written out by hand at THREE call sites,
+// each rebuilding the same six-field literal:
+//
+//   abilities.js  `case 'tokenCopyOfSubject'`  (0.6.0 E8, Mirrorworks)
+//   mutations.js  the Squad ETB                 (0.6.2 G5)
+//   triggers.js   Scute Swarm's registry entry  (hardcoded, see below)
+//
+// Three copies of one rule is how a rule drifts — 0.5.1's first lesson, and the
+// reason `extraTriggerTimes` and `advanceStepFrom` were funnelled. Nothing here
+// changes what those sites produce; it gives them one definition to share
+// before 0.7.1 adds four more callers.
+//
+// This module deliberately imports NOTHING. Both `abilities.js` and
+// `mutations.js` need it and neither imports the other; routing through
+// `mutations.js` would have closed the loop
+// abilities → mutations → events → abilityTriggers → abilities.
+
+/**
+ * The CREATE_TOKEN mutation for a token copy of `source`.
+ *
+ * WHAT IT COPIES: name, type line, printed power/toughness, colour, rules
+ * text — and the art (0.7.3 S6: a copy that renders as a CSS placeholder
+ * frame reads as a different object than the thing it copies). That is the copiable set this engine can carry today, and the parts it
+ * DROPS are dropped correctly rather than by omission — counters, `tempPower`,
+ * `tempToughness`, granted-flag booleans and control are all separate fields on
+ * the card object (`getStats` keeps `card.power` printed and adds counters,
+ * temp deltas and statics only on READ), so lifting `source.power` is
+ * CR 707-faithful for P/T.
+ *
+ * WHAT IT DOES NOT COPY, and these are real gaps rather than choices:
+ *  · the `keywords` array — CREATE_TOKEN has no such field, so a copy falls
+ *    back to `hasKeyword`'s oracle-text regex and inherits the 0.6.3 H4
+ *    "grants versus has" hazard.
+ *  · as-enters choices (`chosenType`, `chosenColor`), which CR 707.2 says ARE
+ *    copiable.
+ *  · its own ETB. `mutations.js` states that limit in-code at the entry path:
+ *    tokens minted this way do not fire their own enters triggers.
+ *
+ * A missing source returns null rather than a token of nothing — silence is the
+ * safe answer, and every caller already branches on it.
+ */
+export const tokenCopySpec = (source, { controller, amount = 1 } = {}) => {
+  if (!source) return null;
+  // 0.7.10 Y1 — the PRINTED values, which is what a copy takes (CR 707.2).
+  // The `original*` stamps are how this engine records "a durational effect
+  // changed me": crew (0.7.0 P7) writes originalTypeLine, animation
+  // (ANIMATE_PERMANENT) writes all three. Reading the LIVE fields minted a
+  // token that was permanently a crewed Vehicle — or, once animation existed,
+  // a permanent 4/4 Sol Ring — with no stamp of its own, so nothing could ever
+  // restore it. Neither crew nor animation is copiable, and a token's line is
+  // written once at creation with no layer to thread.
+  const printedType = String(source.originalTypeLine ?? source.typeLine ?? '');
+  const printedPower = source.originalPower !== undefined ? source.originalPower : source.power;
+  const printedToughness = source.originalToughness !== undefined ? source.originalToughness : source.toughness;
+  return {
+    type: 'CREATE_TOKEN',
+    controller,
+    name: source.name,
+    // A copy of a token is still a token, and must not become "Token Token …".
+    typeLine: /^token\b/i.test(printedType) ? printedType : `Token ${printedType}`.trim(),
+    power: printedPower ?? null,
+    toughness: printedToughness ?? null,
+    color: source.color || '',
+    rulesText: source.rulesText || '',
+    imageUrl: source.imageUrl || '',
+    amount,
+    custom: true
+  };
+};
+
+/**
+ * Add card types to a type line, before the em dash so subtypes and supertypes
+ * survive: "Token Creature — Satyr" + Artifact -> "Token Artifact Creature —
+ * Satyr". Idempotent per type.
+ *
+ * 0.7.1 Q3 — this is what serves an "except it's an <X> in addition to its
+ * other types" rider on a token copy, and note why it is REAL here where the
+ * same phrase on an Aura (0.7.0 P6 `addedTypes`) is not: a minted token's type
+ * line is written once, at creation, and every consumer reads it as the
+ * printed line. There is no layer to thread and nothing to restore.
+ */
+export const addTypesToLine = (typeLine, types = []) => {
+  const line = String(typeLine || '');
+  const dash = line.indexOf('—');
+  const head = dash === -1 ? line : line.slice(0, dash).trim();
+  const tail = dash === -1 ? '' : ` ${line.slice(dash)}`;
+  const missing = types.filter(t =>
+    !new RegExp(`\\b${String(t).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}\\b`, 'i').test(head));
+  if (missing.length === 0) return line;
+  // A copy's added types go before "Creature" the way Wizards prints them
+  // ("Artifact Creature"), which keeps the line readable in the UI.
+  const words = head.split(/\s+/).filter(Boolean);
+  const at = words.findIndex(w => /^creature$/i.test(w));
+  const insertAt = at === -1 ? words.length : at;
+  words.splice(insertAt, 0, ...missing);
+  return `${words.join(' ')}${tail}`.trim();
+};

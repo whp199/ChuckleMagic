@@ -1,0 +1,1020 @@
+// Validation layer between LLM output and game state. The model can hallucinate
+// illegal moves; everything here re-checks them against the real rules before
+// the Tabletop appliers touch state.
+
+import { canDeclareAttacker, getManaProduction, hasKeyword, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment } from './rules';
+import { attackTaxFor, computeStatics } from '../engine/statics';
+import { activatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS } from '../engine/abilities';
+import { canTarget } from '../engine/targeting';
+import { isAura, enchantScope, canEnchant } from '../engine/auras';
+import { validateCosts } from '../engine/abilityCosts';
+import { isMainPhase, normalizeStep, labelOf, canDeclareAttackersIn } from '../engine/phases';
+import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
+import { PICK_ZONES, zoneAllowsAction } from '../engine/cardPick';
+
+const VALID_ZONES = new Set(['hand', 'battlefield', 'graveyard', 'exile', 'library']);
+const MAX_LIFE_SWING = 40;
+const MAX_COUNTERS = 20;
+const MAX_TOKENS = 20;
+const MAX_DRAWS = 10;
+const MAX_TEMP_PT = 20;
+
+// 0.7.10 Y1/Y2 — the flags an enactor grant may write.
+//
+// GRANT_TEMP and ANIMATE_PERMANENT both set `card[flag] = true` verbatim, which
+// is raw property assignment on a game object. Unfiltered, a model could write
+// `tapped`, `owner` or `instanceId` and corrupt state in a way no other
+// mutation can. The whitelist is what makes these two verbs bounded rather
+// than arbitrary — it is the reason they could be opened at all.
+//
+// It is engine/abilities' own GRANTABLE_KEYWORDS, not a copy: that set already
+// answers "which keywords does hasKeyword actually read, and does the
+// end-of-turn cleanup remove them", and a second answer would drift from it.
+// Protection is separate because it is a LIST of colours, never a boolean
+// (0.3.4 V5) — targeting.js reads lowercase colour WORDS, not mana letters.
+const PROTECTION_COLORS = ['white', 'blue', 'black', 'red', 'green'];
+const grantableFlags = (flags) => (Array.isArray(flags) ? flags : [])
+  .map(f => String(f).toLowerCase())
+  .filter(f => GRANTABLE_KEYWORDS.has(f));
+
+/**
+ * CR 307.1 timing, for the AI. Returns a reason string when a cast is at the
+ * wrong time, or null when it is fine.
+ *
+ * The action queue is asynchronous: a decision the model makes about main1 can
+ * arrive seconds later, in a step the game has since walked into, and the queue
+ * executes it wherever it lands. That is how the reported hang started — a
+ * main-phase Lightning Greaves cast during the AI's declare-attackers step. The
+ * player is held to real timing rules, and the opponent has to be too.
+ *
+ * Only enforced when the state actually says what step it is. A fixture with no
+ * `currentPhase` is not making a claim about timing, and this must reject only
+ * what it can prove illegal.
+ */
+const castTimingProblem = (state, card) => {
+  if (!state?.currentPhase) return null;
+  const isInstantSpeed = (card?.typeLine || '').toLowerCase().includes('instant') ||
+    hasKeyword(card, 'flash');
+  if (isInstantSpeed) return null;
+
+  if ((state.stack || []).length > 0) {
+    return 'a sorcery-speed spell cannot be cast with something on the stack.';
+  }
+  const step = normalizeStep(state.currentPhase);
+  if (!isMainPhase(step)) {
+    return `a sorcery-speed spell cannot be cast in the ${step} step.`;
+  }
+  if (state.activePlayer && state.activePlayer !== 'ai') {
+    return 'a sorcery-speed spell cannot be cast on the opponent\'s turn.';
+  }
+  return null;
+};
+
+/**
+ * 0.7.7 W4 — is this id a real card in ANY zone the enactor may move from?
+ *
+ * Measured from the user's saved log: handed "return a creature card from
+ * your graveyard to your hand", the model emitted MOVE_CARD with an INVENTED
+ * id, because the prompt rendered graveyards as bare names with no ids at
+ * all. The applier's unknown-id branch console.warns and breaks — no log
+ * line — so the player saw only the model's own prose and nothing moved.
+ * The prompt now carries ids; this makes a bad one a visible rejection
+ * rather than a silent no-op.
+ */
+const findAnyZone = (state, cardId) => {
+  const zones = ['playerBattlefield', 'aiBattlefield', 'playerGraveyard', 'aiGraveyard',
+    'playerHand', 'aiHand', 'playerExile', 'aiExile', 'playerLibrary', 'aiLibrary'];
+  return zones.some(z => (state[z] || []).some(c => c.instanceId === cardId)) ||
+    (state.stack || []).some(i => i.card?.instanceId === cardId || i.instanceId === cardId);
+};
+
+const findOnBattlefield = (state, cardId) => {
+  const onAi = (state.aiBattlefield || []).find(c => c.instanceId === cardId);
+  if (onAi) return { card: onAi, side: 'ai' };
+  const onPlayer = (state.playerBattlefield || []).find(c => c.instanceId === cardId);
+  if (onPlayer) return { card: onPlayer, side: 'player' };
+  return null;
+};
+
+/**
+ * Validates one AI actor action against the current state.
+ * Returns { ok, reason, action } — `action` may be normalized (e.g. corrected
+ * addMana color). Affordability of CAST_SPELL is enforced in the applier via
+ * solveManaPayment, so it isn't duplicated here.
+ */
+export const validateAiAction = (state, action) => {
+  if (!action || typeof action !== 'object' || !action.type) {
+    return { ok: false, reason: 'Malformed action.', action };
+  }
+
+  switch (action.type) {
+    case 'PASS_PHASE':
+      return { ok: true, action };
+
+    case 'TAP_CARD': {
+      const found = findOnBattlefield(state, action.cardId);
+      if (!found || found.side !== 'ai') {
+        return { ok: false, reason: `TAP_CARD: card ${action.cardId} is not on the AI battlefield.`, action };
+      }
+      if (found.card.tapped) {
+        return { ok: false, reason: `TAP_CARD: "${found.card.name}" is already tapped.`, action };
+      }
+      // Normalize the claimed mana to what the permanent can actually
+      // produce right now (bundle model: colors = union of free options).
+      // Summoning-sick dorks can't tap for mana.
+      // 0.6.3 — with the same context the PROPOSERS now use. Without it the
+      // two halves disagree: gemini.js advertises a Greaves-wearing dork as a
+      // usable source and the solver spends its mana, then this validator
+      // silently strips `addMana` and the AI taps it for nothing.
+      const manaCtx = {
+        battlefield: state.aiBattlefield || [],
+        commanderIdentity: state.aiCommandZone?.commander?.colorIdentity,
+        staticsMap: computeStatics(state)
+      };
+      const production = getManaProduction(found.card, manaCtx);
+      let addMana = action.addMana;
+      if (addMana && (!production || !isUsableManaSource(found.card, manaCtx))) {
+        addMana = undefined;
+      } else if (production && addMana) {
+        const producible = MANA_COLORS.filter(color =>
+          production.options.some(o => o.cost === 0 && (o.bundle[color] || 0) > 0));
+        if (!producible.includes(addMana)) addMana = producible[0];
+      }
+      return { ok: true, action: { ...action, addMana } };
+    }
+
+    case 'CAST_SPELL': {
+      const fromHand = (state.aiHand || []).find(c => c.instanceId === action.cardId);
+      const isCommander = state.aiCommandZone?.commander?.instanceId === action.cardId &&
+        state.aiCommandZone?.inZone;
+      // 0.6.0 E12a — a card an impulse exile left castable. Re-derived from
+      // the permission ON the card, never trusted from the action (rule 4):
+      // the model may name any id it likes, and only a stamped card passes.
+      const fromExile = (!fromHand && !isCommander)
+        ? [...(state.aiExile || []), ...(state.playerExile || [])]
+          .find(c => c.instanceId === action.cardId && c.castPermission?.by === 'ai')
+        : null;
+      if (!fromHand && !isCommander && !fromExile) {
+        return { ok: false, reason: `CAST_SPELL: card ${action.cardId} is not in the AI's hand, castable command zone, or exiled with a cast permission.`, action };
+      }
+      const card = fromHand || fromExile || state.aiCommandZone?.commander;
+      const timing = castTimingProblem(state, card);
+      if (timing) {
+        return { ok: false, reason: `CAST_SPELL: ${timing}`, action };
+      }
+      // 0.5.2 — a modal cast. The model only CHOOSES (rule 4): the modal
+      // shape, the choice range and every per-mode target spec are re-derived
+      // from the card's own text, and a bad choice is rejected, not repaired.
+      if (Array.isArray(action.chosenModes) && action.chosenModes.length > 0) {
+        const modal = soleModalClause(card);
+        if (!modal) {
+          return { ok: false, reason: `CAST_SPELL: "${card.name}" is not a modal spell — chosenModes does not apply.`, action };
+        }
+        const modes = action.chosenModes;
+        if (new Set(modes).size !== modes.length ||
+            modes.some(i => !Number.isInteger(i) || i < 0 || i >= modal.modes.length)) {
+          return { ok: false, reason: `CAST_SPELL: chosenModes must be distinct mode indices 0–${modal.modes.length - 1}.`, action };
+        }
+        const { min, max } = modalChoiceRange(modal, state, 'ai');
+        if (modes.length < min || modes.length > max) {
+          return { ok: false, reason: `CAST_SPELL: "${card.name}" allows ${min}–${max} mode(s), got ${modes.length}.`, action };
+        }
+        const specs = modalTargetSpecs(card) || [];
+        const targeted = modes.filter(i => specs[i]);
+        const ids = action.targetCardIds || [];
+        if (ids.length !== targeted.length) {
+          return { ok: false, reason: `CAST_SPELL: ${targeted.length} chosen mode(s) of "${card.name}" need a target, got ${ids.length} targetCardIds.`, action };
+        }
+        // CR 601.2c: the same permanent can't be the target of two modes.
+        if (new Set(ids).size !== ids.length) {
+          return { ok: false, reason: `CAST_SPELL: the same permanent can't be the target of two modes of "${card.name}".`, action };
+        }
+        for (let k = 0; k < targeted.length; k++) {
+          const spec = specs[targeted[k]];
+          const found = findOnBattlefield(state, ids[k]);
+          if (!found || !spec.legal(found.card)) {
+            return { ok: false, reason: `CAST_SPELL: ${ids[k]} is not a legal target for mode "${modal.modes[targeted[k]].text}".`, action };
+          }
+          if (!canTarget(card, 'ai', found.card, found.side, computeStatics(state))) {
+            return { ok: false, reason: `CAST_SPELL: "${found.card.name}" can't be targeted by the AI's "${card.name}".`, action };
+          }
+        }
+        // A stray scalar targetCardId on a modal cast must never reach the
+        // stack item — an untargeted-mode cast (Farewell) carrying one would
+        // hand allTargetsInvalid a target the spell does not have, and one
+        // sacrifice would fizzle a board wipe.
+        return { ok: true, action: { ...action, targetCardId: null } };
+      }
+      // 0.7.0 P3 — an AURA must be cast AT something. `attachAuraOnResolve`
+      // falls through to `return card; // no/vanished target: enters
+      // unattached` without one, and `sweepOrphanedAuras` filters on
+      // `attachedTo` being SET — so an Aura that was never attached is not
+      // orphaned by that test and is never swept. It stays on the battlefield
+      // for the rest of the game, granting nothing and impossible to remove.
+      // The rule "the AI may only choose, never describe" means the validator
+      // has to refuse it rather than pick for it.
+      if (isAura(card) && enchantScope(card) !== 'player') {
+        const host = action.targetCardId ? findOnBattlefield(state, action.targetCardId) : null;
+        if (!host) {
+          return { ok: false, reason: `CAST_SPELL: "${card.name}" is an Aura and needs a targetCardId to enchant.`, action };
+        }
+        if (!canEnchant(card, host.card)) {
+          return { ok: false, reason: `CAST_SPELL: "${host.card.name}" is not a legal host for "${card.name}".`, action };
+        }
+        if (!canTarget(card, 'ai', host.card, host.side, computeStatics(state))) {
+          return { ok: false, reason: `CAST_SPELL: "${host.card.name}" can't be targeted by the AI's "${card.name}".`, action };
+        }
+      }
+      return { ok: true, action };
+    }
+
+    case 'PLAY_LAND': {
+      const land = (state.aiHand || []).find(c => c.instanceId === action.cardId);
+      if (!land) {
+        return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand.`, action };
+      }
+      if (!(land.typeLine || '').toLowerCase().includes('land')) {
+        return { ok: false, reason: `PLAY_LAND: "${land.name}" is not a land.`, action };
+      }
+      // Per-turn count is enforced in the applier (it owns landsPlayedThisTurn)
+      return { ok: true, action };
+    }
+
+    case 'DECLARE_ATTACK': {
+      const found = findOnBattlefield(state, action.cardId);
+      if (!found || found.side !== 'ai') {
+        return { ok: false, reason: `DECLARE_ATTACK: card ${action.cardId} is not on the AI battlefield.`, action };
+      }
+      // 0.7.15 ZK / CR 508.1 — the AI half of the same rule. The model is asked
+      // for actions in main1 and main2 as well as combat, and nothing here
+      // asked about the STEP: a DECLARE_ATTACK from a main phase was accepted,
+      // tapped the creature, and was then discarded at beginCombat without
+      // untapping — the AI cheating itself out of an attacker.
+      if (!canDeclareAttackersIn(state, 'ai')) {
+        return {
+          ok: false,
+          reason: `DECLARE_ATTACK: attackers are declared in the declare attackers step, not ${labelOf(state.currentPhase)}.`,
+          action
+        };
+      }
+      // 0.6.3 — statics-aware, so the AI is bound by the same granted haste
+      // the player is: an Equipment's haste is a real attacker legality input.
+      const legality = canDeclareAttacker(found.card, computeStatics(state));
+      if (!legality.ok) {
+        return { ok: false, reason: `DECLARE_ATTACK: ${legality.reason}`, action };
+      }
+      // 0.4.2 Y4 — attack taxes bind the AI exactly as they bind the player
+      // (Propaganda, Ghostly Prison). Refused here rather than silently
+      // executed for free: the whole point of the card is that attacking
+      // costs mana, and an AI that ignores it is cheating.
+      {
+        const tax = attackTaxFor(state, 'player');
+        if (tax > 0) {
+          const sources = (state.aiBattlefield || []).filter(c => c.instanceId !== action.cardId);
+          const pay = solveManaPayment(parseManaCost(`{${tax}}`), state.aiManaPool, sources, 0,
+            { battlefield: state.aiBattlefield || [] });
+          if (!pay.ok) {
+            return { ok: false, reason: `DECLARE_ATTACK: an attack tax of {${tax}} applies and the AI can't pay it.`, action };
+          }
+        }
+      }
+      // 0.3.0 R5: a walker target must be a real planeswalker the PLAYER
+      // controls. Anything else falls back to attacking the player, so a bad
+      // id degrades into a legal attack rather than a rejected action.
+      if (action.target && action.target !== 'Player') {
+        const walker = (state.playerBattlefield || [])
+          .find(c => c.instanceId === action.target && isPlaneswalker(c));
+        if (!walker) {
+          return { ok: true, action: { ...action, target: 'Player' } };
+        }
+      }
+      return { ok: true, action };
+    }
+
+    case 'CHANGE_LIFE': {
+      const amount = parseInt(action.amount, 10);
+      if (Number.isNaN(amount) || amount === 0) {
+        return { ok: false, reason: 'CHANGE_LIFE: missing or zero amount.', action };
+      }
+      const bounded = Math.max(-MAX_LIFE_SWING, Math.min(MAX_LIFE_SWING, amount));
+      const target = action.target === 'Player' ? 'Player' : 'AI';
+      return { ok: true, action: { ...action, amount: bounded, target } };
+    }
+
+    case 'ADD_COUNTER': {
+      const found = findOnBattlefield(state, action.cardId);
+      if (!found) {
+        return { ok: false, reason: `ADD_COUNTER: card ${action.cardId} is not on any battlefield.`, action };
+      }
+      const amount = Math.max(-MAX_COUNTERS, Math.min(MAX_COUNTERS, parseInt(action.amount, 10) || 1));
+      // `side` tells the applier which battlefield to touch (fixes both-sides bug)
+      return { ok: true, action: { ...action, amount, side: found.side } };
+    }
+
+    case 'REMOVE_COUNTER': {
+      const found = findOnBattlefield(state, action.cardId);
+      if (!found) {
+        return { ok: false, reason: `REMOVE_COUNTER: card ${action.cardId} is not on any battlefield.`, action };
+      }
+      const amount = Math.max(1, Math.min(MAX_COUNTERS, parseInt(action.amount, 10) || 1));
+      return { ok: true, action: { ...action, amount, side: found.side } };
+    }
+
+    case 'ACTIVATE_ABILITY': {
+      const found = findOnBattlefield(state, action.cardId);
+      if (!found || found.side !== 'ai') {
+        return { ok: false, reason: `ACTIVATE_ABILITY: card ${action.cardId} is not on the AI battlefield.`, action };
+      }
+
+      // The anti-cheat property: the ability is re-derived from the card's own
+      // oracle text. The model picks an id from that list — it can never
+      // describe an ability, a cost, or an effect of its own invention.
+      const abilities = activatableAbilities(found.card);
+      if (abilities.length === 0) {
+        return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}" has no activatable ability.`, action };
+      }
+      let ability = abilities.find(a => a.id === action.abilityId);
+      if (!ability) {
+        // Unambiguous cards are forgiving; ambiguous ones are not, because
+        // guessing would let a bad id pick the wrong ability.
+        if (abilities.length === 1) {
+          ability = abilities[0];
+        } else {
+          return {
+            ok: false,
+            reason: `ACTIVATE_ABILITY: "${found.card.name}" has ${abilities.length} abilities and "${action.abilityId}" matches none of them.`,
+            action
+          };
+        }
+      }
+
+      // A planeswalker gets one loyalty ability per turn (0.3.0 R5)
+      if (ability.kind === 'loyalty') {
+        const limit = canActivateLoyalty(found.card);
+        if (!limit.ok) {
+          return { ok: false, reason: `ACTIVATE_ABILITY: ${limit.reason}`, action };
+        }
+      }
+
+      // Mana affordability is enforced in the applier via solveManaPayment,
+      // mirroring CAST_SPELL; everything else is checked here.
+      const check = validateCosts(ability, found.card, state, 'ai', { manaSolvable: true });
+      if (!check.ok) {
+        return { ok: false, reason: `ACTIVATE_ABILITY: ${check.reason}`, action };
+      }
+
+      // 0.6.3 H6 — an ability that TARGETS is bound by the same rules the
+      // player's activation is bound by: the target must satisfy the spec and
+      // survive canTarget (shroud, hexproof, protection). aiExecutor stamps
+      // action.targetCardId onto the stack item and nothing checked it. An
+      // ability with a spec and NO target is refused outright — CR 601.2c, and
+      // it is also what stops the AI paying a cost for nothing.
+      const abilitySpec = triggerTargetSpec(ability);
+      if (abilitySpec) {
+        const tid = action.targetCardId || null;
+        const hit = tid ? findOnBattlefield(state, tid) : null;
+        if (!hit || !abilitySpec.legal(hit.card)) {
+          return {
+            ok: false,
+            reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint}, and ${tid ? `"${hit?.card?.name || tid}" is not one` : 'no target was named'}.`,
+            action
+          };
+        }
+        if (!canTarget(found.card, 'ai', hit.card, hit.side, computeStatics(state))) {
+          return {
+            ok: false,
+            reason: `ACTIVATE_ABILITY: "${hit.card.name}" can't be targeted by the AI's "${found.card.name}".`,
+            action
+          };
+        }
+      }
+
+      return { ok: true, action: { ...action, abilityId: ability.id } };
+    }
+
+    case 'MOVE_ZONE': {
+      const from = action.from || 'hand';
+      const to = action.to || 'graveyard';
+      if (!VALID_ZONES.has(from) || !VALID_ZONES.has(to)) {
+        return { ok: false, reason: `MOVE_ZONE: invalid zone "${from}" → "${to}".`, action };
+      }
+      const zoneKey = {
+        hand: 'aiHand', battlefield: 'aiBattlefield', graveyard: 'aiGraveyard',
+        exile: 'aiExile', library: 'aiLibrary'
+      }[from];
+      const exists = (state[zoneKey] || []).some(c => c.instanceId === action.cardId);
+      if (!exists) {
+        return { ok: false, reason: `MOVE_ZONE: card ${action.cardId} is not in the AI's ${from}.`, action };
+      }
+      return { ok: true, action: { ...action, from, to } };
+    }
+
+    default:
+      return { ok: false, reason: `Unknown action type "${action.type}".`, action };
+  }
+};
+
+/**
+ * Validates enactor mutations. Returns { accepted, rejected } where rejected
+ * entries carry a human-readable reason for the game log.
+ */
+export const validateEnactorMutations = (state, mutations) => {
+  const accepted = [];
+  const rejected = [];
+
+  (Array.isArray(mutations) ? mutations : []).forEach(mut => {
+    if (!mut || typeof mut !== 'object' || !mut.type) {
+      rejected.push({ mutation: mut, reason: 'Malformed mutation.' });
+      return;
+    }
+
+    switch (mut.type) {
+      case 'LOG_MESSAGE':
+      case 'SHUFFLE_LIBRARY':
+        accepted.push(mut);
+        break;
+
+      case 'MOVE_CARD': {
+        if (!mut.cardId) {
+          rejected.push({ mutation: mut, reason: 'MOVE_CARD without cardId.' });
+          break;
+        }
+        // 0.7.7 W4 — an id that exists nowhere is a hallucination, and the
+        // applier would drop it in silence. Refuse it here so the rejection
+        // is visible in the log the player reads bug reports out of.
+        if (!findAnyZone(state, mut.cardId)) {
+          rejected.push({ mutation: mut, reason: `MOVE_CARD: no card with id ${mut.cardId} exists in any zone.` });
+          break;
+        }
+        if (mut.to && !VALID_ZONES.has(String(mut.to).toLowerCase().replace('command', 'exile'))) {
+          // 'command' handled by applier; anything else unknown is rejected
+          if (String(mut.to).toLowerCase() !== 'command') {
+            rejected.push({ mutation: mut, reason: `MOVE_CARD to unknown zone "${mut.to}".` });
+            break;
+          }
+        }
+        accepted.push(mut);
+        break;
+      }
+
+      case 'CREATE_TOKEN': {
+        const count = parseInt(mut.count ?? mut.amount ?? 1, 10) || 1;
+        if (count < 1) {
+          rejected.push({ mutation: mut, reason: 'CREATE_TOKEN with non-positive count.' });
+          break;
+        }
+        // The applier reads `amount`; keep both fields consistent
+        accepted.push({ ...mut, amount: Math.min(count, MAX_TOKENS), count: Math.min(count, MAX_TOKENS) });
+        break;
+      }
+
+      case 'CHANGE_LIFE': {
+        const amount = parseInt(mut.amount, 10);
+        if (Number.isNaN(amount) || amount === 0) {
+          rejected.push({ mutation: mut, reason: 'CHANGE_LIFE with missing/zero amount.' });
+          break;
+        }
+        accepted.push({ ...mut, amount: Math.max(-MAX_LIFE_SWING, Math.min(MAX_LIFE_SWING, amount)) });
+        break;
+      }
+
+      case 'ADD_COUNTER': {
+        if (!mut.cardId || !findOnBattlefield(state, mut.cardId)) {
+          rejected.push({ mutation: mut, reason: `ADD_COUNTER: card ${mut.cardId} is not on any battlefield.` });
+          break;
+        }
+        const amount = Math.max(-MAX_COUNTERS, Math.min(MAX_COUNTERS, parseInt(mut.amount, 10) || 1));
+        accepted.push({ ...mut, amount });
+        break;
+      }
+
+      case 'REMOVE_COUNTER': {
+        if (!mut.cardId || !findOnBattlefield(state, mut.cardId)) {
+          rejected.push({ mutation: mut, reason: `REMOVE_COUNTER: card ${mut.cardId} is not on any battlefield.` });
+          break;
+        }
+        const amount = Math.max(1, Math.min(MAX_COUNTERS, parseInt(mut.amount, 10) || 1));
+        accepted.push({ ...mut, amount });
+        break;
+      }
+
+      // 0.3.3 U2. Bounded like DRAW_CARDS. The applier decides HOW: the AI
+      // picks heuristically, the player gets a picker — the model never names
+      // which cards, so it cannot make the player pitch their best card.
+      case 'DISCARD': {
+        const amount = parseInt(mut.amount ?? 1, 10) || 1;
+        if (amount < 1) {
+          rejected.push({ mutation: mut, reason: 'DISCARD with non-positive amount.' });
+          break;
+        }
+        accepted.push({ ...mut, amount: Math.min(amount, MAX_DRAWS) });
+        break;
+      }
+
+      case 'DRAW_CARDS': {
+        const amount = parseInt(mut.amount ?? 1, 10) || 1;
+        if (amount < 1) {
+          rejected.push({ mutation: mut, reason: 'DRAW_CARDS with non-positive amount.' });
+          break;
+        }
+        accepted.push({ ...mut, amount: Math.min(amount, MAX_DRAWS) });
+        break;
+      }
+
+      case 'TAP_UNTAP_CARD': {
+        if (!mut.cardId || !findOnBattlefield(state, mut.cardId)) {
+          rejected.push({ mutation: mut, reason: `TAP_UNTAP_CARD: card ${mut.cardId} is not on any battlefield.` });
+          break;
+        }
+        accepted.push(mut);
+        break;
+      }
+
+      // 0.7.7 W0 — MILL. The engine has had this applier since 0.2.x and the
+      // enactor was never told about it, so every card whose text says "mill
+      // N cards" and falls to this rung produced a Judge line describing a
+      // mill that never happened. Measured from the user's saved log: five
+      // narrated mills across Cemetery Tampering and Overlord of the
+      // Balemurk, and the library count never moved once.
+      case 'MILL': {
+        const side = String(mut.controller || '').toLowerCase();
+        if (side !== 'player' && side !== 'ai') {
+          rejected.push({ mutation: mut, reason: 'MILL without a valid controller.' });
+          break;
+        }
+        const n = parseInt(mut.amount, 10);
+        if (Number.isNaN(n) || n <= 0) {
+          rejected.push({ mutation: mut, reason: 'MILL with a non-positive amount.' });
+          break;
+        }
+        // Bounded like every other count here: a hallucinated 999 must not
+        // deck a player out. The applier already stops at an empty library.
+        accepted.push({ type: 'MILL', controller: side, amount: Math.min(20, n) });
+        break;
+      }
+
+      // 0.7.7 W1 — three more the engine has always had and the enactor was
+      // never told about. Each is bounded the way its neighbours are: a real
+      // target, a sane count, a whitelisted side.
+      //
+      // DELIBERATELY still withheld, with reasons, so the next reader does
+      // not "finish the list". CORRECTED by the 0.7.7 review, which enumerated
+      // appliers-minus-validator and found this list two short of the truth —
+      // a list whose whole purpose is completeness, incomplete.
+      //
+      // 0.7.10 Y1/Y2 REVISED IT AGAIN, and two of the reasons below were wrong
+      // rather than merely conservative:
+      //
+      //   GRANT_TEMP was "documented scripted-only". Nothing was enforcing
+      //   that, and it is the single most common shape in Magic — "+N/+N and
+      //   gains trample until end of turn" is 40 of the 761 cached cards. It
+      //   is bounded exactly like ADD_COUNTER: real ids, clamped numbers, a
+      //   keyword whitelist. Opened, with those bounds, in Y2 below.
+      //
+      //   BECOME_CREATURE was "needs card-specific state the model cannot
+      //   see", filed alongside LEVEL_UP and PUT_FROM_HAND. That was true of
+      //   the VERB and not of the effect: BECOME_CREATURE is crew, and crew is
+      //   the one animation whose P/T the model genuinely cannot supply. Y1
+      //   adds ANIMATE_PERMANENT, which carries its own base P/T and needs no
+      //   hidden state, and opens THAT. BECOME_CREATURE itself stays withheld
+      //   for the original reason, now stated accurately.
+      //
+      // Still withheld, all nine (verified by the x7 test, which computes
+      // appliers-minus-validator rather than trusting this list — the 0.7.7
+      // review had to correct it by hand once already):
+      //
+      //   ADD_MANA           mana is conserved (architecture rule 6a); a model
+      //                      minting it breaks the invariant the solver needs
+      //   LOOK_TOP           opens a player REQUEST the enactor cannot answer
+      //   REVEAL_TOP_ROUTE   same
+      //   LEVEL_UP           needs card-specific state the model cannot see
+      //   BECOME_CREATURE    crew: the Vehicle prints the P/T, and which
+      //                      Vehicle was crewed is a fact about a COST that was
+      //                      paid, which no resolution snapshot records
+      //   PUT_FROM_HAND      needs card-specific state the model cannot see
+      //   COUNTER_STACK_ITEM documented scripted-only
+      //   BOUNCE_ALL         a board-wide bounce with no filter the validator
+      //                      could bound; DESTROY_ALL's filter has no twin here
+      //   GRANT_HIDEAWAY_CAST  added by 0.7.7 H2, and the ONE thing the prompt
+      //                      already tells the model it may never do — grant
+      //                      permission to play an exiled card
+
+      // 0.7.10 Y1 — ANIMATE_PERMANENT. Bounded the way DAMAGE_CREATURE below
+      // is: every id must be a real permanent on a real battlefield, and the
+      // stats are clamped. An id that is not there is DROPPED rather than
+      // failing the whole mutation — "each noncreature artifact you control"
+      // is a list the model builds by reading the board, and one stale entry
+      // must not cost the other three.
+      case 'ANIMATE_PERMANENT': {
+        // findAnyZone, NOT findOnBattlefield — the snapshot problem again.
+        // This validator runs against the PRE-resolution state, and the review
+        // executed the legitimate combo it was rejecting: [MOVE_CARD from
+        // graveyard to battlefield, ANIMATE that card] had its animation
+        // refused because the card was not on a battlefield YET. Existence
+        // anywhere is the hallucination check; battlefield-ness at apply time
+        // is the applier's, whose idSet simply skips a card that is not there.
+        const ids = (Array.isArray(mut.cardIds) ? mut.cardIds : [])
+          .filter(id => findAnyZone(state, id));
+        if (ids.length === 0) {
+          rejected.push({ mutation: mut, reason: 'ANIMATE_PERMANENT: none of those ids name a real card.' });
+          break;
+        }
+        const p = parseInt(mut.power, 10);
+        const t = parseInt(mut.toughness, 10);
+        if (Number.isNaN(p) || Number.isNaN(t) || p < 0 || t < 1) {
+          rejected.push({ mutation: mut, reason: 'ANIMATE_PERMANENT needs a base power and a toughness of at least 1.' });
+          break;
+        }
+        accepted.push({
+          type: 'ANIMATE_PERMANENT', cardIds: ids,
+          power: Math.min(20, p), toughness: Math.min(20, t),
+          flags: grantableFlags(mut.flags),
+          // Subtypes are cosmetic on the type line and cannot grant anything,
+          // so they need no whitelist — only a length bound and a shape.
+          subtypes: (Array.isArray(mut.subtypes) ? mut.subtypes : [])
+            .filter(s => typeof s === 'string' && /^[A-Za-z' -]{2,20}$/.test(s)).slice(0, 3)
+        });
+        break;
+      }
+
+      // 0.7.10 Y4 — REQUEST_CHOICE, the verb for handing a decision back.
+      //
+      // Bounded differently from its neighbours, and the difference matters:
+      // the others are checked because a model can hallucinate a VALUE, this
+      // one because a model can hallucinate a QUESTION. A malformed request
+      // does not merely fail — it would set `pendingCardPick`, which the step
+      // funnel holds on, so an unanswerable one stops the turn.
+      //
+      // SHAPE IS CHECKED HERE; LIVENESS IS NOT, AND THAT IS DELIBERATE. This
+      // whole function runs ONCE, against the state as it was BEFORE the
+      // resolution — the snapshot problem 0.7.9 X5 recorded. Breach the
+      // Multiverse is the motivating card and the proof: it mills ten, THEN
+      // chooses from the graveyards the mill just filled. Checking the pool
+      // from here would reject the very request this verb exists to make,
+      // because at validation time those cards are still in the libraries.
+      //
+      // So the empty-pool answer belongs to the applier, which sees live
+      // state — and it already refuses to open a picker over nothing.
+      case 'REQUEST_CHOICE': {
+        if (!PICK_ZONES.includes(mut.zone)) {
+          rejected.push({ mutation: mut, reason: `REQUEST_CHOICE: "${mut.zone}" is not a zone that can be picked from.` });
+          break;
+        }
+        if (!zoneAllowsAction(mut.zone, mut.action)) {
+          rejected.push({ mutation: mut, reason: `REQUEST_CHOICE: "${mut.action}" cannot be done to a card in ${mut.zone}.` });
+          break;
+        }
+        const count = Math.max(1, Math.min(5, parseInt(mut.count, 10) || 1));
+        accepted.push({
+          type: 'REQUEST_CHOICE',
+          // Only an EXPLICIT controller passes through. Stamping 'player' for
+          // an omitted one (the first cut here did) re-routed an AI-cast
+          // Zombify's pick to the human, who then GAINED the reanimated card
+          // — the applier's fallback to the resolving item's controller is
+          // the right default, and it can only fire if this stays undefined.
+          controller: (mut.controller === 'ai' || mut.controller === 'player') ? mut.controller : undefined,
+          zone: mut.zone, action: mut.action, count,
+          min: Math.max(0, Math.min(parseInt(mut.min, 10) || 0, count)),
+          filterTypes: Array.isArray(mut.filterTypes)
+            ? mut.filterTypes.filter(t => typeof t === 'string').slice(0, 4) : null,
+          // Not intersected with a pool here for the same snapshot reason;
+          // `poolFor` filters the live zone, so a stale id simply never
+          // appears as a candidate.
+          candidateIds: Array.isArray(mut.candidateIds)
+            ? mut.candidateIds.filter(id => typeof id === 'string') : null,
+          sourceName: typeof mut.sourceName === 'string' ? mut.sourceName.slice(0, 60) : null,
+          prompt: typeof mut.prompt === 'string' ? mut.prompt.slice(0, 120) : null,
+          tapped: !!mut.tapped
+        });
+        break;
+      }
+
+      // 0.7.10 Y2 — GRANT_TEMP, the highest-frequency shape in the game.
+      // Same bounds as ADD_COUNTER (real ids, clamped numbers) plus a keyword
+      // WHITELIST, which is the part that matters: `flags` are written onto the
+      // card as raw boolean properties, so an unfiltered list lets the model
+      // invent `card.indestructible` — or, worse, overwrite a field the engine
+      // owns like `tapped` or `owner`. The whitelist is what makes this
+      // bounded rather than arbitrary state assignment.
+      case 'GRANT_TEMP': {
+        // findAnyZone for the same reason as ANIMATE_PERMANENT directly
+        // above: "reanimate it, then it gains haste" is one batch, and the
+        // pre-resolution snapshot has the creature in the graveyard.
+        const ids = (Array.isArray(mut.cardIds) ? mut.cardIds : [])
+          .filter(id => findAnyZone(state, id));
+        if (ids.length === 0) {
+          rejected.push({ mutation: mut, reason: 'GRANT_TEMP: none of those ids name a real card.' });
+          break;
+        }
+        const flags = grantableFlags(mut.flags);
+        const tp = Math.max(-MAX_TEMP_PT, Math.min(MAX_TEMP_PT, parseInt(mut.tempPower, 10) || 0));
+        const tt = Math.max(-MAX_TEMP_PT, Math.min(MAX_TEMP_PT, parseInt(mut.tempToughness, 10) || 0));
+        const protection = (Array.isArray(mut.protection) ? mut.protection : [])
+          .map(c => String(c).toLowerCase()).filter(c => PROTECTION_COLORS.includes(c));
+        if (tp === 0 && tt === 0 && flags.length === 0 && protection.length === 0) {
+          rejected.push({ mutation: mut, reason: 'GRANT_TEMP that grants nothing the engine can apply.' });
+          break;
+        }
+        accepted.push({ type: 'GRANT_TEMP', cardIds: ids, tempPower: tp, tempToughness: tt, flags, protection });
+        break;
+      }
+
+      case 'DAMAGE_CREATURE': {
+        if (!mut.cardId || !findOnBattlefield(state, mut.cardId)) {
+          rejected.push({ mutation: mut, reason: `DAMAGE_CREATURE: card ${mut.cardId} is not on any battlefield.` });
+          break;
+        }
+        const n = parseInt(mut.amount, 10);
+        if (Number.isNaN(n) || n <= 0) {
+          rejected.push({ mutation: mut, reason: 'DAMAGE_CREATURE with a non-positive amount.' });
+          break;
+        }
+        accepted.push({ type: 'DAMAGE_CREATURE', cardId: mut.cardId, amount: Math.min(99, n) });
+        break;
+      }
+
+      case 'EXILE_TOP': {
+        const from = String(mut.from || mut.controller || '').toLowerCase();
+        if (from !== 'player' && from !== 'ai') {
+          rejected.push({ mutation: mut, reason: 'EXILE_TOP without a valid side.' });
+          break;
+        }
+        const n = parseInt(mut.amount, 10);
+        if (Number.isNaN(n) || n <= 0) {
+          rejected.push({ mutation: mut, reason: 'EXILE_TOP with a non-positive amount.' });
+          break;
+        }
+        // castPermission is NEVER accepted from the model: it grants free
+        // casts, and the impulse rungs that stamp it own the window's
+        // expiry. Rebuilt field by field so a hallucinated one cannot ride.
+        accepted.push({ type: 'EXILE_TOP', from, amount: Math.min(20, n) });
+        break;
+      }
+
+      case 'EXILE_ZONE': {
+        if (String(mut.zone || 'graveyard').toLowerCase() !== 'graveyard') {
+          rejected.push({ mutation: mut, reason: 'EXILE_ZONE: only graveyards can be exiled this way.' });
+          break;
+        }
+        const side = String(mut.side || 'both').toLowerCase();
+        if (!['player', 'ai', 'both'].includes(side)) {
+          rejected.push({ mutation: mut, reason: 'EXILE_ZONE without a valid side.' });
+          break;
+        }
+        accepted.push({ type: 'EXILE_ZONE', zone: 'graveyard', side });
+        break;
+      }
+
+      case 'DESTROY_ALL': {
+        // Board wipe. Validate the filter shape; bound it so a hallucinated
+        // filter can't do something the UI can't represent.
+        const filter = mut.filter && typeof mut.filter === 'object' ? mut.filter : {};
+        const clean = {};
+        if (Array.isArray(filter.types) && filter.types.length > 0) {
+          clean.types = filter.types.map(t => String(t).toLowerCase()).slice(0, 4);
+        }
+        if (filter.side && ['player', 'ai', 'both'].includes(String(filter.side).toLowerCase())) {
+          clean.side = String(filter.side).toLowerCase();
+        }
+        if (filter.mvMax !== undefined) {
+          const n = parseInt(filter.mvMax, 10);
+          if (!Number.isNaN(n)) clean.mvMax = Math.max(0, Math.min(20, n));
+        }
+        if (filter.mvMin !== undefined) {
+          const n = parseInt(filter.mvMin, 10);
+          if (!Number.isNaN(n)) clean.mvMin = Math.max(0, Math.min(20, n));
+        }
+        if (filter.toughnessMax !== undefined) {
+          const n = parseInt(filter.toughnessMax, 10);
+          if (!Number.isNaN(n)) clean.toughnessMax = Math.max(0, Math.min(20, n));
+        }
+        clean.excludeIndestructible = filter.excludeIndestructible !== false;
+        accepted.push({ ...mut, filter: clean });
+        break;
+      }
+
+      // 0.3.2 T3. Bounded hard: the permanent must actually be in play, and
+      // the new controller must be a real side. `duration` is whitelisted to
+      // 'endOfTurn' so a hallucinated value cannot produce a marker that no
+      // sweep knows how to clear — which would strand the permanent.
+      case 'GAIN_CONTROL': {
+        if (!mut.cardId || !findOnBattlefield(state, mut.cardId)) {
+          rejected.push({ mutation: mut, reason: `GAIN_CONTROL: card ${mut.cardId} is not on any battlefield.` });
+          break;
+        }
+        if (mut.controller !== 'player' && mut.controller !== 'ai') {
+          rejected.push({ mutation: mut, reason: 'GAIN_CONTROL without a valid controller.' });
+          break;
+        }
+        accepted.push({
+          type: 'GAIN_CONTROL',
+          cardId: mut.cardId,
+          controller: mut.controller,
+          untap: mut.untap === true,
+          haste: mut.haste === true,
+          duration: mut.duration === 'endOfTurn' ? 'endOfTurn' : undefined
+        });
+        break;
+      }
+
+      default:
+        rejected.push({ mutation: mut, reason: `Unknown mutation type "${mut.type}".` });
+    }
+  });
+
+  return { accepted, rejected };
+};
+
+/**
+ * 0.7.9 X5 — clauses the enactor DESCRIBED but did not perform.
+ *
+ * The enactor prompt ends with a contract: "Never describe an effect as though
+ * it happened when you did not emit a mutation for it." Nothing checked it, and
+ * the failure it allows is the worst kind this project has — not silence, but a
+ * confident false claim.
+ *
+ * Reported live with Breach the Multiverse ("Each player mills ten cards. For
+ * each player, choose a creature or planeswalker card in that player's
+ * graveyard. Put those cards onto the battlefield under your control."). The
+ * model emitted both MILLs correctly — verified against the state entries,
+ * −10 from each library — and then wrote the reanimation into a LOG_MESSAGE:
+ * "A creature or planeswalker from each graveyard is returned to the
+ * battlefield under Player's control." Both battlefields were unchanged. The
+ * player read that line and reasonably believed the card had worked.
+ *
+ * It could not have done better: the prompt is a single PRE-resolution snapshot
+ * whose graveyard listing predates the mill, the opponent's library is not in
+ * it at all, and there is no verb for handing a choice back to the human. So
+ * the model obeyed "emit the part you CAN" and narrated the rest.
+ *
+ * This does not fix the card. It stops the engine asserting something false,
+ * which is the reported harm and is worth closing on its own.
+ *
+ * DELIBERATELY NARROW. Each entry pairs a clause shape that is unambiguous in
+ * oracle text with the mutation that would have to exist for it to have
+ * happened. A shape that could be served some other way does not belong here —
+ * a false "not applied" line is the same class of lie in the other direction.
+ */
+const UNAPPLIED_CHECKS = [
+  {
+    // "put ... onto the battlefield under your control" / "return ... to the
+    // battlefield" — a body has to arrive somewhere.
+    clause: /(?:put|return)s?\b[^.]{0,80}\bonto the battlefield|return[^.]{0,60}\bto the battlefield/i,
+    // 0.7.10 Y4 — ASKING counts. Once REQUEST_CHOICE exists, the correct
+    // resolution of Breach the Multiverse emits no MOVE_CARD at all: it opens
+    // a picker and the body arrives when the player answers. Without this arm
+    // the new verb would earn a "[Not applied]" line on the exact card it was
+    // built for — the false accusation in the other direction, self-inflicted.
+    satisfied: (muts) => muts.some(m =>
+      (m.type === 'MOVE_CARD' && m.to === 'battlefield') || m.type === 'CREATE_TOKEN' ||
+      (m.type === 'REQUEST_CHOICE' && m.action === 'returnToBattlefield')),
+    note: 'no card was put onto the battlefield'
+  },
+  {
+    clause: /\bcreate[s]?\b[^.]{0,60}\btoken/i,
+    satisfied: (muts) => muts.some(m => m.type === 'CREATE_TOKEN'),
+    note: 'no token was created'
+  },
+  {
+    clause: /\bmill(?:s)?\s+(?:\w+|\d+)\s+cards?/i,
+    satisfied: (muts) => muts.some(m => m.type === 'MILL'),
+    note: 'nothing was milled'
+  },
+  // 0.7.10 Y3 — the two shapes Y1/Y2 just gave the enactor verbs for.
+  //
+  // These are here for the reason the list exists at all: Cyberdrive Awakener
+  // slipped through every check above. Its resolution described four
+  // permanents becoming 4/4 creatures, applied nothing, and this function
+  // returned [] — so the failure reached the table as a confident Judge line
+  // and was found by the player, not the engine. A verb without its check just
+  // moves where the next silence happens.
+  {
+    clause: /\bbecomes?\s+an?\b[^.]{0,70}?\b\d+\/\d+\b[^.]{0,50}?\bcreature\b/i,
+    // A manland prints this same clause INSIDE an activated ability
+    // ("{1}{U}{B}: Until end of turn, this land becomes a 3/2 … Elemental").
+    //
+    // 0.7.12 Z8 CORRECTS THIS COMMENT, which was false on both halves: the
+    // ability rung did NOT serve it (nothing compiled emitted an animation
+    // until Z8's template), and the enactor DID see it — every manland
+    // activation reached the enactor precisely because the compiled rung
+    // emitted nothing. The tag still belongs here, for the reason the OTHER
+    // half of the sentence gives: on a SPELL or TRIGGER wrapper carrying the
+    // whole card's text, an activation line is a clause the enactor was never
+    // handed. `unappliedClauseNotes` now exempts ability wrappers, where the
+    // text IS the one clause under test.
+    outsideActivations: true,
+    satisfied: (muts) => muts.some(m =>
+      m.type === 'ANIMATE_PERMANENT' || m.type === 'BECOME_CREATURE'),
+    note: 'no permanent was animated'
+  },
+  {
+    // Only the UNTIL-END-OF-TURN form. A bare "creatures you control get
+    // +1/+1" is an anthem the statics layer owns continuously, with no
+    // mutation to emit and nothing to report.
+    clause: /\bgets?\s+[+-]\d+\/[+-]\d+\b[^.]{0,70}?\buntil end of turn\b/i,
+    outsideActivations: true,
+    satisfied: (muts) => muts.some(m => m.type === 'GRANT_TEMP'),
+    note: 'no creature got the temporary bonus'
+  }
+];
+
+/**
+ * Oracle text reduced to the clauses the enactor was UNCONDITIONALLY asked to
+ * perform. Everything the checks tagged `outsideActivations` reads goes
+ * through here first, because each of the removed shapes produced a real
+ * false accusation in the pre-tag review:
+ *
+ *   - ACTIVATED-ability lines ("{T}: …", "{1}{U}{B}: …") — a clause the
+ *     enactor was not handed WHEN THE WRAPPER CARRIES THE WHOLE CARD, which is
+ *     a spell or a trigger. A COST SYMBOL before the colon is the marker, not
+ *     the colon alone: "choose one:" is a trigger's colon and must survive.
+ *     0.7.12 Z8: this used to say "served by the ability rung; the enactor is
+ *     never handed them", which was simply untrue — an activated ability whose
+ *     effect the compiler cannot read goes straight to the enactor. Callers
+ *     resolving an ABILITY wrapper skip this function entirely, because there
+ *     the activation line is the clause under test.
+ *   - LOYALTY lines ("+1: …", "−3: …", "0: …") — same reason, different cost
+ *     syntax. A wrapper resolving Tasha's +1 carries the WHOLE card's text,
+ *     and an until-end-of-turn clause in her −3 read as an unkept promise.
+ *     Oracle prints the minus as U+2212, so both minus characters match.
+ *   - MODAL bullets ("• …") — the enactor may have resolved a DIFFERENT mode;
+ *     this function cannot know which, and the charter says anything
+ *     uncertain must produce nothing.
+ *   - QUOTED text ('… gains "When this creature attacks, …"') — a granted
+ *     ability's words are not a claim that the effect happened now.
+ *
+ * KNOWN AND DELIBERATE: an activation whose cost has no symbol at all
+ * ("Sacrifice a creature: draw a card") is not recognised. That errs toward
+ * over-reporting rather than under-reporting, which is the wrong direction —
+ * but the alternative is a prefix heuristic that eats trigger lines. Narrow
+ * beats clever.
+ */
+const ACTIVATION_LINE = /^[^:.\n]*\{[^}]*\}[^:.\n]*:/;
+const LOYALTY_LINE = /^[+−-]?(?:\d+|X)\s*:/;
+const MODAL_BULLET = /^[•●]/;
+const unconditionalClauseText = (text) => String(text)
+  .replace(/"[^"]*"/g, '')
+  .split('\n')
+  .filter(line => {
+    const t = line.trim();
+    return !ACTIVATION_LINE.test(t) && !LOYALTY_LINE.test(t) && !MODAL_BULLET.test(t);
+  })
+  .join('\n');
+
+/**
+ * Log lines for the halves an enactor resolution left undone, or [] when it
+ * covered everything it claimed. `text` is the resolving card's oracle text.
+ */
+export const unappliedClauseNotes = (card, accepted) => {
+  // 0.7.12 Z8 — an ACTIVATED-ABILITY wrapper was being read as its whole card,
+  // and that was wrong in BOTH directions on the same line.
+  //
+  // The wrapper's own `rulesText` is exactly the one clause the enactor was
+  // handed (`ability.effectText`, components/Tabletop.jsx). Preferring
+  // `originalCard.rulesText` over it, and then running the whole card through
+  // `unconditionalClauseText`, produced:
+  //
+  //   FALSE NEGATIVE — the clause under test is itself an activation line, so
+  //   the strip DELETED it. An enactor that resolved a manland's animation with
+  //   nothing but a LOG_MESSAGE got no "[Not applied]" line at all: mana spent,
+  //   land unchanged, confident Judge dialogue, guard silent. That is the exact
+  //   Cyberdrive failure Y3 was written to end, surviving inside Y3.
+  //
+  //   FALSE POSITIVE, and this is the more damaging half because it needs no
+  //   LLM misbehaviour at all — the checks NOT tagged `outsideActivations` read
+  //   the whole card, so they accused over clauses the enactor was never given.
+  //   Den of the Bugbear, animated PERFECTLY, still earned
+  //   '[Not applied] … no token was created' off its unrelated attack trigger.
+  //
+  // One clause in, one clause tested. For a wrapper `text` and `bare` are the
+  // same string, which is what closes both directions at once.
+  // 0.7.15 ZM — …and `isTrigger` is the other half of "wrapper". This read
+  // `isAbility` alone, so a TRIGGER wrapper — which events.js stamps
+  // `{isAbility: false, isTrigger: true}` — fell straight through to
+  // `originalCard.rulesText` and was graded against the WHOLE card. Reported by
+  // a log sweep, not by a player: Out of the Tombs' upkeep trigger was resolved
+  // perfectly by the enactor (counters + mill, confirmed against the library
+  // and graveyard deltas) and accused three times over its UNRELATED static
+  // replacement sentence. That is the false-positive class the comment above
+  // calls "the more damaging half", reproduced inside the fix written to end
+  // it — because events.js narrows the wrapper's text for exactly this reason
+  // and this line did not know that kind of wrapper existed.
+  const wrapperText = (card?.isAbility || card?.isTrigger) ? String(card?.rulesText || '') : '';
+  // "One clause in, one clause tested" is only true when we HAVE the one
+  // clause. A wrapper with no text of its own falls back to the whole card, and
+  // there the strip is still load-bearing — without it a planeswalker whose
+  // resolved loyalty line drew a card is accused over the PUMP in a different
+  // loyalty line it was never asked to perform.
+  const usedWrapperText = wrapperText.length > 0;
+  const text = usedWrapperText
+    ? wrapperText
+    : String(card?.originalCard?.rulesText || card?.rulesText || '');
+  if (!text) return [];
+  const muts = accepted || [];
+  // The strip removes clauses the enactor was NEVER handed. A wrapper carrying
+  // its own narrowed text has none.
+  const bare = usedWrapperText ? text : unconditionalClauseText(text);
+  return UNAPPLIED_CHECKS
+    .filter(c => c.clause.test(c.outsideActivations ? bare : text) && !c.satisfied(muts))
+    .map(c => `[Not applied] "${card?.name || 'This card'}": ${c.note} — this engine cannot fully resolve that part yet.`);
+};

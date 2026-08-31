@@ -1,0 +1,2892 @@
+# ChuckleMagic — Project State
+
+**As of 2026-08-31 · shipped version 0.7.16 "Say When It Breaks" (public, Latest)**
+
+This document is the standing snapshot. It records what the app genuinely does,
+what it only appears to do, and where the distance to the stated goal — *"as good
+as MTG Arena, but 1v1 Commander against an AI"* — actually lies. Everything below
+was verified against the working tree, not recalled. **Keep it current at each
+milestone rather than re-deriving it.**
+
+---
+
+## 1. Health check
+
+| Gate | Result |
+|---|---|
+| `npm test` | **2732 passed** + 1 expected-fail, 196 files (2717 + 15 skipped without `.scryfall-cache`, which is what CI runs) |
+| `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects) |
+| `npm run build` | clean |
+| `coverage-report` (merged playtest decks) | **253/310 cards (81.6%) · 440/580 abilities (75.9%)** |
+| Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
+
+> **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
+> it.** It read "As of 2026-08-28 · shipped version 0.7.9" with a suite of
+> 2345/173 while `package.json` said 0.7.11 and the real suite was 2416+1/176.
+> The coverage tables below were fine; only this one rotted. That is the third
+> time a row of this table has been wrong (see the 0.7.6 and 0.3.1 notes below),
+> and the pattern is always the same — it is written from what the last session
+> remembers rather than from a run. **Re-measure it at every tag.**
+
+**Release gotcha:** electron-builder leaves a release as a **draft** on every
+host it can publish to, so a "finished" build is invisible until it is
+explicitly published. And most hosts order releases by PUBLISH DATE, not
+version, so publishing an older tag last steals the *latest* marker from the
+newest one. Whatever pipeline this project ends up on, check both.
+
+> **The 0.7.6 row of this table was also wrong** — it recorded 2213 / 156,
+> and `v0.7.6` checked out into a clean worktree actually runs **2224 passed
+> + 1 expected fail / 157 files**. The figure was written before the last
+> 0.7.6 commit and never re-measured. Same lesson as the 0.3.1 entry below,
+> and the reason 0.7.7's delta above was computed against a checkout of the
+> tag rather than against this table.
+
+> **The 0.3.1 snapshot's "572 passed / 35 files" was wrong** — vitest was
+> collecting 5 stale test files (88 tests) out of a stray agent worktree,
+> a 0.1-era checkout, exactly as eslint was linting it. Removing the worktree
+> dropped the count to its true value. The real 0.3.1 baseline was **484 / 30
+> files**. Nothing was lost; 34 test files on disk, 34 collected. Anything in
+> `.claude/` is now ignored by both tools.
+
+**Standing housekeeping debt: none.** Both long-running items closed in 0.3.2 —
+`framer-motion` removed, and the stray agent worktree deleted
+after its one uncommitted change was confirmed superseded (it was drafting the
+AI-turn auto-resolve effect that `main` now implements in unified form at
+`Tabletop.jsx:551`, complete with the load-bearing `isAiExecuting` note). The
+eslint ignore on `.claude` stays as a guard for future worktrees.
+
+---
+
+## 1a. Coverage — the number this project now steers by
+
+`npm run deck-report -- <deck.txt> …` measures how much of a real deck the
+engine can read (`docs/DECK_REPORT.md`). 0.3.1 was the first release scoped
+from it. Against two of the user's playtest decks:
+
+| | 0.3.0 | 0.3.1 | 0.3.2 |
+|---|---|---|---|
+| deck A readable | 57.8% | 62.3% | 61.3% |
+| deck B readable | 57.6% | 64.7% | 62.9% |
+| deck A **silent** | 29 | 19 | **20** |
+| deck B **silent** | 29 | 20 | **21** |
+
+*Silent* = no registry entry and nothing compiled, so the card does nothing at
+all in Practice Mode and is nondeterministic with an LLM.
+
+**0.3.2 made these slightly WORSE on purpose, and that is the pass condition.**
+Tightening the `wipe` template so it stops claiming filters `DESTROY_ALL`
+cannot express moved one card per deck out of "readable" — Ruinous Ultimatum
+among them, which had been counted as readable while doing literally nothing.
+Refusing to over-claim always looks like a regression in this table.
+
+**Which is exactly why `deck-report` alone can no longer be the yardstick.**
+Use `npm run coverage-report` (0.3.3 U1) for release scoping: it asks whether a
+rung will actually *execute* a card, so honesty scores as a gain rather than a
+loss.
+
+| executable | 0.3.2 | 0.3.3 |
+|---|---|---|
+| deck A | 70/87 (80.5%) | **72/87 (82.8%)** |
+| deck B | 74/100 (74.0%) | **76/100 (76.0%)** |
+| preset Elvish | 64/78 | **65/78** |
+| preset Simic | 53/78 | **55/78** |
+| **instants/sorceries executing** | **0** | **3** (decks) / **5** (presets) |
+
+**But what "readable" MEANS changed in 0.3.2, and this is the important
+entry in this section.** Until then the compiled rung was reachable only for
+activated and triggered abilities: `resolution.js` had no branch for compiled
+*spell* text, so an instant or sorcery the compiler read perfectly still went
+to the LLM, and in Practice Mode fell through to the standard cleanup and did
+nothing. The report was describing what the **parser** understood, not what the
+**engine** did. 0.3.2 T3 added the missing rung. Historical readable % for
+instants and sorceries before 0.3.2 should be read with that in mind.
+
+**0.6.2 G6 added a SECOND number: per-ABILITY coverage.** `coverage-report`
+prints both now, and the ability number is the one to steer by — a card counts
+once even when half of it is dead, which flattered four of the five 0.6.2
+milestones. The two HOUSE decks have the widest gap between the two numbers
+(−6.8 and −7.8 points) precisely because they were tuned against the card
+metric for five releases. The report also lists HALF-WORKING cards per deck,
+which is a better roadmap than any bucket count.
+
+**Re-measure before and after any coverage work.** A milestone that doesn't move
+these was mis-scoped *unless it is structural and says so up front*. The
+remaining silent cards are concentrated in modal spells, type-changing and
+replacement effects, all of which are 0.4.0 structural work rather than
+templates.
+
+**The recurring trap, hit four times in 0.3.1 and twice more in 0.3.2:** the
+report over-counts whenever it doesn't know which rung owns a clause. Registry
+entries, bare keyword lines, `landEntry.js` special lands, and `statics.js`
+cost modifiers each had to be taught; then 0.3.2 found a whole missing rung
+(above) and a template claiming a clause it could not execute (the `wipe`
+filter, below). Before treating something as a gap, check whether another rung
+already claims it — and before trusting "readable", check that some rung can
+actually *run* it.
+
+## 2. What 0.3.0 changed
+
+0.3.0 ("Ability Compiler") stopped implementing *cards* and started implementing
+*card text*. Plan: `docs/milestones/ability-compiler-030.md`.
+
+| Milestone | What it did |
+|---|---|
+| **R1** | `src/engine/abilities.js` — compiles oracle text into a cost → effect IR |
+| **R2** | Player activation through the IR; `src/engine/abilityCosts.js` |
+| **R3** | `ACTIVATE_ABILITY` for the AI; IR effects wired into resolution |
+| **R4** | Compiled triggered abilities; `src/engine/abilityTriggers.js` |
+| **R5** | Planeswalkers; `src/engine/planeswalkers.js` |
+
+## 2a. What 0.3.1 changed
+
+0.3.1 ("Deck Truth") was scoped from measurement on real decks rather than
+intuition. Plan: `docs/milestones/deck-truth-031.md`.
+
+| Milestone | What it did |
+|---|---|
+| **S1** | Oracle-wording drift: tapped/check lands, triome mana, `verify-oracle` in CI |
+| **S2** | Moxfield import fails honestly; decklist parser extracted and hardened |
+| **S3** | Graveyard recursion — to battlefield and to hand |
+| **S4** | Cost adjustment layer; keyword-only grants |
+| **S5** | Filtered wipes; blink |
+| **S6** | Land ramp; compiler learns statics owns cost modifiers |
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| `landEntry.js` matched only the pre-2024 wording | **Triomes and check lands entered UNTAPPED** in every online game |
+| Mana clauses split on `or` only | **A triome tapped for TWO mana** — free mana for both sides, every game |
+| `isCheckLand` required "you control" | "unless you **have** two or more opponents" lands entered untapped |
+| Decklist parser | Silently dropped **23 of 200 cards** from real Moxfield exports |
+| `reanimate` registry patterns | **Reanimate did not match its own entry** ("from *a* graveyard") |
+| A literal NUL byte in `abilities.js` | Made the file read as binary to grep and every text tool (shipped in 0.3.0) |
+
+Cut from S5 and still open: Fabricate and Overload, both 2-card shapes needing
+their own choice UI.
+
+## 2b. What 0.3.2 changed
+
+0.3.2 ("Ownership") is the twice-deferred R6 + R7 and nothing else. Plan:
+`docs/milestones/ownership-032.md`. Structural, not coverage — see §1a.
+
+| Milestone | What it did |
+|---|---|
+| **T1** | `src/engine/ownership.js`; `owner` stamped at the four card-minting sites |
+| **T2** | CR 400.3 — a card leaving play goes to its **owner's** zone, at every site |
+| **T3** | `GAIN_CONTROL` + reversion sweeps; the two printed control shapes; **the missing compiled-spell rung** |
+| **T4** | `src/engine/aiExecutor.js` — the AI's eight verbs extracted from `Tabletop.jsx` (5853 → 5521 lines) |
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| Ownership was inferred from the array a card sat in | A permanent that changed control and died went to the **wrong graveyard** — permanently out of its owner's deck, and reanimatable by the thief. Latent until T3 made control change possible, but the same line also meant every "return to its **owner's** hand" in the compiler meant *controller's* |
+| `resolution.js` had no compiled-spell rung | Every instant/sorcery the compiler read **still went to the LLM**, and did **nothing** in Practice Mode. See §1a — this is why the coverage metric overstated instants and sorceries |
+| `progressPhase` clobbered its own end-of-turn cleanup | The combat-reset and untap branches read `state` (the untouched input) and assigned over `updatedState`. **Until-end-of-turn buffs granted to a player's own creatures during their opponent's turn never wore off** |
+| The `wipe` template accepted any trailing text as a type | `DESTROY_ALL` got a filter matching nothing while the spell reported as resolved. **Ruinous Ultimatum was a confident no-op** — the exact failure the ladder's governing principle exists to prevent |
+
+### The ladder, which is now the shape of the whole engine
+
+Every resolution path follows the same three rungs, and they were all built
+before 0.3.0 — the release's work was inserting a middle rung everywhere:
+
+```
+named registry (exact overrides)  →  compiled from oracle text  →  LLM enactor
+```
+
+- Stack resolution: `engine/resolution.js`
+- Triggered abilities: `engine/events.js` (all three listener modes)
+- Continuous effects: `engine/statics.js` (no enactor rung — see §4)
+
+**The governing principle, stated once so it isn't relitigated:** *silence is the
+safe answer.* Anything the compiler cannot read faithfully produces **no** result
+and falls through to the next rung. A confident wrong answer is worse than
+delegating. §3 lists where that principle earned its keep.
+
+---
+
+## 2c. What 0.3.3 changed
+
+0.3.3 ("Spells") filled the compiled-spell rung 0.3.2 built and left empty.
+Plan: `docs/milestones/spells-033.md`.
+
+| Milestone | What it did |
+|---|---|
+| **U1** | `npm run coverage-report` — measures what the engine EXECUTES, not what the parser reads |
+| **U2** | Discard + the swallowed-remainder bug class |
+| **U2b** | Additional cast costs; predefined artifact tokens (Treasure/Clue/Food) |
+| **U3** | Counterspells, generalised beyond the registry's four named entries |
+| **U4** | Conditionals — optional effects and board predicates |
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| Templates were anchored at the start of a sentence, not the end | **A template matched a prefix and the rest of the sentence vanished.** ~20 cards: Cloudblazer lost its draw, Archon of Cruelty half its ETB, Sign in Blood drew two cards while nobody paid the life |
+| The counterspell registry entry was name-matched to four cards | **Negate and every other counter ever printed did nothing.** `COUNTER_STACK_ITEM` also ignored "can't be countered" entirely |
+| vitest collected `.claude/worktrees` | The documented 0.3.1 baseline of "572 / 35 files" was really **484 / 30** plus 88 stale tests from a 0.1-era checkout |
+
+### The rule this release is built on
+
+**A template must not claim a clause it cannot execute** — and its corollary,
+found twice more here: a clause that is *deliberately doing nothing* must be
+distinguishable from one we could not read. A known-false conditional emits an
+explicit log line, because emitting nothing leaves zero mutations, which every
+rung reads as "fall through to the enactor" — and the enactor would then do the
+thing the condition just forbade.
+
+## 2d. What 0.3.4 changed
+
+0.3.4 ("Executable") is the first release scoped entirely from the play-rate
+corpus. Plan: `docs/milestones/executable-034.md`.
+
+| Milestone | What it did |
+|---|---|
+| **V1** | Tutors and library search — a request-shaped rung reusing the library modal |
+| **V2** | Ritual mana (`ADD_MANA`) + alternative "pitch" casting costs |
+| **V3** | Counters whose riders name the **countered spell's** controller |
+| **V4** | Mass grants/pumps, exile-all wipes, and modal spells |
+| **V5** | Protection, graveyard exile, variable draw |
+
+Plus a three-bug fix to the OpenRouter setup flow that was blocking real play.
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| A `search` atom emits nothing, and the spell rung claimed the card anyway | **Vampiric Tutor paid 2 life and never searched.** A search atom is serviceable only by the search rung; if that rung declines, nobody may |
+| `GRANT_TEMP` set arbitrary flags; cleanup deleted a hardcoded list | **A granted `flying` or `double strike` never wore off** |
+| `classifyClause` did not tell an anthem from a pump | `STATIC_RE` matched "creatures you control get/gain" either way, so **"until end of turn" modes compiled to an empty static and did nothing** |
+| Indestructible survived an *exile* wipe | Which is exactly why Farewell is played over a Wrath |
+| `COUNTER_STACK_ITEM` ignored "can't be countered" | Counters hit things they legally could not |
+| Connection test sent `max_tokens: 20` | A **reasoning model spends that on reasoning**, returning `content: null`. The test could never pass, and Save was gated on it — so **an OpenRouter key could never be saved** |
+| "Change Provider" called `clearAiConfig()` first | **Destroyed a saved key without asking**, just for opening settings |
+
+### The two habits this release earned
+
+1. **When adding a rung that resolves by asking the UI, teach
+   `coverage-report` in the same commit.** It happened twice — the search rung
+   (V1) and the modal rung (V4) both scored zero until the report learned about
+   them, making each milestone look like it moved nothing.
+2. **Measure the cluster before building for it.** Four milestones were
+   re-scoped by measuring first: tutors were 9 cards not 6 (22 were already
+   covered), modal was blocked by its *modes* not its UI, delayed triggers were
+   ~1 card against modal's 7, and a "~12-clause bucket" was `landEntry.js`'s
+   already.
+
+## 2e. What 0.4.0 changed
+
+0.4.0 ("Priority") is the first release that taught the engine **no new cards
+at all**. Plan: `docs/milestones/priority-040.md`. It is scoped from a different question:
+not *can the engine read this card?* but *can the side holding it ever cast
+it?* For 40 of the 111 non-land cards in the top 200 — every instant — the
+answer was no.
+
+| Milestone | What it did |
+|---|---|
+| **W1** | Real combat steps; `src/engine/phases.js` owns the turn structure |
+| **W2** | `src/engine/priority.js` — the CR 117 machine, plus `canRespond` |
+| **W3** | `src/engine/stops.js`; the priority loop replaces auto-resolve |
+| **W4** | The AI holds priority; "Ask AI to Respond" retired |
+| **W5** | `src/engine/manaHold.js` — the AI holds up mana on its own initiative |
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| `ACTIVATE_ABILITY` was missing from `KNOWN_ACTION_TYPES` | It is in the prompt, has a schema entry, and is fully validated — but `queryGeminiAi` **dropped every one the model returned** before the validator saw it. 0.3.0 R3's headline was "the AI can use its own board"; with a connected provider it never could. Practice Mode was unaffected (it returns before the filter), which is exactly why driving practice games never caught it |
+| The AI's `PASS_PHASE` read `gameStateRef` to check the stack | The documented `shouldPause` race means that ref is stale, so **the phase advanced straight past a spell the AI had just cast**. An AI Brainstorm cast in main2 resolved during the PLAYER'S main phase the following turn. Auto-resolve papered over it by resolving on a timer regardless of phase |
+| `executeAiActionList` parks its queue on a non-empty stack | Correct on the AI's own turn, fatal for a **response**: it parked forever on the very spell it was answering. The log said "AI responds!" and nothing happened |
+| The practice actor cast instants at sorcery speed | It fired every Counterspell it drew into an empty stack — four in a row, each "resolves, but there was no spell to counter." A response policy is unreachable if the actor throws the cards away first |
+| `hasTurnBasedAction` checked the stack in the main-phase branch only | **The 0.4.0 deadlock, from a reported game.** The AI cast Lightning Greaves in its own declare-attackers step, so its turn-based window stayed open with a spell on the stack: the priority loop deferred to the action queue, and the queue was parked waiting for the stack to drain. Neither moved. The same shape froze declare-blockers for whoever was being attacked — which means **a player casting a combat trick during the AI's attack step hung the game**, the flagship window of the release |
+| Nothing checked WHEN the AI cast | The queue is asynchronous, so a decision about main1 arrives seconds later in whatever step the game has walked into and is executed there. That is how a sorcery-speed Lightning Greaves came to be cast during combat. `validateAiAction` now enforces CR 307.1 for the AI, as the UI already did for the player |
+| **A pre-floated mana source was spent twice** | Older than 0.4.0 and it minted mana for *both* sides. Tapping a source floats its mana and tags the card (`floatingFrom`) so the solver can re-read a floated `{C}` as `{B}`; the reservation removed that mana from the anonymous pool during the **search** and nothing removed it from the pool on **payment**. So a tapped land paid for a spell and its floating mana survived to pay for the next one. Reported game: the AI floated `{U}{G}` off its only two lands, cast Explore for `{1}{G}` "tapping" those same two lands, and still had `{U}{G}` for Growth Spiral. **Two lands, four mana.** The AI hit it because it taps as separate actions before casting; a player who taps lands by hand before casting hit it identically |
+| The AI was re-asked for a decision in a window it had just passed | The queue ending in `PASS_PHASE` immediately re-armed the phase-automation effect — same step, queue empty, not executing — costing a redundant model round-trip per phase and producing exactly the stale answer above. It now triggers only while the AI holds priority with an empty stack |
+
+### The two rules this release added
+
+1. **A turn-based decision is not a response.** `canRespond` answers
+   "instant-speed play?", and a land drop is not one. Gating auto-pass on it
+   alone passes straight through the player's own main phase and their own
+   declare-attackers step — the game plays itself and nobody ever acts.
+   `hasTurnBasedAction` names the three windows that are exempt — **all three
+   only while the stack is empty.** A turn-based action is what you do when
+   nothing is resolving; the moment an object is on the stack, the same window
+   is a response window and belongs to the priority loop. Getting that
+   qualifier onto the main phase but not onto combat cost the release its
+   worst deadlock (above).
+2. **The action queue owns the AI's own turn.** The priority loop auto-passing
+   the AI's main phase RACES `triggerAiDecision` and wins, skipping the AI's
+   turn entirely — non-deterministically, depending on which timer lands
+   first. The loop defers; the queue ends with a proper priority pass. The
+   corollary, learned the hard way: **the queue must be triggered on exactly
+   the condition the loop defers on** — the same window, no wider. Two lists
+   that mean the same thing will drift, and the drift is a deadlock.
+
+## 2f. What 0.4.2 has changed so far
+
+Plan: `docs/milestones/reach-042.md`. In progress — see §5 for the running measurement.
+
+| Milestone | What it did |
+|---|---|
+| **Y1a** | Ability-word prefixes (`Landfall —`, `Magecraft —`) no longer silence a trigger |
+| **Y1b** | `sacrifice` as an additional cast cost — Village Rites, Deadly Dispute |
+| **Y1c** | Mana abilities with a real cost — Lotus Petal, Ashnod's Altar |
+| **Y2** | Scenarios: spec + loader + action API + panel + committed fixtures |
+| **Y3** | The search rung accepts a life rider — Vampiric Tutor |
+| **Y4** | Attack taxes — Propaganda, Ghostly Prison |
+| **Y6** | Frantic Search, Windfall (Ponder still outstanding) |
+| **Y7** | Overload — Cyclonic Rift (#48) |
+| **Y8** | The AI's combat response window — removal before damage, at last |
+| **Y9** | `generic-removal` stops eating riders (correctness; lowers the count) |
+| **Y10** | "Pay X life" no longer sets the life total to NaN — Toxic Deluge |
+| **Y5** | Interventions compiled from oracle text — Esper Sentinel |
+
+**+10 non-land cards: 83/111 (74.8%) → 93/111 (83.8%).** All 200:
+162 → 173 (86.5%). Rank bands 94 / 90 / 81%. Instants and sorceries executing
+11 → 17. Regression floor: preset Elvish 66 → 68/78.
+
+**The number peaked at 95 and Y9 deliberately gave three back**, which is the
+§1a pass condition rather than a regression — see below. Path to Exile, Feed
+the Swarm and Assassin's Trophy were "executable" while silently skipping the
+rider that pays for them; they are now honestly on the enactor.
+
+### Shipped bugs it has fixed
+
+| Bug | Effect |
+|---|---|
+| An ability word broke trigger detection | `Landfall — Whenever…` compiled as an unparsed SPELL, so **Storm-Kiln Artist did nothing at all** despite its text parsing perfectly the moment the prefix is removed |
+| Stripping it then over-claimed | The newly-readable trigger would have made **Scute Swarm produce a 1/1 Insect on its sixth land** where the card says "a copy of this creature **instead**". A CR 614 replacement in a *later sentence* rewrites what an earlier one does, so the whole ability must refuse. Caught by a test that had been passing for the wrong reason |
+| `matchesFilter` could not read a compound type filter | "an artifact or creature" matched **nothing**, so a cost the parser had just accepted could never be paid — the picker offered zero candidates on a board full of them |
+| A cast cost was applied with `resolvingCard` set | `applyMutations` treats a `resolvingCard` the mutations didn't move as a spell that just FINISHED, so **Village Rites landed in the graveyard while still on the stack** — never resolved, never drew. A cost paid on the way to the stack is not a resolution |
+| **"Pay X life" set the life total to NaN** | Toxic Deluge. `parseCostAtoms` returns a variable amount as the STRING `"X"` and the cast flow did `playerLife - "X"` — NaN, and `Math.max(0, NaN)` is NaN too. The log read *"PLAYER pays X life as an additional cost (now NaN)"*. Shipped from 0.3.3 U2b, which assumed every life amount was a number; no test cast a card whose X lives in the COST rather than the mana cost, which is the same reason the ordinary X-spell prompt never opened. That zero `cost.x` then made the wipe give every creature **-0/-0**, so the card destroyed nothing AND destroyed the life total. Found by auditing every registry entry after Y9 |
+| **A double-blocked attacker could not damage the blocker you wanted** | Reported from a live game with a debug log. Lathril (2/3) blocked by a 0/4 Wall and a 1/1: the engine dealt BOTH points to the Wall, killed nothing, and offered no choice. CR 510.1c gives the ATTACKING player the damage assignment order and this engine never asked — it used the order the blocks happened to be declared in. Blockers are now ordered by ascending lethal requirement. ~~Still the engine choosing rather than asking; a real damage-assignment prompt is the proper fix and is the top carried item~~ **Closed in 0.4.3 Z2** — the prompt exists, and the ascending-lethal sort survives as the AI's policy and as the prompt's default |
+| **`generic-removal` silently ate riders on five top-200 cards** | It destroys one permanent and does nothing else, and guarded that with a hand-written NAME list — the implement-cards-not-card-text anti-pattern 0.3.0 exists to remove — which was incomplete. **Anguished Unmaking and Feed the Swarm skipped their life cost** (free removal for the caster); **Swords to Plowshares, Pongify and Stroke of Midnight denied the victim** their life, Ape and Human. The Ruinous Ultimatum failure in friendlier clothes: the card reports success while handing somebody a better deal than the one printed. Found while verifying Y8 — the AI's Pongify killed an attacker and no Ape appeared |
+| `sideFor` resolved "its controller" from the STACK only | Correct for 0.3.4 V3's counter riders, wrong for REMOVAL: the target is a permanent, so Pongify's token had nowhere to go and vanished |
+| `getEffectTargetSpec` was tied to registry membership | A removal card the registry declined lost its click-to-target spec entirely, even though the spec is a pure read of "destroy target creature". Swords lost targeting the moment Y9 stopped claiming it — caught by the X3 test, not by anything being looked at |
+| **The AI had no combat response window at all** | `aiHasResponseWindow` opened an ambient window only at the player's END step, so **the AI could never answer an attacker before damage** — by the time it got a window the damage was dealt. `dummyAi`'s own reasoning says "Removing X before damage", which was unreachable, and no combat trick had ever been demonstrated live. The flagship window 0.4.0 was built for, never once executed until Y8 |
+| **A priority pass ate the log line written just before it** | `passPriorityFor` derives its next state from `gameStateRef` (a SNAPSHOT) and the hand-over branch assigned it plainly. `addLog` is a functional update, so React applied the append and the plain assignment then **replaced** it. **"AI passes priority." never once appeared in the game log** — against a live model the AI reasoned for ten seconds, its thought process rendered, priority moved, and the log said nothing. Architecture rule 11. The RESOLVE branch immediately above had already been fixed for this and carries a comment saying so; HAND_OVER and ADVANCE_STEP were missed — the same shape as the 0.3.2 `progressPhase` clobber |
+
+### The rules this release adds
+
+1. **A tool that removes a verification step pays for itself faster than a
+   feature.** Y2 moves zero cards. It found, within minutes of existing, a bug
+   that had been silently eating log lines since 0.4.0 and that neither 946
+   unit tests nor several hand-driven sessions had noticed — because reaching
+   the exact window cost 6–10 clicks and nobody reached it twice. It then
+   found Y4's bad auto-tap choice the same way.
+2. **A card owned by nobody is a whole failure class, distinct from a card
+   nobody can read.** Y1c's Lotus Petal and Ashnod's Altar were refused by
+   `getManaProduction` and excluded from `activatableAbilities` — *both
+   decisions correct* — and therefore did nothing at all. Before treating
+   something as unreadable, check whether two rungs are each correctly
+   declining it. Probing the compiler directly (`compileAbilities`,
+   `compiledSpellEffects`, `activatableAbilities`, `getManaProduction`) tells
+   the two apart in seconds.
+3. **Widening what a rung ACCEPTS is not the same as relaxing who owns a
+   clause.** Y3 let the search rung take a life rider without touching
+   0.3.4 V1's rule that only that rung may service a search. The rider is
+   charged by the rung itself, through the `lifeCost` the request already
+   carried for fetch lands.
+
+### The count that keeps growing: rungs `coverage-report` had to be taught
+
+Four now — the search rung (0.3.4 V1), the modal rung (0.3.4 V4), orphaned
+mana abilities (Y1c) and attack taxes (Y4). Every one resolves without
+emitting through `toMutations`, and every one measured as **zero** until the
+report learned about it. **Teach it in the same commit**, or the milestone
+looks like it moved nothing.
+
+And in Y6 the report was wrong a fifth way, in the opposite direction: it
+probed `toMutations` against **no state at all**, so every atom that reads the
+BOARD — a mass grant's creatures, Windfall's redraw count, the untap's lands —
+emitted nothing and scored as "parses but does nothing". Flawless Maneuver had
+been under-reported that way since 0.3.4. The probe is a small plausible board
+now. **Under-counting is the same failure as over-counting**; the report only
+earns its authority by being wrong in neither direction.
+
+## 2g. What 0.4.3 changed
+
+0.4.3 ("Choices") · plan: `docs/milestones/choices-043.md`. Scoped from a third question —
+not *can the engine read this card?* (0.3.x) nor *can the side holding it ever
+cast it?* (0.4.0), but **when the rules say a player chooses, does anyone get
+asked?**
+
+18 non-land cards remained at v0.4.2, and probing the compiler showed each
+fails on exactly ONE clause while the rest of the card already parses and
+emits. With one exception every such clause is a decision the engine had no
+way to ask for — and the top carried combat item was the same defect.
+
+| Milestone | What it did | Cards |
+|---|---|---|
+| **Z1** | The decision channel (`engine/decisions.js`); opponent-directed search — Path to Exile (**#10**), Assassin's Trophy (#117) | 2 |
+| **Z2** | CR 510.1c damage assignment order. Declared **0 cards** up front | 0 |
+| **Z3** | Reorder-N — Ponder (#138) | 1 |
+| **Z7** | Amounts read off the target — Feed the Swarm (#84) | 1 |
+| **Z5** | A trigger that can ask a question — Tireless Provisioner (#180) | 1 |
+
+**+5 non-land: 93/111 (83.8%) → 98/111 (88.3%).** All 200: 173 → 178 (89.0%).
+Rank bands 96 / 92 / 84%. Regression floor: Elvish 67 (held), Simic **56 → 58**.
+
+**Z4, Z6 and Z8 were cut** once Z5 showed what they actually cost — see
+`docs/milestones/choices-043.md`. Black Market Connections needs a `precombatMain` event that
+does not exist on the bus at all; Victimize is the one item that could pull on
+the cast flow's single-target assumption.
+
+Two features came from live play rather than the corpus: **Arena-style block
+assignment lines**, and the illegal-block fix below.
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| **Every real landfall card classified as `etb`** | 0.4.2 Y1a strips the italic ability word before classification, which removed the literal "Landfall" `EVENT_PATTERNS` was matching on. What remains — "Whenever a land you control enters" — could not match the fallback `whenever a land enters` because of the words in between, so it fell through to the generic `\benters\b` rule. **The compiled rung never fired on a land drop for Lotus Cobra, Scute Swarm or Tireless Provisioner**, and the ability was instead consulted when the permanent ITSELF entered. Only the wording no printed card uses worked. Found by building Z5 on top of it; it moved the Simic preset floor 56 → 58 |
+| **An illegal block was accepted, then refused three clicks later** | Reported live with a debug log. One creature was allowed to block a **menace** attacker and logged as a successful block; the refusal came at "Resolve Damage & Clash" as an `alert()`, which **never enters the game log** — so the one line explaining the whole report was the one line absent from the saved capture. The ruling was right and everything around it was wrong |
+| **A pending blocker hijacked every click on the board** | With a blocker armed, clicking one of your OWN creatures was read as choosing an attacker and answered *"You can only block creatures that are currently attacking!"* — an error about the wrong thing entirely, and the message that made the Harald report so hard to read back |
+| The cast log named its target by reading the **top of the stack** | That is the object BENEATH the spell — right only for a counterspell. **Every removal spell logged `Targeting "Unknown"`**, and with a spell on the stack it confidently named the wrong card |
+| `onClick={handleResolveCombatDamage}` passed React's **synthetic event** as the first argument | Truthy, so Z2's `if (!damageOrder)` concluded the player had already answered and resolved combat with the old heuristic. **The prompt could never open**, and the failure is invisible because combat still resolves and still looks right |
+| Ponder's optional shuffle was emitted unconditionally | Confirming an order immediately shuffled it away, which makes choosing one pointless |
+
+### The rules this release adds
+
+1. **A request that cannot be addressed, or cannot be answered, must decline
+   the WHOLE clause — and that must be distinguishable from "answered, and
+   the answer was nothing".** 0.3.3 U4's known-false-conditional lesson in a
+   new place: zero mutations reads as "fall through to the enactor" at every
+   rung, and the enactor would then do the thing the player just declined.
+   `audienceFor` returns **null** rather than defaulting to the controller,
+   because defaulting hands the opponent's ramp to the caster.
+2. **Check what already owns a clause before writing a rung for it** — again,
+   and twice. Z1's first draft added a third-person search template that never
+   matched, because `parseSentence` had handled `Its controller …` since 0.3.4
+   V3 and `may …` since 0.3.3 U4, both firing before the template loop. **The
+   entire card fix was one word**, `your` → `(?:your|their)`. Z7 checked first
+   and needed one template instead of two.
+3. **A validation the player trips must fire where they trip it, and must land
+   in the game log.** An `alert()` is invisible to a debug capture, so a rule
+   the engine enforced correctly was indistinguishable from a bug.
+4. **Fixtures come from real oracle text, never memory** — §6's standing
+   warning, walked straight into. Z5's first unit fixture paraphrased Tireless
+   Provisioner as "you MAY create", which it does not say. The engine was
+   right and the test was wrong, and only driving the card and reading what
+   the app actually loads caught it.
+
+### The count that keeps growing: rungs `coverage-report` had to be taught
+
+**Six** — the search rung (0.3.4 V1), the modal rung (0.3.4 V4), orphaned mana
+abilities (Y1c), attack taxes (Y4), the library reorder (Z3) and a trigger's
+choice (Z5). Every one resolves by ASKING rather than emitting through
+`toMutations`, and every one measures as **zero** until the report learns
+about it. **Teach it in the same commit.**
+
+## 2h. What 0.4.4 changed
+
+0.4.4 ("The Table") · plan: `docs/milestones/table-044.md`. Scoped entirely from one live
+testing session rather than the corpus, and **declared a non-coverage release
+up front** — it held 98/111 non-land exactly flat, which was the pass
+condition.
+
+Scoped from a different question again: *does the table work like a table?*
+Three rules the engine never had, and three places the player could not take
+over when it got something wrong.
+
+| Milestone | What it did |
+|---|---|
+| **A1** | ONE funnel out of a step (`advanceStepFrom`), so upkeep/end-step triggers cannot be raced away |
+| **A2** | Maximum hand size and the cleanup discard, CR 514.1, both sides (`engine/handSize.js`) |
+| **A3** | Affinity and self-referential cost reduction (`selfCostReductionFor`) |
+| **A4** | "Resolve It Myself", plus scry/surveil/mill by hand |
+| **A5** | Judge & Rules Office moved to a pop-out |
+| **A6** | The card preview follows the cursor (`CardPreview`) |
+| **A7** | Debug capture records mana, hands, graveyards and the decklists |
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| **Upkeep and end-step triggers fired only if a timer won a race** | Reported as "my Cemetery Tampering did not do my upkeep trigger". The card parses correctly and correctly wants the stack — it was never asked. TWO paths out of the step: the passive-phase automation fired triggers on an 800ms timer, the priority loop's `ADVANCE_STEP` fired nothing, and the log shows the loop winning at ~525ms. Live since 0.4.0 |
+| **A player's own end-step triggers never fired at all, ever** | Unreported, found by A1's funnel: end-step triggers were only fired on the branch that handles the AI's turn |
+| **Affinity was unread, so the AI could not cast Emry** | The validator blocked it four times on the printed `{2}{U}` while the AI controlled Vault of Whispers — an ARTIFACT land — and an Island. Emry cost `{1}{U}` and it had exactly two mana. `statics.js` has owned cost modifiers since 0.3.1 S4 but scans PERMANENTS, and a spell being cast is in hand |
+| **No maximum hand size existed at all** | Not a bug, an absence, for both sides. `phases.js` said so: "there is no cleanup step, deliberately" |
+| The AI's discard order was board-only | A2 promoted it from a rarely-hit path to every-turn, and driving it showed an AI with one land in play, seven in hand and three spells pitching **all three spells** |
+
+### The rules this release adds
+
+1. **A turn-based action needs ONE funnel out of a step.** Not "add the call to
+   the other path as well" — that is a third list, and two lists that mean the
+   same thing drift (architecture rule 10's corollary). `advanceStepFrom` is
+   now the only way to leave a step, and `phaseTriggerEventFor` states which
+   steps owe an event where it can be tested. Getting that list wrong is
+   invisible: a step that owes an event and is not asked just produces a game
+   where those triggers do not happen.
+2. **A trigger that goes on the stack keeps its step open**, and therefore
+   triggers must fire exactly once per step. Without the hold, the next tick
+   walks past it and the result looks almost identical to never firing;
+   without the latch, the same scan re-pushes forever.
+3. **The manual override belongs everywhere the engine can be wrong.** "Resolve
+   It Myself" applies the DEFAULT PLACEMENT only, through the same
+   `resolveWithFallback` the enactor's failure path uses, and never guesses at
+   the effect — guessing is what the enactor is for. The library tools ship
+   with it because without scry/surveil/mill the escape hatch is not usable.
+4. **A capture that cannot answer the question is not a capture.** Both of this
+   release's diagnoses were constrained by what the debug log omitted, so it
+   now records mana, hands, graveyards and the decklists — the last recorded
+   ONCE, and re-recorded wherever the board is replaced wholesale, because a
+   stale decklist is worse than none: it reads as fact.
+
+## 2i. What 0.5.0 changed
+
+0.5.0 ("Replacement") · plan: `docs/milestones/replacement-050.md`. The CR 614 layer, deferred
+from 0.4.0, 0.4.2 and 0.4.3 each time as "structural work that would eat a
+release for 3 cards".
+
+**Scoping it found the cluster was SIX, not three.** The roadmap had been
+counting only the pure replacement cards; `As ~ enters, choose …` is CR 614.12
+— the same layer — which Roaming Throne, Herald's Horn, Chrome Mox and Cavern
+of Souls all need.
+
+| Milestone | What it did | Cards |
+|---|---|---|
+| **B1** | The CR 614 layer, in `applyMutations` in front of its switch — Doubling Season, Hardened Scales | 2 |
+| **B2** | `As ~ enters, choose …` (CR 614.12), stamped in `enterBattlefield` | **0**, declared |
+| **B3** | Restricted mana — closes the **Cavern of Souls over-claim** | **0** |
+| **B4** | Herald's Horn — a discount keyed to the chosen type | 1 |
+| **B5** | Roaming Throne — a replacement on a TRIGGERING event | 1 |
+
+**+4 non-land: 98/111 (88.3%) → 102/111 (91.9%).** All 200: 178 → 182 (91.0%).
+Rank bands 96 / 92 / 88%. Floor held: Elvish 67, Simic 58.
+
+### The design that made the layer cheap
+
+**In `applyMutations`, in front of its switch.** Architecture rule 2 says there
+is exactly one state applier, and every rung already funnels through it — so
+Doubling Season doubles tokens made by the named registry, the compiled IR and
+the LLM enactor alike, without any of them knowing the module exists.
+
+B5 is the exception that proves it: "it triggers an additional time" replaces a
+**triggering event**, which happens in `events.js` before any mutation exists,
+so it could not live there. Two families, one module, and
+`hasReplacementEffect` answers for both.
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| **Cavern of Souls was a five-colour land that paid for anything** | `getManaProduction` offered all five colours at cost 0 because nothing had ever read "Spend this mana only to cast a creature spell of the chosen type" — a grep for the phrase returned nothing. The Ruinous Ultimatum failure again, and unlike a card that does nothing, nobody playing it would notice |
+| Herald's Horn discounted **nothing at all** | "Creature spells you cast **of the chosen type** cost {1} less" — the qualifier sits between "you cast" and "cost", which the 0.3.1 S4 pattern had no room for |
+| The scenario loader could not express an as-enters choice | It mints straight onto the battlefield and never runs `enterBattlefield`, so a scenario's Cavern had no chosen type and its restricted mana paid for nothing |
+
+### The rules this release adds
+
+1. **A replacement applies once per event; two different ones both apply, and
+   the ORDER changes the answer** (CR 614.5, 616.1). Doubling Season plus
+   Hardened Scales on one +1/+1 counter is 4 or 3 depending which goes first.
+   The rules give that choice to the affected player; prompting on every
+   counter is unplayable, so additive applies first — the order that favours
+   them — and the log says which order it took.
+2. **An as-enters choice is a REPLACEMENT, not a trigger.** A trigger uses the
+   stack, can be responded to, and leaves a window in which Cavern of Souls is
+   in play with no chosen type. Stamped in `enterBattlefield`, the card is
+   never on the battlefield without its choice. `enterBattlefield` is
+   synchronous, so the player gets a DEFAULT plus a prompt to change it — a
+   default that can be corrected is a different thing from the engine quietly
+   deciding.
+3. **A qualifier the parser cannot read must narrow the effect, not widen it.**
+   An unstamped Herald's Horn discounting every creature, an unstamped Roaming
+   Throne doubling every trigger, an unread mana restriction becoming no
+   restriction — all three are the same mistake, and all three are the
+   direction nobody notices. Each is pinned by a test.
+
+### The count that keeps growing: rungs `coverage-report` had to be taught
+
+**Nine.** 0.5.0 added three, and the last two were new shapes:
+
+- a **replacement effect** emits nothing of its own — it modifies other cards'
+  mutations — so `emits` filed Doubling Season under "nothing at all";
+- a **cost modifier** is filed by the compiler as unparsed SPELL text, because
+  `statics.js` owns it, so the report's `static`-kind check never saw Herald's
+  Horn. `hasCostModifier` asks the owning rung — the question the report should
+  have been asking since 0.3.1 S4;
+- and asking `collectReplacements` knew only ONE of this module's two families,
+  so Roaming Throne filed as doing nothing. `hasReplacementEffect` is one
+  question with one answer.
+
+## 2j. What 0.5.1 changed
+
+0.5.1 ("Deck Box") · plan: `docs/milestones/deck-library-051.md`. The recorded next-session
+decision, verbatim: the home screen remembers decks, and the dead Moxfield
+URL import is gone. **Declared a non-coverage release up front** — presets
+re-measured at Elvish 67 / Simic 58, exactly the documented floor.
+
+| Milestone | What it did |
+|---|---|
+| **C1** | Removed Moxfield URL import: the UI rows, `services/moxfield.js`, the `moxfield-fetch` IPC handler and preload bridge |
+| **C2** | `services/deckLibrary.js` — Electron IPC to `userData/decks/library.json` (a separate file from the match slot), localStorage fallback, corrupt-reads-as-empty |
+| **C3** | The Saved Decks shelf: a started match files both lists under the chosen commanders' names, deduplicated by normalized text; Load as Player / Load as AI / Delete, most recently used first; an empty library renders nothing |
+
+Verified in a driven browser session end to end: import → start →
+shelf filled with both commanders → load → delete, with the storage payload
+matching the UI at each step.
+
+**Design note:** `rememberDeck` is read-modify-write, so the two saves at
+match start are awaited **sequentially** — concurrent calls would each read
+the old list and one write would win.
+
+### The 0.5.1 architecture review (C4, C5)
+
+A six-lens adversarial review of the two big recent choices — the 0.5.0
+CR 614 replacement layer and the 0.4.4 step funnel — with every finding
+independently verified against the code before being acted on. **Verdict on
+both: sound with caveats** — the layer's placement in front of
+`applyMutations`' switch and the single step funnel are the right shapes;
+every defect found was at an edge where a path bypassed the choke point.
+One finding was refuted in verification (AI `PASS_PHASE` bypassing the
+funnel — real guards make the scenario unreachable).
+
+### Shipped bugs the review found, all fixed and test-pinned
+
+| Bug | Effect |
+|---|---|
+| **The CR 514.1 cleanup discard ran only inside the trigger latch** | Any turn whose end-step trigger used the stack ended with NO discard at all — the latched re-entry returned `progressPhase` before the discard block. Verified live: Ziatora trigger, 9-card hand, no discard. Now runs on the way out of the step, after triggers resolve; the excess recomputation makes it once-per-turn by arithmetic |
+| **Roaming Throne doubled only the compiled rung** | `extraTriggerTimes` was hand-inserted at 4 of ~10 emission sites — the observed- and scan-mode REGISTRY paths (Blood Artist, Scute Swarm: the most-played cards) never doubled. Now a funnel: `applyTriggerTimes` / `stackTriggerCopies` / an `extraCopies` hook in `fireTriggers` |
+| **The AI's `ADD_COUNTER` verb skipped the replacement layer** | An inline applier predating CR 614 — the AI's counters ignored Doubling Season and Hardened Scales in live games only (dummyAi never emits the verb, so Practice Mode could not catch it — the 0.4.0 `ACTIVATE_ABILITY` blind-spot class again) |
+| **A negative `ADD_COUNTER` matched "counters would be put on"** | Doubling Season doubled a REMOVAL; Hardened Scales cancelled a -1 into 0 with a confident log line |
+| **Enters-with counters and starting loyalty bypassed the layer** | Stamped on the card object before insertion, never a mutation — **a planeswalker under Doubling Season entered with printed loyalty**, the canonical DS ruling and the reason it is a superfriends staple. `replaceCounterAmount` is the shared core; `enterBattlefield` asks it directly |
+| **An as-enters choice was once per LIFETIME, not per entry** | CR 614.12: a blinked or reanimated Cavern is a new object and chooses again. The previous answer survives as the DEFAULT, so the prompt reopens pre-filled |
+| **The scenario loader minted unstamped as-enters permanents** | A spec'd Cavern with no `chosenType` refused every coloured cast with no log line — a CR-impossible board misleading the exact investigations scenarios exist to speed up. The loader now stamps the default with a warning, and `toScenario` keeps the choice |
+| **The AI end-step timer force-closed a held step** | No stack guard on the 1000ms timer: a fired end-step trigger could be walked past ~1s later, which looks almost identical to never firing. `advanceStepFrom` now owns the invariant itself — a step cannot end while anything is on the stack (CR 500.2) — and the ribbon jump refuses with a game-log line |
+| **Floated restricted mana escaped as anonymous pool mana** | The restriction rides on the source's `floatingFrom` tag, and three call sites lost it: the manual payment modal solved with only selected sources, `castWithPayment` stripped unused floats' tags while leaving the mana in the pool, and `canRespond` passed only untapped sources. A floated Cavern paid for anything |
+| **Restriction phrasings beyond "only to cast" parsed as NO restriction** | Rosheen Meanderer's "only on costs that contain {X}" — the pre-B3 bug class in the direction nobody notices. Now an unreadable restriction that refuses the mana |
+| **Roaming Throne's type-granting clause was wired to nothing** | `effectiveTypeLine` had unit tests and zero engine call sites — a Throne stamped Elf got no Elf-lord anthem. `statics.js` and `extraTriggerTimes` now read the derived line |
+
+### Known limits the review documented (deliberate, in-code comments)
+
+- **Interventions are not doubled by Roaming Throne** — a pay/decline choice
+  is not a re-applicable mutation list. Said so at the site.
+- **A doubled trigger replays a mutation list computed once** against
+  pre-event state; a state-dependent amount ("for each artifact you
+  control") would under-count on the second instance. Latent with current
+  cards.
+- **`CREATE_TOKEN` does not run `enterBattlefield`**, so a token carrying an
+  as-enters clause would arrive unstamped — the trap a token-copy feature
+  will spring.
+- **Manual token creation is doubled by Doubling Season; manual counter
+  clicks are not** — the two judge-style overrides embody opposite answers
+  to the same question. Needs a user decision on which philosophy wins.
+- **Three step transitions still bypass the funnel** (the combat seams);
+  safe today only because no bypassed step owes a trigger event, which
+  nothing enforces at those exits.
+- **`handSize.js` scans battlefields only** — a resolved sorcery granting
+  "no maximum hand size for the rest of the game" (Praetor's Counsel) is
+  not covered; a duration effect needs a state flag.
+
+## 2k. 0.5.2 — "Verdicts": three reported bugs, adversarially reviewed — SHIPPED 2026-08-21 (v0.5.2 public, Latest)
+
+Record: `docs/milestones/modal-targets-052.md`. Scoped from one live bug report
+(2026-08-21, debug log attached); every diagnosis AND every fix reviewed by
+independent probe-verified agents before landing.
+
+| Milestone | What it did |
+|---|---|
+| **D1** | Multi-target modal casting: modes chosen at CAST (CR 601.2b), per-mode targets, per-target fizzle (CR 608.2b), full AI path — closes roadmap item 3 (the Victimize/Casualties structural gap) |
+| **D2** | "Each upkeep" fires on BOTH upkeeps; per-ABILITY whose-step scoping in `triggerMatches`; `parseTokenSpec` reads "named X" — Koma, Cosmos Serpent works; Simic floor 58 → **59** |
+| **D3** | `solveManaPayment`: lands before dorks, pre-floated mana consumed first, no wasted taps (the 7-for-6 line), color-aware activation sequencing at DFS accept |
+
+### Shipped bugs it fixed
+
+| Bug | Effect |
+|---|---|
+| `getEffectTargetSpec`'s removal fallback read the FIRST bullet of a modal card | **Casualties of War was single-target, artifact-only** — the player could not aim it at a creature or land at all, and one sacrifice in response fizzled the whole spell before the mode picker (resolution-time, CR 601.2b inverted) ever opened |
+| The AI modal heuristic aimed every chosen mode at ONE shared target | Probe: the same Commander's Sphere "destroyed" five times, including by the destroy-target-CREATURE mode (no per-mode type re-check) |
+| The upkeep scan read only the step-owner's battlefield | **"Each upkeep" was structurally impossible cross-side** — Koma made no Coil on any opponent upkeep, ever |
+| `parseTokenSpec` refused "named Koma's Coil" | Correct rule-9 refusal, wrong outcome: even own-upkeep Coils depended on the LLM enactor |
+| The solver comparator had no land-vs-creature term | Battlefield order decided — Elvish Mystic tapped while a Swamp sat untapped |
+| A manually pre-floated source re-entered the search unprioritized | Hand-floated mana STRANDED while the solver tapped fresh lands (the exact reported complaint) |
+| The "useless tap" guard admitted pure-surplus taps | **7 sources tapped for a 6-mana cost** with a stray {G} floated; minimal case `[Forest, Swamp]` paying {B} tapped both |
+
+### And the bugs the post-fix review caught before they shipped
+
+| Bug | Effect |
+|---|---|
+| The cross-side pass selected CARDS, but scoping is per ABILITY | **Sheoldred's "your upkeep" reanimation fired on her opponent's upkeep**, and an "each opponent's upkeep" card fired on its controller's own — both directions wrong |
+| Verdant Force's registry entry | Fired on half its upkeeps AND credited the Saproling to the upkeep player, not its controller. Deleted; the compiled rung owns the card |
+| The realizability check was color-blind | The new ordering picked a Gruul Signet whose {1} could only be fronted by the exact {G} the pips needed — a rules-illegal payment executed; now a color-aware simulation at DFS accept, so bad plans backtrack |
+| Mode stamps rode the card into the graveyard | **A recast (Eternal Witness) skipped the mode prompt and auto-aimed at the dead old targets.** Stripped at stack push |
+| Ward gate ran before the mode-legality check | An illegal-for-mode click on a warded permanent charged real mana for a target the mode would drop |
+| Same permanent as two modes' targets accepted | CR 601.2c and the printed Casualties ruling forbid it; now refused at click and in `aiValidation` |
+| A stray model `targetCardId` on a modal cast reached the stack item | An untargeted-mode cast (Farewell) gained a target it does not have — **one sacrifice would fizzle a board wipe**. Stripped by validation, never read by the executor |
+| AI modal casts logged nothing | 0.4.4 rule 4: the log is what bug reports are read from; modes + target names now land there, and the enactor prompt renders the full per-mode choice |
+| Practice AI cast modal sorceries modeless | Six mana for a Casualties that "chooses nothing" every practice game; `dummyAi` now builds a legal modal cast or holds the card |
+
+## 2l. 0.6.0 — "Four Decks": the corpus milestone — SHIPPED 2026-08-22 (v0.6.0 public, Latest)
+
+Record: `docs/milestones/four-decks-060.md`. Twelve milestones (E0–E12) in two days, each
+one committed green, adversarially reviewed before landing, and driven in
+a real game. **Merged four-deck corpus 226 → 247/310 (79.7%)**; all three
+three of the four deck commanders execute; preset
+floors Elvish 66 / Simic 62 / deck A 79 / Kotis 71; 1113 → 1446 tests.
+
+What the reviews caught is the real story of this release: an etb event
+that had never fired for observers at all, a trigger silently swallowed
+by a scan excision that could not tell a condition from an effect, a
+second stacked trigger stranded forever by a missing effect dependency,
+a permission that outlived its zone and became an infinite free-cast
+loop, and a double striker's two combat damage steps merged into one —
+harmless for a decade of token counts, wrong the instant a card used
+that number as a threshold. Every one of them was found by adversarial
+probe before a human ever saw it.
+
+Plan: `docs/milestones/four-decks-060.md` (user-approved; the benchmark is now the pooled
+deck-playtest.txt corpus). E0: `coverage-report deck-playtest.txt --merge`, the multi-deck
+splitter, the Scryfall flavor-name fallback — 310/310 resolved. E1: the
+report's five lies fixed; Missy and Davros stopped MIS-executing (an
+unanchored damage template and a conditional-swallowing token tail); mass
+grants stopped claiming "Target creature you control". E2: the reanimate
+registry no longer claims permanents at cast (casting Kroxa performed a
+free costless reanimation) nor reflexive "When you do" gates.
+
+**Numbers after E2 (all honest movements):** merged corpus 226 → **220/310
+(71.0%)**; deck-4 78 → 72; presets **Elvish 68** (E1 found an under-count;
+new floor) / **Simic 59**; top-200 non-land **103/111 (92.8%)**, bands
+98/92/93, 8 non-land cards remaining.
+
+**E3 (template pass) landed the same day:** merged corpus **225/310
+(72.6%)**; **Simic 60** (Rapid Hybridization) — floors now Elvish 68 /
+Simic 60. Six single-clause fixes: Adrix and Nev's passive-voice token
+doubling, "That creature's controller" as a V3 subject, Overprotect's
+one-sentence pump+grant, Snakeskin Veil's "It gains …", One with the
+Machine's board-max-MV draw, Scrapyard Recombiner's Construct tutor
+(closed non-land subtype list, unknowns refuse).
+
+**E4 (wipe exclusions + multi-card search) landed the same day:** merged
+corpus **229/310 (73.9%)**. `notTypes` in DESTROY_ALL — **Ruinous
+Ultimatum, the governing principle's poster card, finally compiles with
+the RIGHT filter** (the 0.3.2 refusal pin now asserts the emission);
+Deadly Tempest's life rider counted by the applier itself; "up to N"
+searches to one destination (Buried Alive driven in the browser, three
+creatures to the graveyard; Cultivate-style splits still refuse).
+
+**E12b (Kotis, the Fangkeeper) landed 2026-08-22 — E0–E12 COMPLETE:**
+merged corpus **247/310 (79.7%)**, deck B 71/88. All three deck
+commanders now execute. No
+payload plumbing was needed: the inline compiled path never forwards an
+event payload, but `buildStackItem` already records it, and Kotis'
+shape is rung-served. `soleImpulseExile` reports where X comes from so
+Villainous Wealth and Kotis share one shape. **Two rules earned:** (a) a
+multi-member shape must be narrowed at EVERY consumer — bare truthiness
+was airtight with one member and wrong with two, and one of the
+consumers was the shared answer coverage-report trusts; (b) **double
+strike is two triggers, not one** — `resolveCombatSide` merged the two
+damage steps, which was invisible while X only fed a COUNT (Lathril) and
+became a rules violation the moment X fed a THRESHOLD (Kotis' free-cast
+ceiling). Damage steps are reported per step now. Named follow-up: the
+keyword-only attach path does not grant double strike, which is why
+Fireshrieker (in deck B) does not reproduce it today.
+
+**A verification habit this milestone added (§6 belongs here too):
+COMBAT IS DRIVEN BY CONTROLS, NOT BY PASSING PRIORITY.** Declare-blockers
+does not auto-advance while attackers exist — the defender must get the
+window — so a drive that only calls `nextStep`/`pass` sits there and
+looks like an engine hang. The controls are **AI Declare Blockers** then
+**Resolve Damage & Clash**. Driven properly, Kotis' whole chain runs in
+the UI: attack → 2 damage → trigger → two cards exiled and stamped →
+CAST FREE out of the AI's exile onto the player's battlefield.
+
+**E12a (cast from a non-hand zone) landed 2026-08-22:** merged corpus
+**246/310 (79.4%)**, deck B 69 → 70. Villainous Wealth stamps
+`castPermission` on impulse-exiled cards; **the permission travels on the
+card**, so nothing models "a spell you may cast eventually" and it
+survives a save. Exile is owner-keyed, so both piles are searched by
+PERMISSION, never zone. `canCastNow` turned out to be pure timing (no
+hand check), and only two removal sites assumed hand. The AI half is
+real: `xValue` in the action schema (clamped, not refused), the
+validator re-derives the permission, the prompt lists castable exiles.
+**The review drove an infinite-free-cast loop**: nothing cleared the
+stamp on zone change and the cast affordance was offered on the graveyard
+browser too. The rule this earned: **a permission that rides on a card
+must be spent explicitly and re-checked against the zone at every read
+site** — `castableFromExile` is that one answer. Also fixed: an unknown
+origin now refuses the cast (the `|| 'playerHand'` fallback duplicated
+instanceIds), and AI exile casts pay their additional costs.
+
+**E11b (Victimize + Scrap Trawler) landed 2026-08-22:** merged corpus
+**245/310 (79.0%)**, deck A 78 → 79. Victimize as a STASH chain (the
+first pick applies nothing; the return is contingent on the sacrifice, as
+printed); Scrap Trawler's inverted recursion compared against the trigger
+subject. **The dies event now reports EVERY permanent's
+battlefield→graveyard move, not just creatures** — `MOVE_CARD` was gated
+while `DESTROY_ALL` never was, so the same card was live through a wipe
+and silent through a sacrifice; consumers gate on type instead
+(`observesDies` shares `subjectTypeOf` with the compiled matcher), which
+also stopped Blood Artist and Zulaport Cutthroat paying out for wiped
+artifacts. `triggerContext` gained **`subjectController`**: a rung
+re-matching an ability had been assuming the subject was its own
+controller's, which fired "another artifact you control" off the
+opponent's. And a mandatory own-board pick's Cancel now gives up the
+cheapest — `autoPick` is the request's to state.
+
+**E11a (the graveyard-pick family) landed 2026-08-22:** merged corpus
+**244/310 (78.7%)** — **Kroxa and Kunoros, COMMANDER #2, executes
+whole** (Simic 62, deck-4 69/88). Non-battlefield "targets" are
+resolution-time picks (CR 115.10c: no ward/hexproof off-battlefield).
+The "enters or attacks" compound fires both halves (the attack half was
+silently dropped); the reflexive gate (whenYouDo, CR 603.12) chains
+exile-five → the mandatory return over the live post-exile pool,
+declining skips the reflexive half. Academy Ruins through
+decisionServedActivated (the activated twin of the shared answer,
+report taught same-commit). Review fix: RUNG_ONLY_EFFECT_KINDS is ONE
+exported list (spell guard + toMutations head + the shape helpers) —
+the compiled-ability rung had been guarding nothing. Natural attack
+path driven.
+
+**E10a (the villainous choice) landed 2026-08-22:** merged corpus
+**243/310 (78.4%)** — **Dr. Eggman, deck 1's COMMANDER, executes whole**
+(deck A 78/90). Missy honest over "chaos ensues"; Davros needs a
+lifeLostThisTurn tracker (named); Valeyard declared. The review's
+headline lesson, worth its weight: **scenario drives prove the RUNG,
+only the natural path proves the DELIVERY** — the endStep scan's
+each-opponent excision matched Eggman's EFFECT text and silently
+swallowed the whole ability in real play while three scenario drives
+passed green; the excision now targets only the possessive trigger
+condition (Sheoldred pinned), and the natural path is driven. Also:
+puts resolve at APPLY time (PUT_FROM_HAND) — a rung-time precompute
+raced the pre-draw in its own option list.
+
+**E9b (reveal-top-and-route) landed the same day — E9 COMPLETE:** merged
+corpus **242/310 (78.1%)**. Coiling Oracle's trio → ONE deterministic
+REVEAL_TOP_ROUTE mutation, inline; Chaos Warp via registry on the same
+verb (empty-library boomerang driven). Risen Reef declared deferred
+(compound observer + may). Review fixed six — four shared one cause,
+closed at the SOURCE: parseEffectAtoms re-reads a partial/optional trio
+as unparsed so every 'unparsed'-keyed acceptor refuses with no list to
+drift; a commander tucked by Chaos Warp takes the command zone per CR
+903.9b (MOVE_CARD learned to:'commandZone' — a library-buried commander
+is unrecoverable in this engine); the entry's ownership answer now IS
+ownerOf.
+
+**E9a (put-land-from-hand) landed the same day:** merged corpus
+**240/310 (77.4%)**, Simic floor 60 → 61. Growth Spiral (spell shape,
+the pay-gate escape; pre-atoms at dispatch) + Cultivator Colossus (the
+repeat pick loop, fresh remount per iteration; the AI never draws into
+deck-out). The pick pool became a live `filterTypes` filter — frozen
+ids missed the land the draw just added. Review fixed four: forced-
+tapped puts now still fire land-entry ABILITIES (karoo bounce, surveil
+— they were silently dropped; only the tapped-ness decisions evaporate
+under the force); pendingLandRequests joined pendingDecisionOf (the AI
+queue raced an open shock modal); targeted pre-atoms refuse in
+solePutLandShape AND solePayGateShape (targetId-null half-resolution,
+latent); the priority loop's deps lacked isBrainstorming — the second
+stacked landfall trigger stranded forever (the Colossus + Provisioner
+pairing found it). Plus the chooseOne double-click double-apply,
+ref-guarded. Star P/T CDAs remain pre-existing (task-chipped).
+
+**E8c commit 3 (Burning-Rune Demon's split search) landed the same day:**
+merged corpus **238/310 (76.8%)** — **E8's opponent-picker family is
+COMPLETE** (all six members). Exactly-two + not-named + distinct-names
+as their own `searchTwoSplit` shape (parseSearchSpec structurally
+refuses all three); the player searches through LibrarySearchModal's new
+`reveal` slot (`notName`/`distinctNames` filters, `exact` Confirm gate),
+the AI splits lower-mana-value-to-hand; the AI searches its two biggest
+distinct names and the player splits via Z5 chooseOne with precomputed
+outcomes. Review: zero confirmed findings. Both directions driven in the
+real modal.
+
+**E8c commit 2 (the per-player choose-and-destroys) landed the same day:**
+merged corpus **237/310 (76.5%)** — Chaos Defiler and Demonic Junker up,
+Nautiloid Ship honestly down. Defiler's "enters or dies" needed
+`triggerEventsOf` (first-match order had made it dies-only) and the dies
+selfMatches compound; Junker needed `vehicle` as a self-noun and chains
+two declinable picks with the counter rider on the own side. The review's
+three confirmed finds fixed: the chained pick now REMOUNTS the modal per
+request (stale picked state had made request B unusable — caught clicking
+the real UI, the dev verbs bypass modal state); the exile template refuses
+ZONE nouns (Nautiloid's graveyard-exile had the AI exiling a battlefield
+permanent; Return to Nature's graveyard mode was the same lie — Elvish
+floor 67 → 66 declared, E11's graveyard targeting wins both back); warded
+cross-side creatures are WITHHELD from pick candidates (the request
+channel cannot charge the ward tax yet — named follow-up). Newly-live and
+verified correct: Stitcher's Supplier, Ashen Rider, Reaver Titan.
+
+**E8c commit 1 (the two Gearhulk decisions) landed the same day:** merged
+corpus **237/310 (76.5%)**. Oildeep Gearhulk (peek the opponent's hand,
+may pick, owner discards-then-draws) on the new `pendingCardPick`
+game-state request — CostChoiceModal with the AI's hand face up, AI
+policy takes the highest mana value; Combustible Gearhulk's punisher on
+the Z5 channel with the mill outcome precomputed and the label hiding
+the number (the opponent chooses blind), AI denies the draw above 9
+life. `RUNG_ONLY_KINDS` now refuses spells carrying any rung-owned
+decision atom. `scenario.js` stack entries accept `etbTrigger: true`.
+**The rule this milestone extended, learned the third time and now
+structural: the game-state decision requests must hold EVERYTHING, not
+just the step funnel.** The review reproduced two stacked Oildeep
+triggers where the second resolved behind the open modal and silently
+overwrote the first; one shared predicate (`pendingDecisionOf` over
+discard/look/keepSacrifice/cardPick) now gates stack resolution,
+priority passing, the automation effects and the AI queue — and sits in
+their effect deps so answering wakes the loop. Driven proof both ways.
+Deferred with a name: per-ability trigger stacking (a card with an
+inline-emitting sibling and a refused decision sibling drops the
+decision — no corpus card has that pairing today; see docs/milestones/four-decks-060.md).
+
+**E7b (any-target damage + player targets) landed the same day:** merged
+corpus **235/310 (75.8%)**. Terror of the Peaks and Bloodgift Demon ride
+the Z5 chooseOne channel. Two new machines: `DAMAGE_CREATURE` (marked
+non-combat damage, CR 120.3 — lethal check, indestructible, dies, wears
+off at end of turn; combat damage does not stack with marks, documented)
+and **the etb event became 'observed'** — another-creature-enters
+listeners had never fired at all under subject mode. Flayer of the
+Hatebound honestly refused: zone-qualified "enters from your graveyard"
+is unreadable (probed: over- AND under-fires), excluded via the shared
+decisionServedTrigger answer.
+
+**E8b (the opponent's keep-sacrifice choice) landed the same day:** merged
+corpus **233/310 (75.2%)**. Archfiend of Depravity end to end — AI keeps
+its biggest, the player gets the keep-picker, sacrifices fire `dies`.
+The rule it re-taught, now twice-learned: **a decision the step funnel
+cannot see is a decision the game walks over** — the request rides GAME
+state (`pendingKeepSacrifice`), held by the funnel and save-resumable.
+The report learned the decision-served trigger shapes (the ELEVENTH
+ask-shape) in the same commit.
+
+**E8a (controller pay-gates) landed the same day:** merged corpus **230/310
+(74.2%)**. "You may pay {2} / discard two. If you do, <effect>" is a
+payGate + ifYouDo shape only the pay rung serves — player prompt (with
+auto-decline when unaffordable), AI pays-when-able, decline always logged.
+Thrilling Discovery browser-verified whole; Mirrorworks mints a copy-LITE
+token from the triggering card's snapshot (now recorded on every stacked
+trigger). The 0.3.3 U4 refusal pins updated to assert the new ownership.
+Mind's Eye deferred by name: no draw event exists on the bus.
+
+**E7 (triggers that target) landed the same day:** merged corpus **229/310
+(73.9%)**. A targeted compiled trigger stacks (inline emission cannot
+ask) and the new resolution rung aims it: player via the click flow —
+whose regex now reads the ORIGINAL card's text, fixing targeted ETB
+triggers skipping to the enactor untargeted — AI picks its own target.
+"Up to one" declines are a real answer. Noxious Gearhulk executes whole
+(browser-verified: destroy + toughness gain, no LLM); tapped Powerstone
+tokens exist. E7b (player targets + subject-power amounts: Bloodgift,
+Terror of the Peaks, Flayer) declared, rides with E8.
+
+**E6 ("can't be blocked") landed the same day:** merged corpus **227/310
+(73.2%)** — a declared honest regression with the release's biggest catch:
+widening the partial-claim check exposed **Combat Research applying its
+"as long as … legendary" pump UNCONDITIONALLY and Thran Power Suit's
+for-each pump applied as flat +1/+1** (both live mis-executions in the
+deck B, now refused by the report; the engine-side ATTACH_RE
+all-or-nothing fix is named follow-up work). Unblockable is real in three
+forms (statics grant / granted flag / own standalone sentence), qualified
+forms deliberately excluded, blocks refused AT DECLARATION with a log
+line; the scenario loader gained `attachedToName`.
+
+**E5 (mill + scry/surveil served) landed the same day:** merged corpus
+**230/310 (74.2%)**; floor **Elvish 68 → 67** — a DECLARED honest
+regression: the new rule-9 guard at the trigger level (an ability with an
+unreadable sibling refuses whole, mirrored into the report's probe in the
+same commit) caught **Elvish Warmaster making a token on EVERY Elf
+entry** against its printed "only once each turn", and would have caught
+Cemetery Tampering milling three while dropping its hideaway payoff.
+`MILL` is pure state; `LOOK_TOP` leaves `pendingLookRequest` on game
+state for the player (autosave-safe; browser-verified) and uses the
+scry-land policy for the AI. Emry, Stitcher's Supplier, Doom Whisperer,
+Perpetual Timepiece, Simulacrum Synthesizer execute. Overlord of the
+Balemurk deferred by name (RECURSION_TO_HAND needs the E2-style
+registry guard first).
+
+### The rule this session adds
+
+**Feed scoping is not ability scoping.** A bus can select which CARDS see an
+event, but a card is a bag of abilities with different scopes — Sheoldred
+carries "your upkeep" and "each opponent's upkeep" in one text box. The
+predicate that fires an ability must read THAT ability's wording;
+"the feed already scoped it" is exactly how the wrong half fires on the wrong
+step, in whichever direction the feed didn't think about.
+
+---
+
+## 2m. 0.6.1 — "The Table You Sit Down At": the front of the app — SHIPPED 2026-08-22 (v0.6.1)
+
+The engine had been the whole project for five releases; the screens around it
+had not been touched since 0.2. 0.6.1 is a UI milestone with no engine changes
+at all, scoped from one sitting with the app rather than from measurement.
+
+| Milestone | What it did |
+|---|---|
+| **F1** | One home screen. The splash page, the two-textarea importer and the separate "choose commander" screen collapse into `HomeScreen.jsx`: your side left, opponent right, start button bottom. Fits 100vh with no page scroll. |
+| **F2** | `DeckBoxModal.jsx` — the deck box is a real shelf now: saved decks with rename/delete, the built-ins, and a paste panel with **Save to deck box** / **Save & use**. `deckLibrary.renameDeck` added. |
+| **F3** | Decks resolve against Scryfall **when they are picked**, not when the match starts, which is what lets the commander picker live in the deck slot. Pipeline extracted to `services/deckImport.js`; name correction moved to `FixNamesModal.jsx`. |
+| **F4** | `services/opponents.js` — seven planeswalkers (Jace, Liliana, Chandra, Nissa, Teferi, Saheeli, Elspeth). One entry carries the LLM persona prompt, the Practice-Mode banter and taunts, the greeting, the accent colour and the blurb. `gemini.js` reads all of it from there; the old four hard-coded `switch` personalities are gone. |
+| **F5** | The chosen opponent is stored **in `gameState.opponentId`**, so a resumed match faces the same planeswalker. Their portrait is the nameplate above their battlefield, a watermark across their half of the table, the phase-ribbon avatar, and the loser's face on the game-over screen. The Khan is the *player's* icon now. |
+| **F6** | `AIConsole.jsx` deleted — "Strategist Core" and "Cognitive Analytics Feed" are gone, thought-process output with them. Everything the opponent says goes to **Table Talk**, which inherits the space. "Tabletop Action Console" → "Game Log". |
+| **F7** | First-run wizard: `SetupWizard` gains a `firstRun` mode with a welcome panel and a "what you'll see next" panel around the existing provider steps. Opens by itself when nothing is configured. |
+| **F8** | Company/copyright/bug-report furniture removed from the UI, README and this document. `appInfo.js` is version data only. |
+
+**Portraits are pending art.** `src/assets/planeswalkers/<id>.png` is picked up
+automatically by `services/portraits.js` (`import.meta.glob`, so Electron's
+`file://` origin gets a rewritten URL — a `/public` path would not). Any id
+with no file falls back to a monogram sigil on the walker's accent colour, so a
+half-filled folder is fine and the app never renders a broken image.
+
+**One thing this surfaced rather than caused:** both preset decks were **101
+cards**, one over a legal Commander deck. The old importer displayed *line*
+count (78), which hid it; the new slot shows the expanded count. Seventeen
+releases old, and fixed in §2n below.
+
+---
+
+## 2n. 0.6.1 — the two preset decks were 101 cards — FIXED, shipped in v0.6.1
+
+Both shipped decklists in `src/services/presetDecks.js` expanded to **101
+cards**. Each list includes its commander and `initializeGame` filters that
+line out of the library (`gameEngine.js:49`), so every Practice Mode game on
+a shipped deck dealt a **100-card library behind a commander instead of 99** —
+one card over a legal Commander deck.
+
+**Root cause: v0.2.0's "special lands (N5)".** That commit added
+*two* nonbasic lands to each preset and paid for only *one* — Elvish gained
+`Underground Mortuary` and `Verdant Catacombs` against `14 Forest` → `13`,
+Simic gained `Hedge Maze` and `Misty Rainforest` against `13 Island` → `12`.
+Both decks were legal at v0.1.0 and 101 cards in **every tag from v0.2.0
+through v0.6.0 — seventeen releases**. It hid because each list is 78 lines
+and only its two basic-land lines carry a quantity above 1: anything counting
+lines, or counting the 78 unique names the deck reports resolve, saw a
+legal-looking deck. The file header's claim that these are "script-verified
+legal 100-card Commander decks" was the one thing about them no script had
+ever verified.
+
+**Surfaced by the 0.6.1 deck slot** (§2m), which shows a deck's expanded card
+count where the old importer showed its line count — the one number that had
+never been wrong. Note the correction to that section's first reading: the data
+was not "wrong since the presets were written", it was right at v0.1.0.
+
+**The fix is the cut that release owed — one basic land per deck, chosen against
+the pip counts rather than by taking the last line off.** Both lists ran **39 lands** on top of a
+heavy accelerant package — Elvish: 8 mana creatures/rocks + 4 land-search
+spells; Simic: 6 mana creatures + 11 land-tutor effects — so the land is what
+the deck misses least.
+
+| Deck | Cut | Why that basic and not the other |
+|---|---|---|
+| **Golgari Elves** | `12 Swamp` → **11** | 60 green pips against 22 black, and green carries the tightest cost in the deck — `Llanowar Tribe` {G}{G}{G}, plus seven {G}{G} cards. Black peaks at {B}{B} (the commander, `Sign in Blood`, `Casualties of War`) and still sees **24 sources**: 20 producing black outright, plus `Evolving Wilds`, `Terramorphic Expanse`, `Verdant Catacombs` and `Myriad Landscape`. Cutting a Forest instead would have trimmed the color three quarters of the deck's pips ask for |
+| **Simic Ramp** | `13 Forest` → **12** | Land sources were already dead even at **G 21 / U 21** — `Halimar Depths` is blue-only and cancels the extra Forest — but blue is the tighter color: the deck has **no nonland blue producer at all**, its double-pip costs are mostly instants that must be cast off lands alone, and `Blue Sun's Zenith` wants {U}{U}{U}. Green keeps 6 mana creatures and 11 effects that fetch a Forest out of the library |
+
+Both decks are now **100 cards / 38 lands**, and `coverage-report --presets`
+reports `100 cards · 78 unique resolved` for each. Executable coverage is
+unchanged — **Elvish 66/78, Simic 62/78** — because a duplicate basic was
+never a distinct rung. Gates after the fix: `npm test` 1446 passed + 1
+expected-fail / 96 files, `npm run lint` 0 errors.
+
+### The rule this fix adds
+
+**A quantity is a card count, not a line.** Every check that had ever been run
+over these lists counted names — the deck reports resolve 78 unique cards and
+say so — and a legality bug lived in the two lines where quantity and line
+count differ. Any future assertion about deck size must expand the quantities.
+
+`src/services/__tests__/presetDecks.test.js` pins it: every preset is asserted
+at 100 expanded cards, one copy of its commander, a 99-card library behind it,
+and no repeat except basic lands — through the app's own `parseDecklist`, not a
+second parser written for the test that could disagree with the one building
+the real library.
+
+---
+
+## 2o. 0.6.1 F9 — five official precons, picked by measurement
+
+The app shipped two decks, both built against this engine and both scoring
+higher on `coverage-report` than anything nobody tuned. Five official
+preconstructed decks now ship alongside them, transcribed verbatim from
+MTGJSON's deck data (never typed out by hand, never reconstructed from memory).
+
+**The field was 15 candidates, and the ranking flipped when the second number
+was added.** Executable coverage alone puts these three on top:
+
+| Deck | Executable | Commander |
+|---|---|---|
+| Animated Army | **75.0%** | Bello, Bard of the Brambles — **silent** |
+| Food and Fellowship | **73.6%** | Frodo — **silent**, and the deck has *two* commanders |
+| Blood Rites | **71.6%** | Clavileño — **silent** |
+
+*Silent* means no rung at all: nothing in Practice Mode, enactor-dependent with
+a model. Applied to the one card guaranteed to be cast every single game, that
+is a worse deck to hand someone than a lower-scoring list whose commander
+works. Six of the 15 commanders are silent (Bello, Clavileño, Atraxa, Hakbal,
+Frodo, Pantlaza) and two more parse a cost but emit nothing (Osgir, Daretti).
+
+**Selected — the best decks whose commander executes, spread across all five
+colours:**
+
+| Key | Deck | Commander | Colours | Executable | Silent | Commander rung |
+|---|---|---|---|---|---|---|
+| `prosper` | Planar Portal (AFC) | Prosper, Tome-Bound | BR | 52.0% | 12 | `abilityExecutes` |
+| `vrondiss` | Draconic Rage (AFC) | Vrondiss, Rage of Ancients | RG | 62.7% | 14 | `abilityExecutes` |
+| `osgir` | Lorehold Legacies (C21) | Osgir, the Reconstructor | RW | 68.3% | 12 | `abilityCostOnly` |
+| `nghathrod` | Mind Flayarrrs (CLB) | Captain N'ghathrod | UB | 57.3% | 24 | `statics` |
+| `greyfax` | Forces of the Imperium (40K) | Inquisitor Greyfax | WUB | 57.8% | 23 | `statics` |
+
+Osgir is the one exception to the rule above: `abilityCostOnly` is a partial,
+not a silence — the cost parses and the effect does not emit — and the deck
+around him has the best coverage and the fewest silent cards of any list whose
+commander is not fully dead. Planar Portal is the lowest-scoring deck here and
+was kept deliberately: Prosper's end-step exile is exactly what 0.6.0 E12a
+built (casting from a zone that is not your hand), and it is the most-played
+commander in the field.
+
+**Deliberately not shipped:** Elven Empire (KHC). It is a fine deck at 65.8%,
+but its commander is Lathril — already the `elves` house deck's commander, at
+84.6%. Two entries in the deck box for the same commander, one of them 19
+points worse, is a worse shelf.
+
+**The preset baseline is now seven decks**, and `--presets` scores all of them.
+The two house decks keep their trend rows; the five precons are the new
+untuned measurement, and they say something the house decks cannot: against a
+real precon the engine executes roughly **55–68%** of the non-land cards, not
+the ~80% the tuned decks report.
+
+| | house | precon |
+|---|---|---|
+| Golgari Elves | 84.6% (66/78) | |
+| Simic Ramp | 79.5% (62/78) | |
+| Lorehold Legacies | | 68.3% (56/82) |
+| Draconic Rage | | 62.7% (47/75) |
+| Forces of the Imperium | | 57.8% (48/83) |
+| Mind Flayarrrs | | 57.3% (47/82) |
+| Planar Portal | | 52.0% (39/75) |
+
+**Where the precons break, in order of how often it shows up:** saga lore
+counters (`As this Saga enters and after your draw step`), `Squad {N}`, impulse
+exile that grants permission to play (`Until end of turn, you may cast spells
+from among those exiled cards`), cost reduction (`This spell costs {N} less`),
+counter-doubling replacements (Corpsejack/Branching Evolution), and
+`this creature gets +N/+0 until end of turn` inside an activated ability. That
+list is the 0.6.2 roadmap, and it came from decks nobody wrote for this engine.
+
+---
+
+## 2p. 0.6.2 — "Precon Truth" — SHIPPED 2026-08-23 (v0.6.2)
+
+Scoped from `coverage-report --presets` over the seven decks 0.6.1 shipped.
+Full record, milestone by milestone, in `docs/milestones/precon-gaps-062.md`.
+
+| Milestone | What it did |
+|---|---|
+| **G1** | Impulse exile that grants permission to PLAY, inside a window that closes. Turn ordinals in `engine/phases`; the sweep at the turn boundary; `castableFromExile` refuses a lapsed stamp. Prosper's Mystic Arcanum, Commune with Lava. |
+| **G2** | Look at the top N, take one, bottom the rest — **not** the tutor rung: no shuffle, and the cards under the window keep their order. Harald and Elvish Rejuvenator, both in the HOUSE deck. |
+| **G3** | Dice: the roll, the outcome table, and the `diceRolled` event. Component Pouch and Vrondiss's second ability. |
+| **G4** | Modal TRIGGERED abilities, and stack targeting so a mode may target a spell. Hullbreaker Horror. |
+| **G5** | Squad. Six cards in Forces of the Imperium, the most common single shape in that deck. |
+| **G6** | **The per-ABILITY count in `coverage-report`**, plus `--abilities "<card>"` to inspect one card rung by rung. |
+| **audit** | The measure audited against the engine, then the missing events built from what it found. |
+
+### The two numbers, at release
+
+`classify` answers a question about a CARD; the ability count asks the same
+question one level down. **Steer by the second.**
+
+| Deck | CARDS | ABILITIES |
+|---|---|---|
+| Golgari Elves (house) | 87.2% (68/78) | **80.3%** (94/117) |
+| Simic Ramp (house) | 79.5% (62/78) | **71.6%** (96/134) |
+| Lorehold Legacies | 64.6% | **64.1%** |
+| Forces of the Imperium | 62.7% | **62.3%** |
+| Draconic Rage | 57.3% | **59.9%** |
+| Mind Flayarrrs | 58.5% | **52.5%** |
+| Planar Portal | 52.0% | **50.0%** |
+| playtest decks (merged) | 79.7% (247/310) | **72.5%** (421/581) |
+
+**Three of these went DOWN during the release and that was the point.** 0.3.2's
+rule, unchanged: refusing to over-claim always reads as a regression in this
+table, and it is the pass condition.
+
+### What the audit found, which is the real story of 0.6.2
+
+Every item below was invisible to the card metric and none was on the plan.
+
+- **A commander drained its own controller.** Vrondiss's "deal 1 damage to
+  ITSELF" emitted `CHANGE_LIFE` on the controller, because `toMutations` read
+  every damage target that was not an opponent or a player as "the controller".
+  Nothing could see it until G3 gave the trigger an event to fire on.
+- **Seventeen compiled triggers could never fire.** They parsed, they emitted,
+  and no event on the bus reached them. `classify` had counted them as working
+  cards since 0.3.3. Four events (`draw`, `discard`, `playFromExile`,
+  `tokenEnters`) plus `combatDamageBatch` reached eight of them; eleven remain.
+- **A whole deck's plan had never run.** Prosper's Pact Boon — "whenever you
+  play a card from exile, create a Treasure" — had no event behind it, so
+  Planar Portal's Treasure engine had never once fired. It works now, driven
+  end to end.
+- **Three cards reported executable and did nothing.** `amount: "X"` became
+  `CHANGE_LIFE` with NaN, which the applier's own `!amount` guard swallowed:
+  Scourge of Valkas, Chain Reaction and Magmaquake — two of them board wipes
+  that had never dealt a point of damage.
+- **The 101-card presets** (§2n) were the same class of finding, one release
+  earlier: seventeen releases of an illegal deck behind a count that measured
+  lines.
+
+### The rule 0.6.2 adds
+
+**A measure must know which rung owns a clause — and that now includes the
+measure itself.** The per-ability count filed `Equip {0}`, "no maximum hand
+size" and "Enchant creature" as dead on its first run, because `equipment.js`,
+`handSize.js` and `auras.js` own them and nothing had asked. All three are
+asked by RUNNING the rung rather than matching a phrase. That is the eleventh
+time this project has been bitten by the same trap and the first time the
+measure caught it the same day it was written.
+
+**And one level down: a sentence that swallowed a second clause refuses whole.**
+0.6.0 E1 applied that to statics; sentences went unchecked until now.
+
+---
+
+## 2q. 0.6.3 — "Granted Keywords" — SHIPPED 2026-08-24 (v0.6.3)
+
+**Full record in `docs/milestones/granted-keywords-063.md` (milestone prefix H); the roadmap
+lead in §5 carries the summary of H1–H7.** Scoped from one player debug log
+rather than from the roadmap, and both halves were the same mistake a rung
+apart: *a question about a game object, answered without asking which layer
+owns the answer.*
+
+### The rule this release adds
+
+**Ask the layer that owns the answer, not the object.** `hasKeyword(card, …)`
+is the wrong question whenever the keyword can be granted, and haste, shroud
+and hexproof are granted far more often than printed. Every consumer that
+decided something by a keyword — attacker legality on both sides, the vigilance
+tap, the `{T}` gate, mana-source usability, block legality, indestructible —
+now takes the statics map and asks it. H4's other half is the same rule pointed
+at data rather than code: Scryfall's `keywords` array lists what a card HAS and
+never what it GRANTS, so it is authoritative and the rules-text substring never
+was. That one change corrected 114 wrong answers across the corpus with zero
+regressions.
+
+**The corollary, which cost three of the seven milestones:** running the corpus
+finds what reading the patch does not. The adversarial pass refuted five of
+seven, and three of the defects it found were *introduced by the milestone under
+review* — H1 caused a hard combat stall in a shipped precon, H6 turned a clean
+hand-off into a half-resolution that logged success, and H7's one new working
+effect was 1 damage annihilating a planeswalker. Twice the patch looked right
+and the measurement disagreed.
+
+### What else the tag carries
+
+**The opponent roster has faces.** Seven portrait slots have existed since
+0.6.1 with nothing in them, so every opponent rendered as the monogram sigil
+fallback. `src/assets/planeswalkers/*.webp` fills them — generated art at
+768x1024 native, WebP q90 (6.6 MB of PNG becomes 677 KB). Adding an eighth
+opponent is one entry in `opponents.js` and one image file.
+
+This is content work sitting in an engine milestone's tag, which is worth
+knowing when reading the history later.
+
+---
+
+## 2r. 0.6.4 — "Any Target" — SHIPPED 2026-08-24 (v0.6.4)
+
+**Full record in `docs/milestones/any-target-064.md` (milestone prefix J).** Scoped from the
+0.6.3 follow-up list, re-verified against the working tree rather than taken on
+trust — which was worth doing, because one entry on that list was already fixed.
+
+One defect wearing three hats: **0.6.3 H4 built a targeting layer and the rung
+that most needed it never called it.** `"any target"` is a choice between a
+permanent and a face (CR 115.4), and the rung serving it read every creature on
+both battlefields with no `canTarget` call — the only targeting site in the
+engine that did not ask. Warstorm Surge offered shroud and hexproof creatures
+and offered no planeswalker at all.
+
+**Cards that now execute:** Shivan Hellkite, Sanguinary Priest (J3), Scourge of
+Valkas, Bosh, Iron Golem (J3b). Draconic Rage 37 → 39, Lorehold Legacies 50 →
+51, Forces of the Imperium 48 → 49; the other four presets byte-flat, which was
+the pass condition. Damage to a planeswalker outside combat now removes loyalty
+per CR 306.8 — the half 0.6.3 H7a left open when it stopped the rung destroying
+walkers outright.
+
+### The rules this release adds
+
+**An amount nobody can compute must refuse, not resolve.** `parseXCount` reads
+"the number of [tapped] <noun> you control" and nothing else; Bosh's amount is a
+property of the COST and travels on the stack item, and the rung refuses when no
+record arrived. No record, no number. 0.6.2 already paid for the alternative — a
+NaN amount the applier's own guard swallowed, reported as success.
+
+**Serve a shape only where its consumer can reach it.** A scry rider built for
+Alibou worked, and was reverted: its only corpus consumer is unreachable and it
+broke 0.6.2 G8's deliberate refusal. Machinery whose consumer cannot reach it is
+0.5.1's "tested but wired to nothing" class.
+
+### What the DRIVES found that the patches did not
+
+Three of this milestone's defects came from running the game, not reading the
+diff — and **two were pre-existing bugs with the same author-shape: a rule fixed
+at one call site and left at its siblings.**
+
+| | |
+|---|---|
+| **J2b** | Shivan Hellkite KILLED a 3-loyalty Daretti in one activation. A walker placed straight onto the battlefield carries its printed `loyalty` string and no loyalty COUNTERS, so `loyaltyOf` read zero. Same defect H7 shipped and H7a fixed, through a new door — and the COMBAT path had the identical hole. |
+| **J3b2** | Activating Bosh left TWO Bosh entries sharing one instanceId. `applyMutations`' resolving-spell fallback re-entered the source permanent. **0.4.2 Y1b fixed exactly this at ONE of its three call sites**; the player's non-mana path and the AI's kept passing `resolvingCard`. |
+| **Alibou** | reclassified out of J3b entirely — not an amount problem. Its trigger has no event to fire on. |
+
+### Deliberately deferred, with the reason written down
+
+**J3c — mode-gated permanent abilities.** Outpost Siege's `• Dragons —` chapter
+compiles as a `spell` ability. Making it `triggered` is nearly two lines and
+would be WRONG: it would fire whether or not the player chose Dragons — the
+over-claim direction, right half the time and silent about it. Doing it properly
+needs a mode chosen on entry, stored on the permanent, gating which abilities
+are live: the same machinery item 2c records as missing for **Class levels and
+leveler bands**, and it would unblock Barbarian Class and the Saga chapter
+family. A milestone, not a pre-tag fix, and it touches `matchTriggeredAbilities`.
+
+**J3d — an `attackBatch` event.** Alibou is "whenever one or more artifact
+creatures you control attack". The engine emits `attack` once PER ATTACKER, so
+classifying it there fires it once per attacking artifact creature. It needs an
+event fired when the declare-attackers step CLOSES, which belongs in the
+`advanceStepFrom` funnel (0.4.4's rule), not bolted onto the three per-attacker
+emission sites.
+
+---
+
+## 2s. 0.6.5 — "Staged Abilities" — SHIPPED 2026-08-24 (v0.6.5)
+
+**Full record in `docs/milestones/staged-abilities-065.md` (milestone prefix K).** Scoped from
+0.6.4's deferred J3c — "mode-gated permanent abilities, for Outpost Siege" — and
+the measurement made it four times bigger: **five cards across four decks**, all
+needing the same thing.
+
+> A permanent carries a STATE, and that state decides which of its abilities are
+> live.
+
+Outpost Siege's chosen mode, Barbarian and Warlock Class's levels, Kiora Bests
+the Sea God and Birth of the Imperium's chapters. This is the machinery 0.6.3
+recorded as missing in item 2c.
+
+Simic Ramp 61 → 62, Planar Portal 38 → 39, Draconic Rage 39 → 41, Forces of the
+Imperium 49 → 50; the three decks with no staged card did not move, which was the
+pass condition. A Saga was driven end to end on the natural path — Kraken on
+entry, chapter II after the draw step with the step HELD until it resolved,
+chapter III the turn after, sacrificed into the graveyard — and correctly ignores
+the OPPONENT's draw step.
+
+### The rules this release adds
+
+**A permanent's state decides which of its abilities exist, and exactly ONE place
+answers that.** `abilityIsLive` binds the trigger rung, `activatableAbilities`,
+`manaAbilities` and `orphanedManaAbilities`. Gating only the trigger rung would
+have left a Class's level-3 ACTIVATED ability on the click menu at level 1 — the
+one-call-site-of-three shape that cost 0.6.4 two separate bugs.
+
+**What the ENGINE can reach is a different question from what a permanent HAS.**
+`stageReachable` is a second function on purpose: the rung needs the second,
+`coverage-report` needs the first, and answering both with one would have counted
+every band and chapter as working the moment it compiled. Each of K2/K3/K4
+flipped its own machinery flag in the commit that built it, so the abilities
+re-entered the denominator in the same change that made them reachable.
+
+**Both new states are COUNTERS**, which is why they needed no plumbing: saves,
+the counter UI and the CR 614 replacement layer already work on counters.
+
+### Three defects, none of them in the plan
+
+| | |
+|---|---|
+| **K1** | Barbarian Class's LEVEL 3 trigger fired at level 1 — classified, matched, `triggerReachable` true, no level counters on the card. Practice Mode was saved only by the accident that its effect is unparsed. 0.6.3 H3 closed this for the statics rung and left the trigger rung open. The one BUG here rather than a missing feature, which is why K1 landed first and alone. |
+| **K2** | **`coverage-report` was lying in its SECOND measure.** The per-ability scorer called `decisionServedTrigger` with no reachability gate while the card-level scorer always had one — the exact drift that file's own header warns a second measure invites. Moved two numbers down, one of them unrelated to this milestone. |
+| **K4** | **The first state-based action whose condition arrives without a mutation.** This engine runs SBAs at the end of `applyMutations` and nowhere else, which is not CR 704.3. It never showed before because whatever makes a creature die is itself a mutation. Measured: a finished Saga sat on the battlefield through a full turn cycle including the opponent's combat. |
+
+### Deliberately deferred
+
+**K5 — `leavesBattlefield` as a real event.** Outpost Siege's Dragons chapter
+compiles correctly and cannot be delivered: that phrase has no event pattern.
+`dies` alone has six emission points and this needs all of them plus bounce and
+exile — miss one and the trigger fires in some places and not others.
+
+**K6 — run the SBA loop at priority (CR 704.3).** K4 works around it with a
+narrow Saga-only sweep in the step funnel, pinned by a test proving it cannot
+disturb the creature or planeswalker sweeps. The general gap is open and now has
+a measured example.
+
+Both Classes and both Sagas remain honestly flagged HALF-WORKING; their band and
+chapter EFFECTS are parser work, not more staging.
+
+---
+
+## 2t. 0.6.6 — "Priority and Departure" — SHIPPED 2026-08-24 (v0.6.6)
+
+**Full record in `docs/milestones/sba-and-leaves-066.md` (milestone prefix L).** The two
+follow-ups 0.6.5 left, taken in the order the measurement argued for rather than
+the order they were written down — K5 was carried first and demoted, because
+sweeping the presets found **exactly one** card that triggers on a permanent
+leaving the battlefield.
+
+**L1 — state-based actions where a player receives priority (CR 704.3).** This
+engine checked them at the end of `applyMutations` and nowhere else. For every
+SBA that existed before 0.6.5 the difference was unobservable, because whatever
+makes a creature die is itself a mutation — the check and its cause arrived
+together. A Saga is the first whose CONDITION arrives without one, which is how
+0.6.5 K4 found it. K4's narrow Saga-only workaround is deleted; the full loop
+runs. The cycle `priority → sba → events → priority` was broken by moving the two
+pure grant primitives to a leaf, `engine/priorityCore.js`, with priority.js
+re-exporting them so no import path changed — 0.6.3 H1's move one module over.
+
+**L2 — `leavesBattlefield`, through ONE departure funnel.** `emitPermanentLeft`
+asks both questions, `dies` (only into a graveyard, CR 700.4) and
+`leavesBattlefield` (always). `dies` alone had six emission points and a
+departure event needs all six plus the exits that are not deaths; six sibling
+additions is six chances to miss one, and an under-firing trigger is invisible.
+Draconic Rage abilities 92 → 93.
+
+### The rule this release adds
+
+**`X || default` and `if (x)` are the wrong shape for any value whose ZERO is
+meaningful.** Third time for this class. `withStartingLoyalty` guarded with
+`if (counters.loyalty)`, so a walker legitimately AT zero was re-stamped to its
+printed loyalty and made immortal — the exact failure `planeswalkers.js`'s own
+header warns about one function over, and exactly what `hasKnownLoyalty` exists
+to distinguish. 0.6.4 J2b added that guard to `damagePlaneswalker`, did not add
+it here, and in the same commit started calling this from the scenario loader,
+which is what made a latent bug reachable. While it lasted, a scenario board
+could not express a dying planeswalker at all — and scenarios are how this
+project reproduces bugs.
+
+### A test that asserts a REFUSAL is an asset, not a placeholder
+
+Two tests failed when L2 landed: 0.6.4 J3's and 0.6.5 K2's, both pinning "Outpost
+Siege cannot fire" with the reason in the comment. That is the property they were
+written for. A refusal pinned by a test announces itself the moment something
+starts serving it, instead of quietly becoming a lie. Three milestones closed one
+card — J3 built the rung, K2 made the chapter a real trigger gated on its mode,
+L2 gave the bus the event.
+
+### Deferred
+
+**L3** — `progressPhase` (services/gameEngine.js) re-implements the priority
+grant inline instead of calling `beginStepPriority`. Unfixable from inside this
+release: `gameEngine` cannot import `sba.js`, because `sba → events → gameEngine`
+is another cycle. The step boundary is covered from the Tabletop funnel meanwhile.
+
+---
+
+## 2u. 0.6.7 — "Chapters and Bands" — SHIPPED 2026-08-24 (v0.6.7)
+
+**Full record in `docs/milestones/chapters-and-bands-067.md` (milestone prefix M).** 0.6.5 and
+0.6.6 made the Classes and Sagas REACHABLE — levels and chapters exist, arrive on
+time, and gate correctly. All four then sat HALF-WORKING, because reaching an
+ability is not the same as being able to run it. This is that parser work.
+
+| card | before | after |
+|---|---|---|
+| Kiora Bests the Sea God | 2/3 | **3/3, fully served** |
+| Warlock Class | 2/5 | 3/5 |
+| Birth of the Imperium | 1/3 | 2/3 |
+| Barbarian Class | 2/5 | unchanged |
+
+**M1 — reminder text is not an ability.** The first dead row on all four cards
+was parenthesised reminder text the compiler had minted into an ability. It has
+to UNWRAP wholly-parenthesised lines, because that is how Scryfall prints a
+land's mana ability — so the split was measured: thirteen such lines in the
+corpus, eleven real mana abilities, two reminder text, and the two are exactly
+the Class and Saga lines. The discriminator is what a parenthesised ABILITY
+always has and reminder text never does: a cost separator or a mana symbol.
+
+**M2 — "each opponent sacrifices a creature of their choice"**, through the rung
+Archfiend already had. **M3 — a life-lost-this-turn tracker.** **M4 — "they don't
+untap during their controller's next untap step."**
+
+### The rules this release adds
+
+**Scope a shape by its REACH, not by the card that prompted it.** Every remaining
+clause was swept across the whole corpus before any was built; the three chosen
+touched eight card-slots across four decks and the four rejected were one card
+each. Two of those four turned out not to be parser work at all — a CR 614
+replacement effect and a new trigger event.
+
+**A shared answer, the fourth time.** "What may be picked" for a sacrifice was
+computed in FOUR places — the rung, the AI policy, the modal, the completion
+handler — and three hardcoded `creature`. Right while one card had the shape,
+wrong the moment a `permanent` printing arrived. The completion handler was the
+dangerous one: the selection means OPPOSITE things in the two printings, and
+reading one as the other sacrifices the board.
+
+### What the existing tests caught
+
+**A pinned refusal caught a silent no-op.** Teaching the parser Earth-Cult
+Elemental's sacrifice rows made them parse — and 0.6.2 G3's test failed, because
+dice rows resolve as PLAIN MUTATIONS and a rung-only atom emits nothing inline.
+The card would have rolled its die and done nothing while reporting executable.
+`diceTable` now refuses any row carrying a RUNG_ONLY kind.
+
+**The report had to be taught, again.** M3's first measurement moved nothing:
+`coverage-report` probes with a synthetic state that had no tracker, so the atom
+correctly refused at zero and the whole shape scored dead. `PROBE_STATE` supplies
+the turn trackers now.
+
+**And a correction worth keeping:** reading "not listed in the half-working
+section" as "fully served" is wrong — that list TRUNCATES. The half-working COUNT
+is the instrument.
+
+---
+
+## 2v. 0.6.8 — "One Question, Three Bugs" — SHIPPED 2026-08-24 (v0.6.8)
+
+**Full record in `docs/milestones/one-question-three-bugs-068.md` (milestone prefix N).** Scoped
+from a player's question rather than from a plan: *"does the AI believe it has to
+play a land at the beginning of MAIN1 before doing anything else? Even when it
+has a Lotus Cobra it plays a land first and loses out on the additional mana."*
+
+**The harness was not forcing it, and the model was not being dumb.** Playing the
+land first is the CORRECT play with a Lotus Cobra. Answering the question
+properly turned up three independent defects stacked, any one of which alone
+would have made the card look broken.
+
+| | |
+|---|---|
+| **N1** | `applyAiAction`'s pause contract was maintained BY HAND at `CAST_SPELL` and `ACTIVATE_ABILITY`. `PLAY_LAND` routes through `enterBattlefield`, a landfall trigger goes on the STACK, and the queue ran straight on. Now asked of the stack itself, because "which actions can stack something" is not a list anyone keeps correct. |
+| **N2** | Lotus Cobra adds "one mana of ANY COLOR" — a choice — and `toMutations` refuses every choice-shaped production. That refusal is right; what was missing is anybody to ASK. The activated half always had an asker (the click flow); a trigger has no click, so the decision rides GAME state through the chooseOne channel. |
+| **N3** | `shouldPause` was assigned inside a lazy `setGameState` updater and read on the next line, so **N1 alone changed nothing a player could see**. Closed with `flushSync`, and the toasts moved out of the updater — StrictMode was double-firing them. |
+
+For the record, the ordering question itself: no rule in the prompt, no sorting
+in the executor. Practice Mode's `dummyAi` hardcodes land-first at literally
+`// 1. Play a land`, but that is the scripted opponent, not the LLM path.
+
+### The rules this release adds
+
+**A contract stated in a doc comment is not enforced by the doc comment.**
+`applyAiAction` described its pause invariant accurately since it was written and
+maintained it at two of the branches that owed it. The fix was to ask the STACK —
+the thing the invariant is about — not to add a third branch and hope the fourth
+remembers.
+
+**A fix nothing can hear is not a fix.** N1 was correct, tested, and completely
+invisible in play. The only way to know was to drive it, and it was worth saying
+so plainly rather than reporting it as done.
+
+**Answer the question that was asked, then keep pulling.** Stopping at "no, the
+harness does not force it" would have left "the model is being dumb" as the
+accepted explanation for three real bugs.
+
+### Driven
+
+Before: land, tap a Forest, cast, and the Cobra trigger resolving afterwards
+having done nothing. After: land, `[Trigger] "Lotus Cobra": AI adds 1×{G}`, then
+the cast — paid entirely out of the trigger's mana, with all three Forests left
+untapped and zero `[Mana]` tap lines in the turn.
+`scenarios/cobra-landfall-mana.json` reproduces it.
+
+---
+
+## 2w. 0.7.0 — "Attached" — SHIPPED 2026-08-26 (v0.7.0 public, Latest)
+
+**Full record in `docs/milestones/attached-070.md` (milestone prefix P).** Scoped from the
+user's own question — *make the four playtest decks playable* — by a measurement
+fan-out over every dead-ability cluster in `deck-playtest.txt`, with three
+adversarial critics attacking the reach claims before anything was written.
+
+| | merged cards | merged abilities |
+|---|---|---|
+| baseline (v0.6.8) | 237/310 (76.5%) | 409/581 (70.4%) |
+| **after 0.7.0** | **247/310 (79.7%)** | **434/581 (74.7%)** |
+
+Per deck: deck A 78→**80** cards / 126→**131** abilities; **deck B 64→68 /
+116→127** (67.8% → 74.3%, the deck the release was scoped around); deck C 58→57 /
+88→**92**; deck D 79→**84** / 131→**137**. Preset floor: Elvish **67**, Simic 63,
+Planar Portal **40**, Draconic Rage **42**, Lorehold 50, Mind Flayarrrs **47**,
+Imperium **53** — six of seven up, and Lorehold's −1 is a live cheat removed.
+
+| | |
+|---|---|
+| **P0** | The report re-fetched all 310 names per run, so the instrument **could not be run concurrently at all** — parallel probes rate-limited each other into HTTP 429 and the loader threw on the first. Disk cache + `Retry-After` backoff, 22s → 1.9s, cold and warm output byte-identical. |
+| **P1** | **A rung that owns a CARD does not own every CLAUSE on it.** `classifyPerAbility` opened with `if (wholeCardRung) return { served: true }` for every row. Both narrowed arms ask the OWNING RUNG about the clause — the same predicate, handed a card wearing only that sentence. Five rungs it had never asked at all are asked now. |
+| **P2(a)** | A registry entry read the whole card, and the scripted rung sits ABOVE the compiled one and answers `handled: true` — so a wrong match REPLACED the card's resolution. Casting **Tezzeret** returned a free artifact and **the planeswalker never entered**; all three of **Liliana**'s loyalty abilities reanimated. `etb-tutor-to-hand` was matching **Angel of the Ruins** on its PLAINSCYCLING reminder text in a shipped precon. |
+| **P2(b)** | **Imprisoned in the Moon tapped for a free {C}** — `getManaProduction` split its line on the colon and read the QUOTED ability inside it. Exactly one card in 709 changes. |
+| **P2(c)** | **Cultivator Colossus died the instant it resolved.** The real fix already existed on an abandoned branch, complete with 31 tests, **never merged**, 79 commits behind, and recorded in the project's own memory as landed. Recovered and conflict-resolved. |
+| **P3** | **The Practice-Mode AI could not attach an Aura at all**, and `sweepOrphanedAuras` filtered on `attachedTo` being SET — so a never-attached Aura was never swept and sat on the battlefield all game, unremovable. |
+| **P4** | Two atoms with working emitters were missing from `TARGETING_KINDS`, so nothing ever aimed them. The companion `ownSideOnly` was mandatory: it is the only place the targeting vocabulary WIDENED. |
+| **P5** | The attach scan swept globally and inherited none of `staticClauses`' guards. Ancestral Mask granted +2/+2 for zero enchantments, Blackblade Reforged +1/+1 for zero lands. The keyword veto also threw away readable grants. Declared negative: −5 cards, presets untouched. |
+| **P6** | The ceiling was the RECORD's shape. `keywordParams`, `addedTypes`, `blockExcept`. Conditional attach on a CLOSED vocabulary, granted ward with its cost, `can't be blocked except by`, the hexproof longhand, and "commander" as an anthem subject. |
+| **P7** | `validateCosts` answered `{ok: true}` for **Crew 3 with zero creatures**. Five Vehicles across the decks could never attack. One seam, and crew is the first cost that is a THRESHOLD rather than a count. |
+
+### The rules this release adds
+
+**A rung that owns a card does not own every clause on it.** Five separate
+scoping clusters each found a piece of P1 and each budgeted a fifth of one fix.
+
+**An unserveable ITEM in a list is not a reason to refuse the list — but a
+CONDITION is.** P5 split 0.6.3 H3's veto in half. Dragonfire Blade's +2/+2 is
+real; *"gets +2/+2 and has flying if you control an Island"* still refuses whole,
+because the condition governs the P/T exactly as much as the keyword.
+
+**Build it, measure it, and then do not claim it if nothing reads it.** P6 built
+`addedTypes` and `nonbasic landwalk`, measured both, and excluded both from the
+coverage answer because no consumer passes the map or the board. That is the
+difference between the projected +10 cards and the delivered +6, and it is the
+right side to be wrong on. Both say in-code what would retire the exclusion.
+
+**A finished fix can be sitting on a branch.** P2(c) was scoped as a three-line
+containment and turned out to exist already, fully tested, unmerged since
+2026-08-21 — while the project's memory recorded it as shipped. Check
+`git branch -a --contains` before re-deriving anything the notes claim landed.
+
+---
+
+## 2x. 0.7.2 — "Ghost Hand" — SHIPPED 2026-08-26 (v0.7.2 public, Latest)
+
+**Full record in `docs/milestones/ghost-hand-072.md` (milestone prefix R).** Scoped from the
+user directly, and the first pure Arena-parity SURFACE milestone: coverage is
+byte-identical (250/310 · 438/580) because no engine rung changed.
+
+- **R1 — the ghost hand.** A card castable right now from another zone joins
+  the hand fan wearing that zone's chrome (orange border + "Exile" badge +
+  a tooltip naming the granter), the way Arena presents it. The list is
+  `ghostHandEntries` in `abilities.js` — a read-only surface over
+  `castableFromExile`, scanning BOTH exile piles because E12a's permissions
+  are owner-keyed. Ghosts cast/play through the SAME handlers as hand cards
+  (the 0.4.2 Y2b rule: never a second cast path), offer Cast but not Discard,
+  and never count toward hand size. `GHOST_ZONE_CHROME` already carries a
+  `graveyard` entry so flashback/escape land as a second map ENTRY, not a
+  second surface. Verified in a driven game: free-cast from own exile,
+  land-drop from the AI's pile, unstamped cards stay hidden.
+- **R2 — standard MTG labels.** "Aether Battlefield" → Battlefield, "Aether
+  Resolution Enactor" → AI Resolution, "Aether Stack" → Stack (board header
+  and the `gemini.js` prompt line). Card names and chat flavour untouched.
+- **R3 — scenarios can stamp an impulse permission.** `mintCard` whitelists
+  `castPermission` (copied, never shared) — G1 anticipated hand-built
+  scenarios reaching its read sites; now one can.
+
+---
+
+## 2y. 0.7.3 — "The May-Gate" — SHIPPED 2026-08-27 (v0.7.3 public, Latest)
+
+**Full record in `docs/milestones/may-gate-073.md` (milestone prefix S).** One approved
+milestone (the may-gate) plus SEVEN live reports from v0.7.2 play, each
+diagnosed by an adversarially-verified read-only pass before any code moved,
+and — as always — most naming a CLASS:
+
+- **S1** three whole-card-text readers lacked the P2 gate: permanents asked
+  for phantom cast-time targets; Reclamation Sage's optional ETB ran as
+  mandatory cast removal; casting Y'shtola resolved as a blink spell.
+- **S2** `observesAttack` swallowed the binding qualifier: every modern
+  self-form attack trigger fired for every attacker (15 cached cards);
+  host-bound observers fired for arbitrary attackers. Bear Umbra's
+  granted-quote trigger now fires for exactly the host.
+- **S3** "enchanted creature" had no host binding anywhere — Endless Evil
+  copied the wrong creature; now a `tokenCopyOfHost` atom, a `'host'`
+  trigger scope, and attachments serialized into the enactor prompts.
+- **S4** Chaos Channeler's pinned dice refusal retired: impulse rows are
+  TAGGED and rung-served via `selfImpulseMutation`, fanning ghosts into the
+  0.7.2 ghost hand.
+- **S5** every orphaned mana ability was triply dead (widget predicate,
+  solver exclusion, AI): a TWO-PASS solver now eats token self-sac sources
+  only when the cost is otherwise unpayable; ten applier sites consume
+  stamped entries through the one applier so `dies` fires.
+- **S6** visual identity joined the mint contract: copies carry the source's
+  art, artless tokens back-fill real printings by EXACT name, every token
+  wears a dashed frame + TOKEN badge.
+- **S7 (the milestone)** the emitter never read `optional` — 22 mays took
+  themselves, Frilled Mystic auto-countered, Vrondiss auto-self-damaged.
+  `soleMayGateShape` + one funnel refusal + a rung that asks the player and
+  judges the AI's answer off the actual emitted mutations. The corpus HELD
+  at 250/310 · 438/580 because the report was taught in the same commit.
+  Bounds recorded: registry mays and spell-tier optionals (Ponder's shuffle)
+  still auto-take.
+- **S8** pointer-drag: arrange both battlefield rows, drag-to-cast/play from
+  the fan through the SAME handlers; "battlefield array order is
+  presentation-only" is now a written invariant (reorderBattlefield.js).
+
+---
+
+## 2z. 0.7.4 — "Their Own Text" — SHIPPED 2026-08-27 (v0.7.4 public, Latest)
+
+**Full record in `docs/milestones/their-own-text-074.md` (milestone prefix T).** Six live
+reports from one evening of v0.7.3 play plus a seventh the user's debug log
+revealed. The converging theme: a card's OWN text failing to bind the card.
+
+- **T1** a trigger wrapper pushed into the graveyard as a phantom card (the
+  one direct-push site without the wrapper guard).
+- **T2** the reanimate entry's rider channel learns the GAIN twin — Sister
+  Hospitaller pays out; the wider rider class is measured and named.
+- **T3** "for as long as you control this creature" finally uses the marker
+  that existed all along (`controlSourceId`), plus the you-control half in
+  the SBA sweep. Mind Flayer's steal ends.
+- **T4** Fabricate N expands into a real chooseOne ETB (Z5-served); the
+  dies-gate accepts the long templating, waking Marionette's drain; the
+  wider stripped-reminder keyword gap is measured and listed.
+- **T5** the mute button gates the channel it names, through one choke
+  point, persisted.
+- **T6** blocker-side "can't block" and Defender enforced — the first
+  self-restriction readers in combat legality.
+- **T7** ability words no longer kill activated abilities: seven dead
+  corpus activations revived, including the player's own commander.
+
+Merged corpus deliberately unmoved; presets +5 cards / +6 abilities
+(Imperium 53→55 / 106→110 the biggest mover). Deferred with measurements:
+Laelia's exile-counter event, the reanimate rider class, the
+permanent-steal inverse, the keyword-reminder list.
+
+---
+
+## 2aa. 0.7.5 — "Anchored" — SHIPPED 2026-08-28 (v0.7.5 public, Latest)
+
+**Full record in `docs/milestones/anchored-075.md` (milestone prefix U).** Three live
+reports plus one the log sweep found. A sentence's PLACE in the card
+matters as much as its words:
+
+- **U1** the Temple detector reads the ENTRY sentence — Path of Ancestry
+  and Lorehold Campus stop scrying on ETB; the real mana-spent scry needs
+  per-mana provenance (measured, deferred).
+- **U2** the actions menu swallows its own opening gesture's second click —
+  closing BOTH "Arcane Sanctum went to the graveyard when I played it" AND
+  0.7.1's unreproducible Foreboding Ruins mystery. The swallowed click lets
+  the dblclick complete: the accidental discard becomes the play.
+- **U3** Fell the Mighty: a wipe thresholded on a target's stat now asks
+  for its target and fells only strictly-greater power. TARGETING_KINDS
+  gains `wipe`, field-disciplined so plain Wraths stay spec-less.
+- **U4** "a +1/+1 counter on EACH …" is a board sweep — Steel Overseer had
+  been buffing only itself; Avenger of Zendikar's claim is now EARNED, and
+  the coverage probe synthesizes each-filter permanents (Q2/Q4
+  generalized).
+
+Merged corpus held at 250/310 · 438/580; Imperium 55→56 / 110→111.
+
+---
+
+## 2ab. 0.7.6 — "Seen and Unseen" — SHIPPED 2026-08-28 (v0.7.6 public, Latest)
+
+**Full record in `docs/milestones/seen-and-unseen-076.md` (milestone prefix V).** Five live
+reports, one Wayland console paste, and two defects the fixes uncovered.
+
+- **V0** drag was dead on ALL of Linux: card art is an `<img>`, natively
+  draggable, so the browser's own image drag ate the gesture. It shipped
+  because S8 was verified with SYNTHETIC pointer events, which never engage
+  that path — now proven with trusted CDP input against the real app, A/B.
+- **V1** a `cardsExiled` event: Laelia's counter half was a dead claim (the
+  first new 0.6.2-audit member since that sweep). Emitted at the appliers,
+  batched per side.
+- **V2** `observesDies` gains the S2 host arm — AND combat emits casualty
+  events before its sweep, because that sweep detaches equipment and the arm
+  alone would have silenced Skullclamp entirely.
+- **V3** trigger wrappers carry the ability that fired, so Solemn
+  Simulacrum's death stops resolving its enters half (Sheoldred and Cruelty
+  of Gix, named since 0.7.0, are the same defect).
+- **V4/V4b** token copies bring their own ETBs, behind four guards
+  (Mirrorworks loop, Gruff runaway, Squad reminder, depth cap); a four-word
+  ability word had kept them all on the enactor.
+- **V5** the observer loop no longer fires a listener's own registry ETB
+  when anything else enters — a plain Grizzly Bears was making Avenger of
+  Zendikar create Plants.
+- **V6** variable-target spells (Launch the Fleet) are refused at cast, by
+  name, rather than resolving into nothing.
+
+Merged corpus 438 → **436 abilities: two DELIBERATE rule-9 drops** (Bojuka
+Bog, Nautiloid Ship losing a zone-exile over-claim), verified by a per-card
+diff to be the only rows that moved. Presets: Imperium 111 → **113**,
+Lorehold 95 → **96**.
+
+---
+
+## 2ac. 0.7.7 — "Said and Done" — SHIPPED 2026-08-28 (v0.7.7 public, Latest)
+
+**Full record in `docs/milestones/said-and-done-077.md` (milestone prefixes W, I, O, H, P).**
+One live report, eight cards, and one root cause under a third of it: **the
+enactor narrated effects it had no vocabulary to perform.** The log said
+"Player mills 4 cards" five times and the library never moved once.
+
+- **W0/W1** MILL, DAMAGE_CREATURE, EXILE_TOP and EXILE_ZONE join the enactor
+  schema and validator; six more appliers are documented in place as
+  DELIBERATELY withheld, each with its reason, so the list is an argument
+  rather than an omission.
+- **W2** CR 400.7 — a permanent returning from a graveyard is a new object;
+  entry scrubs battlefield residue, with each exclusion argued where it is made.
+- **W3** Necromancy attaches itself to what it reanimates.
+- **W4** graveyards and exile are rendered to the enactor with card IDs; an
+  unknown id is rejected with a reason instead of `console.warn`-and-continue.
+- **W5** Hideaway N expands at classification into look-N / exile-one /
+  bottom-rest, and tags the hidden card `hideawayOf`.
+- **I1/I2** Impending's REMINDER was being read as the card's ability by two
+  raw-text gates — five phantom time counters and three real `REMOVE_COUNTER`s
+  on a permanent that had none. Both gates read reminders on purpose (Vanishing
+  and Fading state their counts nowhere else), so the fix refuses a CONDITIONAL
+  entry clause and asks the printed ability first. The impending alternative
+  cost stays unimplemented, and honestly counted as such.
+- **O1/O2/O3** the Overlord's attack trigger, in three linked places: a filter
+  the template could not read, a scripted rung that would have half-served it,
+  and an atom the may-gate could not deliver. Fixing any ONE is a regression.
+- **H1/H2/H3** hideaway's upkeep payoff — the first graveyard-size condition in
+  the compiler, a `playHideaway` effect with a BOUNDED permission, and
+  `splitAtCondition`, because the mill's three cards count toward its own
+  twenty-card threshold.
+- **H4** `isLandEntryOwned` stopped claiming lands whose only special property
+  is entering tapped, which frees ten printed ETBs — including five gain-lands
+  that had never gained their life.
+- **P1** the enactor's action list had its closing note four actions early (my
+  own W1 slip, fixed before shipping) and printed counter types as a closed
+  enum the validator never enforced.
+
+- **The whole-diff review** found FOUR regressions this release introduced —
+  Haven of the Spirit Dragon becoming a no-op that eats the land, "return THIS
+  card" filtering on the word "this", the two hideaway LANDS exiling a card
+  permanently, and `GRANT_HIDEAWAY_CAST` stamping the oldest tagged card — plus
+  one older defect of exactly O2's shape (the guard was wired into one of the
+  two recursion entries, so Incarnation Technique and Extract from Darkness
+  still dropped their mills). All fixed; five false claims corrected in place,
+  including a W2 test proven VACUOUS by reversion.
+
+Merged corpus stays at **436/580 abilities, 250/310 cards** — a coincidence of
+two gains and two deliberate rule-9 drops, not a release that changed nothing.
+Cemetery Tampering 0/2 → 2/2 and Overlord of the Balemurk 0/2 → 1/2 gained
+(its Impending line stays dead on purpose); Incarnation Technique 2/2 → 0/2 and
+Metalwork Colossus 1/2 → 0/2 are refusals of clauses that were being
+half-served. Presets: Planar Portal 78 → **79**; Draconic Rage 96 → **95**
+(Spit Flame refused, Haven of the Spirit Dragon 2/3 → **3/3** gained); Mind
+Flayarrrs 91 → **90**.
+
+---
+
+## 2ad. 0.7.9 — "Say So" — SHIPPED 2026-08-28 (v0.7.9 public, Latest)
+
+**Full record in `docs/milestones/say-so-079.md` (milestone prefixes W8, X).** Two rounds of
+live play plus one question that turned out to be a bug report. The theme is
+what the engine knew and did not say.
+
+- **W8** six kinds of until-end-of-turn residue rode a zone change —
+  `tempProtection`, `haste`, the crewed `typeLine`, `skipNextUntap`,
+  `loyaltyActivatedThisTurn`, `attackingWalkerId`. The end-of-turn sweep and
+  `freshOnEntry` were duplicated prose answering one question and had drifted;
+  they are now one function in the leaf module `engine/temporary.js`. The
+  restore-then-delete pairs are the trap: flattening them into a name list
+  leaves the suite green and strands a Vehicle as a creature permanently.
+- **X1** a fetched land obeys its own entry rules. Both fetch paths routed
+  around `enterBattlefield`, and the skip discarded the whole CHOICE layer, not
+  just tapped-ness — a fetched shock land never offered its pay-2. Also closed
+  a double-landfall and a `resolveLandChoice` that charged the wrong player.
+- **X2** the VISIBLE-REFUSAL primitive: an as-enters choice the engine cannot
+  offer says so instead of being silent. Shipped as a refusal deliberately —
+  Serra's Emissary's payoff could not have honoured the answer.
+- **X3** "from A graveyard" means either graveyard. **Reanimate could never
+  take the opponent's creature**, silently, since 0.3.1. Nine corpus cards.
+- **X4** unearth and cycling stopped being offered on the battlefield.
+- **X5** the engine stops asserting effects it did not perform — the enactor
+  prompt has always forbidden it and nothing checked.
+- **X6** Faithless Looting is castable from the graveyard, scoped to exactly
+  one card because flashback's exile-on-resolution is a loop guard.
+- Plus: the player's as-enters MODE answer was written to the wrong field and
+  silently discarded, and "Smart card resolution (AI)" described the opposite
+  of its behaviour.
+
+Merged corpus 436 → **435 abilities**, 250/310 cards. One row moved and it is a
+deliberate rule-9 drop: Inventors' Fair losing a `fetch-land` claim it should
+never have had (its ability searches for an ARTIFACT and puts it in HAND).
+Presets: Planar Portal 79 → **78**, the same card; every other preset
+identical. **Deliberately not done:** impending (a milestone; every proper
+subset is worse than today) and Mesmeric Orb (specced, deferred on a real
+untap-step hang risk).
+
+---
+
+## 3. What is real now (and what still isn't)
+
+### Fixed in 0.4.0
+
+- **Priority is real.** Nothing resolves until both sides pass in succession
+  (CR 117.4), and "in succession" is enforced: any stack push restarts the
+  count, which is what makes counter wars possible.
+- **Combat has five steps**, so a trick has somewhere to be cast.
+- **The AI responds on your turn, unprompted.** Gated on `canRespond` so no
+  model round-trip happens in a window where it holds nothing castable —
+  without that gate, real priority is unaffordable.
+- **The AI holds up mana.** It declines a sorcery-speed play that would tap it
+  out over a held instant, above a three-source floor so it still develops.
+- **Practice Mode plays the same game.** Its opponent had never once cast an
+  instant on the player's turn — not even via the old button.
+
+### Fixed in 0.3.4
+
+- **Tutors work.** Search resolves through a request: the player picks in the
+  library modal, the AI picks deterministically. Destination is parsed, never
+  assumed — Demonic and Vampiric Tutor have near-identical text and put the
+  card in opposite places.
+- **Rituals add mana.** Every drop of mana used to come through
+  `getManaProduction` and the tap flow; a spell that adds mana had no verb.
+- **Pitch spells cast for free** when their condition holds. Ignoring an
+  ALTERNATIVE cost is safe (paying the printed cost is always legal); ignoring
+  an ADDITIONAL cost is cheating. Separate clause kinds.
+- **Modal spells** group their bullets and resolve only the chosen modes,
+  all-or-nothing per mode.
+- **Until-end-of-turn grants and pumps** exist, and actually wear off.
+
+### Fixed in 0.3.2
+
+- **Owner and controller are different things.** Every card carries `owner`;
+  a card leaving play goes to its owner's zone (CR 400.3) and only the
+  battlefield honors a `controller` override. `ownerOf` falls back through the
+  `instanceId` prefix so pre-0.3.2 undo snapshots and fixtures still resolve.
+- **Control change works.** `GAIN_CONTROL` moves a permanent between the
+  battlefield arrays; reversion rides on `controlUntilEndOfTurn` (end-of-turn
+  cleanup) and `controlSourceId` (SBA, for an aura dying). Act of Treason and
+  Mind Control both compile.
+- **Compiled spell text resolves.** The rung that was missing — see §2b.
+- **The AI executor is testable.** All eight AI verbs now have direct tests.
+
+### Fixed in 0.3.0
+
+- **Activated ability costs are parsed, not substring-matched.** Costs are read
+  only from the left of the colon on a single clause, and `parseCostAtoms` is
+  all-or-nothing. Before, `includes('sacrifice')` made any card whose text merely
+  contained the word destroy itself on activation, `includes('tap')` fired on
+  "enters the battlefield tapped", and **no mana was ever charged**.
+- **The AI can use its own board.** It had no `ACTIVATE_ABILITY` verb at all —
+  it never used a sac outlet, pump ability, tap-to-draw engine, or equip cost.
+- **Triggered abilities compile.** `services/triggers.js`'s 12 named entries are
+  now exact *overrides*; a card's own text supplies the rest.
+- **Planeswalkers exist** — loyalty, loyalty abilities with the once-per-turn
+  limit, death at 0, and attacking them.
+
+### Shipped bugs found and fixed along the way
+
+Each of these was live in 0.2.2 and none had a failing test:
+
+| Bug | Effect |
+|---|---|
+| `statics.js` `LORD_RE` required the literal word "creatures" | Lords granted nothing **when the offline fallback was used**. *Corrected 0.3.1:* the 0.3.0 notes claimed this broke online play too — it did not. Scryfall serves "Other Elf **creatures** you control get +1/+1", which the old regex matched; only `cardDatabase.js`'s stale wording missed. The fix is still right, the blast radius was smaller than stated |
+| Fetchlands charged life twice | Once by the old handler's `includes('pay 1 life')`, again from the fetch effect's resolution `lifeCost` |
+| A permanent could pay its own `{T}` cost with its own mana | The solver picked the source as a mana source; the log showed it tapped twice |
+| `DeckImporter.buildCompleteCard` dropped `loyalty` | Every imported planeswalker entered at 0 and died to the next SBA |
+| `toMutations` emitted `target` for `DRAW_CARDS` | The applier reads `controller` (`mutations.js:398`) |
+
+### Still not real
+
+- ~~**No save/resume.**~~ Shipped in 0.4.1 — one continuous match, autosaved
+  silently, resumed from the launch screen. Not a save *library*: there is a
+  single current-match slot, deliberately.
+- **Priority is two-player and stopless in upkeep/draw.** The machine is real
+  (CR 117.3a/b/c and 117.4), but `passedInSuccession >= 2` hardcodes a
+  two-player game, and the passive-phase automation still walks untap/upkeep/
+  draw on its own timer — so a stop set for those steps is not honoured. The
+  settings UI deliberately does not offer them. **0.4.4 A1 removed the sharp
+  edge of this** (the two paths now agree about triggers and about a non-empty
+  stack) without removing the duplication itself.
+- ~~**`canRespond` does not know about targets.**~~ Fixed in 0.4.1 X3 for the
+  shapes `getEffectTargetSpec` can read ("destroy/exile target &lt;type&gt;").
+  A spell it cannot read a spec for is still counted as respondable —
+  deliberately: silence is not evidence of "no target", and a false negative
+  here means the AI silently declines to answer.
+- ~~**The AI's ambient response window is the end step only.**~~ Closed in
+  0.4.2 Y8.
+- **Blocks are declared, not enforced at declaration beyond menace and
+  flying.** 0.4.3 moved the menace/flying checks to declaration time and gave
+  blocks visible assignment lines, but the validation is still those two
+  keywords — protection, "can't be blocked", and blocking restrictions
+  generally are not checked at all.
+- **No layer system.** `statics.js` is an anthem/grant layer, not CR 613. It has
+  **no enactor rung** — a continuous effect cannot be delegated to an LLM, so an
+  unparseable static simply grants nothing.
+- **No replacement effects** (no "enters with a counter" beyond `seedEnterCounters`,
+  no damage prevention or redirection).
+- **No cleanup STEP.** 0.4.4 A2 added the cleanup discard on the way out of the
+  end step, which is faithful for a two-player game with no cleanup triggers.
+  A card that triggers at cleanup would need the real step.
+- **Interventions stay registry-driven.** "Unless that player pays" needs a choice
+  UI, so Rhystic Study and friends remain hand-written entries.
+
+---
+
+## 4. Architecture rules that must not be relitigated
+
+These are load-bearing. Breaking one reintroduces a class of bug that took real
+time to find.
+
+1. **Costs come only from the left of the colon on one clause, all-or-nothing.**
+   Any future "let's be more lenient about costs" change reintroduces the
+   substring-matcher bugs wholesale.
+2. **There is exactly one state applier.** Effect atoms compile to the existing
+   enactor mutation vocabulary (`aiValidation.js`), never a second path. This is
+   why paying a sacrifice cost fires the `dies` event for free.
+3. **`Tabletop.jsx`'s state model, ref mirrors, and automation effect are not to
+   be rewritten.** They are load-bearing for async AI turns. Extract *around*
+   them.
+4. **The AI may only choose, never describe.** Validation re-derives every
+   ability from the card's own oracle text; the model supplies an `abilityId`.
+   It cannot invent a cost or an effect. Preserve this in any new AI verb.
+5. **`confidence: 'partial'` abilities stay activatable** — the cost is known, so
+   charge it and hand `ability.raw` to the enactor. Filtering them out throws
+   away most of the parser's value.
+6. **A planeswalker does not "die"** (CR 700.4). Its SBA must not emit the `dies`
+   event, or Blood Artist drains when a walker is destroyed.
+6a. **Mana is conserved: `solveManaPayment` owns both halves of a payment.**
+   It decides what CAN pay and it reports what that COSTS, and the two must
+   describe the same mana. The pre-float reservation had only the first half —
+   a tapped source's floating mana counted as available and was never charged —
+   and both sides got to spend it twice. Any new kind of source that is already
+   partly paid for must add its charge to `poolSpend`, never leave the caller
+   to work it out. **Test the pool AFTER, not just `ok`**: nine tests covered
+   pre-floated sources and every one of them asked only whether the cost could
+   be paid, which is why this shipped.
+7. **`normalizeCounters` drops entries at ≤ 0.** Anything that needs to tell
+   "zero" apart from "never had any" must read the raw `card.counters`. This is
+   why `hasKnownLoyalty` exists.
+8. **Owner is stamped, never inferred.** `engine/ownership.js` is the only
+   place that answers "whose card is this?", and its fallback chain
+   (`card.owner` → `instanceId` prefix → caller hint) is load-bearing for undo
+   snapshots and every pre-0.3.2 fixture. A card leaving play goes to its
+   **owner's** zone; only the battlefield honors a `controller` override.
+   Re-deriving ownership from "which array is it in" anywhere reintroduces the
+   stolen-card-in-the-wrong-graveyard bug.
+9. **A compiled spell is all-or-nothing.** One unreadable clause and the whole
+   card falls to the next rung. Half-resolving a spell is worse than
+   delegating it, and unlike an ability there is no already-paid cost to
+   waste. Equally: a template must not claim a clause it cannot execute — the
+   `wipe` filter did, and produced a silent no-op that reported success.
+10. **The priority loop must never own a window someone else drives — and it
+   must own every window nobody else does.** Three sub-rules, each of which
+   cost a real bug in 0.4.0. (a) The AI's action queue owns the AI's own
+   turn-based windows; auto-passing them races `triggerAiDecision` and skips
+   the AI's turn non-deterministically. (b) Neither side may gate the loop on
+   `isAiExecuting` — the `shouldPause` race means the queue can look idle
+   while a spell sits on the stack, and that is exactly the state that needs
+   passing through. (c) **A turn-based window closes the instant anything is
+   on the stack**, in combat exactly as in a main phase. Deferring past that
+   point hands the window to a queue that is itself waiting for the stack to
+   drain, and the two wait for each other forever. Corollary: never hand a
+   parked queue to a waker that only fires on a resolution when the
+   resolution may already have happened — re-queueing a dropped `PASS_PHASE`
+   looks like the obvious fix and hangs the AI's turn a different way.
+11. **Anything that reads the stack to make a control-flow decision must read
+   committed state, not `gameStateRef`.** The ref lags a `setGameState` in the
+   same tick. Reading `prev` inside the functional update is the fix; this is
+   the same `shouldPause` race, and it shipped as "the AI's spell resolved on
+   the player's next turn."
+12. **Match BOTH oracle templatings, forever.** Wizards reworded "CARDNAME enters
+   the battlefield tapped" to "This land enters tapped" in 2024. `cardDatabase.js`
+   is the offline fallback and old saves carry old text, so a regex that reads
+   card wording must accept both. `npm run verify-oracle` guards the fixtures
+   against the next reword; it runs in CI weekly and on push.
+
+---
+
+## 5. Roadmap
+
+**0.7.16 "Say When It Breaks" — SHIPPED 2026-08-31 (v0.7.16 public, Latest). Record in
+`docs/milestones/say-when-it-breaks-0716.md`, milestone prefixes ZO–ZP.** One
+report: *"my appimage tried to connect to an instance of LM-Studio that was not
+running. Rather than warn me, it simply did not play the game."*
+
+Two complaints, two halves. **ZO** makes the outage visible — toast, a persistent
+chip on the opponent's own nameplate, and the game log, announced once per OUTAGE
+rather than once per failure. **ZP** offers the built-in opponent so the match can
+finish, session-scoped and never written through `setAiConfig`.
+
+**The failure classes are measured in the real Chromium, not assumed.** Connection
+refused, bad DNS, TLS failure and a CORS refusal are ALL `TypeError: Failed to
+fetch` with no cause — indistinguishable by spec, so pages cannot port-scan. The
+copy therefore says what is true and lets the CONFIG supply the likely cause.
+
+**A review caught the fix telling the player the wrong thing**: a 502 whose BODY
+read "Failed to fetch upstream" classified as UNREACHABLE, i.e. a remote party
+could steer the message shown to the player. Status is read first now. It also
+caught a false outage on a local model's cold start, fixed with a two-strike rule
+for TIMEOUT only.
+
+**And 0.7.16 shipped a broken `index.html` to `main` with all three gates green** —
+the suite loads neither index.html nor Tabletop.jsx. Recorded as a standing trap.
+
+**0.7.15 "Read the Log" — on `main`, not yet tagged. Record in
+`docs/milestones/read-the-log-0715.md`, milestone prefixes ZG–ZN.** Scoped from
+one message: six observations from two real games, one question, and "take the
+AI untargeted-mode guard next", with one debug log attached.
+
+**TWO OF THE SEVEN REPORTS WERE WRONG ABOUT THEIR OWN CAUSE, and finding that
+out is most of the value of an attached log.** Ashen Rider's ETB DID fire — the
+exile happened and was simply never attributed on screen to the card that caused
+it. And crew is innocent: it persists exactly as printed, and what stranded the
+Vehicle was an attack declared a step early, which taps the creature and is then
+discarded at beginCombat without untapping. The user's OWN earlier log carries
+the same misclick survived (2026-08-28T03-46-56, entry 848).
+
+Eight changes: the death-observer gate (ZG, four wordings, 11 corpus cards),
+"When you cast this spell" having no server anywhere (ZH), Threshold reading
+the live graveyard (ZI), Palantír's punisher choice reaching the rung that
+already asks correctly (ZJ), CR 508.1 (ZK), the mode-aim polarity guard and
+`canTarget` (ZL), two defects a log sweep found unreported (ZM), and the AI's
+mulligan decision becoming visible (ZN).
+
+**The roadmap item was rescoped by its own behaviour sweep.** The polarity
+guard changes the chosen mode of ZERO cards in the cache; all 22 measured
+decision changes are `canTarget`, which the chooser never called while
+`aiValidation` enforces it — eighteen removal spells plus two modal cards were
+emitting casts the validator then rejected. `canTarget` is the fix; polarity is
+the latent guard riding along, and still the precondition for ranking.
+
+**A THIRD DOC ENTRY WAS FOUND FALSE BY MEASUREMENT:** `NEXT_SESSION.md`'s "Both
+logs were clean: zero `[Not applied]`". The attached log has three, all false
+accusations, from a wrapper check that knew about activated-ability wrappers and
+not triggered ones.
+
+**Five things stay open and are listed in the milestone record**, the sharpest
+being that an AI backend outage is INVISIBLE — nine failed calls in one game
+became "AI passes priority", and the player spent four turns against an opponent
+with no brain.
+
+**0.7.14 "Played It" — SHIPPED 2026-08-30. Record in
+`docs/milestones/played-it-0714.md`, milestone prefixes ZD-ZF.** Named for how it
+was found: three of its four defects came from DRIVING A REAL GAME against
+`google/gemini-3.7-flash`, and the fourth from a sweep that could not by
+construction have seen any of the other three.
+
+**It closes the question §1 of the handoff had asked for two releases.** Every
+fix that had never met a card now has: 0.7.12's Z2 (the draw event, including on
+the DRAW STEP — the half that had never worked in any release), Z3 and Z7;
+0.7.13's ZB, ZC and the AI-facing villainous scorer. Zero unapplied clauses and
+zero unreadable-ability lines across both games. **One row is still open:**
+Cleansing Nova's mode veto was never observably exercised.
+
+What the games found: the AI would cast a symmetric wipe that traded two of its
+own creatures for one of the player's (a regression 0.7.13 itself introduced by
+making the card compile); it spent two mana a turn on a Rip Apart mode that
+emits nothing; it could never cast 30 of the 65 instants in the corpus in ANY
+window; and the player could play two lands in a turn through a stale-closure
+read in the land gate.
+
+**A NEGATIVE RESULT IS RECORDED IN THE MILESTONE AND SHOULD NOT BE REVISITED
+without a play-strength measurement:** suppressing provider reasoning on
+gemini-3.7-flash looked like a 26x cost win on a toy prompt and measurably
+DEGRADES play on real ones (correct turn-1 land 7/7 vs 1/7, Fisher p=0.0003).
+
+**`decks/` is now a committed fixture home**, not gitignored, because two
+releases of fixes went unverified for want of a deck containing the cards.
+
+**Next candidates:**
+1. **Observe the Cleansing Nova veto** — a scenario forcing the board, which is
+   the one validation row still open.
+2. **The AI aims every targeted mode at the opponent's board** without asking
+   whether the mode is removal or a gift. Latent, and it is the landmine the ZD
+   veto is currently protecting. Closing it is the precondition for RANKING
+   modes, which is what mass bounce (Perplexing Test) is blocked behind.
+3. **The alternate-zone activation surface** (cycling from hand, flashback and
+   unearth from the graveyard) — 15 compiled-but-unreachable abilities across 15
+   cards, the largest dead-clause cluster in the EDHREC top 1000.
+4. **Adventure**, fully scoped in `docs/milestones/stacked-0713.md`. Zero
+   adventure/split/modal-DFC cards exist in any measured deck, so its value is
+   cards the user would add — ask before building.
+
+**0.7.13 "Stacked" — SHIPPED 2026-08-30. Record in
+`docs/milestones/stacked-0713.md`, milestone prefixes ZA-ZC.** Three inputs: the
+first live game against 0.7.12, "take modal next", and a screenshot of a board
+that had run out of room.
+
+**The live game says 0.7.12 HELD** — zero unapplied clauses, zero enactor
+failures, zero illegal AI actions, exact life and card-conservation arithmetic —
+**but five of its eight fixes were never exercised**, because the decks did not
+contain the cards. Z2, Z3, Z6, Z7 and Z8 still rest on unit tests. The milestone
+record names the six cards that would close that.
+
+What the game DID find, ranked as the player felt it: a villainous choice that
+did not say whose "you" it meant and **cost the player that game**; eight
+permanents unreachable behind a flex row that could never scroll; the AI's land
+lane missing its DOM anchor and blocker branch, which 0.7.12's manlands made
+matter; and Blasphemous Act counting only your own creatures.
+
+**Modal is done and the old roadmap line is retired.** It said "modalExecutes 0
+in all four decks" for five releases and mis-aimed the milestone — the rung
+exists and already served six abilities. Three atoms shipped; four candidates
+were deliberately refused with measured reasons, the sharpest being that mass
+bounce would make the AI play a five-mana blank every game until mode selection
+learns to read the board.
+
+**Identical permanents now stack, tokens and lands alike.** A stack is a VIEW,
+the identity key is a denylist of one field, and splitting is emergent.
+
+**Next candidates:**
+1. ~~**The AI's untargeted-mode selection guard**~~ — DONE in 0.7.15 ZL, and
+   rescoped by measurement. See §2ae: the polarity guard changes ZERO chosen
+   modes in the cache today; the measurable half was `canTarget`, which the
+   chooser never called while the validator enforced it (22 changed decisions
+   over 3819 rows). Ranking modes is still deferred behind the veto.
+2. **The alternate-zone activation surface** (cycling from hand, flashback and
+   unearth from the graveyard) — 15 compiled-but-unreachable abilities across 15
+   cards, and the largest dead-clause cluster in the EDHREC top 1000.
+3. **Adventure** — a four-stage milestone, fully scoped in the 0.7.13 record.
+   Honest caveat recorded there: zero adventure/split/modal-DFC cards exist in
+   any measured deck, so its value is cards the user would add.
+4. The four lane render sites (251 lines, differing by three things) want a
+   shared component — on its own, never riding a behaviour change.
+
+**0.7.12 "Read the Card" — SHIPPED 2026-08-30. Record in
+`docs/milestones/read-the-card-0712.md`, milestone prefix Z.** Scoped entirely
+from two games the user played on one day, with both debug logs attached: eight
+reports, one question, one follow-up question. Seven of the eight were real.
+
+**The single biggest finding is that a double-faced card's rules text was BOTH
+FACES glued into one string**, and `rulesText` is what every rung reads — so the
+back face was live while the front face sat on the battlefield. Three reported
+symptoms came from that one line (a mana source that produces nothing, a cast
+trigger firing on every spell, and — worst — the `[Front] ` marker defeating the
+trigger anchor, so **the first ability of every DFC in the app was silently
+dead**). Fixed at the folding site with a cache bump.
+
+The rest: the `draw` event row and the missing turn-draw emission (roadmap #1,
+and it arrived as a live bug — nine missed triggers worth nine life in one
+game); `triggerReachable` tightened so the instrument stops scoring dead
+triggers as served; Damn's overload, which reached 1 of Magic's 28 overload
+cards; the enactor's blindness to every named counter AND to effective P/T at
+all three prompt builders; the villainous choice, whose deferral outlived the
+tracker it waited for by two releases; a retry on a contentless 200; a
+`removedTypes` layer so Arixmethes can stop being a creature; and manlands.
+
+**Two entries in this document were found to be FALSE by measurement**, both
+recorded in the milestone: §1's health table (two releases stale, above) and the
+"modal is untouched, `modalExecutes` is 0" line below — the modal rung exists
+and already serves six abilities; the 0 is a per-CARD bucket artifact.
+
+**Next candidates, measured rather than recalled:**
+1. **Modal, rescoped as per-atom widening** — 17 dead abilities over 12 fully
+   dead cards, the largest coverage number available. Do NOT "build modal"; the
+   rung works. Widen one atom at a time, corpus routing sweep each.
+2. **The alternate-zone activation surface** (cycling from hand, flashback and
+   unearth from the graveyard) — 15 compiled-but-unreachable abilities across 15
+   cards, and the largest dead-clause cluster in the EDHREC top 1000.
+3. The cross-graveyard/post-mill pick, impending as a full mechanic, and the
+   legend rule.
+
+> **Starting a new session? Read `docs/NEXT_SESSION.md` first.** It is a dated
+> handoff — what to do first, what has to be DECIDED before it, and what is
+> already measured so nobody re-derives it. This section stays the standing
+> roadmap; that file is the running order. It is rewritten at each release.
+
+**0.7.10 "Asked, Not Told" — on `main`, not yet tagged. Record in
+`docs/milestones/asked-not-told-0710.md`, milestone prefix Y.** Four levers on the enactor
+rather than four more per-card fixes, in answer to *"is there a way we could
+make the enactor strong enough… without all this coding?"*: `ANIMATE_PERMANENT`
+(Y1), `GRANT_TEMP` opened to the enactor (Y2), the unapplied-clause guard
+widened to cover both (Y3), and `REQUEST_CHOICE` (Y4) — the verb for handing a
+decision back, which is the ceiling 0.7.9 X5 named and could not fix. Coverage
+unchanged and the corpus routing sweep is byte-identical, deliberately: every
+change is additive to the enactor path and no scripted rung was touched.
+**Next candidates, in order:** the `draw` event-catalog row (Mind's Eye — see
+below, and it is NOT an enactor problem), the missing turn-draw emission that
+sits under it, Mesmeric Orb, and impending as a full mechanic.
+
+**The enactor's remaining ceiling is what it can SEE**, and this release did not
+touch it: one pre-resolution snapshot, no opponent library in it, graveyard
+listings that predate any mill in the same resolution. `REQUEST_CHOICE` is
+immune by construction because its liveness check runs in the applier; nothing
+else is.
+
+**0.7.9 "Say So" — SHIPPED 2026-08-28 (v0.7.9 public, Latest). Record in
+`docs/milestones/say-so-079.md`, milestone prefixes W8 and X.** Snapshot in §2ad. **Next
+candidates:** Mesmeric Orb (specced in the handoff, deferred on the untap-step
+hang risk), the cross-graveyard/post-mill pick that Breach the Multiverse and
+Extract from Darkness both want, widening flashback past one card by patching
+the other disposal sites, and impending as a full mechanic.
+
+**0.7.7 "Said and Done" — SHIPPED 2026-08-28 (v0.7.7 public, Latest).
+Record in `docs/milestones/said-and-done-077.md`, milestone prefixes W, I, O, H, P.** Snapshot
+in §2ac. **Next candidates:** IMPENDING as a full mechanic — the alternative
+cost (the cast flow knows exactly one, overload), a type layer that can REMOVE
+a type (`effectiveTypeLine` only adds, and its statics-map argument is null at
+all six call sites), and end-step removal gated on actually having counters;
+Palantír-class punisher shapes (`solePunisher` fits exactly one card today);
+and the variable-target session V6 named.
+
+**0.7.6 "Seen and Unseen" — SHIPPED 2026-08-28 (v0.7.6 public, Latest).
+Record in `docs/milestones/seen-and-unseen-076.md`, milestone prefix V.** Snapshot in §2ab.
+**Next candidates:** the variable-target session V6 named (Layer 1 alone is
+wanted by seven cards), a graveyard-ARRIVAL event (Lorcan and Nihilith are
+dead claims of exactly V1's shape), modal abilities, and the legend rule.
+
+**0.7.5 "Anchored" — SHIPPED 2026-08-28 (v0.7.5 public, Latest). Record in
+`docs/milestones/anchored-075.md`, milestone prefix U.** Snapshot in §2aa. **Next
+candidates:** modal abilities (still 0 in the four playtest decks), the
+legend rule, Laelia's exiled-from-library event, the mana-provenance
+milestone U1 named (also unlocks Study Hall and the real Path of Ancestry
+scry), and the standing T-class follow-ups.
+
+**0.7.4 "Their Own Text" — SHIPPED 2026-08-27 (v0.7.4 public, Latest).
+Record in `docs/milestones/their-own-text-074.md`, milestone prefix T.** Six live reports
+plus one the debug log revealed, snapshot in §2z. **Next candidates, ranked
+in `docs/NEXT_SESSION.md`:** modal abilities (still 0 executing in the four
+playtest decks), the legend rule, Laelia's exiled-from-library event, and
+the T-class follow-ups (reanimate riders, permanent-steal inverse, the
+stripped-reminder keyword list).
+
+**0.7.3 "The May-Gate" — SHIPPED 2026-08-27 (v0.7.3 public, Latest). Record
+in `docs/milestones/may-gate-073.md`, milestone prefix S.** The approved may-gate milestone
+plus seven live reports, snapshot in §2y. Merged corpus deliberately
+unmoved; presets Planar Portal 40→41 / 74→78 and Lorehold 50→51 / 94→95.
+**Next candidates, ranked in `docs/NEXT_SESSION.md`:** modal abilities (still
+0 executing in all four playtest decks), the legend rule (now visibly
+reachable through token copies), the S7 bounds (the spell rung's
+mid-sequence optional — Ponder's auto-shuffle actively harms the card — and
+the AI's beneficial-target picks), and Esix's two settled-first decisions.
+
+**0.7.2 "Ghost Hand" — SHIPPED 2026-08-26 (v0.7.2 public, Latest). Record in
+`docs/milestones/ghost-hand-072.md`, milestone prefix R.** The Arena-style ghost hand (castable
+from another zone → shown in the fan in that zone's chrome), the label
+de-flavouring, and scenario support for impulse stamps. Snapshot in §2x.
+Coverage deliberately unchanged. **Next, ranked in `docs/NEXT_SESSION.md`:**
+the may-gate decision rung (C — 14 cards, two of them rules violations:
+Frilled Mystic auto-counters, Vrondiss auto-damages its own creature) is the
+strongest playability target; modal abilities (A) the strongest coverage one.
+
+**0.7.1 "Copies" — SHIPPED 2026-08-26 (v0.7.1 public, Latest). Record in
+`docs/milestones/copies-071.md`, milestone prefix Q.** CR 707 token copies (Q1–Q4) plus NINE
+fixes scoped from live play (Q6–Q10). Merged corpus 247 → **250/310 cards
+(80.6%)** and 434 → **438/580 abilities**; deck C up 3 cards and 4
+abilities before its commander does anything; **preset Mind Flayarrrs 47 → 50
+cards and 86 → 90 abilities, entirely from bug reports.** Nothing anywhere fell.
+
+**The live reports found more, and sharper, than the plan did — again.** Skulk
+and the whole evasion family were unchecked at block declaration (§3 has said so
+since 0.4.3); `ifYouDo` was missing from `RUNG_ONLY_EFFECT_KINDS` while its own
+sibling was on it, so Wharf Infiltrator's trigger was a FREE CARD;
+`combatDamageToPlayer` was still `mode: 'subject'` — the one observable event
+0.6.0 E7b's `etb` fix never reached — so four observer triggers had never fired
+for anybody, ever; `NUMBER_WORDS` stopped at twelve; and the reveal-land cycle
+was refused by an oracle INVERSION, architecture rule 12 paid for a second time
+on one file.
+
+**Two of those broke something that only an EXISTING test caught**, which is the
+transferable lesson: adding `ifYouDo` to the rung-only list broke the pay-gate
+rung, because the spell escape had been *leaning* on the omission; and moving
+combat damage to `observed` starved every registry entry that counts damage, so
+Lathril made zero Elf Warriors. Neither would have been visible in play for
+weeks.
+
+**Q5 — Esix itself — is NOT built, and `docs/milestones/copies-071.md` says what it needs
+before anyone writes a regex for it.** It is a CR 614 replacement that must ASK:
+`replaceMutation` is pure and every family in it is arithmetic, while Esix needs
+substitution, a once-per-turn gate, an optional "you may", and a creature chosen
+before the tokens exist. The precedent is `asEnters.js` (a CR 614 replacement
+that already asks through a request on game state), not the arithmetic families.
+**Two things to settle first:** who writes the once-per-turn flag (the funnel,
+not the pure function), and WHICH pick channel — the 0.7.0 scoping pass found
+the two probes proposing incompatible ones, and Esix's oracle says *choose*, not
+*target*, which points at `pendingCardPick`. **The trap to avoid is named:** the
+moment `hasReplacementEffect` learns Esix's line the report files the card
+`replacementExecutes` at 2/2, so the substitution must be wired BEFORE the regex
+lands or the report will claim the commander works while it does nothing.
+
+**0.7.0 "Attached" — SHIPPED 2026-08-26 (v0.7.0 public, Latest). Record in
+`docs/milestones/attached-070.md`, milestone prefix P.** Snapshot in §2w. Scoped from the user's
+four playtest decks; merged corpus 237 → 247/310 cards and 409 → 434/581
+abilities, with Kotis (the worst-served deck, and a 28-attach-permanent voltron
+list) going 67.8% → 74.3% of its abilities. **Five named follow-ups, each with a
+written reason and an in-code note saying what retires it:** a consumer for
+`addedTypes`; `nonbasic landwalk`'s defending-player-lands threading; a
+hand-card activation surface (serves cycling, and is the precondition for
+flashback/unearth/escape); the trigger funnel's ability identity (Sheoldred's
+each-opponent upkeep and The Cruelty of Gix's chapters I–II still resolve as
+reanimations); and P2(d)'s wipe-filter subtype rider.
+
+**Next, and it should be scoped from a fresh sweep rather than from this list:**
+CR 707 copies remain the strongest single candidate — **Esix, Fractal Bloom is
+the only dead commander of the four**, and the cluster also holds Gruff
+Triplets, Rite of Replication and Second Harvest. The 0.7.0 scoping pass found
+it claimed twice with INCOMPATIBLE decision channels (`pendingCardPick` vs
+`chooseOne`); settle the channel before scoping, and count it once. Second
+candidate: modal triggered and activated abilities, where `modalExecutes` is
+**0 in all four decks** while three of seven presets score 1–2 — the rung exists
+and the user's decks get nothing from it.
+
+**0.6.8 "One Question, Three Bugs" — SHIPPED 2026-08-24 (v0.6.8), record in
+`docs/milestones/one-question-three-bugs-068.md`, milestone prefix N.** Snapshot in §2v. Scoped
+from a player's question about whether the harness forces the AI to play its land
+first. It does not — and answering properly found three stacked defects that
+together made Lotus Cobra do nothing. Follow-up worth taking next: **Light Up the
+Stage and Theater of Horrors**, both newly reachable now that 0.6.7's
+`lifeLostThisTurn` exists.
+
+**0.6.7 "Chapters and Bands" — SHIPPED 2026-08-24 (v0.6.7), record in
+`docs/milestones/chapters-and-bands-067.md`, milestone prefix M.** Snapshot in §2u. The parser
+work 0.6.5 and 0.6.6 deferred: reminder text stops being counted as an ability,
+and three clause shapes chosen by REACH across the corpus rather than by the card
+that prompted them. Kiora Bests the Sea God is fully served; Warlock Class and
+Birth of the Imperium each gain a chapter. Follow-ups are recorded per card, and
+two of them are not parser work at all — a CR 614 replacement effect (Barbarian
+Class) and a new trigger event (Warlock Class).
+
+**0.6.6 "Priority and Departure" — SHIPPED 2026-08-24 (v0.6.6), record in
+`docs/milestones/sba-and-leaves-066.md`, milestone prefix L.** Snapshot in §2t. State-based
+actions are now checked where a player receives priority (CR 704.3) rather than
+only at the end of `applyMutations`, and a permanent's departure is announced
+through one funnel that asks both `dies` and `leavesBattlefield`. Follow-up:
+**L3**, `progressPhase` re-implementing the priority grant inline.
+
+**0.6.5 "Staged Abilities" — SHIPPED 2026-08-24 (v0.6.5), record in
+`docs/milestones/staged-abilities-065.md`, milestone prefix K.** Snapshot in §2s. Scoped from
+0.6.4's deferred J3c and four times bigger than it: a permanent's state — a
+chosen mode, a Class level, a Saga's lore count — decides which of its abilities
+are live, and one answer (`abilityIsLive`) binds every consumer. Five cards
+across four decks. Follow-ups: **K5** `leavesBattlefield` as a real event, and
+**K6** running state-based actions at priority rather than only inside
+`applyMutations`.
+
+**0.6.4 "Any Target" — SHIPPED 2026-08-24 (v0.6.4), record in
+`docs/milestones/any-target-064.md`, milestone prefix J.** Snapshot in §2r. The rung serving
+`"any target"` never called `canTarget`; damage to a planeswalker outside combat
+did nothing; and four cards never reached the rung at all. Four now execute.
+Two follow-ups leave it deliberately — **J3c** mode-gated permanent abilities
+(Outpost Siege, and the same machinery Class levels need) and **J3d** an
+`attackBatch` event off the declare-attackers funnel (Alibou). Both are recorded
+with the reason they were not rushed before the tag.
+
+**0.6.3 "Granted Keywords" — SHIPPED 2026-08-24 (v0.6.3), record in
+`docs/milestones/granted-keywords-063.md`, milestone prefix H.** Eleven engine commits,
+plus the portrait roster below. See that document's
+"Where this stands" for the release record, including the one guarantee in the
+milestone that is weaker than the rest. Scoped from one player debug
+log rather than from this list, and both halves were the same mistake a rung
+apart: a question about a game object answered without asking which layer owns
+the answer. **H1** — a keyword-only attach clause ("Equipped creature has haste
+and shroud") matched nothing in `statics.js`, and `canDeclareAttacker` read
+only the card, so Lightning Greaves had never granted anything to anybody since
+Equipment landed in 0.2.2 Q3. **H2** — the basic-land search handed its picker
+`basicOnly` and nothing else, a field the picker read only inside its
+fetch-land branch, so Migration Path fell through to `return () => true` and
+offered a 90-card library. **H3** — LORD_RE and GRANT_RE were global regexes
+over the whole rules-text blob, so an activated or triggered mass pump read as
+a permanent anthem: Elvish Warmaster and Ezuri stacked to a free +5/+5 with
+deathtouch and trample in the Golgari Elves precon. Eleven over-claims measured
+across the corpus, eleven closed, all seventeen legitimate statics unchanged.
+
+H1 and H2 move no coverage number. **H3 moves five preset decks DOWN by one
+card each, and that is the pass condition** — 0.3.2's rule again. The statics
+rung now answers `ownsStaticGrant`, which `coverage-report` asks instead of
+inferring from the compiler's ability kind, so a clause the engine stopped
+granting stops being counted. Two cards it surfaced (Pontiff of Blight, Vexilus
+Praetor) had never granted anything at all. **H4** — granted shroud and hexproof were inert for targeting, and the
+card that HANDED OUT a keyword read as HAVING it: the Greaves could not be
+Naturalized, and Dwynen read as a flier off her own Reach reminder text.
+Scryfall's `keywords` array is now authoritative — it lists what a card has and
+never what it grants — which fixed 114 wrong answers across the corpus with
+zero regressions. `docs/milestones/granted-keywords-063.md` carries the remaining follow-ups;
+granted PROTECTION and granted WARD still reach nobody, both because the
+statics record has no room for the colour or the cost, and targeted ACTIVATED
+abilities never enter a targeting session at all. **H5** closed what the
+adversarial pass found afterwards, including a hard combat stall H1 had caused:
+the AI's blocker declaration was the last caller deciding legality with raw
+substrings, and once H1 gave the damage step the statics map the two disagreed
+into blocks the player could not resolve and had not made. **H6** gave
+targeted ACTIVATED abilities the targeting session they never had — seven in the
+shipped decks silently did nothing, and Immaculate Magistrate put its "+1/+1
+counter on target creature" on ITSELF and logged success. **H6b** closed what
+the pass found in H6 — chiefly its own regression, where supplying a target made
+Hoard-Smelter Dragon emit half of itself and log the whole thing as a success.
+**H7** made the `damage` atom aim: every phrase it could not read had been
+hitting a FACE, and usually the ability controller's own — Bituminous Blast and
+Spit Flame dealt their 4 to the CASTER, and Blasphemous Act dealt 13 to whoever
+cast the wipe. **H7a** then took the target SPEC back out — the adversarial
+pass measured that adding it bought exactly one new working effect in the
+corpus and that effect was a bug (Rip Apart annihilating a planeswalker), while
+18 rows gained a spec the emitter could not serve. It also closed the landmine
+underneath: `DAMAGE_CREATURE` had no type check and `getStats` returns toughness
+0 for a card with no printed P/T, so one damage destroyed any planeswalker or
+artifact outright — and it stopped `coverage-report` handing every atom a probe
+target the game never supplies, which had turned the project's own honesty
+instrument false. Six preset decks came down as a result: 12 cards and 16
+abilities were being scored on a code path no rung runs. The verification brief
+that found all of this is saved at `docs/h7-damage-brief.md`.
+
+**0.6.2 "Precon Truth" SHIPPED 2026-08-23 — record in `docs/milestones/precon-gaps-062.md`,
+milestone prefix G.** See §2p.
+
+**What 0.6.2 says about scoping the next one.** The milestones that moved the
+NUMBER (G2 +2 cards, G5 +4) were the smaller wins. The ones that moved the
+TRUTH were bigger and none of them were on the plan: a commander draining its
+own controller (G3), seventeen triggers that could never fire, three board
+wipes that had never dealt damage, and a whole deck's Treasure engine that had
+never once run. **Every one was found by measuring, and none by reading the
+roadmap.** Scope the next release from a fresh sweep, not from what is left in
+this plan's list.
+
+The named candidates still standing, in the order the evidence favours:
+
+1. **The eleven remaining orphaned triggers**, which are now eleven separate
+   problems rather than a batch — "becomes the target of a spell an opponent
+   controls", "a source you control deals 5 or more damage", cycling, "cards
+   put into exile from your library and/or graveyard", "becomes untapped",
+   "at the beginning of your first main phase", plus two attack-scoped ones
+   that also need their compilers to stop dropping a clause.
+2. **The mode and row effects three milestones deferred**: mass −2/−2 on a
+   target player's creatures, "creature type in common" X, "each player
+   sacrifices a permanent of their choice". These unblock Primaris Eliminator,
+   Skemfar Shadowsage and Earth-Cult Elemental, and unlike the plumbing they
+   are reusable outside their milestones.
+3. **`{R}: this creature gets +1/+0 until end of turn`** — a pump this
+   compiler cannot read at all, on two cards, and one of the most common
+   activated abilities printed.
+4. **Restricted mana that is not restricted.** Tainted Wood's "activate only
+   if you control a Swamp" is unenforced: `isUsableManaSource` returns true
+   either way. Same class as 0.3.1 B3's Cavern of Souls, and a rules bug
+   rather than a coverage gap.
+
+The unshipped precon candidates and their measurements are kept in
+`docs/precon-candidates/`.
+
+
+### 0.3.2, 0.3.3 — shipped
+
+R6/R7 in 0.3.2 (§2b); the spell rung filled in 0.3.3 (§2c).
+
+### ~~NEXT SESSION — the home screen, and removing dead Moxfield import~~ — DONE, 0.5.1 (§2j)
+
+**User decision, end of 2026-08-16; shipped as 0.5.1 "Deck Box" C1–C3,
+2026-08-20.** Saved decks live in `services/deckLibrary.js` (two backends,
+separate from the match slot); the Moxfield URL path and its IPC proxy are
+deleted.
+
+### The benchmark changes AGAIN after the coverage map — played decks, deduped
+
+**Decision, 2026-08-16.** Once the top-200 map is finished, the corpus becomes
+**four real Commander decks** rather than a rank list, **deduplicated into one
+pooled list**. That is a better question than EDHREC rank — it measures the
+cards that will actually be cast at a table — and it is the natural successor
+to a corpus that is nearly exhausted.
+
+Two things it needs, neither of them large:
+
+- **`coverage-report` scores each deck SEPARATELY today.** It dedupes within a
+  deck (`uniqueResolved`) but not across them, so the pooled corpus needs a
+  `--merge` flag that unions the decks first. Without it, a card in five decks
+  is counted five times and the percentage is meaningless.
+- **Moxfield LINK import is dead** — Cloudflare returns 403 to the app and we
+  deliberately do not pretend to be a browser. These have to be **text
+  exports** saved as files; the report already takes them positionally.
+
+**Renamed 2026-08-23, and the reason matters — it is the lesson, not the
+file.** It was `decks.txt`, one hyphen away from the `/deck-*.txt` ignore rule
+and therefore TRACKED: private content committed straight past an ignore rule
+whose own comment says "personal decklists". **An ignore rule that nearly
+matches is worse than none**, because it reads as protection. It is
+`deck-playtest.txt` now and the existing rule catches it — and a rule this
+close to a real filename deserves a test, not a second look.
+
+**The corpus has arrived (2026-08-21): `deck-playtest.txt` in the repo root**
+(gitignored, local only) — four decklist text exports in one file, separated by
+blank lines, each deck's commander on its first line. Referred to throughout
+this document as decks A–D. Sequencing: finish benchmarking against the EDHREC
+top-200 first, then commence full compatibility for these decks — which needs
+the `--merge` flag above plus a splitter for the blank-line multi-deck format.
+
+**Measured 2026-08-21, and the 0.6.0 plan is DRAFTED from it:
+`docs/milestones/four-decks-060.md`.** Baseline per deck (unmerged): deck A 68/90 (75.6%),
+deck B 69/87 (79.3%), deck C 52/74 (70.3%), deck D 78/100 (78.0%). Every
+non-executable card was probed against its owning rung by a five-agent
+measurement pass. Headline: three of four commanders execute by the end;
+Esix (token copies, CR 707) is the declared 0.7.0 headline. Two findings
+demand the truth pass FIRST: the coverage report lies about ~10 of these
+cards (affinity blindness, rung classification order, statics partial-claim
+over-counts, a Scryfall flavor-name loader miss), and the **reanimate
+registry mis-claims ~10 deck-4 cards at CAST** — probe-pinned: casting Kroxa
+and Kunoros hands the caster a free, costless graveyard reanimation with no
+trigger. Missy and Davros also MIS-execute every end step via misparses.
+E1/E2 fix instrument and engine before any coverage milestone aims at the
+numbers.
+
+### The benchmark changed after 0.3.3 — scope from `--top 200`
+
+Four decks, two of them the user's own, was an idiosyncratic sample.
+`npm run coverage-report -- --top 200` scores the most-played Commander cards
+instead, ranked by EDHREC play rate straight off Scryfall (no scraping). It
+runs weekly in CI beside `--presets`; the decks are now the regression floor,
+this is the roadmap.
+
+**Baseline at v0.3.4:**
+
+| | v0.3.3 | v0.3.4 |
+|---|---|---|
+| **executable, non-land** | 68/111 (61.3%) | **83/111 (74.8%)** ← steer by this |
+| executable, all 200 | 145/200 (72.5%) | 162/200 (81.0%) |
+| rank 1–50 / 51–100 / 101–200 | 88% / 80% / 61% | **94% / 88% / 71%** |
+| instants & sorceries executing | 7 | **11** |
+
+89 of the top 200 are lands, which is why the headline flatters. The rank
+gradient is the healthy shape: the most-played cards work best.
+
+Regression floor (`--presets`): Elvish **66/78**, Simic **56/78**.
+Playtest decks: A **73/87**, B **77/100**.
+
+> **Floor correction, measured 2026-08-16 during 0.4.3 Z1.** §2f recorded
+> Elvish rising to **68/78** in 0.4.2. Re-measured on v0.4.2 code it is
+> **67/78** — confirmed by stashing the 0.4.3 changes and running the report
+> against HEAD, which gave 67 both with and without them, and by
+> `npm run verify-oracle` reporting all 56 local cards still matching
+> Scryfall. The 68 was simply wrong. **The live floor is Elvish 67, Simic
+> 56**, and it is written down here because a floor that is one too high is
+> a floor that waves through the next real regression.
+
+**0.4.0 held every one of these flat, on purpose** — re-measured at W5:
+83/111 non-land, 162/200 all, 94/88/71% by rank band, Elvish 66, Simic 56.
+It taught the engine no new cards; it made 40 it already understood reachable
+by the side holding them. §1a permits this only for a structural release that
+says so up front, and `docs/milestones/priority-040.md` did.
+
+### 0.4.3 — "Choices" — SHIPPED 2026-08-16
+
+Plan: `docs/milestones/choices-043.md`. The decision channel (`engine/decisions.js`),
+opponent-directed search, the CR 510.1c damage-assignment prompt, Ponder,
+Feed the Swarm, Tireless Provisioner, and Arena-style block assignment lines.
+**93 → 98/111 non-land (83.8% → 88.3%).** See §2g.
+
+### 0.4.4 — "The Table" — SHIPPED 2026-08-16
+
+Plan: `docs/milestones/table-044.md`. Three rules the engine never had (the upkeep-trigger
+race, maximum hand size, affinity) and three places the player could not take
+over (manual trigger resolution + library tools, the judge pop-out, the
+cursor-following card preview). Coverage held exactly flat, as declared. §2h.
+
+### 0.5.0 — "Replacement" — SHIPPED 2026-08-16 (v0.5.0 public, Latest)
+
+Plan: `docs/milestones/replacement-050.md`. The CR 614 layer, as-enters choices, restricted
+mana, Herald's Horn and Roaming Throne. **98 → 102/111 (91.9%).** See §2i.
+
+### Next up — 9 non-land cards left in the top 200, and NO clusters remain
+
+Nothing left is a 3-for-1 — but 0.4.2 found that three of the 28 were blocked
+by **parser defects rather than missing features**, which the list below did
+not know. Measure the cluster before building for it, and probe the compiler
+directly against real oracle text: `compileAbilities` /
+`compiledSpellEffects` / `activatableAbilities` / `getManaProduction` will
+tell you which rung (if any) claims a card, and "no rung claims it" is a
+different and much cheaper problem than "no rung exists".
+
+In rough order, with what each actually costs — scoped during 0.4.3 rather
+than guessed at:
+
+1. ~~**Replacement effects (CR 614)**~~ — **shipped in 0.5.0.**
+
+   **Every remaining card is behind its OWN single mechanic; there is no
+   cluster left larger than one.** That is the signal to change benchmark
+   rather than keep grinding this one — see the user-decks section above.
+2. **A trigger event for the precombat main phase** — does not exist on the
+   bus at all, which is what blocks Black Market Connections (#126) more than
+   its modal does. Cheap on its own; BMC also needs a modal head that tolerates
+   a trigger prefix, and named-bullet stripping.
+3. ~~**Multi-target selection**~~ — **the machinery shipped in 0.5.2 D1**
+   (Casualties of War, from a live report): the cast flow, stack item,
+   resolution and AI path all carry plural per-mode targets now. Victimize
+   (#123) itself still needs GRAVEYARD-zone targeting — its targets are cards
+   in a graveyard, which the click-to-target flow does not offer.
+4. **Restricted mana, and one real OVER-CLAIM.** ~~Cavern of Souls, Nykthos and
+   Three Tree City all score `landEntry` = executable while their actual
+   abilities do nothing.~~ **Corrected while scoping 0.5.0 — both halves of
+   that note were wrong.** The rung is `mana`, not `landEntry`; and Three Tree
+   City and Nykthos genuinely produce their `{C}`, so they are not
+   over-counted. Nykthos is not even in this cluster — its "choose a color" is
+   inside an ACTIVATED ability, not an as-enters choice.
+   **Cavern of Souls is the real problem, and it is an over-CLAIM:**
+   `getManaProduction` offers all five colours at cost 0 while the card says
+   "spend this mana only to cast a creature spell of the chosen type", and a
+   grep for `spend this mana only` returns nothing anywhere in the codebase.
+   It is a five-colour land that pays for anything. Delighted Halfling (#149)
+   and Chrome Mox (#142) share the gap.
+5. **One card each, each behind its own machine:** Chaos Warp (#24,
+   reveal-and-maybe-play), Deflecting Swat (#70, rewriting a spell's targets),
+   Jeska's Will (#98, dynamic mana + impulse draw), Teferi's Protection (#102,
+   phasing), Mana Drain (#112, delayed triggers), Chrome Mox (#142) and
+   Delighted Halfling (#150, restricted mana + imprint).
+
+**`Tabletop.jsx` is now ~7170 lines** (0.4.0 added the priority loop and the
+stop settings UI; the *rules* went into `engine/`) — the player-action handlers, the
+combat resolver and the targeting flow are the next three extractions.
+
+### 0.4.0 — "Priority" — W1–W5 done on `main`, not yet tagged
+
+Real priority rounds per stack object, Arena-style stops and auto-pass, and an AI
+that holds up mana on its own initiative. "Ask AI to Respond" is gone. See §2e.
+
+Save/resume and the scenario sandbox editor were **cut from 0.4.0 deliberately**:
+save/resume now serialises one state shape that already includes priority
+instead of being written twice.
+
+### 0.4.1 — "Save/Resume" — SHIPPED 2026-08-16
+
+Plan: `docs/milestones/save-resume-041.md`. Continuous silent autosave of one in-progress match
+(`matchPersistence.js`, Electron IPC to `userData/saves/current.json`,
+localStorage in the browser), a Resume/New Game launch screen, and `canRespond`
+target-awareness. Only `gameState` is serialised — transient prompt/modal state
+is never mid-flight at save time, because the autosave gate refuses to fire
+while any picker is open or the AI action queue is draining.
+
+Closed the two carried 0.4.0 items: **"Pass Until Resolved"** was driven against
+a real multi-object stack, and the **AI cast instant-speed removal** in a driven
+game (canRespond → mana → cast → resolution, no button on screen).
+
+**Still open from 0.4.0, and now the honest next question about combat:**
+`aiHasResponseWindow` (`Tabletop.jsx`) only opens an ambient, empty-stack
+response window at the player's **`end` step** — not at `declareAttackers` or
+`declareBlockers`. An identical board during declare-attackers correctly
+auto-passes with no model call, so the AI's removal can only interrupt an
+attacker *after* combat damage, never before it. `generateDummyResponse` says
+"Removing X before damage" in its own thought process, which is currently not
+achievable. **A combat trick has still never been demonstrated live.** Y3
+touches this code.
+
+### 0.4.2 — "Reach" — IN PROGRESS on `main`
+
+Plan: `docs/milestones/reach-042.md`. The scenario sandbox editor was **deferred again** (user
+call, 2026-08-16) — it has now slipped from 0.3.0, 0.4.0 and 0.4.2, and its
+roadmap entry was still a bare heading with no pass condition. 0.4.2 takes the
+28 non-land top-200 cards instead, which are scoped and measured.
+
+**Unlike 0.4.0 and 0.4.1 this IS a coverage release: flat would be a failure.**
+
+| | v0.4.1 | now |
+|---|---|---|
+| non-land executable | 83/111 (74.8%) | **86/111 (77.5%)** |
+| instants/sorceries executing | 11 | **13** |
+
+Landed: **Y1a**, **Y1b**, **Y1c**, **Y2 Scenarios** (tooling — moves zero
+cards, and said so up front), **Y3**, **Y4**. See §2f.
+
+Remaining: **Y5** "unless that player pays" interventions generalised off the
+registry (Esper Sentinel — the intervention MACHINERY already exists and is
+hand-written for Rhystic Study, Mystic Remora and Smothering Tithe, so this is
+only about compiling the entry from oracle text; it also needs "first each
+turn" tracking and a cost of `{X}` where X is the source's power), and
+**Ponder**, the last of Y6, which wants the existing `ScrySurveilModal` for a
+top-3 reorder.
+
+Deliberately still out: replacement effects (Doubling Season, Hardened Scales,
+Roaming Throne) and copy effects, both CR 614/706 structural work that would
+eat a release for 3 cards.
+
+### Scenarios — how verification works from 0.4.2 on
+
+`scenarios/*.json` describes a board by **card name**; the loader resolves each
+name through the real Scryfall/`cardDatabase` path and mints its own
+`instanceId`s. A scenario therefore cannot carry stale or wrong oracle text,
+which is the §6 fixture trap designed out rather than warned about.
+
+Dev-only, stripped from `dist/` (verified):
+
+| | |
+|---|---|
+| `window.__chuckleBoot(spec)` | cold start straight into a board, from the landing screen |
+| `window.__chuckle.do.load(spec)` | swap the board mid-game; awaits the commit |
+| `window.__chuckle.do.*` | play by card NAME: `cast`, `payCost`, `attack`, `pass`, `target`… |
+| `…do.until` / `waitForPriority` / `waitForStack` | wait for a window instead of sleeping |
+| `…do.save()` | capture the current board as a spec |
+
+**Every action calls the handler the UI already calls** — a remote control,
+never a second implementation. A parallel path would verify code no player
+runs, and Y1b found a bug living *only* in the real cast flow.
+
+A full regression check is now five lines and zero clicks:
+
+```js
+const d = window.__chuckle.do;
+await d.load(spec);
+await d.waitForPriority('player');
+d.pass();
+await d.waitForStack(0);
+```
+
+**The tooling earned its keep within minutes** — see the log-clobber bug in
+§2f below, which had been eating log lines since 0.4.0 and which no unit test
+or hand-driven session had noticed.
+
+**Two bug classes this release has already surfaced, both worth carrying:**
+
+1. **Unblocking a parser can unblock a card it should still refuse.** Stripping
+   the ability word made Scute Swarm's trigger readable — and it would have
+   made a 1/1 Insect on the sixth land where the card says "a copy of this
+   creature **instead**". A CR 614 replacement in a *later sentence* rewrites
+   what an earlier one does, so the whole ability must refuse. `TOKEN_RIDERS`
+   already did this per sentence; it now also applies at the ability level.
+   Caught by an existing test that had been passing for the wrong reason.
+2. **`resolvingCard` means "this spell just finished", not "this spell is
+   being cast".** Passing it while paying a cast cost made `applyMutations`
+   drop Village Rites in the graveyard while it was still on the stack — so it
+   never resolved and never drew. No unit test covers the `Tabletop` cast
+   flow; only driving a real game found it.
+
+### Carried backlog
+
+- **Devotion** (user note, 2026-08-16) — "your devotion to a color is the
+  number of mana symbols of that color in the mana costs of permanents you
+  control". Nykthos, Shrine to Nyx needs it, and so does the whole
+  devotion archetype (Gray Merchant of Asphodel, the Theros gods). It is a
+  *counting* rule rather than a new rung: a pure function over a battlefield,
+  read by a mana ability and by X-style amounts. Not scheduled.
+- **Deep Forest Hermit** — token art not fetched from Scryfall for tokens.
+- **Hostage Taker / targeted exile-and-cast** — the enactor picks the target
+  instead of prompting the player.
+- **Cast-from-exile UI** — cards playable from exile/graveyard should appear in
+  the hand strip with an origin-zone border.
+- **Deck-import stale labels** — preset commander names persist on the deck-select
+  screen after pasting a custom list. Cosmetic.
+- **Minor:** a land can be played while the mulligan phase is still active.
+- **Cosmetic:** a redundant `[Ability/Trigger] … removed from the Stack` line logs
+  alongside a real resolution. Effect counts are correct; it is log noise.
+
+### Outside the rules engine
+
+macOS builds, auto-update, and code signing are all still absent.
+
+---
+
+## 6. Verifying changes
+
+Unit tests are necessary but have repeatedly missed shipped bugs, because a
+fixture written from memory reproduces the assumption rather than the card. **Two
+habits catch what tests don't:**
+
+1. **Build test corpora from real oracle text** in `services/cardDatabase.js` and
+   the preset decks — not from paraphrase. The Elf-lord bug survived a green
+   suite precisely because the test used Dwynen's wording instead of the deck's.
+2. **Drive a real game.** Every milestone since R2 has surfaced at least one bug
+   that no unit test caught. 0.4.0 found four this way against 860 green tests,
+   three of them in W4 alone; 0.4.2 found five more against 946.
+
+   **As of 0.4.2 this is scripted, not clicked** — load a `scenarios/*.json`
+   and drive it through `window.__chuckle.do` (see §5). The old recipe (start a
+   game, click through deck select, "Keep Hand" first or the mulligan phase
+   looks like a hang, then hand-inject state) is superseded; the mulligan
+   gotcha is designed out because a scenario never loads into that phase.
+
+   **Test against a live model, not Practice Mode.** Practice Mode is a
+   scripted opponent and no longer represents how the app is used — the
+   log-clobber bug in §2f is only visible when a real model takes seconds to
+   answer. `google/gemini-3.7-flash` is the default and costs fractions of a
+   cent per game.
+
+### Driving a game since 0.4.0
+
+**Priority is invisible in the DOM.** A deliberate stop and a deadlock look
+identical from outside, and that cost real time in W3/W4. Two dev-only mirrors
+exist for it, stripped from production by an `import.meta.env.DEV` guard
+(verified absent from `dist/`):
+
+| | |
+|---|---|
+| `window.__chuckle.state` | the live game state — read `priorityPlayer`, `passedInSuccession`, `stack` |
+| `window.__chuckleFlags` | the six flags the priority loop bails on |
+| `window.__chuckleTrace` | the loop's last 60 decisions, e.g. `main2/player/0 player stops: your main2` |
+
+A trace that ends in `ai auto-pass armed` followed by silence is a hang. One
+that ends in `player stops: your main1` is the game working.
+
+### Debug capture — for bugs that only happen against a real model
+
+The dev mirrors above need a console. **Debug capture** (settings toggle) is
+for the case that actually matters: the player hits something in a live game
+against a connected provider, which Practice Mode cannot reproduce. It records
+state transitions, every priority-loop decision, and every AI request and
+response (provider and model only — **never the API key**).
+
+"Save Debug Log" writes to `~/.config/chucklemagic/debug/` in the Electron app
+— a timestamped file plus a stable **`latest.json`**, so a bug report only has
+to say "I saved a log". In a browser it downloads instead. The toggle survives
+a reload, so a bug never has to be reproduced twice.
+
+Read it with `latest.json`; entry kinds are `session`, `state`, `priority`,
+`log`, `ai-request`, `ai-response`, `ai-error`.
+
+**Never edit a file that adds or removes a React hook while a driven game is
+running.** Vite HMR applies it, the hook count changes, `Tabletop` throws
+"Rendered more hooks than during the previous render", and the ErrorBoundary
+silently recreates the component tree — resetting the match to the mulligan
+phase mid-run. In W4 this masqueraded as a priority deadlock for several
+rounds of debugging. **A fresh tab is the only trustworthy verdict**; the
+console buffer is also retained per tab across navigations, so stale errors
+from a previous edit will still be sitting there.
+
+---
+

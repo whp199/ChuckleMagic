@@ -1,0 +1,23 @@
+{
+  "name": "burning-rune-split",
+  "note": "0.6.0 E8c-3 — Burning-Rune Demon's split search, both deciders. AI-controlled trigger (as loaded): the AI finds its two biggest distinct names (Archon 8, Bloodgift 5 — the second Demon copy and the Swamp skipped) and the PLAYER answers the chooseOne split (choose(1) sends Bloodgift to its hand, Archon to its graveyard). Player-controlled direction: flip the stack controller to 'player' at boot — LibrarySearchModal opens with the reveal slot (exactly two, distinct names, the printed name excluded); the AI's split policy puts the LOWER mana value in your hand.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Burning-Rune Demon", "Swamp"],
+    "hand": [],
+    "library": ["Doom Blade", "Archon of Cruelty", "Swamp", "Bloodgift Demon", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": [],
+    "library": ["Swamp", "Archon of Cruelty", "Burning-Rune Demon", "Doom Blade", "Bloodgift Demon"]
+  },
+  "stack": [
+    { "card": "Burning-Rune Demon", "controller": "ai", "etbTrigger": true }
+  ]
+}

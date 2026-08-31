@@ -1,0 +1,23 @@
+{
+  "name": "chaos-defiler-pick",
+  "note": "0.6.0 E8c-2 — Chaos Defiler's choose-and-destroy ('enters or dies', a controller CHOICE, not a target). The player's trigger opens a MANDATORY cardPick over the AI's nonland permanents (lands excluded; Cancel auto-picks the biggest). pickCards('Serra Angel') destroys it through MOVE_CARD so dies fires. The AI-controlled and dies-event directions are unit-tested.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Chaos Defiler", "Swamp", "Mountain"],
+    "hand": [],
+    "library": ["Swamp", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Mountain", "Sol Ring", "Serra Angel"],
+    "hand": [],
+    "library": ["Mountain", "Mountain"]
+  },
+  "stack": [
+    { "card": "Chaos Defiler", "controller": "player", "etbTrigger": true }
+  ]
+}

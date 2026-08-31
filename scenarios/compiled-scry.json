@@ -1,0 +1,20 @@
+{
+  "name": "compiled-scry",
+  "note": "0.6.0 E5 — compiled scry/surveil served by LOOK_TOP. Simulacrum Synthesizer's ETB ('When this artifact enters, scry 2') compiled since forever and did nothing: toMutations had no case. Expected: casting it leaves pendingLookRequest on game state after the ETB resolves, the ScrySurveilModal opens for the player card by card, answers move cards (bottom/keep), and the request survives an autosave because it rides game state.",
+  "turn": 3,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Island", "Island", "Island"],
+    "hand": ["Simulacrum Synthesizer"],
+    "library": ["Ancient Brass Dragon", "Island", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Forest"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

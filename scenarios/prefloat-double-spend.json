@@ -1,0 +1,23 @@
+{
+  "name": "prefloat-double-spend",
+  "note": "Older than 0.4.0 and it minted mana for BOTH sides. Tapping a source floats its mana and tags the card (floatingFrom) so the solver can re-read a floated {C} as {B}; the reservation removed that mana from the anonymous pool during the SEARCH and nothing removed it on PAYMENT. So a tapped land paid for a spell and its floating mana survived to pay for the next one -- two lands, four mana. Architecture rule 6a exists because of this, and its corollary is the point of this scenario: TEST THE POOL AFTER, not just whether the cost could be paid. Nine unit tests covered pre-floated sources and every one asked only 'ok?'. Expected: cast Llanowar Elves for {G} with two lands' worth floated, and the pool afterwards holds exactly one mana, not two.",
+  "turn": 3,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "mana": { "G": 1, "U": 1 },
+    "battlefield": [
+      { "name": "Forest", "tapped": true },
+      { "name": "Island", "tapped": true }
+    ],
+    "hand": ["Llanowar Elves", "Growth Spiral"],
+    "library": ["Forest", "Island", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "library": ["Island"]
+  }
+}

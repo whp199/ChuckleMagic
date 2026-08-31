@@ -1,0 +1,22 @@
+{
+  "name": "cobra-landfall-mana",
+  "note": "0.6.8 N1-N3. The AI holds a Forest and a Llanowar Elves, with Lotus Cobra already out. Pass the turn and watch the log order: the land enters, the Cobra's landfall trigger RESOLVES and adds a green, and only then does the AI cast — off the trigger's mana, leaving all three Forests untapped. Three separate bugs had to be fixed for that to happen. `shouldPause` was hand-maintained at CAST_SPELL and ACTIVATE_ABILITY only, so a land drop that stacked a trigger let the queue run on (N1). The flag was then assigned inside a lazy setGameState updater and read on the next line, so even a correct flag was unheard (N3, flushSync). And Lotus Cobra adds 'one mana of any color' — a CHOICE — which toMutations refuses outright, so nothing asked and nothing was added (N2). Before all three, the log read: land, tap a Forest, cast, and the Cobra trigger resolving afterwards having done nothing at all. Reported by a player who thought the harness was forcing the AI to play its land first; it never was.",
+  "turn": 6,
+  "phase": "end",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "commander": "Lathril, Blade of the Elves",
+    "battlefield": ["Forest"],
+    "hand": [],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "commander": "Aesi, Tyrant of Gyre Strait",
+    "battlefield": ["Lotus Cobra", "Forest", "Forest"],
+    "hand": ["Forest", "Llanowar Elves"],
+    "library": ["Forest", "Forest", "Forest"]
+  }
+}

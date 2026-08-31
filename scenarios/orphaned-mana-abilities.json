@@ -1,0 +1,19 @@
+{
+  "name": "orphaned-mana-abilities",
+  "note": "0.4.2 Y1c. Lotus Petal and Ashnod's Altar were owned by NO rung: getManaProduction refuses any activation containing sacrifice/pay/discard/exile (correctly -- otherwise solveManaPayment would sacrifice a creature on its own initiative to pay for a spell), and activatableAbilities excludes mana abilities (also correctly -- canRespond reads that list and a mana ability is not a response, CR 605.3). Between the two right decisions both cards did nothing at all. Expected: activating Ashnod's Altar sacrifices a creature and adds {C}{C} with NO stack push; Lotus Petal prompts for a colour first, then sacrifices itself and adds one of that colour. Rule 6a applies -- check the POOL afterwards, not just that it was payable.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Lotus Petal", "Ashnod's Altar", "Grizzly Bears", "Forest"],
+    "hand": ["Llanowar Elves"],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island", "Island"],
+    "library": ["Island"]
+  }
+}

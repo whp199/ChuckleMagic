@@ -1,0 +1,1482 @@
+// Unified trigger event bus (0.2.1 P1). Every game event runs the same
+// three-tier ladder that the five original bespoke pipelines converged on:
+//
+//   1. Registry-known card  → scripted mutations (services/triggers.js),
+//                             applied through the one mutation applier.
+//                             Names returned in `fired` (callers toast them).
+//   2. Oracle-pattern match → generic trigger stack item for the LLM enactor.
+//                             Names returned in `stacked`.
+//   3. Neither              → nothing happens.
+//
+// Adding a future event kind = one EVENT_CATALOG row + one emission point at
+// an engine choke point. No new pipelines.
+//
+// Listener modes:
+//   'subject'  — only the event's subject card listens (etb, combat damage).
+//   'scan'     — the event controller's battlefield listens (landfall, upkeep,
+//                end step).
+//   'observed' — the subject AND observers on BOTH battlefields listen (dies,
+//                cast, attack). Stack triggers push in APNAP-lite order:
+//                active player's first (so the non-active player's resolve
+//                first, per real trigger stacking).
+
+import { generateInstanceId } from '../services/gameEngine';
+import { isSaga } from './sagas';
+import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
+import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers } from './abilityTriggers';
+import { stripReminder } from './abilities';
+import { extraTriggerTimes } from './replacements';
+import { normalizeCounters } from '../services/rules';
+// 0.6.6 L1 — from the LEAF, not from priority.js: priority.js now imports
+// sba.js, and sba.js imports this file. See priorityCore.js's header.
+import { afterStackPush } from './priorityCore';
+import { applyMutations } from './mutations';
+import {
+  isLand, isShockLand, isCheckLand, isRevealLand, isKarooLand,
+  isScryLand, isSurveilLand, isFetchLand
+} from './landEntry';
+
+const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+
+const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// A genuine self-trigger reads "When[ever] <this card's name | this creature>
+// <verb>". Statics ("enters the battlefield tapped", "enters with three
+// counters") and observer triggers ("Whenever a land enters…", "Whenever
+// another creature dies…") must NOT match. Handles both oracle phrasings
+// (with/without "the battlefield") since `verb` only anchors the verb word.
+const hasSelfTrigger = (card, verb) => {
+  // 0.7.6 V4 — a keyword's REMINDER text is not a printed trigger when the
+  // keyword already has a server elsewhere. Squad's reminder says "When this
+  // creature enters, create that many tokens that are copies of it" and the
+  // mint is done by enterBattlefield's squad branch — so reading it here gave
+  // Arco-Flagellant a phantom ETB even before this release, and with V4's
+  // per-token emission it would have become 1+N phantoms per cast, each
+  // handed to the enactor with "create that many copies" in view. Narrow by
+  // design: Fabricate, Hideaway and Exploit reminders stay readable, because
+  // for those cards the reminder is the ONLY printed home of the ETB.
+  const text = String(card.rulesText || '').replace(/\(as an additional cost to cast this spell[^)]*\)/gi, '');
+  const fullName = escapeRe(card.name);
+  const shortName = escapeRe((card.name || '').split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
+  const self = new RegExp(
+    `\\bwhen(?:ever)?\\s+(?:${fullName}|${shortName}|this\\s+(?:creature|card|artifact|enchantment|permanent|land|spell|vehicle|token))\\s+${verb}\\b`, 'i');
+  return self.test(text);
+};
+const hasSelfEtbTrigger = (card) => hasSelfTrigger(card, 'enters');
+
+// ---- Observer detection for 'observed' events (dies / cast / attack) ----
+// Loose by design: tier 2 hands the oracle text to the LLM enactor, which
+// sanity-checks the details. The filters here only enforce the side words
+// ("you control" / "an opponent controls" / "you" / "an opponent") so we
+// don't spam triggers that plainly can't apply.
+
+// 0.6.0 E7b — "Whenever another creature (you control) enters" observers
+// (Terror of the Peaks). Excluded on purpose: the listener's own entry
+// (self-etb is the subject half), LAND-entry clauses (the landfall event
+// owns those — matching them here would double-fire Tireless Provisioner),
+// and side-mismatched "you control" clauses.
+const observesEtb = (listener, listenerController, event) => {
+  if (!event.subject || listener.instanceId === event.subject.instanceId) return false;
+  const clauses = (listener.rulesText || '').match(/whenever [^.\n]*?\benters\b[^.\n]*/gi) || [];
+  return clauses.some(clause => {
+    const c = clause.toLowerCase();
+    if (/\bland\b|landfall/.test(c)) return false;
+    if (/^whenever this /.test(c)) return false;
+    // 0.7.6 V4 — "another NONTOKEN artifact" (Mirrorworks) means what it
+    // says. Latent until this release, because no token ever emitted an etb;
+    // the moment one does, a Mirrorworks copy re-triggers Mirrorworks and
+    // mints another, synchronously, forever. This word is the whole guard.
+    if (/\bnontoken\b/.test(c) && event.subject?.isToken) return false;
+    const sameSide = event.controller === listenerController;
+    if (c.includes('you control') && !sameSide) return false;
+    if (c.includes('an opponent controls') && sameSide) return false;
+    // 0.7.6 review — the SUBJECT-TYPE gate every other observer already has.
+    // observesEtb was alone without one: harmless while only real permanents
+    // emitted etb, wrong the moment tokens did (V4). Measured, a Treasure
+    // token entering put +1/+1 counters on Marwyn, the Nurturer ("whenever
+    // another ELF you control enters") and a gold counter on Dragon's Hoard,
+    // deterministically. subjectTypeOf alone is not enough here because it
+    // knows card TYPES and half these clauses name a creature SUBTYPE, so
+    // the noun phrase itself is matched against the type line — the same
+    // word-wise check combatDamageWatches already uses for "a Horror you
+    // control".
+    const wantType = subjectTypeOf(c);
+    const subjectTypes = (event.subject?.typeLine || '').toLowerCase();
+    if (wantType && !subjectTypes.includes(wantType)) return false;
+    const nounM = c.match(/^whenever\s+(?:another\s+)?(?:a|an|one or more)?\s*([\w' -]{0,28}?)\s*(?:you control\s+)?enters\b/i);
+    const noun = (nounM?.[1] || '').trim();
+    if (noun && !/^(?:creature|permanent|card|token|nontoken|other)s?$/i.test(noun)) {
+      const words = noun.split(/\s+/).filter(w => !/^(?:another|other|nontoken|token)$/i.test(w));
+      if (words.length > 0 && !words.every(w =>
+        new RegExp(`\\b${w.replace(/s$/, '')}s?\\b`, 'i').test(subjectTypes))) return false;
+    }
+    return true;
+  });
+};
+
+/**
+ * 0.6.6 L2 — "Whenever a creature you control LEAVES THE BATTLEFIELD".
+ *
+ * Deliberately narrower than `observesDies` it sits beside: leaving is a
+ * superset of dying, so a listener that names a TYPE and a SIDE must have both
+ * checked or it wakes for permanents it does not watch. Outpost Siege's Dragons
+ * chapter is the only card in the corpus with this wording, and it names both.
+ */
+/**
+ * 0.6.6 L2 — THE one place a permanent's departure is announced.
+ *
+ * Every permanent that leaves the battlefield leaves for one of two kinds of
+ * reason, and both listeners have to hear about it: `dies` (only when it went to
+ * a graveyard, CR 700.4 — Blood Artist must not see an exile) and
+ * `leavesBattlefield` (always).
+ *
+ * This exists because the alternative was measured and rejected. `dies` alone is
+ * emitted from SIX places — MOVE_CARD, DESTROY_ALL, the casualty applier, the
+ * SBA sweep, combat, and the vanishing counter — and a departure event needs all
+ * of them PLUS the exits that are not deaths. Adding a second emission beside
+ * each of the six is six chances to miss one, and a trigger that fires in some
+ * of those places and not others is the under-fire shape 0.4.4 warns hardest
+ * about: invisible, and indistinguishable from the card not working.
+ *
+ * One funnel, one invariant: if a permanent left, both questions were asked.
+ */
+export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveyard = true } = {}) => {
+  let updated = state;
+  const fired = [];
+  const stacked = [];
+  if (toGraveyard) {
+    const res = emitEvent(updated, { type: 'dies', controller, subject: card }, ctx);
+    updated = res.state;
+    fired.push(...(res.fired || []));
+    stacked.push(...(res.stacked || []));
+  }
+  const res = emitEvent(updated, { type: 'leavesBattlefield', controller, subject: card }, ctx);
+  // Returns emitEvent's own shape so a caller that toasts what fired keeps
+  // working — dropping `fired` here silently loses every death-trigger toast.
+  return { state: res.state, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
+};
+
+const observesLeavesBattlefield = (listener, listenerController, event) => {
+  const text = listener.rulesText || '';
+  const line = (text.split('\n')
+    .find(l => /\bwhenever\b[^\n.]{0,80}?\bleaves the battlefield\b/i.test(l)) || '');
+  if (!line) return false;
+  const condition = (line.split(',')[0] || '').toLowerCase();
+  const sameSide = event.controller === listenerController;
+  if (condition.includes('an opponent controls') && sameSide) return false;
+  if (condition.includes('you control') && !sameSide) return false;
+  // The same type answer the compiled matcher uses, for the same reason the
+  // dies observer needs it: the bus reports EVERY permanent's departure.
+  const wanted = subjectTypeOf(condition);
+  if (wanted && !String(event.subject?.typeLine || '').toLowerCase().includes(wanted)) return false;
+  return true;
+};
+
+const observesDies = (listener, listenerController, event) => {
+  // 0.7.15 ZG review — a keyword's REMINDER text is not a printed trigger, the
+  // rule hasSelfTrigger states in its own 0.7.6 V4 comment and implements for
+  // one parenthetical only. Undying and Modular have NO server anywhere in this
+  // engine, and reading their "(When this creature dies …)" here made Flayer of
+  // the Hatebound, Scrapyard Recombiner and Haunted One — the last two through
+  // "When IT dies" and a QUOTED grant — observers of every death on the table,
+  // each pushing an unstamped phantom at the enactor. Measured: stripping
+  // reminders here silences three cards and wakes none.
+  const text = String(listener.rulesText || '')
+    .split('\n').map(stripReminder).filter(Boolean).join('\n');
+  // 0.7.4 T4 — "is put into a graveyard from the battlefield" IS the dies
+  // event in its long templating (the trigger classifier has said so at
+  // abilityTriggers.js since 0.6.x; this gate never did). Marionette
+  // Master's drain — the corpus's one card printing the long form with no
+  // "dies" — had a fully classified trigger the bus never woke.
+  // 0.7.6 V2 — "When enchanted creature dies" (Endless Evil, Dead Man's
+  // Chest) is a one-shot: the anchor demanded "whenever" and refused them
+  // outright, so they never reached the gates at all. Same widening 0.7.4 T4
+  // made one clause over.
+  const m = text.match(/\bwhen(?:ever)?\s+([^\n.]{0,60}?)\s+(?:dies|is put into a graveyard from the battlefield)\b/i);
+  if (!m) return false;
+  const clause = m[1].toLowerCase();
+  // 0.6.0 E11b review — the side words can live in a LATER clause of a
+  // COMPOUND condition ("… dies or another artifact YOU CONTROL is put
+  // into a graveyard from the battlefield", Scrap Trawler), so the side
+  // gate reads the whole trigger CONDITION — up to the comma that ends
+  // it — while the type gate below still reads only the dies clause.
+  // Reading past the comma would catch side words in the EFFECT, which
+  // say nothing about whose death this listens for.
+  // 0.7.15 ZG — the same widening 0.7.4 T4 made to the anchor above, one
+  // line down. This finder still asked for the word "dies", so for a card
+  // printing ONLY the long form the line came back empty and `condition`
+  // fell back to the bare `clause` — a fragment with no "when" and no verb,
+  // which every gate below then failed to read. Four corpus cards: Rancor and
+  // Audacity ("When this Aura is put into a graveyard from the battlefield,
+  // return it to its owner's hand") bounced themselves whenever ANY permanent
+  // died — the type gate could not save them either, since "this aura" names
+  // no gated type — plus the two Wellsprings.
+  const line = (text.split('\n').find(l => /\bwhen(?:ever)?\b[^\n.]{0,60}?(?:\bdies\b|is put into a graveyard from the battlefield)/i.test(l)) || '');
+  // …and the CONDITION starts at the TRIGGER WORD, not at the start of the
+  // line. An ABILITY WORD sits in front of it — "Battle Cannon — When this
+  // creature enters or dies" (Chaos Defiler), "Martyrdom — When this creature
+  // dies" (Sister Repentia, which SHIPS in a preset deck) — and every
+  // self-exclusion below is ^-anchored, so a prefix silently disabled the whole
+  // guard for the plain wording too. observesAttack has read CLAUSES rather
+  // than LINES since 0.7.3 S2 for exactly this reason. Slicing only ever
+  // NARROWS the condition, so the E11b side gates (which use `includes`) and
+  // the type gate read the same or less, never more.
+  const whenAt = line.search(/\bwhen(?:ever)?\b/i);
+  const condition = ((whenAt >= 0 ? line.slice(whenAt) : line).split(',')[0] || clause).toLowerCase();
+  // 0.7.6 V2 — a HOST-bound observer ("whenever EQUIPPED creature dies" —
+  // Skullclamp) watches the permanent this listener is attached to and
+  // nothing else. Reported live: it drew two cards for every creature that
+  // died, on either side, including the opponent's own. The side gate below
+  // cannot catch it (the clause names no side) and neither can the type gate
+  // (every dead creature is a creature). This is the 0.7.3 S2 arm from
+  // observesAttack, on the sibling event; it is checked FIRST because a host
+  // binding is the most specific claim a condition can make — the same
+  // ordering triggerScopeOf uses.
+  if (/^when(?:ever)?\s+(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(condition)) {
+    return !!listener.attachedTo && event.subject?.instanceId === listener.attachedTo;
+  }
+  // 0.7.6 V2 review — a PURE self-reference belongs to the subject half, not
+  // here. Widening the anchor to accept one-shot "When ~ dies" (for the two
+  // host-bound Auras above) also let every ordinary "When this creature
+  // dies" and "When <NAME> dies" match as an OBSERVER of somebody else's
+  // death: measured, 19 corpus cards, and two of them resolve
+  // DETERMINISTICALLY — Solemn Simulacrum ramped a free basic land and Myr
+  // Retriever returned an artifact, every time any creature died on either
+  // side. Anchored so the self noun must be immediately followed by the
+  // verb: a COMPOUND ("whenever this creature OR ANOTHER creature dies",
+  // Blood Artist) has "or" in between and is correctly left alone.
+  const selfNouns = [String(listener.name || ''), String(listener.name || '').split(',')[0]]
+    .filter(Boolean).map(n => n.toLowerCase());
+  const DIES_VERB = '(?:dies|is put into a graveyard from the battlefield)';
+  // …and ONLY when the self-reference is the whole condition. Scrap Trawler
+  // reads "whenever this creature dies OR another artifact you control is put
+  // into a graveyard" — the second half is a real observer clause, so a
+  // trailing "or" keeps the card watching.
+  // 0.7.15 ZG — …and the self noun is not always ADJACENT to the verb. A
+  // COMPOUND self-trigger puts another verb in between ("When this creature
+  // ENTERS OR dies", Ashen Rider), which the anchors below missed entirely,
+  // so every such card became an observer of every death on either side —
+  // the exact defect this guard exists to prevent, one wording over.
+  // Reported live: Ashen Rider exiled the PLAYER's land when the PLAYER's
+  // Elephant token died. Measured over the 760-card corpus the family is
+  // five: Ashen Rider, Chaos Defiler, Stitcher's Supplier — which resolves
+  // DETERMINISTICALLY, a free mill three per death — and the two
+  // Wellsprings. Only the PRINTED compound is admitted, for the same reason
+  // triggerEventsOf special-cases it rather than generalising "or" over
+  // arbitrary conditions.
+  const SELF_COMPOUND = '(?:enters(?:\\s+the\\s+battlefield)?\\s+or\\s+)?';
+  const selfOnly = (re) => {
+    const mm = new RegExp(`^when(?:ever)?\\s+${re}\\s+${SELF_COMPOUND}${DIES_VERB}\\s*(.*)$`, 'i').exec(condition);
+    return !!mm && !/^or\b/i.test(String(mm[1] || '').trim());
+  };
+  if (selfOnly(`this\\s+[\\w'’-]+`)) return false;
+  if (selfNouns.some(n => selfOnly(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))) return false;
+  const sameSide = event.controller === listenerController;
+  if (condition.includes('an opponent controls') && sameSide) return false;
+  if (condition.includes('you control') && !sameSide) return false;
+  // 0.6.0 E11b review — the bus now reports every permanent's
+  // battlefield→graveyard move, so a listener that names a TYPE must not
+  // wake for another ("whenever another CREATURE dies" vs a Sol Ring).
+  // subjectTypeOf is the SAME answer the compiled matcher uses — including
+  // its preference for the type after "another", without which a compound
+  // reads its own self-noun's type and refuses the half it exists for.
+  const wantType = subjectTypeOf(condition);
+  const subjectType = (event.subject?.typeLine || '').toLowerCase();
+  if (wantType && !subjectType.includes(wantType)) return false;
+  return true;
+};
+
+/**
+ * 0.6.2 audit — who is watching a discard, and for what.
+ *
+ * Modelled on observesCast directly above it: the two questions are the same
+ * shape ("you" vs "an opponent", plus a type qualifier on the card), and
+ * writing a second, differently-shaped answer is how the two would drift.
+ */
+const observesDiscard = (listener, listenerController, event) => {
+  const text = listener.rulesText || '';
+  const m = text.match(/\bwhenever\s+(you|an opponent|each opponent|a player|any player)\s+discards?\s+(?:a|an)?\s*([^.,\n]{0,30}?)\s*card/i);
+  if (!m) return false;
+  const who = m[1].toLowerCase();
+  const discarderIsListener = event.controller === listenerController;
+  if (who === 'you' && !discarderIsListener) return false;
+  if ((who === 'an opponent' || who === 'each opponent') && discarderIsListener) return false;
+  // "a CREATURE card" is a real restriction; the discarded card is the subject.
+  const qual = (m[2] || '').trim().toLowerCase();
+  if (qual && qual !== 'card') {
+    const tl = (event.subject?.typeLine || '').toLowerCase();
+    if (!tl.includes(qual)) return false;
+  }
+  return true;
+};
+
+/**
+ * 0.7.12 Z2 — "whenever an opponent draws a card" (Scrawling Crawler, Mind's
+ * Eye) and "whenever YOU draw a card" (Psychosis Crawler, Chasm Skulker) are
+ * the same event seen from opposite sides, so the row is 'observed': both
+ * battlefields listen and each ability's own scope decides.
+ *
+ * Modelled on observesDiscard directly above, for the reason stated there.
+ */
+const observesDraw = (listener, listenerController, event) => {
+  const text = listener.rulesText || '';
+  const m = text.match(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+a\s+card/i);
+  if (!m) return false;
+  const who = m[1].toLowerCase();
+  const drawerIsListener = event.controller === listenerController;
+  if (who === 'you' && !drawerIsListener) return false;
+  if ((who === 'an opponent' || who === 'each opponent' || who === 'another player') && drawerIsListener) return false;
+  return true;
+};
+
+const observesCast = (listener, listenerController, event) => {
+  const text = listener.rulesText || '';
+  const m = text.match(/\bwhenever\s+(you|an opponent|a player|any player)\s+casts?\s+(?:a|an|their first|your first)?\s*([^.,\n]{0,40}?)\s*spell/i);
+  if (!m) return false;
+  const who = m[1].toLowerCase();
+  const casterIsListener = event.controller === listenerController;
+  if (who === 'you' && !casterIsListener) return false;
+  if (who === 'an opponent' && casterIsListener) return false;
+  // Quick spell-type qualifier check ("creature spell", "noncreature spell",
+  // "instant or sorcery spell") against the cast card's type line
+  const qual = (m[2] || '').toLowerCase();
+  const tl = (event.subject?.typeLine || '').toLowerCase();
+  if (qual.includes('noncreature')) {
+    if (tl.includes('creature')) return false;
+  } else if (qual.includes('creature') && !tl.includes('creature')) {
+    return false;
+  }
+  if (qual.includes('instant or sorcery') && !tl.includes('instant') && !tl.includes('sorcery')) return false;
+  return true;
+};
+
+/**
+ * 0.7.1 Q7 — "Whenever a Horror YOU CONTROL deals combat damage to a player".
+ *
+ * Reported live: Captain N'ghathrod out, Phyrexian Revoker (an Artifact
+ * Creature — Phyrexian Horror) connected, and the Captain's trigger did not
+ * fire. It could not: `combatDamageToPlayer` was `mode: 'subject'`, so the ONLY
+ * card consulted was the one that dealt the damage. A listener watching another
+ * creature connect was never asked.
+ *
+ * This is the same bug 0.6.0 E7b fixed for `etb`, word for word — its comment
+ * at the top of EVENT_CATALOG says "'observed', not 'subject': whenever ANOTHER
+ * creature enters listeners never fired at all under subject mode, because only
+ * the entering card itself was consulted". Every other observable event moved
+ * over in E7b, 0.6.4 J3d or 0.6.6 L2; this one was left.
+ *
+ * ONE predicate answers for BOTH halves of the mode, which is the point. The
+ * subject half asks "does this card's own clause match ITSELF?" and the
+ * observer half asks "does it match that other creature?" — and they must be
+ * the same question, because "a Horror you control" INCLUDES the Captain. A
+ * separate self-test got that wrong: the Captain connecting on its own swing
+ * woke nobody, which is a second bug wearing the first one's clothes.
+ */
+const combatDamageWatches = (listener, subject, sameSide) => {
+  const clauses = (listener?.rulesText || '')
+    .match(/whenever [^.\n]*?deals combat damage to a player[^.\n]*/gi) || [];
+  const selfNames = [escapeRe(listener?.name || ''), escapeRe(String(listener?.name || '').split(',')[0])]
+    .filter(Boolean);
+  const subjectTypes = String(subject?.typeLine || '').toLowerCase();
+  const isSelf = !!subject && !!listener && subject.instanceId === listener.instanceId;
+
+  return clauses.some(clause => {
+    const c = clause.toLowerCase();
+
+    // A SELF clause ("Whenever this creature…", "Whenever Lathril…") matches
+    // only the card itself.
+    const selfShaped = /^whenever (?:this |[^,]*\bthis )/.test(c) ||
+      selfNames.some(n => new RegExp(`^whenever ${n}\\b`, 'i').test(clause));
+    if (selfShaped) return isSelf;
+    // Equipped/enchanted belongs to whatever the Aura or Equipment is on, and
+    // this bus has no way to ask that here.
+    if (/^whenever equipped |^whenever enchanted /.test(c)) return false;
+
+    // "another" excludes the listener; anything else includes it.
+    if (/\banother\b/.test(c) && isSelf) return false;
+    if (c.includes('you control') && !sameSide) return false;
+    if (c.includes('an opponent controls') && sameSide) return false;
+
+    // The noun between "whenever" and "deals" is what it watches. A bare
+    // creature/permanent noun is any of them; anything else is a subtype the
+    // subject must carry — without this the Captain mills for every creature
+    // rather than every Horror.
+    const m = c.match(/whenever\s+(?:one or more\s+)?(?:another\s+|a\s+|an\s+)?([\w' -]{0,30}?)\s*deals combat damage to a player/);
+    if (!m) return false;
+    const noun = m[1].replace(/\byou control\b|\ban opponent controls\b/g, '').trim();
+    const words = noun.split(/\s+/).filter(w =>
+      w && !['creature', 'creatures', 'permanent', 'permanents', 'source', 'sources'].includes(w));
+    return words.every(w => new RegExp(`\\b${escapeRe(w.replace(/s$/, ''))}s?\\b`, 'i').test(subjectTypes));
+  });
+};
+
+/** The subject half: does this card's own clause match its own damage? */
+const hasSelfCombatDamageTrigger = (card) => combatDamageWatches(card, card, true);
+
+/** The observer half: another creature connected, and this card was watching. */
+const observesCombatDamage = (listener, listenerController, event) => {
+  if (!event.subject || listener.instanceId === event.subject.instanceId) return false;
+  return combatDamageWatches(listener, event.subject, event.controller === listenerController);
+};
+
+// 0.7.3 S2 — clause-by-clause, because the old single whole-text regex let
+// its lazy noun filler swallow the binding qualifier: "Whenever THIS creature
+// attacks" read as an any-creature observer, so Chaos Channeler's trigger
+// fired for Lorcan's attack (reported live) — once per declared attacker, on
+// either side, for every battlefield card carrying the modern self-form
+// (measured: 15 cached cards, reminder text included). observesEtb has had
+// the self-form refusal since it was written; this observer never got it.
+const observesAttack = (listener, listenerController, event) => {
+  const text = listener.rulesText || '';
+  // A granted-quote self trigger (Bear Umbra: has "Whenever this creature
+  // attacks, …") belongs to the HOST — the statics rung deliberately drops
+  // quoted grants, so this observer arm is the only thing that fires it, and
+  // it must fire for exactly the attached permanent's attack.
+  if (/(?:has|have|gains?)\s+"[^"]*whenever\s+this\s+(?:creature|permanent)\s+attacks/i.test(text)) {
+    if (listener.attachedTo && event.subject?.instanceId === listener.attachedTo) return true;
+  }
+  const clauses = text.match(/whenever\s+[^.\n]*?attacks?\b[^.\n]*/gi) || [];
+  return clauses.some(c => {
+    // The card's OWN attack belongs to the subject half (selfMatches).
+    if (/^whenever\s+this\s+/i.test(c)) return false;
+    // A host-bound observer (Aqueous Form's scry, an equipped trigger) fires
+    // only for the permanent it is attached to — never arbitrary attackers.
+    if (/^whenever\s+(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(c)) {
+      return !!listener.attachedTo && event.subject?.instanceId === listener.attachedTo;
+    }
+    const m = c.match(/^whenever\s+(?:one or more\s+)?(?:another\s+|a\s+)?[\w' -]{0,25}?creatures?\s+(you control\s+)?attacks?\b/i);
+    if (!m) return false;
+    if (m[1] && event.controller !== listenerController) return false;
+    return true;
+  });
+};
+
+// Special lands' entry behavior belongs to the landEntry engine (scry/shock/
+// karoo requests, tapped evaluation); stacking a generic ETB trigger on top
+// would double-fire them through the enactor.
+//
+// 0.7.7 H4 — `entersTappedAlways` is NOT one of them, and its presence here
+// was swallowing ten lands' printed ETB triggers outright. Entering tapped is
+// a replacement effect the landEntry engine applies to the entry itself; it
+// performs no ability, so there is nothing for a stacked trigger to double.
+// The remaining six predicates each own something the landEntry engine
+// performs — a scry, a surveil, a karoo bounce, a shock's pay-2 request, a
+// fetch — and keep the gate. (`isCheckLand` is the honest exception: what it
+// owns is CONDITIONAL tappedness, which by the argument above is not an effect
+// either. It stays only because no corpus check-land carries a printed ETB
+// trigger, so moving it would change nothing and prove nothing; the 0.7.7
+// review flagged the wording, not the behaviour.)
+//
+// Measured over the 761-card corpus, the lands this frees are exactly the ten
+// whose only claim was tappedness: Mosswort Bridge and Spinerock Knoll
+// (hideaway, the reported pair), the five gain-lands — Jungle Hollow,
+// Thornwood Falls, Dismal Backwater, Tranquil Cove, Scoured Barrens, which
+// have never gained their life — plus Halimar Depths, Mortuary Mire and
+// Bojuka Bog. Every land carrying a SECOND predicate (the Temples, the
+// surveil lands, the Karoos) still routes through landEntry as before.
+const isLandEntryOwned = (card) =>
+  isLand(card) && (
+    isShockLand(card) || isCheckLand(card) || isRevealLand(card) ||
+    isKarooLand(card) || isScryLand(card) || isSurveilLand(card) ||
+    isFetchLand(card));
+
+// Vanishing/fading (0.2.2 Q1): the mechanic keyword gates upkeep counter
+// removal. Vanishing → time counters, fading → fade counters. The sacrifice
+// half ("when the last is removed, sacrifice") runs as a stack trigger so the
+// player sees it resolve; physical removal happens here so `dies` fires.
+const VANISH_RE = /\bvanishing\s+(\w+)/i;
+const FADE_RE = /\bfading\s+(\w+)/i;
+
+const vanishingSpec = (card) => {
+  const text = card.rulesText || '';
+  const v = text.match(VANISH_RE);
+  if (v) return { counterType: 'time' };
+  const f = text.match(FADE_RE);
+  if (f) return { counterType: 'fade' };
+  return null;
+};
+
+/**
+ * 0.7.0 P1 — the rung's own answer to "do I own this card's vanishing?", so
+ * the coverage report can ask rather than re-derive. `Vanishing 3` is a bare
+ * keyword line whose meaning lives entirely in reminder text the compiler
+ * strips, so nothing downstream of the compiler can tell that this machine
+ * runs it — and it does, both halves, since 0.2.2 Q1.
+ */
+export const vanishingCounterType = (card) => (card ? vanishingSpec(card)?.counterType : null) || null;
+
+// Tier-1 step that runs before the upkeep ladder: pull one counter off every
+// vanishing/fading permanent of the active player; the last removal detaches
+// the card from the battlefield right away (sacrifice; `dies` event fires).
+const removeVanishCounters = (state, controller) => {
+  const fieldKey = fieldKeyFor(controller);
+  const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+  let updated = state;
+  const sacrifices = [];
+  const kept = [];
+  (updated[fieldKey] || []).forEach(card => {
+    const spec = vanishingSpec(card);
+    if (!spec) { kept.push(card); return; }
+    const counters = normalizeCounters(card);
+    const have = counters[spec.counterType] || 0;
+    if (have <= 0) { kept.push(card); return; }
+    if (have === 1) {
+      // Last counter removed → sacrifice (state-based; fires `dies` below)
+      sacrifices.push({ card, counterType: spec.counterType });
+      return;
+    }
+    const next = { ...counters, [spec.counterType]: have - 1 };
+    kept.push({ ...card, counters: next });
+    updated = {
+      ...updated,
+      [fieldKey]: (updated[fieldKey] || []).map(c =>
+        c.instanceId === card.instanceId ? { ...c, counters: next } : c),
+      logHistory: [...updated.logHistory, `[Vanishing] Removed a ${spec.counterType} counter from "${card.name}" (${have - 1} left).`]
+    };
+  });
+  if (sacrifices.length === 0 && kept.length === (updated[fieldKey] || []).length) return updated;
+  // Only rebuild the field array from `kept` when a sacrifice occurred —
+  // counter decrements already landed via the per-card map above.
+  if (sacrifices.length > 0) {
+    updated = { ...updated, [fieldKey]: kept };
+  }
+  sacrifices.forEach(({ card, counterType }) => {
+    const stripped = { ...card, counters: (() => { const c = normalizeCounters(card); delete c[counterType]; return c; })() };
+    updated = {
+      ...updated,
+      logHistory: [...updated.logHistory, `[Vanishing] "${card.name}" has no ${counterType} counters left and is sacrificed.`]
+    };
+    if (card.isToken) {
+      updated.logHistory = [...updated.logHistory, `Token "${card.name}" ceases to exist.`];
+    } else {
+      updated[graveKey] = [...(updated[graveKey] || []), stripped];
+    }
+    // 0.6.6 L2 — a vanishing permanent left the battlefield whatever its type;
+    // only the `dies` half was ever creature-gated, and emitPermanentLeft keeps
+    // that gate where it belongs rather than at the call site.
+    updated = emitPermanentLeft(updated, card, controller, {},
+      { toGraveyard: (card.typeLine || '').toLowerCase().includes('creature') }).state;
+  });
+  return updated;
+};
+
+const END_STEP_RE = /at the beginning of (your|each|the|enchanted player's)[^.]*?end step/i;
+
+/**
+ * 0.7.7 I2 — the end-step scan, with reminder text held at arm's length.
+ *
+ * Scan-mode events match RAW oracle text, reminders included, and that is
+ * usually right: a keyword's reminder is the only place its ability is
+ * spelled out. But a reminder describes an ability the permanent has only
+ * under that keyword's own condition. Impending's reads "If you cast this
+ * spell for its impending cost, it enters with five time counters … At the
+ * beginning of your end step, remove a time counter from it" — and this
+ * engine cannot yet offer an impending cost, so a normally-cast Overlord of
+ * the Balemurk has no time counters and no end-step trigger. It fired anyway,
+ * and the enactor ran a real REMOVE_COUNTER three times in one logged game.
+ *
+ * So: ask the PRINTED ability first. Fall back to the reminder only when the
+ * permanent actually carries the counter that reminder counts down — which is
+ * both the condition being met and the trigger having something to do.
+ */
+const hasEndStepTrigger = (card) => {
+  const text = card.rulesText || '';
+  if (!END_STEP_RE.test(text)) return false;
+  if (END_STEP_RE.test(stripReminder(text))) return true;
+  const counted = text.match(/remove a(?:n)? ([\w+/\-']+) counter/i);
+  if (!counted) return false;
+  return (normalizeCounters(card)[counted[1]] || 0) > 0;
+};
+
+export const EVENT_CATALOG = {
+  etb: {
+    // 0.6.0 E7b — 'observed', not 'subject': "whenever ANOTHER creature
+    // enters" listeners (Terror of the Peaks) never fired at all under
+    // subject mode, because only the entering card itself was consulted.
+    // The self half is unchanged (checkSubject + selfMatches is the same
+    // ladder subject mode ran).
+    mode: 'observed',
+    checkSubject: true,
+    selfMatches: (card) => hasSelfEtbTrigger(card) && !isLandEntryOwned(card),
+    observes: observesEtb,
+    idSuffix: '_trigger',
+    stackName: (card) => `${card.name} ETB Trigger`,
+    fallbackRules: (card, event) =>
+      event?.subject && event.subject.instanceId !== card.instanceId
+        ? `"${event.subject.name}" entered the battlefield. Triggered ability of ${card.name}: ${card.rulesText}`
+        : `Enters the battlefield ability of ${card.name}.`,
+    stackLog: (names, event) => names[0] === event?.subject?.name
+      ? `[Trigger] "${names[0]}" Enters the Battlefield! Pushing its ETB ability onto the Stack.`
+      : `[Trigger] "${event?.subject?.name}" enters — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b/714.3b).
+  //
+  // 'subject': ONLY the Saga that gained the counter listens. A scan would give
+  // every Saga on the battlefield a chapter trigger every time any one of them
+  // advanced, which is the over-fire direction and the one nobody notices while
+  // only one Saga is out.
+  //
+  // The event carries no chapter NUMBER on purpose. Every chapter of the Saga
+  // matches this trigger text, and `abilityIsLive` picks the one whose stage
+  // equals the permanent's lore count — so the chapter that fires is decided by
+  // the layer that owns the answer rather than by a second copy of the rule
+  // living in the bus.
+  sagaChapter: {
+    mode: 'subject',
+    // `matches`, not `patterns`: the dispatch tests the CARD's printed text, and
+    // the trigger phrase the compiler writes for a chapter ("a lore counter is
+    // put on this Saga") is synthetic — it appears on no card, so a pattern
+    // could never match and nothing fired. Being a Saga IS the condition: the
+    // set of cards with chapter abilities is exactly the set of Sagas.
+    matches: (card) => isSaga(card),
+    patterns: [/a lore counter is put on this saga/i],
+    idSuffix: '_chapter',
+    stackName: (card) => `${card.name} Chapter`,
+    fallbackRules: (card) => card.rulesText || `Chapter ability of ${card.name}.`,
+    stackLog: (names) => `[Saga] ${names.map(n => `"${n}"`).join(', ')} chapter ability goes on the Stack.`
+  },
+  landfall: {
+    mode: 'scan',
+    patterns: [/landfall/i],
+    idSuffix: '_landfall_trigger',
+    stackName: (card) => `${card.name} Landfall Trigger`,
+    fallbackRules: (card) => `Landfall ability of ${card.name}.`,
+    stackLog: (names) => `[Landfall] ${names.map(n => `"${n}"`).join(', ')} landfall trigger(s) pushed onto the Stack.`
+  },
+  // 0.6.2 audit — four events the orphaned-trigger sweep found missing. Each
+  // is one CATALOG row plus one emission point, the contract this file states
+  // at the top, and each unlocks abilities that were already compiled and
+  // already emitting and simply had nothing to fire them.
+
+  // "Whenever you draw a card" (Chasm Skulker, Psychosis Crawler) AND
+  // "whenever an opponent draws a card" (Scrawling Crawler, Mind's Eye).
+  //
+  // 0.7.12 Z2 — this was 'scan' with a "whenever YOU draw a card" pattern, on
+  // the stated reasoning that "no printed card watches an opponent draw in this
+  // corpus". That was a population claim, and the population moved: the user's
+  // own deck put Scrawling Crawler on the table and the project's own test
+  // corpus has held Mind's Eye since 0.6.x. Both gates were fatal on their own —
+  // the pattern never matched the wording, and a 'scan' row consults only the
+  // DRAWER's battlefield, where an opponent's permanent by definition is not.
+  //
+  // Measured in the reported game: the player drew NINE times while Scrawling
+  // Crawler was on the AI's battlefield and lost no life for any of them. The
+  // clause did not fall through to the enactor either — it fell off the ladder
+  // entirely, with no log line. Silence is only the safe answer when the next
+  // rung gets the clause.
+  // 0.7.6 V1 — cards put into EXILE from a library or graveyard (Laelia's
+  // payoff half). 'scan': the clause says "from YOUR library and/or YOUR
+  // graveyard", so the side whose cards were exiled is the side whose
+  // permanents listen — exactly the draw row's reasoning below. Emitted
+  // once per batch at the appliers that move cards there (EXILE_TOP,
+  // EXILE_ZONE, and a MOVE_CARD into exile), never per card: "one or more"
+  // is one trigger. 32 corpus cards can emit it; Laelia is the only card
+  // that listens, which is precisely why it belongs at the choke points and
+  // not on her own rung — her counter must answer Osgir's activation too.
+  cardsExiled: {
+    mode: 'scan',
+    patterns: [/whenever one or more cards? (?:are|is) put into exile/i],
+    idSuffix: '_cards_exiled_trigger',
+    stackName: (card) => `${card.name} Exile Trigger`,
+    fallbackRules: (card) => `Exile-watching ability of ${card.name}.`,
+    stackLog: (names) => `[Exile] ${names.map(n => `"${n}"`).join(', ')} trigger(s) pushed onto the Stack.`
+  },
+  draw: {
+    mode: 'observed',
+    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? a card/i],
+    observes: observesDraw,
+    idSuffix: '_draw',
+    stackName: (card) => `${card.name} Draw Trigger`,
+    fallbackRules: (card) => card.rulesText || `draw trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} draw trigger(s) pushed onto the Stack.`
+  },
+
+  // "Whenever an opponent discards a card" (Nath) and "whenever YOU discard a
+  // creature card" (Wharf Infiltrator) are the same event seen from opposite
+  // sides, so this is 'observed': both battlefields listen and each ability's
+  // own scope decides. The discarded CARD is the subject, which is what makes
+  // "a creature card" a real restriction rather than a decoration.
+  discard: {
+    mode: 'observed',
+    patterns: [/whenever (?:you|an opponent|each opponent) discards?/i],
+    observes: observesDiscard,
+    idSuffix: '_discard',
+    stackName: (card) => `${card.name} Discard Trigger`,
+    fallbackRules: (card) => card.rulesText || `discard trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} discard trigger(s) pushed onto the Stack.`
+  },
+
+  // "Whenever you play a card from exile" — Prosper's Pact Boon, and the
+  // whole Treasure plan of the Planar Portal deck. 0.6.0 E12a and 0.6.2 G1
+  // built the playing-from-exile; nothing was watching it happen.
+  playFromExile: {
+    mode: 'scan',
+    patterns: [/whenever you (?:play|cast) a card from exile/i],
+    idSuffix: '_exilePlay',
+    stackName: (card) => `${card.name} Exile-Play Trigger`,
+    fallbackRules: (card) => card.rulesText || `exile-play trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} exile-play trigger(s) pushed onto the Stack.`
+  },
+
+  // "Whenever one or more tokens you control enter" (Marneus Calgar). Tokens
+  // do not go through enterBattlefield — CREATE_TOKEN inserts them directly —
+  // so no etb event has ever fired for one. This is the first.
+  tokenEnters: {
+    mode: 'scan',
+    patterns: [/whenever one or more tokens[^,]*\benters?\b/i],
+    idSuffix: '_tokens',
+    stackName: (card) => `${card.name} Token Trigger`,
+    fallbackRules: (card) => card.rulesText || `token trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} token trigger(s) pushed onto the Stack.`
+  },
+
+  // 0.6.2 audit — "whenever one or more creatures you control deal combat
+  // damage to a player" (Grim Hireling, Grazilaxx). The bus already had
+  // `combatDamageToPlayer`, but it is SUBJECT-scoped: it fires once per
+  // attacking creature and the listener is asked about that creature. These
+  // two ask about the BATCH — one trigger however many attackers connected —
+  // and no amount of per-creature firing produces that.
+  //
+  // 'scan': the attacking player's own permanents listen. No printed card in
+  // this corpus watches an opponent's batch, and inventing that scope would
+  // guess.
+  combatDamageBatch: {
+    mode: 'scan',
+    patterns: [/whenever one or more[^,]*\bdeal combat damage to a player/i],
+    idSuffix: '_combatBatch',
+    stackName: (card) => `${card.name} Combat Trigger`,
+    fallbackRules: (card) => card.rulesText || `combat-damage trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} combat-damage trigger(s) pushed onto the Stack.`
+  },
+
+  // 0.6.2 G3 — a die was rolled. 'scan': the ROLLER's battlefield listens,
+  // because every printed wording is "whenever YOU roll" — there is no subject
+  // card (the roll is an event, not a permanent) and no opponent form to
+  // observe. Vrondiss and Barbarian Class are the two in the corpus.
+  diceRolled: {
+    mode: 'scan',
+    patterns: [/whenever you roll one or more dice/i],
+    idSuffix: '_dice',
+    stackName: (card) => `${card.name} Dice Trigger`,
+    fallbackRules: (card) => card.rulesText || `dice trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} dice trigger(s) pushed onto the Stack.`
+  },
+
+  upkeep: {
+    mode: 'scan',
+    // Vanishing/fading counter removal runs BEFORE the normal upkeep ladder
+    // (tier-1 mechanic — never reaches the enactor).
+    preScan: removeVanishCounters,
+    // "your upkeep", "each upkeep", "the upkeep", and Curse-style
+    // "enchanted player's upkeep" (scoped by the attachedToPlayer scan below)
+    patterns: [/at the beginning of (your|each|the|enchanted player's)[^.]*?upkeep/i],
+    idSuffix: '_trigger',
+    stackName: (card) => `${card.name} Upkeep Trigger`,
+    fallbackRules: (card) => card.rulesText || `upkeep trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} upkeep trigger(s) pushed onto the Stack.`
+  },
+  endStep: {
+    mode: 'scan',
+    patterns: [END_STEP_RE],
+    matches: hasEndStepTrigger,
+    idSuffix: '_trigger',
+    stackName: (card) => `${card.name} End Step Trigger`,
+    fallbackRules: (card) => card.rulesText || `end step trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
+  },
+  combatDamageToPlayer: {
+    // 0.7.1 Q7 — 'observed', not 'subject'. See observesCombatDamage.
+    mode: 'observed',
+    checkSubject: true,
+    selfMatches: hasSelfCombatDamageTrigger,
+    observes: observesCombatDamage,
+    patterns: [/deals combat damage to a player/i],
+    idSuffix: '_combat_trigger',
+    stackName: (card) => `${card.name} Combat Trigger`,
+    // 0.7.1 Q7 — both of these have to say WHO dealt the damage, now that the
+    // listener and the dealer can be different cards. The enactor reads
+    // `fallbackRules` verbatim, so "Captain N'ghathrod dealt 2 damage" is not a
+    // cosmetic slip — it is a false premise handed to the model.
+    fallbackRules: (card, event) => {
+      const dealer = event?.subject?.name || card.name;
+      return dealer === card.name
+        ? `${card.name} dealt ${event.payload?.damage} combat damage to a player. Ability: ${card.rulesText}`
+        : `"${dealer}" dealt ${event.payload?.damage} combat damage to a player. Triggered ability of ${card.name}: ${card.rulesText}`;
+    },
+    stackLog: (names, event) => names[0] === event?.subject?.name
+      ? `[Trigger] "${names[0]}" dealt combat damage to a player! Its ability goes on the Stack.`
+      : `[Trigger] "${event?.subject?.name}" dealt combat damage — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // 0.6.6 L2 — a permanent LEFT the battlefield, for any reason: died, was
+  // exiled, bounced, or shuffled away. A superset of `dies`, and emitted
+  // alongside it from the same funnel (`emitPermanentLeft`) so the two can
+  // never disagree about whether something left.
+  leavesBattlefield: {
+    mode: 'observed',
+    checkSubject: false,   // the departing permanent is gone; only observers listen
+    observes: observesLeavesBattlefield,
+    patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
+    idSuffix: '_leaves_trigger',
+    stackName: (card) => `${card.name} Leaves Trigger`,
+    fallbackRules: (card, event) =>
+      `"${event.subject?.name}" left the battlefield. Triggered ability of ${card.name}: ${card.rulesText}`,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" leaves the battlefield — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  dies: {
+    mode: 'observed',
+    checkSubject: true,
+    // 0.6.0 E8c — "When this creature enters or dies" (Chaos Defiler): the
+    // self-noun is adjacent to "enters", not "dies", so the plain verb
+    // anchor misses the compound.
+    selfMatches: (card) => hasSelfTrigger(card, 'dies') || hasSelfTrigger(card, 'enters or dies'),
+    observes: observesDies,
+    idSuffix: '_dies_trigger',
+    stackName: (card) => `${card.name} Death Trigger`,
+    fallbackRules: (card, event) =>
+      `"${event.subject?.name}" died. Triggered ability of ${card.name}: ${card.rulesText}`,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" dies — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  cast: {
+    mode: 'observed',
+    // 0.7.15 ZH — the spell's OWN cast trigger. This read `false` with the
+    // note "the spell itself is on the stack; only observers listen", which is
+    // true of where the card SITS and false of whose trigger it is: "When you
+    // cast this spell" is the subject's, and nothing on this bus ever asked
+    // the subject about it. Reported live: a hard-cast Cityscape Leveler
+    // destroyed nothing.
+    checkSubject: true,
+    // …but NOT through the registry. Every registry entry for `cast` is an
+    // observer tax (Rhystic Study and its kin), and the subject branch would
+    // hand each of them its own trigger whenever the card itself was cast —
+    // the 0.7.6 V5 defect, on the one event whose registry is observers all
+    // the way down. The compiled rung below is the only self-cast server.
+    subjectSkipsRegistry: true,
+    // A keyword's REMINDER text is not a printed trigger (0.7.6 V4). Cascade,
+    // Demonstrate and Replicate all spell their reminder "(When you cast this
+    // spell, …)", and none of the three has a server anywhere in the engine —
+    // waking them here would stack a mechanic the enactor cannot perform.
+    // Measured over the 760-card corpus: 7 cards match the raw phrase, and
+    // exactly ONE still matches once parentheses are stripped.
+    selfMatches: (card) =>
+      /\bwhen(?:ever)?\s+you\s+cast\s+this\s+spell\b/i
+        .test(String(card?.rulesText || '').replace(/\([^)]*\)/g, '')),
+    observes: observesCast,
+    idSuffix: '_cast_trigger',
+    stackName: (card) => `${card.name} Cast Trigger`,
+    fallbackRules: (card, event) =>
+      `${event.controller === 'player' ? 'The player' : 'The AI'} cast "${event.subject?.name}". Triggered ability of ${card.name}: ${card.rulesText}`,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" is cast — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  attack: {
+    mode: 'observed',
+    checkSubject: true,
+    // 0.6.0 E11a — "Whenever Kroxa and Kunoros enters or attacks": the
+    // self-noun sits next to "enters", so the plain verb anchor missed
+    // the attack half entirely (no stack, no enactor, no log).
+    selfMatches: (card) => hasSelfTrigger(card, 'attacks') || hasSelfTrigger(card, 'enters or attacks'),
+    observes: observesAttack,
+    idSuffix: '_attack_trigger',
+    stackName: (card) => `${card.name} Attack Trigger`,
+    fallbackRules: (card, event) =>
+      `"${event.subject?.name}" attacks. Triggered ability of ${card.name}: ${card.rulesText}`,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" attacks — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  }
+};
+
+const matchesPatterns = (entry, card) =>
+  entry.matches ? entry.matches(card) : (entry.patterns || []).some(re => re.test(card.rulesText || ''));
+
+/**
+ * 0.6.2 audit — can ANY event on this bus reach this card at all?
+ *
+ * A compiled trigger with no event behind it is the Vrondiss bug generalised:
+ * the ability parses, emits, and can never fire. Seventeen of them were sitting
+ * in the shipped decks, counted as working by both coverage measures, and one
+ * was a commander's second half (Prosper's Pact Boon).
+ *
+ * Exported so coverage-report asks the BUS rather than re-deriving the answer
+ * from trigger text — the catalog's own patterns are what decide this, and a
+ * second copy of them in the report is exactly how the two would drift.
+ */
+export const triggerReachable = (card, ability) => {
+  // The observer path resolves through compiledTriggerMutations, which matches
+  // on triggerEventsOf — so an event this bus HAS is the first and best answer.
+  //
+  // 0.7.12 Z2 — but "the catalog has a row" is not the same question as "that
+  // row would select this card", and the gap between them scored Mind's Eye as
+  // served for two releases while it could never fire: `triggerEventsOf` named
+  // `draw`, the row existed, and the row's own 'scan' pattern ("whenever YOU
+  // draw a card") never matched "whenever an opponent draws a card". The
+  // measure said yes and the bus said nothing — the report-truth failure
+  // scripts/coverage-report.mjs warns about in its own header.
+  //
+  // So a row that selects its listeners BY PATTERN must be asked its pattern.
+  // 'observed' rows are exempt: their `observes` predicate needs a live event
+  // to answer, which a static reachability question does not have, so they stay
+  // permissive — under-claiming reachability would be the same lie inverted.
+  const events = triggerEventsOf(ability?.trigger || '');
+  const selects = (ev) => {
+    const entry = EVENT_CATALOG[ev];
+    if (!entry) return false;
+    if (entry.mode !== 'scan' && entry.mode !== 'subject') return true;
+    return matchesPatterns(entry, { ...card, rulesText: ability?.raw || ability?.trigger || '' });
+  };
+  if (events.some(selects)) return true;
+
+  // Otherwise ask the catalog's own matchers, against THIS ability's text
+  // rather than the whole card. Asking with the card would have called
+  // Prosper's Pact Boon reachable because his OTHER ability is an end-step
+  // trigger — which is precisely the mistake this check exists to catch.
+  const probe = { ...card, rulesText: ability?.raw || '' };
+  return Object.values(EVENT_CATALOG).some(entry =>
+    matchesPatterns(entry, probe) ||
+    (typeof entry.selfMatches === 'function' && entry.selfMatches(probe)));
+};
+
+// 0.7.6 V3 — `ability` is the ability that actually fired, stamped when the
+// funnel can name exactly one. registryTextOf has ALWAYS preferred
+// `card.ability` and only fell back to the whole card's text because a
+// wrapper never carried one — which is how Solemn Simulacrum's DEATH trigger
+// resolved its ENTERS half and ramped the AI (reported live), and how
+// Sheoldred's upkeep and Cruelty of Gix's chapters resolve as reanimations.
+// Nullable by design: zero or two matching abilities keep the old fallback,
+// so nothing that works today changes.
+const buildStackItem = (entry, card, controller, event, ability = null) => ({
+  instanceId: generateInstanceId('trigger'),
+  card: {
+    name: entry.stackName(card),
+    typeLine: 'Triggered Ability',
+    manaCost: '',
+    cmc: 0,
+    // A stamped wrapper narrows its own text too: this string is read
+    // VERBATIM by the enactor, and handing it both abilities is the false
+    // premise the events.js header warns about.
+    rulesText: (ability && (ability.raw || ability.effectText))
+      || entry.fallbackRules(card, event) || card.rulesText,
+    instanceId: `${card.instanceId}${entry.idSuffix}`,
+    isTrigger: true,
+    originalCard: card,
+    ...(ability ? { ability } : {})
+  },
+  controller,
+  targetCardId: null,
+  countered: false,
+  isTrigger: true,
+  // Structured context for better enactor prompts (P2 consumes this).
+  // 0.6.0 E8 — `subject` is a serializable SNAPSHOT of the triggering card,
+  // taken while it is still knowable: Mirrorworks' copy token reads its
+  // name/stats/text at resolution, when the artifact may already be gone.
+  triggerContext: {
+    eventType: event.type,
+    subjectName: event.subject?.name || card.name,
+    // 0.6.0 E11b review — WHOSE permanent this happened to. Without it a
+    // resolution rung re-matching the ability had to assume the
+    // controller's own side, which let "another artifact YOU CONTROL"
+    // fire off an opponent's artifact dying (Scrap Trawler, confirmed).
+    subjectController: event.controller || null,
+    payload: event.payload || null,
+    subject: event.subject ? {
+      name: event.subject.name,
+      typeLine: event.subject.typeLine || '',
+      power: event.subject.power ?? null,
+      toughness: event.subject.toughness ?? null,
+      rulesText: event.subject.rulesText || '',
+      manaCost: event.subject.manaCost || '',
+      cmc: event.subject.cmc || 0,
+      color: event.subject.color || ''
+    } : null
+  }
+});
+
+/**
+ * Emit a game event. Returns { state, fired, stacked }:
+ *   fired   — names of registry-known cards whose scripted mutations applied
+ *             (callers surface these as trigger toasts)
+ *   stacked — names of oracle-matched unknowns pushed as stack triggers
+ */
+/**
+ * The 0.3.0 R4 rung: a card's own oracle text, compiled. Sits between the
+ * named registry (exact overrides) and the stack-trigger/enactor fallback, so
+ * a triggered ability we can read resolves deterministically with no LLM.
+ * Returns the updated state, or null when nothing matched — null means "fall
+ * through to the next rung", which keeps the previous behaviour intact.
+ */
+// 0.5.0 B5, made a FUNNEL in 0.5.1 after review: "it triggers an additional
+// time" (Roaming Throne, CR 614) was hand-inserted at four of the ~ten
+// emission sites in this file and had already drifted — the observed- and
+// scan-mode REGISTRY paths (Blood Artist, Scute Swarm: exactly the
+// most-played cards) never doubled while the compiled rung did. Every path
+// that applies a trigger's mutations goes through applyTriggerTimes; every
+// path that stacks a trigger item goes through stackTriggerCopies; the scan
+// registry batch passes `extraCopies` into fireTriggers. The interventions
+// rung is the one deliberate exception — a pay/decline choice is not a
+// re-applicable mutation list — and says so at its site.
+const applyTriggerTimes = (state, listener, side, mutations, ctx) => {
+  const times = 1 + extraTriggerTimes(state, listener, side);
+  let out = state;
+  for (let i = 0; i < times; i++) {
+    // resolvingCard must be absent: the listener already sits where it belongs
+    out = applyMutations(out, mutations, side, { ...ctx, resolvingCard: null });
+    if (i > 0) {
+      out = { ...out, logHistory: [...out.logHistory, `[Replacement] "${listener.name}" triggers an additional time.`] };
+    }
+  }
+  return out;
+};
+
+// Each copy is its own object with its own instanceId, or React keys collide
+// and the second one is invisible.
+const stackTriggerCopies = (state, entry, listener, side, event) => {
+  const copies = 1 + extraTriggerTimes(state, listener, side);
+  // 0.7.6 V3 — name the ability that fired, when the answer is unambiguous.
+  // This funnel already holds everything matchTriggeredAbilities needs,
+  // including the live counters that make abilityIsLive pick exactly one
+  // Saga chapter. Exactly ONE match stamps; zero or two leave the wrapper
+  // unstamped and the whole-card fallback in charge, which is the
+  // conservative half of the rule and loses nothing measured.
+  const matched = matchTriggeredAbilities(listener, event.type, {
+    controller: side,
+    subjectController: event.controller,
+    subject: event.subject,
+    state
+  });
+  const ability = matched.length === 1 ? matched[0] : null;
+  return {
+    items: Array.from({ length: copies }, () => buildStackItem(entry, listener, side, event, ability)),
+    extraLog: copies > 1 ? [`[Replacement] "${listener.name}" triggers an additional time.`] : []
+  };
+};
+
+const applyCompiledTriggers = (state, listener, side, event, ctx) => {
+  const mutations = compiledTriggerMutations(listener, event.type, {
+    controller: side,
+    subjectController: event.controller,
+    subject: event.subject,
+    // 0.3.3 U4: the board a conditional is evaluated against.
+    state,
+    // 0.7.1 Q7b — the event's payload, for a clause sized by what just
+    // happened. "That player mills that many cards" reads the damage from
+    // here; it is nowhere in the card's text.
+    damage: event.payload?.damage
+  });
+  if (mutations.length === 0) return null;
+  return applyTriggerTimes(state, listener, side, mutations, ctx);
+};
+
+export const emitEvent = (state, event, ctx = {}) => {
+  const entry = EVENT_CATALOG[event.type];
+  if (!entry) return { state, fired: [], stacked: [] };
+
+  const controller = event.controller;
+  const field = state[fieldKeyFor(controller)] || [];
+  let updated = entry.preScan ? entry.preScan(state, controller) : state;
+  const fired = [];
+  const stacked = [];
+
+  if (entry.mode === 'subject') {
+    const card = event.subject;
+    if (!card) return { state, fired, stacked };
+
+    if (hasRegisteredTrigger(event.type, card)) {
+      const mutations = fireTriggers(event.type, {
+        battlefield: field, controller, card, damage: event.payload?.damage
+      });
+      updated = applyTriggerTimes(updated, card, controller, mutations, ctx);
+      fired.push(card.name);
+    } else if (matchesPatterns(entry, card)) {
+      const compiled = applyCompiledTriggers(updated, card, controller, event, ctx);
+      if (compiled) {
+        updated = compiled;
+        fired.push(card.name);
+      } else {
+        // An ability that triggers an additional time goes on the stack an
+        // additional time.
+        const { items, extraLog } = stackTriggerCopies(updated, entry, card, controller, event);
+        updated = {
+          ...updated,
+          stack: [...(updated.stack || []), ...items],
+          logHistory: [...updated.logHistory, entry.stackLog([card.name], event), ...extraLog]
+        };
+        stacked.push(card.name);
+      }
+    }
+    return { state: updated, fired, stacked };
+  }
+
+  if (entry.mode === 'observed') {
+    const subject = event.subject;
+
+    // 1. The subject's own trigger ("When ~ dies/attacks"). For dies the card
+    //    has already left the battlefield, so it must be checked explicitly.
+    if (entry.checkSubject && subject) {
+      if (!entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
+        const mutations = fireTriggers(event.type, {
+          // 0.7.1 Q7 — `damage` alongside `payload`. Subject mode passed
+          // `damage: event.payload?.damage` and this branch passed only
+          // `payload`, so moving combatDamageToPlayer over here silently
+          // starved every registry entry that counts it — Lathril made zero
+          // Elf Warriors, and its own test was the only thing that said so.
+          battlefield: field, controller, card: subject, subject,
+          subjectController: controller, payload: event.payload,
+          damage: event.payload?.damage
+        });
+        // A registry entry's `when` filter may decline this event; only a
+        // non-empty mutation list counts as the trigger actually firing
+        if (mutations.length > 0) {
+          updated = applyTriggerTimes(updated, subject, controller, mutations, ctx);
+          fired.push(subject.name);
+        }
+      } else if (entry.selfMatches && entry.selfMatches(subject) &&
+        // 0.7.6 V4 — …unless being a TOKEN silences every ability it would
+        // have had for this event. An empty mutation list means "stack it for
+        // the enactor", and a Gruff Triplets token must not hand an LLM its
+        // own "if it isn't a token, create two copies of it".
+        !tokenSilencesTriggers(subject, event.type, {
+          controller, subjectController: event.controller, subject, state: updated
+        })) {
+        const compiled = applyCompiledTriggers(updated, subject, controller, event, ctx);
+        if (compiled) {
+          updated = compiled;
+          fired.push(subject.name);
+        } else {
+          const { items, extraLog } = stackTriggerCopies(updated, entry, subject, controller, event);
+          updated = {
+            ...updated,
+            stack: [...(updated.stack || []), ...items],
+            logHistory: extraLog.length > 0 ? [...updated.logHistory, ...extraLog] : updated.logHistory
+          };
+          stacked.push(subject.name);
+        }
+      }
+    }
+
+    // 2. Observers on both battlefields, active player's side first
+    //    (APNAP-lite: their triggers stack first, resolve last)
+    const active = state.activePlayer === 'ai' ? 'ai' : 'player';
+    const sides = [active, active === 'player' ? 'ai' : 'player'];
+    const newItems = [];
+    sides.forEach(side => {
+      const sideField = updated[fieldKeyFor(side)] || [];
+      sideField.forEach(listener => {
+        if (subject && listener.instanceId === subject.instanceId) return;
+
+        // Intervention ("unless … pays"): the event's ACTOR chooses. The player
+        // gets a modal via state.pendingTaxRequests; the AI pays only when its
+        // floating pool already covers the tax (it rarely holds mana open).
+        // DELIBERATELY outside the trigger-count funnel: a pay/decline choice
+        // is not a re-applicable mutation list, so a Roaming Throne naming an
+        // intervention card's type does not double its tax. Known limit.
+        // The ladder, unchanged: a named registry entry is an exact override,
+        // and only if there is none does the card's own text get compiled
+        // (0.4.2 Y5). Same order as every other rung in this engine.
+        let intervention = getInterventionEntry(event.type, listener, {
+          controller: side, subjectController: controller, subject, card: listener
+        });
+        if (!intervention) {
+          const compiled = compileIntervention(listener);
+          if (compiled && compiled.event === event.type &&
+              compiled.when({ controller: side, subjectController: controller, subject, state: updated })) {
+            intervention = compiled;
+          }
+        }
+        if (intervention) {
+          const iv = intervention.intervention;
+          const promptText = iv.prompt({ controller: side, subject });
+          if (controller === 'player') {
+            updated = {
+              ...updated,
+              pendingTaxRequests: [...(updated.pendingTaxRequests || []), {
+                type: 'taxChoice',
+                cardName: listener.name,
+                listenerController: side,
+                cost: iv.cost,
+                prompt: promptText,
+                subjectName: subject?.name || null
+              }]
+            };
+            stacked.push(listener.name);
+          } else {
+            const pool = updated.aiManaPool || {};
+            const floating = Object.values(pool).reduce((n, v) => n + (v || 0), 0);
+            const generic = iv.cost?.generic || 0;
+            const pays = floating >= generic && generic > 0;
+            let mutations;
+            if (pays) {
+              // Spend from the floating pool, colorless-agnostic
+              let toSpend = generic;
+              const newPool = { ...pool };
+              Object.keys(newPool).forEach(color => {
+                const take = Math.min(newPool[color] || 0, toSpend);
+                newPool[color] = (newPool[color] || 0) - take;
+                toSpend -= take;
+              });
+              updated = {
+                ...updated,
+                aiManaPool: newPool,
+                logHistory: [...updated.logHistory, `[Intervention] AI pays {${generic}} for "${listener.name}".`]
+              };
+              mutations = iv.onPay({ controller: side, subject });
+            } else {
+              updated = {
+                ...updated,
+                logHistory: [...updated.logHistory, `[Intervention] AI declines to pay for "${listener.name}".`]
+              };
+              mutations = iv.onDecline({ controller: side, subject });
+            }
+            if (mutations.length > 0) {
+              updated = applyMutations(updated, mutations, side, { ...ctx, resolvingCard: null });
+            }
+            fired.push(listener.name);
+          }
+          return;
+        }
+
+        // 0.4.2 Y5 — a card whose intervention we COMPILED owns its own cast
+        // trigger, including when the answer is "this one is not taxed".
+        // Falling through to the generic observer here stacked an Esper
+        // Sentinel trigger for the SECOND noncreature spell of the turn, which
+        // the enactor would then resolve as a draw — taxing a spell the card
+        // explicitly does not tax. A rung that claims a clause owns the "no"
+        // as well as the "yes"; emitting nothing is what reads as fall-through.
+        if (compileIntervention(listener)?.event === event.type) return;
+
+        // 0.7.6 V5 — the OBSERVER half asks only for observer entries. A
+        // listener's own "when this creature enters" is the SUBJECT half's
+        // business, and firing it here meant any permanent entering re-fired
+        // every registry-ETB card on the board.
+        if (hasRegisteredObserverTrigger(event.type, listener)) {
+          const mutations = fireTriggers(event.type, {
+            // 0.7.1 Q7 — the observer half needs it for the same reason: a
+            // listener that mills "that many cards" is counting the subject's
+            // damage, not its own.
+            battlefield: sideField, controller: side, card: listener, subject,
+            subjectController: controller, payload: event.payload,
+            damage: event.payload?.damage
+          });
+          if (mutations.length > 0) {
+            updated = applyTriggerTimes(updated, listener, side, mutations, ctx);
+            fired.push(listener.name);
+          }
+        } else if (entry.observes(listener, side, event)) {
+          const compiled = applyCompiledTriggers(updated, listener, side, event, ctx);
+          if (compiled) {
+            updated = compiled;
+            fired.push(listener.name);
+          } else {
+            const { items, extraLog } = stackTriggerCopies(updated, entry, listener, side, event);
+            newItems.push(...items);
+            if (extraLog.length > 0) {
+              updated = { ...updated, logHistory: [...updated.logHistory, ...extraLog] };
+            }
+            stacked.push(listener.name);
+          }
+        }
+      });
+    });
+    if (newItems.length > 0) {
+      updated = { ...updated, stack: [...(updated.stack || []), ...newItems] };
+    }
+    if (stacked.length > 0) {
+      updated = { ...updated, logHistory: [...updated.logHistory, entry.stackLog([...new Set(stacked)], event)] };
+    }
+    return { state: updated, fired, stacked };
+  }
+
+  // 'scan': registry entries fire once with copies=n; each oracle-matched
+  // unknown permanent gets its own stack trigger. `field` here reads from
+  // `updated` so a preScan (vanishing) that already removed a permanent
+  // doesn't try to trigger it.
+  const scanField = updated[fieldKeyFor(controller)] || [];
+  // The scan registry batches identical permanents into one effect call with
+  // `copies` = n, so the trigger-count replacement multiplies THERE: a
+  // replaced listener contributes 1 + extra to its entry's copies.
+  const mutations = fireTriggers(event.type, {
+    battlefield: scanField, controller,
+    extraCopies: (c) => extraTriggerTimes(updated, c, controller)
+  });
+  const scanRegistered = scanField.filter(c => hasRegisteredTrigger(event.type, c));
+  fired.push(...new Set(scanRegistered.map(c => c.name)));
+  if (mutations.length > 0) {
+    updated = applyMutations(updated, mutations, controller, { ...ctx, resolvingCard: null });
+    scanRegistered
+      .filter(c => extraTriggerTimes(updated, c, controller) > 0)
+      .forEach(c => {
+        updated = { ...updated, logHistory: [...updated.logHistory, `[Replacement] "${c.name}" triggers an additional time.`] };
+      });
+  }
+
+  // Unknowns get the compiled rung first; only what stays unreadable is pushed
+  // as a stack trigger for the enactor. Each copy fires separately here, which
+  // is more correct than the registry's copies=n batching.
+  //
+  // 0.6.0 E10a review — the excision targets the TRIGGER CONDITION ("at
+  // the beginning of each opponent's upkeep", Sheoldred), NEVER effect
+  // text that merely mentions each opponent: the old /each…opponent/
+  // swallowed Dr. Eggman's whole own-step ability ("…each opponent faces
+  // a villainous choice"), draw included, with no enactor fallback and no
+  // log — silence on the deck's commander every end step.
+  const eachOpponentRe = /at the beginning of each\b[^,.]*?\b(?:opponent|other player)/i;
+  const unknown = [];
+  scanField
+    .filter(c => !hasRegisteredTrigger(event.type, c) && matchesPatterns(entry, c))
+    .forEach(c => {
+      const compiled = applyCompiledTriggers(updated, c, controller, event, ctx);
+      if (compiled) {
+        updated = compiled;
+        fired.push(c.name);
+      } else if ((event.type === 'upkeep' || event.type === 'endStep') &&
+                 eachOpponentRe.test(c.rulesText || '')) {
+        // Per-clause scoping for the enactor fallback, mirroring
+        // triggerMatches: this scan runs on the card controller's OWN step,
+        // so an "each opponent's" clause must not stack here (Sheoldred's
+        // sacrifice clause on her controller's own upkeep), and a card whose
+        // ONLY step trigger is each-opponent's must not stack at all.
+        const lines = (c.rulesText || '').split('\n').filter(l =>
+          !(entry.patterns.some(p => p.test(l)) && eachOpponentRe.test(l)));
+        if (lines.some(l => entry.patterns.some(p => p.test(l)))) {
+          unknown.push({ ...c, rulesText: lines.join('\n') });
+        }
+      } else {
+        unknown.push(c);
+      }
+    });
+  if (unknown.length > 0) {
+    const names = [...new Set(unknown.map(c => c.name))];
+    const items = [];
+    const extraLogs = [];
+    unknown.forEach(c => {
+      const copy = stackTriggerCopies(updated, entry, c, controller, event);
+      items.push(...copy.items);
+      extraLogs.push(...copy.extraLog);
+    });
+    updated = {
+      ...updated,
+      stack: [...(updated.stack || []), ...items],
+      logHistory: [...updated.logHistory, entry.stackLog(names, event), ...extraLogs]
+    };
+    stacked.push(...names);
+  }
+
+  // Curses: an aura on the OTHER side's battlefield attached to this event's
+  // player ("the enchanted player's upkeep") triggers for ITS controller
+  if (event.type === 'upkeep' || event.type === 'endStep') {
+    const other = controller === 'player' ? 'ai' : 'player';
+    const curses = (updated[fieldKeyFor(other)] || []).filter(c =>
+      c.attachedToPlayer === controller && matchesPatterns(entry, c));
+    if (curses.length > 0) {
+      const names = [...new Set(curses.map(c => c.name))];
+      const items = curses.map(c => buildStackItem(entry, c, other, event));
+      updated = {
+        ...updated,
+        stack: [...(updated.stack || []), ...items],
+        logHistory: [...updated.logHistory, entry.stackLog(names, event)]
+      };
+      stacked.push(...names);
+    }
+  }
+
+  // "Each upkeep" / "each end step" on the NON-active side. The scan above
+  // reads only the event player's battlefield — which is exactly what scopes
+  // "your upkeep" correctly — so a permanent that says EACH must get its own
+  // cross-side pass or it triggers on half the upkeeps it names (Koma, Cosmos
+  // Serpent made no Coil on its opponent's upkeep, ever). The regex is
+  // stricter than the catalog pattern: "each" only, with "each of your"
+  // excluded (that templating is controller-only), so one-sided cards stay
+  // one-sided. This pass selects CARDS; per-ABILITY whose-step scoping lives
+  // in triggerMatches, so a card carrying both a "your upkeep" and an "each
+  // opponent's upkeep" ability (Sheoldred, Whispering One) fires only the
+  // right half here. Curses are owned by the branch above; registered cards
+  // are excluded because the registry's upkeep entries are all "your upkeep"
+  // cards — an "each"-wording card must NOT get a registry entry (Verdant
+  // Force's was removed for exactly this).
+  if (event.type === 'upkeep' || event.type === 'endStep') {
+    const other = controller === 'player' ? 'ai' : 'player';
+    const stepWord = event.type === 'upkeep' ? 'upkeep' : 'end step';
+    const eachRe = new RegExp(`at the beginning of each (?!of your\\b)[^.]*?${stepWord}`, 'i');
+    const crossUnknown = [];
+    (updated[fieldKeyFor(other)] || [])
+      .filter(c => !c.attachedToPlayer &&
+        !hasRegisteredTrigger(event.type, c) &&
+        eachRe.test(c.rulesText || ''))
+      .forEach(c => {
+        const compiled = applyCompiledTriggers(updated, c, other, event, ctx);
+        if (compiled) {
+          updated = compiled;
+          fired.push(c.name);
+        } else {
+          crossUnknown.push(c);
+        }
+      });
+    if (crossUnknown.length > 0) {
+      const names = [...new Set(crossUnknown.map(c => c.name))];
+      const items = [];
+      const extraLogs = [];
+      crossUnknown.forEach(c => {
+        // The enactor is handed only the "each …" clause(s), not the whole
+        // card: on the opponent's step, a "your upkeep" sentence in the same
+        // rules text is an instruction the LLM must not see (Sheoldred's
+        // reanimation clause on her opponent's upkeep).
+        const eachLines = (c.rulesText || '').split('\n').filter(l => eachRe.test(l)).join('\n');
+        const scoped = eachLines ? { ...c, rulesText: eachLines } : c;
+        const copy = stackTriggerCopies(updated, entry, scoped, other, event);
+        items.push(...copy.items);
+        extraLogs.push(...copy.extraLog);
+      });
+      updated = {
+        ...updated,
+        stack: [...(updated.stack || []), ...items],
+        logHistory: [...updated.logHistory, entry.stackLog(names, event), ...extraLogs]
+      };
+      stacked.push(...names);
+    }
+  }
+
+  return { state: updated, fired, stacked };
+};
+
+/**
+ * THE single stack-push path for casting spells (player casts, AI CAST_SPELL,
+ * commander casts). Pushes the spell, then emits the 'cast' event so
+ * Rhystic-class observers trigger — their items land ON TOP of the spell and
+ * therefore resolve first, matching real trigger stacking.
+ * Trigger/ability pseudo-items are pushed silently (they are not "cast").
+ */
+export const pushSpellToStack = (state, stackItem, ctx = {}) => {
+  const withSpell = { ...state, stack: [...(state.stack || []), stackItem] };
+  if (stackItem.isTrigger || stackItem.card?.isTrigger || stackItem.card?.isAbility) {
+    // Triggers reach the stack DURING a resolution, and CR 117.3b already
+    // hands priority to the active player once that resolution finishes.
+    // Granting it to the trigger's controller here would be wrong.
+    return { state: withSpell, fired: [], stacked: [] };
+  }
+  // 0.4.2 Y5 — count the cast BEFORE the `cast` event fires, so an
+  // intervention asking "is this their FIRST noncreature spell this turn?"
+  // sees a count that already includes the spell being cast. Esper Sentinel
+  // taxes the first one, which means the count must read 1, not 0, while the
+  // trigger is deciding.
+  const side = stackItem.controller;
+  const isCreature = /\bcreature\b/i.test(stackItem.card?.typeLine || '');
+  const counts = withSpell.spellsCastThisTurn
+    || { player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } };
+  const counted = {
+    ...withSpell,
+    spellsCastThisTurn: {
+      ...counts,
+      [side]: {
+        all: (counts[side]?.all || 0) + 1,
+        noncreature: (counts[side]?.noncreature || 0) + (isCreature ? 0 : 1)
+      }
+    }
+  };
+
+  // 0.4.0 W3 / CR 117.3c: the caster receives priority again, and the pass
+  // count starts over. Without the reset a counter war cannot happen — the
+  // opponent had already passed once, so a single further pass would resolve
+  // the spell and they would never get priority to answer the answer.
+  return emitEvent(afterStackPush(counted, stackItem.controller), {
+    type: 'cast',
+    controller: stackItem.controller,
+    subject: stackItem.card,
+    payload: { stackInstanceId: stackItem.instanceId }
+  }, ctx);
+};

@@ -1,0 +1,35 @@
+{
+  "name": "terror-any-target",
+  "note": "0.6.0 E7b \u2014 any-target damage with a subject-power amount. Terror of the Peaks ('Whenever another creature you control enters, this creature deals damage equal to that creature's power to any target'): casting Grizzly Bears stacks the trigger (the etb event became 'observed' so another-creature listeners can fire at all), resolution opens the Z5 chooseOne with face and creature options at amount 2, and picking the AI's 0/4 Wall of Blossoms MARKS 2 damage on it (CR 120.3 \u2014 sub-lethal damage marks and wears off at end of turn; a lethal amount kills through DAMAGE_CREATURE and fires dies).",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      "Terror of the Peaks",
+      "Forest",
+      "Forest"
+    ],
+    "hand": [
+      "Grizzly Bears"
+    ],
+    "library": [
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": [
+      "Wall of Blossoms",
+      "Island"
+    ],
+    "hand": [],
+    "library": [
+      "Island",
+      "Island"
+    ]
+  }
+}

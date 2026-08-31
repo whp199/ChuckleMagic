@@ -1,0 +1,683 @@
+// Keyword-aware combat damage resolution. Pure functions — the Tabletop feeds
+// in attacker/defender arrays and applies the returned outcome to state.
+
+import { getStats, hasKeyword, toNumber } from './rules';
+import { hasKeywordWithStatics } from '../engine/statics';
+import { protectionFrom } from '../engine/targeting';
+
+/**
+ * Resolves combat for one attacking side.
+ *
+ * attackers: creatures with `attacking: true` (each may carry a blockedBy array
+ *            of blocker instanceIds). defenders: the defending battlefield.
+ * statics:   optional Map<instanceId, {powerDelta,toughnessDelta,grantedKeywords}>
+ *            from engine/statics.computeStatics — lords/anthems/equipment
+ *            deltas apply to every stat read below.
+ *
+ * Implements: first strike / double strike (two damage steps), deathtouch
+ * (any damage is lethal; 1 damage per blocker satisfies trample assignment),
+ * trample (excess to the defending player), lifelink (per controller),
+ * indestructible (no death from damage), vigilance (handled at declare time).
+ *
+ * Returns {
+ *   events: [log strings],
+ *   damageToDefender: n,                      // life the defending player loses
+ *   attackerLifeGain: n, defenderLifeGain: n, // lifelink totals
+ *   lifelinkBySource: [{ instanceId, name, amount, isAttacker }], // who gained it
+ *   deadAttackers: [ids], deadDefenders: [ids],
+ *   commanderDamage: [{ instanceId, name, amount }],
+ *   walkerDamage: [{ instanceId, amount }]       // loyalty removed per walker
+ * }
+ *
+ * An attacker carrying `attackingWalkerId` hits that planeswalker instead of
+ * the defending player (0.3.0 R5).
+ */
+// ---------------------------------------------------------------------------
+// Block legality
+// ---------------------------------------------------------------------------
+//
+// Reported live against v0.4.2: a player blocked Harald, King of Skemfar with
+// a single Yavimaya Elder and reported that the Elder neither died nor fired
+// its dies-trigger. The engine was RIGHT — Harald has menace and cannot be
+// blocked by one creature — and communicated it appallingly:
+//
+//   * the block was ACCEPTED at declaration, with a log line saying so;
+//   * the refusal came minutes later, at "Resolve Damage & Clash";
+//   * it came as an alert(), which is not in the game log, so it does not
+//     appear in a debug capture at all — the reason the report was hard to
+//     diagnose was that the one line explaining it was the one line not
+//     recorded.
+//
+// These predicates exist so DECLARATION and RESOLUTION cannot disagree about
+// what is legal. Two checks that mean the same thing drift, and the drift is
+// a bug this project has paid for more than once.
+//
+// They read keywords through `hasKeyword` — Scryfall's `keywords` array first,
+// then a WORD-BOUNDARY regex — rather than the raw `rulesText.includes(…)` the
+// resolve-time checks used. That is a real but PARTIAL improvement, and worth
+// stating exactly: it stops "menacing" matching menace, and it honours an
+// explicit keyword list. It does NOT distinguish a creature that HAS a keyword
+// from one that GRANTS it, because the fallback is still a text match. Fixing
+// that means changing hasKeyword itself, which every combat path depends on;
+// the limitation is pinned by an `it.fails` test rather than left implicit.
+
+const isCreature = (c) => String(c?.typeLine || '').toLowerCase().includes('creature');
+
+// 0.6.0 E6 — is this attacker unblockable RIGHT NOW? Three signals: a
+// granted `unblockable` flag (GRANT_TEMP — Rogue's Passage), a statics grant
+// (an attached Aqueous Form / Aether Tunnel), or the creature's own printed
+// standalone sentence. The standalone match is deliberately exact: "can't be
+// blocked except …", "… as long as …" (swampwalk reminder text) and every
+// other qualified form must NOT read as plain unblockable — an evasion the
+// engine invents is worse than one it misses.
+export const isUnblockableAttacker = (attacker, staticsMap = null) => {
+  if (!attacker) return false;
+  if (hasKeywordWithStatics(attacker, 'unblockable', staticsMap)) return true;
+  return /(?:^|\n)this creature can't be blocked\.?(?:\n|$)/i.test(attacker.rulesText || '');
+};
+
+// 0.7.1 Q6 — the EVASION family, reported live: the AI blocked a 1/1 Wharf
+// Infiltrator with a 3/3 Inquisitor Greyfax. Skulk says it cannot, and nothing
+// in this file had ever heard of skulk — `blockPairError` checked unblockable,
+// flying/reach and P6's blockExcept, and stopped. §3 of the snapshot has said
+// so in words since 0.4.3 ("blocking restrictions generally are not checked at
+// all"); this is that sentence coming due.
+//
+// Measured across the 710-card corpus cache before building, so the vocabulary
+// is what the decks actually hold rather than what the CR lists:
+//   skulk 2 (Wharf Infiltrator, Forgotten Creation) · shadow 1 (Dauthi Horror)
+//   fear 2 (Nihilith, Guiltfeeder) · landwalk 1 (Sheoldred's swampwalk)
+//   protection 4 · intimidate 0 · horsemanship 0
+//
+// Intimidate and horsemanship are deliberately absent: no card in the corpus
+// has either, and a restriction nobody can test is a restriction that will be
+// wrong when someone finally does.
+
+/** Colour words a creature is, from its mana cost pips and its type line. */
+const COLOR_PIPS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+const colorsOf = (card) => {
+  const out = new Set();
+  (String(card?.manaCost || '').match(/\{[^}]+\}/g) || []).forEach(pip => {
+    pip.slice(1, -1).toUpperCase().split('/').forEach(sym => {
+      if (COLOR_PIPS[sym]) out.add(COLOR_PIPS[sym]);
+    });
+  });
+  const tl = String(card?.typeLine || '').toLowerCase();
+  Object.values(COLOR_PIPS).forEach(w => { if (tl.includes(w)) out.add(w); });
+  return out;
+};
+
+const isArtifactCreature = (c) => /\bartifact\b/i.test(String(c?.typeLine || ''));
+
+/**
+ * The landwalk types this attacker has, lowercased ("swamp", "island"…).
+ *
+ * Read from Scryfall's keywords array, which lists "Swampwalk" as its own
+ * keyword — 0.6.3 H4 made that array authoritative precisely because it says
+ * what a card HAS and never what it grants.
+ */
+const landwalkTypes = (attacker) => (attacker?.keywords || [])
+  .filter(k => /walk$/i.test(k) && !/^landwalk$/i.test(k))
+  .map(k => k.replace(/walk$/i, '').toLowerCase());
+
+/** Why `blocker` may not block `attacker` on its own merits, or null.
+ *
+ * `defendingField` is the BLOCKER's battlefield, and landwalk is why it is
+ * here: "can't be blocked as long as defending player controls a Swamp" is not
+ * a property of the two creatures alone. It is optional, and when it is absent
+ * landwalk is simply not checked — an unwired call site under-enforces rather
+ * than inventing an answer from a board it cannot see.
+ */
+export const blockPairError = (attacker, blocker, staticsMap = null, { defendingField = null } = {}) => {
+  if (!attacker || !blocker) return null;
+  if (isUnblockableAttacker(attacker, staticsMap)) {
+    return `"${attacker.name}" can't be blocked.`;
+  }
+
+  // 0.7.4 T6 — the BLOCKER's own printed restriction. Every branch below
+  // reads what the ATTACKER forbids; nothing ever read the blocker's own
+  // "This creature can't block." (reported live: Arco-Flagellant blocked
+  // Laelia and died for it). Own-sentence anchored, like
+  // isUnblockableAttacker — reminder text or a restriction printed ABOUT
+  // another card must never mark this one. 'token' covers Cybernetica
+  // Datasmith's Robots.
+  if (/(?:^|\n)this (?:creature|token) can't block\.?(?:\n|$)/i.test(blocker.rulesText || '')) {
+    return `"${blocker.name}" can't block.`;
+  }
+
+  // SHADOW is the only restriction that cuts BOTH ways (CR 702.28): a creature
+  // with shadow can block or be blocked by only creatures with shadow, so a
+  // shadow blocker cannot block a normal attacker either.
+  const attackerShadow = hasKeywordWithStatics(attacker, 'shadow', staticsMap);
+  const blockerShadow = hasKeywordWithStatics(blocker, 'shadow', staticsMap);
+  if (attackerShadow !== blockerShadow) {
+    return attackerShadow
+      ? `"${attacker.name}" has Shadow and can be blocked only by creatures with Shadow.`
+      : `"${blocker.name}" has Shadow and can block only creatures with Shadow.`;
+  }
+
+  // SKULK (CR 702.72) — the reported bug. Power read THROUGH the statics
+  // layer, so an anthem on the blocker counts and an Equipment on the attacker
+  // counts: skulk is about current power, not printed power.
+  if (hasKeywordWithStatics(attacker, 'skulk', staticsMap)) {
+    const attackerPower = getStats(attacker, staticsMap?.get?.(attacker.instanceId)).power;
+    const blockerPower = getStats(blocker, staticsMap?.get?.(blocker.instanceId)).power;
+    if (blockerPower > attackerPower) {
+      return `"${attacker.name}" has Skulk and can't be blocked by "${blocker.name}" — power ${blockerPower} is greater than ${attackerPower}.`;
+    }
+  }
+
+  // FEAR (CR 702.36) — artifact creatures and/or black creatures only.
+  if (hasKeywordWithStatics(attacker, 'fear', staticsMap) &&
+      !isArtifactCreature(blocker) && !colorsOf(blocker).has('black')) {
+    return `"${attacker.name}" has Fear and can be blocked only by artifact creatures and/or black creatures.`;
+  }
+
+  // LANDWALK (CR 702.13) — the 0.7.0 P6 follow-up, which needed exactly this
+  // parameter. Unenforceable without the defending board, and silent without it.
+  if (defendingField) {
+    const walks = landwalkTypes(attacker);
+    const hit = walks.find(type => defendingField.some(c =>
+      new RegExp(`\\b${type}\\b`, 'i').test(String(c?.typeLine || '')) &&
+      /\bland\b/i.test(String(c?.typeLine || ''))));
+    if (hit) {
+      const pretty = hit[0].toUpperCase() + hit.slice(1);
+      return `"${attacker.name}" has ${pretty}walk and can't be blocked — the defending player controls a ${pretty}.`;
+    }
+  }
+
+  // PRINTED colour restriction (Dauthi Horror: "This creature can't be blocked
+  // by white creatures"). Anchored on its own sentence so a reminder-text
+  // mention cannot trip it.
+  const colorBan = String(attacker.rulesText || '')
+    .match(/(?:^|\n)this creature can't be blocked by (white|blue|black|red|green) creatures\.?(?:\n|$)/i);
+  if (colorBan && colorsOf(blocker).has(colorBan[1].toLowerCase())) {
+    return `"${attacker.name}" can't be blocked by ${colorBan[1].toLowerCase()} creatures.`;
+  }
+
+  // PROTECTION (CR 702.16e) — a creature with protection from a quality can't
+  // be blocked by creatures with that quality. `protectionFrom` is targeting.js's
+  // answer, already used for the targeting half of the same keyword, so the two
+  // cannot disagree about what a creature is protected from.
+  const prot = protectionFrom(attacker);
+  if (prot.length > 0) {
+    const blockerColors = colorsOf(blocker);
+    const hit = prot.find(c => blockerColors.has(String(c).toLowerCase()));
+    if (hit) {
+      return `"${attacker.name}" has protection from ${hit} and can't be blocked by "${blocker.name}".`;
+    }
+  }
+  // 0.6.3 — evasion and its answers both read the statics map. Every one of
+  // these keywords is more often GRANTED than printed (an anthem's flying, an
+  // Equipment's menace), and reading only the card meant a granted evasion
+  // gated nothing at all.
+  if (hasKeywordWithStatics(attacker, 'flying', staticsMap) &&
+      !hasKeywordWithStatics(blocker, 'flying', staticsMap) &&
+      !hasKeywordWithStatics(blocker, 'reach', staticsMap)) {
+    return `"${attacker.name}" has Flying and cannot be blocked by "${blocker.name}" — it has neither Flying nor Reach.`;
+  }
+  // 0.7.0 P6 — "can't be blocked except by creatures with <keywords>" (Canopy
+  // Cover). Exactly the shape the flying branch above already implements, one
+  // level of indirection out: the statics layer supplies WHICH keywords, and a
+  // restriction it could not read is not on the record at all.
+  const rec = staticsMap && typeof staticsMap.get === 'function'
+    ? staticsMap.get(attacker?.instanceId) : null;
+  const except = rec?.blockExcept;
+  if (except && !except.keywords.some(kw => hasKeywordWithStatics(blocker, kw, staticsMap))) {
+    const list = except.keywords.map(k => k[0].toUpperCase() + k.slice(1)).join(' or ');
+    return `"${attacker.name}" can't be blocked except by creatures with ${list} — "${blocker.name}" has neither.`;
+  }
+  return null;
+};
+
+/**
+ * Menace, checked against a FINAL blocker count. Null when satisfied.
+ * 0.6.3 gave it the `staticsMap` its two siblings already took — it was the
+ * one block-legality answer with no way to see a granted keyword.
+ */
+export const menaceError = (attacker, blockerCount, staticsMap = null) =>
+  (hasKeywordWithStatics(attacker, 'menace', staticsMap) && blockerCount === 1)
+    ? `"${attacker.name}" has Menace and cannot be blocked by only one creature.`
+    : null;
+
+/**
+ * Why this block must be refused AT DECLARATION, or null.
+ *
+ * Menace needs care: "can't be blocked except by two or more creatures" does
+ * not make the FIRST blocker illegal — declaring one and then a second is the
+ * legal path, so refusing blocker #1 outright would break the card. It is only
+ * refusable up front when the block can never become legal, i.e. no other
+ * creature on that side could join it. That is exactly the reported board:
+ * the player held one creature, so blocking Harald was unwinnable from the
+ * first click and the engine let them do it anyway.
+ */
+export const blockDeclarationError = (attacker, blocker, { currentBlockerIds = [], sideCreatures = [], staticsMap = null, defendingField = null } = {}) => {
+  const pair = blockPairError(attacker, blocker, staticsMap, { defendingField });
+  if (pair) return pair;
+
+  if (hasKeywordWithStatics(attacker, 'menace', staticsMap)) {
+    const after = new Set([...currentBlockerIds, blocker.instanceId]).size;
+    if (after < 2) {
+      const canJoin = sideCreatures.filter(c =>
+        isCreature(c) &&
+        !c.tapped &&
+        c.instanceId !== blocker.instanceId &&
+        !currentBlockerIds.includes(c.instanceId) &&
+        // already committed elsewhere in this combat
+        (!c.blocking || c.blocking === attacker.instanceId) &&
+        !blockPairError(attacker, c, staticsMap, { defendingField }));
+      if (canJoin.length === 0) {
+        return `"${attacker.name}" has Menace — it cannot be blocked except by two or more creatures, and you have no other creature able to join the block.`;
+      }
+    }
+  }
+  return null;
+};
+
+/**
+ * The AI's blocker assignment (0.6.3 H5).
+ *
+ * Lifted out of Tabletop, where it decided legality with three raw substring
+ * tests — `rulesText.includes('flying')`, `.includes('reach')`,
+ * `.includes('menace')` — and never called one of the predicates above. That
+ * was survivable while the damage step was wrong in the SAME direction. 0.6.3
+ * H1 gave the damage step the statics map and left this behind, and the two
+ * halves immediately disagreed:
+ *
+ *   Golgari Elves, Eldrazi Monument on the board ("Creatures you control get
+ *   +1/+1 and have flying and indestructible"). The player attacks with two
+ *   Elves. This heuristic saw no "flying" in a 1/1 mana dork's rules text and
+ *   blocked both with ground Bears. The damage step, which now reads the
+ *   statics layer, refused both blocks and alerted "Please correct the blocks
+ *   before resolving combat damage" — blocks the PLAYER never made and could
+ *   only undo one click at a time. Combat could not be resolved at all.
+ *
+ * So it lives here now, next to the predicates it must agree with, and it asks
+ * them instead of guessing. `combat.js`'s header has said since 0.4.2 that
+ * these exist so declaration and resolution cannot disagree; this is the last
+ * caller to actually do it.
+ *
+ * Pure: takes the two fields and the statics map, returns the assignment and
+ * the log lines. `blockers` must already be filtered to untapped, non-attacking,
+ * unassigned creatures — the caller owns that, because it owns the field shape.
+ *
+ * Returns { assignments: { [attackerId]: [blockerId, …] }, logs: [string] }.
+ */
+export const assignAiBlocks = ({ attackers = [], blockers = [], aiLife = 40, staticsMap = null, defendingField = null } = {}) => {
+  // 0.7.1 Q6 — the AI's blocker assignment reads the same legality answer the
+  // player's declaration does, and now sees the same evasion. This call site is
+  // the one the live report came from: it chose a 3/3 to block a 1/1 with skulk.
+  const assignments = {};
+  const logs = [];
+  let available = [...blockers];
+
+  const eligibleFor = (attacker) =>
+    available.filter(b => !blockPairError(attacker, b, staticsMap, { defendingField: defendingField || blockers }));
+
+  const take = (blocker) => {
+    available = available.filter(b => b.instanceId !== blocker.instanceId);
+  };
+
+  // Menace first: it needs two, so it must claim them before the one-blocker
+  // pass spends them. `hasKeywordWithStatics` rather than a substring, so a
+  // granted menace counts and a card that merely says "menacing" does not.
+  const isMenace = (a) => hasKeywordWithStatics(a, 'menace', staticsMap);
+
+  attackers.filter(isMenace).forEach(attacker => {
+    const eligible = eligibleFor(attacker);
+    if (eligible.length < 2) return;
+    const sorted = [...eligible].sort((a, b) => getStats(a).power - getStats(b).power);
+    const [b1, b2] = sorted;
+    assignments[attacker.instanceId] = [b1.instanceId, b2.instanceId];
+    take(b1); take(b2);
+    logs.push(`AI: "${b1.name}" and "${b2.name}" team up to block menace attacker "${attacker.name}".`);
+  });
+
+  attackers.filter(a => !isMenace(a)).forEach(attacker => {
+    const eligible = eligibleFor(attacker);
+    if (eligible.length === 0) return;
+    const { power: aPower, toughness: aToughness } = getStats(attacker, staticsMap?.get?.(attacker.instanceId));
+
+    let best = null;
+    let kind = null;
+    const better = (rank) => !best || !RANK_ORDER.slice(0, rank).includes(kind);
+
+    eligible.forEach(blocker => {
+      const { power: bPower, toughness: bToughness } = getStats(blocker, staticsMap?.get?.(blocker.instanceId));
+      if (bToughness > aPower && bPower >= aToughness) {
+        if (better(1)) { best = blocker; kind = 'survival_kill'; }
+      } else if (bToughness > aPower && bPower < aToughness) {
+        if (better(2)) { best = blocker; kind = 'survival_stall'; }
+      } else if (bToughness <= aPower && bPower >= aToughness) {
+        if (better(3) && (aPower >= 3 || aLifeIsLow(aiLife, 20))) { best = blocker; kind = 'trade'; }
+      } else if (!best && aLifeIsLow(aiLife, 15) && aPower >= 3) {
+        best = blocker; kind = 'chump';
+      }
+    });
+
+    if (!best) return;
+    assignments[attacker.instanceId] = [best.instanceId];
+    take(best);
+    logs.push(`AI: "${best.name}" blocks "${attacker.name}" (${kind.replace('_', ' ')}).`);
+  });
+
+  if (Object.keys(assignments).length === 0) {
+    logs.push('AI: Decided not to block any attackers (no legal or favorable blocks available).');
+  }
+  return { assignments, logs };
+};
+
+const RANK_ORDER = ['survival_kill', 'survival_stall', 'trade', 'chump'];
+const aLifeIsLow = (life, threshold) => life <= threshold;
+
+/**
+ * The attackers that need a damage assignment order, i.e. the ones with more
+ * than one blocker (CR 510.1c). Pure, and separate from resolution, so the UI
+ * can ask BEFORE any damage is computed.
+ *
+ * Returns [{ attacker, blockers }] in declaration order, or [] — and [] is the
+ * overwhelmingly common case, which is what keeps the prompt out of the way.
+ */
+export const multiBlockedAttackers = (attackers = [], defenders = []) =>
+  attackers
+    .map(attacker => ({
+      attacker,
+      blockers: (attacker.blockedBy || [])
+        .map(id => defenders.find(d => d.instanceId === id))
+        .filter(Boolean)
+    }))
+    .filter(({ blockers }) => blockers.length > 1);
+
+/**
+ * @param damageOrder  { [attackerInstanceId]: [blockerInstanceId, …] } — the
+ *   attacking player's CR 510.1c choice. Any attacker not named here (and any
+ *   blocker missing from a named list) falls back to the ascending-lethal
+ *   heuristic below, which is what makes supplying nothing behave exactly as
+ *   this function did before 0.4.3 Z2.
+ */
+/**
+ * 0.7.17 — COMBAT DAMAGE COUNTS TOWARD `lifeLostThisTurn`.
+ *
+ * It never did. `mutations.js`'s CHANGE_LIFE applier maintains that tracker and
+ * its comment claimed to be "the one applier every life change goes through
+ * (combat damage included — the damage step emits CHANGE_LIFE)". It does not:
+ * the combat block writes `playerLife`/`aiLife` DIRECTLY, so the tracker sat at
+ * zero through any amount of combat.
+ *
+ * REPRODUCED IN A DRIVEN GAME before this was written: a 3/3 connected, the AI
+ * went 40 -> 37, `lifeLostThisTurn` read `{player: 0, ai: 0}`, and Davros,
+ * Dalek Creator's end-step trigger — "create a 3/3 Dalek IF AN OPPONENT LOST 3
+ * OR MORE LIFE THIS TURN, then each such opponent faces a villainous choice" —
+ * was refused by the gate at resolution.js. No token, no choice. Every consumer
+ * of the tracker read 0 after an alpha strike.
+ *
+ * ONLY LOSS COUNTS, and lifelink gain does not cancel it — the same rule
+ * CHANGE_LIFE states: "the life they lost this turn" is a running total of
+ * losses, not a net change. So this takes the DAMAGE, never the net life
+ * change, which is why it cannot simply read the life delta.
+ *
+ * Damage redirected to a planeswalker is correctly absent: `damageToDefender`
+ * excludes it, and a walker soaking damage is not a player losing life.
+ */
+export const withCombatLifeLost = (lifeLostThisTurn, { playerDamage = 0, aiDamage = 0 } = {}) => {
+  const prev = { player: 0, ai: 0, ...(lifeLostThisTurn || {}) };
+  return {
+    ...prev,
+    player: (prev.player || 0) + Math.max(0, playerDamage),
+    ai: (prev.ai || 0) + Math.max(0, aiDamage)
+  };
+};
+
+/**
+ * 0.7.17 — ONE LEDGER LINE PER SIDE, because two lines cannot both close.
+ *
+ * The first cut of the lifelink fix pushed the gain as its own line beside the
+ * existing damage line, and BOTH printed the post-everything life total while
+ * naming only one of the two components:
+ *
+ *     Combat: AI takes 3 total damage (AI life: 33).
+ *     Combat: AI gains 2 life from lifelink — "Angel of Vitality" (AI life: 33).
+ *
+ * 34 − 3 is 31 and 34 + 2 is 36; neither line closes, and the reader has to
+ * work out that the two are halves of one event. That is the "no algebra"
+ * requirement failing, and it was invisible in the reported capture because
+ * there `damageToDefender` is 0 for that side so only one line ever fires.
+ *
+ * Lives HERE rather than in the component so the exact strings are testable:
+ * the suite never loads Tabletop.jsx and has no DOM runner, so a string built
+ * there can only be checked by driving a browser.
+ *
+ * `gain > 0` with no `sources` still prints, unnamed. The count and the
+ * breakdown come from two different fields, and a future credit site that
+ * updates one and not the other must produce a VISIBLY incomplete line rather
+ * than silently printing nothing — which would restore the exact bug this
+ * whole change exists to remove.
+ */
+export const combatLifeLine = ({ label, damage = 0, gain = 0, sources = [], newLife }) => {
+  if (damage <= 0 && gain <= 0) return null;
+  const clauses = [];
+  if (damage > 0) clauses.push(`takes ${damage} total damage`);
+  if (gain > 0) {
+    // Credit order, NOT sorted by amount: the itemization should correspond to
+    // the per-creature damage lines above it, which are in declaration order.
+    const named = sources.length > 0
+      ? ` — ${sources.map(s => (sources.length === 1 ? `"${s.name}"` : `"${s.name}" ${s.amount}`)).join(', ')}`
+      : '';
+    clauses.push(`gains ${gain} life from lifelink${named}`);
+  }
+  return `Combat: ${label} ${clauses.join(' and ')} (${label} life: ${newLife}).`;
+};
+
+export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder = null }) => {
+  const events = [];
+  let damageToDefender = 0;
+  let attackerLifeGain = 0;
+  let defenderLifeGain = 0;
+  // 0.7.17 — WHO gained the life, so the log can say so.
+  //
+  // The totals above have been correct and tested since 0.4.x; what was missing
+  // was any way to explain them. Reported: the AI went 34 -> 40 in one combat
+  // with no log line at all — the only unexplained number in the capture. A
+  // sweep of every saved log found FIVE more, in four other games, and most of
+  // them went to the PLAYER: silent life is not a one-sided bug.
+  //
+  // Aggregated per SOURCE rather than per damage event, because one creature
+  // can gain twice in one combat (it damages a blocker AND tramples through)
+  // and two lines for one creature reads like two triggers.
+  const lifelinkBySource = new Map();
+  const creditLifelink = (source, amount, sourceIsAttacker) => {
+    const prev = lifelinkBySource.get(source.instanceId);
+    if (prev) { prev.amount += amount; return; }
+    lifelinkBySource.set(source.instanceId, {
+      instanceId: source.instanceId, name: source.name, amount, isAttacker: sourceIsAttacker
+    });
+  };
+  const commanderDamage = [];
+  // Per-attacker damage that reached the defending player (feeds
+  // "deals combat damage to a player" triggers like Lathril's)
+  // 0.6.0 E12b review — one entry PER DAMAGE STEP, not per attacker. A
+  // double striker deals combat damage twice (CR 702.4b), which is two
+  // separate "deals combat damage to a player" triggers. Collapsing them
+  // was invisible while X only ever fed a COUNT (Lathril: 5+5 tokens and
+  // 10 tokens are the same board) — Kotis is the first consumer where X
+  // is a THRESHOLD, and one merged X=10 made mana-value-10 spells free
+  // that should not have been. Mirrors commanderDamage, which already
+  // pushes per step.
+  const playerDamageHits = [];
+  // Damage redirected to planeswalkers: walker instanceId -> total (0.3.0 R5)
+  const walkerDamage = new Map();
+
+  // Statics-aware stat/keyword reads (fall back to raw card when no map)
+  const statsOf = (card) => getStats(card, statics ? statics.get(card.instanceId) : undefined);
+  const kwOf = (card, kw) => {
+    if (statics) {
+      const rec = statics.get(card.instanceId);
+      if (rec && rec.grantedKeywords.some(k => k.toLowerCase() === String(kw).toLowerCase())) return true;
+    }
+    return hasKeyword(card, kw);
+  };
+
+  // damage marked this combat: instanceId -> { total, deathtouch }
+  const marked = new Map();
+  const dead = new Set();
+
+  const markDamage = (target, amount, source, sourceIsAttacker) => {
+    if (amount <= 0) return;
+    const entry = marked.get(target.instanceId) || { total: 0, deathtouch: false };
+    entry.total += amount;
+    if (kwOf(source, 'deathtouch')) entry.deathtouch = true;
+    marked.set(target.instanceId, entry);
+    if (kwOf(source, 'lifelink')) {
+      if (sourceIsAttacker) attackerLifeGain += amount;
+      else defenderLifeGain += amount;
+      creditLifelink(source, amount, sourceIsAttacker);
+    }
+  };
+
+  const dealToDefendingPlayer = (attacker, amount) => {
+    if (amount <= 0) return;
+
+    // 0.3.0 R5: an attacker that declared a planeswalker hits it instead of
+    // the player. Lifelink still applies; commander damage and "deals combat
+    // damage to a PLAYER" triggers do not, because no player was damaged.
+    if (attacker.attackingWalkerId) {
+      walkerDamage.set(attacker.attackingWalkerId,
+        (walkerDamage.get(attacker.attackingWalkerId) || 0) + amount);
+      if (kwOf(attacker, 'lifelink')) {
+        attackerLifeGain += amount;
+        creditLifelink(attacker, amount, true);
+      }
+      return;
+    }
+
+    damageToDefender += amount;
+    playerDamageHits.push({ instanceId: attacker.instanceId, name: attacker.name, amount });
+    if (kwOf(attacker, 'lifelink')) {
+      attackerLifeGain += amount;
+      creditLifelink(attacker, amount, true);
+    }
+    if (attacker.isCommander) {
+      commanderDamage.push({ instanceId: attacker.instanceId, name: attacker.name, amount });
+    }
+  };
+
+  const isLethallyMarked = (card) => {
+    const entry = marked.get(card.instanceId);
+    if (!entry) return false;
+    if (kwOf(card, 'indestructible')) return false;
+    return entry.deathtouch || entry.total >= statsOf(card).toughness;
+  };
+
+  const strikesInStep = (card, step) => {
+    const fs = kwOf(card, 'first strike');
+    const ds = kwOf(card, 'double strike');
+    return step === 'first' ? (fs || ds) : (!fs || ds);
+  };
+
+  const sweepDeaths = (stepName) => {
+    [...attackers, ...defenders].forEach(card => {
+      if (!dead.has(card.instanceId) && isLethallyMarked(card)) {
+        dead.add(card.instanceId);
+        events.push(`"${card.name}" takes lethal ${stepName} damage and will be destroyed.`);
+      }
+    });
+  };
+
+  const anyFirstStrike = [...attackers, ...defenders].some(c =>
+    kwOf(c, 'first strike') || kwOf(c, 'double strike'));
+  const steps = anyFirstStrike ? ['first', 'normal'] : ['normal'];
+
+  for (const step of steps) {
+    for (const attacker of attackers) {
+      if (dead.has(attacker.instanceId)) continue;
+
+      const blockers = (attacker.blockedBy || [])
+        .map(id => defenders.find(d => d.instanceId === id))
+        .filter(Boolean);
+      const livingBlockers = blockers.filter(b => !dead.has(b.instanceId));
+
+      // Attacker deals damage this step?
+      if (strikesInStep(attacker, step)) {
+        let remaining = statsOf(attacker).power;
+        const hasTrample = kwOf(attacker, 'trample') || attacker.hasTrampleStatus === true;
+        const lethalPer = (blocker) =>
+          kwOf(attacker, 'deathtouch')
+            ? 1
+            : Math.max(0, statsOf(blocker).toughness - (marked.get(blocker.instanceId)?.total || 0));
+
+        if (blockers.length === 0) {
+          if (remaining > 0) {
+            dealToDefendingPlayer(attacker, remaining);
+            events.push(`Unblocked "${attacker.name}" deals ${remaining} damage to the defending player.`);
+          }
+        } else {
+          // CR 510.1c gives the ATTACKING player the damage assignment order.
+          // Until 0.4.3 this engine never asked for it — it used whatever
+          // order the blocks happened to be declared in, so a reported game
+          // had Lathril (2 power) double-blocked by a 0/4 Wall and a 1/1,
+          // dumped both points into the Wall, killed nothing, and offered no
+          // way to choose otherwise. 0.4.2 replaced that with an
+          // ascending-lethal sort, which is defensible and still the engine
+          // choosing.
+          //
+          // Z2 asks. `damageOrder` is the attacking player's answer; the sort
+          // survives as the fallback for everyone who did not answer — the AI,
+          // and any attacker the prompt did not cover — so passing nothing
+          // behaves exactly as before.
+          const chosen = damageOrder?.[attacker.instanceId] || null;
+          const ordered = chosen
+            // Named blockers first, in the chosen order; anything the answer
+            // omitted keeps the heuristic behind them rather than being
+            // dropped, because a blocker that receives no damage at all is a
+            // rules error, not a choice.
+            ? [
+              ...chosen.map(id => livingBlockers.find(b => b.instanceId === id)).filter(Boolean),
+              ...livingBlockers.filter(b => !chosen.includes(b.instanceId))
+                .sort((a, b) => lethalPer(a) - lethalPer(b))
+            ]
+            : [...livingBlockers].sort((a, b) => lethalPer(a) - lethalPer(b));
+          for (let i = 0; i < ordered.length && remaining > 0; i++) {
+            const blocker = ordered[i];
+            const isLast = i === ordered.length - 1;
+            let dealt = Math.min(remaining, lethalPer(blocker));
+            if (isLast && !hasTrample) dealt = remaining;
+            if (dealt > 0) {
+              markDamage(blocker, dealt, attacker, true);
+              events.push(`"${attacker.name}" deals ${dealt} damage to blocker "${blocker.name}".`);
+              remaining -= dealt;
+            }
+          }
+          if (remaining > 0 && hasTrample) {
+            dealToDefendingPlayer(attacker, remaining);
+            events.push(`"${attacker.name}" tramples ${remaining} damage through to the defending player.`);
+          }
+        }
+      }
+
+      // Blockers strike back this step
+      for (const blocker of livingBlockers) {
+        if (strikesInStep(blocker, step)) {
+          const power = statsOf(blocker).power;
+          if (power > 0) {
+            markDamage(attacker, power, blocker, false);
+            events.push(`Blocker "${blocker.name}" deals ${power} damage to "${attacker.name}".`);
+          }
+        }
+      }
+    }
+    sweepDeaths(step === 'first' ? 'first-strike' : 'combat');
+  }
+
+  return {
+    events,
+    damageToDefender: toNumber(damageToDefender),
+    attackerLifeGain,
+    defenderLifeGain,
+    lifelinkBySource: [...lifelinkBySource.values()],
+    deadAttackers: attackers.filter(a => dead.has(a.instanceId)).map(a => a.instanceId),
+    deadDefenders: defenders.filter(d => dead.has(d.instanceId)).map(d => d.instanceId),
+    commanderDamage,
+    walkerDamage: [...walkerDamage.entries()].map(([instanceId, amount]) => ({ instanceId, amount })),
+    playerDamageByAttacker: playerDamageHits
+  };
+};

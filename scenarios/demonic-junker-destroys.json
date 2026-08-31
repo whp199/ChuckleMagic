@@ -1,0 +1,23 @@
+{
+  "name": "demonic-junker-destroys",
+  "note": "0.6.0 E8c-2 — Demonic Junker's per-player destroy: up to one TARGET creature per side, as a CHAIN of two declinable picks (own side first — its casualty puts two +1/+1 counters on the Vehicle — then the AI's side). Drive: pickCards('Llanowar Elves') on the first pick (rider fires), pickCards('Serra Angel') on the second. The AI-controlled direction (destroys the player's biggest, declines its own) and the hexproof exclusion are unit-tested.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Demonic Junker", "Llanowar Elves", "Swamp"],
+    "hand": [],
+    "library": ["Swamp", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Serra Angel", "Mountain"],
+    "hand": [],
+    "library": ["Mountain", "Mountain"]
+  },
+  "stack": [
+    { "card": "Demonic Junker", "controller": "player", "etbTrigger": true }
+  ]
+}

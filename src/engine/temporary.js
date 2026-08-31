@@ -1,0 +1,110 @@
+/**
+ * 0.7.8 W8 — THE one answer to "what is until-end-of-turn residue?".
+ *
+ * Two teardowns used to answer that question separately, and they drifted.
+ * `freshOnEntry` (mutations.js — what a permanent loses when it ENTERS, CR
+ * 400.7) tore down only the flags named in `tempGrants`, while the end-of-turn
+ * sweep (gameEngine.js) also deleted `tempProtection`, `haste` and four legacy
+ * status flags, and restored three stamped originals. Everything in that gap
+ * survived a zone change, and all of it shipped:
+ *
+ *   - a creature granted protection from a colour died and came back
+ *     protected — `canTarget` returned false for a red spell against a
+ *     reanimated 2/2, one full turn of untargetability landing many turns
+ *     after the grant expired;
+ *   - an Act of Treason target came back with `haste`;
+ *   - a crewed Vehicle came back an artifact CREATURE.
+ *
+ * So the answer lives here, once, and both call it. This module imports
+ * nothing, which is why it is a new leaf rather than an export bolted onto
+ * either caller: `mutations.js:8` already imports `services/gameEngine`, so
+ * gameEngine importing mutations would cycle.
+ *
+ * What is deliberately NOT here: anything that is per-turn battlefield
+ * BOOKKEEPING rather than a durational GRANT. `counters`, the combat flags,
+ * the borrowed-control markers, `skipNextUntap` and `loyaltyActivatedThisTurn`
+ * must survive end of turn and must NOT survive a zone change, so they are
+ * `freshOnEntry`'s own extras. Adding one of them here would delete every
+ * +1/+1 counter in the game at every end step.
+ */
+
+/**
+ * Flags a durational effect sets, which both teardowns must delete BY NAME.
+ *
+ * The four status flags are 0.2.x-era names that `GRANT_TEMP` now reaches
+ * through `tempGrants`; they stay listed so a match saved by an older build
+ * still cleans up.
+ *
+ * `tempProtection` can never be a `tempGrants` member, and that is the whole
+ * bug: `tempGrants` is a list of KEY NAMES torn down with `delete card[flag]`,
+ * while protection's payload is COLOUR WORDS — `'red'` in `tempGrants` would
+ * run `delete card['red']` and delete nothing. Protection therefore requires a
+ * named delete in every teardown, and only one of the two ever had it.
+ *
+ * `haste` is only ever GRANTED here — `hasKeyword` (services/rules.js) reads a
+ * real card's `keywords` array before it looks at `card[kw]`, so printed haste
+ * is untouched — and `GAIN_CONTROL` writes it bare, with no `tempGrants`
+ * record at all.
+ */
+export const UNTIL_EOT_FLAGS = [
+  'tempPower', 'tempToughness', 'tempProtection', 'haste',
+  'hasHeroicStatus', 'hasTrampleStatus', 'hexproof', 'indestructible',
+  // 0.6.0 E7b — marked non-combat damage wears off in the cleanup step
+  // (CR 514.2). Combat damage computes its own lethality and does not mark.
+  'damageMarked'
+];
+
+/**
+ * Strip every until-end-of-turn effect from a card, returning a new copy.
+ *
+ * THE TRAP, recorded because the suite cannot see it: the three `original*`
+ * fields are RESTORE-then-delete PAIRS, not deletes. Each restore is gated on
+ * its stamp being present, so deleting a stamp without restoring its value
+ * strands the card in the buffed or animated state PERMANENTLY — the restore
+ * can never fire again. That is strictly worse than the bug this function
+ * fixes, and the whole 166-file suite stays green either way. Only
+ * `w8-entry-scrub-parity.test.js` tells the correct fix from the catastrophic
+ * one. Never "tidy" these into the flat list.
+ *
+ * 0.7.10 Y1 — and a stamp of NULL means "there was no printed value; delete
+ * the field". Animation (ANIMATE_PERMANENT) is the first caller to stamp a
+ * permanent that has no printed power at all: a Sol Ring's `power` is
+ * undefined, so `originalPower ?? power` stamped undefined, the `!== undefined`
+ * gate below never fired, and the rock stayed a 4/4 artifact creature FOREVER
+ * — precisely the strand-permanently failure this block already warned about,
+ * in a case it had not met. `null` is distinguishable from a real 0, which a
+ * falsy check would not be. Caught by y1-animate, not by inspection.
+ */
+export const stripUntilEndOfTurn = (card) => {
+  const clean = { ...card };
+  if (clean.originalPower !== undefined) {
+    if (clean.originalPower === null) delete clean.power;
+    else clean.power = clean.originalPower;
+    delete clean.originalPower;
+  }
+  if (clean.originalToughness !== undefined) {
+    if (clean.originalToughness === null) delete clean.toughness;
+    else clean.toughness = clean.originalToughness;
+    delete clean.originalToughness;
+  }
+  // 0.7.0 P7 — a crewed Vehicle stops being a creature (CR 702.122b). THE ONE
+  // restore site for THE ONE field, deliberately mirroring the two above
+  // rather than inventing a second mechanism. `effectiveTypeLine` reads type
+  // DERIVED and is the right home for a CONTINUOUS type change; crew is
+  // DURATIONAL and read by ~50 direct `card.typeLine` sites
+  // (canDeclareAttacker, the SBA, combat, both blocker paths), so a stamp with
+  // one restore is what makes every one of them correct without threading a
+  // map through all of them.
+  if (clean.originalTypeLine !== undefined) {
+    clean.typeLine = clean.originalTypeLine;
+    delete clean.originalTypeLine;
+    delete clean.crewedThisTurn;
+  }
+  // 0.3.4 V4 — whatever GRANT_TEMP actually granted, removed exactly. The
+  // named list only ever covered the handful of keywords the 0.2.x effects
+  // used, so a granted `flying` never wore off.
+  (clean.tempGrants || []).forEach(flag => { delete clean[flag]; });
+  delete clean.tempGrants;
+  UNTIL_EOT_FLAGS.forEach(f => { delete clean[f]; });
+  return clean;
+};

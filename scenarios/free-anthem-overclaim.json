@@ -1,0 +1,27 @@
+{
+  "name": "free-anthem-overclaim",
+  "note": "0.6.3 H3. Elvish Warmaster and Ezuri, Renegade Leader both carry a MASS PUMP behind an activation cost — '{5}{G}{G}: Elves you control get +2/+2 and gain deathtouch until end of turn' and '{2}{G}{G}{G}: Elf creatures you control get +3/+3 and gain trample until end of turn'. LORD_RE was a global regex over the whole rules-text blob, so it read both as permanent anthems: Llanowar Elves stood at 6/6 with deathtouch AND trample, on an empty board, with no mana spent and no ability activated. Elvish Archdruid is on the board as the control — its 'Other Elf creatures you control get +1/+1' is a REAL static and must keep working. Read Llanowar Elves: it must be 2/2 (its printed 1/1 plus the Archdruid), not 6/6. There is deliberately no untapped land, so nothing here can be paid for.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "commander": "Lathril, Blade of the Elves",
+    "battlefield": [
+      "Llanowar Elves",
+      "Elvish Warmaster",
+      "Ezuri, Renegade Leader",
+      "Elvish Archdruid",
+      { "name": "Forest", "tapped": true }
+    ],
+    "hand": [],
+    "library": ["Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "commander": "Aesi, Tyrant of Gyre Strait",
+    "battlefield": ["Island", "Island"],
+    "library": ["Island"]
+  }
+}

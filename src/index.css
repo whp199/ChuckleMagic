@@ -1,0 +1,791 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap');
+
+:root {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+
+  color-scheme: dark;
+  color: #e2e8f0;
+  background-color: #050308;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  /* Premium Obsidian Glow System Colors */
+  --bg-deep: #050307;
+  --bg-darker: #09060d;
+  --bg-dark: #0f0a17;
+  --bg-card: rgba(18, 12, 28, 0.7);
+  --border-glass: rgba(255, 255, 255, 0.06);
+  --border-glow: rgba(139, 92, 246, 0.25);
+  
+  /* Neons */
+  --accent-purple: #9061f9;
+  --accent-purple-glow: rgba(144, 97, 249, 0.35);
+  --accent-cyan: #06b6d4;
+  --accent-cyan-glow: rgba(6, 182, 212, 0.35);
+  --accent-amber: #f59e0b;
+  --accent-amber-glow: rgba(245, 158, 11, 0.3);
+  --accent-rose: #f43f5e;
+  --accent-rose-glow: rgba(244, 63, 94, 0.35);
+  --accent-emerald: #10b981;
+  --accent-emerald-glow: rgba(16, 185, 129, 0.35);
+  
+  /* MTG Color Codes */
+  --color-w: #f9fafb;
+  --color-u: #3b82f6;
+  --color-b: #111827;
+  --color-r: #ef4444;
+  --color-g: #10b981;
+  --color-c: #6b7280;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: radial-gradient(circle at 50% 0%, #150d24 0%, #060408 85%),
+              radial-gradient(circle at 10% 40%, #0d0617 0%, transparent 40%),
+              radial-gradient(circle at 90% 70%, #0e051a 0%, transparent 40%);
+  background-attachment: fixed;
+  overflow-x: hidden;
+  font-family: 'Inter', sans-serif;
+  letter-spacing: -0.01em;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Outfit', sans-serif;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+/* Premium Glassmorphism Panels */
+.glass-panel {
+  background: rgba(12, 8, 18, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 
+              inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border-radius: 16px;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.glass-panel-purple {
+  background: rgba(16, 10, 26, 0.75);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(139, 92, 246, 0.18);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65), 
+              0 0 20px rgba(139, 92, 246, 0.08),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+}
+
+.glass-card {
+  background: rgba(22, 15, 34, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+
+.glass-card:hover {
+  border-color: var(--accent-purple);
+  box-shadow: 0 12px 30px rgba(139, 92, 246, 0.2), 
+              0 0 15px rgba(139, 92, 246, 0.1),
+              inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transform: translateY(-3px);
+}
+
+/* Custom Scrollbar - Sleek & Tactile */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(10, 5, 15, 0.2);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.22);
+  border-radius: 10px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(139, 92, 246, 0.55);
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.4);
+}
+
+/* MTG Card Visual Engine */
+.mtg-card-container {
+  perspective: 1200px;
+  position: relative;
+  transition: all 0.3s ease;
+}
+
+.mtg-card {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 5 / 7;
+  border-radius: 12px;
+  background: #0f0b14;
+  border: 2.5px solid #231c2c;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  transition: transform 0.4s cubic-bezier(0.165, 0.84, 0.44, 1), 
+              box-shadow 0.3s ease, 
+              border-color 0.3s ease;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mtg-card.tapped {
+  transform: rotate(90deg) scale(0.92);
+  box-shadow: 5px 0 18px rgba(0, 0, 0, 0.65);
+}
+
+.mtg-card.selected {
+  border-color: var(--accent-purple);
+  box-shadow: 0 0 25px rgba(139, 92, 246, 0.65), 0 0 10px rgba(139, 92, 246, 0.3);
+}
+
+.mtg-card.casting {
+  animation: castGlow 1.4s infinite alternate cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Fluid tilt and lift on hover for untapped cards */
+.mtg-card:hover:not(.tapped) {
+  transform: translateY(-10px) scale(1.04) rotateX(4deg) rotateY(4deg);
+  box-shadow: 0 22px 40px rgba(0, 0, 0, 0.75), 
+              0 0 20px rgba(139, 92, 246, 0.25);
+  border-color: rgba(139, 92, 246, 0.4);
+}
+
+/* Custom Card Layout Overlay */
+.card-art-frame {
+  width: 100%;
+  height: 52%;
+  position: relative;
+  overflow: hidden;
+  background: #191422;
+}
+
+/* 0.7.6 V0 — the CSS half of the native-drag guard: an <img> is natively
+   draggable in Chromium, so a pointerdown-then-move on card art started the
+   BROWSER's own image drag, capturing the gesture — the S8 pointer listeners
+   never saw another move, and on Wayland it failed outright ("Invalid state
+   when trying to start drag"). Reported live: drag was dead on all of Linux.
+   touch-action:none so a touch/pen drag reaches the handlers, not the fan's
+   scroll. */
+.mtg-card-container,
+.mtg-card-container img {
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.card-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  transition: transform 0.6s cubic-bezier(0.165, 0.84, 0.44, 1);
+}
+
+.mtg-card-container:hover .card-art-img {
+  transform: scale(1.06);
+}
+
+.card-textbox {
+  height: 48%;
+  padding: 8px 10px;
+  background: linear-gradient(180deg, rgba(16, 11, 24, 0.92) 0%, rgba(6, 4, 10, 0.99) 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.card-title-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: -0.015em;
+  color: #f1f5f9;
+}
+
+.card-oracle-text {
+  font-size: 0.58rem;
+  color: #cbd5e1;
+  line-height: 1.3;
+  margin: 4px 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-weight: 400;
+}
+
+.card-stats-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+}
+
+.card-pt-badge {
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  font-family: 'Outfit', sans-serif;
+  color: #e2e8f0;
+}
+
+/* Animations */
+@keyframes castGlow {
+  0% {
+    border-color: rgba(139, 92, 246, 0.4);
+    box-shadow: 0 0 10px rgba(139, 92, 246, 0.3);
+  }
+  100% {
+    border-color: rgba(6, 182, 212, 0.95);
+    box-shadow: 0 0 25px rgba(6, 182, 212, 0.7), inset 0 0 10px rgba(6, 182, 212, 0.3);
+  }
+}
+
+.glow-purple {
+  text-shadow: 0 0 10px rgba(144, 97, 249, 0.8), 0 0 2px rgba(144, 97, 249, 0.4);
+}
+
+.glow-blue {
+  text-shadow: 0 0 10px rgba(6, 182, 212, 0.8), 0 0 2px rgba(6, 182, 212, 0.4);
+}
+
+.glow-rose {
+  text-shadow: 0 0 10px rgba(244, 63, 94, 0.8), 0 0 2px rgba(244, 63, 94, 0.4);
+}
+
+.glow-green {
+  text-shadow: 0 0 10px rgba(16, 185, 129, 0.8), 0 0 2px rgba(16, 185, 129, 0.4);
+}
+
+.glow-amber {
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.8), 0 0 2px rgba(245, 158, 11, 0.4);
+}
+
+/* Card Zoom Panel */
+.card-detail-zoom {
+  position: absolute;
+  pointer-events: none;
+  z-index: 100;
+  width: 250px;
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+  transition: all 0.2s ease-out;
+}
+
+/* Button UI system */
+.btn-premium {
+  background: linear-gradient(135deg, var(--accent-purple) 0%, #7c3aed 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: white;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-family: 'Outfit', sans-serif;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+  box-shadow: 0 4px 15px rgba(139, 92, 246, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  letter-spacing: -0.01em;
+}
+
+.btn-premium:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(139, 92, 246, 0.55), 
+              0 0 15px rgba(139, 92, 246, 0.3),
+              inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  filter: brightness(1.05);
+}
+
+.btn-premium:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-premium:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-weight: 500;
+  font-family: 'Inter', sans-serif;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: white;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Grid & Tabletop Arena Layout Helpers */
+.tabletop-grid {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  height: calc(100vh - 64px);
+  overflow: hidden;
+}
+
+.battlefield-row {
+  display: grid;
+  /* Right utilities column scales with the display (roomy on 4K, sane at 1280) */
+  grid-template-columns: 240px 1fr clamp(300px, 22vw, 470px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  height: 100%;
+  overflow: hidden;
+}
+
+.zone-container {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  align-items: center;
+  padding: 8px;
+  height: 100%;
+}
+
+.card-back {
+  background: radial-gradient(circle, #5b21b6 0%, #17112e 100%);
+  border: 2.5px solid #8b5cf6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55), 
+              0 0 10px rgba(139, 92, 246, 0.15);
+  transition: all 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+  position: relative;
+  overflow: hidden;
+}
+
+.card-back::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, transparent 50%, rgba(0, 0, 0, 0.3) 100%);
+  pointer-events: none;
+}
+
+.card-back:hover {
+  transform: translateY(-4px) rotate(-1deg);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.7), 
+              0 0 20px rgba(139, 92, 246, 0.35);
+  border-color: #a78bfa;
+}
+
+.card-back-pattern {
+  width: 75%;
+  height: 75%;
+  border: 1.5px dashed rgba(167, 139, 250, 0.25);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+/* Elegant pulser strategy/loading indicators */
+.pulse-thinking {
+  animation: shimmer 1.6s infinite linear;
+  background: linear-gradient(to right, #130a21 4%, #281a42 25%, #130a21 36%);
+  background-size: 1000px 100%;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -1000px 0;
+  }
+  100% {
+    background-position: 1000px 0;
+  }
+}
+
+/* Pulse keyframes for loading items */
+@keyframes pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+    box-shadow: 0 0 15px rgba(139, 92, 246, 0.2);
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 0.9;
+    box-shadow: 0 0 30px rgba(139, 92, 246, 0.45);
+  }
+}
+
+.pulse-glowing {
+  animation: pulse 2.5s infinite ease-in-out;
+}
+
+/* Micro highlight transitions */
+.transition-all-premium {
+  transition: all 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+}
+
+@keyframes spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.glowing-spinner {
+  animation: spin 2.5s linear infinite;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes bounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.blink-text {
+  animation: blink 1.5s infinite ease-in-out;
+}
+
+/* Clickable graveyard/exile piles: subtle lift + glow affordance */
+.zone-pile-clickable:hover {
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.45);
+  transform: translateY(-2px);
+}
+
+/* ============================================================
+   N6 — Arena-isms (phase ribbon, nameplates/life orbs,
+   hand fan, stack cascade). Styled via classes to start
+   reversing the inline-style ratio.
+   ============================================================ */
+
+/* Phase Ribbon — compact horizontal step strip */
+.phase-ribbon {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(5, 3, 10, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 50px;
+  padding: 4px 6px;
+}
+
+.phase-step {
+  position: relative;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #64748b;
+  padding: 5px 12px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-family: 'Outfit', sans-serif;
+  background: transparent;
+  cursor: default;
+  white-space: nowrap;
+  transition: color 0.25s ease, background 0.25s ease,
+              border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.phase-step.done {
+  color: #475569;
+}
+
+.phase-step.clickable {
+  cursor: pointer;
+}
+
+.phase-step.clickable:hover {
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.phase-step.active {
+  font-weight: 800;
+  box-shadow: 0 0 12px var(--ribbon-glow, rgba(56, 189, 248, 0.35));
+  color: var(--ribbon-accent, #38bdf8);
+  background: var(--ribbon-tint, rgba(56, 189, 248, 0.15));
+  border-color: var(--ribbon-edge, rgba(56, 189, 248, 0.35));
+}
+
+.phase-step.active::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ribbon-accent, #38bdf8);
+  box-shadow: 0 0 6px var(--ribbon-accent, #38bdf8);
+}
+
+.phase-step-sep {
+  color: #334155;
+  flex-shrink: 0;
+}
+
+/* Player nameplate — avatar + life orb + status chips, pinned to a
+   battlefield row corner (Arena-style). */
+.player-nameplate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 999px;
+  background: rgba(8, 5, 14, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--plate-edge, rgba(255, 255, 255, 0.08));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+
+.player-nameplate.is-active {
+  border-color: var(--plate-accent, rgba(56, 189, 248, 0.6));
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55),
+              0 0 18px var(--plate-glow, rgba(56, 189, 248, 0.25));
+}
+
+.avatar-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  object-fit: cover;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Outfit', sans-serif;
+  font-weight: 900;
+  font-size: 0.8rem;
+  color: white;
+  border: 2px solid var(--plate-accent, rgba(56, 189, 248, 0.6));
+  box-shadow: 0 0 12px var(--plate-glow, rgba(56, 189, 248, 0.3));
+}
+
+/* The opponent's planeswalker wears a bigger badge than the player's own —
+   they are the character you came to duel, not a status icon. */
+.avatar-badge.is-opponent {
+  width: 58px;
+  height: 58px;
+  font-size: 1.15rem;
+  object-position: center top;
+}
+
+.avatar-badge.is-thinking {
+  animation: opponentThinking 1.6s infinite ease-in-out;
+}
+
+@keyframes opponentThinking {
+  0%, 100% { box-shadow: 0 0 10px var(--plate-glow, rgba(192, 132, 252, 0.3)); }
+  50% { box-shadow: 0 0 26px var(--plate-accent, rgba(192, 132, 252, 0.7)); }
+}
+
+/* Large portrait watermark on the opponent's half of the table. Sits behind
+   their cards and never takes a click.
+ *
+ * 0.6.4 turned it up. At 0.16 it was almost invisible, and worse than that
+ * number suggests: the whole AI row is wrapped in `opacity: 0.65` while it is
+ * NOT their turn, and the two multiply — so for the entire time the player is
+ * taking their own turn, the character they chose to duel was sitting at an
+ * effective 0.10. The values below are picked so the COMPOUNDED result is what
+ * you actually see: ~0.30 on your turn, 0.64 on theirs. The mask also holds
+ * full strength across the right third now instead of fading from the very
+ * first pixel, so there is a portrait there rather than a gradient.
+ *
+ * If this ever needs retuning, these two numbers are the whole control, and
+ * remember the 0.65 multiplier applies to the base one only. */
+.opponent-watermark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  object-position: center top;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.46;
+  filter: saturate(1);
+  mask-image: linear-gradient(to left, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 34%, rgba(0,0,0,0) 96%);
+  -webkit-mask-image: linear-gradient(to left, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 34%, rgba(0,0,0,0) 96%);
+  transition: opacity 0.5s ease;
+}
+
+.opponent-watermark.is-active {
+  opacity: 0.64;
+}
+
+/* A badge that pops a full-size portrait on hover says so. */
+.avatar-badge.is-previewable {
+  cursor: zoom-in;
+}
+
+.avatar-badge.is-previewable:hover {
+  border-color: var(--plate-accent, rgba(192, 132, 252, 0.9));
+  box-shadow: 0 0 22px var(--plate-accent, rgba(192, 132, 252, 0.7));
+}
+
+.life-orb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%,
+              var(--plate-tint, rgba(56, 189, 248, 0.22)) 0%,
+              rgba(5, 3, 10, 0.9) 75%);
+  border: 2px solid var(--plate-accent, rgba(56, 189, 248, 0.5));
+  font-family: 'Outfit', sans-serif;
+  font-weight: 900;
+  font-size: 1.15rem;
+  line-height: 1;
+  color: white;
+  text-shadow: 0 0 10px var(--plate-glow, rgba(56, 189, 248, 0.6));
+}
+
+.life-orb.is-low {
+  --plate-accent: rgba(244, 63, 94, 0.7);
+  --plate-glow: rgba(244, 63, 94, 0.5);
+  --plate-tint: rgba(244, 63, 94, 0.25);
+  animation: lowLifePulse 1.8s infinite ease-in-out;
+}
+
+@keyframes lowLifePulse {
+  0%, 100% { box-shadow: 0 0 6px rgba(244, 63, 94, 0.4); }
+  50% { box-shadow: 0 0 18px rgba(244, 63, 94, 0.75); }
+}
+
+.nameplate-chip {
+  font-size: 0.6rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-family: 'Outfit', sans-serif;
+  white-space: nowrap;
+  line-height: 1.5;
+}
+
+.life-step-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.85rem;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.life-step-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Player hand fan — gentle arc + per-card lift on hover */
+.hand-fan {
+  display: flex;
+  /* "safe" keeps a wide hand from clipping its leftmost cards: it centers
+     when the fan fits and falls back to scroll-from-start when it overflows. */
+  justify-content: safe center;
+  align-items: flex-end;
+  height: 100%;
+  padding: 0 12px;
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+.hand-fan-card {
+  flex: 0 0 auto;
+  transform-origin: bottom center;
+  transform: rotate(var(--rot, 0deg)) translateY(var(--lift, 0px)) scale(0.85);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+              filter 0.22s ease;
+  will-change: transform;
+}
+
+.hand-fan-card:hover {
+  transform: rotate(0deg) translateY(-24px) scale(0.98);
+  filter: drop-shadow(0 16px 28px rgba(6, 182, 212, 0.35));
+  z-index: 20;
+}
+
+/* Trigger toast sparkle emphasis */
+@keyframes triggerSparkle {
+  0%, 100% { filter: drop-shadow(0 0 2px rgba(251, 191, 36, 0.5)); }
+  50% { filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.9)); }
+}
+
+/* Stack cascade — overlapping cards; hover any to bring it forward */
+.stack-cascade-item:hover {
+  filter: brightness(1.15);
+  z-index: 60 !important;
+}
+
+

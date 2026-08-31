@@ -1,0 +1,20 @@
+{
+  "name": "oildeep-hand-pick",
+  "note": "0.6.0 E8c — Oildeep Gearhulk's peek-and-pick. Cast Oildeep; its ETB looks at the AI's hand through the cardPick request (CostChoiceModal, the AI's hand face up). pickCards('Doom Blade') discards it and the AI draws a card; declinePick() is the may's honest no. The AI-controlled direction picks the player's highest-mana-value card by policy (unit-tested).",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Island", "Island", "Swamp", "Swamp"],
+    "hand": ["Oildeep Gearhulk"],
+    "library": ["Island", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": ["Doom Blade", "Swamp", "Sol Ring"],
+    "library": ["Swamp", "Swamp"]
+  }
+}

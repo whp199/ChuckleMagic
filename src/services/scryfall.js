@@ -1,0 +1,384 @@
+import { LOCAL_CARD_DATABASE } from './cardDatabase.js';
+
+// Scryfall API Service with local storage caching
+
+// v2: bumped to purge caches poisoned by fabricated image URLs from the old
+// local card database (those entries 404 on Scryfall's CDN).
+// v3: bumped because `rulesText` changed meaning. It used to be BOTH faces of a
+// double-faced card folded into one string; it is now the FRONT face only (see
+// extractCardProperties). A v2 entry still holds the folded text, and every
+// rung reads `rulesText`, so the old entries have to go or the bug survives the
+// fix in every existing install.
+const CACHE_PREFIX = 'scryfall_card_v3_';
+const DELAY_BETWEEN_REQUESTS = 60; // ms, to strictly respect Scryfall's rate limits (100ms recommended, we use 60ms which is perfectly fine for bulk client fetches)
+
+// One-time purge of legacy cache entries
+try {
+  Object.keys(localStorage).forEach(key => {
+    if (key.startsWith('scryfall_card_') && !key.startsWith(CACHE_PREFIX)) {
+      localStorage.removeItem(key);
+    }
+  });
+} catch { /* localStorage unavailable (SSR/tests) */ }
+
+/**
+ * Utility to sleep for a given duration
+ */
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Normalizes card names for caching key indexing
+ */
+const normalizeName = (name) => {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+};
+
+/**
+ * Retrieve a card from local cache
+ */
+const getCachedCard = (name) => {
+  const normalized = normalizeName(name);
+  const cached = localStorage.getItem(CACHE_PREFIX + normalized);
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached);
+      // Validate that it is a properly formatted card object from our schema
+      if (parsed && typeof parsed === 'object' && 'name' in parsed && 'imageUrl' in parsed) {
+        return parsed;
+      } else {
+        localStorage.removeItem(CACHE_PREFIX + normalized);
+      }
+    } catch {
+      localStorage.removeItem(CACHE_PREFIX + normalized);
+    }
+  }
+  return null;
+};
+
+/**
+ * Save card to local cache
+ */
+const saveCachedCard = (name, cardData) => {
+  const normalized = normalizeName(name);
+  try {
+    localStorage.setItem(CACHE_PREFIX + normalized, JSON.stringify(cardData));
+    // Also save under exact scryfall returned name to maximize hits
+    if (cardData.name && cardData.name !== name) {
+      localStorage.setItem(CACHE_PREFIX + normalizeName(cardData.name), JSON.stringify(cardData));
+    }
+  } catch {
+    // If local storage is full, clear old cached cards
+    console.warn('LocalStorage full, clearing cached cards...');
+    Object.keys(localStorage).forEach(key => {
+      if (key.startsWith(CACHE_PREFIX)) {
+        localStorage.removeItem(key);
+      }
+    });
+    // Retry saving
+    try {
+      localStorage.setItem(CACHE_PREFIX + normalized, JSON.stringify(cardData));
+    } catch (retryError) {
+      console.error('Failed to save even after clearing cache:', retryError);
+    }
+  }
+};
+
+// 0.7.12 — Scryfall's `keywords` array is CARD-level and has no per-face form,
+// so for a double-faced card it is the UNION of both faces. 0.6.3 H4 made that
+// array authoritative on purpose (it lists what a card HAS and never what it
+// grants, which fixed 114 wrong answers), and that stays true — but the union
+// hands the FRONT face every keyword printed on the BACK. Measured: Delver of
+// Secrets, a 1/1 Human Wizard, reports `["Flying","Transform"]`, so
+// `hasKeyword(delver, 'flying')` is true and the 1/1 could not be blocked by a
+// ground creature.
+//
+// Subtracted only on POSITIVE evidence, never inferred: a keyword is dropped
+// solely when it appears in the back face's oracle text and does NOT appear in
+// the front's. A keyword absent from both (Transform, and any keyword whose
+// reminder-free form is not printed in the text at all) is left alone, because
+// this cannot tell whose it is and the array is still the better answer. That
+// is the narrowing direction — H4's authority is preserved everywhere it can
+// still be trusted.
+const frontFaceKeywords = (scryfallData, isDoubleFaced) => {
+  const all = scryfallData.keywords || [];
+  if (!isDoubleFaced || all.length === 0) return all;
+  const mentions = (text, keyword) =>
+    new RegExp(`\\b${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+      .test(String(text || ''));
+  const front = scryfallData.card_faces[0]?.oracle_text || '';
+  const back = scryfallData.card_faces[1]?.oracle_text || '';
+  return all.filter(k => !(mentions(back, k) && !mentions(front, k)));
+};
+
+/**
+ * Extracts unified properties from standard and double-faced Scryfall cards.
+ *
+ * Exported so the face-folding rules can be asserted directly: this function is
+ * the single place a double-faced card becomes one object, and every rung in
+ * the engine reads the `rulesText` it decides.
+ */
+export const extractCardProperties = (scryfallData) => {
+  const isDoubleFaced = scryfallData.card_faces && scryfallData.card_faces.length > 1;
+  
+  // Default to main card attributes
+  let name = scryfallData.name;
+  let imageUrl = scryfallData.image_uris?.normal || scryfallData.image_uris?.large || '';
+  let rulesText = scryfallData.oracle_text || '';
+  let power = scryfallData.power || null;
+  let toughness = scryfallData.toughness || null;
+  let loyalty = scryfallData.loyalty || null;
+  let manaCost = scryfallData.mana_cost || '';
+  let typeLine = scryfallData.type_line || '';
+  
+  let backImageUrl = '';
+  let backRulesText = '';
+  
+  if (isDoubleFaced) {
+    const frontFace = scryfallData.card_faces[0];
+    const backFace = scryfallData.card_faces[1];
+    
+    imageUrl = frontFace.image_uris?.normal || scryfallData.image_uris?.normal || '';
+    backImageUrl = backFace.image_uris?.normal || '';
+    // 0.7.12 — rulesText is the FRONT FACE ONLY, and the back face is kept
+    // beside it rather than glued to it.
+    //
+    // This used to be "[Front] <front>\n\n[Back] <back>", one string, and
+    // `rulesText` is what every rung in the engine reads. Exactly one module
+    // knew the format — statics.js, whose `staticClauses` strips the markers —
+    // and even there the sibling `attachClauses` did not. Everywhere else the
+    // BACK face was live while the FRONT face sat on the battlefield. Measured
+    // on Brass's Tunnel-Grinder // Tecutlan, the Searing Rift, in a real game:
+    //
+    //   * `getManaProduction` read the back face's "{T}: Add {R}." and put a
+    //     Legendary Artifact with no mana ability into the tap plan. The player
+    //     paid for three spells with a permanent that produces nothing.
+    //   * the back face's "Whenever you cast a permanent spell ..." trigger
+    //     fired on every spell its controller cast, all game.
+    //   * and the "[Front] " marker itself sat in front of the front face's
+    //     FIRST sentence, defeating the trigger-word anchor, so the card's own
+    //     ETB ("discard any number of cards, then draw that many plus one")
+    //     compiled as an unreadable spell clause and never fired at all. That
+    //     is the Thranduil failure statics.js:470 records, one rung over.
+    //
+    // Fixed HERE rather than at the ~40 readers because a reader-side fix has
+    // to be repeated in every future reader, and the four sites the first sweep
+    // missed (attachClauses, combat.js's can't-block and unblockable checks,
+    // seedEnterCounters, sagas' finalChapter) are the argument. The engine
+    // implements no transform, so the front face is the only face a permanent
+    // can ever have — see the note at statics.js:467.
+    rulesText = frontFace.oracle_text || '';
+    backRulesText = backFace.oracle_text || '';
+    power = frontFace.power || power;
+    toughness = frontFace.toughness || toughness;
+    // A walker on the back face (Jace, Vryn's Prodigy) carries loyalty there
+    loyalty = frontFace.loyalty || backFace.loyalty || loyalty;
+    manaCost = frontFace.mana_cost || manaCost;
+    typeLine = frontFace.type_line || typeLine;
+  }
+  
+  return {
+    id: scryfallData.id,
+    name,
+    imageUrl,
+    backImageUrl,
+    rulesText,
+    backRulesText,
+    typeLine,
+    manaCost,
+    power,
+    toughness,
+    loyalty,
+    cmc: scryfallData.cmc || 0,
+    colors: scryfallData.colors || (isDoubleFaced ? scryfallData.card_faces[0].colors : []) || [],
+    colorIdentity: scryfallData.color_identity || [],
+    keywords: frontFaceKeywords(scryfallData, isDoubleFaced),
+    rarity: scryfallData.rarity,
+    isLegendary: typeLine.toLowerCase().includes('legendary'),
+    scryfallUri: scryfallData.scryfall_uri,
+    // Add raw Scryfall details for rule consultation if needed
+    oracleId: scryfallData.oracle_id
+  };
+};
+
+/**
+ * Fetch a single card from Scryfall API, hitting cache first
+ */
+export const fetchCardDetails = async (cardName) => {
+  const cached = getCachedCard(cardName);
+  if (cached) {
+    return cached;
+  }
+
+  try {
+    // Attempt exact match first
+    const urlName = encodeURIComponent(cardName.trim());
+    let response = await fetch(`https://api.scryfall.com/cards/named?exact=${urlName}`);
+    
+    if (response.status === 404) {
+      // Fallback to fuzzy match
+      response = await fetch(`https://api.scryfall.com/cards/named?fuzzy=${urlName}`);
+    }
+
+    if (!response.ok) {
+      throw new Error(`Scryfall returned status ${response.status}`);
+    }
+
+    const data = await response.json();
+    const formattedCard = extractCardProperties(data);
+    
+    // Save to cache
+    saveCachedCard(cardName, formattedCard);
+    return formattedCard;
+  } catch (error) {
+    console.error(`Error fetching card "${cardName}" from Scryfall:`, error);
+
+    // Offline fallback: local database has correct metadata (but no images).
+    // Not cached, so the next online session fetches real Scryfall data.
+    const localCard = LOCAL_CARD_DATABASE[normalizeName(cardName)];
+    if (localCard) {
+      return { ...localCard };
+    }
+
+    // Minimal placeholder — the import flow surfaces unresolved names for
+    // correction instead of guessing what the card might be.
+    return {
+      id: `fallback_${Math.random().toString(36).substr(2, 9)}`,
+      name: cardName,
+      imageUrl: '',
+      rulesText: 'Card details could not be retrieved.',
+      typeLine: 'Unknown',
+      manaCost: '',
+      power: null,
+      toughness: null,
+      cmc: 0,
+      colors: [],
+      colorIdentity: [],
+      error: true
+    };
+  }
+};
+
+/**
+ * Fetches token card data (real token printings live behind t:token search,
+ * not the named endpoint). Returns Scryfall-shaped card data or null.
+ */
+export const fetchTokenDetails = async (tokenName) => {
+  const cacheKey = `token_${tokenName}`;
+  const cached = getCachedCard(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const query = encodeURIComponent(`!"${tokenName}" t:token`);
+    const response = await fetch(`https://api.scryfall.com/cards/search?q=${query}&unique=art&order=released&dir=desc`);
+    if (!response.ok) throw new Error(`Scryfall token search returned ${response.status}`);
+    const data = await response.json();
+    const raw = (data.data || [])[0];
+    if (!raw) return null;
+    const card = extractCardProperties(raw);
+    saveCachedCard(cacheKey, card);
+    return card;
+  } catch (error) {
+    console.error(`Error fetching token "${tokenName}":`, error);
+    return null;
+  }
+};
+
+/**
+ * Name suggestions for typo correction (Scryfall autocomplete).
+ */
+export const autocompleteCardName = async (query) => {
+  try {
+    const response = await fetch(`https://api.scryfall.com/cards/autocomplete?q=${encodeURIComponent(query)}`);
+    if (!response.ok) return [];
+    const data = await response.json();
+    return data?.data || [];
+  } catch {
+    return [];
+  }
+};
+
+const COLLECTION_CHUNK = 75; // Scryfall's per-request identifier limit
+
+/**
+ * Bulk resolves card names via Scryfall's /cards/collection batch endpoint
+ * (one request per 75 uncached cards instead of one per card).
+ *
+ * Returns { cards: { requestedName: card }, notFound: [requestedName] }.
+ */
+export const bulkFetchCards = async (cardNamesList, onProgress = () => {}) => {
+  const uniqueNames = [...new Set(cardNamesList.map(n => n.trim()))].filter(Boolean);
+  const cards = {};
+  const notFound = [];
+
+  // 1. Serve from cache / offline database first
+  const misses = [];
+  uniqueNames.forEach(name => {
+    const cached = getCachedCard(name);
+    if (cached) cards[name] = cached;
+    else misses.push(name);
+  });
+
+  const total = uniqueNames.length;
+  let completed = total - misses.length;
+  onProgress(total === 0 ? 100 : Math.round((completed / total) * 100), '');
+
+  // 2. Batch-fetch the misses
+  for (let i = 0; i < misses.length; i += COLLECTION_CHUNK) {
+    const chunk = misses.slice(i, i + COLLECTION_CHUNK);
+    let chunkResolved = false;
+
+    try {
+      if (i > 0) await sleep(DELAY_BETWEEN_REQUESTS);
+      const response = await fetch('https://api.scryfall.com/cards/collection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifiers: chunk.map(name => ({ name })) })
+      });
+      if (response.ok) {
+        const data = await response.json();
+        // Index returned cards by normalized full and front-face names
+        const byNorm = {};
+        (data.data || []).forEach(raw => {
+          const card = extractCardProperties(raw);
+          byNorm[normalizeName(card.name)] = card;
+          if (card.name.includes(' // ')) {
+            byNorm[normalizeName(card.name.split(' // ')[0])] = card;
+          }
+        });
+        const missing = new Set((data.not_found || []).map(idn => normalizeName(idn.name || '')));
+
+        chunk.forEach(name => {
+          const norm = normalizeName(name);
+          const card = byNorm[norm];
+          if (card) {
+            cards[name] = card;
+            saveCachedCard(name, card);
+          } else if (missing.has(norm)) {
+            notFound.push(name);
+          } else {
+            notFound.push(name); // unmatched for any other reason
+          }
+          completed += 1;
+          onProgress(Math.round((completed / total) * 100), name);
+        });
+        chunkResolved = true;
+      }
+    } catch (error) {
+      console.error('Scryfall collection request failed:', error);
+    }
+
+    // Network/endpoint failure: fall back to per-card resolution (offline DB aware)
+    if (!chunkResolved) {
+      for (const name of chunk) {
+        await sleep(DELAY_BETWEEN_REQUESTS);
+        const card = await fetchCardDetails(name);
+        if (card.error) notFound.push(name);
+        else cards[name] = card;
+        completed += 1;
+        onProgress(Math.round((completed / total) * 100), name);
+      }
+    }
+  }
+
+  return { cards, notFound };
+};

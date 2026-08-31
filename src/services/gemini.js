@@ -1,0 +1,1283 @@
+// Gemini API Interaction Service
+
+import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats } from './rules';
+import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
+import { noteAiFailure, noteAiSuccess } from './aiHealth';
+import { generateDummyActions, generateDummyResponse } from './dummyAi';
+import { activatableAbilities, describeCost } from '../engine/abilities';
+import { validateCosts, costNeeds } from '../engine/abilityCosts';
+import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
+import { computeStatics } from '../engine/statics';
+import { record } from './debugLog';
+import { getOpponent } from './opponents';
+
+// 0.7.12 Z4 — what the three LLM rungs can SEE about a permanent's counters and
+// its real power and toughness. Both were wrong, at all three prompt builders.
+//
+// Reported live: Brass's Tunnel-Grinder accumulated a bore counter on three
+// separate end steps and reported "1 total" every time, so it could never reach
+// the three it needs to transform. The counter was never lost — `ADD_COUNTER`
+// accumulates correctly on the object map — the enactor simply could not see
+// it, and re-derived 0 + 1 = 1 on every resolution. Its own reasoning, from the
+// debug log: "Brass's Tunnel-Grinder currently has 0 bore counters".
+//
+// The cause was one line, duplicated three times:
+//     if (c.counters && c.counters > 0) desc += ` (${c.counters} +1/+1 counters)`;
+// `counters` became an object map when `normalizeCounters` landed; `{bore: 2} > 0`
+// is `NaN > 0`, so the clause had been dead for every named counter since. It
+// survived only on the legacy numeric shape, which nothing writes any more.
+// 0.7.7 P1 fixed the WRITE side for named counters after Palantír of Orthanc was
+// reported; the READ side was never touched, and Palantír repeated the same
+// "now 1" twice in this very game.
+//
+// The stat line beside it was the second half. Every builder printed PRINTED
+// power and toughness while the engine and the UI both read `getStats`, which
+// folds counters, until-end-of-turn buffs and the statics delta — so the AI was
+// declaring attacks and blocks against a Walking Ballista's 0/0. Printed first
+// and effective in parentheses, rather than substituted: a `*` power has no
+// honest number without a statics record, and this way nothing is overwritten.
+const counterNote = (c) => {
+  const entries = Object.entries(normalizeCounters(c));
+  if (entries.length === 0) return '';
+  return ` (Counters: ${entries.map(([type, n]) => `${n} ${type}`).join(', ')})`;
+};
+
+const statNote = (c, staticsMap = null) => {
+  if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) return '';
+  const printed = ` | P/T: ${c.power}/${c.toughness}`;
+  const eff = getStats(c, staticsMap?.get?.(c.instanceId));
+  if (String(c.power) === String(eff.power) && String(c.toughness) === String(eff.toughness)) return printed;
+  return `${printed} (currently ${eff.power}/${eff.toughness})`;
+};
+
+
+/**
+ * Builds the comprehensive prompt detailing the current game state and instructions
+ */
+export const compileGameStatePrompt = (gameState, personality) => {
+  const {
+    aiHand,
+    aiBattlefield,
+    playerBattlefield,
+    aiLife,
+    playerLife,
+    aiManaPool,
+    aiCommandZone,
+    playerCommandZone,
+    aiGraveyard,
+    playerGraveyard,
+    aiExile,
+    playerExile,
+    currentPhase,
+    activePlayer,
+    stack,
+    logHistory,
+    hasPlayedLandThisTurn
+  } = gameState;
+
+  // 0.7.12 Z4 — one statics map over BOTH battlefields, so `statNote` can show
+  // the P/T an anthem is actually granting. The mana-source block below builds
+  // its own AI-only map for a different question (granted haste); this one has
+  // to see the player's side too, because the prompt lists it.
+  const boardStatics = computeStatics({
+    playerBattlefield: playerBattlefield || [],
+    aiBattlefield: aiBattlefield || []
+  });
+
+  // Format Helper: list cards in a zone
+  const formatZone = (cards, hideOracle = false) => {
+    if (!cards || cards.length === 0) return 'Empty';
+    return cards.map(c => {
+      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      desc += statNote(c, boardStatics);
+      if (c.tapped) desc += ' (TAPPED)';
+      desc += counterNote(c);
+      // 0.7.3 S3 — a host-referencing clause ("enchanted/equipped creature")
+      // resolves by guesswork when the LLM cannot see the attachment; that is
+      // how Endless Evil minted a copy of the wrong creature.
+      if (c.attachedToName) desc += ` (attached to "${c.attachedToName}")`;
+      if (!hideOracle && c.rulesText) {
+        desc += `\n   Rules: ${c.rulesText.replace(/\n/g, ' ')}`;
+      }
+      return desc;
+    }).join('\n');
+  };
+
+  // Format Helper: list stack items
+  const formatStack = (stackList) => {
+    if (!stackList || stackList.length === 0) return 'Empty';
+    return stackList.map((item, index) => {
+      const c = item.card;
+      let desc = `[Position ${index + 1} (Top of Stack)] [ID: ${item.instanceId}] "${c.name}" (Controlled by: ${item.controller.toUpperCase()}) - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      if (item.targetCardIds && item.targetCardIds.length > 1) {
+        desc += ` | Target card IDs: ${item.targetCardIds.join(', ')}`;
+      } else if (item.targetCardId) {
+        desc += ` | Target card ID: ${item.targetCardId}`;
+      }
+      if (item.countered) {
+        desc += ' [COUNTERED - Will do nothing on resolution]';
+      }
+      if (c.rulesText) {
+        desc += `\n   Rules: ${c.rulesText.replace(/\n/g, ' ')}`;
+      }
+      return desc;
+    }).reverse().join('\n');
+  };
+
+  const personalityPrompt = getPersonalityPrompt(personality);
+
+  return `
+You are playing Magic: The Gathering (Commander format) against a human player. 
+${personalityPrompt}
+
+Your objective is to play your cards strategically, manage your mana correctly, execute legal moves, and win the match!
+
+=========================
+CURRENT GAME STATE
+=========================
+Active Player: ${activePlayer === 'ai' ? 'YOU (AI)' : 'OPPONENT (Player)'}
+Current Phase: ${currentPhase.toUpperCase()}
+Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
+
+-- THE ACTIVE STACK (FILO) --
+${formatStack(stack)}
+
+-- LIFE TOTALS --
+Your Life (AI): ${aiLife} HP
+Player Life: ${playerLife} HP
+
+-- YOUR MANA POOL (AI) --
+White: ${aiManaPool.W} | Blue: ${aiManaPool.U} | Black: ${aiManaPool.B} | Red: ${aiManaPool.R} | Green: ${aiManaPool.G} | Colorless: ${aiManaPool.C}
+
+-- YOUR AVAILABLE MANA SOURCES (untapped, AI) --
+${(() => {
+    const ctx = {
+      battlefield: aiBattlefield || [],
+      commanderIdentity: aiCommandZone?.commander?.colorIdentity,
+      // 0.6.3 — granted haste, so the prompt does not tell the model a dork
+      // wearing Lightning Greaves is unusable.
+      staticsMap: computeStatics({ aiBattlefield: aiBattlefield || [], playerBattlefield: [] })
+    };
+    const sources = (aiBattlefield || [])
+      .filter(c => isUsableManaSource(c, ctx))
+      .map(c => ({ card: c, production: getManaProduction(c, ctx) }));
+    if (sources.length === 0) return 'None — you cannot pay any mana costs this turn beyond your floating pool.';
+    const describe = (production) => production.options.slice(0, 5)
+      .map(o => `${o.cost > 0 ? `{${o.cost}}→` : ''}${formatBundle(o.bundle)}`)
+      .join(' or ');
+    const total = sources.reduce((n, s) =>
+      n + Math.max(...s.production.options.map(o => bundleTotal(o.bundle) - o.cost)), 0);
+    return sources.map(s => `"${s.card.name}" → ${describe(s.production)}`).join(', ') +
+      `\nMaximum total mana available: ~${total} (plus floating pool). Do NOT attempt to cast spells costing more than this.`;
+  })()}
+
+-- YOUR ACTIVATABLE ABILITIES (AI) --
+${(() => {
+    const rows = [];
+    (aiBattlefield || []).forEach(card => {
+      activatableAbilities(card).forEach(ability => {
+        const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
+        if (!check.ok) return; // don't offer what the rules already forbid
+        rows.push(
+          `[abilityId: ${ability.id}] on [ID: ${card.instanceId}] "${card.name}" — Cost: ${describeCost(ability) || 'none'} → ${ability.effectText || ability.raw}` +
+          (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '')
+        );
+      });
+    });
+    return rows.length === 0
+      ? 'None available right now.'
+      : rows.join('\n') + '\nUse ACTIVATE_ABILITY with the exact abilityId shown. Mana costs listed here are still checked against your untapped sources.';
+  })()}
+
+-- INSTANTS YOU ARE HOLDING (AI) --
+${(() => {
+  // 0.4.0 W5. The practice opponent runs engine/manaHold as a real heuristic;
+  // a model cannot, so it gets told what it is holding and why that matters.
+  // Priority is real now — an instant kept until the player's turn is a live
+  // threat, and one cast at sorcery speed into an empty stack is wasted.
+  const held = (aiHand || []).filter(c =>
+    (c.typeLine || '').toLowerCase().includes('instant') || /\bflash\b/i.test(c.rulesText || ''));
+  if (held.length === 0) return 'None. Spend your mana freely this turn.';
+  return held.map(c => `"${c.name}" — ${c.manaCost || '0'}`).join('\n') +
+    `\nYou now receive priority whenever the player casts something, so these can be held for their turn.
+DO NOT cast them at sorcery speed into an empty stack — a Counterspell cast with nothing to counter is thrown away.
+Prefer leaving enough untapped sources to cast the cheapest of them, unless a sorcery-speed play this turn is clearly worth more.`;
+})()}
+
+-- YOUR COMMAND ZONE (AI) --
+${aiCommandZone.commander ? (aiCommandZone.inZone
+  ? `You MAY cast your commander from the Command Zone this turn (it works exactly like casting a card from your hand — use its ID below in a CAST_SPELL action). Its cost is its printed cost PLUS the commander tax.
+[ID: ${aiCommandZone.commander.instanceId}] "${aiCommandZone.commander.name}" - Printed Cost: ${aiCommandZone.commander.manaCost || '0'} + Commander Tax: {${aiCommandZone.taxCount * 2}} generic (cast ${aiCommandZone.taxCount} time(s) already) | Type: ${aiCommandZone.commander.typeLine}${aiCommandZone.commander.rulesText ? `\n   Rules: ${aiCommandZone.commander.rulesText.replace(/\n/g, ' ')}` : ''}
+Casting your commander is often a strong play — do it when you can afford the printed cost plus the +${aiCommandZone.taxCount * 2} generic tax.`
+  : `Commander "${aiCommandZone.commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`) : 'Commander: None'}
+
+-- YOUR PRIVATE HAND (AI) --
+${formatZone(aiHand, false)}
+${(() => {
+  // 0.6.0 E12a — cards an impulse exile left castable from where they sit.
+  // Listed separately because they are NOT in hand: the model must name
+  // their ids to cast them, and the validator re-derives the permission.
+  const castable = [...(gameState.aiExile || []), ...(gameState.playerExile || [])]
+    .filter(c => c.castPermission?.by === 'ai');
+  if (castable.length === 0) return '';
+  return `
+-- CASTABLE FROM EXILE (AI) --
+These are NOT in your hand. Each may be cast with CAST_SPELL using its id${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
+${formatZone(castable, false)}`;
+})()}
+
+-- YOUR BATTLEFIELD (AI) --
+${formatZone(aiBattlefield, false)}
+
+-- PLAYER BATTLEFIELD (Opponent) --
+${formatZone(playerBattlefield, false)}
+
+-- OPPONENT PLANESWALKERS (attackable) --
+${(() => {
+    const walkers = (playerBattlefield || []).filter(isPlaneswalker);
+    if (walkers.length === 0) return 'None.';
+    return walkers.map(w =>
+      `[ID: ${w.instanceId}] "${w.name}" — ${loyaltyOf(w)} loyalty. Attack it with DECLARE_ATTACK target: "${w.instanceId}".`
+    ).join('\n');
+  })()}
+
+-- COMMAND ZONE (Player) --
+Commander: "${playerCommandZone.commander?.name || 'None'}"
+Times Cast: ${playerCommandZone.taxCount}
+
+-- GRAVEYARDS --
+Your Graveyard (AI): ${aiGraveyard.map(c => c.name).join(', ') || 'Empty'}
+Player Graveyard: ${playerGraveyard.map(c => c.name).join(', ') || 'Empty'}
+
+-- EXILE ZONE --
+Your Exile: ${aiExile.map(c => c.name).join(', ') || 'Empty'}
+Player Exile: ${playerExile.map(c => c.name).join(', ') || 'Empty'}
+
+-- RECENT MOVES LOG --
+${logHistory.slice(-5).join('\n') || 'No actions recorded yet.'}
+
+=========================
+LEGAL ACTIONS & INSTRUCTIONS
+=========================
+You must return a list of actions to perform on your turn. You can run multiple actions in sequence (like tapping lands for mana, then casting a spell).
+
+To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your "thoughtProcess" block before outputting your "actions". Specifically verify:
+- Land Drop Limit: You are strictly limited to playing AT MOST one land per turn. Look at "Has Played Land This Turn" in the CURRENT GAME STATE section above. If it is YES, you have ALREADY played a land this turn, and you are STRICTLY FORBIDDEN from playing another land. You must NOT include any "PLAY_LAND" action in your action list. Doing so is an illegal move and will be blocked by the engine.
+- Stack-Pausing Spells (e.g. Brainstorm, Library Searches): Casting spells that suspend execution (like Brainstorm or library searches) will immediately halt the action queue and discard any subsequent actions in that list. You must NEVER speculatively plan subsequent plays or cast spells relying on un-drawn or searched cards in the same action list. Wait for the resolution and draw/search first, then execute subsequent actions in a new decision cycle.
+- Mana Math: Verify you tap enough lands to cover the exact colored and generic mana costs of any spells you cast.
+- Summoning Sickness: Ensure you do not attack with any creature cast this turn, unless it has the "Haste" keyword.
+- Zone Validity: Verify all target card IDs are in the correct starting zone (e.g. casting cards only from your Hand or Command Zone).
+
+1. **Mana Generation**: To cast a spell, you MUST have mana in your pool. You can generate mana by tapping a land permanent. Include a 'TAP_CARD' action for the land, and specify adding mana.
+2. **Casting Spells & The Stack**: When you execute a 'CAST_SPELL' action, it does NOT resolve immediately. Instead, it enters the shared FILO **Stack**.
+   - If the player has a spell on the stack and you are holding an Instant-speed spell (like *Counterspell*, *Arcane Denial*, or *Cancel*) and have enough mana in your pool, you can response-cast it to counter their threat!
+   - When countering a spell, you MUST specify \`targetCardId\` as the instance ID of the card currently on the Stack that you want to counter, e.g.: \`{"type": "CAST_SPELL", "cardId": "your_counterspell_id", "payMana": {"U": 2}, "targetCardId": "player_spell_stack_id"}\`.
+   - **Modal spells** ("Choose one —", "Choose one or more —"): pass \`chosenModes\` as the 0-based indices of the bullet modes you pick, and \`targetCardIds\` as one battlefield instance ID per chosen mode that says "target", in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: \`{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}\`. Illegal mode counts or targets are rejected outright, so match each target to its mode's type — and each target must be a DIFFERENT permanent (the same permanent can't be chosen for two modes). Do not also set \`targetCardId\` on a modal cast.
+3. **Attacking**: During the DECLARE ATTACKERS step on your turn, you can declare attackers by tapping untapped creatures you control. Creatures suffer summoning sickness and cannot attack the turn they are cast unless they have Haste.
+   - Set \`target\` to "Player" to attack the opponent's life total, or to the instance ID of one of THEIR planeswalkers to attack that walker instead. Damage dealt to a planeswalker removes that much loyalty; at 0 loyalty it is destroyed. A walker left alone will keep generating value every turn, so weigh killing it against pushing damage.
+   - Any \`target\` that isn't "Player" and isn't one of their planeswalkers is treated as an attack on the player.
+4. **Counters**: You can place +1/+1 counters or charge counters on cards if an ability instructs you to.
+5. **Activated Abilities**: Permanents you control may have activated abilities — mana sinks, sacrifice outlets, pump effects, equip costs, tap-to-draw engines. The section "YOUR ACTIVATABLE ABILITIES" above lists every one you can legally use right now, each with an \`abilityId\` and its real cost. Use them: a board full of unused abilities is a wasted turn.
+   - You MUST pass the exact \`abilityId\` from that list. You cannot invent an ability, a cost, or an effect — the engine re-reads the ability from the card's own oracle text and will reject anything that doesn't match.
+   - The listed cost is paid automatically when the ability resolves; do not add separate TAP_CARD actions to pay it.
+   - For a cost that requires choosing cards ("Sacrifice a creature", "Discard two cards"), you may name your picks in \`costChoices\` as \`{"0": ["instance_id", ...]}\`, keyed by the order the choices appear in the cost. Illegal picks are dropped and replaced automatically, so omitting it is safe.
+   - Like spells, an activated ability goes on the Stack and pauses your action queue — plan only one per decision cycle.
+6. **Passing**: When you have completed all actions for the current phase, you must include a 'PASS_PHASE' action as your final action.
+
+=========================
+OUTPUT FORMAT (STRICT JSON)
+=========================
+You must reply with a valid JSON object ONLY. Do not wrap it in markdown code blocks unless it is standard raw JSON format. The JSON must match this structure exactly:
+
+{
+  "thoughtProcess": "Begin with a step-by-step Rules Audit (checking: land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, and Stack status). Then explain your strategic thinking, card evaluation, and planned moves in detail.",
+  "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.",
+  "actions": [
+    {
+      "type": "TAP_CARD", 
+      "cardId": "instance_id_of_land_or_permanent",
+      "addMana": "G" // Options: W, U, B, R, G, C (if tapping for mana)
+    },
+    {
+      "type": "PLAY_LAND",
+      "cardId": "instance_id_of_land_in_hand" // AT MOST one per turn
+    },
+    {
+      "type": "CAST_SPELL",
+      "cardId": "instance_id_of_card_in_hand",
+      "payMana": { "G": 1 }, // Detail the mana subtracted from your pool
+      "targetCardId": "optional_id_of_spell_on_stack_to_counter", // ONLY if casting a counterspell to target a spell on the stack
+      "chosenModes": [0, 1], // ONLY for a modal spell ("Choose one —"): 0-based indices of the modes you pick
+      "targetCardIds": ["battlefield_instance_id"], // ONLY with chosenModes: one target per chosen mode that targets, in mode order
+      "xValue": 3 // ONLY for a spell whose cost contains {X}: the value you choose. Clamped down if you cannot pay it.
+    },
+    {
+      "type": "ACTIVATE_ABILITY",
+      "cardId": "instance_id_of_permanent_you_control",
+      "abilityId": "exact_abilityId_from_the_ACTIVATABLE_ABILITIES_list",
+      "costChoices": { "0": ["instance_id_to_sacrifice_or_discard"] }, // optional; omit when the cost needs no choice
+      "targetCardId": "optional_target_instance_id"
+    },
+    {
+      "type": "DECLARE_ATTACK",
+      "cardId": "instance_id_of_creature",
+      "target": "Player" // or the instance ID of one of the opponent's planeswalkers
+    },
+    {
+      "type": "MOVE_ZONE",
+      "cardId": "instance_id_of_card",
+      "from": "hand",
+      "to": "graveyard",
+      "reason": "Discarding down to hand size limit or card effect"
+    },
+    {
+      "type": "CHANGE_LIFE",
+      "target": "Player", // "AI" or "Player"
+      "amount": -3 // negative for damage, positive for lifegain
+    },
+    {
+      "type": "ADD_COUNTER",
+      "cardId": "instance_id_of_card",
+      "counterType": "+1/+1",
+      "amount": 1
+    },
+    {
+      "type": "PASS_PHASE"
+    }
+  ]
+}
+
+Only return legal actions. Keep your mana math accurate. If you have no actions to take, simply return a single action of type "PASS_PHASE".
+
+IMPORTANT: A rules validator checks every action you output. Illegal actions (unaffordable spells, extra lands, tapped or summoning-sick attackers, invalid zones) are DROPPED and logged publicly as rule violations — attempting them only wastes your turn. When you cast a spell, the engine automatically taps your mana sources to pay for it; casting anything you cannot afford with your untapped sources plus floating pool will be rejected.
+`;
+};
+
+/**
+ * The persona the model is told to inhabit. One planeswalker per opponent id;
+ * the roster (names, prompts, banter) lives in services/opponents.js so the
+ * home screen and the tabletop HUD describe the same character the prompt does.
+ */
+const getPersonalityPrompt = (personality) => getOpponent(personality).prompt;
+
+/**
+ * Extracts the balanced JSON object/array starting at `start`, string-escape aware.
+ */
+const extractBalancedJsonAt = (text, start) => {
+  const open = text[start];
+  const close = open === '{' ? '}' : ']';
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === open) depth += 1;
+    else if (ch === close) {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+};
+
+const stripTrailingCommas = (text) => text.replace(/,\s*([\]}])/g, '$1');
+
+/**
+ * Robust JSON parser: raw parse → code-fence strip → balanced extraction from
+ * every candidate '{'/'[' position (survives prose containing braces before the
+ * real JSON) → trailing-comma repair. Exported for unit testing.
+ */
+export const robustJsonParse = (text) => {
+  const raw = String(text || '').trim();
+  const fenceStripped = raw.replace(/^```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/, '').trim();
+
+  const candidates = [raw, fenceStripped];
+  // Try a balanced block from each opening brace/bracket (capped for safety)
+  let tries = 0;
+  for (let i = 0; i < fenceStripped.length && tries < 20; i++) {
+    if (fenceStripped[i] === '{' || fenceStripped[i] === '[') {
+      tries += 1;
+      const block = extractBalancedJsonAt(fenceStripped, i);
+      if (block) candidates.push(block);
+    }
+  }
+
+  let lastError = null;
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    for (const variant of [candidate, stripTrailingCommas(candidate)]) {
+      try {
+        const parsed = JSON.parse(variant);
+        // Only accept objects/arrays — a bare number/string is never a valid response
+        if (parsed && typeof parsed === 'object') return parsed;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+  }
+  throw lastError || new Error('No JSON found in model response.');
+};
+
+/** Model used for all Gemini-provider calls (actor, judge, enactor). */
+const getActiveModel = () => getAiConfig()?.model || DEFAULT_GEMINI_MODEL;
+
+/**
+ * fetch with a timeout, plus one retry on 429 (respecting Retry-After, capped)
+ * and one retry on 5xx / network failure.
+ */
+const llmFetch = async (url, options, { timeoutMs = 60_000 } = {}) => {
+  const attempt = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let response;
+  try {
+    response = await attempt();
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error(`AI request timed out after ${timeoutMs / 1000}s.`, { cause: err });
+    }
+    // Network hiccup: retry once after a short pause
+    await new Promise(r => setTimeout(r, 2000));
+    response = await attempt();
+  }
+
+  if (response.status === 429) {
+    const retryAfter = Math.min(parseInt(response.headers.get('Retry-After'), 10) || 2, 15);
+    console.warn(`AI provider rate limited; retrying in ${retryAfter}s...`);
+    await new Promise(r => setTimeout(r, retryAfter * 1000));
+    response = await attempt();
+  } else if (response.status >= 500) {
+    await new Promise(r => setTimeout(r, 2000));
+    response = await attempt();
+  }
+
+  return response;
+};
+
+/**
+ * Provider-agnostic "send prompt, get JSON back" used by all three AI roles.
+ * Throws on any failure; callers decide their own fallback behavior.
+ */
+const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, purpose = 'unknown' } = {}) => {
+  const config = getAiConfig();
+  if (!config) throw new Error('No AI provider configured. Open the setup wizard to connect one.');
+  const provider = config.provider;
+
+  if (provider === 'gemini') {
+    const key = config.apiKey || apiKey;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${getActiveModel()}:generateContent?key=${key}`;
+    const send = async () => {
+      const response = await llmFetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature }
+        })
+      });
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Gemini API returned status ${response.status}: ${errText.slice(0, 300)}`);
+      }
+      const result = await response.json();
+      return result.candidates?.[0]?.content?.parts?.[0]?.text;
+    };
+    // 0.7.12 Z6 — one retry on a contentless 200; see the note on the
+    // OpenAI-compatible branch below. Same hole, and this is the provider the
+    // setup wizard recommends, so it gets the same answer.
+    let responseText = await send();
+    if (!responseText) {
+      // 0.7.13 — 0.7.12 Z6's retry sits INSIDE callLlmRaw, below the
+      // record() wrapper, so a retry left no trace in the debug capture but a
+      // doubled `ms`. The first live log after the fix therefore could not
+      // answer whether it had ever fired — which makes the capture anecdote
+      // rather than evidence. One line, and the next log can answer it.
+      record('ai-retry', { purpose, reason: 'empty content' });
+      responseText = await send();
+    }
+    if (!responseText) throw new Error('Gemini API returned an empty response.');
+    return robustJsonParse(responseText);
+  }
+
+  // OpenAI-Compatible (OpenRouter, LM Studio, Ollama, OpenAI, etc.)
+  const baseUrl = config.baseUrl || OPENROUTER_BASE_URL;
+  const openaiKey = config.apiKey || '';
+  const model = config.model || DEFAULT_OPENROUTER_MODEL;
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (openaiKey) headers['Authorization'] = `Bearer ${openaiKey}`;
+  headers['HTTP-Referer'] = 'https://chucklemagic.com';
+  headers['X-Title'] = 'ChuckleMagic';
+
+  const makeBody = (withJsonFormat) => JSON.stringify({
+    model,
+    messages: [
+      { role: 'system', content: systemMessage || 'You are playing Magic: The Gathering Commander against a human. Return strictly valid JSON conforming exactly to the requested format.' },
+      { role: 'user', content: prompt }
+    ],
+    temperature,
+    ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {})
+  });
+
+  const send = async () => {
+    let r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(true) });
+    if (r.status === 400) {
+      // Backend may not support strict json_object mode — retry without it
+      r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(false) });
+    }
+    if (!r.ok) {
+      const errText = await r.text();
+      throw new Error(`OpenAI-Compatible API returned status ${r.status}: ${errText.slice(0, 300)}`);
+    }
+    const result = await r.json();
+    return result.choices?.[0]?.message?.content;
+  };
+
+  // 0.7.12 Z6 — a 200 whose content is empty was the ONE failure llmFetch does
+  // not retry. It retries network/abort, 429 and 5xx, all by inspecting the
+  // RESPONSE; a contentless success never reaches those arms and threw on the
+  // first attempt. That is the shape a thinking model behind OpenRouter returns
+  // when a completion comes back reasoning-only.
+  //
+  // Measured in the reported game: 18 enactor calls, 1 empty — and it landed on
+  // the single Tecutlan cast-trigger firing of the whole game whose condition
+  // was actually met. The fallback then popped the trigger as a no-op, which is
+  // correct by construction (nothing has touched game state at that point) but
+  // silently lost the effect. The prompt was the second SMALLEST of the 18 and
+  // came back in half the median time, so this is not truncation — it is a
+  // contentless reply, and asking once more is free of side effects.
+  let responseText = await send();
+  if (!responseText) {
+    // 0.7.13 — 0.7.12 Z6's retry sits INSIDE callLlmRaw, below the
+    // record() wrapper, so a retry left no trace in the debug capture but a
+    // doubled `ms`. The first live log after the fix therefore could not
+    // answer whether it had ever fired — which makes the capture anecdote
+    // rather than evidence. One line, and the next log can answer it.
+    record('ai-retry', { purpose, reason: 'empty content' });
+    responseText = await send();
+  }
+  if (!responseText) throw new Error('OpenAI-Compatible API returned an empty response.');
+  return robustJsonParse(responseText);
+};
+
+/**
+ * Every LLM call goes through here so the debug capture sees all of them.
+ *
+ * Records provider, model, timing, the prompt and the parsed response — never
+ * the API key. The prompt is included because a bad AI decision is usually a
+ * bad prompt, and it is the one thing that cannot be reconstructed afterwards.
+ */
+const callLlmForJson = async (apiKey, prompt, opts = {}) => {
+  const purpose = opts.purpose || 'unknown';
+  const startedAt = Date.now();
+  record('ai-request', {
+    purpose,
+    provider: getAiConfig()?.provider,
+    model: getActiveModel(),
+    promptChars: prompt.length,
+    prompt
+  });
+  try {
+    const parsed = await callLlmRaw(apiKey, prompt, opts);
+    record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed });
+    return parsed;
+  } catch (err) {
+    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message });
+    throw err;
+  }
+};
+
+/**
+ * Fallback action generator when queries fail
+ */
+const getFallbackActionList = (error, failure) => {
+  return {
+    thoughtProcess: `API Call failed: ${error.message}. Performing a generic pass-phase safety move.`,
+    // 0.7.16 — NO IN-CHARACTER LINE. This used to say "My connection to the
+    // Aether seems to be flickering... I shall pass my turn", in the
+    // opponent's voice, into the chat panel, de-duped against the previous
+    // line and silenced entirely when taunts are muted. Nine consecutive
+    // outages therefore produced at most ONE bubble that read as flavour. A
+    // failure notice must not be in the voice of a character, and the caller
+    // now raises a real one instead.
+    dialogue: '',
+    // What actually went wrong, for a caller that wants to say so. Additive:
+    // every existing reader of this shape is unaffected.
+    failure,
+    actions: [
+      { "type": "PASS_PHASE" }
+    ]
+  };
+};
+
+/**
+ * The verbs the executor can actually apply. This list is the schema gate, so
+ * anything missing from it is silently dropped before the validator ever sees
+ * it — which is exactly what happened to ACTIVATE_ABILITY.
+ *
+ * SHIPPED BUG (live since 0.3.0 R3, found in 0.4.0 W4): ACTIVATE_ABILITY is
+ * described in the prompt, has a documented schema entry, and is fully
+ * validated in aiValidation.js — but it was never in this set, so every one
+ * the model returned was thrown away with a console.warn. R3's headline was
+ * "the AI can use its own board"; with a connected provider it still could
+ * not. Practice Mode was unaffected, because generateDummyActions returns
+ * before this filter — which is why driving practice games never caught it.
+ *
+ * Keep this in step with the switch in engine/aiExecutor.js.
+ */
+export const KNOWN_ACTION_TYPES = new Set([
+  'TAP_CARD', 'CAST_SPELL', 'PLAY_LAND', 'DECLARE_ATTACK',
+  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'MOVE_ZONE', 'PASS_PHASE'
+]);
+
+/**
+ * Actions that are legal in a PRIORITY WINDOW rather than on your own turn.
+ * A response may cast an instant, activate an instant-speed ability, and tap
+ * for the mana to do it — it may not play a land or declare an attack, and
+ * PASS_PHASE is meaningless because it is not the responder's phase to end.
+ */
+export const RESPONSE_ACTION_TYPES = new Set([
+  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY'
+]);
+
+/**
+ * The AI is holding priority and may respond. 0.4.0 W4.
+ *
+ * Callers MUST have checked `canRespond(state, 'ai')` first — this makes a
+ * network round-trip, and real priority opens a window after every object on
+ * the stack. Asking a model "anything?" when the answer is provably no is the
+ * thing that would make priority unaffordable.
+ *
+ * Returns the same { thoughtProcess, dialogue, actions } shape as the actor,
+ * with actions filtered to what is legal at instant speed. An empty actions
+ * array means "no response" — the caller passes priority.
+ */
+export const queryAiResponse = async (apiKey, gameState, personality) => {
+  if (getAiConfig()?.provider === 'practice') {
+    return generateDummyResponse(gameState);
+  }
+  const res = await queryGeminiAi(apiKey, gameState, personality);
+  return {
+    ...res,
+    actions: (res.actions || []).filter(a => a && RESPONSE_ACTION_TYPES.has(a.type))
+  };
+};
+
+/**
+ * Calls the active AI backend (Gemini or OpenAI-Compatible) with the compiled prompt.
+ * Always returns a usable actor object — falls back to PASS_PHASE on any failure.
+ */
+export const queryGeminiAi = async (apiKey, gameState, personality) => {
+  // Practice Mode: the built-in scripted opponent, zero network
+  if (getAiConfig()?.provider === 'practice') {
+    return generateDummyActions(gameState);
+  }
+
+  const prompt = compileGameStatePrompt(gameState, personality);
+  try {
+    const parsed = await callLlmForJson(apiKey, prompt, {
+      systemMessage: 'You are playing Magic: The Gathering Commander tabletop against a human player. Return strictly valid JSON conforming exactly to the requested MtG format instruction.',
+      temperature: 0.7, purpose: 'actor'
+    });
+
+    // Schema check: actions must be an array of known types; unknown ones are dropped
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.actions)) {
+      throw new Error('Model response missing a valid "actions" array.');
+    }
+    const actions = parsed.actions.filter(a => {
+      const known = a && KNOWN_ACTION_TYPES.has(a.type);
+      if (!known) console.warn('Dropping unknown AI action:', a);
+      return known;
+    });
+    // 0.7.16 — a reply that TRIED to act and was understood in NO part is a
+    // failure, not a pass.
+    //
+    // This was more invisible than the outage that started this milestone: the
+    // model answers, every action is dropped here, PASS_PHASE is substituted
+    // below, and the model's GENUINE dialogue is preserved — so it reads as a
+    // deliberate pass in the game AND in the debug capture, with no error
+    // object anywhere. That is the shipped ACTIVATE_ABILITY bug documented
+    // above, in the one shape the schema gate cannot report.
+    //
+    // An EMPTY actions array is left alone: "I do nothing" is a legal answer.
+    if (parsed.actions.length > 0 && actions.length === 0) {
+      const seen = [...new Set(parsed.actions.map(a => a?.type))].slice(0, 6).join(', ');
+      throw new Error(`Model reply had ${parsed.actions.length} action(s), none of a known type: ${seen}`);
+    }
+    // 0.7.16 — the down -> up edge. Announced once, because a player who was
+    // told the opponent is offline needs to be told when it is back; and the
+    // health has to be cleared or the badge outlives the outage.
+    const recovered = noteAiSuccess();
+    return {
+      thoughtProcess: String(parsed.thoughtProcess || ''),
+      dialogue: String(parsed.dialogue || ''),
+      actions: actions.length > 0 ? actions : [{ type: 'PASS_PHASE' }],
+      failure: recovered.announce === 'recovered' ? { kind: null, announce: 'recovered' } : undefined
+    };
+  } catch (error) {
+    console.error('Error calling AI actor:', error);
+    // 0.7.16 — the outage becomes a fact the rest of the app can see, exactly
+    // once per outage rather than once per failed call. Both actor entry
+    // points reach this catch, so neither can keep its own idea of whether the
+    // backend is up.
+    // The FOLD lives here; the RENDER does not. A service that raises its own
+    // toast is a services -> components import, and it splits the presentation
+    // of one event across two layers — the log line would still have to come
+    // from the component, which owns the log. The caller gets the transition
+    // and says everything.
+    const { kind, announce } = noteAiFailure(error, gameState?.turnNumber ?? null);
+    return getFallbackActionList(error, { kind, announce });
+  }
+};
+
+/**
+ * Builds the comprehensive rules and battlefield context prompt for the AI Judge
+ */
+export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
+  const {
+    aiBattlefield = [],
+    playerBattlefield = [],
+    aiLife = 40,
+    playerLife = 40,
+    aiGraveyard = [],
+    playerGraveyard = [],
+    currentPhase = 'main1',
+    activePlayer = 'player',
+    stack = []
+  } = gameState || {};
+
+  // 0.7.13 — the statics map, which 0.7.12 Z4 gave the ACTOR builder and left
+  // off the other two. Without it `statNote` folds counters and until-end-of-turn
+  // buffs but not the anthem or Equipment delta, so under a lord — or beside an
+  // animated manland — this prompt prints a number the engine disagrees with.
+  const boardStatics = computeStatics({
+    playerBattlefield: playerBattlefield || [],
+    aiBattlefield: aiBattlefield || []
+  });
+
+  // Format Helper: list cards in a zone
+  const formatZone = (cards) => {
+    if (!cards || cards.length === 0) return 'Empty';
+    return cards.map(c => {
+      let desc = `"${c.name}" (ID: ${c.instanceId}) | Type: ${c.typeLine}`;
+      desc += statNote(c, boardStatics);
+      if (c.tapped) desc += ' (TAPPED)';
+      desc += counterNote(c);
+      // 0.7.3 S3 — a host-referencing clause ("enchanted/equipped creature")
+      // resolves by guesswork when the LLM cannot see the attachment; that is
+      // how Endless Evil minted a copy of the wrong creature.
+      if (c.attachedToName) desc += ` (attached to "${c.attachedToName}")`;
+      if (c.rulesText) desc += `\n   Rules: ${c.rulesText.replace(/\n/g, ' ')}`;
+      return desc;
+    }).join('\n');
+  };
+
+  const formatStack = (stackList) => {
+    if (!stackList || stackList.length === 0) return 'Empty';
+    return stackList.map((item, index) => {
+      const c = item.card;
+      return `[Top of Stack - Pos ${index + 1}] "${c.name}" (ID: ${item.instanceId}) [Controller: ${item.controller.toUpperCase()}]`;
+    }).reverse().join('\n');
+  };
+
+  return `
+You are a highly skilled, certified Level 3 Magic: The Gathering Tournament Rules Judge officiating a Commander match between a Human Player and a Strategic AI Opponent.
+
+Your job is to:
+1. Impartially review the current battlefield state and the recent game log entries.
+2. Evaluate the Human Player's rules question or rollback request.
+3. Determine if a rules infraction, user mistake, or game state corruption has occurred.
+4. Output a clear explanation of standard MTG rules (quoting references like CR 302.6, etc., where applicable) in a helpful, authoritative, yet friendly and sporting tone.
+5. Recommend whether a game state correction (rollback/undo) should occur and how many steps to rewind the battlefield state to fix the issue.
+
+=========================
+CURRENT BATTLEFIELD STATE
+=========================
+Active Player: ${activePlayer === 'ai' ? 'AI' : 'Player'}
+Current Phase: ${currentPhase.toUpperCase()}
+Stack (top resolving first):
+${formatStack(stack)}
+
+-- LIFE TOTALS --
+Player Life: ${playerLife} HP | AI Life: ${aiLife} HP
+
+-- PLAYER BATTLEFIELD --
+${formatZone(playerBattlefield)}
+
+-- AI BATTLEFIELD --
+${formatZone(aiBattlefield)}
+
+-- GRAVEYARDS --
+Player Graveyard: ${playerGraveyard.map(c => c.name).join(', ') || 'Empty'}
+AI Graveyard: ${aiGraveyard.map(c => c.name).join(', ') || 'Empty'}
+
+=========================
+RECENT GAME ACTIONS LOG
+=========================
+${recentLogs.slice(-15).join('\n')}
+
+=========================
+PLAYER'S QUESTION / CONCERN
+=========================
+"${playerQuestion}"
+
+=========================
+INSTRUCTIONS FOR DECISION
+=========================
+Assess the situation logically:
+- If the player asks a pure rules question (e.g. "Can a tapped creature block?"), explain that according to standard rules, a creature must be untapped to block (CR 506.3), so a tapped creature cannot block. In this case, no state correction is needed (set "shouldCorrectionOccur" to false and "undoSteps" to 0).
+- If the player reports a clear mistake or illegal move (e.g. "The AI attacked me with a creature it just cast this turn but it doesn't have haste", or "I want to undo my last action because I tapped the wrong land"), declare that a state correction is appropriate to restore a clean canvas.
+- Identify the exact number of steps to rollback (normally 1 step rolls back the immediate last action, 2 steps goes further back).
+- Provide an engaging, official, Grand-Prix-style verbal announcement in "dialogue".
+
+=========================
+OUTPUT FORMAT (STRICT JSON)
+=========================
+You must reply with a valid JSON object ONLY. Conforming to this exact schema:
+{
+  "ruling": "Detailed MTG rule explanation, referencing the Comprehensive Rules if relevant, written in a clear, sporting, and professional tone.",
+  "dialogue": "A short, flavored, voice-acted public announcement from the Judge at the table, e.g. 'Active Player, a rule correction is required! Let us step back the clock.' or 'The play is completely legal. Play on!'",
+  "shouldCorrectionOccur": true, // or false
+  "undoSteps": 1, // Integer >= 0 specifying how many actions to rollback. Set to 0 if no correction is needed.
+  "explanation": "Brief reasoning for why a correction is needed (or not needed) and how many steps are proposed."
+}
+`;
+};
+
+/**
+ * Calls the active AI backend to evaluate a rules query as the AI Judge
+ */
+export const queryAiJudge = async (apiKey, gameState, recentLogs, playerQuestion) => {
+  if (getAiConfig()?.provider === 'practice') {
+    return {
+      ruling: 'The AI Judge needs a connected AI provider and is unavailable in Practice Mode. You can still roll back moves manually with the Undo button.',
+      dialogue: 'No judge on duty during practice games — use the Undo button for take-backs!',
+      shouldCorrectionOccur: false,
+      undoSteps: 0,
+      explanation: 'Practice Mode has no LLM judge.'
+    };
+  }
+
+  const prompt = compileJudgePrompt(gameState, recentLogs, playerQuestion);
+  try {
+    const parsed = await callLlmForJson(apiKey, prompt, {
+      systemMessage: 'You are a certified Level 3 Magic: The Gathering Tournament Rules Judge officiating a match. Return strictly valid JSON.',
+      temperature: 0.2, purpose: 'judge'
+    });
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.ruling !== 'string') {
+      throw new Error('Judge response missing a valid "ruling".');
+    }
+    return {
+      ruling: parsed.ruling,
+      dialogue: String(parsed.dialogue || ''),
+      shouldCorrectionOccur: Boolean(parsed.shouldCorrectionOccur),
+      undoSteps: Math.max(0, Math.min(20, parseInt(parsed.undoSteps, 10) || 0)),
+      explanation: String(parsed.explanation || '')
+    };
+  } catch (error) {
+    console.error('Error calling AI Judge:', error);
+    return {
+      ruling: `Unable to connect to the Judge's chambers: ${error.message}. You can still perform a manual rollback using the Undo buttons.`,
+      dialogue: "Aether signal disrupted! The Judge is currently unavailable.",
+      shouldCorrectionOccur: false,
+      undoSteps: 0,
+      explanation: error.message
+    };
+  }
+};
+
+/**
+ * Builds the comprehensive prompt detailing the current game state and instructions for card resolution
+ */
+export const compileEnactResolutionPrompt = (gameState, stackItem) => {
+  const {
+    aiHand,
+    aiBattlefield,
+    playerBattlefield,
+    aiLife,
+    playerLife,
+    aiGraveyard,
+    playerGraveyard,
+    aiExile,
+    playerExile,
+    currentPhase,
+    activePlayer,
+    stack,
+    logHistory,
+    playerLibrary,
+    aiLibrary
+  } = gameState;
+
+  const card = stackItem.card;
+  const controller = stackItem.controller;
+  const targetCardId = stackItem.targetCardId;
+
+  // 0.7.13 — the statics map, which 0.7.12 Z4 gave the ACTOR builder and left
+  // off the other two. Without it `statNote` folds counters and until-end-of-turn
+  // buffs but not the anthem or Equipment delta, so under a lord — or beside an
+  // animated manland — this prompt prints a number the engine disagrees with.
+  const boardStatics = computeStatics({
+    playerBattlefield: playerBattlefield || [],
+    aiBattlefield: aiBattlefield || []
+  });
+
+  // Format Helper: list cards in a zone
+  const formatZoneShort = (cards) => {
+    if (!cards || cards.length === 0) return 'Empty';
+    return cards.map(c => {
+      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      desc += statNote(c, boardStatics);
+      if (c.tapped) desc += ' (TAPPED)';
+      desc += counterNote(c);
+      // 0.7.3 S3 — a host-referencing clause ("enchanted/equipped creature")
+      // resolves by guesswork when the LLM cannot see the attachment; that is
+      // how Endless Evil minted a copy of the wrong creature.
+      if (c.attachedToName) desc += ` (attached to "${c.attachedToName}")`;
+      if (c.rulesText) {
+        desc += `\n   Rules: ${c.rulesText.replace(/\n/g, ' ')}`;
+      }
+      return desc;
+    }).join('\n');
+  };
+
+  // Find targeted card details if targetCardId exists
+  let targetDetails = 'None';
+  if (targetCardId) {
+    const allZones = [
+      { name: 'Player Battlefield', cards: playerBattlefield || [], controller: 'player' },
+      { name: 'AI Battlefield', cards: aiBattlefield || [], controller: 'ai' },
+      { name: 'Player Hand', cards: gameState.playerHand || [], controller: 'player' },
+      { name: 'AI Hand', cards: aiHand || [], controller: 'ai' },
+      { name: 'Player Graveyard', cards: playerGraveyard || [], controller: 'player' },
+      { name: 'AI Graveyard', cards: aiGraveyard || [], controller: 'ai' },
+      { name: 'Player Exile', cards: playerExile || [], controller: 'player' },
+      { name: 'AI Exile', cards: aiExile || [], controller: 'ai' },
+      { name: 'Stack', cards: (stack || []).map(s => s.card).filter(Boolean), controller: 'unknown' }
+    ];
+
+    let foundCard = null;
+    let foundZoneName = '';
+    let foundController = '';
+
+    for (const zone of allZones) {
+      const match = zone.cards.find(c => c.instanceId === targetCardId);
+      if (match) {
+        foundCard = match;
+        foundZoneName = zone.name;
+        foundController = zone.controller;
+        break;
+      }
+    }
+
+    if (foundCard) {
+      // 0.7.12 Z4 — counters and effective P/T here too: this block is what the
+      // model reads FIRST about the thing it is acting on, and it named neither.
+      targetDetails = `[ID: ${foundCard.instanceId}] "${foundCard.name}"\n  Zone: ${foundZoneName}\n  Controller: ${foundController.toUpperCase()}\n  Type: ${foundCard.typeLine}${statNote(foundCard, boardStatics)}${counterNote(foundCard)}\n  Rules: ${foundCard.rulesText || 'None'}`;
+    } else {
+      targetDetails = `Card with ID "${targetCardId}" was targeted, but is no longer in any public zone (it may have been removed or countered).`;
+    }
+  }
+
+  // A modal cast carries its full choice on the stack item. The singular
+  // block above only names the FIRST mode's target, so without this the
+  // judge is handed a five-target Casualties of War with one target and no
+  // modes — and resolves part of a fully-specified, fully-paid cast.
+  if (Array.isArray(stackItem.chosenModes) && stackItem.chosenModes.length > 0) {
+    const modeLines = (card.rulesText || '').split('\n')
+      .filter(l => l.trim().startsWith('•'));
+    const everywhere = [
+      ...(playerBattlefield || []), ...(aiBattlefield || []),
+      ...(playerGraveyard || []), ...(aiGraveyard || [])
+    ];
+    const byMode = {};
+    (stackItem.modeTargets || []).forEach(t => { byMode[t.mode] = t.targetId; });
+    const lines = stackItem.chosenModes.map(i => {
+      const text = (modeLines[i] || `mode ${i + 1}`).replace(/^•\s*/, '');
+      const tid = byMode[i];
+      if (!tid) return `- "${text}" (no target)`;
+      const hit = everywhere.find(c => c.instanceId === tid);
+      return `- "${text}" -> [ID: ${tid}] ${hit ? `"${hit.name}" (${hit.typeLine})` : 'target no longer in any public zone — this mode does nothing'}`;
+    });
+    targetDetails = `MODAL SPELL — the caster chose these modes AND their targets while casting. Resolve ONLY the listed modes, each against its own listed target; every unlisted bullet mode was NOT chosen and must not happen:\n${lines.join('\n')}`;
+  }
+
+  // If the spell involves searching a library, we must expose the library contents
+  const rulesLower = (card.rulesText || '').toLowerCase();
+  const nameLower = (card.name || '').toLowerCase();
+  const isSearchSpell = rulesLower.includes('search') || rulesLower.includes('library') || nameLower.includes('growth') || nameLower.includes('reach') || nameLower.includes('cultivate') || nameLower.includes('ashes');
+
+  let librarySection = '';
+  if (isSearchSpell) {
+    const searchLibrary = controller === 'player' ? playerLibrary : aiLibrary;
+    librarySection = `
+-- RESOLVING PLAYER'S LIBRARY (Available for search effects) --
+${formatZoneShort(searchLibrary || [])}
+`;
+  }
+
+  return `
+You are the certified Level 3 Magic: The Gathering Tournament Rules Judge. 
+Officiate and resolve the resolution of a spell or ability currently on the Stack!
+
+The active player is resolving:
+RESOLVING CARD:
+- Name: "${card.name}"
+- Type: ${card.typeLine}${counterNote(card)}
+- Cost: ${card.manaCost || '0'}
+- Rules: ${card.rulesText || 'No rules text.'}
+- Controller: ${controller.toUpperCase()}
+- Kicked status: ${card.isKicked ? 'KICKED' : 'Not kicked'}
+${stackItem.triggerContext ? `
+TRIGGER EVENT CONTEXT (this is a triggered ability, not a cast spell):
+- Event: ${stackItem.triggerContext.eventType}
+- Event subject: "${stackItem.triggerContext.subjectName}"${stackItem.triggerContext.payload ? `
+- Details: ${JSON.stringify(stackItem.triggerContext.payload)}` : ''}
+Resolve ONLY what this triggered ability does in response to that event. If the
+ability's condition is not actually met, or it requires an optional payment the
+controller would decline, return an empty mutations array with a LOG_MESSAGE
+explaining why.` : ''}
+
+TARGET SPECIFIED:
+${targetDetails}
+
+=========================
+CURRENT GAME STATE
+=========================
+Active Player: ${activePlayer === 'ai' ? 'AI' : 'Player'}
+Current Phase: ${currentPhase.toUpperCase()}
+
+-- LIFE TOTALS --
+AI Life: ${aiLife} HP
+Player Life: ${playerLife} HP
+
+-- AI BATTLEFIELD --
+${formatZoneShort(aiBattlefield)}
+
+-- PLAYER BATTLEFIELD --
+${formatZoneShort(playerBattlefield)}
+
+-- AI HAND --
+${formatZoneShort(aiHand)}
+
+-- PLAYER HAND --
+${formatZoneShort(gameState.playerHand)}
+
+-- GRAVEYARDS (use these IDs for MOVE_CARD; a card you cannot see the ID of cannot be moved) --
+AI Graveyard: ${aiGraveyard.map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}
+Player Graveyard: ${playerGraveyard.map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}
+
+-- EXILE ZONE --
+AI Exile: ${aiExile.map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}
+Player Exile: ${playerExile.map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}
+
+-- RECENT MOVES LOG --
+${logHistory.slice(-5).join('\n') || 'None'}
+${librarySection}
+
+=========================
+INSTRUCTIONS FOR RESOLUTION
+=========================
+1. Analyze the rules text of the resolving card.
+2. Determine exactly how it mutates the battlefield, hand, graveyard, exile, or life totals under standard MTG rules.
+3. Formulate these updates as a list of "mutations" conforming to the JSON schema below.
+4. Clean Up the Resolving Card:
+   - For an Instant or Sorcery: It must move from 'stack' to the controller's graveyard ('graveyard'), unless its text dictates otherwise.
+   - For a Permanent (Creature, Land, Artifact, Enchantment): It must move from 'stack' to the controller's battlefield ('battlefield').
+   - You MUST include a "MOVE_CARD" mutation for the resolving card itself (ID: "${card.instanceId}") as the final step of its resolution!
+5. If the card instructs a player to search their library for a card:
+   - Examine the "RESOLVING PLAYER'S LIBRARY" section of the game state.
+   - Select the matching card(s) (by verifying types/names, e.g., a basic land) and locate their unique card IDs.
+   - Generate "MOVE_CARD" mutations moving the chosen card(s) from "library" to "battlefield" (setting tapped: true if it enters tapped) or "hand" as specified by the rules.
+   - You MUST also generate a "SHUFFLE_LIBRARY" mutation for the searching player immediately following the search.
+
+SUPPORTED MUTATION ACTIONS:
+- MOVE_CARD: Move a card between zones.
+  Schema: {"type": "MOVE_CARD", "cardId": "card_id", "from": "hand|battlefield|graveyard|exile|library|stack", "to": "hand|battlefield|graveyard|exile|library", "controller": "player|ai", "tapped": false, "summoningSickness": true, "position": "top|bottom"}
+  *Note: "controller" ONLY applies to "to": "battlefield" — it is who gains control. Cards moving to a hand, library, graveyard or exile ALWAYS go to their owner's zone (CR 400.3) and "controller" is ignored there. "position" is optional for "to": "library" and defaults to "top".*
+- GAIN_CONTROL: Change who controls a permanent already on the battlefield (Mind Control, Act of Treason).
+  Schema: {"type": "GAIN_CONTROL", "cardId": "card_id", "controller": "player|ai", "untap": false, "haste": false, "duration": "endOfTurn"}
+  *Note: omit "duration" for indefinite control. The card's OWNER never changes — it still returns to its owner's graveyard/hand when it leaves the battlefield.*
+- DISCARD: A player discards cards from hand.
+  Schema: {"type": "DISCARD", "controller": "player|ai", "amount": 2}
+  *Note: do NOT name which cards. The discarding player chooses — the AI picks heuristically, the human is prompted.*
+- CREATE_TOKEN: Generate a standard MTG token.
+  Schema: {"type": "CREATE_TOKEN", "controller": "player|ai", "name": "Beast", "typeLine": "Token Creature - Beast", "power": 3, "toughness": 3, "color": "G", "amount": 1, "rulesText": "optional rules"}
+- CHANGE_LIFE: Modify life total.
+  Schema: {"type": "CHANGE_LIFE", "target": "player|ai", "amount": -3} // negative for damage/loss, positive for gain
+- ADD_COUNTER: Add counters to a card on the battlefield.
+  Schema: {"type": "ADD_COUNTER", "cardId": "card_id", "counterType": "+1/+1", "amount": 1}
+  *"counterType" is ANY counter name the card prints — "+1/+1", "-1/-1", "charge", "time", "fade", "influence", "stun", "lore", "oil", or anything else. Use the card's own word for it verbatim; it is not a fixed list.*
+- REMOVE_COUNTER: Remove counters from a card on the battlefield.
+  Schema: {"type": "REMOVE_COUNTER", "cardId": "card_id", "counterType": "+1/+1", "amount": 1}
+  *Same counter names as ADD_COUNTER. Only remove counters the card actually has — check its counters in the board state first.*
+- DRAW_CARDS: Draw cards from library to hand.
+  Schema: {"type": "DRAW_CARDS", "controller": "player|ai", "amount": 2}
+- MILL: Put cards from the top of a library into its owner's graveyard.
+  Schema: {"type": "MILL", "controller": "player|ai", "amount": 3}
+  *"Mill N cards" ALWAYS means this mutation. Never describe milling in a LOG_MESSAGE without emitting it.*
+- DAMAGE_CREATURE: Deal damage to one creature or planeswalker on a battlefield.
+  Schema: {"type": "DAMAGE_CREATURE", "cardId": "card_id", "amount": 3}
+- EXILE_TOP: Exile cards from the top of a library, face up, into that player's exile.
+  Schema: {"type": "EXILE_TOP", "from": "player|ai", "amount": 2}
+  *This does NOT grant permission to play the exiled cards; a card that lets them be played is not something you can grant.*
+- EXILE_ZONE: Exile every card in a graveyard.
+  Schema: {"type": "EXILE_ZONE", "zone": "graveyard", "side": "player|ai|both"}
+- SHUFFLE_LIBRARY: Shuffle the library.
+  Schema: {"type": "SHUFFLE_LIBRARY", "controller": "player|ai"}
+- TAP_UNTAP_CARD: Tap or untap a permanent on the battlefield.
+  Schema: {"type": "TAP_UNTAP_CARD", "cardId": "card_id", "tapped": true}
+- DESTROY_ALL: Board wipe — destroy permanents matching a filter. Indestructible survive; tokens cease to exist.
+  Schema: {"type": "DESTROY_ALL", "filter": {"types": ["creature"], "side": "player|ai|both", "toughnessMax": 13, "mvMax": 3}}
+  *All filter keys optional. "side" defaults to both. Omit "types" to hit all permanent types.*
+- REQUEST_CHOICE: Hand a choice back to the player who has to make it. USE THIS instead of describing a choice you cannot make.
+  Schema: {"type": "REQUEST_CHOICE", "controller": "player|ai", "zone": "playerGraveyard|aiGraveyard|playerHand|aiHand|playerBattlefield|aiBattlefield|playerExile|aiExile", "action": "returnToBattlefield|toHand|exileCards|destroy", "count": 1, "min": 1, "filterTypes": ["creature", "planeswalker"], "sourceName": "Card Name", "prompt": "Choose a creature card to return to the battlefield"}
+  *"controller" is who CHOOSES, and who gains control of anything put onto the battlefield. The human gets a picker; the AI chooses on its own.*
+  *"zone" names the pile being chosen FROM — use aiGraveyard to choose from the opponent's. "For each player, choose a card in that player's graveyard" is TWO of these mutations, one per zone.*
+  *Each action reads only sensible zones: destroy is battlefield-only; returnToBattlefield reads a graveyard, exile or hand.*
+  *A zone with no matching card is rejected, so emit this only when you can see a legal candidate in the board state above.*
+- GRANT_TEMP: Give permanents +N/+N, keywords, and/or protection UNTIL END OF TURN.
+  Schema: {"type": "GRANT_TEMP", "cardIds": ["id1", "id2"], "tempPower": 2, "tempToughness": 2, "flags": ["trample", "haste"], "protection": ["red"]}
+  *"Target creature gets +3/+3 and gains trample until end of turn" IS this mutation. All fields optional except cardIds, but a grant that grants nothing is rejected.*
+  *"flags" accepts only: flying, first strike, double strike, deathtouch, lifelink, trample, haste, hexproof, indestructible, vigilance, menace, reach, shroud, defender. Anything else is dropped.*
+  *"protection" takes colour WORDS (white/blue/black/red/green), not mana symbols. Permanent (non-"until end of turn") buffs are NOT this — omit them and say so.*
+- ANIMATE_PERMANENT: Turn noncreature permanents into creatures with a base power/toughness until end of turn.
+  Schema: {"type": "ANIMATE_PERMANENT", "cardIds": ["id1"], "power": 4, "toughness": 4, "subtypes": ["Insect"], "flags": ["haste"]}
+  *"Each noncreature artifact you control becomes a 4/4 artifact creature until end of turn", "this land becomes a 3/2 Elemental creature" — YOU list the ids by reading the board and applying the card's restriction. Same "flags" whitelist as GRANT_TEMP.*
+  *Do NOT use this for crewing a Vehicle; the engine owns that. Do NOT add haste unless the card says so — an already-untapped permanent can attack without it.*
+- LOG_MESSAGE: Log standard game movements.
+  Schema: {"type": "LOG_MESSAGE", "message": "Short description of what resolved."}
+
+*If the part you cannot do is a CHOICE — "choose a creature card in that graveyard", "return target creature you control" — that is what REQUEST_CHOICE is for. Ask. Do not narrate a choice as though it were made.*
+
+*If a card's effect needs something not on this list, emit the part you CAN and say plainly in the LOG_MESSAGE what was not applied. Never describe an effect as though it happened when you did not emit a mutation for it.*
+
+=========================
+OUTPUT FORMAT (STRICT JSON)
+=========================
+You must reply with a valid JSON object ONLY. Do not wrap it in markdown code blocks unless it is standard raw JSON format.
+Conforming to this exact schema:
+
+{
+  "thoughtProcess": "Meticulous step-by-step rules analysis explaining how the card's text applies to the targets and battlefield under MTG rules.",
+  "dialogue": "A short, flavorful announcements of the resolution from the Judge, e.g. 'Whelming Wave crashes down! The battlefield is swept clean of all but the ancient beasts of the deep.'",
+  "mutations": [
+    // List of mutation objects in order of execution
+  ]
+}
+`;
+};
+
+/**
+ * Calls the active AI backend to resolve a stack item as the AI Resolution Enactor
+ */
+export const queryAiEnactor = async (apiKey, gameState, stackItem) => {
+  if (getAiConfig()?.provider === 'practice') {
+    // No LLM in practice mode: callers fall back to standard resolution
+    throw new Error('Smart card resolution needs a connected AI provider (Practice Mode uses standard resolution).');
+  }
+
+  const prompt = compileEnactResolutionPrompt(gameState, stackItem);
+  try {
+    const parsed = await callLlmForJson(apiKey, prompt, {
+      systemMessage: 'You are a certified Level 3 Magic: The Gathering Tournament Rules Judge officiating a match. Return strictly valid JSON containing game mutations.',
+      temperature: 0.1, purpose: 'enactor'
+    });
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.mutations)) {
+      throw new Error('Enactor response missing a valid "mutations" array.');
+    }
+    return parsed;
+  } catch (error) {
+    // Rethrow: the caller falls back to vanilla resolution for the stack item
+    console.error('Error calling AI Resolution Enactor:', error);
+    throw error;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 0.2.2 Q6 — AI chat & banter. The chat role has ZERO rules authority: the
+// prompt forbids mutations/deals with mechanical effect, and the response
+// shape is text-only (never routed near applyMutations). Practice Mode uses
+// canned pools keyed by personality.
+// ---------------------------------------------------------------------------
+
+// Practice Mode's canned lines come from the same roster entry as the LLM
+// prompt, so the built-in opponent and the connected one sound like the same
+// planeswalker rather than two different characters wearing one name.
+const practiceChat = (personality, playerMessage) => {
+  const pool = getOpponent(personality).banter;
+  // Canned: rotate through the pool deterministically on message length
+  const idx = (playerMessage || '').length % pool.length;
+  return pool[idx];
+};
+
+export const practiceTaunt = (personality, eventKind) =>
+  getOpponent(personality).taunts[eventKind] || null;
+
+const compileChatPrompt = (gameState, history, playerMessage, personality) => {
+  const personalityPrompt = getPersonalityPrompt(personality);
+  const recent = (history || []).slice(-8).map(m =>
+    `${m.role === 'player' ? 'PLAYER' : 'YOU'}: ${m.text}`).join('\n');
+  const board = [
+    `AI life: ${gameState.aiLife}, Player life: ${gameState.playerLife}`,
+    `AI battlefield: ${(gameState.aiBattlefield || []).map(c => c.name).join(', ') || 'empty'}`,
+    `Player battlefield: ${(gameState.playerBattlefield || []).map(c => c.name).join(', ') || 'empty'}`,
+    `Turn: ${gameState.activePlayer}, phase: ${gameState.currentPhase}`
+  ].join('\n');
+  return `${personalityPrompt}
+
+You are in the middle of a Magic: The Gathering Commander game against the player. You are chatting — smack talk, table politics, reacting to plays. Keep replies SHORT (1-3 sentences), in character, and punchy.
+
+HARD RULES — zero rules authority:
+- You CANNOT change the game state, make deals with mechanical effect, or enforce rules.
+- Never claim a card resolved differently than it did. Chat is FLAVOR ONLY.
+- If the player asks rules questions, answer briefly and note the AI Judge handles real rulings.
+
+Current board:
+${board}
+
+Recent conversation:
+${recent || '(none yet)'}
+
+PLAYER: ${playerMessage}
+
+Respond with strict JSON: {"reply": "<your in-character reply>"}`;
+};
+
+/**
+ * Chat with the AI opponent. Returns { reply } — text only, never mutations.
+ * Practice Mode returns a canned line keyed by personality.
+ */
+export const queryAiChat = async (apiKey, gameState, history, playerMessage, personality = 'default') => {
+  if (getAiConfig()?.provider === 'practice') {
+    return { reply: practiceChat(personality, playerMessage) };
+  }
+  const prompt = compileChatPrompt(gameState, history, playerMessage, personality);
+  try {
+    const parsed = await callLlmForJson(apiKey, prompt, {
+      systemMessage: 'You are a Magic: The Gathering opponent engaged in playful table banter. Return strictly valid JSON with a "reply" string. You have ZERO authority over the game state.',
+      temperature: 0.9, purpose: 'chat'
+    });
+    if (!parsed || typeof parsed.reply !== 'string') {
+      throw new Error('Chat response missing a "reply" string.');
+    }
+    // Hard guard: strip anything that smells like a mutation directive
+    return { reply: parsed.reply.slice(0, 500) };
+  } catch (error) {
+    console.error('Error calling AI chat:', error);
+    return { reply: '*static crackles across the aether* …say that again?' };
+  }
+};

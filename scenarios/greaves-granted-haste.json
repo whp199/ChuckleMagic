@@ -1,0 +1,28 @@
+{
+  "name": "greaves-granted-haste",
+  "note": "0.6.3 H1. Aesi resolved this turn and Lightning Greaves ('Equipped creature has haste and shroud') is already equipped to it. Aesi is therefore HASTED and must be a legal attacker. Before the fix, statics.js's ATTACH_RE required a '+X/+Y' before the keyword clause, so a keyword-only Equipment granted nothing, and canDeclareAttacker only ever read the card — clicking Aesi to attack raised 'has summoning sickness and cannot attack yet', and 'Declare All' logged a confident line and declared nobody. Check three things: Aesi can be declared, Llanowar Elves (also fresh, also wearing nothing) still CANNOT, and after the swing Aesi is tapped because Greaves grants no vigilance.",
+  "turn": 4,
+  "phase": "declareAttackers",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "commander": "Aesi, Tyrant of Gyre Strait",
+    "commanderInZone": false,
+    "battlefield": [
+      { "name": "Aesi, Tyrant of Gyre Strait", "summoningSickness": true, "isCommander": true },
+      { "name": "Lightning Greaves", "attachedToName": "Aesi, Tyrant of Gyre Strait" },
+      { "name": "Llanowar Elves", "summoningSickness": true },
+      "Forest",
+      "Island"
+    ],
+    "hand": [],
+    "library": ["Forest", "Island"]
+  },
+  "ai": {
+    "life": 38,
+    "commander": "Lathril, Blade of the Elves",
+    "battlefield": ["Forest", "Forest", "Swamp"],
+    "library": ["Forest"]
+  }
+}

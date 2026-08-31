@@ -1,0 +1,20 @@
+{
+  "name": "buried-alive-multi-search",
+  "note": "0.6.0 E4 — multi-card library search. Buried Alive ('Search your library for up to three creature cards, put them into your graveyard, then shuffle') was refused by parseSearchSpec because amount>1 could not be expressed; the modal's slot machinery always supported a count. Expected: casting it opens the library search with a 3-count graveyard slot, up to three creatures can be assigned, and confirming puts them in the graveyard and shuffles.",
+  "turn": 3,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Swamp", "Swamp", "Swamp"],
+    "hand": ["Buried Alive"],
+    "library": ["Ancient Brass Dragon", "Swamp", "Stitcher's Supplier", "Terror of the Peaks", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

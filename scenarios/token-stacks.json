@@ -1,0 +1,33 @@
+{
+  "name": "token-stacks",
+  "note": "0.7.13. Identical tokens collapse into ONE card with an xN badge (services/stackPermanents.js). Reported from a real board where four Zombie tokens each took a full slot on a battlefield that had already run out of room. Check: the player's four Zombies render as one card badged x4; the AI's three Soldiers as one badged x3; the AI's TAPPED Soldier stands alone, because tapping is a difference the player must see. Tap one of your Zombies and it should peel off into its own card, leaving x3. Drag the stack and all four members should move together.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Zombie", "isToken": true },
+      { "name": "Zombie", "isToken": true },
+      { "name": "Zombie", "isToken": true },
+      { "name": "Zombie", "isToken": true },
+      "Grizzly Bears",
+      "Forest",
+      "Forest"
+    ],
+    "hand": [],
+    "library": ["Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Soldier", "isToken": true },
+      { "name": "Soldier", "isToken": true },
+      { "name": "Soldier", "isToken": true },
+      { "name": "Soldier", "isToken": true, "tapped": true },
+      "Island"
+    ],
+    "library": ["Island"]
+  }
+}

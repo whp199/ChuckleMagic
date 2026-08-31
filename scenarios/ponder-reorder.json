@@ -1,0 +1,20 @@
+{
+  "name": "ponder-reorder",
+  "note": "0.4.3 Z3. Ponder is [reorderTop, shuffle?, draw] and only the reorder was unreadable — the shuffle and the draw already emitted. That is exactly what makes it dangerous: the moment the reorder PARSES, the ordinary compiled-spell rung would emit the shuffle and the draw, report success, and silently skip the only part of the card the player cares about. compiledSpellEffects refuses any card carrying a reorderTop the reorder rung will not take, the same guard 0.3.4 V1 put around search after Vampiric Tutor paid 2 life and never searched. The library is stacked with three distinguishable cards so the chosen order is visible: picking Mountain first must draw Mountain, not Island.",
+  "turn": 3,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "hand": ["Ponder"],
+    "library": ["Island", "Swamp", "Mountain", "Forest", "Plains"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Forest"],
+    "hand": [],
+    "library": ["Forest", "Forest"]
+  }
+}

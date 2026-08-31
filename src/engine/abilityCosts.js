@@ -1,0 +1,500 @@
+// Activated-ability cost checking and payment (0.3.0 R2).
+//
+// Pure counterpart to the abilities.js compiler: given an ability's parsed
+// cost atoms, decide whether they can be paid, say which ones need the player
+// to choose something, and apply them to state.
+//
+// The mana atom is deliberately NOT paid here — mana already has an owner
+// (rules.js's bundle solver plus the ManaPaymentModal fallback), and routing
+// it through a second path would fork the one thing 0.2.0 worked hardest to
+// unify. validateCosts reports whether the mana is solvable; Tabletop spends
+// it with the same plumbing casting uses.
+
+import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
+import { computeStatics, effectiveStats } from './statics';
+
+const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
+const isCreature = (card) => typeOf(card).includes('creature');
+
+/**
+ * 0.7.0 P7 — the power crew counts, read THROUGH the statics layer.
+ *
+ * "Tap any number of untapped creatures you control with total power N or
+ * greater" is a question about current power, so an anthem's +1/+1, an
+ * Equipment's bonus and a +1/+1 counter all count toward it. `effectiveStats`
+ * is the same shared answer the SBA and DAMAGE_CREATURE read, so a creature big
+ * enough to crew here is big enough to crew everywhere.
+ */
+const statPower = (card, state) => {
+  const p = effectiveStats(state || { playerBattlefield: [], aiBattlefield: [] }, card).power;
+  return Number.isFinite(p) ? p : 0;
+};
+
+const fieldKey = (side) => side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+const handKey = (side) => side === 'player' ? 'playerHand' : 'aiHand';
+const lifeKey = (side) => side === 'player' ? 'playerLife' : 'aiLife';
+const label = (side) => side === 'player' ? 'PLAYER' : 'AI';
+
+/**
+ * Does a permanent match a cost filter like "a creature", "two Elves",
+ * "another artifact"? Deliberately loose in the same way statics.js is: a
+ * filter we can't read matches nothing rather than matching everything.
+ */
+// 0.7.7 review — qualifiers a TYPE-LINE test cannot judge. A negation of one of
+// these must refuse rather than pass, because "is it absent from the type line"
+// is trivially true for every card and would widen the filter to everything.
+const NON_TYPE_QUALIFIERS = new Set([
+  'white', 'blue', 'black', 'red', 'green', 'colorless', 'colourless', 'multicolored',
+  'token', 'tapped', 'attacking', 'blocking'
+]);
+
+// Words that carry no type information inside a filter phrase. "creature card"
+// and "creature" restrict the same set; keeping `card` would fail every match,
+// since no type line contains it.
+const FILTER_FILLER = new Set(['card', 'cards', 'target', 'permanent', 'permanents']);
+
+export const matchesFilter = (card, filter, source) => {
+  const f = String(filter || '').toLowerCase().trim();
+  if (!f) return false;
+  if (/^(a|an|another|other)\s+/.test(f) && /another|other/.test(f) &&
+      card.instanceId === source?.instanceId) return false;
+  // A compound type filter — Deadly Dispute's "an artifact or creature",
+  // Chaos Warp's "artifact or enchantment". Split and accept either side.
+  // Without this the filter matched nothing at all, so a cost the parser had
+  // just accepted could never be paid: the picker would offer zero legal
+  // sacrifices on a board full of them.
+  if (/\bor\b/.test(f)) {
+    const parts = f.split(/\s+or\s+/).map(p => p.trim()).filter(Boolean);
+    if (parts.length > 1) return parts.some(p => matchesFilter(card, p, source));
+  }
+  // Drop determiners and a leading count. The parser normally hands us a bare
+  // noun (it captures the count separately), but direct callers may not.
+  const noun = f
+    .replace(/^(a|an|another|other|each|all)\s+/, '')
+    .replace(/^(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+/, '')
+    .replace(/^(other|another)\s+/, '')
+    .replace(/\s+you control$/, '')
+    .trim();
+  // 0.7.7 O1 — a NEGATED type binds to its own word and the rest of the filter
+  // still has to match: "non-Avatar creature" is a creature that is not an
+  // Avatar, "nonland permanent" is a permanent that is not a land. Both
+  // spellings, because oracle text uses "non-Avatar" and "nonland". Without
+  // this the whole phrase went to `tl.includes('non-avatar creature')` and
+  // matched nothing, so a filter the parser had just read offered zero
+  // candidates. The `/^non-?(.+)$/` read at abilities.js:4455 and 4550 is the
+  // existing in-repo shape; this is the same question asked in the one place
+  // every filtered cost and pool already asks it.
+  const negated = noun.match(/^non-?([\w-]+)(?:\s+(.*))?$/);
+  if (negated) {
+    // 0.7.7 review — a negation this predicate cannot EVALUATE must narrow,
+    // not widen. It answers by looking in the type line, so it can only judge
+    // negated TYPES. "nonblack creature" negates a colour, which no type line
+    // mentions, so `includes('black')` is false for a black creature and the
+    // filter would let it through — wrong in the direction that matters
+    // (0.5.0 rule 3). Refuse instead. No corpus filter reaches this today;
+    // Dark Hatchling's "destroy target nonblack creature" is one template away.
+    if (NON_TYPE_QUALIFIERS.has(negated[1])) return false;
+    if (typeOf(card).includes(negated[1])) return false;
+    const rest = (negated[2] || '').trim();
+    return rest ? matchesFilter(card, rest, source) : true;
+  }
+  if (!noun || noun === 'permanent' || noun === 'permanents') return true;
+  const tl = typeOf(card);
+  // 0.7.7 review — a MULTI-WORD type phrase is a conjunction of its words, not
+  // a substring. Oracle text writes "Dragon creature card" and the type line
+  // writes "Creature — Dragon", so `tl.includes('dragon creature')` is false
+  // for every Dragon ever printed. Haven of the Spirit Dragon found this the
+  // expensive way: the entry claimed the clause, offered nothing, and the land
+  // had already been sacrificed to pay for it.
+  const words = noun.split(/\s+/).filter(w => w && !FILTER_FILLER.has(w));
+  if (words.length === 0) return true;
+  const wordMatches = (w) => {
+    const forms = [w];
+    if (w.endsWith('ves')) forms.push(w.slice(0, -3) + 'f');
+    if (w.endsWith('ies')) forms.push(w.slice(0, -3) + 'y');
+    if (w.endsWith('s')) forms.push(w.slice(0, -1));
+    return forms.some(f => tl.includes(f));
+  };
+  return words.every(wordMatches);
+};
+
+/** Permanents on `side`'s battlefield that could pay a filtered cost atom. */
+export const candidatesFor = (state, side, atom, source) => {
+  const field = state[fieldKey(side)] || [];
+  switch (atom.kind) {
+    case 'sacrifice':
+      return field.filter(c => matchesFilter(c, atom.filter, source));
+    case 'tapOther':
+      return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source) &&
+        c.instanceId !== source?.instanceId);
+    case 'returnToHand':
+      return field.filter(c => matchesFilter(c, atom.filter, source));
+    case 'discard':
+      return state[handKey(side)] || [];
+    // 0.7.0 P7 — crew taps UNTAPPED CREATURES you control, and the Vehicle
+    // itself is a legal crewer once it is one (it never is here — a Vehicle is
+    // not a creature until it has been crewed). Excluding the source anyway
+    // would be a rule this file invented.
+    case 'crew':
+      return field.filter(c => !c.tapped && isCreature(c));
+    default:
+      return [];
+  }
+};
+
+/** Cost atoms that require the player to pick specific cards. */
+export const costNeeds = (ability, source) =>
+  (ability?.costs || []).filter(atom =>
+    (atom.kind === 'sacrifice' && !atom.self) ||
+    atom.kind === 'discard' ||
+    atom.kind === 'tapOther' ||
+    atom.kind === 'returnToHand' ||
+    atom.kind === 'crew'
+  ).map(atom => ({
+    atom,
+    // 0.7.0 P7 — crew is the first cost whose requirement is a THRESHOLD rather
+    // than a count: "tap any number of creatures with total power N or
+    // greater". Every consumer reads `metric` and falls back to `count`, so a
+    // cost that does not carry one behaves exactly as it always did.
+    ...(atom.kind === 'crew' ? { metric: 'power', threshold: atom.power } : {}),
+    count: atom.kind === 'discard'
+      ? (atom.amount === 'hand' ? 'hand' : atom.amount)
+      : (atom.count ?? atom.amount ?? 1),
+    source
+  }));
+
+/**
+ * Mana sources usable to pay an ability's own mana cost.
+ *
+ * A permanent whose {T} is part of the cost cannot also be tapped for mana to
+ * pay that same cost — it only untaps once. Without this filter the solver
+ * happily picks the source itself, and the log shows it tapped twice
+ * ("[Mana] AI taps Mind Stone" followed by "[Cost] AI taps Mind Stone").
+ *
+ * Sacrificing is different and stays allowed: tapping a permanent for mana and
+ * then sacrificing it to its own ability is legal and idiomatic.
+ */
+export const manaSourcesFor = (battlefield, ability, source) => {
+  const tapsItself = (ability?.costs || []).some(c => c.kind === 'tap' || c.kind === 'untap');
+  if (!tapsItself || !source) return battlefield || [];
+  return (battlefield || []).filter(c => c.instanceId !== source.instanceId);
+};
+
+/**
+ * Pick cards to pay each choice-requiring cost, for a side with no UI
+ * (0.3.0 R3). Returns the same { needIndex: [instanceId] } shape the player's
+ * modals produce.
+ *
+ * `claimed` lets a model propose its own picks; anything it names that isn't a
+ * legal candidate is dropped, and the remainder is topped up automatically.
+ * The model can therefore influence the choice but never pay a cost with a
+ * card it doesn't control or that doesn't match the filter.
+ */
+export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
+  const chosen = {};
+  costNeeds(ability, source).forEach((need, index) => {
+    const candidates = candidatesFor(state, side, need.atom, source);
+
+    // 0.7.0 P7 — a THRESHOLD need takes the FEWEST creatures that reach it, so
+    // biggest first. The count-based sort below is ascending on purpose (give
+    // up the least valuable permanent), and using it here would tap the most
+    // creatures possible to crew — legal, and a terrible choice nobody would
+    // make by hand.
+    if (need.metric === 'power') {
+      const legalIds = (claimed[index] || [])
+        .filter(id => candidates.some(c => c.instanceId === id));
+      const byPower = [...candidates].sort((a, b) => statPower(b, state) - statPower(a, state));
+      const picked = [];
+      let total = 0;
+      [...legalIds.map(id => candidates.find(c => c.instanceId === id)),
+        ...byPower.filter(c => !legalIds.includes(c.instanceId))].forEach(c => {
+        if (total >= need.threshold) return;
+        picked.push(c.instanceId);
+        total += statPower(c, state);
+      });
+      chosen[index] = total >= need.threshold ? picked : [];
+      return;
+    }
+
+    const want = need.count === 'hand' ? candidates.length : need.count;
+
+    const legal = (claimed[index] || [])
+      .filter(id => candidates.some(c => c.instanceId === id));
+
+    // Order the remainder by what a competent opponent would give up first:
+    // the least valuable permanent, or the most expensive card in hand.
+    const rest = candidates
+      .filter(c => !legal.includes(c.instanceId))
+      .sort((a, b) => need.atom.kind === 'discard'
+        ? (b.cmc || 0) - (a.cmc || 0)
+        : (Number(a.power) || 0) - (Number(b.power) || 0));
+
+    chosen[index] = [...legal, ...rest.map(c => c.instanceId)].slice(0, want);
+  });
+  return chosen;
+};
+
+/**
+ * Can this ability be activated right now? Returns { ok, reason }.
+ * `manaSolvable` is supplied by the caller (Tabletop runs the solver) so this
+ * module stays free of the mana engine's context plumbing.
+ */
+export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
+  if (!ability) return { ok: false, reason: 'No ability selected.' };
+
+  for (const atom of ability.costs || []) {
+    switch (atom.kind) {
+      case 'tap': {
+        if (source.tapped) return { ok: false, reason: `"${source.name}" is already tapped.` };
+        // A creature's {T} ability needs haste on the turn it arrived.
+        // 0.6.3 — haste GRANTED by an Equipment or aura counts (statics).
+        if (isCreature(source) && source.summoningSickness &&
+            !hasKeywordWithStatics(source, 'haste', computeStatics(state))) {
+          return { ok: false, reason: `"${source.name}" has summoning sickness — its {T} ability isn't available yet.` };
+        }
+        break;
+      }
+      case 'untap':
+        if (!source.tapped) return { ok: false, reason: `"${source.name}" is already untapped.` };
+        break;
+
+      case 'mana':
+        if (!manaSolvable) return { ok: false, reason: manaReason || 'Not enough mana.' };
+        break;
+
+      case 'life': {
+        const life = state[lifeKey(side)] || 0;
+        if (life <= atom.amount) {
+          return { ok: false, reason: `Paying ${atom.amount} life would be lethal (you have ${life}).` };
+        }
+        break;
+      }
+
+      case 'sacrifice': {
+        if (atom.self) break; // the source itself always qualifies
+        const available = candidatesFor(state, side, atom, source);
+        const need = atom.count ?? 1;
+        if (available.length < need) {
+          return { ok: false, reason: `You need ${need} ${atom.filter} to sacrifice (you control ${available.length}).` };
+        }
+        break;
+      }
+
+      case 'discard': {
+        const hand = state[handKey(side)] || [];
+        const need = atom.amount === 'hand' ? 0 : atom.amount;
+        if (hand.length < need) {
+          return { ok: false, reason: `You need ${need} card(s) in hand to discard (you have ${hand.length}).` };
+        }
+        break;
+      }
+
+      case 'tapOther': {
+        const available = candidatesFor(state, side, atom, source);
+        if (available.length < atom.amount) {
+          return { ok: false, reason: `You need ${atom.amount} untapped ${atom.filter} (you have ${available.length}).` };
+        }
+        break;
+      }
+
+      case 'returnToHand': {
+        const available = candidatesFor(state, side, atom, source);
+        if (available.length < 1) return { ok: false, reason: `You control no ${atom.filter} to return.` };
+        break;
+      }
+
+      case 'removeCounter': {
+        const counters = normalizeCounters(source);
+        const have = counters[atom.counterType] || 0;
+        if (have < atom.amount) {
+          return { ok: false, reason: `"${source.name}" has ${have} ${atom.counterType} counter(s); ${atom.amount} needed.` };
+        }
+        break;
+      }
+
+      case 'loyalty': {
+        if (atom.amount >= 0) break;
+        const counters = normalizeCounters(source);
+        const loyalty = counters.loyalty || 0;
+        if (loyalty < Math.abs(atom.amount)) {
+          return { ok: false, reason: `"${source.name}" has ${loyalty} loyalty; ${Math.abs(atom.amount)} needed.` };
+        }
+        break;
+      }
+
+      // 0.7.0 P7 — crew. Until this existed, `validateCosts` returned
+      // `{ok: true}` for "Crew 3" with ZERO creatures on the battlefield, and
+      // clicking it paid nothing, tapped nothing, pushed an ability on the
+      // stack and resolved to nothing. That is a rules violation independent of
+      // the missing effect, and it also made every Vehicle on the board look
+      // like a live response to `canRespond` — buying a model round-trip for a
+      // play that could not do anything.
+      case 'crew': {
+        const usable = candidatesFor(state, side, atom, source);
+        const total = usable.reduce((n, c) => n + statPower(c, state), 0);
+        if (total < atom.power) {
+          return {
+            ok: false,
+            reason: `Crewing "${source.name}" needs untapped creatures with total power ${atom.power}; you have ${total}.`
+          };
+        }
+        break;
+      }
+
+      default:
+        break; // energy/unknown atoms don't block activation in R2
+    }
+  }
+
+  return { ok: true, reason: null };
+};
+
+/**
+ * Apply every non-mana cost atom. `chosen` maps a needs-index to the array of
+ * instanceIds the player picked.
+ *
+ * Returns { state, logs, mutations, paid }. `paid.sacrificed` is what the
+ * payment consumed ({ name, cmc }) — 0.6.4 J3b, for an effect whose amount is a
+ * property of the cost rather than of the board. Atoms that only edit a permanent in
+ * place (tap, untap, life, counters, loyalty) are applied to `state` directly;
+ * atoms that MOVE a card (sacrifice, discard, return-to-hand) are returned as
+ * MOVE_CARD mutations instead, so the caller runs them through applyMutations
+ * — that is what fires the `dies` event and runs state-based actions. Paying a
+ * sacrifice cost must be able to trigger Blood Artist.
+ */
+export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
+  let next = { ...state };
+  const logs = [];
+  const mutations = [];
+  const paid = { sacrificed: [] };   // 0.6.4 J3b — what the payment consumed
+  const who = label(side);
+  const fKey = fieldKey(side);
+  let needIndex = 0;
+
+  const takeChoice = (atom) => {
+    const picked = chosen[needIndex] || [];
+    needIndex += 1;
+    return { atom, picked: new Set(picked) };
+  };
+
+  (ability.costs || []).forEach(atom => {
+    switch (atom.kind) {
+      case 'tap':
+        next[fKey] = (next[fKey] || []).map(c =>
+          c.instanceId === source.instanceId ? { ...c, tapped: true } : c);
+        logs.push(`[Cost] ${who} taps "${source.name}".`);
+        break;
+
+      case 'untap':
+        next[fKey] = (next[fKey] || []).map(c =>
+          c.instanceId === source.instanceId ? { ...c, tapped: false } : c);
+        logs.push(`[Cost] ${who} untaps "${source.name}".`);
+        break;
+
+      case 'life':
+        next[lifeKey(side)] = Math.max(0, (next[lifeKey(side)] || 0) - atom.amount);
+        logs.push(`[Cost] ${who} pays ${atom.amount} life (now ${next[lifeKey(side)]}).`);
+        break;
+
+      // 0.7.0 P7 — crew taps the chosen creatures.
+      //
+      // `takeChoice` is not optional and its absence would be invisible: it is
+      // what advances `needIndex`, so a crew atom that read `chosen` directly
+      // would leave the index short and shift EVERY subsequent atom's picks by
+      // one. No Vehicle in the corpus pairs crew with a second choice-requiring
+      // cost, so no card would catch it — which is exactly why the invariant is
+      // pinned by a test rather than by a card.
+      case 'crew': {
+        const ids = takeChoice(atom).picked;
+        const crewers = (next[fKey] || []).filter(c => ids.has(c.instanceId));
+        next[fKey] = (next[fKey] || []).map(c =>
+          ids.has(c.instanceId) ? { ...c, tapped: true } : c);
+        const names = crewers.map(c => `"${c.name}"`).join(', ');
+        logs.push(crewers.length
+          ? `[Cost] ${who} taps ${names} to crew "${source.name}".`
+          : `[Cost] ${who} crews "${source.name}" with nothing.`);
+        break;
+      }
+
+      case 'sacrifice': {
+        const ids = atom.self ? new Set([source.instanceId]) : takeChoice(atom).picked;
+        const going = (next[fKey] || []).filter(c => ids.has(c.instanceId));
+        going.forEach(c => mutations.push({
+          type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side
+        }));
+        // 0.6.4 J3b — an effect may need to know WHAT was paid, not just that
+        // payment happened. Bosh, Iron Golem deals damage equal to the
+        // sacrificed artifact's mana value, and by resolution that artifact is
+        // in the graveyard — no board scan can answer it. Recorded here, at the
+        // only moment the answer exists, and carried on the stack item.
+        going.forEach(c => paid.sacrificed.push({
+          name: c.name,
+          cmc: Number.isFinite(Number(c.cmc)) ? Number(c.cmc) : 0
+        }));
+        if (going.length > 0) {
+          logs.push(`[Cost] ${who} sacrifices ${going.map(c => `"${c.name}"`).join(', ')}.`);
+        }
+        break;
+      }
+
+      case 'discard': {
+        const hKey = handKey(side);
+        const ids = atom.amount === 'hand'
+          ? new Set((next[hKey] || []).map(c => c.instanceId))
+          : takeChoice(atom).picked;
+        const going = (next[hKey] || []).filter(c => ids.has(c.instanceId));
+        going.forEach(c => mutations.push({
+          type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side
+        }));
+        if (going.length > 0) logs.push(`[Cost] ${who} discards ${going.length} card(s).`);
+        break;
+      }
+
+      case 'tapOther': {
+        const ids = takeChoice(atom).picked;
+        next[fKey] = (next[fKey] || []).map(c => ids.has(c.instanceId) ? { ...c, tapped: true } : c);
+        logs.push(`[Cost] ${who} taps ${ids.size} other permanent(s).`);
+        break;
+      }
+
+      case 'returnToHand': {
+        const ids = takeChoice(atom).picked;
+        const going = (next[fKey] || []).filter(c => ids.has(c.instanceId));
+        going.forEach(c => mutations.push({
+          type: 'MOVE_CARD', cardId: c.instanceId, to: 'hand', controller: side
+        }));
+        if (going.length > 0) {
+          logs.push(`[Cost] ${who} returns ${going.map(c => `"${c.name}"`).join(', ')} to hand.`);
+        }
+        break;
+      }
+
+      case 'removeCounter': {
+        next[fKey] = (next[fKey] || []).map(c => {
+          if (c.instanceId !== source.instanceId) return c;
+          const counters = { ...normalizeCounters(c) };
+          counters[atom.counterType] = Math.max(0, (counters[atom.counterType] || 0) - atom.amount);
+          return { ...c, counters };
+        });
+        logs.push(`[Cost] ${who} removes ${atom.amount} ${atom.counterType} counter(s) from "${source.name}".`);
+        break;
+      }
+
+      case 'loyalty': {
+        next[fKey] = (next[fKey] || []).map(c => {
+          if (c.instanceId !== source.instanceId) return c;
+          const counters = { ...normalizeCounters(c) };
+          counters.loyalty = Math.max(0, (counters.loyalty || 0) + atom.amount);
+          return { ...c, counters };
+        });
+        logs.push(`[Cost] ${who} ${atom.amount >= 0 ? 'adds' : 'removes'} ${Math.abs(atom.amount)} loyalty on "${source.name}".`);
+        break;
+      }
+
+      default:
+        break; // mana is spent by the caller; crew/energy are R3+
+    }
+  });
+
+  return { state: next, logs, mutations, paid };
+};

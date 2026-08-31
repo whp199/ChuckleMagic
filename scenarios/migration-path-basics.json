@@ -1,0 +1,29 @@
+{
+  "name": "migration-path-basics",
+  "note": "0.6.3 H2. Migration Path ('Search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle') with a library that is deliberately mostly NOT basic lands. Cast it and read the picker: it must offer Forest and Island and nothing else. Before the fix the request carried only `basicOnly`, a field LibrarySearchModal read solely inside its fetch-land branch, so every heuristic fell through to 'allow any card' and the search offered the whole library — Arixmethes, Slumbering Isle included, which would have put a 12/12 Kraken onto the battlefield tapped.",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "commander": "Aesi, Tyrant of Gyre Strait",
+    "hand": ["Migration Path"],
+    "battlefield": ["Forest", "Island", "Breeding Pool", "Sol Ring"],
+    "library": [
+      "Arixmethes, Slumbering Isle",
+      "Oracle of Mul Daya",
+      "Cyclonic Rift",
+      "Command Tower",
+      "Simic Growth Chamber",
+      "Forest",
+      "Island"
+    ]
+  },
+  "ai": {
+    "life": 40,
+    "commander": "Lathril, Blade of the Elves",
+    "battlefield": ["Forest", "Swamp"],
+    "library": ["Forest"]
+  }
+}

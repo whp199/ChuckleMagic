@@ -1,0 +1,21 @@
+{
+  "name": "victimize-trawler",
+  "note": "0.6.0 E11b — the graveyard picks, compounded. Cast Victimize: the STASH pick chooses two creatures in your graveyard (nothing moves yet), the sacrifice pick applies both halves — and sacrificing the Steel Overseer (an artifact) fires Scrap Trawler's compound trigger NATURALLY off the dies event; its pick returns a strictly-lesser artifact (Sol Ring, 1 < 2) to hand. The AI directions are unit-tested.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Scrap Trawler", "Steel Overseer", "Swamp", "Swamp", "Swamp"],
+    "hand": ["Victimize"],
+    "graveyard": ["Sol Ring", "Grizzly Bears", "Archon of Cruelty"],
+    "library": ["Swamp", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": [],
+    "library": ["Swamp", "Swamp"]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "eggman-villainous",
+  "note": "0.6.0 E10a — Dr. Eggman's villainous choice (CR 701.39), the facing opponent decides. As loaded (controller ai): the PLAYER faces the chooseOne — choose(0) discards a card of your choice (the AI drew its pre-card either way); choose(1) lets the AI deploy its biggest Construct/Robot/Vehicle (the Steel Overseer, never the Mountain). Flip the stack controller to 'player' at boot for the other direction: the AI faces it and takes option A — it discards, you draw. Missy ('chaos ensues') and Davros (lost-life qualifier) refuse honestly; The Valeyard's 'an additional time' is declared deferred.",
+  "turn": 6,
+  "phase": "end",
+  "activePlayer": "ai",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Forest"],
+    "hand": ["Grizzly Bears", "Llanowar Elves"],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Dr. Eggman", "Swamp"],
+    "hand": ["Steel Overseer", "Ornithopter", "Mountain"],
+    "library": ["Swamp", "Swamp"]
+  },
+  "stack": [
+    { "card": "Dr. Eggman", "controller": "ai", "triggerEvent": "endStep" }
+  ]
+}

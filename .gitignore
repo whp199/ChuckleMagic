@@ -1,0 +1,50 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+release
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Personal decklists dropped in for the deck-report tool
+/deck-*.txt
+
+# Local API keys — never commit these
+/or-key
+/*-key
+.env
+.env.local
+
+# Byproducts of local image tooling — scratch, never the committed assets
+__pycache__/
+*.py[cod]
+/portraits-*.png
+/src/assets/planeswalkers/*.source.png
+
+# Scryfall response cache for the diagnostic scripts (scripts/lib/deck-source.mjs)
+/.scryfall-cache/
+
+# Throwaway analysis scripts. Six of these reached main in 0.7.7 — one-off
+# readers for a user's saved debug log, hardcoding a path into their
+# ~/.config — swept in by `git add -A` and reviewed by nobody. Named so they
+# can never be committed by accident again; anything worth keeping belongs in
+# scripts/ with a name that says what it is.
+/.scratch-*

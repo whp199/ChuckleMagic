@@ -1,0 +1,134 @@
+import { useEffect, useState } from 'react';
+import { normalizeCounters, getStats } from '../services/rules';
+
+/**
+ * The hovered card, large, following the cursor. 0.4.4 A6.
+ *
+ * Reported live: "the hover over a card to examine might be better as a popup
+ * near the cursor rather than locked to that spot. That way when viewing other
+ * zones such as graveyard, or when tutoring, etc the user can still see the
+ * larger card, which is more readable esp on hi res displays."
+ *
+ * That is the whole argument. Locked to a sidebar slot, the readable copy of a
+ * card was unreachable exactly when it was most needed — browsing a graveyard,
+ * picking from a tutor, reading a modal's options — because a full-screen
+ * picker covers the sidebar. So this renders ABOVE those pickers (z-index sits
+ * over the zone browser and the search modal) and moves with the pointer.
+ *
+ * Its own hooks live here rather than in Tabletop: a mousemove listener that
+ * re-rendered the whole table on every pixel would be a real cost, and
+ * architecture rule 3 keeps that component's hook list alone.
+ */
+const CARD_W = 300;   // a Scryfall "normal" is 488×680; this is a readable half
+const CARD_H = 418;
+const GAP = 18;
+
+export default function CardPreview({ card }) {
+  const [pos, setPos] = useState(null);
+
+  // Tracked unconditionally rather than only while a card is hovered. Two
+  // reasons: clearing the position inside the effect is a conditional setState
+  // that cascades renders, and a stale position makes the preview flash at the
+  // PREVIOUS cursor location for one frame when a new hover starts. This
+  // component re-renders on move; the table does not.
+  useEffect(() => {
+    const onMove = (e) => setPos({ x: e.clientX, y: e.clientY });
+    window.addEventListener('mousemove', onMove);
+    return () => window.removeEventListener('mousemove', onMove);
+  }, []);
+
+  if (!card || !pos) return null;
+
+  const hasImage = !!card.imageUrl;
+  const w = CARD_W;
+  const h = hasImage ? CARD_H : 260;
+
+  // Flip to whichever side of the cursor has room, and never run off the top
+  // or bottom. Without this the preview is unreadable in exactly the corner of
+  // the screen the hand strip lives in.
+  const spaceRight = window.innerWidth - pos.x;
+  const left = spaceRight > w + GAP * 2 ? pos.x + GAP : Math.max(GAP, pos.x - w - GAP);
+  const top = Math.min(Math.max(GAP, pos.y - h / 2), Math.max(GAP, window.innerHeight - h - GAP));
+
+  const counters = normalizeCounters(card);
+  const buffed = (Object.keys(counters).length > 0 || card.tempPower > 0 || card.tempToughness > 0)
+    && card.power !== null && card.power !== undefined;
+
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        position: 'fixed', left, top, width: w, zIndex: 3000,
+        pointerEvents: 'none',            // never eat a click meant for the board
+        display: 'flex', flexDirection: 'column', gap: '6px'
+      }}
+    >
+      {hasImage ? (
+        <img
+          src={card.activeFaceFlipped && card.backImageUrl ? card.backImageUrl : card.imageUrl}
+          alt={card.name}
+          style={{
+            width: '100%', height: h, objectFit: 'contain', borderRadius: '14px',
+            filter: 'drop-shadow(0 14px 34px rgba(0,0,0,0.85))'
+          }}
+        />
+      ) : (
+        <div style={{
+          height: h, borderRadius: '14px', padding: '16px', overflow: 'hidden',
+          background: 'radial-gradient(circle, #1a1526 0%, #110e16 100%)',
+          border: '1px solid rgba(255,255,255,0.09)',
+          boxShadow: '0 14px 34px rgba(0,0,0,0.85)',
+          display: 'flex', flexDirection: 'column',
+          fontFamily: 'Outfit, Inter, sans-serif'
+        }}>
+          <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
+            {card.name} <span style={{ color: '#a78bfa', fontSize: '0.8rem' }}>{card.manaCost}</span>
+          </div>
+          <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontStyle: 'italic', marginBottom: '10px' }}>
+            {card.typeLine}
+          </div>
+          <p style={{ flex: 1, overflow: 'hidden', fontSize: '0.8rem', color: '#cbd5e1', lineHeight: 1.5, whiteSpace: 'pre-wrap', margin: 0 }}>
+            {card.activeFaceFlipped && card.backRulesText ? card.backRulesText : card.rulesText}
+          </p>
+        </div>
+      )}
+
+      {/* The facts the image cannot show: counters and the CURRENT stats, which
+          are the whole reason to look twice at a creature mid-combat. */}
+      {(buffed || (card.power !== null && card.power !== undefined)) && (
+        <div style={{
+          display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'center',
+          fontFamily: 'Outfit, Inter, sans-serif'
+        }}>
+          {card.power !== null && card.power !== undefined && (
+            <span style={{
+              fontSize: '0.68rem', fontWeight: 800, color: '#06b6d4',
+              backgroundColor: 'rgba(6, 182, 212, 0.14)', border: '1px solid rgba(6, 182, 212, 0.3)',
+              padding: '2px 8px', borderRadius: '6px', backdropFilter: 'blur(4px)'
+            }}>
+              {card.power}/{card.toughness}
+            </span>
+          )}
+          {buffed && (
+            <span style={{
+              fontSize: '0.68rem', fontWeight: 800, color: '#34d399',
+              backgroundColor: 'rgba(52, 211, 153, 0.14)', border: '1px solid rgba(52, 211, 153, 0.3)',
+              padding: '2px 8px', borderRadius: '6px', backdropFilter: 'blur(4px)'
+            }}>
+              now {getStats(card).power}/{getStats(card).toughness}
+            </span>
+          )}
+          {Object.entries(counters).map(([type, n]) => (
+            <span key={type} style={{
+              fontSize: '0.62rem', fontWeight: 800, color: '#fbbf24',
+              backgroundColor: 'rgba(251, 191, 36, 0.14)', border: '1px solid rgba(251, 191, 36, 0.3)',
+              padding: '2px 7px', borderRadius: '6px', backdropFilter: 'blur(4px)'
+            }}>
+              {n} {type}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

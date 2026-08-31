@@ -1,0 +1,20 @@
+{
+  "name": "path-to-exile-opponent-search",
+  "note": "0.4.3 Z1. The first request in this engine whose audience is NOT the caster. Path to Exile says 'ITS CONTROLLER may search THEIR library' — so the player casts it on the AI's creature, the creature is exiled, and the AI (not the player) fetches a basic land onto ITS OWN battlefield, tapped. Two failures this is watching for, both of which this project has shipped before: the rider being silently skipped so the removal is free (0.4.2 Y9, generic-removal, five cards), and the search being handed to the caster (0.4.2, Pongify's token going to the wrong side). The AI's library deliberately holds one basic and one non-basic, so a filter that has gone slack takes the Ornithopter and is visible immediately. Note the AI's Forest must arrive TAPPED — Assassin's Trophy is the same sentence with that one word removed, and the destination is parsed, never assumed.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Plains", "Plains"],
+    "hand": ["Path to Exile"],
+    "library": ["Plains", "Plains"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Llanowar Elves", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Ornithopter", "Forest"]
+  }
+}

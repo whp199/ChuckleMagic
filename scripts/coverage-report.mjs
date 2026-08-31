@@ -1,0 +1,1188 @@
+#!/usr/bin/env node
+// Coverage diagnostic: what does the engine actually EXECUTE? (0.3.3 U1)
+//
+//   node scripts/coverage-report.mjs <deck> [deck2] [--md out.md] [--json out.json]
+//
+// This is the honest sibling of deck-report.mjs.
+//
+// deck-report answers "what can the compiler READ", which is a question about
+// the parser. 0.3.2 proved that is not the same question as "what does the
+// engine DO": resolution.js had no branch for compiled spell text at all, so
+// every instant and sorcery the compiler read perfectly still went to the LLM
+// — and did nothing whatsoever in Practice Mode. The report said those cards
+// were readable. They were. They also did not work.
+//
+// So this script asks a card one question instead:
+//
+//     Is there a rung that will produce a deterministic result for you,
+//     with no language model involved?
+//
+// A card is EXECUTABLE if any of these claims it and actually emits:
+//
+//   registry     a named entry in effects.js / triggers.js — has a resolve()
+//   mana         a mana source read by rules.js getManaProduction
+//   keywords     a bare keyword line, read by rules.js hasKeyword
+//   landEntry    special-land behavior owned by landEntry.js
+//   statics      an anthem/grant/cost-modifier owned by statics.js
+//   spell        compiled instant/sorcery text that emits mutations   (0.3.2 T3)
+//   ability      a compiled activated/triggered ability that emits    (0.3.0 R3/R4)
+//
+// The mana and keyword rungs are here because the FIRST run of this script
+// reported Sol Ring, Command Tower and every basic land as "nothing at all",
+// and listed "Flying" as a blocking phrasing. Both are wrong, and both are the
+// same recurring trap the project has now hit five times: a report over-counts
+// whenever it does not know which rung owns a clause. A diagnostic that lies
+// in this direction is worse than no diagnostic, because it aims the roadmap
+// at cards that already work.
+//
+// Everything else is enactor-dependent: fine with an LLM configured, dead in
+// Practice Mode.
+//
+// NOTE ON TARGETS: a targeted effect emits nothing until a target is chosen,
+// and choosing is a UI step, not a compiler step. So mutations are probed with
+// a placeholder target id. The question is "would this emit once targeted",
+// which is the right question for scoring the compiler.
+
+import { writeFile } from 'node:fs/promises';
+import { loadDecks, loadPresetDecks, fetchCards, toEngineCard, loadEngine, fetchTopCommanderCards } from './lib/deck-source.mjs';
+
+// 0.6.3 H7a — the probe used to hand every atom a target id. That is a
+// question the GAME may never answer: an atom whose ability has no readable
+// target spec is never aimed by any rung, so probing it WITH a target measures
+// a code path that cannot happen and scores the card executable.
+//
+// H7 made that lie material. Shivan Hellkite, Sanguinary Priest, Plague Spitter
+// and Piru emit nothing in play once the emitter refuses an unaimed phrase, and
+// the report went on counting all four as executable — "before H7 the report was
+// true and the effect was wrong; now the report is false". That is the E1
+// report-truth failure this script's own header warns about: a diagnostic that
+// lies in this direction is worse than no diagnostic.
+//
+// The probe now supplies a target only when the card can actually be aimed —
+// asked of the ENGINE (triggerTargetSpec / compiledSpellTargetSpec), so the two
+// cannot drift.
+const PROBE_TARGET = '__probe_target__';
+
+// 0.7.5 U4 — the Q2/Q4 reasoning, generalized: an EACH-sweep ("put a +1/+1
+// counter on each Plant creature you control") emits one mutation per
+// matching permanent and nothing on a board with no match — and the probe
+// board cannot hold every subtype. So the probe synthesizes one matching
+// permanent per each-filter the ability carries, exactly as probeTargetFor
+// synthesizes a target: the question is "would this emit once the GAME
+// hands it what it needs".
+const probeStateFor = (ability, baseState) => {
+  const eachFilters = (ability?.effects || [])
+    .map(e => (e.kind === 'counter' && typeof e.target === 'string')
+      ? (e.target.match(/^each\s+(.+?)(?:\s+you control)?$/i)?.[1] ?? null)
+      : null)
+    .filter(Boolean);
+  if (eachFilters.length === 0) return baseState;
+  return {
+    ...baseState,
+    playerBattlefield: [
+      ...baseState.playerBattlefield,
+      ...eachFilters.map((f, i) => ({
+        instanceId: `probe_each_${i}`, name: 'Probe Each',
+        typeLine: f, tapped: false, power: '1', toughness: '1'
+      }))
+    ]
+  };
+};
+const probeTargetFor = (card, ability, engine) => {
+  const A = engine.abilities;
+  if (ability && A.triggerTargetSpec?.(ability)) return PROBE_TARGET;
+  if (A.compiledSpellTargetSpec?.(card)) return PROBE_TARGET;
+  return null;
+};
+
+// Some atoms read the BOARD rather than the text — Windfall's redraw count is
+// the largest hand pitched, "untap up to three lands" needs lands that are
+// actually tapped. Probing them against no state at all makes them emit
+// nothing and score as "parses but does nothing", which is the same
+// over-strict lie the report exists to avoid, just in the other direction.
+// So the probe is a small, plausible board rather than an empty one.
+const PROBE_STATE = {
+  playerHand: [{ instanceId: 'probe_h1', name: 'Card', typeLine: 'Instant' },
+    { instanceId: 'probe_h2', name: 'Card', typeLine: 'Instant' }],
+  aiHand: [{ instanceId: 'probe_ah1', name: 'Card', typeLine: 'Instant' }],
+  playerBattlefield: [
+    { instanceId: 'probe_l1', name: 'Island', typeLine: 'Basic Land — Island', tapped: true },
+    { instanceId: 'probe_l2', name: 'Forest', typeLine: 'Basic Land — Forest', tapped: true },
+    { instanceId: 'probe_c1', name: 'Bear', typeLine: 'Creature — Bear', tapped: false, power: '2', toughness: '2' },
+    // 0.7.1 Q2 — a TOKEN, for the same reason the lands above are tapped and
+    // the hand above is non-empty: an effect sized by the board emits nothing
+    // against a board that cannot supply it, and scoring that as "parses but
+    // does nothing" is the over-strict lie in the other direction. Second
+    // Harvest copies every token you control.
+    { instanceId: 'probe_t1', name: 'Elf Warrior', typeLine: 'Token Creature — Elf Warrior', tapped: false, power: '1', toughness: '1', isToken: true }
+  ],
+  aiBattlefield: [
+    { instanceId: 'probe_al1', name: 'Swamp', typeLine: 'Basic Land — Swamp', tapped: true },
+    { instanceId: 'probe_ac1', name: 'Ogre', typeLine: 'Creature — Ogre', tapped: false, power: '3', toughness: '3' },
+    // 0.7.1 Q4 — the card `PROBE_TARGET` names. Most emitters put the id
+    // straight into a mutation and never look it up, so this was never needed;
+    // an emitter that READS the target (a token copy has to, it copies its
+    // characteristics) found nothing on the board and emitted nothing. Handing
+    // an atom a target that does not exist is the H7a mistake wearing different
+    // clothes: a probe measuring a board the game cannot present.
+    { instanceId: PROBE_TARGET, name: 'Probe Target', typeLine: 'Creature — Ogre', tapped: false, power: '3', toughness: '3' }
+  ],
+  playerGraveyard: [], aiGraveyard: [],
+  playerLibrary: [], aiLibrary: [],
+  playerLife: 40, aiLife: 40, stack: [], logHistory: [],
+  // 0.6.7 M3 — the probe supplies the turn trackers a rung may read, for the
+  // same reason it supplies `probeTargetFor`: the question this script asks is
+  // "would this emit once the GAME hands it what it needs", not "does it emit
+  // against an empty board". An effect sized by how much life an opponent lost
+  // this turn correctly refuses at zero — 0.6.2's rule that an amount nobody
+  // can compute must not become a mutation — so probing at zero would score
+  // every such card dead and the rung that serves them would measure as having
+  // done nothing.
+  lifeLostThisTurn: { player: 3, ai: 3 }
+};
+
+// ---------------------------------------------------------------------------
+// Classification
+// ---------------------------------------------------------------------------
+
+const isSpellCard = (card) => /\b(instant|sorcery)\b/i.test(card.typeLine || '');
+
+// Bare keyword lines ("Deathtouch, lifelink") are keyword abilities read by
+// rules.js hasKeyword, not clauses the compiler should be scored against.
+const KEYWORDS = new Set([
+  'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'trample',
+  'haste', 'hexproof', 'indestructible', 'vigilance', 'menace', 'reach', 'shroud',
+  'defender', 'flash', 'infect', 'wither', 'skulk', 'intimidate', 'fear',
+  'protection', 'ward', 'prowess', 'convoke', 'delve', 'cascade', 'storm',
+  'annihilator', 'persist', 'undying', 'exalted', 'battle cry', 'melee',
+  'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid'
+]);
+
+const isKeywordLine = (text) => {
+  const parts = String(text || '').split(/,|\band\b/).map(s => s.trim().toLowerCase()).filter(Boolean);
+  if (parts.length === 0) return false;
+  return parts.every(p => KEYWORDS.has(p) || [...KEYWORDS].some(k => p === k || p.startsWith(`${k} `)));
+};
+
+const classify = (card, engine) => {
+  const { compileAbilities, toMutations, compiledSpellEffects, activatableAbilities, soleSearchSpec, soleModalClause, soleReorderSpec, soleChoiceAtom, soleLookPick } = engine.abilities;
+  const { matchEffect } = engine.effects;
+  const { hasRegisteredTrigger, getInterventionByName } = engine.triggers;
+  const LE = engine.landEntry;
+
+  // --- rung 1: named registry (exact overrides, always wins) ---------------
+  // 0.4.2 Y5 — an intervention compiled from the card's own text resolves
+  // through the same pay/decline machinery a registry entry does. Fifth rung
+  // to need teaching here; the lesson has not changed.
+  // 0.7.0 P2 — the wrapper question, in the bucket check as well as the row
+  // chain. A permanent's registry effect resolves as its ETB trigger or its
+  // activated ability, never as the permanent, so once P2 stopped the four
+  // graveyard/search entries claiming permanents at CAST, asking only at card
+  // level filed Solemn Simulacrum, Tezzeret and Eternal Witness as doing
+  // nothing at all. One question, asked of the shape the engine puts on the
+  // stack.
+  const registryWrapperMatches = (c) => compileAbilities(c).some((a, i) => matchEffect({
+    ...c,
+    name: `${c.name} Ability`,
+    typeLine: a?.kind === 'triggered' ? 'Triggered Ability' : 'Activated Ability',
+    instanceId: `${c.instanceId}_w${i}`,
+    isTrigger: a?.kind === 'triggered',
+    isAbility: a?.kind !== 'triggered',
+    originalCard: c,
+    ability: a,
+    rulesText: a?.effectText || a?.raw || ''
+  }));
+
+  const inRegistry = !!matchEffect(card) ||
+    registryWrapperMatches(card) ||
+    !!getInterventionByName(card.name) ||
+    !!engine.triggers.compileIntervention?.(card) ||
+    ['etb', 'landfall', 'upkeep', 'endStep', 'dies', 'cast', 'attack', 'combatDamageToPlayer']
+      .some(ev => hasRegisteredTrigger(ev, card));
+  if (inRegistry) return { bucket: 'registry', executable: true };
+
+  // --- special lands, owned by landEntry.js --------------------------------
+  const landOwned = LE.isLand(card) && (
+    LE.isShockLand(card) || LE.isCheckLand(card) || LE.isRevealLand(card) ||
+    LE.isKarooLand(card) || LE.isScryLand(card) || LE.isSurveilLand(card) ||
+    LE.isFetchLand(card) || LE.entersTappedAlways(card));
+  if (landOwned) return { bucket: 'landEntry', executable: true };
+
+  // 0.6.5 K1 — an ability whose STAGE the engine cannot reach is not executable,
+  // however well its text compiles. Barbarian Class's level-3 line, a Saga's
+  // chapter II and Outpost Siege's Dragons bullet are all real abilities the
+  // card will have LATER; counting them now would be the over-count trap this
+  // script has been taught to avoid at every previous rung. `stageReachable` is
+  // the shared answer and each of K2/K3/K4 flips its own flag in the same commit
+  // it builds the machinery, so the movement each milestone claims is the
+  // movement it caused.
+  const abilities = compileAbilities(card).filter(a => engine.abilities.stageReachable?.(a) ?? true);
+  const emits = (ability) => {
+    try {
+      return toMutations(ability, {
+        controller: 'player', sourceCard: card, targetId: probeTargetFor(card, ability, engine), state: probeStateFor(ability, PROBE_STATE),
+        // 0.7.1 Q7b — see the sibling probe in classifyPerAbility.
+        damage: 3, subject: card
+      }).length > 0;
+    } catch {
+      return false;
+    }
+  };
+
+  // --- compiled MODAL (0.3.4 V4) -------------------------------------------
+  // Same shape as search below: resolves through a request, so `emits` sees
+  // nothing. Second time this script has needed teaching about a rung that
+  // asks the UI — worth remembering when the next one is added.
+  if (soleModalClause(card)) return { bucket: 'modalExecutes', executable: true };
+
+  // --- compiled SEARCH (0.3.4 V1) ------------------------------------------
+  // A search resolves through a REQUEST, not a mutation: the player picks in
+  // the library modal, the AI picks in resolution.js. `emits` therefore sees
+  // nothing and would file every tutor under "parses but does nothing".
+  //
+  // This is the sixth time the recurring trap has bitten, and the first time
+  // it bit THIS script — the one written to be honest about exactly this. A
+  // rung that resolves by asking the UI is still a rung.
+  if (soleSearchSpec(isSpellCard(card) ? compiledSpellEffects(card) : activatableAbilities(card))) {
+    return { bucket: 'searchExecutes', executable: true };
+  }
+
+  // --- REPLACEMENT effects (0.5.0 B1) --------------------------------------
+  // A replacement effect emits nothing of its own — it modifies the mutations
+  // OTHER cards produce, from inside applyMutations. So `emits` sees nothing
+  // and files Doubling Season under "nothing at all", which is the exact
+  // opposite of the truth: it changes almost every token and counter in the
+  // game. Same shape as the statics bucket, which is scored the same way.
+  //
+  // The SEVENTH rung this script has had to be taught about. The lesson has
+  // not changed and neither has the fix: teach it in the same commit.
+  // Asks ONE question with one answer. Asking `collectReplacements` instead
+  // knew only the mutation-replacing family and filed Roaming Throne — whose
+  // replacement is on a TRIGGERING EVENT — as a card doing nothing.
+  if (engine.replacements?.hasReplacementEffect?.(card)) {
+    return { bucket: 'replacementExecutes', executable: true };
+  }
+
+  // --- a TRIGGER carrying a choice (0.4.3 Z5) ------------------------------
+  // Tireless Provisioner. Emits nothing on purpose: the trigger goes on the
+  // stack and asks. The SIXTH rung this script has been taught about, every
+  // one of them the same shape — resolves by asking, so `emits` sees nothing.
+  if (abilities.some(a => a.kind === 'triggered' && soleChoiceAtom(a))) {
+    return { bucket: 'choiceExecutes', executable: true };
+  }
+
+  // --- compiled REORDER (0.4.3 Z3) -----------------------------------------
+  // Ponder. The FIFTH rung this script has had to be taught about, all of them
+  // the same shape: they resolve by ASKING, so `emits` sees nothing and would
+  // file them under "parses but does nothing". Taught in the same commit as
+  // the rung itself, which is the habit 0.3.4 earned after learning it twice.
+  if (isSpellCard(card) && soleReorderSpec(compiledSpellEffects(card))) {
+    return { bucket: 'reorderExecutes', executable: true };
+  }
+
+  // --- compiled IMPULSE EXILE (0.6.0 E12a) ---------------------------------
+  // Villainous Wealth. Same shape as every rung above it: the exile stamps a
+  // cast permission and the CAST PIPELINE spends it later, so `emits` sees
+  // one mutation and nothing about the payoff. soleImpulseExile is THE
+  // shared answer, so the report and the rung cannot drift.
+  if (isSpellCard(card)) {
+    const impulse = compiledSpellEffects(card);
+    if (impulse.length === 1 && engine.abilities.soleImpulseExile?.(impulse[0])) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
+    // 0.6.2 G1 — the self-impulse with a window (Light Up the Stage) is the
+    // same story one rung over: exile my own top N, stamp a permission that
+    // expires. Taught here in the SAME commit as the rung, because a rung the
+    // report does not know is a rung the report scores as refused — and the
+    // roadmap is aimed with this number.
+    if (impulse.length === 1 && engine.abilities.soleSelfImpulse?.(impulse[0])) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
+  }
+
+  // --- modal ABILITIES (0.6.2 G4) ------------------------------------------
+  // A modal trigger resolves through the same request/heuristic pair the modal
+  // SPELL rung uses, so `emits` sees nothing here either. `modalAbilityClause`
+  // is the shared answer, refusals included: a card with one unreadable mode
+  // returns null and stays honestly silent, which is three of the four modal
+  // abilities in the shipped decks.
+  if (compileAbilities(card).some(a => engine.abilities.modalAbilityClause?.(a))) {
+    return { bucket: 'abilityExecutes', executable: true };
+  }
+
+  // --- dice (0.6.2 G3) -----------------------------------------------------
+  // A roll and its outcome table. `diceTable` is the shared answer the rung
+  // uses, so a table this reports as runnable is exactly a table that rung
+  // will run — including the refusals: a table with a hole in it, or a row
+  // needing another rung, returns null here and the card stays honest.
+  if (engine.abilities.diceTable?.(card)) {
+    return { bucket: 'abilityExecutes', executable: true };
+  }
+
+  // --- Squad (0.6.2 G5) ----------------------------------------------------
+  // The keyword is not an IR clause at all — its meaning is entirely in
+  // reminder text, which the compiler strips — so no rung above can see it.
+  // The cast flow charges it and enterBattlefield spends it, which makes the
+  // card do something deterministic, and that is what this report measures.
+  //
+  // STATED LIMIT: this is per-CARD, like everything else here. Space Marine
+  // Devastator's squad works and its Grav-cannon trigger may not; the card
+  // counts once either way. G1 hit the same wall with Prosper. Do not read a
+  // +1 here as "the whole card works".
+  if (engine.rules.getSquadCost?.(card)) {
+    return { bucket: 'registry', executable: true };
+  }
+
+  // --- compiled LOOK-PICK (0.6.2 G2) ---------------------------------------
+  // Harald, Elvish Rejuvenator. A triggered ability that emits nothing inline:
+  // the rung asks the player through the tutor picker, or answers for the AI.
+  // `emits` therefore sees nothing, exactly like search and the impulse pair,
+  // and without this the cards read as silent while working perfectly.
+  // Taught in the SAME commit as the rung — the whole of G0.
+  if (compileAbilities(card).some(a => soleLookPick?.(a))) {
+    return { bucket: 'abilityExecutes', executable: true };
+  }
+
+  // --- instants and sorceries: the 0.3.2 T3 rung ---------------------------
+  if (isSpellCard(card)) {
+    const compiled = compiledSpellEffects(card);
+    if (compiled.length === 0) {
+      return { bucket: 'spellRefused', executable: false, blockers: unparsedRaws(abilities) };
+    }
+    // 0.7.1 Q6b — a SPELL pay-gate is served by the pay rung and emits nothing
+    // inline, exactly like the trigger-side decisions below. The report used to
+    // score Thrilling Discovery `spellExecutes` because `toMutations` emitted
+    // its PRE-atoms (gain 2 life) and dropped the gate — which is the
+    // half-resolution `compiledSpellEffects`' own gate guard exists to prevent.
+    // It was right about the card and right for the wrong reason. Ask the rung.
+    if (compiled.length === 1 && engine.abilities.solePayGateShape?.(compiled[0])) {
+      return { bucket: 'abilityExecutes', executable: true };
+    }
+    if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
+    // Parses cleanly but produces nothing the applier can run — a UI-driven
+    // effect with no rung to service it. Honest to call this not executable.
+    return { bucket: 'spellParsedNoEmit', executable: false, blockers: [] };
+  }
+
+  // --- permanents: activated / triggered abilities, plus statics -----------
+  const hasStatic = abilities.some(a => a.kind === 'static');
+  const activated = activatableAbilities(card);
+  const activatedEmits = activated.some(emits);
+  // 0.6.0 E5 — mirror compiledTriggerMutations' rule-9 guard: a triggered
+  // ability with ANY unreadable effect refuses whole in the engine, so it
+  // must not count here either (probing toMutations alone would over-count).
+  // 0.6.2 audit — a trigger with no event behind it can never fire, however
+  // well it compiles. Chasm Skulker's "whenever you draw a card" emits a clean
+  // ADD_COUNTER and there is no draw event on this bus; it counted as a
+  // working card for seven releases. Seventeen triggers across the shipped
+  // decks are in that state. Asked of the BUS, so the catalog decides.
+  const reachable = (a) => engine.events?.triggerReachable
+    ? engine.events.triggerReachable(card, a) : true;
+  const triggeredEmits = abilities.some(a => a.kind === 'triggered' &&
+    !(a.effects || []).some(e => e.kind === 'unparsed') && reachable(a) && emits(a));
+  // 0.6.0 E8/E7b — triggers served by the DECISION rungs (pay-gates, the
+  // keep-sacrifice choice, any-target damage, player targets) emit nothing
+  // inline by design; the rungs resolve them. decisionServedTrigger is THE
+  // shared answer, so this cannot drift from the engine's own guard.
+  // Same rule: a decision rung is keyed off the trigger's event, so an
+  // unreachable trigger is not served by it either.
+  const decisionServed = abilities.some(a =>
+    engine.abilities.decisionServedTrigger?.(a) && (a.kind !== 'triggered' || reachable(a)));
+  if (decisionServed) return { bucket: 'abilityExecutes', executable: true };
+  // 0.6.0 E11a — the ACTIVATED twin: an activated ability fully served by
+  // a decision rung (Academy Ruins' graveyard-to-top pick) emits nothing
+  // inline by design. decisionServedActivated is THE shared answer, same
+  // no-drift contract as decisionServedTrigger.
+  const decisionServedAct = abilities.some(a => engine.abilities.decisionServedActivated?.(a));
+  if (decisionServedAct) return { bucket: 'abilityExecutes', executable: true };
+
+  if (activatedEmits || triggeredEmits) return { bucket: 'abilityExecutes', executable: true };
+  if (hasStatic) {
+    // 0.6.0 E1 — a statics claim that silently DROPS a sibling restriction
+    // ("gets +1/+0 and can't be blocked") is a partial claim, not coverage:
+    // Aether Tunnel counted executable while its evasion did nothing.
+    const dropped = engine.statics.unclaimedStaticRestriction?.(card);
+    if (dropped) {
+      return { bucket: 'staticPartial', executable: false, blockers: [dropped, ...unparsedRaws(abilities)] };
+    }
+    // 0.6.3 H3 — ASK THE RUNG, do not infer from the compiler's kind. The
+    // compiler files a clause as `static` from its wording; whether
+    // computeStatics actually GRANTS anything is a different question, and
+    // this line is where the two drifted. Jor Kadeen's conditional anthem,
+    // Anger's graveyard-gated haste and Barbarian Class's level-3 line are all
+    // compiled as statics and all now grant nothing. ownsStaticGrant is the
+    // shared answer, the same no-drift contract hasCostModifier and
+    // decisionServedTrigger already have.
+    if (engine.statics.ownsStaticGrant && !engine.statics.ownsStaticGrant(card)) {
+      return {
+        bucket: 'staticPartial', executable: false,
+        blockers: [staticRawsOf(abilities), ...unparsedRaws(abilities)].flat()
+      };
+    }
+    return { bucket: 'statics', executable: true };
+  }
+  // 0.5.0 B4 — a COST modifier is a static this rung has owned since 0.3.1 S4,
+  // but the compiler files it as unparsed SPELL text (statics.js owns it, so
+  // the compiler deliberately does not). The check above only sees the
+  // compiler's `static` kind, so Herald's Horn read as a card doing nothing
+  // while its discount worked. The EIGHTH rung this script has been taught.
+  if (engine.statics.hasCostModifier?.(card)) {
+    return { bucket: 'statics', executable: true };
+  }
+  // Mana sources: rules.js getManaProduction owns basics, duals, Signets and
+  // Sol Ring. They have no compiled ability and need none. 0.6.0 E1 moved
+  // this ABOVE abilityCostOnly: a real mana source carrying one extra
+  // enactor-bound ability (Academy Ruins, Rogue's Passage) filed as
+  // non-executable while its mana worked every game.
+  if (engine.rules.getManaProduction(card)) return { bucket: 'mana', executable: true };
+  // Cost is known but the effect is not — 0.3.0 rule 5 keeps these activatable,
+  // and the cost really is charged, but the EFFECT still needs the enactor.
+  if (activated.length > 0) return { bucket: 'abilityCostOnly', executable: false, blockers: unparsedRaws(abilities) };
+
+  // 0.4.2 Y4 — attack taxes (Propaganda, Ghostly Prison). A continuous
+  // ability owned by statics.js that gates declare-attackers; it emits no
+  // mutations and has no compiled clause, so nothing above sees it. Fourth
+  // rung to need teaching here, after search, modal and orphaned mana.
+  if (engine.statics.attackTaxFor?.({ playerBattlefield: [card], aiBattlefield: [] }, 'player') > 0) {
+    return { bucket: 'attackTax', executable: true };
+  }
+
+  // 0.4.2 Y1c — mana abilities whose cost is a sacrifice (Lotus Petal,
+  // Ashnod's Altar). getManaProduction deliberately refuses them and
+  // activatableAbilities deliberately excludes them, so before this rung
+  // existed they were owned by nobody. They resolve with no stack, so `emits`
+  // would see nothing — this is the THIRD rung that had to be taught here
+  // after the search rung and the modal rung, and the lesson keeps being the
+  // same one: a rung that does not emit through toMutations is still a rung.
+  const orphanMana = (engine.abilities.orphanedManaAbilities?.(card) || [])
+    .filter(a => engine.abilities.manaAbilityProduction?.(a));
+  if (orphanMana.length > 0) return { bucket: 'manaAbility', executable: true };
+
+  // A vanilla creature, or one whose whole text is keyword lines. hasKeyword
+  // reads these directly and combat honours them.
+  const meaningful = abilities.filter(a => !isKeywordLine(a.raw));
+  if (meaningful.length === 0) return { bucket: 'keywords', executable: true };
+
+  return { bucket: 'silent', executable: false, blockers: unparsedRaws(abilities) };
+};
+
+const unparsedRaws = (abilities) =>
+  abilities.flatMap(a => (a.effects || []).filter(e => e.kind === 'unparsed').map(e => e.raw))
+    .filter(Boolean)
+    .filter(raw => !isKeywordLine(raw));
+
+/** 0.6.3 H3 — the static lines a card compiles, to NAME as blockers when the
+ *  statics rung turns out not to own any of them. */
+const staticRawsOf = (abilities) =>
+  abilities.filter(a => a.kind === 'static').map(a => a.raw).filter(Boolean);
+
+/** Collapse an unparsed sentence into a shape so near-identical text groups. */
+const shapeOf = (text) => String(text)
+  .toLowerCase()
+  .replace(/\{[^}]+\}/g, '{M}')
+  .replace(/\b\d+\b/g, 'N')
+  .replace(/\b(a|an|the|target|each|another|other|its|their|your|you|controller|owner)\b/g, '')
+  .replace(/[^\w\s{}]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .split(' ').slice(0, 7).join(' ');
+
+// ---------------------------------------------------------------------------
+// Analysis
+// ---------------------------------------------------------------------------
+
+const BUCKETS = [
+  ['registry', 'named registry entry', true],
+  ['mana', 'mana source (rules.js)', true],
+  ['manaAbility', 'mana ability with a real cost (0.4.2)', true],
+  ['attackTax', 'attack tax (statics.js, 0.4.2)', true],
+  ['keywords', 'keywords only (rules.js hasKeyword)', true],
+  ['landEntry', 'special land (landEntry.js)', true],
+  ['statics', 'anthem / grant (statics.js)', true],
+  ['abilityExecutes', 'compiled ability emits', true],
+  ['spellExecutes', 'compiled SPELL emits', true],
+  ['searchExecutes', 'compiled search / tutor (0.3.4)', true],
+  ['modalExecutes', 'compiled modal spell (0.3.4)', true],
+  ['reorderExecutes', 'compiled library reorder (0.4.3)', true],
+  ['choiceExecutes', 'triggered ability choice (0.4.3)', true],
+  ['replacementExecutes', 'replacement effect (0.5.0)', true],
+  ['abilityCostOnly', 'ability cost known, effect to enactor', false],
+  ['staticPartial', 'static claims a clause it drops (E1)', false],
+  ['spellParsedNoEmit', 'spell parses but emits nothing', false],
+  ['spellRefused', 'spell text refused by the compiler', false],
+  ['silent', 'nothing at all', false]
+];
+
+const EXECUTABLE = new Set(BUCKETS.filter(([, , ok]) => ok).map(([k]) => k));
+const isLand = (card) => /\bland\b/i.test(card.typeLine || '');
+
+/**
+ * Scores a list of already-resolved Scryfall cards. `ordered` marks a corpus
+ * whose sequence is meaningful (the EDHREC top list), which turns on the
+ * rank-band and non-land breakdowns.
+ */
+// ---------------------------------------------------------------------------
+// PER-ABILITY coverage (0.6.2 G6)
+//
+// `classify` above answers a question about a CARD: is there any rung that
+// will run some part of it? That number flattered the engine four times in
+// five 0.6.2 milestones, and always the same way:
+//
+//   Prosper, Tome-Bound     counted executable while Mystic Arcanum — the
+//                           ability the whole deck is built on — did nothing.
+//   Space Marine Devastator counted once; squad works, Grav-cannon may not.
+//   Vrondiss                counted executable while his dice ability had no
+//                           event to fire on, so it had NEVER run.
+//   the modal cards         one readable mode is not a working card.
+//
+// A per-card metric cannot see half a card working, and a roadmap aimed with
+// it will keep picking milestones that move the count without moving a game.
+// So this asks the SAME question one level down: for each ability the card
+// has, is there a rung that runs THAT?
+//
+// It deliberately reuses `classify`'s own predicates rather than restating
+// them. The recurring trap in this file is a second copy of a rule drifting
+// from the first, and a second coverage measure is exactly where that would
+// happen.
+// ---------------------------------------------------------------------------
+
+/** Abilities that are ways the card DOES something, in print order. */
+const abilitiesOf = (card, engine) => engine.abilities.compileAbilities(card)
+  // 0.6.5 K1 — same gate as the card-level measure above: a band the engine
+  // cannot reach is not a way the card DOES something yet.
+  .filter(a => engine.abilities.stageReachable?.(a) ?? true)
+  // `property`, `altCast` and `additionalCost` describe how the card is CAST
+  // rather than what it does once it resolves. They are charged by the cast
+  // flow, not run by a rung, and counting them would pad both halves of the
+  // fraction with things this measure has nothing to say about.
+  .filter(a => !['property', 'altCast', 'additionalCost'].includes(a.kind));
+
+/**
+ * Per-ability coverage for one card.
+ * -> { total, served, rows: [{ text, served, by }], wholeCard }
+ *
+ * 0.7.0 P1 — THE RULE THIS MEASURE NOW FOLLOWS: **a rung that owns a CARD
+ * does not own every CLAUSE on it.**
+ *
+ * Until P1 this function opened with `if (wholeCardRung) return { served:
+ * true }` for every row, on the reasoning quoted below — "the entry implements
+ * the card". That is true of a named registry entry and false of the other two
+ * arms. `landEntry.js` implements a land's ENTRY, not its `Cycling {3}`;
+ * `replacements.js` implements one replacement clause, not the ward line
+ * printed beside it. Five separate clusters in the 0.7.0 scoping pass each
+ * discovered a piece of this and each budgeted a fifth of one fix.
+ *
+ * Both narrowed arms now ask THE OWNING RUNG about the clause — literally the
+ * same predicate, handed a card wearing only that sentence — so they cannot
+ * drift from the engine. The `registry` arm stays card-level here on purpose:
+ * an entry really does implement the whole card, and narrowing it needs the
+ * wrapper question P2 builds.
+ */
+const classifyPerAbility = (card, engine) => {
+  const A = engine.abilities;
+  const triggerIsReachable = (c, a) =>
+    engine.events?.triggerReachable ? engine.events.triggerReachable(c, a) : true;
+  const { matchEffect } = engine.effects;
+  const { hasRegisteredTrigger, getInterventionByName } = engine.triggers;
+  const LE = engine.landEntry;
+
+  const abilities = abilitiesOf(card, engine);
+
+  // 0.7.0 P2 — the wrapper question. A PERMANENT's registry effect does not
+  // resolve as the permanent; it resolves as the permanent's ETB trigger or its
+  // activated ability, through a wrapper. P2 gave the four graveyard/search
+  // entries the non-wrapper type gate `reanimate` has had since 0.6.0 E2, so
+  // Solemn Simulacrum, Tezzeret and Eternal Witness correctly stopped matching
+  // at CARD level — and this script, which only ever asked at card level, filed
+  // them as doing nothing.
+  //
+  // Asked with the ABILITY stamped, which is the same shape Tabletop and
+  // aiExecutor build and therefore the same answer `registryTextOf` gives them.
+  // Deliberately NOT asked with the whole card: the engine's own trigger
+  // wrapper carries no ability and does read the whole card, but crediting a
+  // card's other abilities with an entry meant for one of them is precisely
+  // the phantom P1 exists to remove.
+  const registryWrapperFor = (a, i) => ({
+    ...card,
+    name: `${card.name} Ability`,
+    typeLine: a?.kind === 'triggered' ? 'Triggered Ability' : 'Activated Ability',
+    instanceId: `${card.instanceId}_w${i}`,
+    isTrigger: a?.kind === 'triggered',
+    isAbility: a?.kind !== 'triggered',
+    originalCard: card,
+    ability: a,
+    rulesText: a?.effectText || a?.raw || ''
+  });
+
+  // A named registry entry genuinely implements the whole card, so the
+  // card-level arm stays card-level.
+  const wholeCardRung =
+    (!!matchEffect(card) || !!getInterventionByName(card.name) ||
+      !!engine.triggers.compileIntervention?.(card) ||
+      ['etb', 'landfall', 'upkeep', 'endStep', 'dies', 'cast', 'attack', 'combatDamageToPlayer']
+        .some(ev => hasRegisteredTrigger(ev, card))) ? 'registry' : null;
+
+  // The full clause text, NOT the 70-char display string — a predicate handed
+  // a truncated sentence answers about a sentence the card does not have.
+  const rawOf = (a) => String(a?.raw || a?.effectText || '');
+
+  // The card wearing exactly one of its sentences. Every per-clause question
+  // below is the CARD-level predicate asked about this, which is what makes
+  // "ask the owning rung" literal rather than a re-implementation.
+  const clauseCard = (a) => ({ ...card, rulesText: rawOf(a) });
+
+  // 0.7.0 P1 — the two narrowed arms. Both were card-level and both marked
+  // every row on the card served.
+  const clauseRung = (a) => {
+    const probe = clauseCard(a);
+    // landEntry.js owns a land's ENTRY clause. isLand reads the TYPE line, so
+    // it is asked of the real card; every entry shape is asked of the clause.
+    if (LE.isLand(card) && (LE.isShockLand(probe) || LE.isCheckLand(probe) || LE.isRevealLand(probe) ||
+      LE.isKarooLand(probe) || LE.isScryLand(probe) || LE.isSurveilLand(probe) ||
+      LE.isFetchLand(probe) || LE.entersTappedAlways(probe))) return 'landEntry';
+    if (engine.replacements?.hasReplacementEffect?.(probe)) return 'replacement';
+    return null;
+  };
+
+  const emits = (ability) => {
+    try {
+      return A.toMutations(ability, {
+        controller: 'player', sourceCard: card, targetId: probeTargetFor(card, ability, engine), state: probeStateFor(ability, PROBE_STATE),
+        // 0.7.1 Q7b — the EVENT facts a clause may be sized by, supplied for
+        // the same reason `lifeLostThisTurn` is in PROBE_STATE (0.6.7 M3): the
+        // question is "would this emit once the GAME hands it what it needs",
+        // and an amount nobody can compute correctly refuses. Probing at zero
+        // scores every such card dead and the rung that serves them measures as
+        // having done nothing.
+        damage: 3, subject: card
+      }).length > 0;
+    } catch {
+      return false;
+    }
+  };
+
+  // Squad is not an IR clause at all — its meaning is entirely in reminder
+  // text, which the compiler strips — so it has to be counted explicitly or
+  // it is an ability nobody measures. Same for a card that is purely a mana
+  // source with no compiled ability (a basic land).
+  const extras = [];
+  if (abilities.length === 0 && engine.rules.getManaProduction(card)) {
+    extras.push({ text: 'taps for mana', by: 'mana', served: true });
+  }
+  if (abilities.length === 0 && engine.statics.hasCostModifier?.(card)) {
+    extras.push({ text: 'cost modifier', by: 'statics', served: true });
+  }
+  if (abilities.length === 0 &&
+      engine.statics.attackTaxFor?.({ playerBattlefield: [card], aiBattlefield: [] }, 'player') > 0) {
+    extras.push({ text: 'attack tax', by: 'statics', served: true });
+  }
+
+  const table = A.diceTable?.(card) || null;
+  const rows = abilities.map((a, i) => {
+    const text = (a.raw || a.effectText || '').split('\n')[0].slice(0, 70);
+    if (wholeCardRung) return { text, served: true, by: wholeCardRung };
+    // 0.7.0 P2 — this ability's own wrapper, which is what the engine puts on
+    // the stack for it.
+    if (matchEffect(registryWrapperFor(a, i))) return { text, served: true, by: 'registry' };
+    // 0.7.0 P1 — the per-CLAUSE replacements for the two arms that used to sit
+    // in wholeCardRung. A clause the rung owns is served; its siblings are not.
+    const owned = clauseRung(a);
+    if (owned) return { text, served: true, by: owned };
+    // A bare keyword line is an ability, and rules.js hasKeyword runs it.
+    if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
+    // 0.7.0 P1 — "Vanishing 3" / "Fading 2". A bare keyword line whose meaning
+    // is entirely in reminder text the compiler strips, so isKeywordLine above
+    // does not know it and nothing downstream can tell the machine exists. It
+    // does, both halves, since 0.2.2 Q1 — ask the rung that runs it.
+    if (/^(?:vanishing|fading)\b/i.test(rawOf(a).trim()) &&
+        engine.events?.vanishingCounterType?.(card)) {
+      return { text, served: true, by: 'vanishing' };
+    }
+    // 0.7.0 P1 — an enters-with-counters clause is run by seedEnterCounters on
+    // the single battlefield-entry path. Asked by MUTATING the probe, because
+    // the rung's answer is a card and not a boolean.
+    if (/\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
+        engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0 })?.counters) {
+      return { text, served: true, by: 'entersWith' };
+    }
+    // 0.7.0 P1 — a cost-modifier clause ("Affinity for artifacts", "this spell
+    // costs {1} less for each …"). statics.js has EXECUTED these since 0.4.4
+    // A3, and hasCostModifier has known them since 0.6.0 E1 — but the row
+    // chain only ever asked as an `extras` row gated on the card having NO
+    // compiled abilities, so on the three cards in the corpus that carry
+    // affinity beside two real abilities it scored dead. Asked per clause, so
+    // it cannot double-count with that extras row.
+    if (engine.statics.hasCostModifier?.(clauseCard(a))) {
+      return { text, served: true, by: 'statics' };
+    }
+    // AUDIT FIX 1 — Squad was counted TWICE and wrongly: the compiled
+    // "Squad {2}" line scored dead while a synthetic row scored served, so six
+    // cards carried one phantom dead ability each. The keyword has no IR
+    // clause (its meaning is all reminder text), so the LINE is the ability
+    // and getSquadCost is what serves it.
+    if (/^squad\b/i.test((a.raw || '').trim()) && engine.rules.getSquadCost?.(card)) {
+      return { text, served: true, by: 'squad' };
+    }
+    // 0.7.0 P1 — ask the MANA rung, not the compiler's kind. `{T}: Add {B}.`
+    // compiles `kind:'mana'` and `{T}: Add {U}, {B}, or {R}.` does not, so
+    // every Triome and tri-land scored its own mana line dead the moment the
+    // landEntry arm above stopped covering for it. getManaProduction has read
+    // the `or` form since 0.3.1 S1 — the same fix that stopped a Triome
+    // tapping for TWO mana — so this is asking the rung that runs it.
+    //
+    // Asked with a NEUTRAL type line, and that is the whole care in this
+    // question. `getManaProduction` derives mana from BASIC LAND TYPES as well
+    // as from text, so a Triome — `Land — Island Swamp Mountain` — answers
+    // "yes, mana" to every clause printed on it, and the first draft of this
+    // line scored `Cycling {3}` as a working mana ability. Neutralising the
+    // type line asks the only question a row is entitled to: does THIS TEXT
+    // produce mana?
+    if (a.kind === 'mana' ||
+        engine.rules.getManaProduction({ ...clauseCard(a), typeLine: 'Artifact' })) {
+      return { text, served: true, by: 'mana' };
+    }
+    // 0.7.0 P1 — an as-enters choice (CR 614.12) is run by asEnters.js, and a
+    // type the card grants ITSELF from that choice is read derived by
+    // effectiveTypeLine. Both shipped in 0.5.0/0.5.1; neither was ever asked,
+    // and both sat under the card-level `replacement` arm that used to answer
+    // for every row on the card.
+    if (engine.asEnters?.asEntersChoice?.(clauseCard(a))) {
+      return { text, served: true, by: 'asEnters' };
+    }
+    if (engine.replacements?.effectiveTypeLine &&
+        engine.replacements.effectiveTypeLine({ ...clauseCard(a), chosenType: 'Probe' }) !== (card.typeLine || '')) {
+      return { text, served: true, by: 'typeGrant' };
+    }
+    // 0.7.0 P1 — asked PER CLAUSE, and asked regardless of the compiler's
+    // `kind`. Two separate corrections, in opposite directions:
+    //
+    //  · ownsStaticGrant answers about the CARD, so a card with one
+    //    expressible static sentence marked its inexpressible siblings served
+    //    too. staticClauseServed is the same predicate at the right
+    //    granularity.
+    //  · the gate was `a.kind === 'static'`, so a clause the statics rung
+    //    genuinely grants from went unasked whenever the COMPILER filed it as
+    //    something else. Aqueous Form is the case: statics.js has granted
+    //    `unblockable` for the bare "Enchanted creature can't be blocked" form
+    //    since 0.6.0 E6, while the sentence compiles `spell/unparsed` — so the
+    //    engine did the work and the report scored it dead.
+    const staticOwned = engine.statics.staticClauseServed
+      ? engine.statics.staticClauseServed(card, rawOf(a))
+      : (a.kind === 'static');
+    if (a.kind === 'static' || staticOwned) {
+      // Still a CARD-level question, deliberately. A sibling restriction the
+      // vocabulary drops taints the claim on this card; P5 and P6 retire its
+      // arms one-for-one with the capability that replaces each.
+      const dropped = engine.statics.unclaimedStaticRestriction?.(card);
+      if (dropped) return { text, served: false, by: 'statics (partial)' };
+      return { text, served: staticOwned, by: staticOwned ? 'statics' : 'statics (not owned)' };
+    }
+    // The recurring trap, hit again by THIS measure the first time it ran: a
+    // clause another module owns reads as dead here unless this asks that
+    // module. Both of these were in the first half-working list and both work.
+    //
+    // handSize.js owns "you have no maximum hand size" (Reliquary Tower,
+    // Thought Vessel, Nezahal); equipment.js owns the equip cost. Asked by
+    // running the rung, not by matching a phrase, so a rewording cannot
+    // silently make them dead again.
+    if (!Number.isFinite(engine.handSize?.maxHandSizeFor?.(
+      { playerBattlefield: [card], aiBattlefield: [], playerHand: [], aiHand: [] }, 'player'))) {
+      if (/no maximum hand size/i.test(a.raw || '')) return { text, served: true, by: 'handSize' };
+    }
+    if (engine.equipment?.isEquipment?.(card) && /^equip\b/i.test((a.raw || '').trim())) {
+      return { text, served: true, by: 'equipment' };
+    }
+    // AUDIT FIX 2 — "Enchant creature" is a casting restriction, and auras.js
+    // enforces it (canEnchant). It read as a dead ability on every Aura.
+    if (engine.auras?.isAura?.(card) && /^enchant\b/i.test((a.raw || '').trim())) {
+      return { text, served: true, by: 'auras' };
+    }
+    if (A.modalAbilityClause?.(a)) return { text, served: true, by: 'modal' };
+    // 0.6.5 K2 — the SAME reachability gate the card-level measure applies. A
+    // decision rung is keyed off the trigger's event, so a trigger the bus can
+    // never deliver is not served by it however well its text compiles.
+    //
+    // This measure had the gate missing, and the file's own header warns that a
+    // second coverage measure is exactly where a rule drifts from the first.
+    // Found by Outpost Siege's Dragons chapter: "Whenever a creature you control
+    // leaves the battlefield" has NO event pattern, `triggerReachable` says
+    // false, the card-level measure correctly excluded it — and this one counted
+    // it anyway.
+    if (A.decisionServedTrigger?.(a) && (a.kind !== 'triggered' || triggerIsReachable(card, a))) {
+      return { text, served: true, by: 'decision' };
+    }
+    if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
+    if (A.soleChoiceAtom?.(a) && a.kind === 'triggered') return { text, served: true, by: 'choice' };
+    // The roll and its outcome rows are ONE ability wearing several lines.
+    if (table && (a.effects || []).some(e => e.kind === 'rollDice')) return { text, served: true, by: 'dice' };
+    if (table && /^\d+(\s*[—–-]\s*\d+)?\s*\|/.test(a.raw || '')) return { text, served: true, by: 'dice' };
+    if (A.soleModalClause?.(card) && a.kind === 'modal') return { text, served: true, by: 'modal' };
+    if (isSpellCard(card) && a.kind === 'spell') {
+      const compiled = A.compiledSpellEffects(card);
+      if (compiled.length === 1 && (A.soleImpulseExile?.(compiled[0]) || A.soleSelfImpulse?.(compiled[0]))) {
+        return { text, served: true, by: 'impulse' };
+      }
+      if (A.soleSearchSpec?.(compiled)) return { text, served: true, by: 'search' };
+      if (A.soleReorderSpec?.(compiled)) return { text, served: true, by: 'reorder' };
+      // 0.7.1 Q6b — the spell-side pay-gate, asked of the rung that serves it.
+      if (compiled.length === 1 && A.solePayGateShape?.(compiled[0])) {
+        return { text, served: true, by: 'decision' };
+      }
+    }
+    if ((a.effects || []).some(e => e.kind === 'unparsed')) return { text, served: false, by: null };
+    // AUDIT FIX 3 — a compiled trigger with NO event behind it can never fire,
+    // however well it emits. Seventeen of these were sitting in the shipped
+    // decks counted as working, Prosper's Pact Boon among them: "whenever you
+    // play a card from exile" is not an event this bus has. Asked of the BUS
+    // (eventReachesCard) rather than re-derived from the trigger text, so the
+    // catalog's own patterns decide it and the two cannot drift.
+    if (a.kind === 'triggered' && engine.events?.triggerReachable &&
+        !engine.events.triggerReachable(card, a)) {
+      return { text, served: false, by: null };
+    }
+    if (emits(a)) return { text, served: true, by: 'emits' };
+    return { text, served: false, by: null };
+  }).concat(extras);
+
+  return {
+    total: rows.length,
+    served: rows.filter(r => r.served).length,
+    rows,
+    wholeCard: !!wholeCardRung
+  };
+};
+
+const analyseCards = (label, rawCards, engine, { ordered = false, cardCount = null, missing = [] } = {}) => {
+  const stats = {
+    deckName: label,
+    cardCount: cardCount ?? rawCards.length,
+    uniqueResolved: rawCards.length,
+    missing,
+    ordered,
+    buckets: Object.fromEntries(BUCKETS.map(([k]) => [k, []])),
+    rows: [],
+    shapes: new Map(),
+    // 0.6.2 G6 — the per-ABILITY measure, alongside the per-card one.
+    abilityTotal: 0,
+    abilityServed: 0,
+    halfWorking: [],
+    perCard: []
+  };
+
+  rawCards.forEach((raw, index) => {
+    const card = toEngineCard(raw, index);
+    const { bucket, blockers = [] } = classify(card, engine);
+    stats.buckets[bucket].push(card.name);
+    stats.rows.push({ rank: index + 1, name: card.name, bucket, land: isLand(card) });
+
+    const per = classifyPerAbility(card, engine);
+    stats.abilityTotal += per.total;
+    stats.abilityServed += per.served;
+    stats.perCard.push({
+      name: card.name,
+      served: per.served,
+      total: per.total,
+      by: per.rows.map(r => r.served ? (r.by || 'served') : `DEAD:${r.by || '-'}`)
+    });
+    // The actionable list: cards the per-card number calls executable while
+    // part of them is dead. This is the roadmap the old metric could not show.
+    if (per.total > 1 && per.served > 0 && per.served < per.total) {
+      stats.halfWorking.push({
+        name: card.name,
+        served: per.served,
+        total: per.total,
+        dead: per.rows.filter(r => !r.served).map(r => r.text)
+      });
+    }
+    blockers.forEach(text => {
+      const shape = shapeOf(text);
+      if (!shape) return;
+      if (!stats.shapes.has(shape)) stats.shapes.set(shape, { count: 0, examples: new Set() });
+      const row = stats.shapes.get(shape);
+      row.count += 1;
+      if (row.examples.size < 3) row.examples.add(`${card.name}: "${text}"`);
+    });
+  });
+  return stats;
+};
+
+const analyse = async (deck, engine) => {
+  const { found, missing } = await fetchCards(deck.cards.map(c => c.name));
+  return analyseCards(deck.name, [...found.values()], engine, {
+    cardCount: deck.cards.reduce((n, c) => n + c.count, 0),
+    missing
+  });
+};
+
+// ---------------------------------------------------------------------------
+// Render
+// ---------------------------------------------------------------------------
+
+const bar = (n, total, width = 28) => {
+  const filled = total === 0 ? 0 : Math.round((n / total) * width);
+  return '█'.repeat(filled) + '░'.repeat(width - filled);
+};
+const pct = (n, total) => total === 0 ? '0.0%' : `${((n / total) * 100).toFixed(1)}%`;
+
+const render = (all) => {
+  const L = [];
+  const say = (s = '') => L.push(s);
+
+  say('═'.repeat(72));
+  say('  ChuckleMagic coverage — what does the engine actually EXECUTE?');
+  say('═'.repeat(72));
+  say('  Executable = a rung produces a deterministic result with no LLM.');
+  say('  Everything else works only with a model configured, and does');
+  say('  nothing at all in Practice Mode.');
+
+  all.forEach(s => {
+    const total = s.uniqueResolved;
+    const execCount = BUCKETS.filter(([, , ok]) => ok)
+      .reduce((n, [k]) => n + s.buckets[k].length, 0);
+
+    say();
+    say(`── ${s.deckName} ${'─'.repeat(Math.max(0, 66 - s.deckName.length))}`);
+    say(`   ${s.cardCount} cards · ${total} unique resolved` +
+        (s.missing.length ? ` · ${s.missing.length} NOT FOUND on Scryfall` : ''));
+    say();
+    say(`   CARDS           ${bar(execCount, total)}  ${execCount}/${total} (${pct(execCount, total)})`);
+    // 0.6.2 G6 — the honest number. A card counts once even when half of it is
+    // dead; an ability counts once per ability. Steer by THIS one.
+    say(`   ABILITIES       ${bar(s.abilityServed, s.abilityTotal)}  ${s.abilityServed}/${s.abilityTotal} (${pct(s.abilityServed, s.abilityTotal)})`);
+    say();
+    BUCKETS.forEach(([key, label, ok]) => {
+      const n = s.buckets[key].length;
+      if (n === 0) return;
+      say(`     ${ok ? '✓' : '·'} ${String(n).padStart(3)}  ${label}`);
+    });
+
+    // The headline number for 0.3.3.
+    const spellTotal = s.buckets.spellExecutes.length + s.buckets.spellParsedNoEmit.length +
+      s.buckets.spellRefused.length;
+    if (spellTotal > 0) {
+      say();
+      say(`   Instants & sorceries outside the registry: ${spellTotal}`);
+      say(`     executing now: ${s.buckets.spellExecutes.length} · ` +
+          `parse-no-emit: ${s.buckets.spellParsedNoEmit.length} · ` +
+          `refused: ${s.buckets.spellRefused.length}`);
+      const listed = [...s.buckets.spellParsedNoEmit, ...s.buckets.spellRefused];
+      if (listed.length) say(`     not executing: ${listed.join(', ')}`);
+    }
+
+    // Play-rate corpus: a single percentage is misleading here, because the
+    // most-played cards in Commander are overwhelmingly lands and mana rocks —
+    // 86 of the top 200 — and those are the easiest things the engine does.
+    // The bands show whether failures cluster at the popular end, and the
+    // non-land line is the number worth steering by.
+    if (s.ordered) {
+      const band = (lo, hi) => {
+        const seg = s.rows.filter(r => r.rank >= lo && r.rank <= hi);
+        if (seg.length === 0) return null;
+        const ok = seg.filter(r => EXECUTABLE.has(r.bucket)).length;
+        return `   rank ${String(lo).padStart(4)}–${String(hi).padStart(4)}  ${bar(ok, seg.length, 20)}  ${ok}/${seg.length} (${pct(ok, seg.length)})`;
+      };
+      say();
+      say('   BY PLAY RANK — are the failures at the popular end?');
+      [[1, 50], [51, 100], [101, 200], [201, 500], [501, 1000]]
+        .map(([lo, hi]) => band(lo, Math.min(hi, s.rows.length)))
+        .filter(Boolean)
+        .forEach(l => say(l));
+
+      const nonLand = s.rows.filter(r => !r.land);
+      const okNL = nonLand.filter(r => EXECUTABLE.has(r.bucket)).length;
+      say();
+      say(`   NON-LAND ONLY   ${bar(okNL, nonLand.length)}  ${okNL}/${nonLand.length} (${pct(okNL, nonLand.length)})`);
+      say(`   ${s.rows.length - nonLand.length} of ${s.rows.length} are lands — steer by the non-land number.`);
+
+      const failing = nonLand.filter(r => !EXECUTABLE.has(r.bucket));
+      if (failing.length) {
+        say();
+        say(`   MOST-PLAYED CARDS THAT DO NOT WORK (${failing.length}) — the roadmap, in play order:`);
+        failing.slice(0, 30).forEach(r => say(`     #${String(r.rank).padStart(4)}  ${r.name.padEnd(32)} ${r.bucket}`));
+        if (failing.length > 30) say(`     … and ${failing.length - 30} more`);
+      }
+    }
+
+    // The list the per-card number could not produce: cards it calls
+    // executable while part of them does nothing. This is the roadmap.
+    if (s.halfWorking.length > 0) {
+      say();
+      say(`   HALF-WORKING (${s.halfWorking.length}) — counted as executable, partly dead:`);
+      s.halfWorking
+        .sort((a, b) => (a.served / a.total) - (b.served / b.total))
+        .slice(0, 12)
+        .forEach(h => {
+          say(`     ${String(`${h.served}/${h.total}`).padStart(5)}  ${h.name}`);
+          h.dead.slice(0, 2).forEach(d => say(`            dead: ${d}`));
+        });
+      if (s.halfWorking.length > 12) say(`     … and ${s.halfWorking.length - 12} more`);
+    }
+
+    if (!s.ordered && s.buckets.silent.length) {
+      say();
+      say(`   ⚠ ${s.buckets.silent.length} card(s) with no rung at all: ${s.buckets.silent.join(', ')}`);
+    }
+  });
+
+  const combined = new Map();
+  all.forEach(s => s.shapes.forEach((row, shape) => {
+    if (!combined.has(shape)) combined.set(shape, { count: 0, examples: new Set() });
+    const c = combined.get(shape);
+    c.count += row.count;
+    row.examples.forEach(e => { if (c.examples.size < 3) c.examples.add(e); });
+  }));
+
+  say();
+  say('═'.repeat(72));
+  say('  WHAT IS BLOCKING THE NON-EXECUTABLE CARDS');
+  say('═'.repeat(72));
+  [...combined.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 20).forEach(([shape, row], i) => {
+    say();
+    say(`${String(i + 1).padStart(2)}. ×${row.count}  "${shape}…"`);
+    [...row.examples].forEach(e => say(`       ${e}`));
+  });
+
+  say();
+  return L.join('\n');
+};
+
+const toJson = (all) => JSON.stringify(all.map(s => {
+  const nonLand = s.rows.filter(r => !r.land);
+  return {
+    deck: s.deckName,
+    uniqueResolved: s.uniqueResolved,
+    executable: BUCKETS.filter(([, , ok]) => ok).reduce((n, [k]) => n + s.buckets[k].length, 0),
+    buckets: Object.fromEntries(Object.entries(s.buckets).map(([k, v]) => [k, v.length])),
+    // 0.6.2 G6 — the per-ABILITY measure. `executable` above counts CARDS with
+    // any working rung; this counts the abilities themselves, and the gap
+    // between them is what the old number was hiding.
+    abilityTotal: s.abilityTotal,
+    abilityServed: s.abilityServed,
+    // 0.7.0 P1 — the per-CARD ability fraction, so a milestone that changes
+    // this measure can enumerate every card it moved instead of asserting a
+    // net total. P1 narrowed three card-level verdicts to per-clause ones and
+    // its pass condition is that both directions are listed card by card;
+    // without this the only visible number is the net, which is exactly how a
+    // milestone hides an over-count under a restoration.
+    perCard: s.perCard,
+    halfWorking: s.halfWorking,
+    spellsNotExecuting: [...s.buckets.spellParsedNoEmit, ...s.buckets.spellRefused],
+    ...(s.ordered ? {
+      nonLandExecutable: nonLand.filter(r => EXECUTABLE.has(r.bucket)).length,
+      nonLandTotal: nonLand.length,
+      topFailures: nonLand.filter(r => !EXECUTABLE.has(r.bucket))
+        .map(r => ({ rank: r.rank, name: r.name, bucket: r.bucket }))
+    } : {})
+  };
+}), null, 2);
+
+// ---------------------------------------------------------------------------
+
+const main = async () => {
+  const args = process.argv.slice(2);
+  const takeFlag = (flag) => {
+    const i = args.indexOf(flag);
+    if (i === -1) return null;
+    const val = args[i + 1];
+    args.splice(i, 2);
+    return val;
+  };
+  const mdOut = takeFlag('--md');
+  const jsonOut = takeFlag('--json');
+  const usePresets = args.includes('--presets');
+  if (usePresets) args.splice(args.indexOf('--presets'), 1);
+  const merge = args.includes('--merge');
+  if (merge) args.splice(args.indexOf('--merge'), 1);
+  const topN = takeFlag('--top');
+  // 0.6.2 audit — inspect ONE card's per-ability breakdown. Written for the
+  // audit of the ability measure itself: the only way to tell a real gap from
+  // a rung the measure has not been taught is to look at the card.
+  const inspect = takeFlag('--abilities');
+
+  if (args.length === 0 && !usePresets && !topN && !inspect) {
+    console.error('usage: node scripts/coverage-report.mjs <deck.txt | moxfield-url> [deck2] [--md out.md] [--json out.json]');
+    console.error('       node scripts/coverage-report.mjs --presets     # the decks shipped in this repo');
+    console.error('       node scripts/coverage-report.mjs --abilities "Vrondiss, Rage of Ancients"   # one card, ability by ability');
+    console.error('       node scripts/coverage-report.mjs --top 200     # the most-played Commander cards (EDHREC rank)');
+    console.error('       node scripts/coverage-report.mjs deck-playtest.txt --merge   # pool several decks into ONE deduplicated corpus');
+    process.exit(1);
+  }
+
+  const engine = await loadEngine();
+
+  if (inspect) {
+    const { found, missing } = await fetchCards([inspect]);
+    if (missing.length > 0) {
+      console.error(`no such card: ${inspect}`);
+      await engine.close();
+      process.exit(1);
+    }
+    const card = toEngineCard([...found.values()][0], 0);
+    const per = classifyPerAbility(card, engine);
+    const cardLevel = classify(card, engine);
+    console.log(`\n  ${card.name}  —  ${card.typeLine}`);
+    console.log(`  card bucket: ${cardLevel.bucket} (${cardLevel.executable ? 'executable' : 'not executable'})`);
+    console.log(`  abilities:   ${per.served}/${per.total}${per.wholeCard ? '  (whole card claimed by a rung)' : ''}\n`);
+    per.rows.forEach(r => console.log(`   ${r.served ? '✓' : '✗'} ${(r.by || '—').padEnd(12)} ${r.text}`));
+    console.log();
+    await engine.close();
+    return;
+  }
+
+  const results = [];
+
+  // --top scores a play-rate corpus rather than a deck: the N most-played
+  // Commander cards, most-played first. This is the release-scoping
+  // instrument — four decks, two of them personal, is an idiosyncratic sample
+  // and it under-reported what was worth building next.
+  if (topN) {
+    const n = Math.max(1, Math.min(1000, parseInt(topN, 10) || 200));
+    process.stderr.write(`fetching the EDHREC top ${n} …\n`);
+    const cards = await fetchTopCommanderCards(n);
+    results.push(analyseCards(`EDHREC top ${n} (most-played first)`, cards, engine, { ordered: true }));
+  }
+
+  // --presets scores the repo's own decks. CI uses this because the personal
+  // playtest lists are gitignored, so it has nothing else to measure.
+  let decks = usePresets ? await loadPresetDecks(engine) : [];
+  for (const spec of args) {
+    process.stderr.write(`loading ${spec} …\n`);
+    // A file may hold several blank-line-separated decks (deck-playtest.txt) — each
+    // scores separately unless --merge pools them.
+    decks.push(...await loadDecks(spec));
+  }
+
+  // --merge (0.6.0 E0): union the decks into ONE deduplicated corpus. This is
+  // what makes a pooled percentage meaningful — scored separately, a card in
+  // four decks counts four times and the number describes nothing.
+  if (merge && decks.length > 1) {
+    const seen = new Map();
+    decks.forEach(d => d.cards.forEach(c => {
+      const key = c.name.toLowerCase();
+      if (!seen.has(key)) seen.set(key, { count: 1, name: c.name });
+    }));
+    decks = [{
+      name: `merged: ${decks.length} decks (${[...new Set(args)].join(', ') || 'presets'})`,
+      cards: [...seen.values()]
+    }];
+  }
+
+  for (const deck of decks) results.push(await analyse(deck, engine));
+  await engine.close();
+
+  const text = render(results);
+  console.log(text);
+  if (mdOut) {
+    await writeFile(mdOut, '```\n' + text + '\n```\n', 'utf8');
+    process.stderr.write(`wrote ${mdOut}\n`);
+  }
+  if (jsonOut) {
+    await writeFile(jsonOut, toJson(results), 'utf8');
+    process.stderr.write(`wrote ${jsonOut}\n`);
+  }
+};
+
+main().catch(err => {
+  console.error(`\ncoverage-report failed: ${err.message}\n`);
+  process.exit(1);
+});

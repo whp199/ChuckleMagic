@@ -1,0 +1,261 @@
+import { useState, useEffect } from 'react';
+import { X, Library, Trash2, Check, Plus, Pencil, Star } from 'lucide-react';
+import { listDecks, rememberDeck, deleteDeck, renameDeck, touchDeck } from '../services/deckLibrary';
+import { PRESETS } from '../services/presetDecks';
+import { parseDecklist } from '../services/decklist';
+
+// The deck box (0.6.1). One shelf of decks, opened for ONE side at a time —
+// the title says which — plus a paste panel for a new list. Replaces the two
+// side-by-side textareas that used to be the whole home screen.
+//
+// Nothing here fetches from Scryfall; picking a deck hands its text back to
+// the home screen, which resolves it in the slot. Keeps the modal instant.
+
+// Card counts are the EXPANDED count ("13 Forest" is 13 cards, not one line),
+// so the number here matches the one the deck slot shows after import. The
+// stored `cardCount` on older library entries counted lines, so it is
+// recomputed rather than trusted.
+const countCards = (text) => parseDecklist(text).length;
+
+const PIP = { W: '#f9fafb', U: '#3b82f6', B: '#6b7280', R: '#ef4444', G: '#10b981' };
+
+const BUILT_INS = Object.entries(PRESETS).map(([key, preset]) => ({
+  id: `preset:${key}`,
+  name: preset.commander,
+  subtitle: preset.name,
+  // Official precons name their product; the two house decks say so instead of
+  // pretending to be from a set that never printed them.
+  origin: preset.set || 'built for ChuckleMagic',
+  blurb: preset.blurb,
+  colors: preset.colors || [],
+  decklistText: preset.decklist,
+  cardCount: countCards(preset.decklist),
+  builtIn: true
+}));
+
+export default function DeckBoxModal({ side, onClose, onPick }) {
+  const [decks, setDecks] = useState([]);
+  const [tab, setTab] = useState('shelf'); // shelf | paste
+  const [draft, setDraft] = useState('');
+  const [draftName, setDraftName] = useState('');
+  const [renaming, setRenaming] = useState(null); // { id, value }
+  const [notice, setNotice] = useState('');
+
+  const refresh = () => listDecks().then(setDecks);
+  useEffect(() => { refresh(); }, []);
+
+  const forYou = side === 'player';
+  const accent = forYou ? '#38bdf8' : '#c084fc';
+  const heading = forYou ? 'Choose YOUR deck' : "Choose the OPPONENT'S deck";
+
+  const pick = async (entry) => {
+    if (!entry.builtIn) await touchDeck(entry.id);
+    onPick({ name: entry.name, text: entry.decklistText, source: entry.builtIn ? 'preset' : 'saved', id: entry.id });
+  };
+
+  const commitPasted = async ({ save }) => {
+    const text = draft.trim();
+    if (!text) { setNotice('Paste a decklist first.'); return; }
+    const name = draftName.trim() || `Pasted deck (${countCards(text)} cards)`;
+    if (save) await rememberDeck({ name, decklistText: text });
+    onPick({ name, text, source: save ? 'saved' : 'custom' });
+  };
+
+  const saveOnly = async () => {
+    const text = draft.trim();
+    if (!text) { setNotice('Paste a decklist first.'); return; }
+    await rememberDeck({ name: draftName.trim() || `Pasted deck (${countCards(text)} cards)`, decklistText: text });
+    setNotice('Saved to your deck box.');
+    setTab('shelf');
+    refresh();
+  };
+
+  const commitRename = async () => {
+    if (!renaming) return;
+    await renameDeck(renaming.id, renaming.value);
+    setRenaming(null);
+    refresh();
+  };
+
+  const row = (entry) => {
+    const isRenaming = renaming?.id === entry.id;
+    return (
+      <div key={entry.id} style={{
+        display: 'flex', alignItems: 'center', gap: '10px',
+        padding: '10px 12px', borderRadius: '10px',
+        background: entry.builtIn ? 'rgba(139, 92, 246, 0.07)' : 'rgba(255,255,255,0.025)',
+        border: `1px solid ${entry.builtIn ? 'rgba(139, 92, 246, 0.2)' : 'rgba(255,255,255,0.06)'}`
+      }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {isRenaming ? (
+            <input
+              autoFocus
+              value={renaming.value}
+              onChange={e => setRenaming({ ...renaming, value: e.target.value })}
+              onKeyDown={e => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRenaming(null); }}
+              onBlur={commitRename}
+              style={{
+                width: '100%', background: 'rgba(0,0,0,0.5)', color: '#f8fafc',
+                border: '1px solid rgba(139,92,246,0.5)', borderRadius: '6px',
+                padding: '4px 8px', fontSize: '0.82rem', fontFamily: 'Outfit', outline: 'none'
+              }}
+            />
+          ) : (
+            <div style={{
+              fontSize: '0.86rem', fontWeight: 700, color: '#f1f5f9',
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              display: 'flex', alignItems: 'center', gap: '7px'
+            }}>
+              {entry.builtIn && <Star size={11} style={{ color: '#c084fc', flexShrink: 0 }} />}
+              {entry.name}
+            </div>
+          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px' }}>
+            {entry.colors?.length > 0 && (
+              <span style={{ display: 'flex', gap: '2px', flexShrink: 0 }}>
+                {entry.colors.map(c => (
+                  <span key={c} title={c} style={{
+                    width: '8px', height: '8px', borderRadius: '50%', background: PIP[c],
+                    border: '1px solid rgba(0,0,0,0.55)', display: 'inline-block'
+                  }} />
+                ))}
+              </span>
+            )}
+            <span style={{
+              fontSize: '0.66rem', color: '#64748b', fontWeight: 600,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+            }}>
+              {countCards(entry.decklistText)} cards
+              {entry.builtIn
+                ? ` · ${entry.subtitle} · ${entry.origin}`
+                : entry.lastUsedAt ? ` · last used ${new Date(entry.lastUsedAt).toLocaleDateString()}` : ''}
+            </span>
+          </div>
+          {entry.blurb && (
+            <div style={{ fontSize: '0.68rem', color: '#94a3b8', marginTop: '3px', lineHeight: 1.4 }}>
+              {entry.blurb}
+            </div>
+          )}
+        </div>
+
+        {!entry.builtIn && (
+          <>
+            <button
+              onClick={() => setRenaming({ id: entry.id, value: entry.name })}
+              title="Rename"
+              className="btn-secondary"
+              style={{ padding: '5px 8px', color: '#94a3b8' }}
+            >
+              <Pencil size={12} />
+            </button>
+            <button
+              onClick={async () => { await deleteDeck(entry.id); refresh(); }}
+              title="Remove from deck box"
+              className="btn-secondary"
+              style={{ padding: '5px 8px', color: '#fb7185', borderColor: 'rgba(244, 63, 94, 0.25)' }}
+            >
+              <Trash2 size={12} />
+            </button>
+          </>
+        )}
+        <button
+          onClick={() => pick(entry)}
+          className="btn-premium"
+          style={{ padding: '6px 14px', fontSize: '0.72rem', fontWeight: 800, whiteSpace: 'nowrap' }}
+        >
+          <Check size={12} />
+          {forYou ? 'Play this' : 'Give to AI'}
+        </button>
+      </div>
+    );
+  };
+
+  const tabStyle = (id) => ({
+    padding: '7px 14px', borderRadius: '8px', cursor: 'pointer', fontSize: '0.75rem',
+    fontWeight: 800, letterSpacing: '0.03em', textTransform: 'uppercase',
+    border: `1px solid ${tab === id ? `${accent}66` : 'rgba(255,255,255,0.07)'}`,
+    background: tab === id ? `${accent}1f` : 'transparent',
+    color: tab === id ? accent : '#64748b',
+    display: 'flex', alignItems: 'center', gap: '6px'
+  });
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 450,
+        background: 'rgba(6, 4, 11, 0.9)', backdropFilter: 'blur(10px)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px'
+      }}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        className="glass-panel"
+        style={{
+          width: 'min(760px, 96vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column',
+          padding: '22px 24px', borderRadius: '16px', border: `1px solid ${accent}44`
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <Library size={18} style={{ color: accent }} />
+          <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#f8fafc' }}>{heading}</h2>
+          <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'flex' }}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '14px' }}>
+          <button onClick={() => setTab('shelf')} style={tabStyle('shelf')}>
+            <Library size={12} /> Deck box ({decks.length + BUILT_INS.length})
+          </button>
+          <button onClick={() => setTab('paste')} style={tabStyle('paste')}>
+            <Plus size={12} /> Paste a decklist
+          </button>
+        </div>
+
+        {tab === 'shelf' ? (
+          <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', paddingRight: '4px' }}>
+            {decks.map(d => row({ ...d, builtIn: false }))}
+            {BUILT_INS.map(row)}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minHeight: 0 }}>
+            <input
+              value={draftName}
+              onChange={e => setDraftName(e.target.value)}
+              placeholder="Deck name (optional)"
+              style={{
+                background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(139,92,246,0.25)',
+                borderRadius: '9px', padding: '9px 12px', color: '#f8fafc',
+                fontSize: '0.85rem', outline: 'none', fontFamily: 'Outfit'
+              }}
+            />
+            <textarea
+              value={draft}
+              onChange={e => { setDraft(e.target.value); setNotice(''); }}
+              placeholder={'1 Sol Ring\n1 Command Tower\n30 Forest\n…\n\nOne card per line. "1x", set codes, foil markers and\ndouble-faced names are all handled.'}
+              style={{
+                height: '240px', resize: 'none',
+                background: 'rgba(4, 2, 7, 0.85)', border: '1px solid rgba(139, 92, 246, 0.18)',
+                borderRadius: '10px', padding: '12px', color: '#e2e8f0',
+                fontFamily: 'monospace', fontSize: '0.78rem', lineHeight: 1.5, outline: 'none'
+              }}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span style={{ fontSize: '0.7rem', color: notice ? '#34d399' : '#64748b', fontWeight: 600, flex: 1 }}>
+                {notice || `${countCards(draft)} cards`}
+              </span>
+              <button onClick={saveOnly} className="btn-secondary" style={{ padding: '9px 16px', fontSize: '0.78rem' }}>
+                Save to deck box
+              </button>
+              <button onClick={() => commitPasted({ save: true })} className="btn-premium" style={{ padding: '9px 18px', fontSize: '0.78rem' }}>
+                <Check size={14} />
+                Save &amp; use
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

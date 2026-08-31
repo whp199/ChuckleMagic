@@ -1,0 +1,396 @@
+// Data-driven ETB / landfall trigger registry. Effects emit the SAME mutation
+// vocabulary as the AI enactor (CREATE_TOKEN / ADD_COUNTER / DRAW_CARDS /
+// CHANGE_LIFE / LOG_MESSAGE), so Tabletop applies everything through the one
+// validated applier. Deliberately small: unknown triggered cards still route
+// through the generic stack-trigger + LLM enactor path.
+
+const countLands = (battlefield) =>
+  battlefield.filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
+
+export const TRIGGER_REGISTRY = [
+  {
+    name: 'Lathril, Blade of the Elves',
+    event: 'combatDamageToPlayer',
+    effect: ({ controller, damage, card }) => {
+      if (!damage || damage <= 0) return [];
+      return [
+        { type: 'LOG_MESSAGE', message: `[Trigger] ${card.name} dealt ${damage} combat damage: creating ${damage} 1/1 Elf Warrior token(s) for ${controller.toUpperCase()}.` },
+        { type: 'CREATE_TOKEN', controller, name: 'Elf Warrior', typeLine: 'Token Creature — Elf Warrior', power: 1, toughness: 1, amount: damage, rulesText: '1/1 green Elf Warrior creature token.' }
+      ];
+    }
+  },
+  {
+    name: 'Avenger of Zendikar',
+    event: 'etb',
+    effect: ({ battlefield, controller, card }) => {
+      const lands = countLands(battlefield);
+      if (lands === 0) return [];
+      return [
+        { type: 'LOG_MESSAGE', message: `[ETB] ${card.name}: creating ${lands} 0/1 Plant token(s) for ${controller.toUpperCase()}.` },
+        { type: 'CREATE_TOKEN', controller, name: 'Plant Token', typeLine: 'Token Creature — Plant', power: 0, toughness: 1, amount: lands, rulesText: '0/1 green Plant creature token.' }
+      ];
+    }
+  },
+  {
+    name: 'Avenger of Zendikar',
+    event: 'landfall',
+    effect: ({ battlefield, controller, copies }) => {
+      const plants = battlefield.filter(c =>
+        (c.name || '').toLowerCase().includes('plant') || (c.typeLine || '').toLowerCase().includes('plant'));
+      if (plants.length === 0) return [];
+      return [
+        { type: 'LOG_MESSAGE', message: `[Landfall] Avenger of Zendikar: +1/+1 counter${copies > 1 ? 's' : ''} on each of ${controller.toUpperCase()}'s ${plants.length} Plant(s).` },
+        ...plants.map(p => ({ type: 'ADD_COUNTER', cardId: p.instanceId, counterType: '+1/+1', amount: copies }))
+      ];
+    }
+  },
+  {
+    name: 'Scute Swarm',
+    event: 'landfall',
+    effect: ({ battlefield, controller, copies }) => {
+      const lands = countLands(battlefield);
+      const mutations = [{
+        type: 'LOG_MESSAGE',
+        message: `[Landfall] Scute Swarm: creating ${copies} ${lands >= 6 ? 'copy(ies) of Scute Swarm' : '1/1 Insect token(s)'} for ${controller.toUpperCase()}.`
+      }];
+      if (lands >= 6) {
+        mutations.push({
+          type: 'CREATE_TOKEN', controller, name: 'Scute Swarm', typeLine: 'Token Creature — Insect',
+          power: 1, toughness: 1, amount: copies,
+          rulesText: 'Landfall — Whenever a land enters the battlefield under your control, create a 1/1 green Insect creature token. If you control six or more lands, create a token that\'s a copy of Scute Swarm instead.'
+        });
+      } else {
+        mutations.push({
+          type: 'CREATE_TOKEN', controller, name: 'Insect Token', typeLine: 'Token Creature — Insect',
+          power: 1, toughness: 1, amount: copies, rulesText: '1/1 green Insect creature token.'
+        });
+      }
+      return mutations;
+    }
+  },
+  {
+    name: 'Aesi, Tyrant of Gyre Strait',
+    event: 'landfall',
+    effect: ({ controller, copies }) => [
+      { type: 'LOG_MESSAGE', message: `[Landfall] Aesi: ${controller.toUpperCase()} draws ${copies} card(s).` },
+      { type: 'DRAW_CARDS', controller, amount: copies }
+    ],
+    statics: { extraLands: 1 }
+  },
+  {
+    name: 'Tatyova, Benthic Druid',
+    event: 'landfall',
+    effect: ({ controller, copies }) => [
+      { type: 'LOG_MESSAGE', message: `[Landfall] Tatyova: ${controller.toUpperCase()} gains ${copies} life and draws ${copies} card(s).` },
+      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: copies },
+      { type: 'DRAW_CARDS', controller, amount: copies }
+    ]
+  },
+
+  // --- Upkeep / end-step triggers (N4a) ---
+  {
+    name: 'Phyrexian Arena',
+    event: 'upkeep',
+    effect: ({ controller }) => [
+      { type: 'LOG_MESSAGE', message: `[Upkeep] Phyrexian Arena: ${controller.toUpperCase()} draws a card and loses 1 life.` },
+      { type: 'DRAW_CARDS', controller, amount: 1 },
+      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: -1 }
+    ]
+  },
+  // Verdant Force's registry entry is GONE (0.5.2 review): the card says
+  // "at the beginning of EACH upkeep" and the entry fired only on the upkeep
+  // player's scan — and credited the token to the upkeep player, not the
+  // card's controller. The compiled rung reads the printed text exactly and
+  // fires on both upkeeps for the right side; an exact override that is
+  // wrong twice over is worse than no override.
+
+  // --- Death triggers (0.2.1 P2) ---
+  {
+    name: 'Blood Artist',
+    event: 'dies',
+    // 0.6.0 E11b review — "Whenever ~ or another CREATURE dies". The bus
+    // now reports every permanent's battlefield→graveyard move (it always
+    // did through DESTROY_ALL, which is how this fired off wiped
+    // artifacts), so the type gate has to be stated here.
+    when: ({ subject }) => (subject?.typeLine || '').toLowerCase().includes('creature'),
+    effect: ({ controller, subject }) => [
+      { type: 'LOG_MESSAGE', message: `[Trigger] Blood Artist: "${subject?.name || 'a creature'}" died — opponent loses 1 life, ${controller.toUpperCase()} gains 1.` },
+      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'Player' : 'AI', amount: -1 },
+      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: 1 }
+    ]
+  },
+  {
+    name: 'Zulaport Cutthroat',
+    event: 'dies',
+    // Only own-side CREATURE deaths ("Whenever ~ or another creature you
+    // control dies") — see the Blood Artist note on the type half.
+    when: ({ controller, subjectController, subject }) =>
+      subjectController === controller &&
+      (subject?.typeLine || '').toLowerCase().includes('creature'),
+    effect: ({ controller, subject }) => [
+      { type: 'LOG_MESSAGE', message: `[Trigger] Zulaport Cutthroat: "${subject?.name || 'a creature'}" died — opponent loses 1 life, ${controller.toUpperCase()} gains 1.` },
+      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'Player' : 'AI', amount: -1 },
+      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: 1 }
+    ]
+  },
+
+  // --- Intervention ("unless … pays") triggers (0.2.1 P3) ---
+  // `intervention` replaces `effect`: the event's ACTOR gets a pay/decline
+  // choice (player → modal; AI → affordability heuristic). onPay/onDecline
+  // emit the usual mutation vocabulary; `controller` in their ctx is the
+  // intervention card's controller (the beneficiary).
+  {
+    name: 'Rhystic Study',
+    event: 'cast',
+    // Only opponents' casts
+    when: ({ controller, subjectController }) => subjectController !== controller,
+    intervention: {
+      cost: { generic: 1 },
+      prompt: ({ controller }) =>
+        `Rhystic Study: pay {1} for your spell, or ${controller === 'ai' ? 'the AI' : 'the player'} draws a card.`,
+      onPay: () => [
+        { type: 'LOG_MESSAGE', message: '[Rhystic Study] The tax is paid — no card drawn.' }
+      ],
+      onDecline: ({ controller }) => [
+        { type: 'LOG_MESSAGE', message: `[Rhystic Study] Tax declined — ${controller.toUpperCase()} draws a card.` },
+        { type: 'DRAW_CARDS', controller, amount: 1 }
+      ]
+    },
+    effect: () => []
+  },
+  {
+    name: 'Mystic Remora',
+    event: 'cast',
+    when: ({ controller, subjectController, subject }) =>
+      subjectController !== controller && !((subject?.typeLine || '').toLowerCase().includes('creature')),
+    intervention: {
+      cost: { generic: 4 },
+      prompt: ({ controller }) =>
+        `Mystic Remora: pay {4} for your noncreature spell, or ${controller === 'ai' ? 'the AI' : 'the player'} draws a card.`,
+      onPay: () => [
+        { type: 'LOG_MESSAGE', message: '[Mystic Remora] The tax is paid — no card drawn.' }
+      ],
+      onDecline: ({ controller }) => [
+        { type: 'LOG_MESSAGE', message: `[Mystic Remora] Tax declined — ${controller.toUpperCase()} draws a card.` },
+        { type: 'DRAW_CARDS', controller, amount: 1 }
+      ]
+    },
+    effect: () => []
+  },
+  {
+    name: 'Smothering Tithe',
+    event: 'cast',
+    when: ({ controller, subjectController }) => subjectController !== controller,
+    intervention: {
+      cost: { generic: 2 },
+      prompt: ({ controller }) =>
+        `Smothering Tithe: pay {2}, or ${controller === 'ai' ? 'the AI' : 'the player'} creates a Treasure token.`,
+      onPay: () => [
+        { type: 'LOG_MESSAGE', message: '[Smothering Tithe] The tax is paid — no Treasure created.' }
+      ],
+      onDecline: ({ controller }) => [
+        { type: 'LOG_MESSAGE', message: `[Smothering Tithe] Tax declined — ${controller.toUpperCase()} creates a Treasure token.` },
+        { type: 'CREATE_TOKEN', controller, name: 'Treasure', typeLine: 'Token Artifact — Treasure', power: null, toughness: null, amount: 1, rulesText: '{T}, Sacrifice this artifact: Add one mana of any color.', custom: true }
+      ]
+    },
+    effect: () => []
+  }
+];
+
+const matchesCard = (entry, card) =>
+  (card.name || '').toLowerCase().includes(entry.name.toLowerCase());
+
+/**
+ * Collects mutations for all registry triggers of `event` on `battlefield`.
+ * ctx.card is the entering card for 'etb'. Multiple copies of a landfall
+ * permanent fire once with copies=n (matches the previous behavior).
+ * 'upkeep'/'endStep' scan the controller's battlefield once per matching
+ * permanent (like landfall, copies = number of that permanent).
+ */
+export const fireTriggers = (event, { battlefield, controller, card, damage, subject, subjectController, payload, extraCopies }) => {
+  const mutations = [];
+
+  if (event === 'etb' || event === 'combatDamageToPlayer' ||
+      event === 'dies' || event === 'cast' || event === 'attack') {
+    TRIGGER_REGISTRY
+      .filter(entry => entry.event === event && card && matchesCard(entry, card))
+      .filter(entry => !entry.when || entry.when({ battlefield, controller, card, subject, subjectController, payload }))
+      .forEach(entry => {
+        mutations.push(...entry.effect({ battlefield, controller, card, damage, subject, subjectController, payload, copies: 1 }));
+      });
+    return mutations;
+  }
+
+  if (event === 'landfall' || event === 'upkeep' || event === 'endStep') {
+    TRIGGER_REGISTRY
+      .filter(entry => entry.event === event)
+      .forEach(entry => {
+        // 0.5.1: a permanent whose trigger is replaced to fire an additional
+        // time (Roaming Throne, CR 614) contributes 1 + extra to `copies` —
+        // the caller supplies the count, this module knows no replacements.
+        const copies = battlefield
+          .filter(c => matchesCard(entry, c))
+          .reduce((n, c) => n + 1 + (extraCopies ? extraCopies(c) : 0), 0);
+        if (copies > 0) {
+          mutations.push(...entry.effect({ battlefield, controller, copies }));
+        }
+      });
+    return mutations;
+  }
+
+  return mutations;
+};
+
+/**
+ * Static extra-land allowance from permanents on the battlefield
+ * (e.g. Aesi grants one additional land drop per turn).
+ */
+export const getExtraLandAllowance = (battlefield) =>
+  (battlefield || []).reduce((extra, card) => {
+    const entry = TRIGGER_REGISTRY.find(t => t.statics?.extraLands && matchesCard(t, card));
+    return extra + (entry ? entry.statics.extraLands : 0);
+  }, 0);
+
+/** Whether a card has a registry-known trigger for the given event. */
+export const hasRegisteredTrigger = (event, card) =>
+  TRIGGER_REGISTRY.some(entry => entry.event === event && matchesCard(entry, card));
+
+/**
+ * 0.7.6 V5 — may this entry fire because SOMETHING ELSE did the thing?
+ *
+ * An observed event asks two different questions of the registry: "did the
+ * subject's own trigger fire" (the subject half) and "is this listener
+ * watching what just happened to somebody else" (the observer half). Only the
+ * second is an OBSERVER, and the discriminator is already in the data: every
+ * observer entry in this file declares a `when` filter that reasons about the
+ * subject (Blood Artist, Zulaport, the four cast taxes), while every
+ * self-trigger entry has none (Avenger's etb, Lathril's combat damage).
+ *
+ * Without this split the observer loop fired a listener's OWN enters-trigger
+ * whenever anything else entered: measured, a plain Grizzly Bears entering
+ * made Avenger of Zendikar create a Plant, and once tokens gained their own
+ * etb (0.7.6 V4) that became a chain, one Plant per token per entry.
+ */
+export const hasRegisteredObserverTrigger = (event, card) =>
+  TRIGGER_REGISTRY.some(entry =>
+    entry.event === event && matchesCard(entry, card) && !!entry.when);
+
+/**
+ * Intervention ("unless … pays") entry for a listener card, with its `when`
+ * filter applied against the event ctx. Returns the entry or null.
+ */
+export const getInterventionEntry = (event, card, ctx = {}) =>
+  TRIGGER_REGISTRY.find(entry =>
+    entry.event === event && entry.intervention && matchesCard(entry, card) &&
+    (!entry.when || entry.when(ctx))) || null;
+
+/** Look an intervention entry back up by its card name (requests store names,
+ * not functions, so undo's JSON snapshots stay clean). */
+export const getInterventionByName = (name) =>
+  TRIGGER_REGISTRY.find(entry => entry.intervention && name && matchesCard(entry, { name })) || null;
+
+// ---------------------------------------------------------------------------
+// 0.4.2 Y5 — compiling an intervention from oracle text
+// ---------------------------------------------------------------------------
+//
+// The three entries above are hand-written cards, which is what 0.3.0 set out
+// to stop doing. The MACHINERY is already generic — `events.js` only wants
+// `{ cost, prompt, onPay, onDecline }` — so what was missing is a reader.
+//
+// The shape, as printed:
+//
+//   Whenever an opponent casts <filter> spell[ each turn], <effect>
+//   unless that player pays <cost>.
+//
+// Esper Sentinel adds two things no card here needed before: "their FIRST
+// noncreature spell each turn" (a per-turn count, which `spellsCastThisTurn`
+// now carries) and a cost of "{X}, where X is this creature's power" (read off
+// the listener at fire time, so a pumped Sentinel really does tax more).
+//
+// Anything it cannot read returns null and the card keeps falling through to
+// the enactor. An intervention that misreads its own cost is worse than none:
+// it charges the wrong player the wrong amount for a spell they already cast.
+const INTERVENTION_RE =
+  /whenever an opponent casts (?:their\s+)?(first\s+)?(noncreature\s+|creature\s+|artifact\s+|instant or sorcery\s+)?spell(?:\s+each turn)?,\s*(.+?)\s+unless that player pays\s+(.+?)\.?$/i;
+
+/** "{2}" → 2 · "{X}, where X is this creature's power" → power of the source. */
+const parseInterventionCost = (raw, listener) => {
+  const text = String(raw || '').trim();
+  const fixed = text.match(/^\{(\d+)\}$/);
+  if (fixed) return parseInt(fixed[1], 10);
+  if (/^\{X\},?\s*where X is this creature'?s power$/i.test(text)) {
+    const p = parseInt(listener?.power, 10);
+    return Number.isFinite(p) ? Math.max(0, p) : null;
+  }
+  return null;
+};
+
+/** The effect half — only shapes the mutation vocabulary already covers. */
+const parseInterventionEffect = (raw) => {
+  const text = String(raw || '').trim().toLowerCase();
+  const draw = text.match(/^draw (a|one|two|three|\d+) cards?$/);
+  if (draw) {
+    const n = { a: 1, one: 1, two: 2, three: 3 }[draw[1]] ?? parseInt(draw[1], 10);
+    return Number.isFinite(n)
+      ? { describe: `draw${n === 1 ? ' a card' : ` ${n} cards`}`, mutate: (side) => [{ type: 'DRAW_CARDS', controller: side, amount: n }] }
+      : null;
+  }
+  if (/^creates? a treasure token$/.test(text)) {
+    return {
+      describe: 'create a Treasure token',
+      mutate: (side) => [{
+        type: 'CREATE_TOKEN', controller: side, name: 'Treasure',
+        typeLine: 'Token Artifact — Treasure', power: null, toughness: null, amount: 1,
+        rulesText: '{T}, Sacrifice this artifact: Add one mana of any color.', custom: true
+      }]
+    };
+  }
+  return null;
+};
+
+/**
+ * An intervention entry compiled from `card`'s own text, or null.
+ * Same shape the registry entries use, so `events.js` needs no new branch.
+ */
+export const compileIntervention = (card) => {
+  const m = String(card?.rulesText || '').replace(/\([^)]*\)/g, ' ').match(INTERVENTION_RE);
+  if (!m) return null;
+  const [, firstOnly, filterWord, effectRaw, costRaw] = m;
+
+  const cost = parseInterventionCost(costRaw, card);
+  if (cost === null || cost <= 0) return null;      // a free tax is not a tax
+  const effect = parseInterventionEffect(effectRaw);
+  if (!effect) return null;
+
+  const filter = (filterWord || '').trim().toLowerCase();
+  const name = card?.name || 'This permanent';
+
+  return {
+    event: 'cast',
+    when: ({ controller, subjectController, subject, state }) => {
+      if (subjectController === controller) return false;    // opponents only
+      if (filter === 'noncreature' && /\bcreature\b/i.test(subject?.typeLine || '')) return false;
+      if (filter === 'creature' && !/\bcreature\b/i.test(subject?.typeLine || '')) return false;
+      if (filter === 'artifact' && !/\bartifact\b/i.test(subject?.typeLine || '')) return false;
+      if (filter === 'instant or sorcery' && !/\b(instant|sorcery)\b/i.test(subject?.typeLine || '')) return false;
+      if (firstOnly) {
+        // The cast is already counted (events.js counts before firing), so the
+        // FIRST such spell reads exactly 1.
+        const counts = state?.spellsCastThisTurn?.[subjectController];
+        const n = filter === 'noncreature' ? counts?.noncreature : counts?.all;
+        if (n !== 1) return false;
+      }
+      return true;
+    },
+    intervention: {
+      cost: { generic: cost },
+      prompt: ({ controller }) =>
+        `${name}: pay {${cost}} for your spell, or ${controller === 'ai' ? 'the AI' : 'the player'} will ${effect.describe}.`,
+      onPay: () => [{ type: 'LOG_MESSAGE', message: `[${name}] The tax is paid.` }],
+      onDecline: ({ controller }) => [
+        { type: 'LOG_MESSAGE', message: `[${name}] Tax declined — ${controller.toUpperCase()} will ${effect.describe}.` },
+        ...effect.mutate(controller)
+      ]
+    }
+  };
+};

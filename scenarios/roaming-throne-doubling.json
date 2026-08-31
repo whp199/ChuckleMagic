@@ -1,0 +1,23 @@
+{
+  "name": "roaming-throne-doubling",
+  "note": "0.5.0 B5. Roaming Throne (#127) is three mechanics in one card: an as-enters choice (B2), a type-changing static, and 'If a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time'. That last one is a REPLACEMENT of a different shape from B1's — those replace a MUTATION and live in front of applyMutations' switch, while this replaces a TRIGGERING EVENT, which happens in events.js before any mutation exists. Throne chosen as Elf. Play Elvish Visionary ('When this creature enters, draw a card') and expect to draw TWO. Four conditions all matter: another / creature / you control / of the chosen type.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Roaming Throne", "chosenType": "Elf" },
+      "Forest", "Forest"
+    ],
+    "hand": ["Elvish Visionary"],
+    "library": ["Llanowar Elves", "Forest", "Island", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

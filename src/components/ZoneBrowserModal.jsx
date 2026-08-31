@@ -1,0 +1,171 @@
+import CardWidget from './CardWidget';
+import { X, Hand, ArrowDownToLine, Sparkles } from 'lucide-react';
+
+// Browsable view of a public zone (graveyard or exile). Both sides' piles are
+// clickable; own-side cards offer Return-to-Hand / Return-to-Battlefield
+// actions in sandbox mode, and the browser is read-only otherwise.
+export default function ZoneBrowserModal({
+  isOpen,
+  title,
+  cards = [],
+  side = 'player',
+  zoneName = 'graveyard',
+  sandboxMode = false,
+  pickMode = null, // { sourceCardName, onPick } — click a card to choose it
+  // 0.6.0 E12a — { canCast(card), onCast(card) }: cards a permission lets
+  // this player cast from where they sit (Villainous Wealth's impulse
+  // exile). Separate from pickMode, which returns a card to a zone.
+  castMode = null,
+  onHover,
+  onReturnToHand,
+  onReturnToBattlefield,
+  onClose
+}) {
+  if (!isOpen) return null;
+
+  const accent = zoneName === 'exile' ? '#f43f5e' : pickMode ? '#a78bfa' : '#94a3b8';
+  const showActions = sandboxMode && side === 'player' && !pickMode;
+
+  return (
+    <div style={{
+      position: 'fixed',
+      top: 0, left: 0, right: 0, bottom: 0,
+      backgroundColor: 'rgba(7, 5, 12, 0.94)',
+      backdropFilter: 'blur(14px)',
+      display: 'flex',
+      flexDirection: 'column',
+      zIndex: 2200,
+      padding: '24px 32px',
+      color: '#f8fafc',
+      fontFamily: 'Outfit, Inter, sans-serif'
+    }}>
+      {/* Header */}
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingBottom: '14px',
+        borderBottom: `1px solid ${accent}33`,
+        marginBottom: '16px',
+        flexShrink: 0
+      }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px' }}>
+          <span style={{
+            fontSize: '1.1rem', fontWeight: 800, letterSpacing: '0.06em',
+            textTransform: 'uppercase', color: accent
+          }}>
+            {title}
+          </span>
+          <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+            {cards.length} card{cards.length === 1 ? '' : 's'}
+            {pickMode
+              ? ` · click a card to return it to ${pickMode.destination === 'hand' ? 'your hand' : 'the battlefield'} with ${pickMode.sourceCardName}`
+              : showActions ? ' · sandbox: click a card action to move it' : ''}
+          </span>
+        </div>
+        <button
+          onClick={onClose}
+          className="btn-secondary"
+          style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', fontSize: '0.72rem' }}
+        >
+          <X size={13} /> Close
+        </button>
+      </div>
+
+      {/* Card grid */}
+      <div style={{
+        flex: 1,
+        overflowY: 'auto',
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '16px',
+        alignContent: 'flex-start',
+        justifyContent: cards.length === 0 ? 'center' : 'flex-start',
+        alignItems: cards.length === 0 ? 'center' : 'flex-start'
+      }}>
+        {cards.length === 0 ? (
+          <div style={{ color: '#475569', fontSize: '0.85rem', fontStyle: 'italic' }}>
+            This zone is empty.
+          </div>
+        ) : (
+          cards.map((card) => {
+            const castable = !pickMode && !!castMode?.canCast?.(card);
+            return (
+            <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '150px' }}>
+              <div
+                onClick={pickMode ? () => pickMode.onPick(card) : undefined}
+                style={{
+                  borderRadius: '8px',
+                  overflow: 'hidden',
+                  border: pickMode ? '2px solid rgba(167, 139, 250, 0.5)' : '1px solid rgba(255,255,255,0.08)',
+                  boxShadow: pickMode ? '0 0 16px rgba(167,139,250,0.3)' : '0 4px 14px rgba(0,0,0,0.5)',
+                  cursor: pickMode ? 'pointer' : 'default',
+                  transition: 'transform 0.15s ease'
+                }}
+                onMouseEnter={pickMode ? (e) => { e.currentTarget.style.transform = 'translateY(-4px)'; } : undefined}
+                onMouseLeave={pickMode ? (e) => { e.currentTarget.style.transform = 'none'; } : undefined}
+              >
+                <CardWidget
+                  card={card}
+                  onHover={onHover}
+                  canInteract={false}
+                  showActionsMenu={false}
+                />
+              </div>
+              {pickMode && (
+                <div style={{ textAlign: 'center', fontSize: '0.6rem', color: '#a78bfa', fontWeight: 700, textTransform: 'uppercase' }}>
+                  {pickMode.destination === 'hand' ? 'Return to hand' : 'Return to battlefield'}
+                </div>
+              )}
+              {castable && (
+                <button
+                  id={`zone-cast-${card.instanceId}`}
+                  onClick={() => castMode.onCast(card)}
+                  title={card.castPermission?.sourceName
+                    ? `Cast from exile (${card.castPermission.sourceName})` : 'Cast from exile'}
+                  style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
+                    background: 'rgba(251, 113, 133, 0.14)', border: '1px solid rgba(251, 113, 133, 0.5)',
+                    color: '#fb7185', borderRadius: '6px', padding: '5px 2px',
+                    fontSize: '0.58rem', fontWeight: 800, cursor: 'pointer', textTransform: 'uppercase'
+                  }}
+                >
+                  <Sparkles size={10} /> {card.castPermission?.free ? 'Cast free' : 'Cast'}
+                </button>
+              )}
+              {showActions && (
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <button
+                    onClick={() => onReturnToHand && onReturnToHand(card)}
+                    title="Return to hand (sandbox)"
+                    style={{
+                      flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
+                      background: 'rgba(6, 182, 212, 0.12)', border: '1px solid rgba(6, 182, 212, 0.4)',
+                      color: '#22d3ee', borderRadius: '6px', padding: '4px 2px',
+                      fontSize: '0.55rem', fontWeight: 700, cursor: 'pointer', textTransform: 'uppercase'
+                    }}
+                  >
+                    <Hand size={10} /> Hand
+                  </button>
+                  <button
+                    onClick={() => onReturnToBattlefield && onReturnToBattlefield(card)}
+                    title="Return to battlefield (sandbox)"
+                    style={{
+                      flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
+                      background: 'rgba(52, 211, 153, 0.1)', border: '1px solid rgba(52, 211, 153, 0.4)',
+                      color: '#34d399', borderRadius: '6px', padding: '4px 2px',
+                      fontSize: '0.55rem', fontWeight: 700, cursor: 'pointer', textTransform: 'uppercase'
+                    }}
+                  >
+                    <ArrowDownToLine size={10} /> Field
+                  </button>
+                </div>
+              )}
+            </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}

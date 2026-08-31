@@ -1,0 +1,363 @@
+// Compiled triggered abilities (0.3.0 R4).
+//
+// Reads the "When[ever] <condition>" half of a triggered ability and decides
+// which event bus kind it listens for and whose events it cares about. This is
+// the generic form of the hand-written `when` predicates in triggers.js: that
+// registry becomes a set of exact OVERRIDES for cards the templates get wrong,
+// rather than the whole of what the game can trigger on.
+//
+// The ladder in events.js gains one rung and keeps its shape:
+//   named registry  ->  compiled trigger (here)  ->  stack trigger + enactor
+//
+// Anything this module can't read returns no match, so the card falls through
+// to the enactor exactly as before. Silence is the safe answer.
+
+import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive} from './abilities';
+
+const lower = (s) => String(s || '').toLowerCase();
+const typeOf = (card) => lower(card?.typeLine);
+
+/**
+ * Map a trigger condition to an EVENT_CATALOG kind. Order matters: landfall
+ * is a land ETB seen by an observer, so it must be tested before the generic
+ * "enters" case, and combat damage before the bare "deals damage".
+ */
+const EVENT_PATTERNS = [
+  // 0.4.3 Z5 — "whenever a land YOU CONTROL enters" must match too, and this
+  // is a shipped bug rather than a new wording. 0.4.2 Y1a strips the italic
+  // ability word before classification, which removed the literal "Landfall"
+  // this pattern was relying on; what remains is "Whenever a land you control
+  // enters", which the old `whenever a land enters` alternative could not
+  // match because of the words in between. Every real landfall card therefore
+  // fell through to the generic `\benters\b` rule and classified as **etb** —
+  // so the compiled rung never fired on a land drop, and the ability was
+  // instead consulted when the permanent ITSELF entered. Only the wording no
+  // printed card uses ("whenever a land enters") worked.
+  // 0.6.2 audit — the events the orphaned-trigger sweep found missing. Each
+  // one is ABOVE the generic rules below it because each contains a word the
+  // generic rules would otherwise claim: "tokens ... enter" would classify as
+  // etb, "play a card from exile" has no trigger word at all.
+  // 0.7.6 V1 — "Whenever one or more cards are put into exile from your
+  // library and/or your graveyard" (Laelia). ABOVE the generic rules for the
+  // same reason as its neighbours: the sentence carries no other trigger
+  // word the generic rules would not mis-claim. Batch by construction —
+  // "one or more" is one trigger per event, not one per card.
+  [/whenever one or more cards? (?:are|is) put into exile/i, 'cardsExiled'],
+  [/whenever one or more tokens[^,]*\benters?\b/i, 'tokenEnters'],
+  [/whenever you (?:play|cast) a card from exile/i, 'playFromExile'],
+  [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) a card/i, 'draw'],
+  [/\bdiscards?\b[^.]*\bcard\b/i, 'discard'],
+  // 0.6.2 G3 — "Whenever you roll one or more dice" (Vrondiss, Barbarian
+  // Class). Ahead of the generic rules below because the sentence contains no
+  // other trigger word at all; it is here for order-consistency, not conflict.
+  [/\brolls? one or more dice\b/i, 'diceRolled'],
+  [/\blandfall\b|whenever a land\b[^,]*\benters\b/i, 'landfall'],
+  [/at the beginning of [^,]*?upkeep/i, 'upkeep'],
+  [/at the beginning of [^,]*?end step/i, 'endStep'],
+  // 0.6.2 audit — the BATCH form first: "whenever one or more creatures you
+  // control deal combat damage to a player" is one trigger for the whole
+  // combat, not one per attacker, and the per-creature rule below would have
+  // claimed it and fired it once per connecting creature.
+  [/whenever one or more[^,]*\bdeal combat damage to a player/i, 'combatDamageBatch'],
+  [/deals combat damage to a player/i, 'combatDamageToPlayer'],
+  // 0.6.6 L2 — BEFORE the dies rule, which would otherwise never see it: a
+  // leave clause has no "dies" in it, but the etb rule below matches the bare
+  // word "battlefield" in some wordings, so order still matters.
+  [/\bleaves the battlefield\b/i, 'leavesBattlefield'],
+  [/\bdies\b|is put into a graveyard from the battlefield/i, 'dies'],
+  [/\bcasts?\b[^,]*\bspell\b/i, 'cast'],
+  // 0.6.5 K4 — a Saga chapter. The compiler writes this exact phrase as the
+  // chapter's trigger; it is not printed on any card, so no oracle text can
+  // collide with it. Ahead of the generic rules only for order-consistency.
+  [/a lore counter is put on this saga/i, 'sagaChapter'],
+  [/\battacks\b/i, 'attack'],
+  [/\benters\b/i, 'etb']
+];
+
+export const triggerEventOf = (condition) => {
+  const text = String(condition || '');
+  for (const [re, event] of EVENT_PATTERNS) {
+    if (re.test(text)) return event;
+  }
+  return null;
+};
+
+/**
+ * 0.6.0 E8c — the events a condition listens for, plural. "When this
+ * creature enters or dies" (Chaos Defiler) is one trigger on TWO events;
+ * triggerEventOf's first-match order classified it as 'dies' only, so the
+ * enters half never fired. Only the printed compound is special-cased —
+ * generalising "or" over arbitrary conditions would guess.
+ */
+export const triggerEventsOf = (condition) => {
+  const text = String(condition || '');
+  if (/\benters or dies\b/i.test(text)) return ['etb', 'dies'];
+  // 0.6.0 E11a — Kroxa and Kunoros: "enters or attacks" is one trigger on
+  // two events; first-match order classified it attack-only, so the etb
+  // half never matched at resolution.
+  if (/\benters or attacks\b/i.test(text)) return ['etb', 'attack'];
+  // 0.7.15 ZH — Cityscape Leveler prints "When you cast this spell AND
+  // whenever this creature attacks": one trigger on two events, and the
+  // first-match order below classified it cast-only. So the ATTACK half never
+  // matched, the stack item went unstamped, and the card's only readable
+  // ability fell to the enactor — while the CAST half had no subject branch on
+  // the bus to reach at all. Both halves were dead. The corpus's one printing
+  // of this compound; special-cased for the same reason as its neighbours.
+  if (/\bcast this spell\b[^.]{0,40}?\band\b[^.]{0,40}?\battacks\b/i.test(text)) return ['cast', 'attack'];
+  const one = triggerEventOf(text);
+  return one ? [one] : [];
+};
+
+/**
+ * Whose events does this condition listen to?
+ *   'self'     — "When ~ enters/dies/attacks"
+ *   'ownSide'  — "another creature you control dies"
+ *   'opponent' — "an opponent casts a spell"
+ *   'any'      — "whenever a creature dies"
+ */
+export const triggerScopeOf = (condition, card) => {
+  const text = String(condition || '');
+  // 0.7.3 S3 — "whenever enchanted/equipped creature …" binds to the HOST
+  // the listener is attached to, never to any creature that fits the noun.
+  // Checked first: it is the most specific claim a condition can make.
+  if (/\b(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(text)) return 'host';
+  if (/\bopponent\b|\banother player\b/i.test(text)) return 'opponent';
+  if (/\byou control\b|\bunder your control\b/i.test(text)) return 'ownSide';
+  // 0.7.15 ZH — "when you cast THIS SPELL" names the listener, not a side.
+  // The "when you <verb>" rule below reads it as ownSide, which for a compound
+  // whose other half is "whenever this creature attacks" is the wrong answer
+  // to both halves: the subject gate never runs, so the trigger matches for
+  // anything either player casts. "This spell" is a self reference exactly as
+  // "this creature" is, and is checked ahead of the rule that swallowed it.
+  if (/\bwhen(?:ever)?\s+you\s+cast\s+this\s+spell\b/i.test(text)) return 'self';
+  // 0.6.2 audit — "whenever YOU discard a creature card" (Wharf Infiltrator)
+  // is your side, not anybody's. Without this it fell to 'any' and fired on
+  // the opponent's discards too, which is a trigger the card does not have.
+  if (/\bwhen(?:ever)?\s+you\s+\w+/i.test(text)) return 'ownSide';
+
+  const cardName = String(card?.name || '');
+  const shortName = cardName.split(',')[0];
+  const selfRe = new RegExp(
+    `when(?:ever)?\\s+(?:${escapeRe(cardName)}|${escapeRe(shortName)}|this\\s+\\w+)\\b`, 'i');
+  if (cardName && selfRe.test(text)) return 'self';
+
+  return 'any';
+};
+
+const escapeRe = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** "another creature" excludes the listener itself — UNLESS the compound
+ * names the listener first ("this creature dies OR another artifact…",
+ * Scrap Trawler): there the self half is explicit. 0.6.0 E11b. */
+const excludesSelf = (condition) => {
+  const text = String(condition || '');
+  if (/(?:dies|enters|attacks)\s+or\s+another\b/i.test(text)) return false;
+  return /\banother\b/i.test(text);
+};
+
+/**
+ * Subject type gate: "whenever another CREATURE dies" must not fire on a land.
+ * Only a handful of type words appear in trigger conditions; anything else is
+ * left unconstrained rather than guessed at.
+ */
+const SUBJECT_TYPES = ['creature', 'artifact', 'enchantment', 'land', 'planeswalker'];
+
+export const subjectTypeOf = (condition) => {
+  const text = lower(condition);
+  // 0.6.0 E11b — a compound trigger's SUBJECT type is the one after
+  // "another" ("this creature dies or another ARTIFACT you control is put
+  // into a graveyard", Scrap Trawler): the first type word in the text is
+  // the self-noun's, and gating the observed subject on it refused every
+  // non-creature artifact. The listener's own type always satisfies its
+  // self half (an Artifact Creature includes 'artifact').
+  const another = text.match(/\banother\s+([a-z]+)\b/);
+  if (another && SUBJECT_TYPES.includes(another[1])) return another[1];
+  return SUBJECT_TYPES.find(t => new RegExp(`\\b${t}\\b`).test(text)) || null;
+};
+
+/**
+ * Does one compiled triggered ability fire for this event?
+ * ctx: { controller, subjectController, subject }
+ */
+export const triggerMatches = (ability, card, eventType, ctx = {}) => {
+  if (!ability || ability.kind !== 'triggered') return false;
+  if (!triggerEventsOf(ability.trigger).includes(eventType)) return false;
+
+  const { controller, subjectController, subject } = ctx;
+  const scope = triggerScopeOf(ability.trigger, card);
+
+  // 'scan' events (upkeep, end step, landfall) have no subject card to gate on
+  if (eventType === 'landfall') return true;
+  if (eventType === 'upkeep' || eventType === 'endStep') {
+    // Whose-step scoping is PER ABILITY, not per card. The bus scopes its
+    // feeds per CARD (the one-sided scan, the cross-side "each" pass), which
+    // is not enough: a card can carry BOTH a "your upkeep" ability and an
+    // "each opponent's upkeep" ability (Sheoldred, Whispering One), and the
+    // wrong half firing on the wrong step is a real game action. ctx here:
+    // `controller` is the ability's controller, `subjectController` the
+    // player whose step it is. When either is missing (older fixtures), the
+    // feed's card-level scoping is all we have — fall back to true.
+    const stepOwner = subjectController;
+    if (controller && stepOwner) {
+      const t = String(ability.trigger || '').toLowerCase();
+      if (/enchanted player'?s/.test(t)) {
+        return card?.attachedToPlayer ? card.attachedToPlayer === stepOwner : true;
+      }
+      if (/each (?:of your|of my)\b/.test(t)) return stepOwner === controller;
+      if (/each\b[^.]*?\bopponent/.test(t) || /each other player/.test(t)) {
+        return stepOwner !== controller;
+      }
+      if (!/\beach\b/.test(t) && /\byour\b/.test(t)) return stepOwner === controller;
+      // "each upkeep", "each player's upkeep", "the upkeep": every step
+    }
+    return true;
+  }
+
+  if (scope === 'self') {
+    return !!subject && subject.instanceId === card.instanceId;
+  }
+  // 0.7.3 S3 — a host-scoped trigger fires only for the permanent the
+  // listener is attached to. An unattached listener has no host and matches
+  // nothing.
+  if (scope === 'host') {
+    return !!subject && !!card.attachedTo && subject.instanceId === card.attachedTo;
+  }
+  if (scope === 'ownSide' && subjectController !== controller) return false;
+  if (scope === 'opponent' && subjectController === controller) return false;
+
+  if (excludesSelf(ability.trigger) && subject?.instanceId === card.instanceId) return false;
+
+  const wantType = subjectTypeOf(ability.trigger);
+  if (wantType && subject && !typeOf(subject).includes(wantType)) return false;
+
+  return true;
+};
+
+/** Every compiled triggered ability on `card` that fires for this event. */
+export const matchTriggeredAbilities = (card, eventType, ctx = {}) =>
+  compileAbilities(card)
+    // 0.6.5 K1 — a permanent does not have an ability it has not reached yet.
+    // Measured before this line existed: Barbarian Class's LEVEL 3 trigger
+    // ("Whenever a creature you control attacks alone…") matched here on the
+    // attack event, and `triggerReachable` said true, while the Class sat at
+    // level 1 with no level counters at all. Practice Mode was saved only by
+    // accident — the effect is unparsed, so it emitted nothing and dropped to
+    // the enactor, which with an LLM configured is handed a trigger the card
+    // does not have. 0.6.3 H3 closed this for the statics rung; this is the
+    // trigger rung's half of the same rule.
+    .filter(a => abilityIsLive(card, a))
+    .filter(a => !tokenBlocked(card, a))
+    .filter(a => triggerMatches(a, card, eventType, ctx));
+
+/**
+ * 0.7.6 V4 — is this ability one a TOKEN can never satisfy? "if it isn't a
+ * token, create two copies of it" (Gruff Triplets, Vaultborn Tyrant) is an
+ * intervening-if checked before the ability does anything, so for a token the
+ * ability is not live at all.
+ */
+const tokenBlocked = (card, ability) =>
+  !!card?.isToken && (ability.effects || []).some(e => e.notToken);
+
+/**
+ * 0.7.6 V4 — does the TOKEN-ness of this permanent silence every ability it
+ * would otherwise have for this event?
+ *
+ * The bus needs this separately from the filter above, because "no live
+ * ability" and "an ability the compiler could not read" are the same empty
+ * list at the emitter — and the bus spells the second one "stack it for the
+ * enactor". Without this distinction a Gruff Triplets token stacked its own
+ * "if it isn't a token, create two copies" for an LLM that cannot see
+ * isToken: a runaway on the one rung no guard can bound.
+ */
+export const tokenSilencesTriggers = (card, eventType, ctx = {}) => {
+  if (!card?.isToken) return false;
+  const matching = compileAbilities(card)
+    .filter(a => abilityIsLive(card, a))
+    .filter(a => triggerMatches(a, card, eventType, ctx));
+  return matching.length > 0 && matching.every(a => tokenBlocked(card, a));
+};
+
+/**
+ * Mutations for all of a card's compiled triggers for this event, or an empty
+ * array when nothing matched or nothing was readable. An empty result is the
+ * signal for events.js to fall through to the stack-trigger/enactor rung.
+ */
+export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
+  const out = [];
+  matchTriggeredAbilities(card, eventType, ctx).forEach(ability => {
+    // 0.4.3 Z5 — an ability carrying a CHOICE is not resolvable here. This
+    // rung applies mutations inline, with no way to ask anybody anything, so
+    // emitting the rest of the ability would silently resolve everything
+    // except the decision. Returning nothing sends the whole trigger to the
+    // STACK (events.js), where the request channel exists. Same rule as the
+    // search and reorder atoms, in the one rung that had no way to express it.
+    if ((ability.effects || []).some(e => e.kind === 'chooseOne')) return;
+    // 0.6.0 E7 — a TARGETED atom cannot be resolved inline either: nothing
+    // here can ask for the target. The trigger stacks, the click flow (or
+    // the AI's pick) supplies targetCardId, and resolution.js's trigger
+    // rung emits with it.
+    if (hasTargetedEffect(ability)) return;
+    // 0.6.0 E8/E7b/E8c — decisions the resolution rungs own: pay-gates
+    // (Mirrorworks), the opponent's keep-sacrifice (Archfiend), any-target
+    // damage (Terror of the Peaks), player targets (Bloodgift Demon), the
+    // hand peek-and-pick (Oildeep Gearhulk) and the punisher pair
+    // (Combustible Gearhulk).
+    if ((ability.effects || []).some(e =>
+      e.kind === 'payGate' || e.kind === 'ifYouDo' || e.kind === 'keepSacrifice' ||
+      e.kind === 'damageSubjectPower' || e.kind === 'targetPlayerDrawLose' ||
+      e.kind === 'lookTargetHand' || e.kind === 'pickFromHand' || e.kind === 'discardChosen' ||
+      e.kind === 'punisherDraw' || e.kind === 'ifTheyDont' || e.kind === 'millSetDamage' ||
+      e.kind === 'choosePerOpponent' || e.kind === 'destroyChosenRandom' ||
+      e.kind === 'destroyPerPlayer' || e.kind === 'ownCasualtyCounters' ||
+      e.kind === 'searchTwoSplit' || e.kind === 'revealChosen' ||
+      e.kind === 'opponentChoosesOne' || e.kind === 'splitChosenHandGrave' ||
+      e.kind === 'putLandFromHand' || e.kind === 'drawAndRepeat' ||
+      e.kind === 'villainousChoice' || e.kind === 'putFromHand' ||
+      e.kind === 'gyExileGate' || e.kind === 'whenYouDo' || e.kind === 'gyToTop' ||
+      e.kind === 'gyToHandLesser' ||
+      e.kind === 'exileTopTargetX' || e.kind === 'exileTopDamageX' ||
+      e.kind === 'castExiledFreeX')) return;
+    // 0.7.3 S7 — an OPTIONAL atom is a DECISION (CR 603.3c: "may" is the
+    // controller's choice), and this rung applies mutations inline with no
+    // way to ask anybody anything — the same sentence the Z5 comment above
+    // opens with. The parser has tagged `optional` since 0.3.3 U4; nothing
+    // ever read it, so every compiled may took itself: Frilled Mystic
+    // auto-countered, Vrondiss auto-damaged its own creature, and eleven
+    // beneficial mays could never be declined. Refusing sends the whole
+    // trigger to the STACK, where the may-gate rung asks the player or
+    // answers for the AI.
+    if ((ability.effects || []).some(e => e.optional)) return;
+    // (E9b's partial-trio hazard is closed at PARSE time — a partial or
+    // optional trio re-reads as unparsed, refused by the guard below.)
+    // 0.6.0 E5 — rule 9 at the trigger level: an ability with ANY unreadable
+    // effect refuses WHOLE. Latent until the mill verb existed: Cemetery
+    // Tampering's "you may mill three cards. Then if there are twenty or
+    // more cards in your graveyard, you may play the exiled card…" would
+    // have milled the three and silently dropped the entire payoff — the
+    // half-resolution the ladder exists to prevent. An unparsed sibling
+    // sends the whole trigger to the stack, where the enactor reads all of it.
+    if ((ability.effects || []).some(e => e.kind === 'unparsed')) return;
+    const muts = toMutations(ability, {
+      controller: ctx.controller,
+      sourceCard: card,
+      targetId: null,
+      // 0.3.3 U4: conditionals need the board to evaluate against. events.js
+      // passes it in ctx; without it a conditional emits nothing, which is the
+      // safe answer rather than a guess.
+      state: ctx.state || null,
+      // 0.7.1 Q7b — the EVENT's own facts, for a clause sized by what just
+      // happened rather than by what the card says. Captain N'ghathrod mills
+      // "that many cards", and neither the number nor the victim is anywhere in
+      // its text. Absent here, the emitter refuses rather than guessing a count.
+      damage: ctx.damage,
+      subject: ctx.subject || null
+    });
+    if (muts.length > 0) {
+      out.push(
+        { type: 'LOG_MESSAGE', message: `[Trigger] "${card.name}": ${ability.effectText || ability.raw}` },
+        ...muts
+      );
+    }
+  });
+  return out;
+};

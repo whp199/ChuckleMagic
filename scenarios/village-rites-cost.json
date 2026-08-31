@@ -1,0 +1,19 @@
+{
+  "name": "village-rites-cost",
+  "note": "0.4.2 Y1b. 'As an additional cost to cast this spell, sacrifice a creature.' A compiled spell is all-or-nothing (rule 9), so an unreadable cost sank the whole card even though the draw compiled fine. Two bugs surfaced building it: matchesFilter could not read a compound filter ('an artifact or creature' matched NOTHING, so the picker offered no legal candidate on a board full of them), and the sacrifice mutations were applied with resolvingCard set -- which applyMutations treats as a spell that just FINISHED, dropping Village Rites in the graveyard while it was still on the stack, so it never resolved and never drew. Expected: cast -> picker offers only Grizzly Bears (never the Swamp) -> sacrifice hits the graveyard -> '[Spell] Village Rites resolves from its own text' -> library 5 to 3.",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Swamp", "Grizzly Bears"],
+    "hand": ["Village Rites", "Deadly Dispute", "Sol Ring"],
+    "library": ["Forest", "Forest", "Forest", "Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island", "Island"],
+    "library": ["Island", "Island"]
+  }
+}

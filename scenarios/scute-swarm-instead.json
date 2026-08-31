@@ -1,0 +1,27 @@
+{
+  "name": "scute-swarm-instead",
+  "note": "0.4.2 Y1a's near-miss. Stripping the 'Landfall --' ability word correctly unblocked trigger parsing -- and ALSO unblocked cards whose remaining text carries a CR 614 'instead' that rewrites a sibling sentence. With six or more lands Scute Swarm makes a token that is a COPY OF ITSELF; the newly-readable trigger would have made a 1/1 Insect. A confident wrong answer, which is exactly what the ladder's governing principle exists to prevent. The whole ability must refuse and fall to the enactor. Expected with six lands out: playing the seventh emits NO token from the compiled rung.",
+  "turn": 7,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      "Scute Swarm",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Island",
+      "Island",
+      "Island"
+    ],
+    "hand": ["Forest"],
+    "library": ["Forest", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island", "Island"],
+    "library": ["Island"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "coiling-chaos-warp",
+  "note": "0.6.0 E9b — reveal-top-and-route, both consumers. Cast Coiling Oracle: its ETB fires INLINE (no stack wrapper) and routes the pinned top card — the Forest goes straight to the battlefield. Then cast Chaos Warp targeting Serra Angel: the Angel tucks into the AI's library, it shuffles, and the top card is revealed and routed (a permanent returns to the battlefield; a nonpermanent stays revealed on top).",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Forest", "Forest", "Island", "Mountain"],
+    "hand": ["Coiling Oracle", "Chaos Warp"],
+    "library": ["Forest", "Doom Blade", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Serra Angel", "Swamp"],
+    "hand": [],
+    "library": []
+  }
+}

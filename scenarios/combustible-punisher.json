@@ -1,0 +1,23 @@
+{
+  "name": "combustible-punisher",
+  "note": "0.6.0 E8c — Combustible Gearhulk's punisher, player-facing direction. On the AI's turn it casts the Gearhulk; the PLAYER answers the chooseOne: choose(0) lets the AI draw three, choose(1) mills the AI's pinned top three (Lightning Bolt + Serra Angel + Mountain) and deals their total mana value — 6 — to you. The label hides the number (the opponent chooses blind, as printed); the precomputed mutations carry it. The AI-decider direction (player casts it) is unit-tested: the AI declines above 9 life.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Forest"],
+    "hand": [],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Combustible Gearhulk", "Mountain"],
+    "hand": [],
+    "library": ["Lightning Bolt", "Serra Angel", "Mountain", "Mountain"]
+  },
+  "stack": [
+    { "card": "Combustible Gearhulk", "controller": "ai", "etbTrigger": true }
+  ]
+}

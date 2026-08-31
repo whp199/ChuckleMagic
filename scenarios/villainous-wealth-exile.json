@@ -1,0 +1,20 @@
+{
+  "name": "villainous-wealth-exile",
+  "note": "0.6.0 E12a — casting from a zone that is not your hand. Cast Villainous Wealth with X=3 (payX(3)): the AI exiles the top three of its library into its OWN exile (CR 400.3), and the cheap non-land ones are stamped with a cast permission for YOU. Open the AI's exile pile and the stamped cards show a CAST FREE button — casting one removes it from the AI's exile and puts it on the stack for no mana. The Archon (mana value 8) is over the X cap and the Swamp is a land, so neither is castable; both stay in exile unstamped.",
+  "turn": 7,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Swamp", "Swamp", "Forest", "Forest", "Island", "Island"],
+    "hand": ["Villainous Wealth"],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": [],
+    "library": ["Sol Ring", "Swamp", "Grizzly Bears", "Archon of Cruelty", "Doom Blade"]
+  }
+}

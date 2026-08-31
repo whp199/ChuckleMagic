@@ -1,0 +1,23 @@
+{
+  "name": "heralds-horn-discount",
+  "note": "0.5.0 B4. Herald's Horn (#143) is the first card to USE B2's as-enters choice: 'Creature spells you cast of the chosen type cost {1} less to cast.' That qualifier sits between 'you cast' and 'cost', which the 0.3.1 S4 cost-modifier pattern had no room for — so the Horn discounted nothing at all. Chosen here as Elf. Expect Elvish Piper ({3}{G}) to cost {2}{G}, Grizzly Bears to cost full price, and the coloured pip never to be discounted away. The upkeep peek is deliberately NOT implemented: a look-at-top plus a conditional reveal is real work, so that trigger goes to the stack where the enactor or 'Resolve It Myself' finishes it.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Herald's Horn", "chosenType": "Elf" },
+      "Forest", "Forest", "Forest", "Forest"
+    ],
+    "hand": ["Elvish Piper", "Grizzly Bears"],
+    "library": ["Llanowar Elves", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

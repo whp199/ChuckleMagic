@@ -1,0 +1,22 @@
+{
+  "name": "saga-chapters",
+  "note": "0.6.5 K4. Kiora Bests the Sea God, in hand with seven Islands. Cast it: chapter I fires AS IT ENTERS (CR 714.2) and an 8/8 Kraken arrives — the Saga is on the battlefield at lore 1 before anything else happens. Pass to your next turn and chapter II fires after your DRAW step (CR 714.3), and the draw step HOLDS until that chapter resolves. The turn after, chapter III fires and the Saga is sacrificed (CR 714.4) — but only once that chapter has left the stack, which is the half that is easy to miss: sacrificing while it is still waiting is how a Saga's last chapter silently does nothing. Note the AI's draw step does NOT advance your Saga; 714.3 is 'after YOUR draw step'. Before 0.6.5 none of this existed: all three chapters compiled as unparsed spell text because the roman-numeral prefix was never stripped, there were no lore counters, and the Saga sat on the battlefield forever.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "commander": "Lathril, Blade of the Elves",
+    "battlefield": ["Island", "Island", "Island", "Island", "Island", "Island", "Island"],
+    "hand": ["Kiora Bests the Sea God"],
+    "library": ["Island", "Island", "Island", "Island", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "commander": "Aesi, Tyrant of Gyre Strait",
+    "battlefield": ["Island"],
+    "hand": [],
+    "library": ["Island", "Island", "Island", "Island"]
+  }
+}

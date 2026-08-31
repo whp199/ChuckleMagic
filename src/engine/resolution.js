@@ -1,0 +1,2462 @@
+// Stack resolution engine (pure part). The component layer calls
+// resolveScriptedItem for the top stack item:
+//
+//   { handled: false }                → not scripted; caller routes to the
+//                                       LLM enactor (async) or its fallback
+//   { handled: true, requests: [...] }→ a UI interaction is needed first
+//                                       (search modal / brainstorm); nothing
+//                                       was mutated — service the request,
+//                                       then complete via the existing modal
+//                                       completion handlers
+//   { handled: true, state }          → fully resolved: item popped, effect
+//                                       mutations applied, spell placed
+//                                       (graveyard/battlefield fallback)
+
+import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
+import { matchEffect } from './effects';
+import {
+  toMutations, compiledSpellEffects, soleSearchSpec, matchesSearchFilter,
+  soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
+  overloadEffects, soleReorderSpec,
+  soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape,
+  soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
+  soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
+  solePutLandShape, soleLandRepeat, soleVillainous,
+  soleGraveyardGate, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse,
+  soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
+  soleAnyTargetDamage, countXPermanents, sacrificePool, sacrificeCountFor,
+  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition
+} from './abilities';
+import { matchesFilter } from './abilityCosts';
+import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
+import { audienceFor } from './decisions';
+import { matchTriggeredAbilities } from './abilityTriggers';
+import { emitEvent } from './events';
+import { shuffle, rollDice } from '../services/gameEngine';
+import { attachAuraOnResolve } from './auras';
+import { canTarget, wardCost } from './targeting';
+// 0.3.2 T2 / CR 400.3. A cast spell's controller IS its owner today — you
+// cannot yet cast another player's card — but routing through ownerOf keeps
+// this correct when 0.4.0 adds cast-from-exile and cast-from-opponent's-deck.
+import { ownerOf } from './ownership';
+import { computeStatics } from './statics';
+import { windowExpiry } from './phases';
+
+/**
+ * 0.6.2 G1 — one builder for the self-impulse stamp, shared by the spell rung
+ * and the trigger rung. Two call sites emitting the same mutation by hand is
+ * how the two halves of a shape drift apart (the E12b review's finding), and
+ * the expiry in particular is the part nobody would notice going wrong.
+ */
+const selfImpulseMutation = (shape, state, controller, sourceName, amount) => {
+  if (!amount) {
+    return { type: 'LOG_MESSAGE', message: `"${sourceName}" exiles nothing.` };
+  }
+  return {
+    type: 'EXILE_TOP',
+    from: controller,
+    amount,
+    castPermission: {
+      by: controller,
+      maxMv: null,          // this shape never caps mana value; E12a's does
+      free: shape.free,
+      includeLands: shape.verb === 'play',
+      sourceName,
+      expiresAfterTurn: windowExpiry(state, controller, shape.duration)
+    }
+  };
+};
+
+/**
+ * 0.6.2 G2 — resolve a look-pick for a side with no picker.
+ *
+ * Deterministic and stated plainly, like resolveAiSearch above it: take the
+ * legal card with the highest mana value, except among lands, where a name not
+ * already on the battlefield beats a duplicate. Not clever; never illegal.
+ *
+ * The leftovers go to the BOTTOM in a random order — the printed wording, and
+ * load-bearing. A deterministic bottom is a stacked deck the opponent could
+ * read off later, and shuffling the whole library instead (what the tutor rung
+ * does) would destroy any order a scry had just set up.
+ */
+const resolveLookPick = (state, shape, side, sourceName) => {
+  const Z = side === 'player'
+    ? { lib: 'playerLibrary', hand: 'playerHand', field: 'playerBattlefield', label: 'PLAYER' }
+    : { lib: 'aiLibrary', hand: 'aiHand', field: 'aiBattlefield', label: 'AI' };
+  const library = [...(state[Z.lib] || [])];
+  const looked = library.slice(0, shape.amount);
+  const rest = library.slice(looked.length);
+  const logs = [...state.logHistory,
+    `${Z.label} looks at the top ${looked.length} card(s) of their library ("${sourceName}").`];
+
+  const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
+  const legal = looked.filter(c => matchesSearchFilter(c, shape.filter));
+  let pick = null;
+  if (legal.length > 0) {
+    if (legal.every(isLand)) {
+      const onField = new Set((state[Z.field] || []).filter(isLand).map(c => c.name));
+      pick = legal.find(c => !onField.has(c.name)) || legal[0];
+    } else {
+      pick = [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+    }
+  }
+
+  const leftovers = shuffle(looked.filter(c => c.instanceId !== pick?.instanceId));
+  let next = { ...state, [Z.lib]: [...rest, ...leftovers] };
+
+  if (!pick) {
+    logs.push(`${Z.label} finds nothing to take; all ${looked.length} go to the bottom in a random order.`);
+    return { ...next, logHistory: logs };
+  }
+
+  if (shape.to === 'battlefield') {
+    logs.push(`${Z.label} puts "${pick.name}" onto the battlefield${shape.tapped ? ' tapped' : ''}; the rest go to the bottom in a random order.`);
+    // The `tapped` OVERRIDE, not a field on the card: enterBattlefield
+    // recomputes tapped-ness for lands (evaluateLandEntry owns shock/check/
+    // karoo), so a flag set on the object is discarded. "Onto the battlefield
+    // tapped" is printed on the card and has to win.
+    next = enterBattlefield({ ...next, logHistory: logs }, pick, side, {}, { tapped: !!shape.tapped });
+    return next;
+  }
+  if (shape.to === 'exile') {
+    // 0.7.7 W5 — hideaway. Exiled face UP (a declared limit: this engine has
+    // no face-down representation), tagged with the permanent that hid it so
+    // the payoff can find exactly this card. NO castPermission is stamped
+    // here: the card becomes playable only when the payoff condition is met,
+    // and a permission with no expiry would sit in the ghost hand forever.
+    const exKey = side === 'player' ? 'playerExile' : 'aiExile';
+    logs.push(`${Z.label} hides "${pick.name}" away in exile; the rest go to the bottom in a random order.`);
+    return {
+      ...next,
+      [exKey]: [...(next[exKey] || []), { ...pick, hideawayOf: shape.sourceId || null }],
+      logHistory: logs
+    };
+  }
+  logs.push(`${Z.label} puts "${pick.name}" into their hand; the rest go to the bottom in a random order.`);
+  return { ...next, [Z.hand]: [...(next[Z.hand] || []), pick], logHistory: logs };
+};
+
+/**
+ * 0.6.2 G4 — legal targets for one mode's spec, in the ZONE the spec names.
+ *
+ * "Target spell you don't control" is a stack object, not a permanent; the
+ * spec carries which zone it means, and reading it is what stops a
+ * spell-targeting mode from offering the whole battlefield.
+ */
+export const legalTargetsForSpec = (state, spec, source, controller) => {
+  if (!spec) return [];
+  const opponent = controller === 'player' ? 'ai' : 'player';
+  if (spec.zone === 'stack') {
+    return (state.stack || [])
+      .filter(entry => entry.card && !entry.card.isAbility && !entry.card.isTrigger)
+      .filter(entry => (!spec.opponentOnly || entry.controller !== controller) &&
+        (!spec.ownSideOnly || entry.controller === controller))
+      .map(entry => entry.card);
+  }
+  // 0.7.0 P4 — `ownSideOnly` is the narrowing sibling of `opponentOnly`.
+  // Without it "target creature you control" offered both battlefields, which
+  // is the only place in the targeting vocabulary that WIDENED rather than
+  // narrowed — and 0.5.0's rule is that an unread qualifier must never widen.
+  const sides = spec.opponentOnly ? [opponent]
+    : spec.ownSideOnly ? [controller]
+    : ['player', 'ai'];
+  // 0.6.3 H4 — with the statics map, so granted shroud/hexproof is a real
+  // targeting restriction and not just a printed one.
+  const statics = computeStatics(state);
+  return sides.flatMap(side => (state[side === 'player' ? 'playerBattlefield' : 'aiBattlefield'] || [])
+    .filter(c => spec.legal(c) && canTarget(source, controller, c, side, statics)));
+};
+
+/** Applies a modal ability's chosen modes; one place, both sides. */
+const applyModalAbility = (state, modal, chosen, targetsByMode, original, controller, ctx, card, popStack) => {
+  const mutations = modalMutations(modal, chosen,
+    { controller, sourceCard: original, state }, targetsByMode);
+  const popped = popStack(state);
+  const chosenText = chosen.map(i => modal.modes[i]?.text).filter(Boolean);
+  return applyMutations(
+    { ...popped, logHistory: [...popped.logHistory, `[Modal] "${original.name}": ${chosenText.join(' · ')}`] },
+    mutations, controller, { ...ctx, resolvingCard: card });
+};
+
+/** The player-facing half of the same thing: what the window actually is. */
+const selfImpulseLog = (shape, amount) => {
+  const until = shape.duration === 'endOfNextTurn' ? 'the end of their next turn' : 'the end of this turn';
+  const verb = shape.verb === 'play' ? 'played' : 'cast';
+  return `exiles the top ${amount} of their library; those cards may be ${verb} until ${until}.`;
+};
+
+const SEARCH_SLOT_LABELS = {
+  battlefield: 'To Battlefield',
+  hand: 'To Hand',
+  top: 'On Top of Library',
+  graveyard: 'To Graveyard'
+};
+
+/**
+ * The AI's tutor (0.3.4 V1). It has no picker, so it chooses here.
+ *
+ * Heuristic, stated plainly because a tutor that picks badly is worse than one
+ * that picks predictably: for a LAND search take a basic it is missing from
+ * its commander's colours, else any legal land; for anything else take the
+ * highest mana value it can find, on the theory that a tutor is spent on the
+ * biggest thing available. It is not clever, but it is deterministic and it
+ * never picks an illegal card.
+ */
+// 0.4.3 Z1 — the SEARCHER is now a parameter rather than "the AI, because the
+// AI controls this spell". Path to Exile's search is performed by whoever
+// controlled the exiled creature, which is not in general the caster, so the
+// zone keys have to follow the searcher while the spell itself still goes to
+// its own owner's graveyard (`finishAiSearch` already routes through ownerOf).
+const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
+  const card = item.card;
+  const Z = searcher === 'player'
+    ? { library: 'playerLibrary', hand: 'playerHand', graveyard: 'playerGraveyard', battlefield: 'playerBattlefield', life: 'playerLife', label: 'PLAYER' }
+    : { library: 'aiLibrary', hand: 'aiHand', graveyard: 'aiGraveyard', battlefield: 'aiBattlefield', life: 'aiLife', label: 'AI' };
+  let popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
+  const library = popped[Z.library] || [];
+  const legal = library.filter(c => matchesSearchFilter(c, spec.filter));
+  const logs = [...popped.logHistory];
+
+  // 0.4.2 Y3 — the life rider ("You lose 2 life") is a COST, so it is paid
+  // whether or not the search finds anything. Vampiric Tutor off an empty
+  // library still costs its controller 2.
+  if (spec.lifeCost > 0) {
+    popped = { ...popped, [Z.life]: Math.max(0, (popped[Z.life] || 0) - spec.lifeCost) };
+    logs.push(`${Z.label} loses ${spec.lifeCost} life to "${card.name}" (now ${popped[Z.life]}).`);
+  }
+
+  if (legal.length === 0) {
+    logs.push(`"${card.name}" resolves, but ${Z.label === 'AI' ? "the AI's" : "the player's"} library has no legal card to find.`);
+    return finishAiSearch(popped, item, logs, ctx);
+  }
+
+  const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
+  // 0.6.0 E4 — "up to N" (Buried Alive): pick up to spec.amount with the same
+  // heuristic per pick — lands prefer a name not already on the field,
+  // anything else takes the biggest mana value first.
+  const wantN = Math.max(1, spec.amount || 1);
+  const pool = [...legal];
+  const picks = [];
+  while (picks.length < wantN && pool.length > 0) {
+    let pick;
+    if (pool.every(isLand)) {
+      const onField = new Set([
+        ...(popped[Z.battlefield] || []).filter(isLand).map(c => c.name),
+        ...picks.map(c => c.name)
+      ]);
+      pick = pool.find(c => !onField.has(c.name)) || pool[0];
+    } else {
+      pick = [...pool].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+    }
+    picks.push(pick);
+    pool.splice(pool.indexOf(pick), 1);
+  }
+
+  const pickedIds = new Set(picks.map(c => c.instanceId));
+  let updated = { ...popped, [Z.library]: shuffle(library.filter(c => !pickedIds.has(c.instanceId))) };
+
+  for (const pick of picks) {
+    if (spec.destination === 'battlefield') {
+      updated = enterBattlefield(updated, pick, searcher, ctx, { tapped: spec.tapped, summoningSickness: true });
+      logs.push(...(updated.logHistory || []));
+      updated = { ...updated, logHistory: [] };
+      logs.push(`${Z.label} searches their library and puts "${pick.name}" onto the battlefield${spec.tapped ? ' tapped' : ''}.`);
+    } else if (spec.destination === 'hand') {
+      updated[Z.hand] = [...(updated[Z.hand] || []), pick];
+      logs.push(`${Z.label} searches their library and puts a card into their hand.`);
+    } else if (spec.destination === 'top') {
+      updated[Z.library] = [pick, ...updated[Z.library]];
+      logs.push(`${Z.label} searches their library and puts a card on top.`);
+    } else if (spec.destination === 'graveyard') {
+      updated[Z.graveyard] = [...(updated[Z.graveyard] || []), pick];
+      logs.push(`${Z.label} searches their library and puts "${pick.name}" into their graveyard.`);
+    }
+  }
+  logs.push(`${Z.label} shuffles their library.`);
+  return finishAiSearch(updated, item, logs, ctx);
+};
+
+/** The searching card itself then goes where a resolved spell normally goes. */
+const finishAiSearch = (state, item, logs, ctx) => {
+  const card = item.card;
+  let updated = { ...state, logHistory: logs };
+  if (!card.isAbility && !card.isTrigger) {
+    const graveKey = ownerOf(card, item.controller) === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+    updated[graveKey] = [...(updated[graveKey] || []), card];
+    updated.logHistory = [...updated.logHistory, `"${card.name}" resolves and moves to Graveyard.`];
+  }
+  return applyMutations(updated, [], item.controller, { ...ctx });
+};
+
+// Fizzle rule (0.2.2 Q4): a targeted spell whose chosen targets are ALL gone
+// or illegal when it resolves is countered by the game rules — it goes to the
+// graveyard with a log line instead of letting the enactor guess. Checks both
+// the single-target legacy field and the Q4 multi-target array.
+/**
+ * 0.7.12 Z5 — what one villainous-choice OPTION costs the player FACING it.
+ *
+ * The facing side picks the option that hurts it least, and until now the AI
+ * "picked" by taking whichever was printed first. That happened to be right for
+ * Dr. Eggman and is wrong for Davros, Dalek Creator, whose options are printed
+ * in the opposite order — so the AI kept choosing "you draw a card" and handing
+ * its opponent free cards.
+ *
+ * Scored in cards, over the closed set of atoms `compileOption` can serve
+ * (discard / draw / life / putFromHand) — anything wider is refused a rung
+ * earlier, so there is no unknown atom to guess at here. Deliberately crude:
+ * this is a tie-breaker between two printed options, not an evaluation
+ * function, and the one judgement it encodes is the one every player makes —
+ * discarding from an EMPTY hand is free, so take it.
+ */
+const villainousCostToFacing = (atoms, facing, state) => {
+  const handKey = facing === 'player' ? 'playerHand' : 'aiHand';
+  const handSize = (state?.[handKey] || []).length;
+  return (atoms || []).reduce((cost, a) => {
+    const onFacing = a.who === 'facingOpponent';
+    const amount = a.amount ?? 1;
+    // Discarding is card-for-card with letting the villain draw, so the two
+    // tie on a naive count — and Davros is exactly that tie. Broken toward the
+    // discard, because the two cards are not worth the same: the facing player
+    // CHOOSES which of its own to pitch (its worst), while the card the villain
+    // draws is one it did not have. An empty hand still scores zero, which is
+    // the case that actually matters.
+    if (a.kind === 'discard') return cost + (onFacing ? Math.min(amount, handSize) * 0.75 : -amount);
+    if (a.kind === 'draw') return cost + (onFacing ? -amount : amount);
+    // "Lose 3 life" is a real cost but not a card; a life point is worth well
+    // under a card, and rating them equal would make any life clause dominate.
+    if (a.kind === 'life') return cost + (onFacing ? Math.max(0, -amount) * 0.25 : 0);
+    // The villain deploying a permanent for free is the worst outcome on offer,
+    // which is the judgement the original "never grant it" comment encoded.
+    if (a.kind === 'putFromHand') return cost + (onFacing ? 0 : 3);
+    return cost;
+  }, 0);
+};
+
+const allTargetsInvalid = (state, item) => {
+  const ids = item.targetCardIds && item.targetCardIds.length > 0
+    ? item.targetCardIds
+    : (item.targetCardId ? [item.targetCardId] : []);
+  if (ids.length === 0) return false;
+  const onField = (id) =>
+    (state.playerBattlefield || []).some(c => c.instanceId === id) ||
+    (state.aiBattlefield || []).some(c => c.instanceId === id);
+  const onStack = (id) =>
+    (state.stack || []).some(s => s.instanceId !== item.instanceId &&
+      (s.instanceId === id || s.card?.instanceId === id));
+  const controllerOf = (id) =>
+    (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player' : 'ai';
+  return ids.every(id => {
+    if (onStack(id)) return false; // counterspell targets live on the stack
+    if (!onField(id)) return true;
+    // Illegal-now (hexproof/shroud granted since cast, protection) also fizzles.
+    // 0.6.3 H4 — computed from the board AS IT IS NOW, which is the whole point
+    // of this check: an Equipment bolted onto the target in response is exactly
+    // the case "granted since cast" was written for, and until the map was
+    // threaded it was the one case it could not see.
+    const target = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+      .find(c => c.instanceId === id);
+    // 0.6.3 H6b — the SOURCE, not the stack item's card. For an ability the
+    // item wraps a synthetic "<source> Ability" with `manaCost: ''`, so
+    // cardColors() reads [] and protection from a colour never bit at
+    // resolution — the activation gate refused a target that this then let
+    // through. Measured: AI Piper of the Swarm ({1}{B}, black) took control of
+    // Chameleon Colossus, which has protection from black. CR 608.2b: this is
+    // exactly where protection GRANTED after activation has to fizzle it.
+    const source = item.card?.originalCard || item.card;
+    return !canTarget(source, item.controller, target, controllerOf(id), computeStatics(state));
+  });
+};
+
+/**
+ * 0.6.4 J1/J3 — "any target" is one question, so it gets one answer.
+ *
+ * CR 115.4: "any target" means a creature, a planeswalker, or a player. Every
+ * rung that can deliver damage to it now builds its option list here, because
+ * the alternative is what 0.6.0 E7b left behind — one rung that knew the shape
+ * and six cards that could not reach it.
+ *
+ * The permanents are filtered by `canTarget`. Before 0.6.4 this list was every
+ * creature on both battlefields with no legality call at all, which made it the
+ * only targeting site in the engine that did not ask the layer 0.6.3 H4 built:
+ * measured, Warstorm Surge offered shroud and hexproof creatures and offered no
+ * planeswalker at all.
+ *
+ * `source` is the permanent DEALING the damage, which is not always the card
+ * that triggered — Warstorm Surge says "IT deals damage equal to its power",
+ * meaning the creature that entered. Protection from a colour is measured
+ * against that, and 0.6.3 H6b is the reason it is a parameter: the stack item
+ * wraps a synthetic ability card with `manaCost: ''`, so reading colours off the
+ * item lets every protection through.
+ */
+/**
+ * 0.6.4 J3b — how much damage a served "any target" clause actually deals.
+ *
+ * A flat amount is itself. A counted X is evaluated against the CONTROLLER's
+ * battlefield at resolution, which is when the count is real — Scourge of
+ * Valkas is "X is the number of Dragons you control", and a Dragon that died in
+ * response has to be gone from that number.
+ *
+ * Returns null when the shape carries neither, so a caller cannot accidentally
+ * deal NaN — 0.6.2 already paid for that mistake once, when a non-finite amount
+ * became a mutation the applier's own guard silently swallowed and the card
+ * reported success while doing nothing.
+ */
+const anyTargetDamageAmount = (shape, state, controller, item = null) => {
+  if (!shape) return null;
+  if (Number.isFinite(shape.amount)) return shape.amount;
+  if (shape.xCount) {
+    const field = controller === 'player' ? state.playerBattlefield : state.aiBattlefield;
+    return countXPermanents(shape.xCount, field || []);
+  }
+  // 0.6.4 J3b — sized by what the COST consumed (Bosh, Iron Golem). The stack
+  // item carries it because by now the artifact is a graveyard card and no
+  // board scan can answer. No record means no number: refuse rather than
+  // invent one, which is the whole reason the amount travels at all.
+  if (shape.fromCost === 'sacrificedMv') {
+    const sacrificed = item?.costPaid?.sacrificed || [];
+    if (sacrificed.length === 0) return null;
+    return sacrificed.reduce((best, c) => Math.max(best, Number(c.cmc) || 0), 0);
+  }
+  return null;
+};
+
+const anyTargetDamageOptions = (state, { source, controller, amount }) => {
+  const opponent = controller === 'player' ? 'ai' : 'player';
+  const statics = computeStatics(state);
+  const sideOf = (c) =>
+    (state.playerBattlefield || []).some(x => x.instanceId === c.instanceId) ? 'player' : 'ai';
+  const permanents = [
+    ...(state.aiBattlefield || []),
+    ...(state.playerBattlefield || [])
+  ].filter(c => {
+    const type = String(c.typeLine || '').toLowerCase();
+    if (!type.includes('creature') && !type.includes('planeswalker')) return false;
+    return canTarget(source, controller, c, sideOf(c), statics);
+  });
+  return [
+    {
+      label: `Deal ${amount} to the ${opponent === 'ai' ? 'AI' : 'player'}`,
+      muts: [{ type: 'CHANGE_LIFE', target: opponent === 'player' ? 'Player' : 'AI', amount: -amount }]
+    },
+    // ONE mutation for both permanent types: DAMAGE_CREATURE dispatches on the
+    // victim's type and takes loyalty off a walker per CR 306.8 (0.6.4 J2).
+    ...permanents.map(c => ({
+      label: `Deal ${amount} to "${c.name}"`,
+      muts: [{ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount, sourceName: source?.name }]
+    })),
+    {
+      label: `Deal ${amount} to yourself`,
+      muts: [{ type: 'CHANGE_LIFE', target: controller === 'player' ? 'Player' : 'AI', amount: -amount }]
+    }
+  ];
+};
+
+export const resolveScriptedItem = (state, item, rawCtx = {}) => {
+  const popStack = (fromState) => ({
+    ...fromState,
+    stack: (fromState.stack || []).filter(s => s.instanceId !== item.instanceId)
+  });
+  const controller = item.controller;
+  const card = item.card;
+  // 0.7.9 X6 — flashback's exile-on-resolution rides the STACK ITEM (never the
+  // card object, which is how a stamp outlives its zone and becomes a re-cast
+  // loop). Folding it into ctx here means every `applyMutations` call below
+  // carries it without each one having to remember, and the disposal fallback
+  // in mutations.js is the single place that reads it.
+  const ctx = item.exileOnResolve ? { ...rawCtx, exileOnResolve: true } : rawCtx;
+
+  // 0.6.3 H5 — an ability on the stack is not a CARD. Its stack item wraps a
+  // synthetic "<source> Ability" with typeLine 'Activated Ability', and putting
+  // that in a graveyard leaves a phantom that inflates the count and becomes the
+  // zone widget's preview card. Tabletop.jsx:2052 has had this guard on its own
+  // resolution path all along; these two branches never got it, and 0.6.3 H4
+  // made the fizzle branch newly reachable — an AI ability aimed at a creature
+  // that has since put on Lightning Greaves now fizzles rather than resolving.
+  const isRealCard = !!card && !card.isAbility && !card.isTrigger &&
+    card.typeLine !== 'Activated Ability' && card.typeLine !== 'Triggered Ability';
+  const toGrave = (popped) => {
+    if (!isRealCard) return {};
+    // 0.7.9 X6 — CR 702.34a replaces the destination WHEREVER the card would
+    // go, counter and fizzle included. This is the site a reviewer finds and
+    // the one that looks least like the others: a countered flashback spell
+    // returning to the graveyard is castable again, which is the same
+    // unbounded loop by a quieter route.
+    const owner = ownerOf(card, controller);
+    if (item.exileOnResolve) {
+      const exKey = owner === 'player' ? 'playerExile' : 'aiExile';
+      return { [exKey]: [...(popped[exKey] || []), card] };
+    }
+    const graveKey = owner === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+    return { [graveKey]: [...(popped[graveKey] || []), card] };
+  };
+  const graveNote = isRealCard ? (item.exileOnResolve ? ' Is exiled (flashback).' : ' Moves to Graveyard.') : '';
+
+  // Countered spells fizzle straight to the graveyard
+  if (item.countered) {
+    const popped = popStack(state);
+    return {
+      handled: true,
+      state: {
+        ...popped,
+        ...toGrave(popped),
+        logHistory: [...popped.logHistory, `"${card.name}" (on the Stack) is countered and does not resolve.${graveNote}`]
+      }
+    };
+  }
+
+  // Fizzle: every chosen target is gone/illegal → spell does nothing
+  if (allTargetsInvalid(state, item)) {
+    const popped = popStack(state);
+    return {
+      handled: true,
+      state: {
+        ...popped,
+        ...toGrave(popped),
+        logHistory: [...popped.logHistory, `[Fizzle] "${card.name}" resolves with no legal targets and does nothing.${graveNote}`]
+      }
+    };
+  }
+
+  // Scripted effect?
+  const entry = matchEffect(card);
+  if (entry) {
+    // Probe without mutating: requests mean the UI must gather input first
+    const result = entry.resolve({ state, item, controller, ctx });
+    if (result.requests && result.requests.length > 0) {
+      return { handled: true, requests: result.requests };
+    }
+    const popped = popStack(state);
+    const next = applyMutations(popped, result.mutations || [], controller, {
+      ...ctx,
+      resolvingCard: card
+    });
+    return { handled: true, state: next };
+  }
+
+  // 0.6.0 E7 — a compiled TRIGGER that targets (Noxious Gearhulk). It was
+  // stacked because inline emission cannot ask for a target; here the target
+  // rides the item (the player picked through the existing click flow) or,
+  // for the AI, is chosen now — first legal on the opponent's side. Only the
+  // sole-targeted-atom, fully-readable shape: like search and modal, a
+  // clause this rung cannot faithfully order stays on the enactor.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const abilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const targetedAbility = abilities.find(a => triggerTargetSpec(a) &&
+      !(a.effects || []).some(e => e.kind === 'unparsed' || e.kind === 'chooseOne'));
+    if (targetedAbility) {
+      const spec = triggerTargetSpec(targetedAbility);
+      let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      if (targetId) {
+        const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+        const target = everywhere.find(c => c.instanceId === targetId);
+        const tSide = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+        if (!target || !spec.legal(target) ||
+            !canTarget(original, controller, target, tSide, computeStatics(state))) targetId = null;
+      }
+      if (!targetId && controller !== 'player') {
+        const oppField = state.playerBattlefield || [];
+        const trigStatics = computeStatics(state);
+        const pick = oppField.find(c => spec.legal(c) && canTarget(original, controller, c, 'player', trigStatics));
+        if (pick) targetId = pick.instanceId;
+      }
+      if (!targetId && controller === 'player' && !ctx.skipTargeting) {
+        // The Tabletop ask-flow owns the question — it enters click-to-target
+        // and re-resolves with targetCardId on the item (Esc arrives here as
+        // ctx.skipTargeting, which for an optional target means declined).
+        return { handled: false };
+      }
+      if (targetId || spec.optional) {
+        const muts = toMutations(targetedAbility, { controller, sourceCard: original, targetId, state });
+        const popped = popStack(state);
+        const line = targetId
+          ? `[Trigger] "${original.name}": ${targetedAbility.effectText || targetedAbility.raw}`
+          : `[Trigger] "${original.name}": no target chosen — the optional effect is declined.`;
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, line] },
+          muts, controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      return { handled: false };
+    }
+  }
+
+  // 0.6.0 E8 — the controller pay-gate ("you may pay {2} / discard two.
+  // If you do, <effect>"), for SPELLS (Thrilling Discovery) and stacked
+  // TRIGGERS (Mirrorworks) alike. The player gets a request; the AI pays
+  // whenever it can (the payoff is why the card is printed). Declining
+  // applies the pre-atoms only and says so — a decline is an answer, never
+  // silence.
+  {
+    let gateAbility = null;
+    let subject = null;
+    if (!card.isAbility && !card.isTrigger) {
+      const spells = compiledSpellEffects(card);
+      if (spells.length === 1 && solePayGateShape(spells[0])) gateAbility = spells[0];
+    } else if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+      subject = item.triggerContext.subject || null;
+      // The TRIGGERING card is the subject — not the listener: an "another
+      // artifact you control enters" trigger correctly excludes itself, so
+      // passing the listener as its own subject would refuse the match. The
+      // snapshot has no instanceId; give it a synthetic one so the
+      // excludesSelf check compares against something that is never equal.
+      const pseudoSubject = subject
+        ? { ...subject, instanceId: '__pay_gate_subject__' }
+        : card.originalCard;
+      const abilities = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
+        controller, subjectController: controller, subject: pseudoSubject, state
+      });
+      gateAbility = abilities.find(a => solePayGateShape(a)) || null;
+    }
+    if (gateAbility) {
+      const shape = solePayGateShape(gateAbility);
+      const sourceCard = card.originalCard || card;
+      const mctx = { controller, sourceCard, targetId: null, state, subject };
+      const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
+      const gateCost = shape.gate.manaCost ? parseManaCost(shape.gate.manaCost) : null;
+      const costLabel = shape.gate.manaCost
+        ? `pay ${shape.gate.manaCost}`
+        : `discard ${shape.gate.discard} card(s)`;
+
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'payGate',
+            sourceCardName: sourceCard.name,
+            // 0.7.4 review — the payoff's SELF references (grantKeywordsSelf,
+            // counters on "this creature") resolve through ctx.sourceCard; a
+            // null there is a paid cost with a vanished payoff. The mayGate
+            // request has carried this since it was built.
+            sourceCard,
+            manaCost: shape.gate.manaCost || null,
+            discard: shape.gate.discard || null,
+            costLabel,
+            preMutations,
+            thenEffects: shape.then,
+            subject
+          }]
+        };
+      }
+
+      // AI: pay when it can. Mana comes from pool + untapped sources; the
+      // taps land directly, the way every mana payment outside a cast does.
+      const popped = popStack(state);
+      let updated = popped;
+      let paid = false;
+      if (gateCost) {
+        const payment = solveManaPayment(gateCost, state.aiManaPool, state.aiBattlefield || [], 0,
+          { battlefield: state.aiBattlefield || [], staticsMap: computeStatics(state),
+            allowTokenSelfSac: true });   // 0.7.3 S5 — second pass only
+        if (payment.ok) {
+          paid = true;
+          const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
+          const newPool = { ...popped.aiManaPool };
+          MANA_COLORS.forEach(color => {
+            newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
+          });
+          updated = applyTapPlanSacrifices({
+            ...popped,
+            aiBattlefield: (popped.aiBattlefield || []).map(c =>
+              tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c),
+            aiManaPool: newPool,
+            logHistory: [...popped.logHistory, `AI pays ${formatManaCost(gateCost)} for "${sourceCard.name}".`]
+          }, payment.tapPlan, 'ai', ctx);
+        }
+      } else if (shape.gate.discard) {
+        paid = (state.aiHand || []).length >= shape.gate.discard;
+      }
+      const muts = [...preMutations];
+      if (paid && shape.gate.discard) {
+        muts.push({ type: 'DISCARD', controller: 'ai', amount: shape.gate.discard });
+      }
+      if (paid) muts.push(...toMutations({ effects: shape.then }, mctx));
+      const line = paid
+        ? `[Pay-gate] "${sourceCard.name}": AI pays (${costLabel}).`
+        : `[Pay-gate] "${sourceCard.name}": AI declines (${costLabel}).`;
+      const next = applyMutations(
+        { ...updated, logHistory: [...updated.logHistory, line] },
+        muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.7.3 S7 — the may-gate ("you may <effect>", no payment), the payGate's
+  // free sibling, for stacked TRIGGERS. The funnel refuses optional atoms
+  // inline, so every compiled may arrives here; the player gets a real
+  // yes/no, and the AI judges the ACTUAL emitted board change rather than
+  // the text — accept by default (the payoff is why the card is printed),
+  // decline when the mutations land on its own side, which is exactly the
+  // two measured violations (Vrondiss's self-damage; Frilled Mystic
+  // countering the AI's own spell).
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const subject0 = item.triggerContext.subject || null;
+    const pseudoSubject = subject0
+      ? { ...subject0, instanceId: '__may_gate_subject__' }
+      : original;
+    // Two subject framings, because the snapshot cannot serve both scopes:
+    // a SELF trigger (Frilled Mystic's ETB) matches only when the subject IS
+    // the original card, while an observer trigger's excludesSelf needs a
+    // subject whose instanceId is never the listener's. Try the original
+    // first, the pseudo second — no card in the corpus carries both shapes
+    // on one event.
+    let mgAbility = null;
+    for (const subj of [original, pseudoSubject]) {
+      const matched = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+        controller, subjectController: controller, subject: subj, state
+      });
+      mgAbility = matched.find(a => soleMayGateShape(a)) || null;
+      if (mgAbility) break;
+    }
+    if (mgAbility) {
+      const shape = soleMayGateShape(mgAbility);
+      const mctx = { controller, sourceCard: original, targetId: null, state,
+        subject: subject0, damage: item.triggerContext.payload?.damage };
+      const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
+      const effectText = mgAbility.effectText || mgAbility.raw || '';
+      // 0.7.7 O3 — a may whose payoff is a graveyard recursion is served by
+      // opening the existing picker, not by emitting: `toMutations` has never
+      // had a case for `regrowth`/`reanimate` and returns [] for them, which
+      // is why the may had to be marked rung-only. The atom rides the request
+      // and the completion handler opens the pick — the 0.7.4 T2 rider shape.
+      const pickerAtom = shape.may.find(e => MAY_GATE_PICKER_KINDS.includes(e.kind)) || null;
+
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'mayGate',
+            sourceCardName: original.name,
+            sourceCard: original,
+            effectText,
+            preMutations,
+            mayEffects: shape.may,
+            ...(pickerAtom ? { pickerAtom } : {}),
+            subject: subject0
+          }]
+        };
+      }
+
+      // The AI's half of the same payoff. Its pool must be read AFTER
+      // `preMutations` land — Overlord's own mill four is what puts four new
+      // legal choices in the graveyard, and a pool built from the pre-mill
+      // state offers the wrong cards (CR: the mill resolves first).
+      if (pickerAtom) {
+        const popped = popStack(state);
+        const milled = applyMutations(popped, preMutations, controller, { ...ctx, resolvingCard: card });
+        const graveKey = 'aiGraveyard';
+        const filter = pickerAtom.filter && pickerAtom.filter !== 'card' ? pickerAtom.filter : null;
+        const pool = (milled[graveKey] || []).filter(c => !filter || matchesFilter(c, filter, original));
+        if (pool.length === 0) {
+          return { handled: true, state: { ...milled, logHistory: [...milled.logHistory,
+            `[May] "${original.name}": AI declines — nothing in its graveyard matches ${filter || 'the clause'}.`] } };
+        }
+        const best = [...pool].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+        const toBattlefield = pickerAtom.kind === 'reanimate';
+        return {
+          handled: true,
+          state: applyMutations(
+            { ...milled, logHistory: [...milled.logHistory,
+              `[May] "${original.name}": AI takes it — returns "${best.name}" from its graveyard to its ${toBattlefield ? 'battlefield' : 'hand'}.`] },
+            [{ type: 'MOVE_CARD', cardId: best.instanceId, to: toBattlefield ? 'battlefield' : 'hand', controller: 'ai' }],
+            controller, { ...ctx, resolvingCard: card })
+        };
+      }
+
+      // 0.7.7 H3 — the same two-step the player path takes: a "then if …" tail
+      // is judged against the state its own siblings just made, not the state
+      // the rung started in. `harmsSelf` reads the HEAD's mutations, which is
+      // the right pool for it — a conditional payoff the AI cannot evaluate
+      // yet is not what makes taking a may a blunder.
+      const { head: mayHead, tail: mayTail } = splitAtCondition(shape.may);
+      const muts = toMutations({ effects: mayHead }, mctx);
+      const itemBelow = (state.stack || []).filter(si => si.instanceId !== item.instanceId).slice(-1)[0] || null;
+      // Damage to its own creature is USUALLY the blunder (the measured
+      // violation) — EXCEPT when the damaged creature's own text pays for
+      // being dealt damage (Vrondiss's enrage feeds his Dragon Spirits;
+      // declining would be the AI refusing its own commander's engine).
+      const enragePays = (m) => m.type === 'DAMAGE_CREATURE' &&
+        (state.aiBattlefield || []).some(c => c.instanceId === m.cardId &&
+          /when(?:ever)?\s.{0,40}(?:is\s)?dealt\s\S{0,10}\s?damage/i.test(c.rulesText || ''));
+      const harmsSelf = muts.some(m =>
+        (m.type === 'DAMAGE_CREATURE' && !enragePays(m) && (state.aiBattlefield || []).some(c => c.instanceId === m.cardId)) ||
+        (m.type === 'CHANGE_LIFE' && String(m.target || '').toLowerCase() === 'ai' && (m.amount || 0) < 0) ||
+        // an untargeted counter counters the item below this trigger; with
+        // nothing below, or the AI's own spell below, taking it is a blunder
+        (m.type === 'COUNTER_STACK_ITEM' && !m.stackItemId && (!itemBelow || itemBelow.controller === 'ai')));
+      const popped = popStack(state);
+      const line = harmsSelf
+        ? `[May] "${original.name}": AI declines — ${effectText}`
+        : `[May] "${original.name}": AI takes it — ${effectText}`;
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, line] },
+        harmsSelf ? preMutations : [...preMutations, ...muts],
+        controller, { ...ctx, resolvingCard: card });
+      if (harmsSelf || mayTail.length === 0) return { handled: true, state: next };
+      return {
+        handled: true,
+        state: applyMutations(next,
+          toMutations({ effects: mayTail }, { ...mctx, state: next }),
+          controller, { ...ctx, resolvingCard: card })
+      };
+    }
+  }
+
+  // 0.6.0 E8b — the opponent's keep-sacrifice choice (Archfiend of
+  // Depravity: "that player chooses up to two creatures they control, then
+  // sacrifices the rest"). The AUDIENCE is the step player — the opponent
+  // of the trigger's controller. An AI audience keeps its biggest; a player
+  // audience gets the picker. Sacrifices go through MOVE_CARD, so `dies`
+  // fires for every casualty (architecture rule 2).
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    // An "each opponent's …" trigger was stacked on the OPPONENT's step: the
+    // step owner (subjectController, per the D2 per-ability scoping) is the
+    // opponent of the trigger's controller, who is also the audience.
+    const stepOwner = controller === 'player' ? 'ai' : 'player';
+    const abilities = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
+      controller, subjectController: stepOwner, subject: card.originalCard, state
+    });
+    const ksAbility = abilities.find(a => soleKeepSacrifice(a));
+    if (ksAbility) {
+      const ks = soleKeepSacrifice(ksAbility);
+      const audience = controller === 'player' ? 'ai' : 'player';
+      const fieldKey = audience === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      // 0.6.7 M2 — the shared pool answer, and the filter is not always
+      // `creature`: Earth-Cult Elemental says `permanent`.
+      const filter = ks.filter || 'creature';
+      const pool = sacrificePool(state[fieldKey], filter);
+      const going = sacrificeCountFor(ks, pool.length);
+
+      // 0.6.7 M2b — "each PLAYER" also takes the controller's own side. Their
+      // half is settled here and now, by the same policy the AI audience uses,
+      // BEFORE the audience is asked anything: it is one simultaneous action, and
+      // deferring it would make the controller's loss depend on what the audience
+      // picked. Only one side is ever ASKED, so no second modal is chained —
+      // which is the hazard 0.6.0 E8c paid for.
+      if (going <= 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${card.originalCard.name}": ${audience.toUpperCase()} controls ${pool.length} ${filter}(s) — nothing is sacrificed.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+
+      if (audience === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'keepSacrifice',
+            // Both printings travel, so the modal can ask the question the CARD
+            // asks — "choose one to sacrifice" reads nothing like "choose four
+            // to keep", even when they are the same decision.
+            keep: Number.isFinite(ks.sacrifice) ? null : ks.keep,
+            sacrifice: Number.isFinite(ks.sacrifice) ? ks.sacrifice : null,
+            filter,
+            sourceCardName: card.originalCard.name
+          }]
+        };
+      }
+
+      // AI audience: keep the biggest, sacrifice the rest — which for the
+      // sacrifice printing means giving up its WEAKEST, the same policy read
+      // from the other end.
+      const byPower = [...pool].sort((a, b) =>
+        (parseInt(b.power, 10) || 0) - (parseInt(a.power, 10) || 0));
+      const doomed = byPower.slice(pool.length - going);
+      const muts = doomed
+        .map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: audience }));
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${card.originalCard.name}": AI sacrifices ${doomed.map(c => `"${c.name}"`).join(', ')}.`] },
+        muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E7b — trigger effects aimed at ANY target or a target PLAYER
+  // (Terror of the Peaks, Flayer of the Hatebound, Bloodgift Demon). The
+  // choice rides the Z5 chooseOne channel — labels plus per-option
+  // mutations — so no new UI exists to drift. The AI answers by policy:
+  // damage goes to the opponent's face, a draw-and-lose targets itself.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const subj = item.triggerContext.subject || null;
+    const pseudo = subj ? { ...subj, instanceId: '__e7b_subject__' } : original;
+    const e7bAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: pseudo, state
+    });
+    const e7bPick = e7bAbilities
+      .map(a => ({ a, atom: (a.effects || []).length === 1 ? a.effects[0] : null }))
+      .find(x => x.atom &&
+        (x.atom.kind === 'damageSubjectPower' || x.atom.kind === 'targetPlayerDrawLose' ||
+          // 0.6.4 J3 — flat "any target" damage: Outpost Siege, Sanguinary Priest.
+          (x.atom.kind === 'damage' && soleAnyTargetDamage(x.a)) ||
+          // 0.6.8 N2 — "add one mana of any color" (Lotus Cobra's landfall).
+          (x.atom.kind === 'mana' && soleAnyColorMana(x.a))) &&
+        // The SAME served-shape answer the report uses — a zone-qualified
+        // mis-firing trigger (Flayer) must not be executed with confidence.
+        decisionServedTrigger(x.a));
+    if (e7bPick) {
+      const { atom } = e7bPick;
+
+      // 0.6.8 N2 — "add one mana of any color". The COLOUR is the decision, and
+      // it rides the chooseOne channel so the step funnel holds until it is
+      // answered: a mana trigger the game walks over adds nothing, which is
+      // precisely what a player reported as "the AI wastes its Lotus Cobra".
+      const anyColor = atom.kind === 'mana' ? soleAnyColorMana(e7bPick.a) : null;
+      if (anyColor) {
+        const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+        const n = anyColor.amount;
+        const options = Object.entries(COLOR_NAMES).map(([sym, name]) => ({
+          label: `Add ${n}×{${sym}} (${name})`,
+          muts: [{ type: 'ADD_MANA', controller, mana: { [sym]: n } }]
+        }));
+        if (controller === 'player') {
+          return {
+            handled: true,
+            requests: [{
+              type: 'chooseOne', who: 'player', sourceCardName: original.name,
+              labels: options.map(o => o.label), min: 1, max: 1,
+              optionMutations: options.map(o => o.muts)
+            }]
+          };
+        }
+        // The AI takes the colour its own cards want most — reproducible, and
+        // the same policy shape `defaultAsEntersAnswer` uses.
+        const pick = preferredManaColor(state, controller);
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI adds ${n}×{${pick}}.`] },
+          [{ type: 'ADD_MANA', controller, mana: { [pick]: n } }],
+          controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+
+      // 0.6.4 J3 — flat "any target" damage on a trigger. The source is the
+      // card itself ("this enchantment deals 1 damage"), unlike the
+      // subject-power shape below.
+      const flatAny = atom.kind === 'damage' ? soleAnyTargetDamage(e7bPick.a) : null;
+      if (flatAny) {
+        const anyAmount = anyTargetDamageAmount(flatAny, state, controller);
+        if (!(anyAmount > 0)) {
+          // A counted X of zero is a real answer, not a refusal: the trigger
+          // resolved and dealt nothing. Same arm damageSubjectPower uses.
+          const popped = popStack(state);
+          const next = applyMutations(
+            { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no damage to deal.`] },
+            [], controller, { ...ctx, resolvingCard: card });
+          return { handled: true, state: next };
+        }
+        const options = anyTargetDamageOptions(state, {
+          source: original, controller, amount: anyAmount
+        });
+        if (controller === 'player') {
+          return {
+            handled: true,
+            requests: [{
+              type: 'chooseOne', who: 'player', sourceCardName: original.name,
+              labels: options.map(o => o.label), min: 1, max: 1,
+              optionMutations: options.map(o => o.muts)
+            }]
+          };
+        }
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI deals ${anyAmount} to the player.`] },
+          options[0].muts, controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+
+      if (atom.kind === 'damageSubjectPower') {
+        const amount = parseInt(subj?.power, 10);
+        if (!Number.isFinite(amount) || amount <= 0) {
+          const popped = popStack(state);
+          const next = applyMutations(
+            { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no damage to deal.`] },
+            [], controller, { ...ctx, resolvingCard: card });
+          return { handled: true, state: next };
+        }
+        // The damage source is the SUBJECT — "IT deals damage equal to its
+        // power" is the creature that entered, not Warstorm Surge.
+        const options = anyTargetDamageOptions(state, {
+          source: subj || original, controller, amount
+        });
+        if (controller === 'player') {
+          return {
+            handled: true,
+            requests: [{
+              type: 'chooseOne', who: 'player', sourceCardName: original.name,
+              labels: options.map(o => o.label), min: 1, max: 1,
+              optionMutations: options.map(o => o.muts)
+            }]
+          };
+        }
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI deals ${amount} to the player.`] },
+          options[0].muts, controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+
+      // targetPlayerDrawLose — Bloodgift Demon.
+      const drawLoseFor = (side) => [
+        { type: 'DRAW_CARDS', controller: side, amount: atom.draw },
+        { type: 'CHANGE_LIFE', target: side === 'player' ? 'Player' : 'AI', amount: -atom.lose }
+      ];
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne', who: 'player', sourceCardName: original.name,
+            labels: [
+              `You draw ${atom.draw} and lose ${atom.lose} life`,
+              `The AI draws ${atom.draw} and loses ${atom.lose} life`
+            ],
+            min: 1, max: 1,
+            optionMutations: [drawLoseFor('player'), drawLoseFor('ai')]
+          }]
+        };
+      }
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI targets itself.`] },
+        drawLoseFor('ai'), controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E8c — Oildeep Gearhulk's peek-and-pick: the controller looks at
+  // the opponent's hand and may choose a card; the chosen card's owner
+  // discards it, then draws. "Target player" degenerates to the opponent in
+  // heads-up — the only pick worth offering. The player's choice rides game
+  // state (pendingCardPick) so the step funnel holds and an autosave
+  // resumes it; the AI takes the highest-mana-value card by policy.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const hpAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const hpAbility = hpAbilities.find(a => soleHandPeekPick(a) && decisionServedTrigger(a));
+    if (hpAbility) {
+      const shape = soleHandPeekPick(hpAbility);
+      const opponent = controller === 'player' ? 'ai' : 'player';
+      const oppHand = opponent === 'player' ? (state.playerHand || []) : (state.aiHand || []);
+      if (oppHand.length === 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": the ${opponent === 'ai' ? 'AI' : 'player'}'s hand is empty — nothing to choose.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick',
+            zone: 'aiHand',
+            count: 1, min: 0,
+            action: 'discardThenDraw', draw: shape.draw,
+            sourceCardName: original.name
+          }]
+        };
+      }
+      const pick = [...oppHand].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const muts = [
+        { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' },
+        ...(shape.draw > 0 ? [{ type: 'DRAW_CARDS', controller: opponent, amount: shape.draw }] : [])
+      ];
+      const drawNote = shape.draw > 0
+        ? `; you draw ${shape.draw === 1 ? 'a card' : `${shape.draw} cards`}` : '';
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI looks at your hand and chooses "${pick.name}" — discarded${drawNote}.`] },
+        muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E8c — Combustible Gearhulk's punisher: the TARGET OPPONENT either
+  // lets the controller draw, or makes them mill and takes damage equal to
+  // the milled cards' total mana value. The mill outcome is precomputed —
+  // the top of the library cannot change while the choice is open — but the
+  // player-facing label hides the number: the opponent chooses blind, as
+  // printed. Damage to a player is CHANGE_LIFE, the E7b limitation.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const punAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const punAbility = punAbilities.find(a => solePunisher(a) && decisionServedTrigger(a));
+    if (punAbility) {
+      const shape = solePunisher(punAbility);
+      const opponent = controller === 'player' ? 'ai' : 'player';
+
+      // 0.7.15 ZJ — the PRE-ATOMS, and they must land before anything is
+      // measured. The card's own "Then" says so: Palantír of Orthanc puts an
+      // influence counter on itself and scries 2, and X counts the counter this
+      // very trigger just added. Staged on a scratch state so both the counter
+      // read and the mill preview see the post-scry library; the mutations
+      // themselves are prepended to BOTH option lists, never applied here.
+      //
+      // Prepended rather than carried in a `preMutations` field because the
+      // chooseOne handler does not read one — a field would be silently
+      // dropped, and the pre-atoms lost on whichever branch the player picks.
+      const mctx = { controller, sourceCard: original, targetId: null, state };
+      const pre = shape.pre?.length ? toMutations({ effects: shape.pre }, mctx) : [];
+      const staged = pre.length ? applyMutations(state, pre, controller, ctx) : state;
+      const liveSource = (controller === 'ai' ? staged.aiBattlefield : staged.playerBattlefield)
+        ?.find(c => c.instanceId === original.instanceId) || original;
+      const millN = shape.millFromCounters
+        ? (normalizeCounters(liveSource)[shape.millFromCounters] || 0)
+        : shape.mill;
+      // Never invent a number. A counter-derived mill this rung cannot read is
+      // a refusal, not a zero — the card drops to the enactor intact.
+      if (!Number.isFinite(millN)) return { handled: false };
+
+      const ctlLib = controller === 'player' ? (staged.playerLibrary || []) : (staged.aiLibrary || []);
+      const milled = ctlLib.slice(0, millN);
+      const mv = milled.reduce((s, c) => s + (c.cmc || 0), 0);
+      const drawMuts = [{ type: 'DRAW_CARDS', controller, amount: shape.draw }];
+      const punishMuts = [
+        { type: 'MILL', controller, amount: millN },
+        ...(mv > 0 ? [{ type: 'CHANGE_LIFE', target: opponent === 'player' ? 'Player' : 'AI', amount: -mv }] : [])
+      ];
+      const who = controller === 'ai' ? 'the AI' : 'you';
+      const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+      if (opponent === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne', who: 'player', sourceCardName: original.name,
+            // 0.7.15 ZJ — pluralised, and worded as LIFE LOSS rather than
+            // damage: this rung has always emitted CHANGE_LIFE for both, and
+            // "draw 1 cards" was the reading the old label gave Palantír.
+            // Both labels name WHO acts, which is 0.7.13 ZA's rule — a
+            // decision label with an unowned "you" cost the player a game.
+            labels: [
+              `Let ${who} draw ${plural(shape.draw, 'card')}`,
+              `${who === 'the AI' ? 'The AI' : 'You'} mill${who === 'the AI' ? 's' : ''} ${millN}; you lose life equal to their total mana value`
+            ],
+            min: 1, max: 1,
+            optionMutations: [[...pre, ...drawMuts], [...pre, ...punishMuts]]
+          }]
+        };
+      }
+      // The AI decides. Policy: deny the draw unless its life is low enough
+      // that unknown damage (three cards at ~3 mana value each) could
+      // matter more than the opponent's cards.
+      const allowDraw = (state.aiLife || 0) <= 9;
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, allowDraw
+          ? `[Trigger] "${original.name}": AI allows the draw — you draw ${plural(shape.draw, 'card')}.`
+          : `[Trigger] "${original.name}": AI declines the draw — you mill ${millN} and lose life equal to their total mana value.`] },
+        [...pre, ...(allowDraw ? drawMuts : punishMuts)], controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E8c — Chaos Defiler's choose-and-destroy ("enters or dies"): the
+  // controller chooses a permanent per opponent; the random pick among a
+  // heads-up's single choice IS the chosen one. A CHOICE at resolution, not
+  // a target — canTarget is deliberately absent (no ward/hexproof). The
+  // destroy is MOVE_CARD → graveyard, the engine's single-destroy precedent
+  // (indestructible not honoured there — a documented engine-wide limit).
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const cdAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const cdAbility = cdAbilities.find(a => soleChooseDestroy(a) && decisionServedTrigger(a));
+    if (cdAbility) {
+      const shape = soleChooseDestroy(cdAbility);
+      const opponent = controller === 'player' ? 'ai' : 'player';
+      const oppField = opponent === 'player' ? (state.playerBattlefield || []) : (state.aiBattlefield || []);
+      const want = String(shape.filter || '').toLowerCase();
+      const typeWord = ['creature', 'artifact', 'enchantment', 'planeswalker'].find(t => want.includes(t));
+      const legal = (c) => {
+        const tl = String(c.typeLine || '').toLowerCase();
+        if (want.includes('nonland') && tl.includes('land')) return false;
+        return typeWord ? tl.includes(typeWord) : true;
+      };
+      const candidates = oppField.filter(legal);
+      if (candidates.length === 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": the ${opponent === 'ai' ? 'AI' : 'player'} controls no ${shape.filter} — nothing to destroy.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: 'aiBattlefield',
+            candidateIds: candidates.map(c => c.instanceId),
+            count: 1, min: 1, action: 'destroy',
+            label: `choose a ${shape.filter} the AI controls — it is destroyed`,
+            sourceCardName: original.name
+          }]
+        };
+      }
+      const pick = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI chooses your "${pick.name}" — destroyed.`] },
+        [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' }],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E8c — Demonic Junker: up to one TARGET creature per player. These
+  // are targets, so canTarget applies. The player's picks CHAIN — own side
+  // first (the counter rider hangs off an own casualty), then the AI's,
+  // each declinable. The AI destroys the player's biggest creature and
+  // declines its own side (forgoing the counters — a decline is an answer).
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const dpAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const dpAbility = dpAbilities.find(a => soleDestroyPerPlayer(a) && decisionServedTrigger(a));
+    if (dpAbility) {
+      const shape = soleDestroyPerPlayer(dpAbility);
+      const isCreature = (c) => String(c.typeLine || '').toLowerCase().includes('creature');
+      // Ward is a TAX the request channel cannot yet charge (the ward
+      // prompt lives in the click-to-target flow), so a warded cross-side
+      // creature is WITHHELD from the candidates rather than destroyed for
+      // free — under-powered, never cheaty, declared in the plan. Own-side
+      // targets owe no ward (it triggers on opponents' abilities only).
+      const dpStatics = computeStatics(state);
+      const sideCands = (side) => ((side === 'player' ? state.playerBattlefield : state.aiBattlefield) || [])
+        .filter(c => isCreature(c) && canTarget(original, controller, c, side, dpStatics) &&
+          (side === controller || wardCost(c, computeStatics(state)) === 0));
+      const theirsSide = controller === 'player' ? 'ai' : 'player';
+      const own = sideCands(controller);
+      const theirs = sideCands(theirsSide);
+      if (controller === 'player') {
+        if (own.length === 0 && theirs.length === 0) {
+          const popped = popStack(state);
+          const next = applyMutations(
+            { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no creature may be targeted — nothing is destroyed.`] },
+            [], controller, { ...ctx, resolvingCard: card });
+          return { handled: true, state: next };
+        }
+        const reqTheirs = theirs.length > 0 ? {
+          type: 'cardPick', zone: 'aiBattlefield',
+          candidateIds: theirs.map(c => c.instanceId),
+          count: 1, min: 0, action: 'destroy',
+          label: 'destroy up to one creature the AI controls',
+          sourceCardName: original.name
+        } : null;
+        const reqOwn = own.length > 0 ? {
+          type: 'cardPick', zone: 'playerBattlefield',
+          candidateIds: own.map(c => c.instanceId),
+          count: 1, min: 0, action: 'destroy',
+          rider: { counters: shape.counters, sourceId: original.instanceId },
+          label: `destroy up to one creature YOU control (a casualty of your own puts ${shape.counters} +1/+1 counters on "${original.name}")`,
+          sourceCardName: original.name,
+          ...(reqTheirs ? { then: reqTheirs } : {})
+        } : null;
+        return { handled: true, requests: [reqOwn || reqTheirs] };
+      }
+      const muts = [];
+      const notes = [];
+      if (theirs.length > 0) {
+        const pick = [...theirs].sort((a, b) => (parseInt(b.power, 10) || 0) - (parseInt(a.power, 10) || 0))[0];
+        muts.push({ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' });
+        notes.push(`destroys your "${pick.name}"`);
+      } else {
+        notes.push('finds no creature of yours to target');
+      }
+      notes.push('declines to destroy its own');
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI ${notes.join(' and ')}.`] },
+        muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E8c-3 — Burning-Rune Demon's split search: the controller may
+  // search for exactly two differently named cards; the OPPONENT chooses
+  // which reaches the hand, the other goes to the graveyard. Two deciders,
+  // two channels: the player's search runs through LibrarySearchModal (the
+  // 'reveal' slot — exact two, distinct names, the printed name excluded),
+  // the opponent's split rides the Z5 chooseOne with both outcomes
+  // precomputed. The AI's split policy lives in the search-completion
+  // handler: the LOWER mana value reaches the hand.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const ssAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const ssAbility = ssAbilities.find(a => soleSearchSplit(a) && decisionServedTrigger(a));
+    if (ssAbility) {
+      const shape = soleSearchSplit(ssAbility);
+      const notName = String(shape.notNamed || '').toLowerCase();
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'search', who: 'player',
+            sourceCardName: original.name,
+            cardFilter: { any: true, notName: shape.notNamed, distinctNames: true },
+            slotConfig: [{ id: 'reveal', label: 'Reveal — the AI chooses which goes to your hand', count: 2, exact: true }],
+            optional: shape.optional
+          }]
+        };
+      }
+      // The AI searches by policy: its two biggest differently named legal
+      // cards. Fewer than two distinct names → the optional search is
+      // declined with a log line, never silence (and no shuffle — the
+      // library was never searched).
+      const legal = (state.aiLibrary || []).filter(c => String(c.name || '').toLowerCase() !== notName);
+      const sorted = [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0));
+      const first = sorted[0];
+      const second = sorted.find(c => first && c.name !== first.name);
+      if (!first || !second) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI cannot find two differently named cards — the search is declined.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      const splitMuts = (toHand, toGrave) => [
+        { type: 'MOVE_CARD', cardId: toHand.instanceId, to: 'hand', controller: 'ai' },
+        { type: 'MOVE_CARD', cardId: toGrave.instanceId, to: 'graveyard', controller: 'ai' },
+        { type: 'SHUFFLE_LIBRARY', controller: 'ai' }
+      ];
+      return {
+        handled: true,
+        requests: [{
+          type: 'chooseOne', who: 'player', sourceCardName: original.name,
+          labels: [
+            `"${first.name}" to the AI's hand — "${second.name}" to its graveyard`,
+            `"${second.name}" to the AI's hand — "${first.name}" to its graveyard`
+          ],
+          min: 1, max: 1,
+          optionMutations: [splitMuts(first, second), splitMuts(second, first)]
+        }]
+      };
+    }
+  }
+
+  // 0.6.0 E9a — put a land from your hand onto the battlefield (Growth
+  // Spiral's back half; Cultivator Colossus' repeating opener). WHICH land
+  // is the decision: the player picks through pendingCardPick over the
+  // hand's lands (the dispatch applies the pre-atoms first, the pay-gate
+  // pattern, so Growth Spiral's draw happens and the spell reaches its
+  // graveyard before the question opens); the AI prefers a land whose name
+  // it does not already control. The Colossus repeats — pick, draw, fresh
+  // candidates — until a decline or a landless hand; the AI loops inline
+  // with a hard cap. An untapped put leaves `tapped` undefined so the
+  // land's own entry rules (shock, scry, Temple) still evaluate.
+  {
+    let plAbility = null;
+    let plShape = null;
+    let plRepeat = null;
+    if (!card.isAbility && !card.isTrigger) {
+      const spells = compiledSpellEffects(card);
+      if (spells.length === 1) {
+        plShape = solePutLandShape(spells[0]);
+        plAbility = plShape ? spells[0] : null;
+      }
+    } else if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+      const abilities = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
+        controller, subjectController: controller, subject: card.originalCard, state
+      });
+      plAbility = abilities.find(a => soleLandRepeat(a) && decisionServedTrigger(a)) || null;
+      if (plAbility) plRepeat = soleLandRepeat(plAbility);
+      if (!plAbility) {
+        plAbility = abilities.find(a => solePutLandShape(a) && decisionServedTrigger(a)) || null;
+        if (plAbility) plShape = solePutLandShape(plAbility);
+      }
+    }
+    if (plAbility && (plShape || plRepeat)) {
+      const sourceCard = card.originalCard || card;
+      const tapped = plRepeat ? plRepeat.tapped : plShape.tapped;
+      const pre = plShape?.pre?.length
+        ? toMutations({ effects: plShape.pre }, { controller, sourceCard, targetId: null, state })
+        : [];
+      const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
+      const handKey = controller === 'player' ? 'playerHand' : 'aiHand';
+      const lands = (state[handKey] || []).filter(isLand);
+      if (controller === 'player') {
+        // A pre-atom draw can put a NEW land in hand (Growth Spiral's whole
+        // point), so a landless pre-draw hand only short-circuits when the
+        // pre cannot add cards; otherwise the pick opens and shows a live
+        // pool. The pool is a FILTER (`filterTypes`), not frozen ids — the
+        // dispatch applies the draw before the modal reads the hand.
+        const preCanDraw = pre.some(m => m.type === 'DRAW_CARDS');
+        if (lands.length === 0 && !preCanDraw) {
+          const popped = popStack(state);
+          const next = applyMutations(
+            { ...popped, logHistory: [...popped.logHistory, `[Resolve] "${sourceCard.name}": no land in hand to put.`] },
+            pre, controller, { ...ctx, resolvingCard: card });
+          return { handled: true, state: next };
+        }
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: 'playerHand',
+            filterTypes: ['land'],
+            count: 1, min: 0,
+            action: plRepeat ? 'putLandRepeat' : 'putToBattlefield',
+            tapped: !!tapped,
+            preMutations: pre,
+            label: `put a land from your hand onto the battlefield${tapped ? ' tapped' : ''}${plRepeat ? ' — then draw a card and repeat' : ''}`,
+            sourceCardName: sourceCard.name
+          }]
+        };
+      }
+      // AI: apply the pre-atoms (with resolvingCard, so a spell reaches its
+      // graveyard even when pre is empty), then put — looping for the
+      // Colossus, capped far above any real hand.
+      let cur = popStack(state);
+      cur = applyMutations(
+        { ...cur, logHistory: [...cur.logHistory, `[Resolve] "${sourceCard.name}": AI resolves the put-land effect.`] },
+        pre, controller, { ...ctx, resolvingCard: card });
+      let guard = 0;
+      for (;;) {
+        const handNow = (cur.aiHand || []).filter(isLand);
+        if (handNow.length === 0) {
+          if (guard === 0) cur = { ...cur, logHistory: [...cur.logHistory, 'AI has no land in hand to put.'] };
+          break;
+        }
+        // Never draw into a deck-out: an empty library ends the loop (the
+        // put is optional — declining is the sane policy, and logged).
+        if (plRepeat && (cur.aiLibrary || []).length === 0) {
+          cur = { ...cur, logHistory: [...cur.logHistory, 'AI stops — its library is empty.'] };
+          break;
+        }
+        const fielded = new Set((cur.aiBattlefield || []).map(c => c.name));
+        const pick = handNow.find(c => !fielded.has(c.name)) || handNow[0];
+        const muts = [
+          { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'battlefield', controller: 'ai', ...(tapped ? { tapped: true } : {}) },
+          ...(plRepeat ? [{ type: 'DRAW_CARDS', controller: 'ai', amount: plRepeat.draw }] : [])
+        ];
+        cur = applyMutations(
+          { ...cur, logHistory: [...cur.logHistory, `AI puts "${pick.name}" onto the battlefield${tapped ? ' tapped' : ''}${plRepeat ? ' and draws a card' : ''}.`] },
+          muts, controller, { ...ctx });
+        if (!plRepeat || ++guard > 30) break;
+      }
+      return { handled: true, state: cur };
+    }
+  }
+
+  // 0.6.0 E10a — the villainous choice (CR 701.39): the FACING opponent
+  // picks between the two options. Rides the Z5 chooseOne channel when the
+  // player faces (the AI's Dr. Eggman). The pre-atoms (Eggman's draw) ride
+  // INSIDE both option mutation lists — they happen whichever is chosen.
+  // A put-from-hand option is the CONTROLLER's, precomputed by policy.
+  // The Valeyard's "an additional time" is declared deferred.
+  //
+  // 0.7.12 Z5 — the AI facing used to take option A unconditionally, described
+  // as "the option that costs it the least agency". That was true of Dr.
+  // Eggman, the one card the rung was built on, and it is a fact about the
+  // PRINTED ORDER rather than about the options. Davros prints them the other
+  // way round — A is "You draw a card", which is the VILLAIN's benefit — so the
+  // AI facing a player's Davros handed its opponent a card every time rather
+  // than discarding, the worst move available to it. The policy now reads what
+  // each option DOES; see `villainousCostToFacing`.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const vlAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const vlAbility = vlAbilities.find(a => soleVillainous(a) && decisionServedTrigger(a));
+    if (vlAbility) {
+      const shape = soleVillainous(vlAbility);
+      const facing = controller === 'player' ? 'ai' : 'player';
+      const mctx = { controller, sourceCard: original, targetId: null, state };
+      // 0.7.12 Z5 — Davros's qualifier: only an opponent who ACTUALLY lost that
+      // much life this turn faces the choice. Checked here rather than in the
+      // shape helper, which stays pure and reads no state, and against the
+      // `lifeLostThisTurn` tracker 0.6.7 M3 built. A trigger whose condition
+      // does not hold is refused by this rung and falls through — the pre-atoms
+      // carry their own conditional and will decline for the same reason.
+      const gate = shape.lostLifeAtLeast;
+      const facingLost = state?.lifeLostThisTurn?.[facing] ?? 0;
+      if (gate != null && facingLost < gate) return { handled: false };
+      const pre = shape.pre.length ? toMutations({ effects: shape.pre }, mctx) : [];
+      const compileOption = (atoms) => {
+        const out = [];
+        for (const a of atoms) {
+          const side = a.who === 'facingOpponent' ? facing : controller;
+          if (a.kind === 'discard') out.push({ type: 'DISCARD', controller: side, amount: a.amount || 1 });
+          else if (a.kind === 'draw') out.push({ type: 'DRAW_CARDS', controller: side, amount: a.amount || 1 });
+          else if (a.kind === 'life') out.push({ type: 'CHANGE_LIFE', target: side === 'player' ? 'Player' : 'AI', amount: a.amount });
+          else if (a.kind === 'putFromHand' && side === 'ai') {
+            // The AI controller's put — resolved at APPLY time against the
+            // live hand (PUT_FROM_HAND): the pre-draw riding this same
+            // option list may draw the very card that gets put.
+            out.push({ type: 'PUT_FROM_HAND', controller: 'ai', types: a.types || [], ...(a.tapped ? { tapped: true } : {}) });
+          }
+          else return null; // a combination this rung cannot serve — refuse whole
+        }
+        return out;
+      };
+      const aMuts = compileOption(shape.optA);
+      const bMuts = compileOption(shape.optB);
+      if (facing === 'player' && aMuts && bMuts) {
+        // 0.7.13 — SAY WHOSE "you" EACH OPTION MEANS.
+        //
+        // A villainous choice is printed in the CONTROLLER's second person, and
+        // the player facing it is the one reading. "You may put a Construct
+        // card from your hand onto the battlefield" is the AI's hand. Nothing
+        // on screen said so: `ModalChoiceModal` shows labels verbatim
+        // (ModalChoiceModal.jsx:8), which is right for a modal SPELL — where
+        // "you" IS the reader — and exactly inverted here.
+        //
+        // Reported from a live game, and it cost the player that game: shown
+        // "That player discards a card" against "you may put a … from your
+        // hand onto the battlefield", they took the second one twice, handing
+        // the AI a free Demonic Junker and a free 10/10 Metalwork Colossus.
+        // The AI board reached 18 permanents; the player went 30 -> 18 life.
+        //
+        // The actor is already known — `parseVillainousOption`
+        // (abilities.js:2479) tags the facing opponent's atoms `facingOpponent`
+        // — so nothing is re-derived, and the raw sentence is still shown
+        // beside the tag. It is PREFIXED rather than rewritten because
+        // arbitrary oracle text cannot be re-pronouned mechanically; every
+        // sibling chooseOne in this file hand-writes its labels and can afford
+        // to, and this one cannot.
+        const actorOf = (atoms) =>
+          atoms.some(a => a.who === 'facingOpponent') ? 'YOU' : 'THE AI';
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne', who: 'player', sourceCardName: original.name,
+            labels: [
+              `[${actorOf(shape.optA)}] ${shape.rawA}`,
+              `[${actorOf(shape.optB)}] ${shape.rawB}`
+            ],
+            min: 1, max: 1,
+            optionMutations: [[...pre, ...aMuts], [...pre, ...bMuts]]
+          }]
+        };
+      }
+      // 0.7.12 Z5 — the AI facing picks the cheaper option BY WHAT IT DOES.
+      // An option the rung cannot compile is not a choice it can take, so a
+      // null B still leaves A — which preserves the old invariant that a
+      // "you may put" B (the VILLAIN's benefit) is never granted.
+      if (facing === 'ai' && aMuts) {
+        const takeB = bMuts &&
+          villainousCostToFacing(shape.optB, facing, state) <
+          villainousCostToFacing(shape.optA, facing, state);
+        const chosen = takeB ? bMuts : aMuts;
+        const chosenRaw = takeB ? shape.rawB : shape.rawA;
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": the AI faces the villainous choice and takes "${chosenRaw}".`] },
+          [...pre, ...chosen], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+    }
+  }
+
+  // 0.6.0 E11a — Kroxa and Kunoros' reflexive graveyard gate (CR 603.12):
+  // may exile five from your graveyard; when you do, return a target
+  // creature card from it to the battlefield. WHICH five and WHICH
+  // creature are the controller's picks — a chained pendingCardPick over
+  // the graveyard (declining the gate skips the reflexive half:
+  // thenRequiresPick). Off-battlefield cards have no ward/hexproof
+  // (CR 115.10c), so the pick needs no canTarget. The AI pays when it can
+  // keep its best creature out of the exile.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const ggAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const ggAbility = ggAbilities.find(a => soleGraveyardGate(a) && decisionServedTrigger(a));
+    if (ggAbility) {
+      const shape = soleGraveyardGate(ggAbility);
+      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const gy = state[gyKey] || [];
+      if (gy.length < shape.exileCount) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": fewer than ${shape.exileCount} cards in the graveyard — the exile is declined.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: 'playerGraveyard',
+            count: shape.exileCount, min: 0,
+            action: 'exileCards',
+            thenRequiresPick: true,
+            label: `exile ${shape.exileCount} cards from your graveyard — when you do, return a ${shape.filter} card from it to the battlefield`,
+            sourceCardName: original.name,
+            then: {
+              zone: 'playerGraveyard', filterTypes: [shape.filter],
+              count: 1, min: 1, action: 'returnToBattlefield',
+              label: `return a ${shape.filter} card from your graveyard to the battlefield`,
+              sourceCardName: original.name
+            }
+          }]
+        };
+      }
+      const isMatch = (c) => (c.typeLine || '').toLowerCase().includes(shape.filter);
+      const best = [...gy].filter(isMatch).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const pool = gy.filter(c => !best || c.instanceId !== best.instanceId);
+      if (!best || pool.length < shape.exileCount) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI declines the exile (nothing worth returning).`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      const toExile = [...pool].sort((a, b) => (a.cmc || 0) - (b.cmc || 0)).slice(0, shape.exileCount);
+      const muts = [
+        ...toExile.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' })),
+        { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller: 'ai' }
+      ];
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI exiles ${toExile.map(c => `"${c.name}"`).join(', ')} and returns "${best.name}" to the battlefield.`] },
+        muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E11b — Scrap Trawler: return to hand a graveyard card of the
+  // trigger's type with LESSER mana value than the SUBJECT — the artifact
+  // that just hit the graveyard, read from the trigger snapshot. A
+  // graveyard pick like its E11a siblings.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    // 0.6.0 E11b review — the SUBJECT's side, not the controller's: "another
+    // artifact YOU CONTROL" must refuse an opponent's artifact dying, and
+    // only triggerMatches' ownSide gate can say so. An older item with no
+    // recorded side falls back to the controller (its own death), which is
+    // the only case those fixtures produce.
+    const glAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller,
+      subjectController: item.triggerContext.subjectController || controller,
+      subject: item.triggerContext.subject || original,
+      state
+    });
+    const glAbility = glAbilities.find(a => soleGyToHandLesser(a) && decisionServedTrigger(a));
+    if (glAbility) {
+      const shape = soleGyToHandLesser(glAbility);
+      const subjMv = item.triggerContext.subject?.cmc ?? original.cmc ?? 0;
+      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const isMatch = (c) => (shape.filter === 'card' || (c.typeLine || '').toLowerCase().includes(shape.filter)) &&
+        (c.cmc || 0) < subjMv;
+      const candidates = (state[gyKey] || []).filter(isMatch);
+      if (candidates.length === 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no ${shape.filter} card with mana value under ${subjMv} in the graveyard.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: 'playerGraveyard',
+            candidateIds: candidates.map(c => c.instanceId),
+            count: 1, min: 1, action: 'toHand',
+            label: `return a ${shape.filter} card with mana value under ${subjMv} to your hand`,
+            sourceCardName: original.name
+          }]
+        };
+      }
+      const pick = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI returns "${pick.name}" to its hand.`] },
+        [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller: 'ai' }],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E11a — Academy Ruins' shape: an activated ability whose sole
+  // effect puts a target card from the controller's graveyard on top of
+  // the library. Resolution-time pick (the house precedent for
+  // off-battlefield "targets").
+  if (card.isAbility && card.rulesText) {
+    const atoms = parseEffectAtoms(card.rulesText);
+
+    // 0.6.4 J3 — an ACTIVATED ability that deals flat damage to "any target"
+    // (Shivan Hellkite, `{1}{R}: This creature deals 1 damage to any target`).
+    //
+    // This is the second entry point 0.6.3 H7a said the fix would need, and the
+    // reason it is here rather than in TARGETING_KINDS. H7a tried the other
+    // route — adding `damage` to the battlefield target spec — and measured the
+    // result over the 710-card corpus: ONE new working effect, which was a bug,
+    // and 18 rows that gained a spec the emitter could not serve, so they asked
+    // for a target, charged a cost, and did nothing. "any target" is not a
+    // battlefield filter; it is a CHOICE between a permanent and a face, and
+    // the decision channel is the only thing shaped like that.
+    //
+    // Before this, the atom emitted nothing (its `if (!targetId) break;`) and
+    // the ability fell through to the enactor — so in Practice Mode Shivan
+    // Hellkite's ability spent mana and did nothing at all.
+    const activatedAny = soleAnyTargetDamage({ effects: atoms });
+    const activatedAmount = anyTargetDamageAmount(activatedAny, state, controller, item);
+    if (activatedAny && activatedAmount > 0) {
+      const source = card.originalCard || card;
+      const options = anyTargetDamageOptions(state, {
+        source, controller, amount: activatedAmount
+      });
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne', who: 'player', sourceCardName: source.name,
+            labels: options.map(o => o.label), min: 1, max: 1,
+            optionMutations: options.map(o => o.muts)
+          }]
+        };
+      }
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": AI deals ${activatedAmount} to the player.`] },
+        options[0].muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
+    if (atoms.length === 1 && atoms[0].kind === 'gyToTop') {
+      const filter = atoms[0].filter || 'card';
+      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const isMatch = (c) => filter === 'card' || (c.typeLine || '').toLowerCase().includes(filter);
+      const candidates = (state[gyKey] || []).filter(isMatch);
+      if (candidates.length === 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Ability] "${card.name}": no ${filter} card in the graveyard — nothing happens.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: 'playerGraveyard',
+            filterTypes: [filter], count: 1, min: 1,
+            action: 'toLibraryTop',
+            label: `put a ${filter} card from your graveyard on top of your library`,
+            sourceCardName: card.name
+          }]
+        };
+      }
+      const pick = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${card.name}": AI puts "${pick.name}" on top of its library.`] },
+        [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'library' }],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.2 G4 — a modal TRIGGER (Hullbreaker Horror's "whenever you cast a
+  // spell, choose one —"). Modal spells have worked since 0.5.2 D1; the same
+  // clause on an ability was compiled as three unrelated unreadable lines.
+  //
+  // Two steps, both reusing flows that already exist: the modes are chosen
+  // first (the `modal` request, or the AI heuristic), then a chosen mode that
+  // targets goes through the ordinary ask-flow by returning `handled: false`,
+  // exactly as E7's targeted triggers do.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const abilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const modal = abilities.map(modalAbilityClause).find(Boolean);
+    if (modal) {
+      const specs = modalAbilityTargetSpecs(modal) || [];
+      const { min, max } = modalChoiceRange(modal, state, controller);
+
+      // Step 2: modes already chosen, now resolve them.
+      if (Array.isArray(item.chosenModes)) {
+        const needsTarget = item.chosenModes.find(i => specs[i]);
+        const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+        if (needsTarget !== undefined && !targetId) {
+          const spec = specs[needsTarget];
+          const candidates = legalTargetsForSpec(state, spec, original, controller);
+          if (candidates.length === 0) {
+            const popped = popStack(state);
+            return {
+              handled: true,
+              state: {
+                ...popped,
+                logHistory: [...popped.logHistory,
+                  `[Trigger] "${original.name}": no legal ${spec.hint} for the chosen mode — it does nothing.`]
+              }
+            };
+          }
+          if (controller === 'player' && !ctx.skipTargeting) return { handled: false };
+          if (controller !== 'player') {
+            const pick = candidates[0];
+            return { handled: true, state: applyModalAbility(state, modal, item.chosenModes,
+              { [needsTarget]: pick.instanceId }, original, controller, ctx, card, popStack) };
+          }
+        }
+        const byMode = {};
+        if (needsTarget !== undefined && targetId) byMode[needsTarget] = targetId;
+        return { handled: true, state: applyModalAbility(state, modal, item.chosenModes,
+          byMode, original, controller, ctx, card, popStack) };
+      }
+
+      // Step 1: choose the modes.
+      if (max > 0 && controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'modal',
+            forAbility: true,
+            sourceCardName: original.name,
+            min, max,
+            modes: modal.modes.map(m => m.text)
+          }]
+        };
+      }
+      if (max > 0) {
+        // The AI takes the first modes it can actually act on — the same bar
+        // the modal SPELL heuristic is held to, and for the same reason: not
+        // clever, but deterministic and never illegal.
+        const chosen = [];
+        const byMode = {};
+        for (let i = 0; i < modal.modes.length && chosen.length < max; i++) {
+          const spec = specs[i];
+          if (spec) {
+            const pick = legalTargetsForSpec(state, spec, original, controller)[0];
+            if (!pick) continue;
+            byMode[i] = pick.instanceId;
+            chosen.push(i);
+          } else {
+            const muts = toMutations({ effects: modal.modes[i].effects },
+              { controller, sourceCard: original, targetId: null, state });
+            if (muts.length > 0) chosen.push(i);
+          }
+        }
+        if (chosen.length === 0) {
+          const popped = popStack(state);
+          return {
+            handled: true,
+            state: {
+              ...popped,
+              logHistory: [...popped.logHistory,
+                `[Trigger] "${original.name}": no mode it can act on — nothing happens.`]
+            }
+          };
+        }
+        return { handled: true, state: applyModalAbility(state, modal, chosen, byMode,
+          original, controller, ctx, card, popStack) };
+      }
+    }
+  }
+
+  // 0.6.2 G3 — a die roll and its outcome table (Component Pouch's
+  // "{T}: Roll a d20").
+  //
+  // The result is LOGGED BEFORE anything resolves off it. A roll whose number
+  // never appears is an outcome the player cannot check, and against an AI
+  // opponent that is indistinguishable from cheating — so the log line is part
+  // of the rung, not decoration on it.
+  if ((card.isAbility || card.isTrigger) && card.rulesText) {
+    // 0.7.3 S4 — a TRIGGER wrapper's rulesText is narrative (fallbackRules:
+    // '"X" attacks. Triggered ability of …'), which parses no atoms, so the
+    // roll is asked of the ORIGINAL card's compiled trigger for THIS event —
+    // and only this event, so a dice card's unrelated trigger never rolls.
+    const rollsHere = parseEffectAtoms(card.rulesText).some(e => e.kind === 'rollDice')
+      || (card.isTrigger && !!card.originalCard && !!item.triggerContext?.eventType &&
+        matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType,
+          { controller, subject: card.originalCard, subjectController: controller, state })
+          .some(a => (a.effects || []).some(e => e.kind === 'rollDice')));
+    const table = rollsHere ? diceTable(card.originalCard || card) : null;
+    // One die only. No printed card in the corpus rolls several against a
+    // table, and guessing whether they sum or count separately is the kind of
+    // invention that reads as executable and plays wrong.
+    if (table && table.count === 1) {
+      const [result] = rollDice(1, table.sides);
+      const row = diceRowFor(table, result);
+      const label = card.originalCard?.name || card.name;
+      let next = popStack(state);
+      next = {
+        ...next,
+        logHistory: [...next.logHistory,
+          `[Dice] ${controller.toUpperCase()} rolls a d${table.sides} for "${label}": ${result}.`,
+          `[Dice] ${result} — ${row ? row.text : 'no outcome for that result'}`]
+      };
+      if (row && row.selfImpulse) {
+        // 0.7.3 S4 — the tagged impulse row goes through the same builder the
+        // G1 trigger rung uses, never through plain mutations: the stamp, the
+        // window expiry and the log line stay one implementation.
+        next = applyMutations(
+          { ...next, logHistory: [...next.logHistory, `[Dice] "${label}": ${selfImpulseLog(row.selfImpulse, row.selfImpulse.amount)}`] },
+          [selfImpulseMutation(row.selfImpulse, state, controller, label, row.selfImpulse.amount)],
+          controller, { ...ctx, resolvingCard: card });
+      } else if (row) {
+        next = applyMutations(next,
+          toMutations({ effects: row.effects }, { controller, sourceCard: card.originalCard || card, state: next, targetId: item.targetCardId }),
+          controller, { ...ctx, resolvingCard: card });
+      }
+      // The roll is an EVENT: "whenever you roll one or more dice" (Vrondiss)
+      // triggers off it. Emitted after the outcome so the trigger sees the
+      // board the roll produced, which is the order the stack gives anyway —
+      // the ability finishes, then the trigger it put there resolves.
+      next = emitEvent(next, { type: 'diceRolled', controller }, ctx).state;
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E12b — Kotis, the Fangkeeper (COMMANDER #3): the same impulse
+  // exile, with X read off the combat damage just dealt. That number lives
+  // ONLY on the trigger's payload — the inline compiled path never
+  // forwards it, which is why this shape has to be rung-served — and the
+  // damaged player is the one whose library is exiled.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    // The trigger's subject IS the card ("Whenever KOTIS deals combat
+    // damage"), so the self-scope check gets the card itself — the
+    // triggerContext snapshot is serializable and carries no instanceId,
+    // which that check compares on. Same shape as the E7 rung.
+    const kkAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const kkAbility = kkAbilities.find(a => soleImpulseExile(a)?.xFrom === 'damage' && decisionServedTrigger(a));
+    if (kkAbility) {
+      const damaged = controller === 'player' ? 'ai' : 'player';
+      const x = Math.max(0, parseInt(item.triggerContext.payload?.damage, 10) || 0);
+      const popped = popStack(state);
+      const muts = x === 0
+        ? [{ type: 'LOG_MESSAGE', message: `[Trigger] "${original.name}": no damage was dealt — nothing is exiled.` }]
+        : [{
+          type: 'EXILE_TOP', from: damaged, amount: x,
+          castPermission: { by: controller, maxMv: x, free: true, sourceName: original.name }
+        }];
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${x} combat damage was dealt.`] },
+        muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.2 G2 — look at the top N, take at most one, bottom the rest.
+  // Harald, King of Skemfar and Elvish Rejuvenator, both ETB triggers, both
+  // silent in the HOUSE Elves deck until now.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const abilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const ability = abilities.find(a => soleLookPick(a) && decisionServedTrigger(a));
+    const shape = ability ? soleLookPick(ability) : null;
+    if (shape) {
+      const popped = popStack(state);
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'lookPick',
+            who: 'player',
+            sourceCardName: original.name,
+            amount: shape.amount,
+            cardFilter: shape.filter,
+            destination: shape.to,
+            tapped: shape.tapped,
+            optional: shape.optional,
+            hideawayOf: shape.hideaway ? original.instanceId : null   // 0.7.7 W5
+          }]
+        };
+      }
+      return { handled: true, state: resolveLookPick(popped, { ...shape, sourceId: original.instanceId }, controller, original.name) };
+    }
+  }
+
+  // 0.6.2 G1 — the SELF impulse with a window (Prosper's Mystic Arcanum,
+  // Light Up the Stage). Exile the top N of your OWN library and stamp a
+  // permission that CLOSES — the expiry is computed here because only the
+  // live state knows which turn it is and whose it is.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const abilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    // Fixed counts only: a trigger carries no spell X, so an X-count member
+    // has nothing to read and is refused rather than silently exiling zero.
+    const ability = abilities.find(a => soleSelfImpulse(a)?.fromX === false && decisionServedTrigger(a));
+    const shape = ability ? soleSelfImpulse(ability) : null;
+    if (shape) {
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${selfImpulseLog(shape, shape.amount)}`] },
+        [selfImpulseMutation(shape, state, controller, original.name, shape.amount)],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  if (!card.isAbility && !card.isTrigger) {
+    const selfSpells = compiledSpellEffects(card);
+    const shape = selfSpells.length === 1 ? soleSelfImpulse(selfSpells[0]) : null;
+    if (shape) {
+      // Commune with Lava: X is the spell's own X, which only the stack item
+      // knows — the same read the E12a rung below makes.
+      const amount = shape.fromX ? Math.max(0, parseInt(card.xValue, 10) || 0) : shape.amount;
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}" resolves — ${selfImpulseLog(shape, amount)}`] },
+        [selfImpulseMutation(shape, state, controller, card.name, amount)],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.6.0 E12a — the impulse exile (Villainous Wealth): the target
+  // opponent exiles the top X of their library and the CASTER may cast the
+  // cheap ones for free, for as long as they remain exiled. X is the
+  // spell's own X, which only the stack item knows. The permission rides
+  // on the exiled cards themselves — the cast pipeline honours it later,
+  // so nothing here has to model "a spell you may cast eventually".
+  if (!card.isAbility && !card.isTrigger) {
+    const impulseSpells = compiledSpellEffects(card);
+    if (impulseSpells.length === 1 && soleImpulseExile(impulseSpells[0])?.xFrom === 'spellX') {
+      const x = Math.max(0, parseInt(card.xValue, 10) || 0);
+      const opponent = controller === 'player' ? 'ai' : 'player';
+      const popped = popStack(state);
+      const muts = x === 0
+        ? [{ type: 'LOG_MESSAGE', message: `"${card.name}" resolves with X=0 — nothing is exiled.` }]
+        : [{
+          type: 'EXILE_TOP', from: opponent, amount: x,
+          castPermission: { by: controller, maxMv: x, free: true, sourceName: card.name }
+        }];
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}" resolves (X=${x}).`] },
+        muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // Compiled MODAL spells (0.3.4 V4). Like search, this resolves through a
+  // request: the player picks modes, the AI picks heuristically.
+  if (!card.isAbility && !card.isTrigger) {
+    const modal = soleModalClause(card);
+    if (modal) {
+      // Modes and per-mode targets chosen AT CAST TIME (CR 601.2b) ride the
+      // stack item. Resolve them here, mode by mode: a targeted mode whose
+      // target is now gone or illegal is DROPPED (CR 608.2b applies per
+      // target), the rest still resolve. The whole-spell fizzle — every
+      // target illegal — was already handled by allTargetsInvalid above.
+      if (Array.isArray(item.chosenModes)) {
+        const specs = modalTargetSpecs(card) || [];
+        const targetsByMode = {};
+        (item.modeTargets || []).forEach(({ mode, targetId }) => { targetsByMode[mode] = targetId; });
+        const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+        const controllerOfId = (id) =>
+          (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player' : 'ai';
+        const live = [];
+        const droppedTexts = [];
+        item.chosenModes.forEach(i => {
+          const spec = specs[i];
+          if (!spec) { live.push(i); return; }       // untargeted mode
+          const tid = targetsByMode[i];
+          const target = everywhere.find(c => c.instanceId === tid);
+          const ok = target && spec.legal(target) &&
+            canTarget(card, controller, target, controllerOfId(tid), computeStatics(state));
+          if (ok) live.push(i);
+          else droppedTexts.push(modal.modes[i]?.text || `mode ${i + 1}`);
+        });
+        const mutations = modalMutations(modal, live,
+          { controller, sourceCard: card, state }, targetsByMode);
+        const popped = popStack(state);
+        const dropLogs = droppedTexts.map(t =>
+          `[Fizzle] "${card.name}" mode “${t}” loses its target and is skipped.`);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, ...dropLogs] },
+          mutations, controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      const { min, max } = modalChoiceRange(modal, state, controller);
+      if (max > 0) {
+        if (controller === 'player') {
+          return {
+            handled: true,
+            requests: [{
+              type: 'modal',
+              sourceCardName: card.name,
+              min, max,
+              modes: modal.modes.map(m => m.text)
+            }]
+          };
+        }
+        // The AI takes the first N modes it can actually act on, aiming each
+        // TARGETED mode at its own legal target on the opponent's side (first
+        // legal, skipping permanents another mode already took — CR 601.2c).
+        // One shared targetId used to aim every destroy mode at the same
+        // permanent and "destroy" it once per mode. Not clever, but
+        // deterministic and never illegal — the same bar the tutor heuristic
+        // is held to. This path serves items cast WITHOUT cast-time modes
+        // (a modeless model cast, older saves); dummyAi and the schema now
+        // supply chosenModes, which resolve in the branch above.
+        const specs = modalTargetSpecs(card) || [];
+        const oppSide = controller === 'player' ? 'ai' : 'player';
+        const oppField = state[controller === 'player' ? 'aiBattlefield' : 'playerBattlefield'] || [];
+        const taken = new Set();
+        const chosen = [];
+        const targetsByMode = {};
+        for (let i = 0; i < modal.modes.length && chosen.length < max; i++) {
+          const spec = specs[i];
+          if (spec) {
+            const modalStatics = computeStatics(state);
+            const target = oppField.find(c => !taken.has(c.instanceId) &&
+              spec.legal(c) && canTarget(card, controller, c, oppSide, modalStatics));
+            if (!target) continue;
+            taken.add(target.instanceId);
+            targetsByMode[i] = target.instanceId;
+            chosen.push(i);
+          } else {
+            const muts = toMutations({ effects: modal.modes[i].effects },
+              { controller, sourceCard: card, targetId: null, state });
+            if (muts.length > 0) chosen.push(i);
+          }
+        }
+        const mutations = modalMutations(modal, chosen,
+          { controller, sourceCard: card, targetId: null, state }, targetsByMode);
+        const popped = popStack(state);
+        const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });
+        return {
+          handled: true,
+          state: {
+            ...next,
+            logHistory: [...next.logHistory,
+              `[Modal] "${card.name}": AI chooses ${chosen.map(i => `“${modal.modes[i].text}”`).join(' and ') || 'nothing'}.`]
+          }
+        };
+      }
+    }
+  }
+
+  // Compiled SEARCH / tutors (0.3.4 V1). Sits above the other compiled rungs
+  // because a search is not a mutation: the player picks a card, so it returns
+  // a `request` and the existing LibrarySearchModal plumbing finishes the job —
+  // the same mechanism the named registry tutors have used since 0.2.x.
+  //
+  // The AI has no modal, so it resolves right here against its own library.
+  {
+    const searchAbilities = card.isAbility && card.ability
+      ? [card.ability]
+      : (!card.isAbility && !card.isTrigger ? compiledSpellEffects(card) : []);
+    const spec = soleSearchSpec(searchAbilities);
+    if (spec) {
+      const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+
+      // 0.4.3 Z1 — WHO searches. Resolved BEFORE any rider is applied, while
+      // the permanent "its controller" refers to is still on a battlefield;
+      // once Path to Exile's own exile lands, that lookup is much harder and
+      // getting it wrong hands the opponent's ramp to the caster.
+      const searcher = audienceFor(spec.who, { controller, state, targetId, sourceCard: card });
+      // An audience that cannot be determined declines the WHOLE clause. Not
+      // "search for nothing" — the enactor has to be given the card intact.
+      if (!searcher) return { handled: false };
+
+      // Riders the search rung services itself (0.4.2 Y3 for `life`, Z1 for
+      // the removal half of Path to Exile / Assassin's Trophy). A life rider
+      // is CHARGED inside the search; a removal rider is a MUTATION that must
+      // land before the search happens.
+      const riderEffects = spec.riderEffects || [];
+      const riderMutations = riderEffects.length > 0
+        ? toMutations({ effects: riderEffects }, { controller, sourceCard: card, targetId, state })
+        : [];
+      // The 0.4.2 Y9 rule as code: a rider this rung CLAIMED must actually
+      // execute. `generic-removal` claimed five cards' riders and silently
+      // skipped them, reporting success while handing somebody a better deal
+      // than the one printed. If the rider produced nothing, we cannot service
+      // this card — decline it whole rather than exile a creature for free.
+      if (riderEffects.length > 0 && riderMutations.length === 0) return { handled: false };
+
+      if (searcher === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'search',
+            who: 'player',
+            sourceCardName: card.originalCard?.name || card.name,
+            cardFilter: spec.filter,
+            // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
+            // same field fetch lands already use, so no second mechanism.
+            lifeCost: spec.lifeCost || 0,
+            // 0.4.3 Z1 — applied by the component layer as it pops the stack,
+            // because the request has to be answered against a board where
+            // the removal has already happened.
+            preMutations: riderMutations,
+            optional: !!spec.optional,
+            slotConfig: [{
+              id: spec.destination,
+              label: SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
+              count: spec.amount || 1,
+              tapped: spec.tapped
+            }]
+          }]
+        };
+      }
+
+      const withRiders = riderMutations.length > 0
+        // No `resolvingCard`: this spell has NOT finished (0.4.2 Y1b — passing
+        // it while a card is mid-flight dropped Village Rites in the graveyard
+        // while it was still on the stack). finishAiSearch places the spell.
+        ? applyMutations(state, riderMutations, controller, { ...ctx })
+        : state;
+      return { handled: true, state: resolveAiSearch(withRiders, item, spec, ctx, searcher) };
+    }
+  }
+
+  // Compiled top-of-library REORDER (0.4.3 Z3). Ponder. Sits above the
+  // compiled rungs for the same reason search does: the order is a decision,
+  // so it resolves through a request, and anything that emitted the riders
+  // without asking would bury the decision and report success.
+  if (!card.isAbility && !card.isTrigger) {
+    const spec = soleReorderSpec(compiledSpellEffects(card));
+    if (spec) {
+      // "You MAY shuffle" is a second decision on the same prompt, so the
+      // optional shuffle is held back rather than emitted: shuffling away the
+      // order the player just chose makes choosing it pointless, and that is
+      // exactly what happened the first time this was driven.
+      const riders = spec.thenEffects || [];
+      const mayShuffle = riders.some(e => e.kind === 'shuffle' && e.optional);
+      const thenEffects = riders.filter(e => !(e.kind === 'shuffle' && e.optional));
+      const thenMutations = toMutations({ effects: thenEffects },
+        { controller, sourceCard: card, state });
+      const count = Math.max(0, Number(spec.amount) || 0);
+
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'reorderTop',
+            who: 'player',
+            sourceCardName: card.originalCard?.name || card.name,
+            count,
+            mayShuffle,
+            thenMutations
+          }]
+        };
+      }
+
+      // The AI has no prompt, so it answers here. Deterministic and stated
+      // plainly: it keeps the printed order and does not shuffle. It is not
+      // clever — modelling what the AI "saw" is a much larger question — but
+      // it is legal, reproducible, and never worse than random.
+      const popped = popStack(state);
+      const next = applyMutations(popped, thenMutations, controller, { ...ctx, resolvingCard: card });
+      return {
+        handled: true,
+        state: {
+          ...next,
+          logHistory: [...next.logHistory,
+            `[Library] AI looks at the top ${count} card${count === 1 ? '' : 's'} of its library and keeps the order.`]
+        }
+      };
+    }
+  }
+
+  // Compiled TRIGGER carrying a choice (0.4.3 Z5). Tireless Provisioner's
+  // "create a Treasure token or a Food token".
+  //
+  // Triggers normally resolve inline in events.js, which applies mutations and
+  // can ask nobody anything. An ability with a `chooseOne` therefore emits
+  // nothing there and is pushed onto the STACK instead — arriving here, where
+  // the request channel already works. CR 603.3 says a triggered ability uses
+  // the stack anyway, so this is the rules-correct path rather than a detour.
+  if (card.isTrigger && card.originalCard) {
+    const eventType = item.triggerContext?.eventType;
+    const source = card.originalCard;
+    // 0.7.4 T4 — two subject framings, the S7 trap's standing rule: a SELF
+    // trigger (fabricate's ETB) matches only when the subject IS the
+    // original card, while an observer trigger needs the event snapshot.
+    let withChoice = null;
+    if (eventType) {
+      for (const subj of [item.triggerContext?.subject || null, source]) {
+        const matched = matchTriggeredAbilities(source, eventType, {
+          controller, subjectController: controller, subject: subj
+        });
+        withChoice = matched.map(a => ({ ability: a, choice: soleChoiceAtom(a) }))
+          .find(x => x.choice) || null;
+        if (withChoice) break;
+      }
+    }
+
+    if (withChoice) {
+      const { ability, choice } = withChoice;
+      const ctxFor = { controller, sourceCard: source, targetId: null, state };
+      const labels = choice.labels || choice.options.map((_, i) => `Option ${i + 1}`);
+
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne',
+            who: 'player',
+            sourceCardName: source.name,
+            labels,
+            // "You MAY create…" — declining is a legal answer, and the modal
+            // range is what carries that. min 0 rather than a separate flag.
+            min: ability.effects.some(e => e.optional) || choice.optional ? 0 : 1,
+            max: 1,
+            optionMutations: choice.options.map((_, i) =>
+              choiceOptionMutations(choice, i, ctxFor))
+          }]
+        };
+      }
+
+      // The AI answers deterministically and says which it took. Option 0 is
+      // the first printed mode — not clever, but reproducible, which is what a
+      // scripted game needs.
+      const mutations = choiceOptionMutations(choice, 0, ctxFor);
+      const popped = popStack(state);
+      const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: null });
+      return {
+        handled: true,
+        state: {
+          ...next,
+          logHistory: [...next.logHistory, `[Trigger] "${source.name}": AI chooses “${labels[0]}”.`]
+        }
+      };
+    }
+  }
+
+  // Compiled ability effects (0.3.0 R3). Sits BELOW the named registry — so
+  // exact entries like fetch-land still win — and ABOVE the enactor, so an
+  // ability whose effect the compiler read resolves deterministically with no
+  // LLM at all. An ability whose effect produced no mutations (unparsed, or a
+  // UI-driven effect like search) falls through to the enactor as before.
+  if (card.isAbility && card.ability) {
+    const mutations = toMutations(card.ability, {
+      controller,
+      sourceCard: card.originalCard,
+      targetId: item.targetCardIds?.[0] || item.targetCardId || null,
+      // 0.3.3 U4: board conditionals are evaluated against the board as it
+      // stands at resolution, so the state has to travel with the context.
+      state
+    });
+    if (mutations.length > 0) {
+      const popped = popStack(state);
+      const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });
+      return {
+        handled: true,
+        state: {
+          ...next,
+          logHistory: [...next.logHistory,
+            `[Ability] "${card.originalCard?.name || card.name}" resolves: ${card.ability.effectText || card.ability.raw}`]
+        }
+      };
+    }
+  }
+
+  // Compiled SPELL text (0.3.2 T3). The rung that was missing: an instant or
+  // sorcery whose every clause the compiler read resolves deterministically,
+  // with no LLM. Sits below the named registry and above the enactor, exactly
+  // like the ability rung above it.
+  //
+  // compiledSpellEffects is all-or-nothing — a card with one unreadable clause
+  // returns [] and falls through here untouched.
+  if (!card.isAbility && !card.isTrigger) {
+    // 0.4.2 Y7 — an overloaded spell resolves from the SAME compiled source
+    // with every "target" rewritten to "each", so the two modes can never
+    // describe different sets of cards. The flag is stamped on the stack item
+    // at cast time, exactly like `isKicked`.
+    const spellAbilities = card.isOverloaded
+      ? (overloadEffects(card) || [])
+      : compiledSpellEffects(card);
+    if (spellAbilities.length > 0) {
+      const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      const mutations = spellAbilities.flatMap(ability =>
+        toMutations(ability, { controller, sourceCard: card, targetId, state }));
+      if (mutations.length > 0) {
+        const popped = popStack(state);
+        const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });
+        return {
+          handled: true,
+          state: {
+            ...next,
+            logHistory: [...next.logHistory, `[Spell] "${card.name}" resolves from its own text.`]
+          }
+        };
+      }
+    }
+  }
+
+  // Plain permanents just enter the battlefield (auras attach to the target
+  // chosen at cast time, or to the opposing player for Curses)
+  if (isPermanentCard(card) && !card.isTrigger && !card.isAbility) {
+    const popped = popStack(state);
+    const toEnter = attachAuraOnResolve(card, item, popped);
+    const entered = enterBattlefield(popped, toEnter, controller, ctx);
+    return {
+      handled: true,
+      state: {
+        ...entered,
+        logHistory: [...entered.logHistory,
+          `[Stack Resolve] "${card.name}" resolves and enters the Battlefield${toEnter.attachedToName ? ` attached to "${toEnter.attachedToName}"` : ''}.`]
+      }
+    };
+  }
+
+  // Unknown spell / trigger / ability: the caller decides (LLM enactor or
+  // standard cleanup)
+  return { handled: false };
+};
+
+/**
+ * Standard cleanup used when the enactor is unavailable or fails:
+ * pop the item and apply the default placement.
+ */
+export const resolveWithFallback = (state, item, ctx = {}) => {
+  const popped = {
+    ...state,
+    stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId)
+  };
+  const controller = item.controller;
+  const card = item.card;
+
+  if (card.isTrigger || card.isAbility) {
+    const logs = [`[Ability/Trigger] "${card.name}" resolves and is removed from the Stack.`];
+    // 0.7.12 Z8 — say so when an ACTIVATED ability did nothing because no rung
+    // could read it.
+    //
+    // The cost is charged at activation and the effect resolves here, so an
+    // ability the compiler cannot read and the enactor cannot reach (Practice
+    // Mode has no enactor at all) spent the player's mana and changed nothing,
+    // with one log line that reads exactly like success. Reported for manlands:
+    // the Activate button appears, the mana goes, the land is still a land.
+    //
+    // This is the same rule the conditional atom already follows in
+    // abilities.js — a deliberate nothing must not look like an unread
+    // sentence, and an unread sentence must not look like a deliberate
+    // nothing. Gated on an actually-unparsed effect, so an ability that
+    // legitimately emitted no mutations (a condition that did not hold) says
+    // nothing here.
+    if (card.isAbility && (card.ability?.effects || []).some(e => e.kind === 'unparsed')) {
+      logs.push(`"${card.originalCard?.name || card.name}": the engine cannot read that ability's effect yet, ` +
+        `so its cost was paid and nothing happened.`);
+    }
+    return { ...popped, logHistory: [...popped.logHistory, ...logs] };
+  }
+  if (isPermanentCard(card)) {
+    const toEnter = attachAuraOnResolve(card, item, popped);
+    const entered = enterBattlefield(popped, toEnter, controller, ctx);
+    return {
+      ...entered,
+      logHistory: [...entered.logHistory, `[Stack Resolve] "${card.name}" resolves and enters the Battlefield.`]
+    };
+  }
+  const graveKey = ownerOf(card, controller) === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+  return {
+    ...popped,
+    [graveKey]: [...(popped[graveKey] || []), card],
+    logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`]
+  };
+};

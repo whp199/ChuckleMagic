@@ -1,0 +1,2044 @@
+// Pure mutation engine: the ONE place game state changes in response to
+// resolved effects — scripted registry entries, trigger registry emissions,
+// and validated LLM-enactor output all funnel through applyMutations.
+//
+// Everything here is (state, ..., ctx) → newState. ctx carries the bits that
+// used to be React closures: { tokensData, resolvingCard }.
+
+import { drawCards, shuffle, generateInstanceId } from '../services/gameEngine';
+import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
+import { computeStatics, effectiveStats } from './statics';
+import { evaluateLandEntry } from './landEntry';
+import { emitEvent, emitPermanentLeft } from './events';
+import { runStateBasedActions } from './sba';
+import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
+import { ownerOf } from './ownership';
+import { tokenCopySpec, addTypesToLine } from './tokens';
+import { PREDEFINED_TOKENS } from './abilities';
+import { stripUntilEndOfTurn } from './temporary';
+// 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
+// component's player half share ONE definition of what a pick does.
+import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIONS } from './cardPick';
+import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sagas';
+import { collectReplacements, replaceMutation, replaceCounterAmount } from './replacements';
+import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS } from './asEnters';
+
+export const isPermanentCard = (card) => {
+  const typeLower = (card?.typeLine || '').toLowerCase();
+  return typeLower.includes('creature') ||
+    typeLower.includes('land') ||
+    typeLower.includes('artifact') ||
+    typeLower.includes('enchantment') ||
+    typeLower.includes('planeswalker');
+};
+
+const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+const graveKeyFor = (controller) => controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+
+/**
+ * Does a stack item satisfy a counterspell's printed restriction? (0.3.3 U3)
+ * Filters are the serialisable descriptors abilities.js COUNTER_FILTERS emits:
+ *   { any } | { include: [types] } | { exclude: [types] } | { abilityOnly }
+ */
+const matchesCounterFilter = (item, filter) => {
+  if (!filter || filter.any) return true;
+  const card = item?.card || {};
+  const isAbility = !!(card.isAbility || card.isTrigger);
+  if (filter.abilityOnly) return isAbility;
+  // "Counter target <type> spell" cannot hit an ability — it is not a spell.
+  if (isAbility) return false;
+  const typeLine = String(card.typeLine || '').toLowerCase();
+  if (filter.include) return filter.include.some(t => typeLine.includes(t));
+  if (filter.exclude) return !filter.exclude.some(t => typeLine.includes(t));
+  return true;
+};
+
+/**
+ * ETB triggers for a card that just entered the battlefield.
+ * Thin binding over the unified event bus (engine/events.js).
+ */
+export const fireEtb = (state, card, controller, ctx = {}) =>
+  emitEvent(state, { type: 'etb', controller, subject: card }, ctx).state;
+
+/**
+ * 0.7.6 V1 — one or more cards were put into EXILE from `side`'s library or
+ * graveyard (CR 400.7-ish bookkeeping; Laelia, the Blade Reforged watches it).
+ * BATCH: called once per applier action, never once per card, because every
+ * printed listener says "one or more cards".
+ *
+ * Called at the appliers rather than at any one rung on purpose: 32 corpus
+ * cards exile from those zones — impulse rungs, Osgir's activation, graveyard
+ * hate — and a listener has to see all of them, not only its own card's.
+ */
+export const fireCardsExiled = (state, side, ctx = {}) =>
+  emitEvent(state, { type: 'cardsExiled', controller: side }, ctx).state;
+
+/**
+ * 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b/714.3b).
+ *
+ * Carries no chapter number: every chapter of the Saga matches the same trigger
+ * text, and `abilityIsLive` picks the one whose stage equals the lore count. The
+ * caller's job is to put the counter on FIRST, so exactly one chapter is live
+ * when this fires.
+ */
+export const fireSagaChapter = (state, card, controller, ctx = {}) =>
+  emitEvent(state, { type: 'sagaChapter', controller, subject: card }, ctx).state;
+
+/**
+ * 0.6.5 K4 — CR 714.3: after its controller's draw step, every Saga they
+ * control gets a lore counter and fires the chapter that counter reached.
+ *
+ * Every counter goes on BEFORE any chapter is emitted. Firing as we walk would
+ * let chapter I of one Saga resolve — and change the board — while a second
+ * Saga still had not advanced, which makes the outcome depend on battlefield
+ * order. A turn-based action affects all of them at once.
+ */
+export const advanceSagas = (state, side, ctx = {}) => {
+  const key = fieldKeyFor(side);
+  const before = (state[key] || []).filter(isSaga);
+  if (before.length === 0) return state;
+
+  let updated = {
+    ...state,
+    [key]: (state[key] || []).map(c => (isSaga(c) ? withNextLoreCounter(c) : c))
+  };
+  const logs = before.map(saga => {
+    const now = (updated[key] || []).find(c => c.instanceId === saga.instanceId);
+    return now ? `[Saga] "${now.name}" gets a lore counter — chapter ${loreOf(now)}.` : null;
+  }).filter(Boolean);
+  updated = { ...updated, logHistory: [...(updated.logHistory || []), ...logs] };
+
+  before.forEach(saga => {
+    const now = (updated[key] || []).find(c => c.instanceId === saga.instanceId);
+    if (now) updated = fireSagaChapter(updated, now, side, ctx);
+  });
+  return updated;
+};
+
+/** Landfall triggers for the controller whose land just entered.
+ * Thin binding over the unified event bus (engine/events.js). */
+export const fireLandfall = (state, controller, ctx = {}) =>
+  emitEvent(state, { type: 'landfall', controller }, ctx).state;
+
+/**
+ * Upkeep/end-step triggers for the active player.
+ * Thin binding over the unified event bus (engine/events.js).
+ * Returns { state, fired: [names], stacked: [names] }.
+ */
+export const fireUpkeepEndTriggers = (state, event, controller, ctx = {}) =>
+  emitEvent(state, { type: event, controller }, ctx);
+
+/**
+ * Seed "enters with N <type> counters" onto a card arriving on the
+ * battlefield (vanishing/fading time counters, charge-counter artifacts…).
+ * Returns a possibly-updated card; counters merge into the typed map.
+ */
+/**
+ * 0.7.0 P7 — "Artifact — Vehicle" -> "Artifact Creature — Vehicle".
+ *
+ * Pure string surgery on the half BEFORE the em dash, so the Vehicle keeps its
+ * subtypes and its supertypes ("Legendary Artifact — Vehicle" stays legendary).
+ * A type line with no dash simply gains the word.
+ */
+export const addCreatureType = (typeLine) => addTypesToLine(typeLine, ['Creature']);
+
+export const seedEnterCounters = (card) => {
+  const text = card.rulesText || '';
+  const name = card.name || 'This permanent';
+  // 0.7.12 Z7 — a CLOSED set of adverbs between "enters" and "with". Arixmethes,
+  // Slumbering Isle prints "Arixmethes enters TAPPED with five slumber counters
+  // on it", and both alternatives below required `with` to follow `enters`
+  // immediately, so the five counters it needs to not be a creature never
+  // landed. Closed rather than `\w+` on purpose: anything else between the two
+  // words is a clause this seeder cannot read, and reading it wrong seeds
+  // counters a permanent never earned — the same failure 0.7.7 I1's `if` guard
+  // below exists to prevent.
+  const ENTERS = String.raw`enters(?:\s+the\s+battlefield)?(?:\s+tapped(?:\s+and\s+attacking)?)?`;
+  const m = text.match(new RegExp(`${ENTERS}\\s+with\\s+(\\w+)\\s+([\\w+/\\-']+?)\\s+counters?\\s+on\\s+(?:it|~|this)`, 'i')) ||
+    // The same clause in the post-2024 templating, "As ~ enters, put five
+    // slumber counters on it". Both are live on Scryfall depending on printing,
+    // and 0.3.1 S1 is the standing record of what oracle-wording drift costs
+    // when only one form is matched.
+    text.match(/\bas\s+[^.]{0,60}?\benters\b[^.]{0,20}?,\s*put\s+(\w+)\s+([\w+/\-']+?)\s+counters?\s+on\s+(?:it|~|this)/i) ||
+    text.match(new RegExp(`${ENTERS}\\s+with\\s+(\\w+)\\s+([\\w+/\\-']+?)\\s+counters?`, 'i'));
+  if (!m) return card;
+  // 0.7.7 I1 — this seeder reads RAW oracle text on purpose: Vanishing and
+  // Fading state their counter counts only inside reminder text, so stripping
+  // reminders here would silently stop every vanishing permanent counting
+  // down. But a reminder can also state the counters CONDITIONALLY —
+  // impending's is "If you cast this spell for its impending cost, it enters
+  // with five time counters" — and whether that condition held is a fact about
+  // how the spell was cast, which this seeder cannot see. Architecture rule 9:
+  // refuse the clause rather than guess. Without this, a normally-cast Overlord
+  // of the Balemurk arrived with five time counters it had never earned, and
+  // then re-earned five more on every subsequent entry.
+  const beforeMatch = text.slice(0, m.index);
+  const sentence = beforeMatch.slice(Math.max(
+    beforeMatch.lastIndexOf('.'), beforeMatch.lastIndexOf('('), beforeMatch.lastIndexOf('\n')
+  ) + 1);
+  if (/\bif\b/i.test(sentence)) return card;
+  const NUMS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  const rawN = m[1].toLowerCase();
+  const n = /^\d+$/.test(rawN) ? parseInt(rawN, 10) : NUMS[rawN];
+  if (!n) return card;
+  // A leading "time/fade/charge/+1/+1" phrase is the counter TYPE; the card
+  // name or "charge" artifacts follow the same phrasing. Guard against the
+  // pattern swallowing the card's own name ("enters with NAME …" is not a
+  // counter clause) — counter types are short lowercase-ish tokens or ±N/N.
+  const type = m[2].trim();
+  if (type.length > 12 && !/^[+-]?\d+\/\d+$/.test(type)) return card;
+  if (name.toLowerCase().startsWith(type.toLowerCase())) return card;
+  const counters = { ...normalizeCounters(card) };
+  counters[type] = (counters[type] || 0) + n;
+  return { ...card, counters };
+};
+
+/**
+ * THE single battlefield-entry path (hand plays, AI plays, MOVE_CARD,
+ * search results, resolution fallbacks). Inserts the card and fires
+ * landfall + ETB triggers. Land special-behaviors (tapped/shock/karoo/...)
+ * attach here in a later milestone.
+ */
+/**
+ * 0.7.7 W2 — CR 400.7: a card that changes zones becomes a NEW OBJECT.
+ *
+ * Reported live: "when Sheoldred reanimated Overlord it seems to have kept
+ * its counters and came back with 8." Reproduced, and it was worse than
+ * reported — a creature died carrying counters, marked damage, until-end-of-
+ * turn buffs and `attacking: true`, sat in the graveyard with all of it, and
+ * came back to the battlefield still carrying every field.
+ *
+ * Scrubbed on ENTRY rather than on departure, deliberately: a leave-the-
+ * battlefield trigger looks back at the object as it was (CR 603.10a), and
+ * Chasm Skulker counts the +1/+1 counters it had WHEN it died. The departing
+ * copy is that historical record and must keep its state; the returning one
+ * is a different object and must not.
+ *
+ * `castPermission` is NOT scrubbed here: the impulse rungs own it and
+ * `castableFromExile` already requires the card to be sitting in an exile
+ * pile, so a stamp cannot outlive its zone anyway.
+ */
+const freshOnEntry = (card) => {
+  // 0.7.8 W8 — THE SAME teardown the end-of-turn sweep does, from the one
+  // shared list, because these two used to be separate and drifted for six
+  // fields. Runs FIRST so a crewed Vehicle's printed type line is restored
+  // before the entry stamps below read `typeLine`.
+  const clean = stripUntilEndOfTurn(card);
+
+  // ONLY battlefield residue. Deliberately NOT scrubbed, each with a reason
+  // the suite proved: `squadCount`, `isKicked` and `xValue` are CAST-time
+  // facts the entry itself reads (squad mints its copies inside this very
+  // function); `chosenType`/`chosenColor`/`chosenMode` because a re-entering
+  // permanent gets a FRESH as-enters choice that DEFAULTS to its previous
+  // answer (CR 614.12, 0.5.0 B2), so the old answer has to survive to be
+  // offered.
+  //
+  // `attachedTo`/`attachedToName` are the one exclusion an unconditional
+  // delete genuinely breaks, and not for the reason the old comment gave.
+  // They are the only excluded fields handed INTO entry by the CALLER rather
+  // than being residue on the card: resolution.js computes
+  // `attachAuraOnResolve(card, item, popped)` and passes the result straight
+  // to `enterBattlefield`, so for an Aura cast at a target this is not a
+  // memory of a previous life — it is the attachment THIS entry is making,
+  // and deleting it destroys the stamp one line before it lands. Measured:
+  // adding them drops the suite to a FAILING p4-auras, the aura grants +0/+0,
+  // and `sweepOrphanedAuras` (CR 704.5m) bins it on resolution — every Aura
+  // cast at a target would die entering. `attachedToName` is worse still: the
+  // aura path is its only writer, nothing re-stamps it, and all three LLM
+  // prompt builders read it to tell the model what a permanent is attached to.
+  //
+  // `originalTypeLine`/`crewedThisTurn` must NEVER be added to this list.
+  // They are a restore-then-delete PAIR handled inside `stripUntilEndOfTurn`;
+  // a bare delete here strands the Vehicle as an artifact creature forever,
+  // and the suite stays green while it does. See that function's header.
+  //
+  // Everything below must SURVIVE end of turn and must NOT survive a zone
+  // change, which is exactly why it is here and not in the shared list.
+  ['counters',
+    // Combat. `attackingWalkerId` travels with `attacking` — without it a
+    // reanimated creature comes back still pointing at a planeswalker, and
+    // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
+    // the id when it clears `attacking`.
+    'attacking', 'blocking', 'blockedBy', 'attackingWalkerId',
+    // Borrowed control, and mana provenance.
+    'controlSourceId', 'controlUntilEndOfTurn', 'floatingFrom',
+    // Per-turn locks. Both are cleared by a LATER step than end of turn —
+    // `skipNextUntap` has to reach the next untap step or the lock never
+    // fires, and `loyaltyActivatedThisTurn` is cleared at untap — so neither
+    // can live in the shared list. CR 400.7 still makes them a new object's
+    // problem: a blinked walker may tick again, and a blinked permanent is no
+    // longer locked.
+    'skipNextUntap', 'loyaltyActivatedThisTurn'
+  ].forEach(f => { delete clean[f]; });
+  return clean;
+};
+
+export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
+  const fieldKey = fieldKeyFor(controller);
+  // A planeswalker arrives with its printed loyalty (0.3.0 R5); loyalty is
+  // just another entry in the typed counters map.
+  // 0.6.5 K4 — CR 714.2: a Saga arrives with its first lore counter already on
+  // it, so chapter I is live the moment it is on the battlefield and the
+  // chapter event (emitted by the caller, after entry) finds exactly one live
+  // chapter. Stamped here rather than as an ADD_COUNTER mutation for the same
+  // reason a planeswalker's starting loyalty is: it is part of ENTERING.
+  // 0.7.7 W2 — the entering object starts clean, THEN takes the counters
+  // entering itself puts on it (starting loyalty, a Saga's first lore
+  // counter, an as-enters seed) — never the ones its previous life left.
+  const arriving = freshOnEntry(card);
+  let cardToInsert = withFirstLoreCounter(withStartingLoyalty(seedEnterCounters({
+    ...arriving,
+    counters: normalizeCounters(arriving),
+    tapped: overrides.tapped !== undefined ? overrides.tapped : false,
+    summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
+  })));
+
+  // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
+  // ENTERS with (and a planeswalker's starting loyalty — the canonical
+  // Doubling Season ruling) are counters being PUT on it, but they are
+  // stamped on the card object above and never exist as an ADD_COUNTER
+  // mutation, so the layer in front of applyMutations' switch never saw
+  // them. Ask it directly, with the side given explicitly; the entering
+  // card itself is not yet in `state`, so its own text cannot replace its
+  // own entry, which is CR-correct.
+  const enterReplacementNotes = [];
+  {
+    const enterReplacements = collectReplacements(state);
+    if (enterReplacements.length > 0) {
+      const seeded = normalizeCounters(cardToInsert);
+      const grown = { ...seeded };
+      Object.keys(seeded).forEach(type => {
+        const res = replaceCounterAmount(state, controller, cardToInsert, type, seeded[type], enterReplacements);
+        grown[type] = res.amount;
+        enterReplacementNotes.push(...res.notes);
+      });
+      if (enterReplacementNotes.length > 0) {
+        cardToInsert = { ...cardToInsert, counters: grown };
+      }
+    }
+  }
+
+  // 0.5.0 B2 / CR 614.12 — "As ~ enters, choose …" is a REPLACEMENT, applied
+  // as the permanent enters, so it is stamped BEFORE the card reaches the
+  // battlefield array. A trigger would use the stack and leave a window in
+  // which Cavern of Souls is in play with no chosen type; there is no such
+  // window here. Sits beside seedEnterCounters, which is CR 614.1c and has
+  // been doing exactly this since 0.2.x.
+  const entersChoice = asEntersChoice(cardToInsert);
+  let pendingChoice = null;
+  let unservedChoiceNote = null;
+  // 0.7.9 X2 — a choice the engine cannot OFFER should be visible, not silent.
+  //
+  // Reported live: "Serra's Emissary did ETB with no option to pick what card
+  // type I and my creatures gain protection from." It is a real CR 614.12
+  // choice, and `asEntersChoice` serves exactly three domains — creature type,
+  // colour, and a named mode — so "choose a card type" matches none and the
+  // whole block below is skipped. Three corpus cards land outside: Serra's
+  // Emissary (a card type), Phyrexian Revoker (a nonland card name), Sewer
+  // Nemesis (a player).
+  //
+  // WHY A LOG LINE AND NOT THE CHOICE. Offering it would be worse. Serra's
+  // payoff is "protection from the chosen card type", and protection is
+  // implemented for COLOURS only: `protectionFrom` returns [] even with the
+  // type stamped, `hasKeyword(card,'protection')` is false because Scryfall
+  // gives the card keywords ["Flying"], and statics.js has no channel for
+  // granting protection to "creatures you control" at all. A modal that
+  // changes nothing is the rule-9 half-resolve this project fears most — and
+  // the coverage report scores an as-enters clause served on nothing more than
+  // `asEntersChoice() != null`, so shipping the prompt alone would BUY a
+  // coverage point for a field no code reads and hide the card from the
+  // roadmap that would remind anyone to finish it.
+  //
+  // So: claim nothing, and say so out loud. One line, no coverage movement.
+  if (!entersChoice && /\bas\s+(this|[^,.]{0,40})\s*\w*\s*enters[^.]*,\s*choose\b/i.test(cardToInsert.rulesText || '')) {
+    unservedChoiceNote = `"${cardToInsert.name}" asks you to choose as it enters — the engine cannot make that choice yet, so it has no effect.`;
+  }
+  if (entersChoice) {
+    // CR 614.12 grants the choice on EVERY entry — a card returning from a
+    // blink or reanimation is a new object. (0.5.1 review: the old
+    // `!chosenValueOf` guard made the choice once per LIFETIME, silently
+    // keeping the stale answer and never reopening the prompt.) The
+    // previous life's answer survives only as the DEFAULT for the fresh
+    // choice, so the player's prompt reopens pre-filled with what they
+    // picked last time rather than the engine's guess.
+    const previous = chosenValueOf(cardToInsert);
+    const fresh = { ...cardToInsert };
+    delete fresh.chosenType;
+    delete fresh.chosenColor;
+    delete fresh.chosenMode;               // 0.6.5 K2 — same per-ENTRY rule
+    const answer = overrides.asEntersAnswer || previous
+      || defaultAsEntersAnswer(state, controller, entersChoice);
+    cardToInsert = withAsEntersChoice(fresh, entersChoice.kind, answer);
+    // The player gets to change it. The card is already stamped, so the game
+    // is never in a state where the choice is missing — a default that can be
+    // corrected is a different thing from the engine quietly deciding.
+    if (controller === 'player' && !overrides.asEntersAnswer) {
+      pendingChoice = {
+        cardId: cardToInsert.instanceId,
+        cardName: cardToInsert.name,
+        kind: entersChoice.kind,
+        chosen: answer,
+        options: entersChoice.kind === 'creatureType'
+          ? creatureTypeOptions(state, 'player')
+          // 0.6.5 K2 — a named mode's options come off the card itself.
+          : entersChoice.kind === 'mode'
+            ? entersChoice.options
+            : COLORS
+      };
+    }
+  }
+
+  let updated = {
+    ...state,
+    [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
+  };
+  if (pendingChoice) updated.pendingAsEntersChoice = pendingChoice;
+  if (enterReplacementNotes.length > 0) {
+    updated.logHistory = [...(updated.logHistory || []), ...enterReplacementNotes];
+  }
+  if (unservedChoiceNote) {
+    updated.logHistory = [...(updated.logHistory || []), unservedChoiceNote];
+  }
+
+  // 0.7.12 Z7 — a NON-LAND permanent that says it enters tapped.
+  //
+  // Every enters-tapped path in the engine sat behind the land gate below, so
+  // Arixmethes, Slumbering Isle — "Arixmethes enters tapped with five slumber
+  // counters on it" — came down UNTAPPED, which is what made it available as a
+  // blocker on the turn it landed.
+  //
+  // The self-reference guard is the whole content of this check, and it is not
+  // optional: "Artifacts and creatures your opponents control enter tapped"
+  // (Kismet, Blind Obedience, Frozen Aether) is a sentence about OTHER
+  // permanents, and matching the bare phrase would tap the enchantment itself.
+  // So the clause must open its sentence with this card's own name, its short
+  // name, or a self-pronoun — the same discriminator abilityTriggers.js uses to
+  // decide a trigger is about its own source.
+  if (!cardToInsert.tapped && !(card.typeLine || '').toLowerCase().includes('land')) {
+    const shortName = String(card.name || '').split(',')[0];
+    const esc = (t) => String(t || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const selfEntersTapped = new RegExp(
+      `(?:^|[.\n]\\s*)(?:${esc(card.name)}|${esc(shortName)}|this (?:creature|permanent|artifact|enchantment)|it)\\s+enters(?:\\s+the\\s+battlefield)?\\s+tapped\\b(?!\\s+unless)`,
+      'i'
+    );
+    if (card.name && selfEntersTapped.test(String(card.rulesText || ''))) {
+      cardToInsert = { ...cardToInsert, tapped: true };
+      updated = { ...updated, [fieldKey]: (updated[fieldKey] || []).map(c =>
+        c.instanceId === cardToInsert.instanceId ? cardToInsert : c) };
+    }
+  }
+
+  if ((card.typeLine || '').toLowerCase().includes('land')) {
+    // N5 special-land entry behaviors (shock/check/reveal/karoo/temple/
+    // surveil/fetch/generic-tapped). 0.6.0 E9a review: a caller FORCING
+    // tapped (Colossus' put, search spells) still evaluates — the karoo's
+    // mandatory bounce and a surveil land's surveil fire however the land
+    // entered, and nothing else serves them; only the tapped-ness
+    // DECISIONS (shock/check/reveal) evaporate under the force.
+    //
+    // 0.7.9 — `tapped: false` is NOT "force untapped". It means the effect
+    // did not say "tapped", so the LAND'S OWN replacement still applies.
+    // Reported live: a Flooded Strand fetched a Savai Triome and it "came in
+    // untapped" — a Triome enters tapped, unconditionally. The old guard read
+    // a hard `false` as a force and skipped the whole evaluation, which cost
+    // far more than tapped-ness: executed on the real cards, Watery Grave lost
+    // its pay-2-life CHOICE entirely and Underground Mortuary lost its
+    // surveil. Nothing in the corpus needs the force-untapped meaning —
+    // measured, 0 of 761 cached cards read "onto the battlefield untapped".
+    // Only `tapped: true` is a force, so 0.6.0 E9a's behaviour is unchanged.
+    {
+      const evaluation = evaluateLandEntry(updated, cardToInsert, controller, overrides.tapped === true);
+      // Apply tapped state + any life delta / AI auto-behavior
+      if (evaluation.tapped !== cardToInsert.tapped) {
+        cardToInsert = { ...cardToInsert, tapped: evaluation.tapped };
+        updated[fieldKey] = updated[fieldKey].map(c =>
+          c.instanceId === cardToInsert.instanceId ? cardToInsert : c);
+      }
+      if (evaluation.lifeDelta) {
+        const lifeKey = controller === 'player' ? 'playerLife' : 'aiLife';
+        updated[lifeKey] = (updated[lifeKey] || 0) + evaluation.lifeDelta;
+      }
+      if (evaluation.log) {
+        updated.logHistory = [...updated.logHistory, evaluation.log];
+      }
+      // AI auto-behaviors that mutate further zones
+      if (evaluation.aiBounce) {
+        const others = (updated[fieldKey] || []).filter(c =>
+          (c.typeLine || '').toLowerCase().includes('land') && c.instanceId !== cardToInsert.instanceId);
+        if (others.length > 0) {
+          const cheapest = others[0];
+          const handKey = controller === 'player' ? 'playerHand' : 'aiHand';
+          updated[fieldKey] = updated[fieldKey].filter(c => c.instanceId !== cheapest.instanceId);
+          updated[handKey] = [...(updated[handKey] || []), { ...cheapest, tapped: false }];
+          updated.logHistory = [...updated.logHistory, `AI returns "${cheapest.name}" to its hand.`];
+        }
+      }
+      if (evaluation.aiScry || evaluation.aiSurveil) {
+        const libKey = controller === 'player' ? 'playerLibrary' : 'aiLibrary';
+        const lib = updated[libKey] || [];
+        if (lib.length > 0) {
+          const top = lib[0];
+          // AI heuristic: keep lands when short (<4 lands), else bottom/bin
+          const landsOnField = (updated[fieldKey] || []).filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
+          const isLandCard = (top.typeLine || '').toLowerCase().includes('land');
+          const keep = evaluation.aiScry ? (isLandCard && landsOnField < 4) : false;
+          if (keep) {
+            updated.logHistory = [...updated.logHistory, `AI keeps "${top.name}" on top.`];
+          } else if (evaluation.aiScry) {
+            updated[libKey] = [...lib.slice(1), top];
+            updated.logHistory = [...updated.logHistory, `AI bottoms "${top.name}".`];
+          } else {
+            const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+            updated[libKey] = lib.slice(1);
+            updated[graveKey] = [...(updated[graveKey] || []), top];
+            updated.logHistory = [...updated.logHistory, `AI surveils "${top.name}" into the graveyard.`];
+          }
+        }
+      }
+      // Player-interactive request rides on state for Tabletop to service
+      if (evaluation.request) {
+        updated.pendingLandRequests = [...(updated.pendingLandRequests || []), evaluation.request];
+      }
+    }
+    updated = fireLandfall(updated, controller, ctx);
+  }
+  // 0.6.2 G5 — Squad. The keyword's ETB ("create that many tokens that are
+  // copies of it") has no printed clause to compile: it lives entirely in
+  // reminder text, which the compiler strips. The count was chosen and PAID
+  // FOR at cast time and rides on the card, so this is the one place that can
+  // spend it — the permanent is on the battlefield and the ETB has not fired.
+  //
+  // The copies deliberately carry no `squadCount`: a copy was never cast, so
+  // it made no squad payments and creates nothing itself. Without that strip a
+  // single Space Marine Devastator would fill the board.
+  //
+  // KNOWN LIMIT, and it is CREATE_TOKEN's rather than squad's: tokens made
+  // this way do not fire their own ETB, so a copy of a creature with a
+  // separate enters trigger (Devastator's "destroy up to one artifact") does
+  // not repeat it. Squad is not the place to change how every token in the
+  // engine enters.
+  const squadCount = Math.max(0, parseInt(cardToInsert.squadCount, 10) || 0);
+  if (squadCount > 0) {
+    const copyBase = { ...cardToInsert };
+    delete copyBase.squadCount;
+    // 0.7.1 Q1 — through the shared minter.
+    updated = applyMutations(updated,
+      [tokenCopySpec(copyBase, { controller, amount: squadCount })], controller, ctx);
+    updated.logHistory = [...updated.logHistory,
+      `[Squad] "${copyBase.name}" enters with ${squadCount} squad payment(s) — ${squadCount} token copy(ies) created.`];
+  }
+
+  updated = fireEtb(updated, cardToInsert, controller, ctx);
+  // 0.6.5 K4 — CR 714.2b. The first lore counter was stamped on above, so
+  // chapter I is already the live one; this is the event that puts it on the
+  // stack. AFTER fireEtb, because a Saga's own ETB and its chapter I are
+  // different triggers and the chapter is the later of the two.
+  if (isSaga(cardToInsert)) {
+    updated = fireSagaChapter(updated, cardToInsert, controller, ctx);
+  }
+  return updated;
+};
+
+/**
+ * Applies a mutation list. The vocabulary SHARED with the enactor schema and
+ * aiValidation is 16 wide — corrected by the 0.7.7 review, which measured the
+ * intersection and found this header claiming 9: MOVE_CARD, GAIN_CONTROL,
+ * DISCARD, CREATE_TOKEN, CHANGE_LIFE, ADD_COUNTER, REMOVE_COUNTER, DRAW_CARDS,
+ * MILL, DAMAGE_CREATURE, EXILE_TOP, EXILE_ZONE, SHUFFLE_LIBRARY,
+ * TAP_UNTAP_CARD, DESTROY_ALL, LOG_MESSAGE.
+ * (0.7.7 W0 added MILL — it had existed here for six releases while the
+ * enactor's schema never mentioned it, so an unparsed "mill four cards" could
+ * only ever be narrated — and W1 added the next three. The stale list above
+ * was edited in the SAME commit that added MILL and still went out of date one
+ * commit later, which is the argument for `aiValidation`'s switch being the
+ * authority and this being a signpost to it.)
+ * Everything else here is scripted-effect-only and never emitted by the LLM;
+ * aiValidation carries the enumerated list and the reason for each.
+ *
+ * ctx: { tokensData, resolvingCard } — when resolvingCard is a spell that the
+ * mutations didn't move themselves, the standard fallback applies (permanent
+ * enters the battlefield / spell goes to its controller's graveyard).
+ * REMOVE_COUNTER joins the LLM-visible vocabulary in 0.2.2 (counterType
+ * honored on both ADD/REMOVE; validator bounds amounts).
+ */
+export const applyMutations = (state, mutations, controller, ctx = {}) => {
+  const { tokensData = {}, resolvingCard = null } = ctx;
+  let updated = { ...state };
+  const logs = [...updated.logHistory];
+  const movedCardIds = new Set();
+  // 0.7.6 V1 — sides whose library/graveyard lost cards to EXILE this batch.
+  // Collected here and fired ONCE per side after the loop: every printed
+  // listener says "one or more cards", so a five-card impulse is one trigger.
+  const exiledFromZones = [];
+
+  // 0.5.0 B1 — replacement effects (CR 614) sit in FRONT of the switch, so
+  // every rung that reaches this applier gets them: the named registry, the
+  // compiled IR and the LLM enactor alike. Collected once per batch rather
+  // than per mutation, since the board cannot change mid-batch in a way that
+  // adds a replacement effect.
+  const replacements = collectReplacements(updated);
+
+  if (mutations && Array.isArray(mutations)) {
+    mutations.forEach(rawMut => {
+      const replaced = replacements.length > 0
+        ? replaceMutation(updated, rawMut, controller, replacements)
+        : { mutation: rawMut, notes: [] };
+      const mut = replaced.mutation;
+      replaced.notes.forEach(n => logs.push(n));
+
+      switch (mut.type) {
+        case 'MOVE_CARD': {
+          const { cardId, to, controller: destControllerOverride, tapped, summoningSickness, position } = mut;
+          if (!cardId) break;
+
+          // Locate the card in any zone (or the stack, or the resolving card)
+          let foundCard = null;
+          let foundZone = null;
+          let foundIndex = -1;
+          const zones = [
+            'playerHand', 'aiHand',
+            'playerBattlefield', 'aiBattlefield',
+            'playerGraveyard', 'aiGraveyard',
+            'playerExile', 'aiExile',
+            'playerLibrary', 'aiLibrary'
+          ];
+          for (const zone of zones) {
+            const idx = (updated[zone] || []).findIndex(c => c.instanceId === cardId);
+            if (idx !== -1) {
+              foundCard = updated[zone][idx];
+              foundZone = zone;
+              foundIndex = idx;
+              break;
+            }
+          }
+          if (!foundCard && updated.stack) {
+            const idx = updated.stack.findIndex(item => item.card?.instanceId === cardId || item.instanceId === cardId);
+            if (idx !== -1) {
+              foundCard = updated.stack[idx].card;
+              foundZone = 'stack';
+              foundIndex = idx;
+            }
+          }
+          if (!foundCard && resolvingCard && resolvingCard.instanceId === cardId) {
+            foundCard = resolvingCard;
+            foundZone = 'resolving';
+          }
+          if (!foundCard) {
+            console.warn(`Mutations: MOVE_CARD target "${cardId}" not found in any zone.`);
+            break;
+          }
+
+          // Triggers/abilities have no physical card — they never move to a
+          // zone. Pull them off the stack and stop; placing one in a graveyard
+          // or exile is always a bug (e.g. an enactor emitting MOVE_CARD for a
+          // resolving combat trigger).
+          if (foundCard.isTrigger || foundCard.isAbility) {
+            if (foundZone === 'stack') {
+              updated.stack = updated.stack.filter((_, idx) => idx !== foundIndex);
+            }
+            movedCardIds.add(cardId);
+            logs.push(`[Ability/Trigger] "${foundCard.name}" finishes resolving and leaves the Stack.`);
+            break;
+          }
+
+          if (foundZone && foundZone !== 'resolving') {
+            if (foundZone === 'stack') {
+              updated.stack = updated.stack.filter((_, idx) => idx !== foundIndex);
+            } else {
+              updated[foundZone] = updated[foundZone].filter((_, idx) => idx !== foundIndex);
+            }
+          }
+
+          // 0.3.2 T2 / CR 400.3. A card leaving the battlefield or the stack
+          // goes to its OWNER's hand, library, graveyard or exile — only the
+          // battlefield has a controller, so only the battlefield honors an
+          // explicit `controller` override. Stealing a creature and killing it
+          // used to put it in the thief's graveyard, permanently out of its
+          // owner's deck.
+          //
+          // The override still acts as a HINT when ownership is genuinely
+          // unknown (unprefixed test stubs, hand-built fixtures): ownerOf
+          // reads `card.owner`, then the instanceId prefix, and only then
+          // falls back to it. Real cards always answer before that.
+          const zoneSide = foundZone && foundZone.startsWith('player') ? 'player'
+            : foundZone && foundZone.startsWith('ai') ? 'ai'
+              : null;
+          const ownerHint = destControllerOverride || zoneSide || controller;
+          const destController = to === 'battlefield'
+            ? (destControllerOverride || ownerOf(foundCard, ownerHint))
+            : ownerOf(foundCard, ownerHint);
+
+          if (to === 'commandZone') {
+            // 0.6.0 E9b review / CR 903.9b — a commander bound for the
+            // library, hand, graveyard or exile may go to the command zone
+            // instead; the zone holds its own commander instance, so the
+            // battlefield copy simply leaves and the flag flips.
+            const czKey = destController === 'player' ? 'playerCommandZone' : 'aiCommandZone';
+            updated[czKey] = { ...(updated[czKey] || {}), inZone: true };
+            logs.push(`Commander "${foundCard.name}" returns to ${destController.toUpperCase()}'s Command Zone.`);
+          } else if (to === 'battlefield') {
+            const currentLogs = logs.splice(0, logs.length); // hand logs to enterBattlefield chain
+            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, foundCard, destController, ctx, { tapped, summoningSickness });
+            logs.push(...updated.logHistory);
+            updated.logHistory = [];
+            logs.push(`"${foundCard.name}" enters the Battlefield under ${destController.toUpperCase()}'s control.`);
+          } else if (foundCard.isToken) {
+            logs.push(`Token "${foundCard.name}" leaves the battlefield/stack and dissolves.`);
+          } else {
+            let destKey = '';
+            if (to === 'hand') destKey = destController === 'player' ? 'playerHand' : 'aiHand';
+            else if (to === 'graveyard') destKey = destController === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+            else if (to === 'exile') {
+              destKey = destController === 'player' ? 'playerExile' : 'aiExile';
+              // 0.7.6 V1 — Laelia watches cards put into exile FROM A LIBRARY
+              // OR GRAVEYARD (Osgir's activation, graveyard hate). A permanent
+              // exiled off the battlefield is not that event, so the source
+              // zone decides, not the destination.
+              if (foundZone === 'playerGraveyard' || foundZone === 'playerLibrary') exiledFromZones.push('player');
+              else if (foundZone === 'aiGraveyard' || foundZone === 'aiLibrary') exiledFromZones.push('ai');
+            }
+            else if (to === 'library') destKey = destController === 'player' ? 'playerLibrary' : 'aiLibrary';
+
+            if (destKey) {
+              if (to === 'library' && position !== 'bottom') {
+                updated[destKey] = [foundCard, ...(updated[destKey] || [])];
+                logs.push(`"${foundCard.name}" moves to top of ${destController.toUpperCase()}'s library.`);
+              } else if (to === 'library') {
+                updated[destKey] = [...(updated[destKey] || []), foundCard];
+                logs.push(`"${foundCard.name}" moves to bottom of ${destController.toUpperCase()}'s library.`);
+              } else {
+                updated[destKey] = [...(updated[destKey] || []), foundCard];
+                logs.push(`"${foundCard.name}" moves to ${destController.toUpperCase()}'s ${to}.`);
+              }
+            }
+          }
+
+          movedCardIds.add(cardId);
+
+          // 'dies' event: a PERMANENT moving battlefield → graveyard (tokens
+          // included — they touch the yard before dissolving). Bounces and
+          // exiles are not deaths.
+          //
+          // 0.6.0 E11b review — the creature gate here was an inconsistency,
+          // not a rule: DESTROY_ALL already fires this event for every
+          // casualty whatever its type, so "another artifact you control is
+          // put into a graveyard from the battlefield" (Scrap Trawler) was
+          // deliverable through a wipe and silent through a sacrifice. The
+          // bus now reports the zone change for all permanents and the
+          // CONSUMERS gate on type — observesDies below, the registry's
+          // creature-death entries, and subjectTypeOf for compiled triggers.
+          {
+            const fromBattlefield = foundZone === 'playerBattlefield' || foundZone === 'aiBattlefield';
+            // 0.6.6 L2 — this is the ONE departure site whose destination is not
+            // always a graveyard, so it is the one that made `leavesBattlefield`
+            // a different question from `dies`. Exiled, bounced and shuffled-away
+            // permanents left too.
+            if (fromBattlefield) {
+              const diedController = foundZone.startsWith('player') ? 'player' : 'ai';
+              const currentLogs = logs.splice(0, logs.length);
+              updated = emitPermanentLeft(
+                { ...updated, logHistory: currentLogs },
+                foundCard, diedController, ctx, { toGraveyard: to === 'graveyard' }).state;
+              logs.push(...updated.logHistory);
+              updated = { ...updated, logHistory: [] };
+            }
+          }
+          break;
+        }
+
+        case 'CREATE_TOKEN': {
+          const { controller: tokenController, name, typeLine, power, toughness, color, amount } = mut;
+          // 0.7.3 S5(d) — an enactor-emitted CREATE_TOKEN can arrive without
+          // rulesText (the LLM schema has no such field), and a Treasure with
+          // no text is a Treasure that can never tap for mana. A predefined
+          // name fills in its printed text and type line; everything else is
+          // untouched.
+          let rulesText = mut.rulesText;
+          let normalizedTypeLine = typeLine;
+          const predefined = PREDEFINED_TOKENS[(name || '').trim().toLowerCase().replace(/\s+token$/, '')];
+          if (predefined && !rulesText) {
+            rulesText = predefined.rulesText;
+            if (!normalizedTypeLine) normalizedTypeLine = predefined.typeLine;
+          }
+          const destController = tokenController || controller;
+          const count = amount !== undefined ? amount : 1;
+          const fieldKey = fieldKeyFor(destController);
+
+          const lowerName = (name || '').toLowerCase();
+          let baseToken = null;
+          // Custom (user-authored) tokens keep their own stats/text; known
+          // names get real Scryfall token art and printed stats
+          if (!mut.custom) {
+            if (lowerName.includes('beast')) baseToken = tokensData.beast;
+            else if (lowerName.includes('elf')) baseToken = tokensData.elf;
+            else if (lowerName.includes('plant')) baseToken = tokensData.plant;
+            else if (lowerName.includes('insect')) baseToken = tokensData.insect;
+            else if (lowerName.includes('scute')) baseToken = tokensData.scute;
+            else if (lowerName.includes('squirrel')) baseToken = tokensData.squirrel;
+            else if (lowerName.includes('saproling')) baseToken = tokensData.saproling;
+            else if (lowerName.includes('cat')) baseToken = tokensData.cat;
+          }
+
+          const newTokens = [];
+          for (let i = 0; i < count; i++) {
+            const uniqueId = generateInstanceId(`token_${lowerName.replace(/[^a-z0-9]/g, '')}`);
+            // 0.3.2 T1: a token's owner is its creator. It still ceases to
+            // exist on leaving the battlefield — owner only decides which side
+            // the `dies` event names when someone else has taken it.
+            if (baseToken) {
+              newTokens.push({ ...baseToken, instanceId: uniqueId, owner: destController, tapped: !!mut.tapped, counters: 0, summoningSickness: true, isToken: true });
+            } else {
+              newTokens.push({
+                instanceId: uniqueId,
+                owner: destController,
+                name: name || 'Token',
+                typeLine: normalizedTypeLine || 'Token Creature',
+                power: power !== undefined ? power : null,
+                toughness: toughness !== undefined ? toughness : null,
+                color: color || '',
+                manaCost: '',
+                cmc: 0,
+                // 0.7.3 S6 — art travels with the mint. Copies carry the
+                // original's; predefined names are back-filled by the UI's
+                // exact-name token fetch when this arrives empty.
+                imageUrl: mut.imageUrl || '',
+                rulesText: rulesText || `${power || 1}/${toughness || 1} token creature.`,
+                tapped: !!mut.tapped,
+                counters: 0,
+                summoningSickness: true,
+                isToken: true
+              });
+            }
+          }
+
+          updated[fieldKey] = [...(updated[fieldKey] || []), ...newTokens];
+          logs.push(`${destController.toUpperCase()} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.`);
+          // 0.6.2 audit — "whenever one or more TOKENS you control enter"
+          // (Marneus Calgar). Tokens never went through enterBattlefield, so
+          // no etb event has ever fired for one; this is the first. Once per
+          // BATCH, which is what "one or more" means — three tokens from one
+          // effect is one trigger, not three.
+          if (newTokens.length > 0) {
+            const currentLogs = logs.splice(0, logs.length);
+            const evT = emitEvent({ ...updated, logHistory: currentLogs },
+              { type: 'tokenEnters', controller: destController, subject: newTokens[0] }, ctx);
+            updated = evT.state;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          }
+          // 0.7.6 V4 — and then each token's OWN enters trigger. A copy is a
+          // permanent entering the battlefield and its "When this creature
+          // enters" is its own (CR 603.2) — reported live: Space Marine
+          // Devastator with Squad 2 destroyed ONE artifact instead of three,
+          // and Sicarian Infiltrator with Squad 3 drew ONE card instead of
+          // four. The BATCH event above stays once per mint ("one or more
+          // tokens"); this is once per token, and every token is already on
+          // the battlefield before any of them triggers.
+          //
+          // The depth cap is the backstop the three static guards cannot
+          // provide: CREATE_TOKEN → etb → applyMutations → CREATE_TOKEN is
+          // direct synchronous recursion, and an unbounded cycle freezes the
+          // renderer rather than merely misplaying. Four is far above any
+          // real chain and far below a hang.
+          const etbDepth = ctx.tokenEtbDepth || 0;
+          if (newTokens.length > 0 && etbDepth < 4) {
+            const tokenCtx = { ...ctx, tokenEtbDepth: etbDepth + 1 };
+            newTokens.forEach(tok => {
+              const currentLogs = logs.splice(0, logs.length);
+              const evE = emitEvent({ ...updated, logHistory: currentLogs },
+                { type: 'etb', controller: destController, subject: tok }, tokenCtx);
+              updated = evE.state;
+              logs.push(...updated.logHistory);
+              updated = { ...updated, logHistory: [] };
+            });
+          } else if (newTokens.length > 0) {
+            logs.push(`[Trigger] Token enters-triggers stop here — nesting limit reached.`);
+          }
+          break;
+        }
+
+        case 'CHANGE_LIFE': {
+          const { target, amount } = mut;
+          if (!target || !amount) break;
+          const isAi = target.toLowerCase() === 'ai';
+          const lifeKey = isAi ? 'aiLife' : 'playerLife';
+          updated[lifeKey] = (updated[lifeKey] || 0) + amount;
+          // 0.6.7 M3 — how much life each side has LOST this turn.
+          //
+          // 0.7.17 — this comment used to say "tracked here because this is the
+          // one applier every life change goes through (combat damage included
+          // — the damage step emits CHANGE_LIFE)". THAT WAS FALSE. The combat
+          // block writes playerLife/aiLife directly and never emitted
+          // CHANGE_LIFE, so the tracker sat at ZERO through any amount of
+          // combat and Davros made no Dalek after a connecting attacker.
+          // Combat has its own writer now — `withCombatLifeLost` in
+          // services/combat.js, which states the same only-loss-counts rule
+          // this arm does. Two writers, cross-referenced, because routing
+          // combat through here would emit a duplicate life line per side on
+          // top of the combat ledger.
+          // Counted per side and cleared with the turn, exactly like
+          // `spellsCastThisTurn`, which 0.4.2 Y5 added for the same reason.
+          //
+          // Only LOSS counts, and life GAIN does not cancel it: "the life they
+          // lost this turn" is a running total of losses, not a net change. A
+          // player who loses 3 and gains 3 has still lost 3.
+          if (amount < 0) {
+            const side = isAi ? 'ai' : 'player';
+            const lost = { ...(updated.lifeLostThisTurn || { player: 0, ai: 0 }) };
+            lost[side] = (lost[side] || 0) + Math.abs(amount);
+            updated.lifeLostThisTurn = lost;
+          }
+          logs.push(`${isAi ? 'AI' : 'PLAYER'} life total changes by ${amount > 0 ? '+' : ''}${amount} (New: ${updated[lifeKey]} HP).`);
+          break;
+        }
+
+        case 'ADD_COUNTER': {
+          const { cardId, counterType, amount } = mut;
+          if (!cardId) break;
+          const type = counterType || '+1/+1';
+          const countAmt = amount !== undefined ? amount : 1;
+          let hit = false;
+          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId === cardId) {
+                hit = true;
+                const counters = { ...normalizeCounters(c) };
+                counters[type] = (counters[type] || 0) + countAmt;
+                return { ...c, counters };
+              }
+              return c;
+            });
+          }
+          if (hit) logs.push(`Placed ${countAmt} ${type} counter(s) on card ID "${cardId}".`);
+          break;
+        }
+
+        case 'REMOVE_COUNTER': {
+          const { cardId, counterType, amount } = mut;
+          if (!cardId) break;
+          const type = counterType || '+1/+1';
+          const countAmt = amount !== undefined ? amount : 1;
+          let hit = false;
+          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId === cardId) {
+                hit = true;
+                const counters = { ...normalizeCounters(c) };
+                counters[type] = Math.max(0, (counters[type] || 0) - countAmt);
+                if (counters[type] === 0) delete counters[type];
+                return { ...c, counters };
+              }
+              return c;
+            });
+          }
+          if (hit) logs.push(`Removed ${countAmt} ${type} counter(s) from card ID "${cardId}".`);
+          break;
+        }
+
+        case 'DRAW_CARDS': {
+          const { controller: drawController, amount } = mut;
+          const destController = drawController || controller;
+          const count = amount !== undefined ? amount : 1;
+          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, destController, count);
+          updated = drawnState;
+          // 0.6.2 audit — "whenever you draw a card" fires PER CARD, so a
+          // spell that draws three triggers Psychosis Crawler three times.
+          // Emitted here, at the one mutation every non-turn draw goes
+          // through. 0.7.12 Z2 — the turn's own draw is emitted at its step by
+          // `advanceStepFrom` (components/Tabletop.jsx), off the
+          // `pendingTurnDrawEvent` stamp progressPhase leaves. Until then this
+          // comment claimed that and it was false: this was the ONLY draw
+          // emission in the tree, so the one draw that happens every turn
+          // triggered nothing.
+          for (let d = 0; d < count; d++) {
+            const evD = emitEvent(updated, { type: 'draw', controller: destController }, ctx);
+            updated = evD.state;
+          }
+          logs.push(...updated.logHistory);
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
+
+        // 0.3.3 U2. Discarding is a CHOICE, and the two sides make it very
+        // differently: the AI picks with a heuristic right here, the player
+        // needs a picker. Rather than invent a second resolution path, the
+        // player's half rides on state as a request — the same mechanism
+        // landEntry.js already uses for karoo bounce (`pendingLandRequests`)
+        // — and Tabletop services it with the hand-select modal.
+        case 'DISCARD': {
+          const { controller: discardController, amount } = mut;
+          const side = discardController || controller;
+          const count = Math.max(0, amount === undefined ? 1 : amount);
+          if (count === 0) break;
+
+          const handKey = side === 'player' ? 'playerHand' : 'aiHand';
+          const hand = updated[handKey] || [];
+          if (hand.length === 0) {
+            logs.push(`${side.toUpperCase()} has no cards to discard.`);
+            break;
+          }
+          const n = Math.min(count, hand.length);
+
+          if (side === 'ai') {
+            // Heuristic: shed the least useful first — surplus lands once it
+            // has enough, then the most expensive spells (least likely to be
+            // castable soon). Mirrors the mulligan bottoming logic.
+            const isLand = (c) => (c.typeLine || '').toLowerCase().includes('land');
+            const landsInPlay = (updated.aiBattlefield || []).filter(isLand).length;
+
+            // 0.4.4 A2 — surplus is measured against the HAND as well as the
+            // board. The old rule was board-only ("shed lands once you have
+            // 5+ in play, otherwise keep every land"), which was harmless
+            // while this only ran on a forced discard, and became visibly
+            // wrong the moment the cleanup discard made it run every turn: an
+            // AI holding one land in play, seven lands in hand and three
+            // spells pitched all three spells and kept all seven lands.
+            //
+            // A land you cannot play for four more turns is not a resource,
+            // it is a card. Keep enough to hit the next few drops — the ones
+            // already in play count toward that — and everything past that is
+            // surplus, shed before any spell.
+            // A straight partition rather than a comparator, because the rule
+            // is an ORDER of three groups and not a per-pair comparison —
+            // expressing it as a sort needed a cap and a concat to stop a
+            // flooded hand pitching its whole mana base.
+            const lands = hand.filter(isLand);
+            const spells = hand.filter(c => !isLand(c));
+
+            // How many lands are worth holding: enough to keep hitting drops,
+            // counting what is already in play. Nothing, once flooded.
+            const landsWanted = landsInPlay >= 5 ? 0 : Math.max(0, 4 - landsInPlay);
+            const surplusLands = lands.slice(0, Math.max(0, lands.length - landsWanted));
+            const keptLands = lands.slice(surplusLands.length);
+
+            const ranked = [
+              ...surplusLands,                                       // shed first
+              ...[...spells].sort((a, b) => (b.cmc || 0) - (a.cmc || 0)),
+              ...keptLands                                           // last resort
+            ];
+            const chosen = ranked.slice(0, n);
+            const chosenIds = new Set(chosen.map(c => c.instanceId));
+            updated[handKey] = hand.filter(c => !chosenIds.has(c.instanceId));
+            // To the OWNER's graveyard (0.3.2 T2) — the AI may be holding a
+            // card it does not own once cards change hands.
+            chosen.forEach(c => {
+              const gKey = graveKeyFor(ownerOf(c, side));
+              updated[gKey] = [...(updated[gKey] || []), c];
+            });
+            logs.push(`AI discards ${n} card(s): ${chosen.map(c => `"${c.name}"`).join(', ')}.`);
+            // 0.6.2 audit — one discard event per CARD, carrying the card as
+            // subject: "whenever you discard a CREATURE card" (Wharf
+            // Infiltrator) is a real restriction and needs something to check.
+            // 'observed', so Nath of the Gilt-Leaf on the other battlefield
+            // sees an opponent's discard too.
+            const discardLogs = logs.splice(0, logs.length);
+            let discardState = { ...updated, logHistory: discardLogs };
+            chosen.forEach(c => {
+              discardState = emitEvent(discardState,
+                { type: 'discard', controller: side, subject: c }, ctx).state;
+            });
+            updated = discardState;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          } else if (n >= hand.length) {
+            // 0.4.2 Y6 — no choice to make, so don't ask. Windfall discards
+            // the WHOLE hand; prompting the player to "choose" every card
+            // they hold is a click for nothing, and worse, it leaves a
+            // pending request the rest of the resolution has to route around.
+            // Found driving Windfall: the player's hand ended one card too
+            // large because the request was still open.
+            updated[handKey] = [];
+            hand.forEach(c => {
+              const gKey = graveKeyFor(ownerOf(c, side));
+              updated[gKey] = [...(updated[gKey] || []), c];
+            });
+            logs.push(`PLAYER discards their hand (${hand.length} card${hand.length === 1 ? '' : 's'}).`);
+          } else {
+            updated.pendingDiscardRequest = {
+              side, count: n,
+              sourceName: resolvingCard?.name || ctx.resolvingCard?.name || null,
+              // 0.6.0 E8 — a pay-gate's payoff waits for the discard to
+              // complete; the atoms ride the request and the completion
+              // handler applies them (Thrilling Discovery's draw three).
+              ...(mut.thenEffects ? { thenEffects: mut.thenEffects, thenSubject: mut.thenSubject || null, thenSourceCard: mut.thenSourceCard || null } : {})
+            };
+            logs.push(`PLAYER must discard ${n} card(s).`);
+          }
+          break;
+        }
+
+        // 0.6.0 E7b — non-combat damage to a creature (Terror of the Peaks,
+        // Flayer of the Hatebound). Damage MARKS (CR 120.3) and wears off at
+        // end of turn; lethality is marked-total vs effective toughness, with
+        // deathtouch making any amount lethal. Documented limit: COMBAT
+        // damage computes its own lethality and does not mark, so a
+        // non-combat hit and a combat hit in the same turn do not stack.
+        case 'DAMAGE_CREATURE': {
+          const targetInfo = ['playerBattlefield', 'aiBattlefield']
+            .flatMap(k => (updated[k] || []).map(c => ({ c, k })))
+            .find(x => x.c.instanceId === mut.cardId);
+          if (!targetInfo || !(mut.amount > 0)) break;
+          const { c: victim, k: vKey } = targetInfo;
+          // 0.6.3 H7a — DAMAGE_CREATURE finds its victim by a bare instanceId
+          // scan with no type check, and getStats returns toughness 0 for any
+          // card with no printed P/T, so `marked >= tough` was `N >= 0` — ALWAYS
+          // TRUE. One damage destroyed a planeswalker or an artifact outright:
+          //   "Rip Apart" deals 1 damage to "Chandra, Torch of Defiance".
+          //   "Chandra, Torch of Defiance" dies and moves to AI's Graveyard.
+          //   "Sol Ring" dies and moves to AI's Graveyard.
+          // Latent for as long as this mutation existed; 0.6.3 H7 made it
+          // reachable by letting a damage atom aim at "target creature or
+          // planeswalker". Damage to a non-creature permanent does nothing
+          // here — a planeswalker loses loyalty (CR 306.8) and that path lives
+          // in combat.js's walkerDamage, which this rung does not reach.
+          // 0.6.4 J2 — CR 306.8: damage to a planeswalker removes that many
+          // loyalty counters. H7a stopped this rung DESTROYING a walker, which
+          // was the urgent half; this is the other half. The machinery already
+          // existed and was simply out of reach — `damagePlaneswalker` was
+          // called from exactly one place, `applyWalkerDamage` in Tabletop,
+          // which only the combat damage step reaches. So a walker could be
+          // hit by an attacker and not by Shivan Hellkite, for the same
+          // damage, by the same rule.
+          //
+          // The mutation is still called DAMAGE_CREATURE. The name is now a
+          // misnomer and is kept because renaming it would touch every emitter;
+          // what matters is that ONE mutation answers "damage to a permanent"
+          // and the permanent's type decides what that means, rather than every
+          // caller having to know the type before it can aim. That is 0.6.3's
+          // rule — ask the layer that owns the answer — applied here.
+          //
+          // Death at 0 is NOT done here: `sweepDeadPlaneswalkers` owns it as a
+          // state-based action, the same as creature death, and runs at the
+          // next SBA sweep.
+          if (isPlaneswalker(victim)) {
+            updated[vKey] = updated[vKey].map(c =>
+              c.instanceId === victim.instanceId ? damagePlaneswalker(c, mut.amount) : c);
+            const left = loyaltyOf(updated[vKey].find(c => c.instanceId === victim.instanceId));
+            logs.push(`"${mut.sourceName || 'An effect'}" deals ${mut.amount} damage to "${victim.name}" — it loses ${mut.amount} loyalty (${left} remaining).`);
+            break;
+          }
+          if (!String(victim.typeLine || '').toLowerCase().includes('creature')) {
+            logs.push(`"${mut.sourceName || 'An effect'}" deals ${mut.amount} damage to "${victim.name}" — it is not a creature, and this engine deals no damage to it.`);
+            break;
+          }
+          const marked = (victim.damageMarked || 0) + mut.amount;
+          // Read the statics layer, which now answers THREE questions at this
+          // site. 0.6.3: both halves of an attached sentence — Darksteel Plate
+          // is "Equipped creature gets +0/+2 and has indestructible", so the
+          // toughness bump has to raise the lethal threshold and the keyword
+          // has to save it, and this site was blind to each. CR 604.3: a star
+          // P/T creature's toughness is COMPUTED there too, and the bare read
+          // was 0, so any hit at all was lethal.
+          //
+          // `effectiveStats` is `getStats` through `computeStatics` — one
+          // formulation, so this site and the SBA cannot drift apart.
+          const damageStatics = computeStatics(updated);
+          const tough = effectiveStats(updated, victim).toughness;
+          const deathtouch = !!mut.deathtouch;
+          logs.push(`"${mut.sourceName || 'An effect'}" deals ${mut.amount} damage to "${victim.name}".`);
+          if (hasKeywordWithStatics(victim, 'indestructible', damageStatics)) {
+            updated[vKey] = updated[vKey].map(c =>
+              c.instanceId === victim.instanceId ? { ...c, damageMarked: marked } : c);
+            logs.push(`"${victim.name}" is indestructible and survives.`);
+            break;
+          }
+          if ((Number.isFinite(tough) && marked >= tough) || deathtouch) {
+            const side = vKey === 'playerBattlefield' ? 'player' : 'ai';
+            if (victim.isToken) {
+              updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
+              logs.push(`Token "${victim.name}" dies and ceases to exist.`);
+            } else {
+              const owner = ownerOf(victim, side);
+              updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
+              updated[graveKeyFor(owner)] = [...(updated[graveKeyFor(owner)] || []), victim];
+              logs.push(`"${victim.name}" dies and moves to ${owner.toUpperCase()}'s Graveyard.`);
+            }
+            const currentLogs = logs.splice(0, logs.length);
+            updated = emitPermanentLeft({ ...updated, logHistory: currentLogs },
+              victim, side, ctx).state;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          } else {
+            updated[vKey] = updated[vKey].map(c =>
+              c.instanceId === victim.instanceId ? { ...c, damageMarked: marked } : c);
+          }
+          break;
+        }
+
+        // 0.6.0 E5 — mill. Pure state, no decision: the top N cards are
+        // public the moment they hit the graveyard, so the log names them.
+        case 'MILL': {
+          const side = mut.controller || controller;
+          const n = Math.max(0, mut.amount ?? 1);
+          const libKey = side === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const lib = updated[libKey] || [];
+          const milled = lib.slice(0, n);
+          if (milled.length === 0) {
+            logs.push(`${side.toUpperCase()} mills nothing — the library is empty.`);
+            break;
+          }
+          updated[libKey] = lib.slice(milled.length);
+          // To each card's OWNER's graveyard (CR 400.3), like every other move.
+          milled.forEach(c => {
+            const gKey = graveKeyFor(ownerOf(c, side));
+            updated[gKey] = [...(updated[gKey] || []), c];
+          });
+          logs.push(`${side.toUpperCase()} mills ${milled.length} card(s): ${milled.map(c => `"${c.name}"`).join(', ')}.`);
+          break;
+        }
+
+        // 0.6.0 E5 — compiled scry/surveil. A DECISION, so the player gets a
+        // 0.6.0 E12a — exile the top N of a player's library and stamp a
+        // CAST PERMISSION on each card. Exile is owner-keyed (CR 400.3),
+        // so the cards land in the owner's exile while `castPermission.by`
+        // records who may cast them — the two are routinely different
+        // (Villainous Wealth exiles THEIR cards for YOU to cast).
+        case 'EXILE_TOP': {
+          const from = mut.from || controller;
+          const libKey = from === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const exKey = from === 'player' ? 'playerExile' : 'aiExile';
+          const n = Math.max(0, mut.amount ?? 0);
+          const lib = updated[libKey] || [];
+          if (n === 0 || lib.length === 0) {
+            logs.push(`${from.toUpperCase()} exiles nothing${lib.length === 0 ? ' — the library is empty' : ''}.`);
+            break;
+          }
+          const taken = lib.slice(0, n);
+          updated[libKey] = lib.slice(taken.length);
+          const permission = mut.castPermission
+            ? { ...mut.castPermission, maxMv: mut.castPermission.maxMv ?? null }
+            : null;
+          updated[exKey] = [
+            ...(updated[exKey] || []),
+            // 0.6.2 G1 — `includeLands` is the play/cast distinction. E12a's
+            // shape says CAST (Villainous Wealth), so a land it exiles can
+            // never be used and is left unstamped; the G1 shape mostly says
+            // PLAY, which does cover playing a land. Defaulting to the old
+            // behaviour keeps every E12a call site unchanged.
+            ...taken.map(c => (permission &&
+              (permission.maxMv === null || (c.cmc || 0) <= permission.maxMv) &&
+              (permission.includeLands || !(c.typeLine || '').toLowerCase().includes('land')))
+              ? { ...c, castPermission: permission }
+              : c)
+          ];
+          logs.push(`${from.toUpperCase()} exiles ${taken.length} card(s) from the top of their library: ${taken.map(c => `"${c.name}"`).join(', ')}.`);
+          exiledFromZones.push(from);   // 0.7.6 V1 — batched, fired below
+          if (permission) {
+            const castable = updated[exKey].filter(c => c.castPermission === permission).map(c => c.name);
+            logs.push(castable.length > 0
+              ? `${(permission.by || '').toUpperCase()} may cast ${castable.map(n2 => `"${n2}"`).join(', ')} from exile${permission.free ? ' without paying mana costs' : ''}.`
+              : `Nothing exiled this way may be cast.`);
+          }
+          break;
+        }
+
+        // 0.7.7 H2 — hideaway's payoff: stamp the free cast permission on the
+        // ONE exiled card this permanent hid away. Keyed by the `hideawayOf`
+        // tag W5 writes at exile time, and searched in BOTH exile zones
+        // because exile is owner-keyed (CR 400.3) while the permission records
+        // who may play it — a hidden card whose owner is the other player is
+        // rare but not impossible, and inferring the zone from the controller
+        // would silently find nothing.
+        case 'GRANT_HIDEAWAY_CAST': {
+          const side = mut.controller || controller;
+          const permission = {
+            by: side,
+            maxMv: null,
+            free: mut.free !== false,
+            includeLands: true,   // "PLAY the exiled card" covers playing a land
+            sourceName: mut.sourceName || 'Hideaway',
+            expiresAfterTurn: mut.expiresAfterTurn
+          };
+          let stamped = null;
+          ['playerExile', 'aiExile'].forEach(exKey => {
+            if (stamped) return;
+            // 0.7.7 review — the LAST match, not the first. `instanceId` is
+            // stable across zone changes (that stability is why W2's scrub has
+            // to exist), so a hideaway permanent that leaves and re-enters
+            // tags a SECOND exiled card with the same sourceId. The permission
+            // belongs to the card this object hid away most recently; taking
+            // the first match would hand it the one the previous object hid.
+            const hits = (updated[exKey] || []).filter(c => c.hideawayOf === mut.sourceId);
+            const hit = hits[hits.length - 1];
+            if (!hit) return;
+            stamped = hit;
+            updated[exKey] = updated[exKey].map(c =>
+              c.instanceId === hit.instanceId ? { ...c, castPermission: permission } : c);
+          });
+          logs.push(stamped
+            ? `${side.toUpperCase()} may play "${stamped.name}" from exile${permission.free ? ' without paying its mana cost' : ''} this turn.`
+            : `"${mut.sourceName || 'Hideaway'}" has no card hidden away to play.`);
+          break;
+        }
+
+        // 0.6.0 E10a review — put a typed card from hand onto the
+        // battlefield, resolved against the LIVE hand at apply time: the
+        // pre-draw riding the same option list may have just drawn the
+        // card being put (a rung-time precompute deployed against a hand
+        // that no longer existed). AI policy: the biggest matching card.
+        case 'PUT_FROM_HAND': {
+          const side = mut.controller || controller;
+          const handKey = side === 'player' ? 'playerHand' : 'aiHand';
+          const hand = updated[handKey] || [];
+          const types = (mut.types || []).map(t => String(t).toLowerCase());
+          const legal = types.length
+            ? hand.filter(c => types.some(t => (c.typeLine || '').toLowerCase().includes(t)))
+            : hand;
+          if (legal.length === 0) {
+            logs.push(`${side.toUpperCase()} has nothing matching to put onto the battlefield.`);
+            break;
+          }
+          const pick = [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+          updated[handKey] = hand.filter(c => c.instanceId !== pick.instanceId);
+          const currentLogs = logs.splice(0, logs.length);
+          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, pick, side, ctx,
+            { ...(mut.tapped ? { tapped: true } : {}), summoningSickness: true });
+          logs.push(...updated.logHistory);
+          updated.logHistory = [];
+          logs.push(`"${pick.name}" enters the Battlefield under ${side.toUpperCase()}'s control.`);
+          break;
+        }
+
+        // 0.6.0 E9b — reveal the top card and route it by TYPE: Coiling
+        // Oracle (land → battlefield, else → hand) and Chaos Warp's
+        // post-tuck reveal (permanent → battlefield, else stays on top).
+        // Deterministic once revealed — no decision, either side, inline.
+        // A battlefield entry goes through enterBattlefield, so landfall,
+        // ETB triggers and land-entry rules all fire.
+        case 'REVEAL_TOP_ROUTE': {
+          const side = mut.controller || controller;
+          const libKey = side === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const lib = updated[libKey] || [];
+          if (lib.length === 0) {
+            logs.push(`${side.toUpperCase()} reveals nothing — the library is empty.`);
+            break;
+          }
+          const top = lib[0];
+          const tl = (top.typeLine || '').toLowerCase();
+          const isMatch = mut.match === 'permanent'
+            ? ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle'].some(t => tl.includes(t))
+            : tl.includes(mut.match || 'land');
+          logs.push(`${side.toUpperCase()} reveals "${top.name}" from the top of the library.`);
+          if (isMatch && mut.matchTo === 'battlefield') {
+            updated[libKey] = lib.slice(1);
+            const currentLogs = logs.splice(0, logs.length);
+            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, top, side, ctx, { summoningSickness: true });
+            logs.push(...updated.logHistory);
+            updated.logHistory = [];
+            logs.push(`"${top.name}" enters the Battlefield under ${side.toUpperCase()}'s control.`);
+          } else if (!isMatch && mut.otherTo === 'hand') {
+            const handKey = side === 'player' ? 'playerHand' : 'aiHand';
+            updated[libKey] = lib.slice(1);
+            updated[handKey] = [...(updated[handKey] || []), top];
+            logs.push(`"${top.name}" goes to ${side.toUpperCase()}'s hand.`);
+          } else {
+            logs.push(`"${top.name}" stays on top of the library.`);
+          }
+          break;
+        }
+
+        // pending request on state (the DISCARD precedent: this applier must
+        // not choose for them); the AI resolves per card with the policy the
+        // scry lands already use — keep a land on top while short, otherwise
+        // bottom (scry) / bin (surveil).
+        // 0.6.5 K3 — a Class gains a level. CR 716.2c is enforced at ACTIVATION
+        // (canLevelUp), so by the time this runs the step is legal; this only
+        // has to be monotonic, because a level is never lost and an out-of-order
+        // mutation must not walk one backwards.
+        case 'LEVEL_UP': {
+          ['playerBattlefield', 'aiBattlefield'].forEach(key => {
+            updated[key] = (updated[key] || []).map(c => {
+              if (c.instanceId !== mut.cardId) return c;
+              const counters = { ...normalizeCounters(c) };
+              const now = Math.max(counters.level || 1, mut.to || 1);
+              if (now === (counters.level || 1)) return c;
+              counters.level = now;
+              logs.push(`"${c.name}" is now level ${now}.`);
+              return { ...c, counters };
+            });
+          });
+          break;
+        }
+
+        case 'LOOK_TOP': {
+          const side = mut.controller || controller;
+          const n = Math.max(0, mut.amount ?? 1);
+          if (n === 0) break;
+          const verb = mut.mode === 'surveil' ? 'surveils' : 'scries';
+          if (side === 'player') {
+            updated.pendingLookRequest = {
+              side: 'player', mode: mut.mode === 'surveil' ? 'surveil' : 'scry',
+              remaining: n,
+              sourceName: mut.sourceName || resolvingCard?.name || ctx.resolvingCard?.name || 'Effect'
+            };
+            logs.push(`PLAYER ${verb} ${n}.`);
+            break;
+          }
+          const libKey = 'aiLibrary';
+          const landsOnField = (updated.aiBattlefield || [])
+            .filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
+          for (let i = 0; i < n; i++) {
+            const lib = updated[libKey] || [];
+            if (lib.length === 0) break;
+            const top = lib[0];
+            const isLandCard = (top.typeLine || '').toLowerCase().includes('land');
+            if (mut.mode === 'surveil') {
+              const gKey = graveKeyFor(ownerOf(top, 'ai'));
+              updated[libKey] = lib.slice(1);
+              updated[gKey] = [...(updated[gKey] || []), top];
+              logs.push(`AI surveils "${top.name}" into the graveyard.`);
+            } else if (isLandCard && landsOnField < 4) {
+              // Keeping ends the scry: with one card examined at a time,
+              // nothing beneath a kept card can be reordered.
+              logs.push(`AI keeps "${top.name}" on top.`);
+              break;
+            } else {
+              updated[libKey] = [...lib.slice(1), top];
+              logs.push(`AI bottoms "${top.name}".`);
+            }
+          }
+          break;
+        }
+
+        // 0.3.4 V2 — ritual mana. Dark Ritual and friends add mana from a
+        // RESOLVING SPELL rather than by tapping a source, which is a path the
+        // engine had no verb for at all: every drop of mana until now came
+        // through getManaProduction and the tap flow.
+        //
+        // The pool is emptied as phases change (gameEngine.progressPhase), so
+        // this needs no expiry of its own.
+        case 'ADD_MANA': {
+          const { controller: manaController, mana } = mut;
+          const side = manaController || controller;
+          const poolKey = side === 'player' ? 'playerManaPool' : 'aiManaPool';
+          const pool = { ...(updated[poolKey] || {}) };
+          const added = [];
+          Object.entries(mana || {}).forEach(([color, amount]) => {
+            const n = Math.max(0, parseInt(amount, 10) || 0);
+            if (n === 0) return;
+            pool[color] = (pool[color] || 0) + n;
+            added.push(`${n}×{${color}}`);
+          });
+          if (added.length === 0) break;
+          updated[poolKey] = pool;
+          logs.push(`${side.toUpperCase()} adds ${added.join(', ')} to their mana pool.`);
+          break;
+        }
+
+        // 0.3.4 V5 — "Exile all graveyards" (Farewell). A ZONE operation, not
+        // a permanent wipe: every card leaves the graveyard for its OWNER's
+        // exile, per CR 400.3.
+        case 'EXILE_ZONE': {
+          const { zone = 'graveyard', side = 'both' } = mut;
+          if (zone !== 'graveyard') break;
+          const sides = side === 'both' ? ['player', 'ai'] : [side];
+          let moved = 0;
+          const movedSides = [];   // 0.7.6 review — per side, not a total
+          sides.forEach(s => {
+            const gKey = graveKeyFor(s);
+            const cards = updated[gKey] || [];
+            if (cards.length === 0) return;
+            movedSides.push(s);
+            cards.forEach(c => {
+              const exKey = ownerOf(c, s) === 'player' ? 'playerExile' : 'aiExile';
+              updated[exKey] = [...(updated[exKey] || []), c];
+              moved += 1;
+            });
+            updated[gKey] = [];
+          });
+          logs.push(moved > 0
+            ? `${moved} card(s) are exiled from graveyards.`
+            : 'No cards in any graveyard to exile.');
+          // 0.7.6 V1, narrowed by review — Laelia reads "from YOUR library
+          // and/or YOUR graveyard", so only a side that actually lost cards
+          // gets the event. `moved` is a running total across both
+          // graveyards; crediting every side off it gave the AI's Laelia a
+          // counter for cards exiled from the PLAYER's graveyard.
+          movedSides.forEach(s2 => exiledFromZones.push(s2));
+          break;
+        }
+
+        case 'SHUFFLE_LIBRARY': {
+          const { controller: shuffleController } = mut;
+          const destController = shuffleController || controller;
+          const libKey = destController === 'player' ? 'playerLibrary' : 'aiLibrary';
+          updated[libKey] = shuffle(updated[libKey] || []);
+          logs.push(`${destController.toUpperCase()} shuffles their Library.`);
+          break;
+        }
+
+        case 'TAP_UNTAP_CARD': {
+          const { cardId, tapped } = mut;
+          if (!cardId) break;
+          let hitName = '';
+          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId === cardId) {
+                hitName = c.name;
+                return {
+                  ...c,
+                  tapped: tapped !== undefined ? tapped : !c.tapped,
+                  // 0.6.7 M4 — "they don't untap during their controller's NEXT
+                  // untap step". The flag rides the tap that caused it, so the
+                  // two halves of the sentence cannot be applied separately.
+                  ...(mut.skipNextUntap ? { skipNextUntap: true } : {})
+                };
+              }
+              return c;
+            });
+          }
+          if (hitName) logs.push(`"${hitName}" is ${tapped ? 'tapped' : 'untapped'}.`);
+          break;
+        }
+
+        case 'LOG_MESSAGE': {
+          if (mut.message) logs.push(mut.message);
+          break;
+        }
+
+        // --- Scripted-effect-only mutations (not in the LLM schema) ---
+
+        case 'COUNTER_STACK_ITEM': {
+          const { stackItemId, filter, filterText } = mut;
+          const stack = updated.stack || [];
+
+          // 0.3.3 U3: a compiled counterspell may arrive with no target id.
+          // By the time mutations apply, the counterspell itself has already
+          // been popped, so the top of the stack IS the spell beneath it —
+          // which is what "counter target spell" means in a 1v1 game.
+          let target = null;
+          if (stackItemId) {
+            target = stack.find(s => s.instanceId === stackItemId || s.card?.instanceId === stackItemId) || null;
+          }
+          if (!target && !stackItemId) target = stack[stack.length - 1] || null;
+
+          if (!target) {
+            logs.push('The targeted spell was no longer on the stack.');
+            break;
+          }
+
+          // Restriction check. A counter that cannot legally hit what it is
+          // pointed at does nothing — countering the WRONG spell is worse than
+          // countering none, and much harder to spot in a log.
+          if (filter && !matchesCounterFilter(target, filter)) {
+            logs.push(`"${target.card?.name || 'The spell'}" is not a legal target for this counter (${filterText || 'restricted'}); nothing is countered.`);
+            break;
+          }
+          if (/can't be countered|cannot be countered/i.test(target.card?.rulesText || '')) {
+            logs.push(`"${target.card?.name}" can't be countered!`);
+            break;
+          }
+
+          updated.stack = stack.map(item =>
+            item === target ? { ...item, countered: true } : item);
+          logs.push(`"${target.card?.name}" is countered! It will not resolve.`);
+          break;
+        }
+
+        // 0.7.0 P7 — a crewed Vehicle becomes an artifact creature until end of
+        // turn (CR 702.122b). One write site; `cleanBattlefield` is the one
+        // restore. Idempotent: crewing an already-crewed Vehicle is legal and
+        // must not stack a second "Creature" onto its type line, and must not
+        // overwrite the ORIGINAL line with the crewed one.
+        case 'BECOME_CREATURE': {
+          const idSet = new Set(mut.cardIds || []);
+          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (!idSet.has(c.instanceId)) return c;
+              if (/\bcreature\b/i.test(c.typeLine || '')) {
+                return { ...c, crewedThisTurn: true };
+              }
+              return {
+                ...c,
+                originalTypeLine: c.originalTypeLine ?? c.typeLine,
+                typeLine: addCreatureType(c.typeLine),
+                crewedThisTurn: true
+              };
+            });
+          }
+          logs.push(`"${mut.sourceName || 'A Vehicle'}" is crewed and becomes an artifact creature until end of turn.`);
+          break;
+        }
+
+        // 0.7.10 Y1 — ANIMATION: the verb `BECOME_CREATURE` looks like and is
+        // not.
+        //
+        // Reported live: Cyberdrive Awakener's ETB resolved, named the right
+        // four artifacts, and left every one of them a noncreature — "did not
+        // let me attack with my mana rocks". The enactor's own reasoning was
+        // exactly right ("Each becomes a 4/4 artifact creature until end of
+        // turn (and gains flying from Cyberdrive Awakener's static ability)"),
+        // and it emitted one LOG_MESSAGE because no verb existed. It even said
+        // why it thought that was fine: "Continuous animation effects are
+        // tracked by the game engine's layer system." They were not.
+        //
+        // BECOME_CREATURE could not have served it. That case is CREW
+        // (CR 702.122b): it hardcodes a crew log line, stamps `crewedThisTurn`,
+        // and never touches power or toughness — a Vehicle prints its own.
+        // Animation SETS a base P/T the permanent does not have, which is the
+        // whole difference and the reason this is a second case rather than a
+        // widened first one.
+        //
+        // The teardown already existed. `stripUntilEndOfTurn` has restored
+        // originalTypeLine/originalPower/originalToughness since 0.7.9 W8 — the
+        // undo was written for crew and the do was never written for anything
+        // else. Nothing new is needed at end of turn.
+        case 'ANIMATE_PERMANENT': {
+          const idSet = new Set(mut.cardIds || []);
+          const power = Number(mut.power);
+          const toughness = Number(mut.toughness);
+          const flags = Array.isArray(mut.flags) ? mut.flags : [];
+          const subtypes = Array.isArray(mut.subtypes) ? mut.subtypes : [];
+          const named = [];
+          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (!idSet.has(c.instanceId)) return c;
+              named.push(c.name);
+              const next = {
+                ...c,
+                // Recorded ONCE, the way the crew case records its type line: a
+                // second animation in the same turn must not overwrite the
+                // PRINTED values with the first animation's, or end of turn
+                // hands back a permanent that was never printed.
+                originalTypeLine: c.originalTypeLine ?? c.typeLine,
+                // Two traps, one line each, both caught by y1-animate:
+                //
+                // `?? null` rather than `?? c.power` — a Sol Ring has NO
+                // printed power, and stamping undefined makes the end-of-turn
+                // restore skip the field and strand the rock a 4/4 for good.
+                // null is the stamp meaning "delete it", and unlike a falsy
+                // check it still tells a missing value from a printed 0.
+                //
+                // `in` rather than `??` for the record-once half — `??` treats
+                // the null stamp as absent, so a SECOND animation in the same
+                // turn overwrote it with the FIRST animation's 4 and end of
+                // turn handed back a 4/4 Sol Ring.
+                originalPower: 'originalPower' in c ? c.originalPower : (c.power ?? null),
+                originalToughness: 'originalToughness' in c ? c.originalToughness : (c.toughness ?? null),
+                typeLine: addTypesToLine(c.typeLine, ['Creature', ...subtypes]),
+                power, toughness
+              };
+              if (flags.length > 0) {
+                // Same record-what-was-granted contract as GRANT_TEMP below
+                // (0.3.4 V4), so the cleanup removes exactly what was given.
+                next.tempGrants = [...new Set([...(c.tempGrants || []), ...flags])];
+                flags.forEach(flag => { next[flag] = true; });
+              }
+              return next;
+            });
+          }
+          // Silence when nothing matched: a log line naming an animation that
+          // touched no permanent is the false-claim failure this verb exists to
+          // end. The unapplied-clause check reports the miss instead.
+          if (named.length > 0) {
+            logs.push(`${named.map(n => `"${n}"`).join(', ')} ` +
+              `${named.length === 1 ? 'becomes a' : 'become'} ${power}/${toughness} ` +
+              `${[...subtypes, 'creature'].join(' ').toLowerCase()}${named.length === 1 ? '' : 's'}` +
+              `${flags.length > 0 ? ` with ${flags.join(' and ')}` : ''} until end of turn.`);
+          }
+          break;
+        }
+
+        // 0.7.10 Y4 — HANDING A CHOICE BACK. The enactor's structural ceiling,
+        // and the one no bigger model could have climbed.
+        //
+        // Reported live with Breach the Multiverse (0.7.9): both mills landed,
+        // and "a creature or planeswalker from each graveyard is returned to
+        // the battlefield under Player's control" was prose over an unchanged
+        // board. The model had no verb for asking. It has one now.
+        //
+        // Two-sided exactly like DISCARD above, for the reason stated there:
+        // the player needs a picker and the AI needs a heuristic, and rather
+        // than invent a second resolution path the player's half rides on
+        // state as a request Tabletop already services. What is NEW is that
+        // both halves now compute the pool and the resulting moves through
+        // engine/cardPick, so the two answers cannot drift apart.
+        case 'REQUEST_CHOICE': {
+          // Who chooses. An OMITTED controller falls back to the RESOLUTION's
+          // controller, exactly like every other two-sided applier here
+          // (`mut.controller || controller` in DISCARD/MILL). The pre-tag
+          // review executed the alternative: an AI-cast Zombify whose model
+          // omitted the field handed the PICKER to the human and put the
+          // reanimated Archon under player control — wrong chooser AND wrong
+          // controller, from one missing property.
+          const side = (mut.controller === 'ai' || mut.controller === 'player')
+            ? mut.controller : (controller === 'ai' ? 'ai' : 'player');
+          const pool = poolFor(updated, mut);
+          const n = Math.max(1, Math.min(mut.count || 1, pool.length));
+          if (pool.length === 0) {
+            // Honest and silent about the effect: nothing was there to choose.
+            logs.push(`"${mut.sourceName || 'That effect'}": no legal card to choose in that zone.`);
+            break;
+          }
+          if (side === 'ai') {
+            // WHICH way the pick leans is the request's to say (0.6.0 E11b):
+            // a destructive action on the chooser's OWN pile is a cost, and a
+            // cost gives up the least. The review's repro: an AI answering
+            // "each player sacrifices" fed its Archon to rankForAi's
+            // biggest-first and destroyed its best permanent.
+            const destructive = mut.action === 'destroy' || mut.action === 'exileCards';
+            const ownPile = String(mut.zone || '').startsWith(side);
+            const ranked = rankForAi(pool);
+            const chosen = (destructive && ownPile ? ranked.reverse() : ranked).slice(0, n);
+            const moves = pickActionMutations(mut.action, chosen, { controller: side, tapped: !!mut.tapped });
+            if (moves.length === 0) break;
+            logs.push(`"${mut.sourceName || 'An effect'}": AI chooses ` +
+              `${chosen.map(c => `"${c.name}"`).join(', ')} — ${CHOICE_ACTIONS[mut.action]?.verb || 'resolved'}.`);
+            // Same re-entry shape the DISCARD case uses for its events: hand
+            // the accumulated logs down, take back what the nested apply wrote.
+            //
+            // resolvingCard is NULLED for the nested call, and this is the
+            // fix the 0.7.9 X6 comment at the disposal fallback predicted
+            // ("a nested applyMutations would run this same disposal fallback
+            // a second time"): the pre-tag review executed the Breach shape
+            // and got THREE graveyard copies of the sorcery sharing one
+            // instanceId — once per nested apply, once in the outer tail.
+            // Disposal belongs to the OUTER call alone.
+            const pickLogs = logs.splice(0, logs.length);
+            updated = applyMutations({ ...updated, logHistory: pickLogs }, moves, side,
+              { ...ctx, resolvingCard: null });
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          } else {
+            const req = {
+              zone: mut.zone,
+              action: mut.action,
+              count: n,
+              min: Math.max(0, Math.min(mut.min ?? 0, n)),
+              filterTypes: mut.filterTypes || null,
+              candidateIds: mut.candidateIds || null,
+              sourceCardName: mut.sourceName || resolvingCard?.name || ctx.resolvingCard?.name || 'An effect',
+              // Never null: the modal's own fallback names the AI's HAND, so
+              // an omitted prompt would caption a graveyard picker wrongly.
+              label: mut.prompt || defaultPickLabel(mut.zone, mut.action, n),
+              tapped: !!mut.tapped
+            };
+            // A second request in the same resolution CHAINS onto the first's
+            // `then` tail — the mechanism handleCompleteCardPick has serviced
+            // since 0.6.0 E8c — rather than overwriting the slot. The prompt
+            // itself instructs "for each player, choose…" as TWO mutations,
+            // one per zone, so the clobber was reachable by following the
+            // release's own instructions: the review ran the Breach batch and
+            // the playerGraveyard pick vanished with no log and no decline.
+            if (updated.pendingCardPick) {
+              const head = { ...updated.pendingCardPick };
+              let tail = head, depth = 1;
+              while (tail.then) { tail.then = { ...tail.then }; tail = tail.then; depth++; }
+              // The pickId must differ per link or a same-zone chain remounts
+              // nothing (E8c-2) — depth is what tells two links apart.
+              tail.then = { ...req, pickId: `enactor_${mut.zone}_c${depth}_${(updated.logHistory || []).length}` };
+              updated.pendingCardPick = head;
+            } else {
+              updated.pendingCardPick = {
+                ...req,
+                // The modal must remount per request or a second pick in the
+                // same resolution reuses the first one's selection state (the
+                // 0.6.0 E8c-2 lesson); the id is what forces that.
+                pickId: `enactor_${mut.zone}_${(updated.logHistory || []).length}`
+              };
+            }
+          }
+          break;
+        }
+
+        case 'GRANT_TEMP': {
+          // Until-end-of-turn buffs/flags for a set of battlefield cards
+          const { cardIds, tempPower = 0, tempToughness = 0, flags = [], protection = [] } = mut;
+          const idSet = new Set(cardIds || []);
+          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (!idSet.has(c.instanceId)) return c;
+              const next = {
+                ...c,
+                tempPower: (c.tempPower || 0) + tempPower,
+                tempToughness: (c.tempToughness || 0) + tempToughness
+              };
+              // 0.3.4 V4: record WHAT was granted so the end-of-turn cleanup
+              // can remove exactly that. It used to delete a hardcoded list
+              // (hexproof, indestructible, haste…), so a granted `flying` or
+              // `double strike` would have stuck to the creature permanently.
+              if (flags.length > 0) {
+                next.tempGrants = [...new Set([...(c.tempGrants || []), ...flags])];
+              }
+              flags.forEach(flag => { next[flag] = true; });
+              // 0.3.4 V5: protection is a LIST of colours, not a boolean —
+              // targeting.js reads the colours, so a flag would grant nothing.
+              if (protection.length > 0) {
+                next.tempProtection = [...new Set([...(c.tempProtection || []), ...protection])];
+              }
+              return next;
+            });
+          }
+          break;
+        }
+
+        // 0.3.2 T3 — control change. The permanent moves between the two
+        // battlefield arrays; its `owner` does not move with it, which is the
+        // whole reason T1 and T2 came first.
+        //
+        //   duration: 'endOfTurn'  → progressPhase's cleanup hands it back
+        //   sourceId: <instanceId> → SBA hands it back when that source leaves
+        //                            the battlefield (Mind Control's aura dying)
+        //
+        // Both markers are inert on their own: nothing here schedules the
+        // reversion, the existing sweeps notice the marker and act.
+        case 'GAIN_CONTROL': {
+          const { cardId, controller: newController, untap, haste, duration, sourceId } = mut;
+          if (!cardId || (newController !== 'player' && newController !== 'ai')) break;
+
+          const fromKey = fieldKeyFor(newController === 'player' ? 'ai' : 'player');
+          const toKey = fieldKeyFor(newController);
+          const idx = (updated[fromKey] || []).findIndex(c => c.instanceId === cardId);
+          if (idx === -1) break; // already controlled by that side, or not in play
+
+          const card = updated[fromKey][idx];
+          const taken = { ...card };
+          if (untap) taken.tapped = false;
+          // hasKeyword reads `card[kw] === true` before falling back to oracle
+          // text, so this genuinely grants haste for the attack check.
+          if (haste) taken.haste = true;
+          // A permanent that changes control has summoning sickness under its
+          // new controller unless it was granted haste (CR 302.6).
+          taken.summoningSickness = haste ? false : true;
+          if (duration === 'endOfTurn') taken.controlUntilEndOfTurn = true;
+          if (sourceId) taken.controlSourceId = sourceId;
+          // Combat flags do not survive a change of controller.
+          taken.attacking = false;
+          taken.blocking = null;
+          taken.blockedBy = [];
+
+          updated[fromKey] = updated[fromKey].filter((_, i) => i !== idx);
+          updated[toKey] = [...(updated[toKey] || []), taken];
+          logs.push(`${newController.toUpperCase()} gains control of "${card.name}"${duration === 'endOfTurn' ? ' until end of turn' : ''}.`);
+          break;
+        }
+
+        // 0.4.2 Y7 — mass bounce (overloaded Cyclonic Rift).
+        // filter: { side?: 'player'|'ai'|'both', nonland?: true, types?: [...] }
+        //
+        // To each card's OWNER's hand, not its controller's (CR 400.3, rule 8)
+        // — overloading a Rift must not launder a permanent you stole. A token
+        // that leaves the battlefield ceases to exist, exactly as in a wipe.
+        case 'BOUNCE_ALL': {
+          const filter = mut.filter || {};
+          const sides = filter.side && filter.side !== 'both' ? [filter.side] : ['player', 'ai'];
+          const matches = (c) => {
+            const tl = (c.typeLine || '').toLowerCase();
+            if (filter.nonland && /\bland\b/.test(tl)) return false;
+            if (filter.types && filter.types.length > 0 &&
+                !filter.types.some(t => tl.includes(String(t).toLowerCase()))) return false;
+            return true;
+          };
+          let moved = 0;
+          sides.forEach(side => {
+            const fKey = fieldKeyFor(side);
+            const keep = [];
+            (updated[fKey] || []).forEach(c => {
+              if (!matches(c)) { keep.push(c); return; }
+              moved += 1;
+              if (c.isToken) {
+                logs.push(`Token "${c.name}" is returned to hand and ceases to exist.`);
+                return;
+              }
+              const owner = ownerOf(c, side);
+              const handKey = owner === 'player' ? 'playerHand' : 'aiHand';
+              // Strip battlefield-only state so it returns as a fresh card —
+              // a bounced creature must not come back still tapped, still
+              // attacking, or still carrying its +1/+1 counters.
+              const clean = { ...c };
+              ['tapped', 'attacking', 'attackingWalkerId', 'blocking', 'blockedBy',
+                'counters', 'attachedTo', 'summoningSickness', 'controller',
+                'controlUntilEndOfTurn', 'controlSourceId', 'floatingFrom']
+                .forEach(k => delete clean[k]);
+              updated[handKey] = [...(updated[handKey] || []), clean];
+              logs.push(`"${c.name}" is returned to ${owner.toUpperCase()}'s hand.`);
+            });
+            updated[fKey] = keep;
+          });
+          if (moved === 0) logs.push('No permanents matched — nothing is returned.');
+          break;
+        }
+
+        case 'DESTROY_ALL': {
+          // Board wipe. filter: { types?: ['creature'...], side?: 'player'|'ai'|'both',
+          //   mvMax?, mvMin?, toughnessMax?, excludeIndestructible?: true }
+          // Indestructible permanents survive; tokens cease to exist (no graveyard).
+          const filter = mut.filter || {};
+          const sides = filter.side && filter.side !== 'both' ? [filter.side] : ['player', 'ai'];
+          const matchesFilter = (c) => {
+            if (filter.types && filter.types.length > 0) {
+              const tl = (c.typeLine || '').toLowerCase();
+              // 'permanent' matches anything on a battlefield — no type line
+              // carries the word (0.6.0 E4, Ruinous Ultimatum).
+              if (!filter.types.some(t => String(t).toLowerCase() === 'permanent' ||
+                tl.includes(String(t).toLowerCase()))) return false;
+            }
+            // 0.6.0 E4 — type EXCLUSIONS ("nonartifact creatures", "nonland
+            // permanents"). The absence of this field is what made the wipe
+            // template refuse those wordings since 0.3.2.
+            if (filter.notTypes && filter.notTypes.length > 0) {
+              const tl = (c.typeLine || '').toLowerCase();
+              if (filter.notTypes.some(t => tl.includes(String(t).toLowerCase()))) return false;
+            }
+            if (filter.mvMax !== undefined && (c.cmc || 0) > filter.mvMax) return false;
+            if (filter.mvMin !== undefined && (c.cmc || 0) < filter.mvMin) return false;
+            if (filter.toughnessMax !== undefined) {
+              const t = parseInt(c.toughness, 10);
+              if (Number.isNaN(t) || t > filter.toughnessMax) return false;
+            }
+            // 0.7.5 U3 — Fell the Mighty: only power STRICTLY greater dies.
+            // LIVE power (counters and anthems folded in), paired with the
+            // emitter's live threshold read — change both or neither. A
+            // non-finite power (star-P/T) survives, consistent with the
+            // Cultivator Colossus containment; so do the target itself and
+            // its equals, matching the oracle.
+            if (filter.powerGt !== undefined) {
+              const pw = effectiveStats(updated, c).power;
+              if (!Number.isFinite(pw) || pw <= filter.powerGt) return false;
+            }
+            return true;
+          };
+          // Indestructible saves a permanent from DESTRUCTION, never from
+          // exile — which is exactly why Farewell is played over a Wrath.
+          const wipeStatics = computeStatics(updated);
+          const survivors = (c) => mut.exile !== true &&
+            (filter.excludeIndestructible !== false) &&
+            hasKeywordWithStatics(c, 'indestructible', wipeStatics);
+
+          const casualties = [];
+          sides.forEach(side => {
+            const fKey = fieldKeyFor(side);
+            const keep = [];
+            (updated[fKey] || []).forEach(c => {
+              if (!matchesFilter(c) || survivors(c)) { keep.push(c); return; }
+              if (c.isToken) {
+                logs.push(`Token "${c.name}" is destroyed and ceases to exist.`);
+              } else {
+                // 0.3.2 T2 / CR 400.3: a wipe sends each permanent to ITS
+                // OWNER's zone, so a Wrath does not launder stolen cards.
+                // 0.3.4 V4: `exile` sends it to exile instead — Farewell.
+                const owner = ownerOf(c, side);
+                const exiling = mut.exile === true;
+                const destKey = exiling
+                  ? (owner === 'player' ? 'playerExile' : 'aiExile')
+                  : graveKeyFor(owner);
+                updated[destKey] = [...(updated[destKey] || []), c];
+                logs.push(`"${c.name}" is ${exiling ? 'exiled' : 'destroyed and moves'} to ${owner.toUpperCase()}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
+              }
+              if ((c.typeLine || '').toLowerCase().includes('creature')) {
+                casualties.push({ card: c, side });
+              }
+            });
+            updated[fKey] = keep;
+          });
+          // 0.6.0 E4 — Deadly Tempest's rider: "Each player loses life equal
+          // to the number of creatures they controlled that were destroyed
+          // this way." The count is knowable only HERE, so the rider rides
+          // the mutation rather than a second atom guessing it.
+          if (mut.lifePerDestroyed) {
+            ['player', 'ai'].forEach(side => {
+              const n = casualties.filter(x => x.side === side).length;
+              if (n <= 0) return;
+              const lifeKey = side === 'player' ? 'playerLife' : 'aiLife';
+              updated[lifeKey] = Math.max(0, (updated[lifeKey] || 0) - n);
+              logs.push(`${side.toUpperCase()} loses ${n} life for creatures destroyed this way (now ${updated[lifeKey]}).`);
+            });
+          }
+          // Fire 'dies' per creature casualty AFTER the wipe finishes, so
+          // observers (Blood Artist) see the post-wipe battlefield
+          casualties.forEach(({ card: dead, side }) => {
+            const currentLogs = logs.splice(0, logs.length);
+            updated = emitPermanentLeft({ ...updated, logHistory: currentLogs },
+              dead, side, ctx).state;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          });
+          break;
+        }
+
+        default:
+          console.warn(`Mutations: unknown mutation type: ${mut.type}`);
+      }
+    });
+  }
+
+  // 0.7.6 V1 — one batched cardsExiled event per affected side. Fired after
+  // the whole mutation list so a multi-card exile is a single trigger, and
+  // before the resolving-card fallback so the trigger stacks above the spell
+  // that caused it.
+  if (exiledFromZones.length > 0) {
+    [...new Set(exiledFromZones)].forEach(side => {
+      const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+      updated = fireCardsExiled(withLogs, side, ctx);
+      logs.push(...updated.logHistory);
+      updated = { ...updated, logHistory: [] };
+    });
+  }
+
+  // Standard fallback: a resolving spell the mutations didn't move goes to
+  // the battlefield (permanents) or its controller's graveyard
+  if (resolvingCard && (resolvingCard.isTrigger || resolvingCard.isAbility)) {
+    logs.push(`[Ability/Trigger] "${resolvingCard.name}" resolves and is removed from the Stack.`);
+  } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId)) {
+    if (isPermanentCard(resolvingCard)) {
+      const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+      updated = enterBattlefield(withLogs, resolvingCard, controller, ctx);
+      logs.push(...updated.logHistory);
+      updated = { ...updated, logHistory: [] };
+      logs.push(`"${resolvingCard.name}" resolves and enters the Battlefield.`);
+    } else if (ctx.exileOnResolve) {
+      // 0.7.9 X6 — CR 702.34a: a spell cast for its flashback cost is EXILED
+      // instead of going to the graveyard. This is the LOOP GUARD, not a
+      // flourish — without it the card lands back in the graveyard castable
+      // again, and Faithless Looting draws the deck.
+      //
+      // Written into the pile directly, exactly as the graveyard branch below
+      // does, rather than recursing through MOVE_CARD: that applier finds a
+      // resolving card only via `ctx.resolvingCard`, and a nested
+      // applyMutations would run this same disposal fallback a second time.
+      // Exile is owner-keyed (CR 400.3), so it goes to the OWNER's pile.
+      const owner = ownerOf(resolvingCard, controller);
+      const exKey = owner === 'player' ? 'playerExile' : 'aiExile';
+      updated[exKey] = [...(updated[exKey] || []), resolvingCard];
+      logs.push(`"${resolvingCard.name}" resolves and is exiled (flashback).`);
+      // 0.7.6 V1 — something did just leave for exile, and the listeners for
+      // that are on the bus, not in this branch.
+      updated = fireCardsExiled({ ...updated, logHistory: [] }, owner, ctx);
+      logs.push(...(updated.logHistory || []));
+      updated = { ...updated, logHistory: [] };
+    } else {
+      const graveKey = graveKeyFor(ownerOf(resolvingCard, controller));
+      updated[graveKey] = [...(updated[graveKey] || []), resolvingCard];
+      logs.push(`"${resolvingCard.name}" resolves and moves to Graveyard.`);
+    }
+  }
+
+  // State-based: auras whose host left the battlefield follow it to the
+  // grave; creatures at 0 toughness die (through MOVE_CARD → `dies` fires).
+  // runStateBasedActions subsumes the aura sweep and loops to a fixed point.
+  return runStateBasedActions({
+    ...updated,
+    logHistory: logs
+  });
+};
+
+/**
+ * 0.7.3 S5 — consume the tapPlan entries the solver stamped `sacrifice: true`
+ * (a Treasure's self-sacrifice). Routed through the ONE applier so `dies`
+ * fires, observers see it, and the token dissolves under state-based actions
+ * — the same reasoning the ability-cost path documents. A plan with no
+ * stamped entries returns the state untouched, so every applier site can
+ * call this unconditionally after its tap-marking.
+ */
+export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
+  const sacs = (tapPlan || []).filter(t => t.sacrifice);
+  if (sacs.length === 0) return state;
+  const withLog = {
+    ...state,
+    logHistory: [...(state.logHistory || []),
+      `[Mana] ${side.toUpperCase()} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`]
+  };
+  return applyMutations(withLog,
+    sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side })),
+    side, ctx);
+};

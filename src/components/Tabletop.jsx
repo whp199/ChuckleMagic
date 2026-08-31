@@ -1,0 +1,9725 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
+import CardWidget from './CardWidget';
+import PhaseTracker from './PhaseTracker';
+import AiChatPanel from './AiChatPanel';
+import GameLog from './GameLog';
+import { initializeGame, progressPhase, moveCardBetweenZones, createEmptyManaPool, shuffle, generateInstanceId } from '../services/gameEngine';
+import {
+  hasKeywordWithStatics, canDeclareAttacker,
+  parseManaCost, formatManaCost, formatBundle, solveManaPayment, getManaProduction,
+  getCommanderCost, getKickerCost, getSquadCost, repeatCost, addCosts, canCastNow, canActivateSorcerySpeed,
+  checkGameEnd, MANA_COLORS, normalizeCounters
+} from '../services/rules';
+import ManaPaymentModal from './ManaPaymentModal';
+import GameOverScreen from './GameOverScreen';
+import CommanderZoneModal from './CommanderZoneModal';
+import TokenCreatorModal from './TokenCreatorModal';
+import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
+import { resolveCombatSide, combatLifeLine, withCombatLifeLost, multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
+import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName } from '../services/triggers';
+import { applyMutations, applyTapPlanSacrifices, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
+import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
+import { computeStatics, effectiveCost, attackTaxFor, attackTaxSources } from '../engine/statics';
+import { effectiveTypeLine } from '../engine/replacements';
+import { runStateBasedActions } from '../engine/sba';
+import { isAura, enchantScope, canEnchant } from '../engine/auras';
+import { poolFor, pickActionMutations, CHOICE_ACTIONS } from '../engine/cardPick';
+import { isEquipment, attachEquipment } from '../engine/equipment';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, ghostHandEntries, graveyardCastOption, needsVariableTargets, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
+import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter } from '../engine/abilityCosts';
+import AbilityPickerModal from './AbilityPickerModal';
+import CostChoiceModal from './CostChoiceModal';
+import AttackTargetModal from './AttackTargetModal';
+import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '../engine/targeting';
+import { ownerOf } from '../engine/ownership';
+import { applyAiAction } from '../engine/aiExecutor';
+import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn } from '../engine/phases';
+import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
+import { passPriority, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
+import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES } from '../engine/stops';
+import { record, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog } from '../services/debugLog';
+import { saveMatch, clearMatch } from '../services/matchPersistence';
+import { loadScenario, toScenario } from '../services/scenario';
+import { reorderBattlefield, reorderStack } from '../services/reorderBattlefield';
+import { stackPermanents } from '../services/stackPermanents';
+import {
+  canActivateLoyalty, markLoyaltyActivated,
+  planeswalkersOn, damagePlaneswalker, loyaltyOf
+} from '../engine/planeswalkers';
+import { resolveScriptedItem, resolveWithFallback, legalTargetsForSpec } from '../engine/resolution';
+import { getEffectTargetSpec } from '../engine/effects';
+import { isAiHandRevealed, isPlayerHandRevealed } from '../engine/visibility';
+import { resolveLandChoice } from '../engine/landEntry';
+import LandChoiceModal from './LandChoiceModal';
+import ScrySurveilModal from './ScrySurveilModal';
+import DamageOrderModal from './DamageOrderModal';
+import BlockAssignmentLines from './BlockAssignmentLines';
+import CardPreview from './CardPreview';
+import { toast } from './Toast';
+import { VERSION_LABEL } from '../services/appInfo';
+import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt } from '../services/gemini';
+import { getAiConfig, enableSessionPracticeMode, clearSessionProvider, isSessionPracticeMode } from '../services/aiConfig';
+import { failureLogLine, describeAiFailure, resetAiHealth } from '../services/aiHealth';
+import { Eye, RefreshCw, Flame, Sparkles, Swords, Shield, Scale, RotateCcw, Shuffle } from 'lucide-react';
+import { fetchCardDetails, fetchTokenDetails } from '../services/scryfall';
+import JudgeModal from './JudgeModal';
+import LibrarySearchModal from './LibrarySearchModal';
+import BrainstormModal from './BrainstormModal';
+import ModalChoiceModal from './ModalChoiceModal';
+import ZoneBrowserModal from './ZoneBrowserModal';
+import PlayerNameplate from './PlayerNameplate';
+import { getOpponent, DEFAULT_OPPONENT_ID } from '../services/opponents';
+import { portraitFor } from '../services/portraits';
+import ScenarioPanel from './ScenarioPanel';
+import playerAvatar from '../assets/khan_chuckling.jpg';
+
+// 0.7.2 — Arena-style dressing for a "ghost" hand card: one castable right
+// now from another zone, worn in the fan with that zone's colour and a badge
+// naming it. One entry per zone the ENGINE can actually grant
+// (ghostHandEntries) — exile today; graveyard (flashback, escape…) plugs in
+// here when a mechanic grants it, not as a second surface.
+const GHOST_ZONE_CHROME = {
+  exile: {
+    label: 'Exile',
+    border: 'rgba(251, 146, 60, 0.9)',
+    glow: 'rgba(251, 146, 60, 0.4)',
+    badgeBg: 'rgba(30, 15, 4, 0.95)',
+    text: '#fdba74'
+  },
+  graveyard: {
+    label: 'Graveyard',
+    border: 'rgba(192, 132, 252, 0.9)',
+    glow: 'rgba(192, 132, 252, 0.4)',
+    badgeBg: 'rgba(18, 8, 28, 0.95)',
+    text: '#d8b4fe'
+  }
+};
+
+// Tiny top-card preview for graveyard/exile piles; falls back to a name label
+// when the card has no image (tokens, offline-database cards).
+function ZonePreview({ card, filter }) {
+  if (card?.imageUrl) {
+    return (
+      <img
+        src={card.imageUrl}
+        style={{ width: '100%', height: '100%', objectFit: 'fill', filter }}
+        alt={card.name || 'card'}
+      />
+    );
+  }
+  return (
+    <div style={{
+      width: '100%', height: '100%',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      padding: '3px', boxSizing: 'border-box',
+      backgroundColor: 'rgba(15, 10, 25, 0.92)',
+      color: '#94a3b8', fontSize: '0.44rem', fontWeight: 700,
+      textAlign: 'center', overflow: 'hidden'
+    }}>
+      {card?.name || ''}
+    </div>
+  );
+}
+
+export default function Tabletop({ setupData, initialGameState, apiKey, onExitGame, sandboxMode = false, onToggleSandbox }) {
+  // Master Game State
+  const [gameState, setGameState] = useState(null);
+  const [stateHistory, setStateHistory] = useState([]);
+  const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
+  // 0.4.4 A5 — the Judge & Rules Office is a pop-out now, not sidebar furniture.
+  const [judgePanelOpen, setJudgePanelOpen] = useState(false);
+  const [activeBlockingCreatureId, setActiveBlockingCreatureId] = useState(null);
+  const [hoveredCard, setHoveredCard] = useState(null);
+  // Which planeswalker the AI plays as (0.6.1). Chosen on the home screen and
+  // stored IN gameState, so resuming a saved match faces the same opponent
+  // rather than silently reverting to the default.
+  const opponentId = gameState?.opponentId || setupData?.opponentId || DEFAULT_OPPONENT_ID;
+  const opponent = getOpponent(opponentId);
+  const opponentPortraitUrl = portraitFor(opponentId);
+  const aiPersonality = opponentId;
+  const [isAiThinking, setIsAiThinking] = useState(false);
+  // 0.7.16 — { title, detail } while the AI backend is unreachable, else null.
+  // React state rather than a read of the module-level health, because the
+  // health changes inside an async service call and nothing would re-render.
+  const [aiOffline, setAiOffline] = useState(null);
+  // …and the module-level health has to be cleared with it. This component
+  // remounts per match, so `aiOffline` resets by itself — but the health in
+  // services/aiHealth.js is a page-lifetime singleton, and a match that ENDED
+  // while the backend was down would leave it `down`. The next match's first
+  // failure would then read as "still down, same reason", announce nothing, and
+  // the badge would never appear for a game that is just as broken.
+  useEffect(() => { resetAiHealth(); }, []);
+  // …and the session practice override, for the same reason: it is a
+  // page-lifetime module variable and this component remounts per match, so a
+  // match that ended on the fallback must not silently start the next one on
+  // it. Cleared on unmount too, so exiting to the home screen restores the
+  // configured provider before the setup wizard can be reached.
+  useEffect(() => {
+    clearSessionProvider();
+    return () => clearSessionProvider();
+  }, []);
+  // The player answered the offer (either way), so stop asking this match.
+  const [aiFallbackAnswered, setAiFallbackAnswered] = useState(false);
+  const [isAiExecuting, setIsAiExecuting] = useState(false);
+  // Two-way chat (0.2.2 Q6): { role: 'player'|'ai', text } history, flavor only
+  const [chatHistory, setChatHistory] = useState([]);
+  const [isChatThinking, setIsChatThinking] = useState(false);
+  // Event taunts (0.2.2 Q6): at most one per turn cycle, toggleable in settings
+  // 0.7.4 T5 — persisted (the sandbox_mode precedent: '!== false' keeps the
+  // default ON), and mirrored into a ref so the async continuations that
+  // call sayInChat honor a mute clicked mid-AI-turn, not a stale closure.
+  const [tauntsEnabled, setTauntsEnabled] = useState(() => {
+    try { return localStorage.getItem('taunts_enabled') !== 'false'; } catch { return true; }
+  });
+  const tauntsEnabledRef = useRef(tauntsEnabled);
+  useEffect(() => {
+    tauntsEnabledRef.current = tauntsEnabled;
+    try { localStorage.setItem('taunts_enabled', String(tauntsEnabled)); } catch { /* full */ }
+  }, [tauntsEnabled]);
+  const lastTauntTurnRef = useRef(-1);
+  const [aiActionQueue, setAiActionQueue] = useState([]);
+
+  // Library Search Modal state
+  const [librarySearch, setLibrarySearch] = useState({
+    isOpen: false,
+    card: null,
+    controller: 'player',
+    sourceCardName: '',
+    subtype: '',
+    fetchSubtypes: null,
+    basicOnly: false,
+    maxLands: 1,
+    slotConfig: [],
+    rulesText: '',
+    resolveItem: null,
+    newStack: null
+  });
+
+  // Kicker Choice Overlay state
+  // 0.6.2 G5 — Squad: "you may pay {N} any number of times". A count, not a
+  // yes/no, so it gets its own prompt rather than riding the kicker's.
+  const [squadPrompt, setSquadPrompt] = useState(null);
+  const [kickerPrompt, setKickerPrompt] = useState({
+    isOpen: false,
+    card: null,
+    onConfirm: null
+  });
+
+  // Manual mana payment overlay (auto-tap fallback / X spells)
+  const [manaPayment, setManaPayment] = useState(null); // { card, cost, isKicked, isCommander, reasonHint }
+
+  // Commander died/exiled choice dialog
+  const [commanderChoice, setCommanderChoice] = useState(null); // { card, fromZone }
+
+  // Attacking a planeswalker (0.3.0 R5)
+  const [attackTarget, setAttackTarget] = useState(null); // { cardId, side, attackerName, walkers }
+
+  // Activated abilities (0.3.0 R2)
+  const [abilityPicker, setAbilityPicker] = useState(null); // { card, abilities }
+  const [abilityCostChoice, setAbilityCostChoice] = useState(null); // { card, ability, need, needIndex, chosen, candidates }
+
+  // Click-to-target mode for the player's removal spells
+  const [targeting, setTargeting] = useState(null); // { card, isKicked } | { resolveItem }
+  // Ref mirror so timers/key handlers always call the freshest closure
+  const resolveTopStackItemRef = useRef(null);
+  // E9a review follow-on — double-apply guard for the chooseOne prompt.
+  const answeredChoiceRef = useRef(null);
+  // 0.4.0 W4 — guards against a second response query for the same window.
+  const aiRespondingRef = useRef(false);
+  // How much of logHistory the debug capture has already recorded.
+  const capturedLogLenRef = useRef(0);
+
+  // Manual token creation dialog
+  const [tokenCreatorOpen, setTokenCreatorOpen] = useState(false);
+
+  // Zone browser (graveyard/exile inspection). Purely presentational — it
+  // reads the live zone arrays off gameState, so it never gates the AI turn.
+  const [zoneBrowser, setZoneBrowser] = useState(null); // { side, zoneName }
+
+  // 0.4.0 W3 — stop settings. Which priority windows are worth interrupting
+  // for. The policy itself is pure and lives in engine/stops.js; this is just
+  // the persisted preference.
+  //
+  // This replaces the old `auto_resolve_stack` boolean, which was the same
+  // idea with one bit of resolution: "resolve my own spells without asking".
+  // An existing OFF is carried over as full control, which is what that
+  // player was asking for.
+  const [stopSettings, setStopSettings] = useState(() => {
+    try {
+      const stored = localStorage.getItem('priority_stops');
+      if (stored) return normalizeStops(JSON.parse(stored));
+    } catch { /* fall through to the migration below */ }
+    return normalizeStops(localStorage.getItem('auto_resolve_stack') === 'false'
+      ? { mode: STOP_MODES.FULL }
+      : undefined);
+  });
+
+  const updateStops = (patch) => {
+    setStopSettings(prev => {
+      const next = normalizeStops({ ...prev, ...patch, steps: { ...prev.steps, ...(patch.steps || {}) } });
+      localStorage.setItem('priority_stops', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const toggleStepStop = (step) => updateStops({ steps: { [step]: !stopSettings.steps[step] } });
+
+  // 0.4.0 W4 — a one-shot "stop asking me until this stack is gone".
+  const [passUntilEmpty, setPassUntilEmpty] = useState(false);
+
+  // Debug capture. Survives a reload so a bug never has to be reproduced twice.
+  const [debugCapture, setDebugCaptureOn] = useState(() => initDebugCapture());
+
+  // Allows "Inspect Board" after the game ends
+  const [gameOverDismissed, setGameOverDismissed] = useState(false);
+
+  // Brainstorm Modal state
+  const [brainstormState, setBrainstormState] = useState({
+    isOpen: false,
+    card: null,
+    controller: 'player',
+    resolveItem: null,
+    newStack: null
+  });
+
+  // Reanimation pick (0.2.2 Q5): player chooses a creature from their
+  // graveyard when a reanimate-class spell resolves.
+  const [reanimatePick, setReanimatePick] = useState(null);
+  // 0.3.4 V4 — modal spells. resolveScriptedItem hands back the mode list and
+  // how many may be chosen; handleCompleteModalChoice services it exactly like
+  // the library-search request.
+  const [modalChoice, setModalChoice] = useState(null);
+  // 0.5.2 — CAST-TIME mode choice for a sole-modal spell (CR 601.2b). The
+  // modes are chosen before targeting and before any cost is paid; the chosen
+  // indices and per-mode targets then ride the card through the cost/payment
+  // walk (the way isKicked rides opts) and land on the stack item.
+  const [castModalChoice, setCastModalChoice] = useState(null);
+  // 0.6.0 E8 — the controller pay-gate ("you may pay {2}. If you do, …").
+  // The pre-atoms are already applied and the stack popped by the time this
+  // opens; paying charges the cost and applies the then-atoms.
+  const [payGatePrompt, setPayGatePrompt] = useState(null);
+  const [mayGatePrompt, setMayGatePrompt] = useState(null);   // 0.7.3 S7
+  // 0.7.3 S8 — drag state. HOOKS LIVE HERE, above the early return; the
+  // handlers that use them sit with the other handlers far below.
+  const dragRef = useRef(null);
+  const suppressDragClickRef = useRef(false);
+  const [dragUi, setDragUi] = useState(null);   // { from } while a drag is live
+  // 0.6.0 E8b — the opponent's keep-sacrifice choice (Archfiend of
+  // Depravity) rides GAME state (pendingKeepSacrifice), not component
+  // state: the step funnel holds the turn open on it, and an autosave
+  // mid-choice resumes into the same question. Found by driving it — as
+  // component state the turn rolled straight past the prompt.
+  // 0.4.4 A4 — manual library tools. The pile could already be clicked to
+  // draw at any time, and that was its only verb; scry, surveil and mill are
+  // the same interaction against the same zone, and without them "let me
+  // resolve this one myself" is not actually possible for most of the cards
+  // that need it.
+  //
+  // `manualLook` drives the EXISTING ScrySurveilModal, which handles one card
+  // at a time — so scry 3 is three decisions in a row, which is also how the
+  // card is actually played.
+  const [libraryToolsOpen, setLibraryToolsOpen] = useState(false);
+  const [manualLook, setManualLook] = useState(null); // { mode, remaining }
+
+  /**
+   * 0.4.4 A4 — "I'll resolve this one myself."
+   *
+   * The user's own framing: it is fine to let the human resolve their own
+   * triggers if they need to. That is the sandbox-mode philosophy this project
+   * already runs on — rules enforced, with a persistent manual override —
+   * applied to the one place it was missing. Until now a trigger the compiler
+   * could not read went to the enactor and, if that was unavailable or wrong,
+   * there was nothing the player could do but watch.
+   *
+   * It pops the item and applies the DEFAULT PLACEMENT ONLY, through the same
+   * `resolveWithFallback` the enactor's own failure path uses — so the card
+   * ends up where the rules say it ends up, and the player applies the effects
+   * with the board controls. It deliberately does not guess at the effect:
+   * guessing is what the enactor is for.
+   */
+  const handleResolveManually = () => {
+    const live = gameStateRef.current || gameState;
+    const stack = live?.stack || [];
+    const item = stack[stack.length - 1];
+    if (!item) return;
+    recordHistory();
+    setGameState(prev => {
+      const next = resolveWithFallback(prev, item, { tokensData });
+      return resumeAiQueueIfIdle({
+        ...next,
+        logHistory: [...next.logHistory,
+          `[Manual] PLAYER resolves "${item.card?.name}" by hand — apply its effects with the board controls.`]
+      });
+    });
+    toast('Resolved by hand — apply the effects yourself.', 'info');
+  };
+
+  /**
+   * 0.5.0 B2 — the player changes an as-enters choice.
+   *
+   * `pendingAsEntersChoice` rides on game state exactly as
+   * `pendingDiscardRequest` does, because `enterBattlefield` is synchronous
+   * and cannot await a prompt. The permanent is ALREADY stamped with a
+   * default when this opens, so the board is never in a state where the
+   * choice is missing — this changes it rather than supplying it.
+   */
+  const handleAsEntersChoice = (answer) => {
+    setGameState(prev => {
+      const req = prev.pendingAsEntersChoice;
+      if (!req) return prev;
+      // 0.7.9 — a two-way ternary for a THREE-domain choice. `asEntersChoice`
+      // has returned kind 'mode' since 0.6.5 K2 (Outpost Siege, Hollowmurk
+      // Siege: "As this enchantment enters, choose Khans or Dragons"), and a
+      // mode answer was landing on `chosenColor` while `abilityIsLive` reads
+      // `chosenMode` — so the player picked a side and BOTH sides stayed dead.
+      // Executed: chosenColor='Dragons' leaves only the as-enters clause live;
+      // chosenMode='Dragons' brings the Dragons trigger with it. A shipped
+      // feature ignoring the player's answer, because the reducer and the
+      // reader were written against different field names and k2-mode-choice
+      // only ever tested the engine helper.
+      const key = ({ creatureType: 'chosenType', mode: 'chosenMode' })[req.kind] || 'chosenColor';
+      const changed = answer && answer !== req.chosen;
+      return {
+        ...prev,
+        playerBattlefield: (prev.playerBattlefield || []).map(c =>
+          c.instanceId === req.cardId ? { ...c, [key]: answer || req.chosen } : c),
+        pendingAsEntersChoice: null,
+        logHistory: [...prev.logHistory,
+          `[As enters] "${req.cardName}": ${answer || req.chosen}${changed ? '' : ' (kept)'}.`]
+      };
+    });
+  };
+
+  const manualMill = (n) => {
+    setGameState(prev => {
+      const lib = prev.playerLibrary || [];
+      const count = Math.min(n, lib.length);
+      if (count === 0) return { ...prev, logHistory: [...prev.logHistory, 'PLAYER has no cards left to mill.'] };
+      const milled = lib.slice(0, count);
+      return {
+        ...prev,
+        playerLibrary: lib.slice(count),
+        playerGraveyard: [...(prev.playerGraveyard || []), ...milled],
+        logHistory: [...prev.logHistory,
+          `PLAYER mills ${count} card${count === 1 ? '' : 's'}: ${milled.map(c => `"${c.name}"`).join(', ')}.`]
+      };
+    });
+  };
+
+  const handleManualLookChoice = (answer) => {
+    setGameState(prev => {
+      const lib = [...(prev.playerLibrary || [])];
+      const top = lib.shift();
+      if (!top) return prev;
+      const next = { ...prev, playerLibrary: lib };
+      if (answer === 'bottom') {
+        next.playerLibrary = [...lib, top];
+        next.logHistory = [...prev.logHistory, 'PLAYER puts a card on the bottom of their library.'];
+      } else if (answer === 'graveyard') {
+        next.playerGraveyard = [...(prev.playerGraveyard || []), top];
+        next.logHistory = [...prev.logHistory, `PLAYER puts "${top.name}" into their graveyard.`];
+      } else {
+        // Kept on top: put it back where it was, so the NEXT look in the
+        // sequence sees the card beneath it rather than this one again.
+        next.playerLibrary = [top, ...lib];
+        next.logHistory = [...prev.logHistory, 'PLAYER keeps a card on top of their library.'];
+      }
+      return next;
+    });
+    setManualLook(prev => {
+      if (!prev) return null;
+      // A kept card stays on top, so stepping past it means looking deeper —
+      // which this modal cannot express. Keeping ends the sequence, which
+      // matches how scry is actually played: you stop once you are happy.
+      const remaining = answer === 'keep' ? 0 : prev.remaining - 1;
+      return remaining > 0 ? { ...prev, remaining } : null;
+    });
+  };
+
+  // 0.6.0 E5 — a COMPILED scry/surveil (LOOK_TOP). Same card-at-a-time moves
+  // as the manual flow, but the sequence lives on GAME state
+  // (pendingLookRequest), so an autosave mid-scry resumes into the same
+  // question instead of losing the remaining looks.
+  const handleCompiledLookChoice = (answer) => {
+    setGameState(prev => {
+      const req = prev.pendingLookRequest;
+      if (!req) return prev;
+      const lib = [...(prev.playerLibrary || [])];
+      const top = lib.shift();
+      if (!top) return { ...prev, pendingLookRequest: null };
+      const next = { ...prev, playerLibrary: lib };
+      if (answer === 'bottom') {
+        next.playerLibrary = [...lib, top];
+        next.logHistory = [...prev.logHistory, 'PLAYER puts a card on the bottom of their library.'];
+      } else if (answer === 'graveyard') {
+        next.playerGraveyard = [...(prev.playerGraveyard || []), top];
+        next.logHistory = [...prev.logHistory, `PLAYER surveils "${top.name}" into their graveyard.`];
+      } else {
+        next.playerLibrary = [top, ...lib];
+        next.logHistory = [...prev.logHistory, 'PLAYER keeps a card on top of their library.'];
+      }
+      // Keeping ends the sequence — the manual flow's rule, same reason.
+      const remaining = answer === 'keep' ? 0 : req.remaining - 1;
+      next.pendingLookRequest = remaining > 0 && next.playerLibrary.length > 0
+        ? { ...req, remaining }
+        : null;
+      return next;
+    });
+  };
+
+  // 0.6.2 G4 — the zone the chosen mode is asking about, or 'battlefield'.
+  // Read off the same specs the engine used, so the click target and the
+  // legality check cannot disagree.
+  const modalTargetZoneFor = (item) => {
+    if (!Array.isArray(item?.chosenModes) || !item.card?.originalCard) return 'battlefield';
+    const abilities = compileAbilities(item.card.originalCard);
+    const modal = abilities.map(modalAbilityClause).find(Boolean);
+    const specs = modal ? (modalAbilityTargetSpecs(modal) || []) : [];
+    const idx = item.chosenModes.find(i => specs[i]);
+    return idx === undefined ? 'battlefield' : (specs[idx].zone || 'battlefield');
+  };
+
+  // 0.6.2 — scooping. One handler, called from the phase ribbon; it used to be
+  // an inline onClick at the bottom of the settings pop-out. Still confirms:
+  // it ends the game and nothing undoes it.
+  const handleScoop = () => {
+    if (!window.confirm(`Scoop — concede this game to ${opponent.short}?`)) return;
+    setGameState(prev => prev.gameOver ? prev : {
+      ...prev,
+      gameOver: { over: true, winner: 'ai', reason: 'concede', detail: null },
+      logHistory: [...prev.logHistory, '=== GAME OVER: PLAYER scoops ===']
+    });
+  };
+
+  // 0.4.3 Z5 — a triggered ability offering a choice (Tireless Provisioner's
+  // "a Treasure token or a Food token"). Distinct from `modalChoice`, which is
+  // a modal SPELL and re-derives its modes from the card.
+  const [choicePrompt, setChoicePrompt] = useState(null);
+  // 0.4.3 Z3 — Ponder's "put them back in any order". The looked-at cards are
+  // already OFF the library when this is set; the completion puts them back.
+  const [reorderTop, setReorderTop] = useState(null);
+  // 0.4.3 Z2 / CR 510.1c — the attacking player's damage assignment order.
+  // Set only when one of the PLAYER's attackers is blocked by more than one
+  // creature; null on ordinary combat, which is nearly all of it.
+  const [damageOrderPrompt, setDamageOrderPrompt] = useState(null);
+
+  // 0.3.3 U2b — the discard picker for an ADDITIONAL CAST COST. Distinct from
+  // the `pendingDiscardRequest` that rides on game state: that one is a
+  // resolution effect, this is a cast-time interruption, and the spell has not
+  // been cast yet — nothing should be on the board while it is open.
+  const [castCostChoice, setCastCostChoice] = useState(null);
+
+  // 0.4.2 Y1c — "Add one mana of any color" (Lotus Petal, Mana Confluence).
+  // The colour is chosen BEFORE any cost is paid, so cancelling costs nothing.
+  const [manaColorChoice, setManaColorChoice] = useState(null);
+
+  // 0.4.2 Y7 — Overload (Cyclonic Rift). Offered only when the overloaded
+  // form is executable AND affordable; declining casts it normally.
+  const [overloadChoice, setOverloadChoice] = useState(null);
+
+  // 0.4.2 — "pay X life" as an additional cast cost (Toxic Deluge).
+  const [xLifeChoice, setXLifeChoice] = useState(null);
+
+  const [selectedMulliganCards, setSelectedMulliganCards] = useState([]);
+
+  // AI Resolution Enactor states
+  const [isResolvingSpell, setIsResolvingSpell] = useState(false);
+  const [resolvingCard, setResolvingCard] = useState(null);
+  const [alwaysUseAiEnactor, setAlwaysUseAiEnactor] = useState(() => {
+    return localStorage.getItem('always_use_ai_enactor') === 'true';
+  });
+
+  const toggleAlwaysUseAiEnactor = () => {
+    setAlwaysUseAiEnactor(prev => {
+      const next = !prev;
+      localStorage.setItem('always_use_ai_enactor', String(next));
+      return next;
+    });
+  };
+
+
+  // Token Data Cache
+  const [tokensData, setTokensData] = useState({
+    plant: null,
+    insect: null,
+    scute: null,
+    beast: null,
+    elf: null,
+    squirrel: null,
+    saproling: null,
+    cat: null
+  });
+
+  useEffect(() => {
+    const loadTokens = async () => {
+      try {
+        // Real token printings from Scryfall's token search; Scute Swarm
+        // copies use the actual card. 0.2.2 backfill: squirrel (Deep Forest
+        // Hermit), saproling (trigger registry), cat (Felidar Retreat).
+        const [plant, insect, beast, elf, scute, squirrel, saproling, cat] = await Promise.all([
+          fetchTokenDetails('Plant'),
+          fetchTokenDetails('Insect'),
+          fetchTokenDetails('Beast'),
+          fetchTokenDetails('Elf Warrior'),
+          fetchCardDetails('Scute Swarm'),
+          fetchTokenDetails('Squirrel'),
+          fetchTokenDetails('Saproling'),
+          fetchTokenDetails('Cat Beast')
+        ]);
+        setTokensData({ plant, insect, scute, beast, elf, squirrel, saproling, cat });
+      } catch (e) {
+        console.error("Failed to pre-fetch token images", e);
+      }
+    };
+    loadTokens();
+  }, []);
+
+  // 0.7.3 S6 — art for tokens minted without any: the compiled token atom
+  // (custom:true bypasses the table above), copies of artless sources, and
+  // enactor mints. EXACT-name token fetch — never the substring matcher, or a
+  // token named "Beastmaster" wears Beast art — keyed by the printed name
+  // minus a trailing " Token", asked ONCE per name per session so an offline
+  // run or a name Scryfall lacks never spins retries. The patch is
+  // imageUrl-only, by name+emptiness, inside a functional update, so it can
+  // never clobber a concurrent game mutation.
+  const tokenArtAttemptedRef = useRef(new Set());
+  const tokenArtCacheRef = useRef(new Map());   // bare name → imageUrl
+  useEffect(() => {
+    const bare = (n) => String(n || '').replace(/\s+tokens?$/i, '').trim();
+    const patchName = (n, url) => setGameState(prev => {
+      if (!prev) return prev;
+      const patch = (field) => (field || []).map(c =>
+        c.isToken && !c.imageUrl && bare(c.name) === n ? { ...c, imageUrl: url } : c);
+      return { ...prev, playerBattlefield: patch(prev.playerBattlefield), aiBattlefield: patch(prev.aiBattlefield) };
+    });
+    const artless = [...(gameState?.playerBattlefield || []), ...(gameState?.aiBattlefield || [])]
+      .filter(c => c.isToken && !c.imageUrl && bare(c.name));
+    if (artless.length === 0) return;
+    // A name fetched earlier this session patches straight from the cache —
+    // a Treasure minted on turn 5 gets the art turn 3's fetch found (review
+    // F2), instead of being stranded by the attempted-set.
+    const fromCache = [...new Set(artless.map(c => bare(c.name)))]
+      .filter(n => tokenArtCacheRef.current.has(n));
+    fromCache.forEach(n => patchName(n, tokenArtCacheRef.current.get(n)));
+    const names = [...new Set(artless.map(c => bare(c.name)))]
+      .filter(n => !tokenArtAttemptedRef.current.has(n));
+    if (names.length === 0) return;
+    names.forEach(n => tokenArtAttemptedRef.current.add(n));
+    (async () => {
+      for (const n of names) {
+        const art = await fetchTokenDetails(n);
+        if (!art?.imageUrl) continue;
+        tokenArtCacheRef.current.set(n, art.imageUrl);
+        patchName(n, art.imageUrl);
+      }
+    })();
+    // Deliberately NO cleanup cancellation: the first patch re-runs this
+    // effect, and a cleanup-cancelled loop stranded every LATER name while
+    // the attempted-set blocked its retry (review F1). The functional
+    // update is safe whenever it lands.
+  }, [gameState?.playerBattlefield, gameState?.aiBattlefield]);
+
+  // Trigger ETB effects for creatures resolving onto the battlefield.
+  // Registry-known cards resolve immediately through the shared mutation
+  // applier; unknown triggered cards push a generic ability onto the stack
+  // for the LLM enactor to interpret.
+  // Thin bindings over the pure trigger engine (src/engine/mutations.js)
+
+  // 0.7.9 — `triggerLandfall` is gone. It had one caller, the library-search
+  // completion handler, which fired landfall a second time on top of the one
+  // `enterBattlefield` already fires internally. Once that handler was routed
+  // through the entry funnel the extra call became a DOUBLE trigger, and the
+  // binding had no other purpose: its toast is now raised before the updater,
+  // from the pre-entry battlefield, exactly as handlePlayerPlayLand does it.
+
+  // Upkeep/end-step triggers (N4a): registry-known auto-apply + toast;
+  // unknown matching permanents go to the stack for the enactor. Returns the
+  // resulting state so the caller can progress the phase FROM it — the old
+  // version called setGameState here and then the caller immediately overwrote
+  // it with progressPhase(staleRef), silently discarding pushed triggers.
+  const firePhaseTriggers = (state, event, controller) => {
+    const { state: after, fired } = fireUpkeepEndTriggers(state, event, controller, { tokensData });
+    if (fired.length > 0) {
+      const label = event === 'upkeep' ? 'Upkeep' : 'End step';
+      toast(`${label}: ${fired.map(n => `"${n}"`).join(', ')} trigger${fired.length > 1 ? 's' : ''} resolve${fired.length > 1 ? '' : 's'}.`, 'trigger');
+    }
+    return after;
+  };
+
+  /**
+   * 0.4.4 A1 — THE single way to leave a step.
+   *
+   * Reported live: "my Cemetery Tampering did not do my upkeep trigger". The
+   * card parses correctly and correctly wants to go on the stack; it was never
+   * asked. There were TWO paths out of the upkeep step and only one of them
+   * fired triggers — the passive-phase automation (an 800ms timer) did, and
+   * the priority loop's ADVANCE_STEP called `progressPhase` directly and did
+   * not. The loop got there first at ~525ms and upkeep was over.
+   *
+   * The same hole swallowed the PLAYER's end step entirely: end-step triggers
+   * were only ever fired on the branch that handles the AI's.
+   *
+   * So this is one funnel, not a third list. Architecture rule 10's corollary:
+   * two lists that mean the same thing will drift, and the drift is the bug.
+   *
+   * Two things it must get right beyond firing:
+   *   - a trigger that goes ON THE STACK keeps the step open, because the step
+   *     is not over until it resolves. The stack draining wakes the loop,
+   *     which calls back in here.
+   *   - and therefore triggers must fire exactly ONCE per step, or the same
+   *     scan re-pushes them on every attempt and the step never ends.
+   *     `phaseTriggersFiredFor` is that latch, keyed so it self-invalidates.
+   */
+  const stepTriggerKey = (s) =>
+    `${s?.turnNumber}:${s?.activePlayer}:${normalizeStep(s?.currentPhase)}`;
+
+  // 0.6.0 E8c review — the game-state decision requests hold MORE than the
+  // step funnel: stack resolution, priority passing, the automation effects
+  // and the AI queue all pause until the player answers. Without this, a
+  // second trigger resolving behind the open modal OVERWRITES the pending
+  // request — the first trigger half-resolves with no log and no decline
+  // (confirmed with two Oildeep triggers stacked under a doubler), and the
+  // punisher's precomputed mill total can drift from the library it milled.
+  // One predicate, used by every gate, so the list cannot drift (rule 10).
+  const pendingDecisionOf = (s) => !!(s && (
+    s.pendingDiscardRequest || s.pendingLookRequest ||
+    s.pendingKeepSacrifice || s.pendingCardPick ||
+    // 0.6.0 E9a review — a resolution-driven land put can open a shock /
+    // karoo / surveil choice; without this the AI queue and the funnel
+    // raced the open modal (latent since the channel existed — only the
+    // manual land drop, queue idle, ever produced it before).
+    (s.pendingLandRequests || []).length > 0))
+    // 0.7.3 review — the two GATE prompts are component state, invisible to
+    // the state-carried requests above, so the auto-resolve loop kept
+    // resolving the NEXT stack item while a question was open — and with two
+    // stacked may triggers (Roaming Throne doubling one, or two observers of
+    // one event) the second request silently CLOBBERED the first prompt.
+    // The loops all consult this one predicate, so the wait lives here.
+    || !!payGatePrompt || !!mayGatePrompt;
+
+  // 0.6.0 E9a — one answer for "what can this cardPick choose": a rung may
+  // freeze candidateIds (Junker's canTarget pass) or declare a live type
+  // FILTER (put-land — the pre-atom draw can add a land the frozen ids
+  // would miss). Render, completion, the dev verb and prompt() all read
+  // this, so the pools cannot drift.
+  // 0.7.10 Y4 — the candidate list moved to engine/cardPick so the enactor's
+  // REQUEST_CHOICE, the AI's own answer to it, and this picker all read the
+  // same pool. Kept as a local name because ~10 call sites use it.
+  const cardPickPool = (s, req) => poolFor(s, req);
+
+  const advanceStepFrom = (live) => {
+    if (!live) return live;
+    // 0.5.1 review — the funnel owns its second invariant itself: a step
+    // cannot end while anything is on the stack (CR 500.2). This used to be
+    // delegated to the call sites, and two of them (the AI end-step timer,
+    // the ribbon jump's step walk) didn't uphold it — a fired end-step
+    // trigger could be force-closed ~1s later, which from the table looks
+    // almost the same as never firing. Returning `live` unchanged is safe:
+    // timers re-arm off the stack dependency and try again once it drains.
+    if ((live.stack || []).length > 0) return live;
+    // 0.4.4 A2 — a discard the player has not answered yet holds the turn
+    // open. Checked before anything else so it survives repeated attempts
+    // from the loop and the timer both. 0.6.0 E5: an unanswered compiled
+    // scry/surveil holds it the same way.
+    if (live.pendingDiscardRequest) return live;
+    if (live.pendingLookRequest) return live;
+    if (live.pendingKeepSacrifice) return live;
+    if (live.pendingCardPick) return live;
+
+    // 0.6.6 L1 / CR 704.3 — state-based actions at the step boundary.
+    //
+    // 0.6.5 K4 put a narrow Saga-only sweep here as a workaround. This is the
+    // general fix it was standing in for: the FULL loop, so every SBA gets the
+    // check the rules ask for and not just the one whose absence was noticed.
+    //
+    // It lives here rather than in `beginStepPriority` — where it also is, and
+    // where it belongs — because `progressPhase` (services/gameEngine.js) does
+    // not CALL that funnel. It re-implements the grant inline:
+    //     priorityPlayer: stepGrantsPriority(next) ? nextActivePlayer : null
+    // which is a one-funnel violation older than this milestone, and one this
+    // release cannot fix from here: gameEngine cannot import sba.js, because
+    // sba → events → gameEngine is a cycle. Recorded as L3.
+    live = runStateBasedActions(live);
+
+    // 0.7.12 Z2 — the turn's own draw reaches the event bus HERE.
+    //
+    // `progressPhase` performs the draw (services/gameEngine.js) but cannot
+    // emit: events.js imports generateInstanceId from gameEngine, so the
+    // reverse import is a cycle — the same one L3 records for sba.js. It
+    // stamps `pendingTurnDrawEvent` with the side that drew and this funnel
+    // consumes it, exactly once, because the stamp is cleared as it is read.
+    // A field of its own rather than `phaseTriggersFiredFor`: sharing that key
+    // with the Saga sweep below would let whichever ran first suppress the
+    // other.
+    //
+    // Ordered BEFORE the Saga sweep: the draw itself is what triggers, and CR
+    // 714.2's lore counter is the turn-based action that follows the step.
+    if (live.pendingTurnDrawEvent) {
+      const drawer = live.pendingTurnDrawEvent;
+      const cleared = { ...live, pendingTurnDrawEvent: undefined };
+      const drawEv = emitEvent(cleared, { type: 'draw', controller: drawer }, { tokensData });
+      live = drawEv.state;
+      // Held like a Saga chapter: the draw step is not over until the trigger
+      // it put on the stack has resolved.
+      if ((live.stack || []).length > (cleared.stack || []).length) return live;
+    }
+
+    // 0.6.5 K4 — CR 714.3: after the active player's DRAW step, each Saga they
+    // control gets a lore counter and fires the chapter it reached. A
+    // turn-based action, so it rides the same latch as everything else that
+    // leaves a step exactly once — without that the scan re-adds a counter on
+    // every re-entry and the Saga runs to its final chapter in one step.
+    //
+    // And it HOLDS the step when a chapter goes on the stack, which is 0.5.1's
+    // rule: the draw step is not over until that chapter resolves.
+    const sagaKey = stepTriggerKey(live);
+    if (normalizeStep(live.currentPhase) === 'draw' && live.phaseTriggersFiredFor !== sagaKey) {
+      const advanced = advanceSagas(live, live.activePlayer, { tokensData });
+      if (advanced !== live) {
+        const base = { ...advanced, phaseTriggersFiredFor: sagaKey };
+        if ((base.stack || []).length > (live.stack || []).length) return base;
+        return progressPhase(base);
+      }
+    }
+
+    const event = phaseTriggerEventFor(live.currentPhase);
+    if (!event) return progressPhase(live);
+
+    // 0.4.4 A2 / CR 514.1 — the cleanup discard, on the way out of the end
+    // step and AFTER its triggers have resolved. Deliberately NOT inside the
+    // trigger latch: on a turn whose end-step trigger uses the stack, the
+    // step is left via the latched re-entry below, which used to return
+    // progressPhase directly — so that turn ended with NO discard at all.
+    // `excess` is recomputed from the live hand, so the discard is
+    // once-per-turn by arithmetic, not by the latch. The DISCARD mutation
+    // already knows both sides: the AI sheds deterministically, the player
+    // gets the picker via `pendingDiscardRequest`.
+    const cleanupThenProgress = (s) => {
+      if (event === 'endStep') {
+        const excess = cleanupDiscardCount(s, s.activePlayer);
+        if (excess > 0) {
+          let next = applyMutations(
+            s,
+            [{ type: 'DISCARD', controller: s.activePlayer, amount: excess }],
+            s.activePlayer,
+            { tokensData }
+          );
+          next = {
+            ...next,
+            logHistory: [...next.logHistory,
+              `[Cleanup] ${s.activePlayer.toUpperCase()} is over the maximum hand size and discards ${excess}.`]
+          };
+          // The player has to answer before the turn can end.
+          if (next.pendingDiscardRequest) return next;
+          return progressPhase(next);
+        }
+      }
+      return progressPhase(s);
+    };
+
+    const key = stepTriggerKey(live);
+    if (live.phaseTriggersFiredFor === key) return cleanupThenProgress(live);
+
+    const fired = firePhaseTriggers(live, event, live.activePlayer);
+    const base = { ...fired, phaseTriggersFiredFor: key };
+    // Something went on the stack — stay in the step until it resolves.
+    if ((base.stack || []).length > (live.stack || []).length) return base;
+
+    return cleanupThenProgress(base);
+  };
+
+  // Snapshot Tracker. An "undo group" collapses a multi-step flow (the whole
+  // AI turn segment) into a single snapshot so one Undo reverts all of it.
+  const undoGroupActive = React.useRef(false);
+
+  const beginUndoGroup = () => {
+    if (!undoGroupActive.current) {
+      recordHistoryRaw();
+      undoGroupActive.current = true;
+    }
+  };
+
+  const endUndoGroup = () => {
+    undoGroupActive.current = false;
+  };
+
+  const recordHistoryRaw = (customState = null) => {
+    const stateToSave = customState || gameStateRef.current || gameState;
+    if (!stateToSave) return;
+    setStateHistory(prev => {
+      const clone = JSON.parse(JSON.stringify(stateToSave));
+      return [...prev.slice(-19), clone]; // store last 20 states
+    });
+  };
+
+  const recordHistory = (customState = null) => {
+    if (undoGroupActive.current) return; // covered by the group's snapshot
+    recordHistoryRaw(customState);
+  };
+
+  const handleUndoLastAction = () => {
+    if (stateHistory.length === 0) {
+      addLog("System: No actions available to undo.");
+      return;
+    }
+    const previous = stateHistory[stateHistory.length - 1];
+    setStateHistory(prev => prev.slice(0, -1));
+    setGameState(previous);
+    addLog("System: Action undone. Battlefield rolled back.");
+  };
+
+  const handleApplyJudgeCorrection = (steps) => {
+    if (steps <= 0) return;
+    if (stateHistory.length < steps) {
+      const oldest = stateHistory[0];
+      setStateHistory([]);
+      setGameState(oldest);
+      addLog(`System: Applied Judge correction. Rewound game state by ${stateHistory.length} actions.`);
+      return;
+    }
+    const targetStateIndex = stateHistory.length - steps;
+    const targetState = stateHistory[targetStateIndex];
+    setStateHistory(prev => prev.slice(0, targetStateIndex));
+    setGameState(targetState);
+    addLog(`System: Applied Judge ruling. Rewound game state by ${steps} actions.`);
+  };
+
+  // Manual life adjustment (mana/tax are tracked automatically by the engine)
+  const handlePlayerLifeChange = (amt) => {
+    recordHistory();
+    setGameState(prev => ({ ...prev, playerLife: Math.max(0, prev.playerLife + amt) }));
+  };
+
+  const handleAiLifeChange = (amt) => {
+    recordHistory();
+    setGameState(prev => ({ ...prev, aiLife: Math.max(0, prev.aiLife + amt) }));
+  };
+
+  // Ref to always track the latest game state and prevent stale closures in async callbacks
+  const gameStateRef = React.useRef(gameState);
+  useEffect(() => {
+    gameStateRef.current = gameState;
+    // Dev-only state mirror. This project's verification habit is to drive a
+    // real game from the browser console (see docs/PROJECT_STATE.md §6), and
+    // priority is the first thing here that is invisible in the DOM — a
+    // deadlock and a deliberate stop look identical from the outside. Stripped
+    // from production builds by the DEV guard.
+    // Merged, not replaced — `__chuckle.do` (the 0.4.2 Y2b action API) is
+    // installed by its own effect and must survive every state tick.
+    if (import.meta.env.DEV) window.__chuckle = { ...(window.__chuckle || {}), state: gameState };
+    // Debug capture: one entry per state transition, plus whatever new game-log
+    // lines came with it. Enough to replay a stuck game without the player
+    // having to read their own console.
+    if (isDebugCapture()) {
+      const prevLen = capturedLogLenRef.current;
+      const logs = gameState?.logHistory || [];
+      if (logs.length > prevLen) {
+        logs.slice(prevLen).forEach(line => record('log', { line }));
+      }
+      capturedLogLenRef.current = logs.length;
+      record('state', { state: summarizeState(gameState) });
+    }
+  }, [gameState]);
+
+  // The flags the priority loop bails on, mirrored for the same reason: a
+  // stuck flag and a deliberate stop are indistinguishable from the DOM.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    window.__chuckleFlags = { isAiThinking, isAiExecuting, isResolvingSpell,
+      manaPayment: !!manaPayment, commanderChoice: !!commanderChoice, targeting: !!targeting };
+  });
+
+  // The action API's live implementation (0.4.2 Y2b). It is filled in near the
+  // bottom of this component, because it closes over handlers defined there —
+  // but `window.__chuckle.do` has to be installed from a hook ABOVE the
+  // `if (!gameState) return` guard on line ~887, or the hook count changes
+  // between renders. The delegating proxy below bridges the two: installed
+  // once, always reading the freshest closures.
+  const devApiRef = useRef({});
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const delegate = new Proxy({}, {
+      get: (_t, key) => devApiRef.current?.[key],
+      has: (_t, key) => key in (devApiRef.current || {}),
+      ownKeys: () => Reflect.ownKeys(devApiRef.current || {}),
+      getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true })
+    });
+    window.__chuckle = { ...(window.__chuckle || {}), do: delegate };
+  }, []);
+
+  const aiActionQueueRef = React.useRef(aiActionQueue);
+  useEffect(() => {
+    aiActionQueueRef.current = aiActionQueue;
+  }, [aiActionQueue]);
+
+  const isAiThinkingRef = React.useRef(isAiThinking);
+  useEffect(() => {
+    isAiThinkingRef.current = isAiThinking;
+  }, [isAiThinking]);
+
+  const isAiExecutingRef = React.useRef(isAiExecuting);
+  useEffect(() => {
+    isAiExecutingRef.current = isAiExecuting;
+  }, [isAiExecuting]);
+
+  // Initialize game on mount — either fresh from setupData, or resumed from
+  // a saved match (0.4.1 X2). App.jsx passes exactly one of the two.
+  useEffect(() => {
+    if (initialGameState) {
+      setGameState(initialGameState);
+      recordDecks(initialGameState);
+      if (tauntsEnabledRef.current) {
+        setChatHistory([{
+          role: 'ai',
+          text: 'Back where we left off. Take a moment to read the board.'
+        }]);
+      }
+      return;
+    }
+    if (setupData) {
+      const initial = initializeGame(
+        setupData.playerDeck,
+        setupData.aiDeck,
+        setupData.playerCommander,
+        setupData.aiCommander,
+        { startingLife: setupData.startingLife, opponentId: setupData.opponentId }
+      );
+      setGameState(initial);
+      // Decks recorded once at game start; `summarizeState` never carries the
+      // library, so without this a capture cannot say what was in the deck.
+      recordDecks(initial);
+
+      // The opponent opens the table talk in character — the only place
+      // anything they say appears now that the strategist panel is gone.
+      if (tauntsEnabledRef.current) setChatHistory([{ role: 'ai', text: getOpponent(setupData.opponentId).greeting }]);
+    }
+  }, [setupData, initialGameState]);
+
+  // Save/resume (0.4.1 X1). Autosave is continuous and silent — the whole
+  // complaint this closes is "closing the app loses the match," so there is
+  // no "remember to save" step. It only fires at a point where nothing is
+  // mid-decision: none of the transient prompt/modal states below live in
+  // `gameState`, so resuming while one was open would just drop it, and a
+  // half-drained `aiActionQueue` means the queue — not `gameState` alone —
+  // is what's currently driving the turn forward (see docs/milestones/save-resume-041.md).
+  // Debounced so a burst of committed mutations (e.g. the untap step, or the
+  // AI's queue draining) doesn't write on every single one.
+  const isSafeToSave = Boolean(gameState) && !gameState.gameOver
+    && !isAiThinking && !isAiExecuting && aiActionQueue.length === 0
+    && !targeting && !manaPayment && !kickerPrompt.isOpen && !squadPrompt && !commanderChoice
+    && !abilityPicker && !abilityCostChoice && !attackTarget
+    && !librarySearch.isOpen && !brainstormState.isOpen && !reanimatePick
+    && !modalChoice && !castModalChoice && !payGatePrompt && !mayGatePrompt && !castCostChoice && !manaColorChoice && !overloadChoice && !xLifeChoice && !isJudgeModalOpen
+    // 0.4.3 — the three prompts this release added. 0.4.1's rule: never
+    // autosave while a picker is open, because only `gameState` is serialised
+    // and a half-answered prompt would be dropped on resume.
+    && !choicePrompt && !reorderTop && !damageOrderPrompt && !gameState.pendingAsEntersChoice
+    && !activeBlockingCreatureId && !isResolvingSpell && !tokenCreatorOpen;
+
+  useEffect(() => {
+    if (!isSafeToSave) return;
+    const timer = setTimeout(() => { saveMatch(gameState); }, 500);
+    return () => clearTimeout(timer);
+  }, [gameState, isSafeToSave]);
+
+  // A finished match has nothing to resume into.
+  useEffect(() => {
+    if (gameState?.gameOver) clearMatch();
+  }, [gameState?.gameOver]);
+
+  // Effect to automate passive phases and trigger AI decisions based on phase/active player
+  useEffect(() => {
+    if (!gameState || gameState.isSearchingLibrary || gameState.isBrainstorming || gameState.mulliganPhase || pendingDecisionOf(gameState)) return;
+
+    const { activePlayer, currentPhase } = gameState;
+    
+    // Define passive phases that should auto-progress
+    const passivePhases = ['untap', 'upkeep', 'draw'];
+
+    // 0.4.0 W1 note: the self-advancing combat steps are handled by their own
+    // effect below rather than here, because they must also wake when the
+    // stack drains and this effect deliberately does not depend on the stack.
+    // They fall through harmlessly — no combat step is a passive phase.
+
+    if (passivePhases.includes(currentPhase)) {
+      // Auto-progress passive phases after a small visual delay so the player can see it tick
+      const timer = setTimeout(() => {
+        if (isAiThinkingRef.current || isAiExecutingRef.current) return;
+        // 0.4.4 A1 — an upkeep trigger has to be allowed to RESOLVE in its own
+        // step. Without this guard the latch lets the very next tick walk
+        // straight past it: the trigger fires, goes on the stack, and the step
+        // ends a moment later anyway, which from the table looks almost the
+        // same as never firing. The priority loop already declines to advance
+        // on a non-empty stack (it resolves instead), so this makes the two
+        // paths agree rather than adding a rule to one of them.
+        const live = gameStateRef.current || gameState;
+        if ((live?.stack || []).length > 0) return;
+        setGameState(advanceStepFrom(live));
+      }, 800);
+      return () => clearTimeout(timer);
+    }
+
+    if (currentPhase === 'end' && activePlayer === 'ai') {
+      // Auto-progress AI's end phase to pass the turn to the player
+      const timer = setTimeout(() => {
+        if (isAiThinkingRef.current || isAiExecutingRef.current) return;
+
+        setGameState(advanceStepFrom(gameStateRef.current || gameState));
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+    
+    if (activePlayer === 'ai') {
+      // Trigger AI decision for active playable phases. While AI attackers
+      // are pending (waiting for the player to block + resolve), hold off.
+      // 0.4.0 W1: the AI's combat decision belongs to the declare-attackers
+      // step. `combat` normalizes to it, so a legacy state still lands here.
+      const playablePhases = ['main1', 'declareAttackers', 'main2'];
+      const awaitingBlockers = isCombatStep(currentPhase) &&
+        (gameState.aiBattlefield || []).some(c => c.attacking);
+      // 0.4.0: and only in a window the AI actually holds — priority ITS, and
+      // nothing on the stack. This is the same condition the priority loop
+      // defers on (engine/stops.js `hasTurnBasedAction`), which is the point:
+      // the queue must own exactly the windows the loop hands it and no
+      // others. Without this the queue ending in PASS_PHASE immediately
+      // re-armed this effect — same step, queue empty, not executing — and
+      // asked the model for a second decision in a window the AI had just
+      // given up. In the reported hang that second answer arrived seven
+      // seconds later, two steps downstream, and the queue executed it there:
+      // a main-phase Lightning Greaves cast in the declare-attackers step.
+      // A decision is stale by the time it lands, so don't ask for one in a
+      // window where the answer could not be legal anyway.
+      if (playablePhases.includes(normalizeStep(currentPhase)) && !awaitingBlockers &&
+          gameState.priorityPlayer === 'ai' && (gameState.stack || []).length === 0 &&
+          !isAiThinkingRef.current && !isAiExecutingRef.current && aiActionQueueRef.current?.length === 0) {
+        // 0.3.0 R3: equipping is no longer a free side-effect here. Equip is
+        // an ordinary ACTIVATE_ABILITY the AI must choose and pay for, so it
+        // goes through the decision loop with every other ability.
+        triggerAiDecision(gameState);
+      }
+    }
+  }, [gameState?.currentPhase, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick]);
+
+  // 0.4.0 W1: combat steps with no decision in them tick past on their own —
+  // begin-combat and end-of-combat always, declare-blockers and combat-damage
+  // whenever nothing is attacking. Otherwise the player pays four extra
+  // clicks per turn to cross an empty combat, and — the real bug, found by
+  // driving a game rather than by the suite — **the AI's own turn hangs at
+  // declare-blockers**, because declare-attackers is the only combat step it
+  // ever acts in and nothing else was moving the game along.
+  //
+  // This is a SEPARATE effect from the phase automation above on purpose: it
+  // has to wake when the stack drains, and that effect deliberately does not
+  // depend on the stack. A combat-damage trigger must finish resolving before
+  // we leave combat, or it lands in main2 and reads as noise.
+  const anyAttackers = (state) =>
+    (state?.playerBattlefield || []).some(c => c.attacking) ||
+    (state?.aiBattlefield || []).some(c => c.attacking);
+
+  useEffect(() => {
+    if (!gameState || gameState.gameOver || gameState.mulliganPhase) return;
+    if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState)) return;
+    if ((gameState.stack || []).length > 0) return;
+    if (!isAutoAdvanceStep(gameState.currentPhase, { hasAttackers: anyAttackers(gameState) })) return;
+    const timer = setTimeout(() => {
+      if (isAiThinkingRef.current || isAiExecutingRef.current) return;
+      const live = gameStateRef.current || gameState;
+      if ((live?.stack || []).length > 0) return;
+      if (!isAutoAdvanceStep(live?.currentPhase, { hasAttackers: anyAttackers(live) })) return;
+      setGameState(advanceStepFrom(live));
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [gameState?.currentPhase, gameState?.stack, gameState?.gameOver, gameState?.mulliganPhase, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // AI Mulligan automation
+  useEffect(() => {
+    if (!gameState || !gameState.mulliganPhase || gameState.aiMulliganState !== 'deciding') return;
+
+    const timer = setTimeout(() => {
+      setGameState(prev => {
+        const updated = { ...prev };
+        const logs = [...updated.logHistory];
+
+        const aiHand = updated.aiHand || [];
+        const aiLib = updated.aiLibrary || [];
+        const mullCount = updated.aiMulliganCount || 0;
+
+        // Score starting hand
+        const landCount = aiHand.filter(c => c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land')).length;
+        
+        // Decide whether to keep or mulligan
+        const wantKeep = (landCount >= 2 && landCount <= 5) || mullCount >= 3;
+
+        if (wantKeep) {
+          updated.aiMulliganState = 'kept';
+          logs.push(`AI keeps its starting hand after ${mullCount} mulligans (Lands: ${landCount}).`);
+          
+          // Put cards on the bottom if needed
+          if (mullCount >= 2) {
+            const numToBottom = mullCount - 1;
+            // Strategy: sort cards to decide what to put on bottom
+            // We want to keep: Lands, and lowest CMC spells.
+            const lands = aiHand.filter(c => c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land'));
+            const spells = aiHand.filter(c => !(c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land')));
+            
+            // Sort spells by CMC descending
+            const sortedSpells = [...spells].sort((a, b) => {
+              const cmcA = a.cmc || a.manaValue || 0;
+              const cmcB = b.cmc || b.manaValue || 0;
+              return cmcB - cmcA;
+            });
+            
+            const sortedLands = [...lands];
+
+            const cardsToBottom = [];
+            let spellIdx = 0;
+            let landIdx = 0;
+
+            for (let i = 0; i < numToBottom; i++) {
+              if (lands.length - landIdx > 4 && landIdx < sortedLands.length) {
+                cardsToBottom.push(sortedLands[landIdx]);
+                landIdx++;
+              } else if (spellIdx < sortedSpells.length) {
+                cardsToBottom.push(sortedSpells[spellIdx]);
+                spellIdx++;
+              } else if (landIdx < sortedLands.length) {
+                cardsToBottom.push(sortedLands[landIdx]);
+                landIdx++;
+              }
+            }
+
+            const toBottomIds = cardsToBottom.map(c => c.instanceId);
+            updated.aiHand = aiHand.filter(c => !toBottomIds.includes(c.instanceId));
+            updated.aiLibrary = [...updated.aiLibrary, ...cardsToBottom];
+            logs.push(`AI puts ${numToBottom} card(s) on the bottom of its library.`);
+          }
+
+          // If player has also kept, end mulligan phase!
+          if (updated.playerMulliganState === 'kept') {
+            updated.mulliganPhase = null;
+            logs.push(`Mulligan phase complete! Turn 1 begins.`);
+          }
+        } else {
+          // Mulligan!
+          const nextMullCount = mullCount + 1;
+          const fullDeck = [...aiHand, ...aiLib];
+          const shuffledDeck = shuffle(fullDeck);
+          
+          updated.aiMulliganCount = nextMullCount;
+          updated.aiHand = shuffledDeck.slice(0, 7);
+          updated.aiLibrary = shuffledDeck.slice(7);
+          
+          logs.push(`AI decides to MULLIGAN (Lands: ${landCount}). Shuffling and drawing a new hand of 7 cards.`);
+        }
+
+        updated.logHistory = logs;
+        return updated;
+      });
+    }, 1500); // Small delay to feel natural
+
+    return () => clearTimeout(timer);
+  }, [gameState?.mulliganPhase, gameState?.aiMulliganState, gameState?.aiMulliganCount]);
+
+  // Event taunts (0.2.2 Q6): watch for big moments — a board wipe (total
+  // creature count drops sharply), the AI commander entering, or the
+  // player's life falling below 10 — and push a one-liner into the chat.
+  // maybeTaunt rate-limits to one per turn cycle.
+  const prevBoardRef = useRef({ creatures: 0, aiCmdInZone: true, playerLife: 40 });
+  useEffect(() => {
+    if (!gameState || gameState.mulliganPhase) return;
+    const creatures =
+      (gameState.playerBattlefield || []).filter(c => (c.typeLine || '').toLowerCase().includes('creature')).length +
+      (gameState.aiBattlefield || []).filter(c => (c.typeLine || '').toLowerCase().includes('creature')).length;
+    const aiCmdInZone = !!gameState.aiCommandZone?.inZone;
+    const playerLife = gameState.playerLife ?? 40;
+    const prev = prevBoardRef.current;
+
+    // Board wipe: creatures on both sides drop by 3+ in one transition
+    if (prev.creatures >= 3 && creatures <= prev.creatures - 3) {
+      maybeTaunt('boardWipe', 'a board wipe just cleared the battlefield');
+    }
+    // AI commander entered the battlefield this transition
+    if (prev.aiCmdInZone && !aiCmdInZone) {
+      maybeTaunt('commanderCast', 'the AI commander just entered the battlefield');
+    }
+    // Player dropped below 10 life
+    if (prev.playerLife >= 10 && playerLife < 10 && playerLife > 0) {
+      maybeTaunt('lowLife', "the player's life total dropped below 10");
+    }
+
+    prevBoardRef.current = { creatures, aiCmdInZone, playerLife };
+  }, [gameState]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 0.4.0 W3 — THE PRIORITY LOOP. This replaces the old auto-resolve effect,
+  // which resolved the top of the stack on a timer whenever it belonged to
+  // whoever's turn it was. That was not priority: it gave the non-active
+  // player a 1.4-second window and no prompt, which is why 40 of the top-200
+  // instants were unreachable for the AI and awkward for the player.
+  //
+  // Now nothing resolves until BOTH sides have passed in succession. The loop
+  // auto-passes for whoever holds priority unless engine/stops says to wait.
+  //
+  // NOTE (load-bearing, carried over): neither side may gate on isAiExecuting.
+  // The AI queue's shouldPause is read before React commits the stack push, so
+  // the queue can look idle while an AI spell sits on the stack — and that is
+  // exactly the state that needs passing through here. Don't "simplify" this
+  // by adding an isAiExecuting guard; it deadlocks the AI's turn.
+  useEffect(() => {
+    // Dev-only decision trace. Priority is invisible in the DOM: a deliberate
+    // stop and a deadlock look identical from outside, and this session lost
+    // real time to that. `window.__chuckleTrace` distinguishes them —
+    // "player stops: your main2" is the game working, "ai auto-pass armed"
+    // followed by silence is not. Stripped from production by the DEV guard.
+    const trace = (why) => {
+      const at = `${gameState?.currentPhase}/${gameState?.priorityPlayer}/${gameState?.passedInSuccession}`;
+      // The single most useful line for a stuck game: what the loop decided
+      // and why. Goes to the debug capture as well as the dev mirror.
+      record('priority', { at, decision: why, stack: (gameState?.stack || []).length });
+      if (!import.meta.env.DEV) return;
+      (window.__chuckleTrace = window.__chuckleTrace || []).push(`${at} ${why}`);
+      if (window.__chuckleTrace.length > 60) window.__chuckleTrace.shift();
+    };
+    if (!gameState || gameState.gameOver || gameState.mulliganPhase) return trace('no live game');
+    if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState)) return trace('modal');
+    if (isAiThinking || isResolvingSpell || manaPayment || commanderChoice || targeting) return trace('flag');
+
+    const holder = gameState.priorityPlayer;
+    if (!holder) return trace('nobody holds priority');
+    trace(`loop for ${holder}`);
+
+    // A beat long enough to read the card that is resolving, and brisk when
+    // the stack is empty and this is just the turn walking forward. Two
+    // passes are needed to resolve anything, so a spell still sits for about
+    // the 1400ms the old auto-resolve gave it.
+    const delay = (gameState.stack || []).length > 0 ? 700 : 260;
+
+    if (holder === 'player') {
+      // "Pass until resolved" overrides stops until the stack drains.
+      if (!passUntilEmpty) {
+        const s = shouldStop(gameState, 'player', stopSettings);
+        if (s.stop) return trace(`player stops: ${s.reason}`);
+      }
+      const timer = setTimeout(() => passPriorityFor('player'), delay);
+      return () => clearTimeout(timer);
+    }
+
+    // 0.4.0 W4 — the AI's side. It used to be the player's stop settings
+    // applied to the AI, which was both wrong and a latent deadlock: an AI
+    // holding an instant with mana up at its own end step would "stop", and
+    // nothing would ever un-stop it because the action queue does not run in
+    // non-playable steps.
+    //
+    // The action queue owns the AI's own turn-based windows — its main
+    // phases and its declare-attackers step. Auto-passing them here RACES
+    // triggerAiDecision (which staggers 800ms) and wins, so the AI's whole
+    // turn gets skipped. Caught by driving a game where the AI played zero
+    // lands across four turns; it was non-deterministic, because whether the
+    // loop or the decision won depended on which timer landed first. The
+    // queue ends with PASS_PHASE, which passes priority properly.
+    if (hasTurnBasedAction(gameState, 'ai')) return trace('ai turn-based window — queue owns it');
+
+    // THE GATE: no model call unless the AI could legally do something. Real
+    // priority opens a window after every object and at every step start, and
+    // a round-trip at each is what would make this unaffordable. In most
+    // windows in most games canRespond is false and this costs nothing.
+    if (!aiRespondingRef.current && aiHasResponseWindow(gameState) && canRespond(gameState, 'ai')) {
+      const timer = setTimeout(() => runAiResponse(), 500);
+      return () => clearTimeout(timer);
+    }
+
+    trace('ai auto-pass armed');
+    const timer = setTimeout(() => passPriorityFor('ai'), delay);
+    return () => clearTimeout(timer);
+  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, stopSettings, passUntilEmpty, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "Pass until resolved" is a one-shot: it lapses the moment the stack is
+  // empty, so it can never silently disarm the player's stops next turn.
+  useEffect(() => {
+    if (passUntilEmpty && (gameState?.stack || []).length === 0) setPassUntilEmpty(false);
+  }, [passUntilEmpty, gameState?.stack]);
+
+  // Esc cancels spell-targeting mode. For a resolving trigger, skipping just
+  // hands the untargeted trigger to the enactor (it decides or no-ops).
+  useEffect(() => {
+    if (!targeting) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        const wasResolveItem = !!targeting.resolveItem;
+        setTargeting(null);
+        if (wasResolveItem) {
+          toast('No target chosen — the trigger resolves without one.', 'info');
+          setTimeout(() => resolveTopStackItemRef.current?.({ skipTargeting: true }), 80);
+        } else {
+          toast('Targeting cancelled — the spell stays in your hand.', 'info');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [targeting]);
+
+  // State-based game-over watcher (life, commander damage, decking).
+  // Sandbox mode plays on regardless — no hard game over.
+  useEffect(() => {
+    if (!gameState || gameState.gameOver || gameState.mulliganPhase || sandboxMode) return;
+    const result = checkGameEnd(gameState);
+    if (result.over) {
+      setGameState(prev => prev.gameOver ? prev : {
+        ...prev,
+        gameOver: result,
+        logHistory: [...prev.logHistory,
+          `=== GAME OVER: ${result.winner === 'draw' ? 'Draw' : result.winner === 'player' ? 'PLAYER wins' : 'AI wins'} (${result.reason}) ===`]
+      });
+    }
+  }, [gameState?.playerLife, gameState?.aiLife, gameState?.playerDeckedOut, gameState?.aiDeckedOut, gameState?.commanderDamage]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Commander zone sweep: commanders in graveyard/exile get a return choice
+  // (AI auto-returns; player gets a dialog). Sweep-based because deaths happen
+  // in many different reducers.
+  useEffect(() => {
+    if (!gameState || gameState.mulliganPhase) return;
+    const isCmd = (c) => c && c.isCommander && !c.zoneChoiceMade;
+
+    // AI: always auto-return
+    const aiDead = (gameState.aiGraveyard || []).find(isCmd) || (gameState.aiExile || []).find(isCmd);
+    if (aiDead) {
+      setGameState(prev => ({
+        ...prev,
+        aiGraveyard: prev.aiGraveyard.filter(c => c.instanceId !== aiDead.instanceId),
+        aiExile: prev.aiExile.filter(c => c.instanceId !== aiDead.instanceId),
+        aiCommandZone: { ...prev.aiCommandZone, inZone: true },
+        logHistory: [...prev.logHistory, `AI returns Commander "${aiDead.name}" to the Command Zone.`]
+      }));
+      return;
+    }
+
+    // Player: open the choice dialog (unless one is already showing)
+    if (!commanderChoice) {
+      const inGrave = (gameState.playerGraveyard || []).find(isCmd);
+      const inExile = inGrave ? null : (gameState.playerExile || []).find(isCmd);
+      if (inGrave || inExile) {
+        setCommanderChoice({ card: inGrave || inExile, fromZone: inGrave ? 'graveyard' : 'exile' });
+      }
+    }
+  }, [gameState?.playerGraveyard, gameState?.aiGraveyard, gameState?.playerExile, gameState?.aiExile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // --- Revealed hands (Telepathy-style statics) ---
+  // "You play with your hand revealed" on YOUR permanents reveals YOUR hand to
+  // the AI; "opponents play with their hands revealed" reveals the AI's hand
+  // to you. Per-card `revealed` flags (future single-card reveals) render
+  // face-up in the AI strip too. Predicates live in src/engine/visibility.js.
+  const gsPlayerBf = gameState?.playerBattlefield || [];
+  const gsAiBf = gameState?.aiBattlefield || [];
+  const gsAiHand = gameState?.aiHand || [];
+  const aiHandRevealed = isAiHandRevealed({ playerBattlefield: gsPlayerBf, aiHand: gsAiHand });
+  const playerHandRevealed = isPlayerHandRevealed({ playerBattlefield: gsPlayerBf, aiBattlefield: gsAiBf });
+
+  // Toast the first time a reveal static switches on. MUST stay before the
+  // !gameState early return (rules of hooks); the log lines are inlined so
+  // this doesn't depend on addLog (defined after the return).
+  const prevRevealRef = useRef({ ai: false, player: false });
+  useEffect(() => {
+    if (!gameState) return;
+    const prev = prevRevealRef.current;
+    const logs = [];
+    if (aiHandRevealed && !prev.ai) {
+      toast("The AI's hand is revealed to you.", 'info');
+      logs.push('Reveal: the AI plays with its hand revealed.');
+    }
+    if (playerHandRevealed && !prev.player) {
+      toast('Your hand is revealed to the AI.', 'warn');
+      logs.push('Reveal: you play with your hand revealed.');
+    }
+    if (logs.length > 0) {
+      setGameState(prevState => ({ ...prevState, logHistory: [...prevState.logHistory, ...logs] }));
+    }
+    prevRevealRef.current = { ai: aiHandRevealed, player: playerHandRevealed };
+  }, [aiHandRevealed, playerHandRevealed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!gameState) return <div style={{ color: '#a78bfa', padding: '40px', textAlign: 'center' }}>Summoning battlefield...</div>;
+
+  const {
+    playerLibrary, playerHand, playerBattlefield, playerGraveyard, playerExile, playerCommandZone, playerLife, playerManaPool,
+    aiLibrary, aiHand, aiBattlefield, aiGraveyard, aiExile, aiCommandZone, aiLife, aiManaPool,
+    currentPhase, activePlayer, turnNumber, logHistory
+  } = gameState;
+
+  // 0.7.2 — cards castable from OTHER zones, joining the hand fan as ghosts
+  // the way Arena shows them. The engine owns the list; castableFromExile
+  // inside it already checks the stamp, the window and the zone, so the fan
+  // only ever REFLECTS a permission, never grants one.
+  const ghostHand = ghostHandEntries(gameState, 'player');
+
+  // Custom log adder
+  // 0.7.16 — one game-log line per TRANSITION, never per failure.
+  //
+  // The reported outage produced nine identical failures across three turns and
+  // the log said only "AI passes priority." nine times. The health reducer in
+  // services/aiHealth.js owns the edge detection so this stays a renderer; see
+  // its header for why DOWN fires on the first failure rather than the second.
+  const announceAiHealth = (failure) => {
+    if (!failure?.announce) return;
+    if (failure.announce === 'recovered') {
+      setAiOffline(null);
+      addLog('[AI ONLINE] The AI backend is responding again.');
+      toast('The AI backend is responding again.', 'success');
+      return;
+    }
+    const config = getAiConfig();
+    const described = describeAiFailure(failure.kind, config);
+    setAiOffline(described);
+    addLog(failureLogLine(failure.kind, config));
+    // THREE surfaces, because the failure has three durations. The toast is the
+    // INTERRUPT (4.2s, bottom-centre); the chip on the opponent's nameplate is
+    // the STATE and stays up; the log lines are the RECORD. One of them alone
+    // reproduces the reported miss one layer up — a toast is gone before you
+    // look, and the log scrolls.
+    toast(`${described.title}. ${described.detail}`, 'warn');
+    // Said once more in plain words, because the line above is the WHAT and a
+    // player mid-game needs the SO WHAT: its turns are doing nothing.
+    addLog('[AI OFFLINE] The opponent will pass every turn until this is fixed.');
+  };
+
+  // 0.7.16 — the other half of the report: "it simply did not play the game."
+  //
+  // An announced corpse is still a corpse, and this user playtests decks — an
+  // opponent that passes every turn makes the playtest worthless, which is a
+  // bigger harm than the missing warning. Practice Mode is a real opponent that
+  // needs no backend, and every backend entry point reads `getAiConfig()` per
+  // call, so the switch takes effect on the very next decision with no reload.
+  //
+  // OFFERED, NEVER IMPOSED. A different opponent is a different playtest, and
+  // only the player can decide that is acceptable. The chip stays up afterwards
+  // saying which opponent is actually playing, because the one thing worse than
+  // a silent outage is a silent substitution.
+  const acceptPracticeFallback = () => {
+    enableSessionPracticeMode();
+    setAiFallbackAnswered(true);
+    addLog('[AI OFFLINE] Switched to the built-in practice opponent for this match. Your saved provider is untouched.');
+    toast('Now playing the built-in opponent. Your saved settings are unchanged.', 'info');
+  };
+
+  const addLog = (message) => {
+    setGameState(prev => ({
+      ...prev,
+      logHistory: [...prev.logHistory, message]
+    }));
+  };
+
+  // Rule refusals: logged AND surfaced as a toast so the player sees why
+  const notifyRule = (message) => {
+    addLog(`Rules: ${message}`);
+    toast(message, 'warn');
+  };
+
+  // --- Click-to-target: specs come from the scripted-effects registry ---
+  // Registry first, then the compiled rung (0.3.2 T3) — same order as
+  // resolution, so a card never gets a target picker from one rung and its
+  // resolution from another.
+  const getTargetSpec = (card) => getEffectTargetSpec(card) || compiledSpellTargetSpec(card);
+
+  // Complete a targeting session after every rule check passed (or ward was
+  // paid). Drives the three shapes: resolveItem (trigger), equipment, cast.
+  const completeTargeting = (t, targetCard) => {
+    // 0.6.3 H6 — an activated ability's target. Handled HERE rather than in
+    // handleTargetSelected so the ward-paid resume path reaches it too: ward
+    // triggers on becoming the target of a spell OR an ability (CR 702.21b),
+    // and that path re-enters through this one function.
+    if (t.abilityActivation) {
+      const { payment, cost, chosen } = t.abilityActivation;
+      finalizeAbilityActivation(t.card, t.ability, {
+        payment, cost, chosen, targetCardId: targetCard.instanceId
+      });
+      return;
+    }
+    if (t.resolveItem) {
+      const itemId = t.resolveItem.instanceId;
+      setGameState(prev => ({
+        ...prev,
+        stack: (prev.stack || []).map(s =>
+          s.instanceId === itemId ? { ...s, targetCardId: targetCard.instanceId } : s),
+        logHistory: [...prev.logHistory, `PLAYER targets "${targetCard.name}" with the triggered ability.`]
+      }));
+      setTimeout(() => resolveTopStackItem(), 80);
+      return;
+    }
+    if (t.modal) {
+      advanceModalTargeting(t, targetCard);
+      return;
+    }
+    const { card, isKicked } = t;
+    executeCastSpell(card, isKicked, targetCard.instanceId);
+  };
+
+  // 0.5.2 — one accepted target in a multi-target modal session (Casualties
+  // of War). Appends {mode, targetId}; either re-arms targeting for the next
+  // targeted mode or finishes the cast with the collection riding the card.
+  // No mana has been spent yet — Esc still cancels the whole cast cleanly.
+  const advanceModalTargeting = (t, targetCard) => {
+    const m = t.modal;
+    const modeIndex = m.queue[m.collected.length];
+    const collected = [...m.collected, { mode: modeIndex, targetId: targetCard.instanceId }];
+    if (collected.length < m.queue.length) {
+      const nextSpec = m.specs[m.queue[collected.length]];
+      setTargeting({ ...t, modal: { ...m, collected } });
+      toast(`${t.card.name}: choose a target — ${nextSpec.hint} (${collected.length + 1}/${m.queue.length}).`, 'info');
+      return;
+    }
+    setTargeting(null);
+    executeCastSpell({ ...t.card, chosenModes: m.chosenModes, modeTargets: collected }, t.isKicked);
+  };
+
+  const handleTargetSelected = (targetCard, targetSide) => {
+    if (!targeting) return;
+
+    // Q4: shroud blocks ALL targeting; protection from <color> blocks sources
+    // of that color; hexproof blocks opponent-targeting (existing check below).
+    const srcCard = targeting.card || targeting.resolveItem?.card || targeting.equipment || null;
+    // 0.6.3 H4 — with the statics map, so an Equipment's or aura's GRANTED
+    // shroud/hexproof is a real restriction. Note what this correctly refuses:
+    // a creature wearing Lightning Greaves cannot be targeted by its own
+    // controller either — no pump, no aura, no SECOND Equipment onto it. It
+    // does NOT stop the Greaves moving: equip targets the creature it is
+    // moving TO, and that creature has no shroud yet.
+    const targetStatics = computeStatics(gameStateRef.current || gameState);
+    if (hasShroud(targetCard, targetStatics)) {
+      notifyRule(`"${targetCard.name}" has shroud and can't be targeted — not even by you.`);
+      return;
+    }
+    const prot = protectionFrom(targetCard);
+    if (srcCard && prot.length > 0) {
+      const srcColors = cardColors(srcCard);
+      const hit = prot.find(c => srcColors.has(c));
+      if (hit) {
+        notifyRule(`"${targetCard.name}" has protection from ${hit} — "${srcCard.name}" can't target it.`);
+        return;
+      }
+    }
+
+    if (targetSide === 'ai' && hasHexproof(targetCard, targetStatics)) {
+      notifyRule(`"${targetCard.name}" has hexproof and can't be targeted by your spells.`);
+      return;
+    }
+
+    // Spec legality runs BEFORE the ward gate: an illegal-for-the-spell (or
+    // illegal-for-this-mode) click must get the same refusal every wrong-type
+    // permanent gets — opening the ward prompt instead charges real mana for
+    // a target the spell can never use.
+    if (targeting.modal) {
+      const m = targeting.modal;
+      const spec = m.specs[m.queue[m.collected.length]];
+      if (spec && !spec.legal(targetCard)) {
+        notifyRule(`"${targetCard.name}" isn't a legal target — this mode targets ${spec.hint}.`);
+        return;
+      }
+      // CR 601.2c and the printed Casualties of War ruling: the same
+      // permanent can't be chosen for two different modes of one spell.
+      if (m.collected.some(t => t.targetId === targetCard.instanceId)) {
+        notifyRule(`"${targetCard.name}" is already the target of another mode — choose a different permanent.`);
+        return;
+      }
+    } else if (targeting.abilityActivation) {
+      // 0.6.3 H6 — the ABILITY's spec, not the source permanent's. Reading
+      // getTargetSpec(targeting.card) here would ask what the source would
+      // target if it were cast as a spell, which is a different question.
+      if (targeting.spec && !targeting.spec.legal(targetCard)) {
+        notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${targeting.spec.hint}.`);
+        return;
+      }
+    } else if (targeting.card && !targeting.equipment && !targeting.resolveItem) {
+      const spec = getTargetSpec(targeting.card);
+      if (spec && !spec.legal(targetCard)) {
+        notifyRule(`"${targetCard.name}" isn't a legal target — ${targeting.card.name} targets ${spec.hint}.`);
+        return;
+      }
+    }
+
+    // Q4: Ward {N} — the targeting player pays or the spell/ability is
+    // countered. Stash the target + targeting shape on the request; the
+    // ward modal completes or cancels.
+    const ward = wardCost(targetCard, computeStatics(gameState));
+    if (ward > 0 && targetSide !== 'player') {
+      const pendingTargeting = targeting;
+      setTargeting(null);
+      setGameState(prev => ({
+        ...prev,
+        pendingWardRequests: [...(prev.pendingWardRequests || []), {
+          cardName: targetCard.name,
+          cost: { generic: ward },
+          sourceName: srcCard?.name || 'your spell',
+          targetCard,
+          targetSide,
+          pendingTargeting
+        }]
+      }));
+      toast(`"${targetCard.name}" has Ward {${ward}} — pay or your spell is countered.`, 'warn');
+      return;
+    }
+
+    // 0.6.3 H6 — activation-time targeting for an activated ability. Sits after
+    // the ward gate, like every other target, so an ability pays ward too.
+    if (targeting.abilityActivation) {
+      setTargeting(null);
+      completeTargeting(targeting, targetCard);
+      return;
+    }
+
+    // Resolution-time targeting: a player trigger picked its target — store it
+    // on the stack item and resume resolution (the enactor reads it from there)
+    if (targeting.resolveItem) {
+      setTargeting(null);
+      completeTargeting(targeting, targetCard);
+      return;
+    }
+
+    // Equip targeting: pay the equip cost and attach to one of your creatures
+    if (targeting.equipment) {
+      const equipment = targeting.equipment;
+      const cost = targeting.equipCost;
+      if (targetSide !== 'player') {
+        notifyRule(`${equipment.name} can only equip a creature you control.`);
+        return;
+      }
+      if (!(targetCard.typeLine || '').toLowerCase().includes('creature')) {
+        notifyRule(`${equipment.name} can only equip a creature.`);
+        return;
+      }
+      // Sorcery-speed: active player's main phase, empty stack. The rule lives
+      // in rules.js so there is one tested copy — the version that used to be
+      // inline here read `st.phase`, a field that has never existed, and so
+      // refused every equip ever attempted.
+      const st = gameStateRef.current || gameState;
+      const timing = canActivateSorcerySpeed(st, 'player');
+      if (!sandboxMode && !timing.ok) {
+        notifyRule(`${equipment.name}'s equip is a sorcery-speed ability — ${timing.reason.replace(/^You can only do that/, 'use it only')}`);
+        return;
+      }
+      const payment = solveManaPayment(cost, st.playerManaPool, st.playerBattlefield || [], 0, playerSolveCtx(st));
+      if (!payment.ok) {
+        notifyRule(`Can't pay ${equipment.name}'s equip cost — ${payment.reason}.`);
+        return;
+      }
+      setTargeting(null);
+      setGameState(prev => {
+        // Spend the mana per the solver's plan (mirrors castWithPayment)
+        const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
+        const newPool = { ...prev.playerManaPool };
+        MANA_COLORS.forEach(color => {
+          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend?.[color] || 0)) + (payment.leftover?.[color] || 0);
+        });
+        const field = (prev.playerBattlefield || []).map(c => {
+          if (c.instanceId === equipment.instanceId) return attachEquipment(c, targetCard);
+          if (tappedIds.has(c.instanceId)) return { ...c, tapped: true, floatingFrom: undefined };
+          return c;
+        });
+        const tapLog = (payment.tapPlan || []).length > 0
+          ? ` [Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')}.`
+          : '';
+        return applyTapPlanSacrifices({
+          ...prev,
+          playerBattlefield: field,
+          playerManaPool: newPool,
+          logHistory: [...prev.logHistory,
+            `[Equip] PLAYER equips "${equipment.name}" to "${targetCard.name}".${tapLog}`]
+        }, payment.tapPlan, 'player', { tokensData });
+      });
+      return;
+    }
+
+    // Multi-target modal session: legality and the duplicate-target rule were
+    // checked above, ahead of the ward gate — just advance the session.
+    if (targeting.modal) {
+      advanceModalTargeting(targeting, targetCard);
+      return;
+    }
+
+    if (isAura(targeting.card) && !canEnchant(targeting.card, targetCard)) {
+      notifyRule(`"${targetCard.name}" can't be enchanted — ${targeting.card.name} enchants a ${enchantScope(targeting.card)}.`);
+      return;
+    }
+
+    const { card, isKicked } = targeting;
+    setTargeting(null);
+    executeCastSpell(card, isKicked, targetCard.instanceId);
+  };
+
+  // Commander recovery: a commander that died/was exiled can return to the command zone
+  const isPlayerCommanderCard = (c) => c && (c.isCommander || (c.instanceId || '').startsWith('player_cmd'));
+  const playerCommanderRecoverable = !playerCommandZone.inZone &&
+    (playerGraveyard.some(isPlayerCommanderCard) || playerExile.some(isPlayerCommanderCard));
+
+  // Manual token creation through the one shared mutation applier
+  const handleCreateTokens = ({ side, name, power, toughness, count, rulesText, custom }) => {
+    recordHistory();
+    setGameState(prev => applyEnactorMutations(prev, [
+      { type: 'LOG_MESSAGE', message: `Manual: ${side === 'player' ? 'PLAYER' : 'AI'} creates ${count} "${name}" token(s).` },
+      {
+        type: 'CREATE_TOKEN',
+        controller: side,
+        name,
+        typeLine: `Token Creature — ${name}`,
+        power,
+        toughness,
+        amount: count,
+        rulesText,
+        custom
+      }
+    ], side, null));
+  };
+
+  const handleCommanderChoiceReturn = () => {
+    const { card, fromZone } = commanderChoice;
+    setCommanderChoice(null);
+    recordHistory();
+    setGameState(prev => ({
+      ...prev,
+      playerGraveyard: fromZone === 'graveyard' ? prev.playerGraveyard.filter(c => c.instanceId !== card.instanceId) : prev.playerGraveyard,
+      playerExile: fromZone === 'exile' ? prev.playerExile.filter(c => c.instanceId !== card.instanceId) : prev.playerExile,
+      playerCommandZone: { ...prev.playerCommandZone, inZone: true },
+      logHistory: [...prev.logHistory, `PLAYER returns Commander "${card.name}" to the Command Zone.`]
+    }));
+  };
+
+  const handleCommanderChoiceLeave = () => {
+    const { card, fromZone } = commanderChoice;
+    setCommanderChoice(null);
+    setGameState(prev => {
+      const zoneKey = fromZone === 'graveyard' ? 'playerGraveyard' : 'playerExile';
+      return {
+        ...prev,
+        [zoneKey]: prev[zoneKey].map(c => c.instanceId === card.instanceId ? { ...c, zoneChoiceMade: true } : c),
+        logHistory: [...prev.logHistory, `PLAYER leaves Commander "${card.name}" in the ${fromZone === 'graveyard' ? 'Graveyard' : 'Exile zone'}.`]
+      };
+    });
+  };
+
+  const handleReturnCommanderToZone = () => {
+    recordHistory();
+    setGameState(prev => {
+      const inGrave = prev.playerGraveyard.find(isPlayerCommanderCard);
+      const inExile = inGrave ? null : prev.playerExile.find(isPlayerCommanderCard);
+      const found = inGrave || inExile;
+      if (!found) return prev;
+      return {
+        ...prev,
+        playerGraveyard: inGrave ? prev.playerGraveyard.filter(c => c.instanceId !== inGrave.instanceId) : prev.playerGraveyard,
+        playerExile: inExile ? prev.playerExile.filter(c => c.instanceId !== inExile.instanceId) : prev.playerExile,
+        playerCommandZone: { ...prev.playerCommandZone, inZone: true },
+        logHistory: [...prev.logHistory, `PLAYER returns Commander "${found.name}" from the ${inGrave ? 'Graveyard' : 'Exile zone'} to the Command Zone.`]
+      };
+    });
+  };
+
+  // 0.4.0 W3 — one player passes priority. Everything that used to advance
+  // the game now goes through here, including the "Next Step" button: a step
+  // ends because both players passed on an empty stack, not because someone
+  // clicked past it.
+  //
+  // `manual` distinguishes a click from the loop's auto-pass, and only a
+  // click records undo history — a snapshot per auto-passed window would bury
+  // every real decision under dozens of empty ones.
+  const passPriorityFor = (side, { manual = false } = {}) => {
+    const live = gameStateRef.current || gameState;
+    if (!live || live.gameOver || live.mulliganPhase) return;
+    if (live.isSearchingLibrary || live.isBrainstorming || pendingDecisionOf(live)) return;
+    if (live.priorityPlayer !== side) return;
+
+    const { state, action } = passPriority(
+      live.holdingPriority ? { ...live, holdingPriority: false } : live);
+
+    if (action === PASS_RESULT.RESOLVE) {
+      if (manual) recordHistory();
+      // A functional update, so the resolution's own updaters (all seven of
+      // them are functional) compose rather than clobber.
+      setGameState(prev => ({
+        ...prev,
+        priorityPlayer: state.priorityPlayer,
+        passedInSuccession: 0,
+        holdingPriority: false
+      }));
+      setTimeout(() => resolveTopStackItemRef.current?.(), 0);
+      return;
+    }
+
+    if (action === PASS_RESULT.ADVANCE_STEP) {
+      if (manual) recordHistory();
+      // Same reason as the RESOLVE branch above: `state` was derived from the
+      // ref and is a SNAPSHOT, so assigning it plainly discards any functional
+      // update queued in the same tick. Re-apply the pass onto the freshest
+      // `prev` and progress from there.
+      setGameState(prev => advanceStepFrom({
+        ...prev,
+        priorityPlayer: state.priorityPlayer,
+        passedInSuccession: state.passedInSuccession,
+        holdingPriority: false
+      }));
+      return;
+    }
+
+    // HAND_OVER. This was `setGameState(state)` — a plain snapshot — and it
+    // silently ate every log line written immediately before a pass, because
+    // `addLog` is a functional update and a plain assignment replaces rather
+    // than composes with it. "AI passes priority." never once appeared in the
+    // game log: from the player's side the AI thought for ten seconds and said
+    // nothing, which is exactly the invisible-priority problem §6 exists to
+    // stop. Architecture rule 11, one branch at a time.
+    setGameState(prev => ({
+      ...prev,
+      priorityPlayer: state.priorityPlayer,
+      passedInSuccession: state.passedInSuccession,
+      holdingPriority: false
+    }));
+  };
+
+  // 0.4.0 W4 — is this a window where consulting the AI is worth a
+  // round-trip? Three shapes, and no others:
+  //
+  //   something the AI does not control is on the stack — the counterspell
+  //     and removal window, which is the whole reason 0.4.0 exists
+  //   the player is ATTACKING, stack empty — removal before damage and the
+  //     combat trick window (0.4.2 Y8)
+  //   the player's end step with an empty stack — the classic "hold up mana
+  //     all turn, then use it" window, and it costs one call per turn
+  //
+  // Its OWN turn and its own spells are the action queue's job, not this. If
+  // the AI were consulted while holding priority over its own spell it could
+  // respond to itself forever.
+  //
+  // 0.4.2 Y8 — the combat window was MISSING, and had been since 0.4.0.
+  // `aiHasResponseWindow` opened an ambient window only at the player's end
+  // step, so the AI could never answer an attacker before combat damage: by
+  // the time it got a window the damage was already dealt. `dummyAi`'s own
+  // reasoning string says "Removing X before damage", which was unreachable,
+  // and no combat trick had ever been demonstrated in a driven game
+  // (PROJECT_STATE §5, carried from 0.4.1 X4).
+  //
+  // Gated on creatures ACTUALLY attacking, not merely on the step: an empty
+  // declare-attackers step has nothing to respond to, and the whole point of
+  // this predicate is that it must not buy a model round-trip for a window
+  // where there is nothing to do. `canRespond` still runs after it, so the AI
+  // is only asked when it also holds something castable.
+  const aiHasResponseWindow = (state) => {
+    const stack = state?.stack || [];
+    const top = stack[stack.length - 1];
+    if (top) return top.controller !== 'ai';
+    if (state?.activePlayer !== 'player') return false;
+    const step = normalizeStep(state?.currentPhase);
+    if (step === 'end') return true;
+    if (step === 'declareAttackers' || step === 'declareBlockers') {
+      return (state?.playerBattlefield || []).some(c => c.attacking);
+    }
+    return false;
+  };
+
+  // The AI holds priority and could act. Replaces the "Ask AI to Respond"
+  // button: the AI is asked because it holds priority, not because the human
+  // volunteered to be blown out.
+  const runAiResponse = async () => {
+    const live = gameStateRef.current || gameState;
+    if (live?.priorityPlayer !== 'ai') return;
+    aiRespondingRef.current = true;
+    setIsAiThinking(true);
+    try {
+      const res = await queryAiResponse(apiKey, live, aiPersonality);
+      const actions = (res.actions || []).filter(Boolean);
+      announceAiHealth(res.failure);
+      sayInChat(res.dialogue);
+      if (actions.length > 0) {
+        addLog('AI responds!');
+        aiRespondingRef.current = false;
+        executeAiActionList(actions, { isResponse: true });   // clears isAiThinking itself
+        return;
+      }
+      addLog('AI passes priority.');
+      setIsAiThinking(false);
+      passPriorityFor('ai');
+    } catch (e) {
+      console.error(e);
+      addLog('System: the AI could not decide a response — passing priority.');
+      setIsAiThinking(false);
+      passPriorityFor('ai');
+    } finally {
+      aiRespondingRef.current = false;
+    }
+  };
+
+  // Phase controller. "Next Step" is a priority pass now — with an empty
+  // stack and the opponent passing too, that ends the step exactly as before.
+  const handleProgressPhase = () => {
+    if (gameState?.isSearchingLibrary || gameState?.isBrainstorming || pendingDecisionOf(gameState)) return;
+    const live = gameStateRef.current || gameState;
+    // If the PLAYER holds priority, the pass goes through regardless of what
+    // the AI is doing — priority is theirs to give up, and refusing here is
+    // what turned a stop on the AI's turn into an unrecoverable deadlock.
+    if (live?.priorityPlayer !== 'player' &&
+        (isAiThinkingRef.current || isAiExecutingRef.current)) return;
+
+    // Untap grants nobody priority, and the passive-phase automation owns it.
+    // Without this the button would be dead for a beat at the top of a turn.
+    if (!live?.priorityPlayer) {
+      recordHistory();
+      setGameState(progressPhase(live));
+      return;
+    }
+    passPriorityFor('player', { manual: true });
+  };
+
+  // Arena-style "pass priority to a later step": advance one phase at a time
+  // up to the clicked step, firing upkeep triggers we pass through and halting
+  // early if something lands on the stack. Player's own turn, forward-only.
+  const PHASE_ORDER = STEPS;
+  // The ribbon hands back a GROUP key ('combat'), not a step — clicking the
+  // combat chip means "pass priority up to the start of combat".
+  const handleJumpToPhase = (groupKey) => {
+    if (gameState?.isSearchingLibrary || gameState?.isBrainstorming || pendingDecisionOf(gameState)) return;
+    if (isAiThinkingRef.current || isAiExecutingRef.current) return;
+    let state = gameStateRef.current || gameState;
+    if (!state || state.activePlayer !== 'player') return;
+    const targetKey = firstStepOfGroup(groupKey) || groupKey;
+    const startIdx = PHASE_ORDER.indexOf(normalizeStep(state.currentPhase));
+    const targetIdx = PHASE_ORDER.indexOf(targetKey);
+    if (targetIdx < 0 || targetIdx <= startIdx) return;
+    // A ruling the player trips must land in the game log (0.4.3 rule 3):
+    // the funnel refuses to leave a step while the stack is occupied, and a
+    // silently dead ribbon click reads as a bug.
+    if ((state.stack || []).length > 0) {
+      setGameState(prev => ({
+        ...prev,
+        logHistory: [...prev.logHistory, '[Rules] Cannot skip ahead while something is on the stack — resolve it first.']
+      }));
+      return;
+    }
+    recordHistory();
+    // Same funnel as every other step exit (0.4.4 A1) — this used to fire
+    // upkeep triggers with its own hand-rolled copy, which is the third list
+    // the funnel exists to remove.
+    for (let i = startIdx; i < targetIdx; i++) {
+      state = advanceStepFrom(state);
+      if ((state.stack || []).length > 0) break; // needs resolution first
+    }
+    setGameState(state);
+  };
+
+  const handleSkipToEnd = () => handleJumpToPhase('end');
+
+  // Asynchronous Sequential AI Action Runner.
+  //
+  // `isResponse` marks a priority-window response rather than the AI's own
+  // turn. The difference is the stack guard below: on its own turn the queue
+  // must WAIT while something resolves, but a response exists precisely
+  // because there is something on the stack. Found by driving a game — the
+  // AI logged "AI responds!" and then parked its queue forever, because the
+  // player's spell it was answering was the thing blocking it.
+  const executeAiActionList = async (actionsList, { isResponse = false } = {}) => {
+    // One undo snapshot covers the whole AI action segment
+    beginUndoGroup();
+    setIsAiThinking(false);
+    setIsAiExecuting(true);
+
+    const runNext = async (index, currentQueue) => {
+      if (index >= currentQueue.length) {
+        setIsAiExecuting(false);
+        setAiActionQueue([]);
+        endUndoGroup();
+        return;
+      }
+
+      // Check if stack has items. If so, pause and wait for resolution!
+      // A RESPONSE is exempt: it is being cast at the thing on the stack.
+      const currentStack = gameStateRef.current?.stack || [];
+      if (!isResponse && currentStack.length > 0) {
+        setAiActionQueue(currentQueue.slice(index));
+        return;
+      }
+
+      // Validate (and possibly normalize) the raw model action before applying
+      const rawAction = currentQueue[index];
+      const validation = validateAiAction(gameStateRef.current, rawAction);
+      if (!validation.ok) {
+        setGameState(prev => ({
+          ...prev,
+          logHistory: [...prev.logHistory, `[Validator] Rejected AI action: ${validation.reason}`]
+        }));
+        runNext(index + 1, currentQueue);
+        return;
+      }
+      const action = validation.action;
+
+      // Decouple PASS_PHASE control flow to progress phase and reset flags simultaneously
+      if (action.type === 'PASS_PHASE') {
+        // If the AI just declared attackers, hand over so the player can
+        // declare blockers and resolve combat damage before play continues.
+        //
+        // 0.4.0 W1: it now advances into DECLARE BLOCKERS before stopping,
+        // rather than parking in a single `combat` phase. That is where the
+        // player's decision actually belongs, and it is the step W2 will hang
+        // the combat-trick priority window off.
+        const liveState = gameStateRef.current;
+        if (isCombatStep(liveState?.currentPhase) &&
+            (liveState?.aiBattlefield || []).some(c => c.attacking)) {
+          setGameState(prev => ({
+            ...(normalizeStep(prev.currentPhase) === 'declareAttackers' ? progressPhase(prev) : prev),
+            logHistory: [...prev.logHistory, 'System: AI attackers are declared! Declare your blockers (Shield buttons), then press "Resolve Damage & Clash".']
+          }));
+          setIsAiExecuting(false);
+          setAiActionQueue([]);
+          endUndoGroup();
+          return;
+        }
+
+        setIsAiExecuting(true);
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        // Set from inside the functional update below, which is the only place
+        // that sees committed state (architecture rule 11). Read after it, to
+        // record the dropped pass — see the note under the update.
+        let stackBusy = false;
+        setGameState(prev => {
+          // A step cannot end while something is on the stack. The guard at
+          // the top of runNext is supposed to catch this, but it reads
+          // gameStateRef, and the documented shouldPause race means the ref
+          // still shows an empty stack when the spell the AI just cast has
+          // not been committed yet. Reading `prev` here reads COMMITTED
+          // state, so it cannot be stale.
+          //
+          // Shipped bug this fixes, live since long before 0.4.0 and only
+          // made visible by the priority loop: the AI cast a spell, the phase
+          // advanced straight past it, and the spell resolved one or two
+          // steps later. In a driven game an AI Brainstorm cast in main2
+          // resolved during the PLAYER'S main phase on the following turn.
+          // Auto-resolve used to paper over it by resolving on a timer no
+          // matter what the phase was.
+          if ((prev.stack || []).length > 0) { stackBusy = true; return prev; }
+
+          // 0.4.0 W4: "I'm done with this phase" IS a priority pass. It used
+          // to call progressPhase directly, which skipped the player's window
+          // on the AI's turn entirely — the one place a Counterspell or a
+          // combat trick most wants to be cast.
+          //
+          // The stack is empty here (guard above), so passPriority can only
+          // hand over or end the step, never resolve. That is what keeps this
+          // free of the async resolution the shouldPause race would break.
+          if (prev.priorityPlayer !== 'ai') return prev;
+          const { state, action } = passPriority(prev);
+          if (action === PASS_RESULT.ADVANCE_STEP) {
+            const nextState = progressPhase(state);
+            return {
+              ...nextState,
+              logHistory: [...nextState.logHistory, 'AI passes priority / phase.']
+            };
+          }
+          return {
+            ...state,
+            logHistory: [...state.logHistory, 'AI passes priority.']
+          };
+        });
+        // When the stack guard above fires, the pass IS dropped — the queue
+        // clears below and the AI's "I'm done" is lost. That is deliberate,
+        // and re-queueing it here is a trap I walked into and backed out of:
+        // a parked queue is only ever resumed by resumeAiQueueIfIdle, which
+        // runs on a RESOLUTION, and the resolution that emptied the stack has
+        // usually already happened during the second we spent awaiting. Parked
+        // with an empty stack, nothing wakes it and the AI's turn hangs — a
+        // driven game reproduced that within two turns.
+        //
+        // Dropping is safe because the priority loop now passes for the AI
+        // whenever an object is on the stack (see engine/stops.js), so the
+        // stack drains without the queue, and the phase-automation effect
+        // re-asks once the AI's window reopens. It costs one extra decision.
+        if (stackBusy) record('queue', { note: 'PASS_PHASE dropped — the stack was still busy' });
+        setIsAiExecuting(false);
+        setAiActionQueue([]);
+        endUndoGroup();
+        return;
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 1200));
+
+      // 0.3.2 T4: the state transition lives in engine/aiExecutor.js. What
+      // stays here is what is not a state transition — the queue, the timers
+      // and the executing flags (architecture rule 3: extract AROUND
+      // Tabletop's state model, do not rewrite it).
+      // 0.6.8 N3 — flushSync, because this decision cannot wait for a lazy
+      // commit.
+      //
+      // `shouldPause` used to be assigned INSIDE the updater and read on the
+      // very next line. React runs updaters lazily, so the read usually saw the
+      // stale `false` and the queue ran straight on — which is why a landfall
+      // trigger could sit unresolved on the stack while the AI tapped lands and
+      // paid for spells. The engine has reported the flag correctly since the
+      // PLAY_LAND fix; nothing could hear it.
+      //
+      // flushSync commits the update before returning, so the read below is of
+      // a value that actually exists. It is safe here for the reason it is
+      // usually unsafe elsewhere: this runs in an async queue callback, never
+      // during render, and the queue applies roughly one action per second, so
+      // forcing a synchronous commit costs nothing worth measuring.
+      //
+      // The toasts moved OUT of the updater in the same change. StrictMode
+      // double-invokes updaters in development, so firing them in there showed
+      // every AI toast twice — harmless, but it is a side effect in what is
+      // supposed to be a pure function, and it is the same impurity that made
+      // the flag unreadable.
+      let res = null;
+      flushSync(() => {
+        setGameState(prev => {
+          res = applyAiAction(prev, action, { tokensData, sandboxMode });
+          return res.state;
+        });
+      });
+      res?.toasts.forEach(t => toast(t.message, t.kind));
+
+      if (res?.shouldPause) {
+        setAiActionQueue(currentQueue.slice(index + 1));
+        return;
+      }
+
+      runNext(index + 1, currentQueue);
+    };
+
+    runNext(0, actionsList);
+  };
+
+  // Anything the opponent says — the line that comes back with a play, an
+  // event taunt, a reply to the player — goes to Table Talk (0.6.1). There is
+  // no separate strategist panel any more, so this is the one place the player
+  // has to look. Repeats of the last line are dropped: a model that returns
+  // the same flourish for three actions in a row should not spam the window.
+  const sayInChat = (text) => {
+    // 0.7.4 T5 — the mute button's actual jurisdiction. It used to gate only
+    // the rare event-taunt tributary (maybeTaunt) while every per-play line
+    // arrived here ungated — the icon flipped and nothing changed, which is
+    // exactly "does not appear to do anything". Flavor only: replies to the
+    // player's own messages go through handleChatSend, deliberately ungated.
+    if (!tauntsEnabledRef.current) return;
+    const line = String(text || '').trim();
+    if (!line) return;
+    setChatHistory(prev => (prev[prev.length - 1]?.text === line ? prev : [...prev, { role: 'ai', text: line }]));
+  };
+
+  // AI Connection trigger
+  // Two-way chat (0.2.2 Q6): player message → AI reply. Flavor only; the
+  // reply string is never routed near the mutation pipeline.
+  const handleChatSend = async (text) => {
+    const userMsg = { role: 'player', text };
+    setChatHistory(prev => [...prev, userMsg]);
+    setIsChatThinking(true);
+    try {
+      const st = gameStateRef.current || gameState;
+      const res = await queryAiChat(apiKey, st, chatHistory, text, aiPersonality);
+      setChatHistory(prev => [...prev, { role: 'ai', text: res.reply }]);
+    } catch {
+      setChatHistory(prev => [...prev, { role: 'ai', text: '*the aether crackles* …what was that?' }]);
+    } finally {
+      setIsChatThinking(false);
+    }
+  };
+
+  // Event taunts (0.2.2 Q6): on big moments (board wipe, commander cast,
+  // player life < 10) push a one-liner into the chat. Rate-limited to one
+  // per turn cycle and toggleable. Practice Mode uses canned pools; a
+  // connected provider improvises off the same seed.
+  const maybeTaunt = (eventKind, seed) => {
+    if (!tauntsEnabled) return;
+    const st = gameStateRef.current || gameState;
+    const turn = st?.turnNumber ?? 0;
+    if (lastTauntTurnRef.current === turn) return;
+    lastTauntTurnRef.current = turn;
+    if (getAiConfig()?.provider === 'practice') {
+      const line = practiceTaunt(aiPersonality, eventKind);
+      if (line) setChatHistory(prev => [...prev, { role: 'ai', text: line }]);
+      return;
+    }
+    // Connected provider: improvise a short taunt off the event seed
+    setIsChatThinking(true);
+    queryAiChat(apiKey, st, chatHistory, `[event: ${seed || eventKind}]`, aiPersonality)
+      .then(res => setChatHistory(prev => [...prev, { role: 'ai', text: res.reply }]))
+      .catch(() => {})
+      .finally(() => setIsChatThinking(false));
+  };
+
+  const triggerAiDecision = async (currentState = gameState) => {
+    setIsAiThinking(true);
+    
+    // Stagger brief visual wait to make AI feel thoughtful
+    await new Promise(resolve => setTimeout(resolve, 800));
+
+    try {
+      const response = await queryGeminiAi(apiKey, currentState, aiPersonality);
+      // 0.7.16 — the outage reaches the GAME LOG, which is the surface a player
+      // scrolls back through. The toast raised in gemini.js is gone in 4.2s and
+      // is `pointerEvents: none`; on its own it is missable, and this failure
+      // repeats for as long as the backend is down. Logged on the transition
+      // only — `announce` is null for the second and later failures of one
+      // outage, so nine failed calls put ONE line in the log, not nine.
+      announceAiHealth(response.failure);
+      sayInChat(response.dialogue);
+
+      // Execute response list sequentially
+      executeAiActionList(response.actions || [{ "type": "PASS_PHASE" }]);
+    } catch (e) {
+      console.error(e);
+      setIsAiThinking(false);
+      addLog("System Error: AI failed to parse strategic movements.");
+    }
+  };
+
+  const handleCompleteLibrarySearch = ({ assignments, newLibrary }) => {
+    recordHistory();
+    // 0.7.9 — landfall toast computed BEFORE the updater, from the existing
+    // battlefield, because `enterBattlefield` fires landfall internally rather
+    // than through the toast-emitting `triggerLandfall` binding. Same idiom as
+    // handlePlayerPlayLand, and the reason step 5 below could be deleted
+    // without the player losing the notification.
+    if ((assignments?.battlefield || []).length > 0) {
+      const preField = (gameStateRef.current || gameState)?.playerBattlefield || [];
+      const landfallFired = [...new Set(preField.filter(c => hasRegisteredTrigger('landfall', c)).map(c => c.name))];
+      if (landfallFired.length > 0) {
+        toast(`Landfall: ${landfallFired.map(n => `"${n}"`).join(', ')} trigger${landfallFired.length > 1 ? 's' : ''} resolve${landfallFired.length > 1 ? '' : 's'}.`, 'trigger');
+      }
+    }
+    setGameState(prev => {
+      let updated = { ...prev };
+      const logs = [...updated.logHistory];
+      const card = librarySearch.card;
+
+      if (!card) return prev;
+
+      // 1. Move assigned cards from assignments
+      const battlefieldLands = assignments.battlefield || [];
+      const handLands = assignments.hand || [];
+      // 0.3.4 V1: four of the nine tutors in the top 200 put the card ON TOP
+      // of the library rather than in hand — Vampiric, Enlightened, Mystical
+      // and Worldly Tutor. The handler knew only battlefield and hand.
+      const topCards = assignments.top || [];
+      const graveyardCards = assignments.graveyard || [];
+
+      // Find if battlefield slot is configured as tapped (default to true for basic ramp spells)
+      const battlefieldSlot = librarySearch.slotConfig?.find(s => s.id === 'battlefield');
+      const enterTapped = battlefieldSlot && battlefieldSlot.tapped !== undefined ? battlefieldSlot.tapped : true;
+
+      // 0.7.9 — through the ENTRY FUNNEL, not a raw array push. This was the
+      // one site in the app that put a permanent onto the battlefield without
+      // calling `enterBattlefield`, so a fetched land's own entry rules were
+      // never read: the reported Flooded Strand fetched a Savai Triome and it
+      // arrived UNTAPPED, because tapped-ness came from the FETCHER's slot
+      // config instead of the land. It costs more than tapped-ness — a fetched
+      // Watery Grave never offered its pay-2-life choice and a fetched
+      // Underground Mortuary never surveilled.
+      //
+      // `enterTapped ? true : undefined` is load-bearing: a hard `false` means
+      // "force untapped", and passing it would re-enter the same bug through
+      // the guard in enterBattlefield. `undefined` means "I am not forcing
+      // tapped — read the land's own text", which is what a fetch does.
+      //
+      // The log line reads the PLACED card, never `enterTapped` — the request
+      // is what we asked for, the card is what happened.
+      battlefieldLands.forEach(land => {
+        const handoff = logs.splice(0, logs.length);
+        updated = enterBattlefield(
+          { ...updated, logHistory: handoff }, land, 'player',
+          { tokensData }, { tapped: enterTapped ? true : undefined, summoningSickness: false });
+        logs.push(...(updated.logHistory || []));
+        updated = { ...updated, logHistory: [] };
+        const placed = (updated.playerBattlefield || []).find(c => c.instanceId === land.instanceId);
+        logs.push(`PLAYER puts "${land.name}" onto the battlefield ${placed?.tapped ? 'tapped' : 'untapped'}.`);
+      });
+
+      handLands.forEach(land => {
+        updated.playerHand = [...updated.playerHand, land];
+        logs.push(`PLAYER puts "${land.name}" into their hand.`);
+      });
+
+      graveyardCards.forEach(c => {
+        updated.playerGraveyard = [...updated.playerGraveyard, c];
+        logs.push(`PLAYER puts "${c.name}" into their graveyard.`);
+      });
+
+      // 0.7.7 W5 — hideaway's destination. Exiled face UP (this engine has
+      // no face-down representation and says so at the compiler), tagged
+      // with the permanent that hid it so its payoff can find exactly this
+      // card. Deliberately NO castPermission: the card becomes playable only
+      // when the payoff condition is met, and a permission with no expiry
+      // would sit in the ghost hand from the moment it was hidden.
+      (assignments.exile || []).forEach(c => {
+        updated.playerExile = [...(updated.playerExile || []),
+          { ...c, hideawayOf: librarySearch.hideawayOf || null }];
+        logs.push(`PLAYER hides "${c.name}" away in exile.`);
+      });
+
+      // 0.6.0 E8c-3 — the split search's 'reveal' slot (Burning-Rune
+      // Demon): the player found exactly two; the AI — the opponent — now
+      // chooses which reaches the hand. Policy: the LOWER mana value goes
+      // to the hand, the bigger card is denied it. The modal's `exact`
+      // gate guarantees 0 or 2 here; 0 is Fail to Find (still shuffles).
+      const revealed = assignments.reveal || [];
+      if (revealed.length === 2) {
+        const [low, high] = [...revealed].sort((a, b) => (a.cmc || 0) - (b.cmc || 0));
+        updated.playerHand = [...updated.playerHand, low];
+        updated.playerGraveyard = [...updated.playerGraveyard, high];
+        logs.push(`[Trigger] "${librarySearch.sourceCardName}": PLAYER reveals "${revealed[0].name}" and "${revealed[1].name}" — the AI puts "${low.name}" into your hand and "${high.name}" into your graveyard.`);
+      } else if ((librarySearch.slotConfig || []).some(s => s.id === 'reveal')) {
+        logs.push(`[Trigger] "${librarySearch.sourceCardName}": PLAYER finds nothing — the search whiffs.`);
+      }
+
+      // 2. Apply the remaining library.
+      //
+      // 0.6.2 G2 — a look-pick is NOT a tutor. The modal only ever saw the top
+      // N, so `newLibrary` is those N minus the pick, already shuffled by it;
+      // they go on the BOTTOM and the rest of the library keeps the order it
+      // had. Shuffling the whole library here — what a tutor correctly does —
+      // would quietly destroy a scry or an Oracle of Mul Daya setup, and the
+      // player would have no way to tell it had happened.
+      if (librarySearch.mode === 'lookPick') {
+        const lookedIds = new Set(librarySearch.lookedIds || []);
+        const untouched = (prev.playerLibrary || []).filter(c => !lookedIds.has(c.instanceId));
+        updated.playerLibrary = [...untouched, ...newLibrary];
+        logs.push(newLibrary.length > 0
+          ? `PLAYER puts ${newLibrary.length} card(s) on the bottom of their library in a random order.`
+          : `PLAYER keeps nothing back — nothing goes to the bottom.`);
+      } else {
+        // Cards going ON TOP are placed AFTER the shuffle — that is the whole
+        // point of Vampiric Tutor, and shuffling them in would silently turn
+        // it into a random draw.
+        updated.playerLibrary = newLibrary;
+        logs.push(`PLAYER shuffles their library.`);
+      }
+      if (topCards.length > 0) {
+        updated.playerLibrary = [...topCards, ...updated.playerLibrary];
+        logs.push(`PLAYER puts ${topCards.length} card(s) on top of their library.`);
+      }
+
+      // 3. Move the search spell card to the player's graveyard if it's not a virtual ability/trigger
+      if (card && !card.isTrigger && !card.isAbility && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
+        const graveKey = 'playerGraveyard';
+        updated[graveKey] = [...(updated[graveKey] || []), card];
+        logs.push(`[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`);
+      } else {
+        logs.push(`[Stack Resolve] "${card.name}" resolves and is removed from the Stack.`);
+      }
+
+      // 4. Update the stack (already popped in resolveTopStackItem)
+      updated.stack = librarySearch.newStack || prev.stack;
+
+      // 5. Landfall is fired by `enterBattlefield` itself, once per land, now
+      // that the placement above goes through the funnel — firing it again
+      // here would DOUBLE every landfall trigger on a fetch. The toast is
+      // raised before the updater instead, the same way handlePlayerPlayLand
+      // has done since it moved to the funnel.
+
+      // 6. Reset searching flag
+      updated.isSearchingLibrary = false;
+
+      // 7. If stack is now empty and AI is executing action queue, resume the queue
+      if (updated.stack.length === 0 && isAiExecuting) {
+        if (aiActionQueueRef.current?.length > 0) {
+          setTimeout(() => {
+            executeAiActionList(aiActionQueueRef.current);
+          }, 800);
+        } else {
+          setIsAiExecuting(false);
+        }
+      }
+
+      return {
+        ...updated,
+        logHistory: logs
+      };
+    });
+
+    // Reset library search modal state
+    setLibrarySearch({
+      isOpen: false,
+      card: null,
+      controller: 'player',
+      sourceCardName: '',
+      subtype: '',
+      fetchSubtypes: null,
+      basicOnly: false,
+      maxLands: 1,
+      slotConfig: [],
+      rulesText: '',
+      resolveItem: null,
+      newStack: null
+    });
+  };
+
+  // 0.3.3 U2. The DISCARD mutation cannot make the player's choice for them,
+  // so it leaves `pendingDiscardRequest` on state and this services it — the
+  // same shape as landEntry.js's karoo bounce request.
+  const pendingDiscard = gameState?.pendingDiscardRequest || null;
+
+  const handleCompleteCastCost = ({ selectedInstanceIds }) => {
+    const choice = castCostChoice;
+    setCastCostChoice(null);
+    if (!choice) return;
+    const picked = selectedInstanceIds || [];
+    executeCastSpell(choice.card, choice.isKicked, choice.explicitTargetId,
+      choice.mode === 'sacrifice' ? { sacrificeIds: picked } : { discardIds: picked });
+  };
+
+  const handleCompleteDiscard = ({ selectedInstanceIds }) => {
+    const chosen = new Set(selectedInstanceIds || []);
+    setGameState(prev => {
+      const req = prev.pendingDiscardRequest;
+      const hand = prev.playerHand || [];
+      const discarded = hand.filter(c => chosen.has(c.instanceId));
+      let updated = {
+        ...prev,
+        playerHand: hand.filter(c => !chosen.has(c.instanceId)),
+        pendingDiscardRequest: null
+      };
+      // To the OWNER's graveyard (0.3.2 T2), not simply the player's.
+      discarded.forEach(c => {
+        const gKey = ownerOf(c, 'player') === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+        updated[gKey] = [...(updated[gKey] || []), c];
+      });
+      updated = {
+        ...updated,
+        logHistory: [...prev.logHistory,
+          `PLAYER discards ${discarded.length} card(s): ${discarded.map(c => `"${c.name}"`).join(', ')}.`]
+      };
+      // 0.6.2 audit — the player's half of the discard event. The AI's is
+      // emitted inside the DISCARD mutation; this path never goes through it,
+      // because the player's discard is a request answered here. One event per
+      // CARD, carrying the card, so "whenever you discard a CREATURE card"
+      // has something to check.
+      discarded.forEach(c => {
+        updated = emitEvent(updated, { type: 'discard', controller: 'player', subject: c }, { tokensData }).state;
+      });
+      // 0.6.0 E8 — a pay-gate's payoff, waiting on this discard (Thrilling
+      // Discovery's draw three). Applied only now, after the cost is real.
+      if (req?.thenEffects) {
+        const thenMuts = toMutations({ effects: req.thenEffects },
+          { controller: 'player', sourceCard: req.thenSourceCard || null, targetId: null, state: updated, subject: req.thenSubject });
+        updated = applyMutations(updated, thenMuts, 'player', { tokensData });
+      }
+      return updated;
+    });
+  };
+
+  // 0.5.2 — the player picked modes at CAST time. Targeted modes queue up a
+  // multi-target click session; untargeted-only picks cast immediately. The
+  // chosen indices are stamped on the card so every re-entry into
+  // executeCastSpell (costs, X, mana modal) carries them untouched.
+  const handleCompleteCastModal = ({ selectedIndices }) => {
+    const pending = castModalChoice;
+    if (!pending) return;
+    setCastModalChoice(null);
+    const chosenModes = selectedIndices || [];
+    const specs = modalTargetSpecs(pending.card) || [];
+    const queue = chosenModes.filter(i => specs[i]);
+    if (queue.length === 0) {
+      executeCastSpell({ ...pending.card, chosenModes, modeTargets: [] }, pending.isKicked);
+      return;
+    }
+    setTargeting({
+      card: pending.card, isKicked: pending.isKicked,
+      modal: { chosenModes, queue, specs, collected: [] }
+    });
+    toast(`${pending.card.name}: choose a target — ${specs[queue[0]].hint} (1/${queue.length}). Esc to cancel.`, 'info');
+  };
+
+  // 0.7.3 S7 — the player answered a may. Option 0 = take it. The subject
+  // and SOURCE CARD travel on the prompt: "put a +1/+1 counter on this
+  // creature" reads ctx.sourceCard, and a null there is a counter that lands
+  // nowhere.
+  const handleCompleteMayGate = ({ selectedIndices }) => {
+    const req = mayGatePrompt;
+    if (!req) return;
+    const take = (selectedIndices || [])[0] === 0;
+    setMayGatePrompt(null);
+    recordHistory();
+    // 0.7.7 O3 — `toMutations` has no case for `regrowth`/`reanimate` and
+    // never has; emitting them here would have been the may-gate saying "you
+    // may return a card", the player saying yes, and nothing happening. They
+    // are served by the graveyard picker, whose pool is already correct: the
+    // request's preMutations (Overlord's mill four) landed before the prompt.
+    if (take && req.pickerAtom) {
+      setReanimatePick({
+        sourceCardName: req.sourceCardName,
+        destination: req.pickerAtom.kind === 'reanimate' ? 'battlefield' : 'hand',
+        filter: req.pickerAtom.filter && req.pickerAtom.filter !== 'card' ? req.pickerAtom.filter : null,
+        lifePerMv: false, gainPerMv: false, attachSource: false,
+        sourceCardId: req.sourceCard?.instanceId || null,
+        controller: 'player'
+      });
+      setGameState(prev => ({
+        ...prev,
+        logHistory: [...prev.logHistory, `[May] "${req.sourceCardName}": PLAYER takes it — ${req.effectText}`]
+      }));
+      return;
+    }
+    setGameState(prev => {
+      if (!take) {
+        return {
+          ...prev,
+          logHistory: [...prev.logHistory, `[May] "${req.sourceCardName}": PLAYER declines — ${req.effectText}`]
+        };
+      }
+      // 0.7.7 H3 — the head lands BEFORE the tail's condition is asked, because
+      // a "then if …" reads the state its own siblings just changed (Cemetery
+      // Tampering's mill three is what crosses its own twenty-card threshold).
+      const { head, tail } = splitAtCondition(req.mayEffects);
+      const ctxFor = (state) => ({ controller: 'player', sourceCard: req.sourceCard, targetId: null, state, subject: req.subject });
+      const afterHead = applyMutations(
+        { ...prev, logHistory: [...prev.logHistory, `[May] "${req.sourceCardName}": PLAYER takes it — ${req.effectText}`] },
+        toMutations({ effects: head }, ctxFor(prev)), 'player', { tokensData });
+      if (tail.length === 0) return afterHead;
+      return applyMutations(afterHead,
+        toMutations({ effects: tail }, ctxFor(afterHead)), 'player', { tokensData });
+    });
+  };
+
+  // 0.6.0 E8 — the player answered a pay-gate. Option 0 = pay. The mana
+  // charge mirrors handleTaxChoice (the same shape, polarity flipped: here
+  // the CONTROLLER pays to get an effect); a discard gate hands the payoff
+  // to the discard picker via thenEffects on the pending request.
+  const handleCompletePayGate = ({ selectedIndices }) => {
+    const req = payGatePrompt;
+    if (!req) return;
+    const pay = (selectedIndices || [])[0] === 0;
+    setPayGatePrompt(null);
+    recordHistory();
+    setGameState(prev => {
+      if (!pay) {
+        return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER declines (${req.costLabel}).`] };
+      }
+      if (req.manaCost) {
+        const cost = parseManaCost(req.manaCost);
+        const payment = solveManaPayment(cost, prev.playerManaPool, prev.playerBattlefield || [], 0, playerSolveCtx(prev));
+        if (!payment.ok) {
+          return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay — declined.`] };
+        }
+        const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
+        const newPool = { ...prev.playerManaPool };
+        MANA_COLORS.forEach(color => {
+          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
+        });
+        const updated = applyTapPlanSacrifices({
+          ...prev,
+          playerBattlefield: prev.playerBattlefield.map(c =>
+            tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c),
+          playerManaPool: newPool,
+          logHistory: [...prev.logHistory, `[Pay-gate] PLAYER pays ${req.manaCost} for "${req.sourceCardName}".`]
+        }, payment.tapPlan, 'player', { tokensData });
+        const thenMuts = toMutations({ effects: req.thenEffects },
+          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
+        return applyMutations(updated, thenMuts, 'player', { tokensData });
+      }
+      // Discard gate. When the hand is not bigger than the cost there is no
+      // choice — the DISCARD applier's whole-hand fast path skips the picker
+      // (and with it the pending request), so the payoff applies right here.
+      const hand = prev.playerHand || [];
+      if (hand.length <= req.discard) {
+        const afterDiscard = applyMutations(
+          { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER discards ${req.discard} for "${req.sourceCardName}".`] },
+          [{ type: 'DISCARD', controller: 'player', amount: req.discard }], 'player', { tokensData });
+        const thenMuts = toMutations({ effects: req.thenEffects },
+          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: afterDiscard, subject: req.subject });
+        return applyMutations(afterDiscard, thenMuts, 'player', { tokensData });
+      }
+      // Otherwise the DISCARD mutation opens the picker; the payoff rides
+      // the pending request into handleCompleteDiscard.
+      return applyMutations(
+        { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER discards ${req.discard} for "${req.sourceCardName}".`] },
+        [{ type: 'DISCARD', controller: 'player', amount: req.discard, thenEffects: req.thenEffects, thenSubject: req.subject, thenSourceCard: req.sourceCard || null }],
+        'player', { tokensData });
+    });
+  };
+
+  // 0.6.0 E8b — the player chose which creatures to KEEP; the rest are
+  // sacrificed through MOVE_CARD, so `dies` fires for every casualty.
+  const handleCompleteKeepSacrifice = (selectedInstanceIds) => {
+    recordHistory();
+    const picked = new Set(selectedInstanceIds || []);
+    setGameState(prev => {
+      const req = prev.pendingKeepSacrifice;
+      if (!req) return prev;
+      // 0.6.7 M2 — what the selection MEANS depends on which printing asked.
+      // Archfiend's picks what stays; "sacrifices a creature of their choice"
+      // picks what goes, and reading one as the other sacrifices the board.
+      const pool = sacrificePool(prev.playerBattlefield, req.filter || 'creature');
+      const doomed = Number.isFinite(req.sacrifice)
+        ? pool.filter(c => picked.has(c.instanceId))
+        : pool.filter(c => !picked.has(c.instanceId));
+      const muts = doomed.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player' }));
+      return applyMutations(
+        { ...prev, pendingKeepSacrifice: null,
+          logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER sacrifices ${doomed.length} ${req.filter || 'creature'}(s).`] },
+        muts, 'player', { tokensData });
+    });
+  };
+
+  // 0.6.0 E8c — the player chose a card from the revealed zone (Oildeep
+  // Gearhulk: the AI's hand). The chosen card goes to its owner's graveyard
+  // through MOVE_CARD; the payoff draw follows. Called with [] (or via
+  // handleDeclineCardPick) when a min-0 pick is declined — a decline is an
+  // answer, never silence.
+  const handleCompleteCardPick = (selectedInstanceIds) => {
+    recordHistory();
+    const ids = selectedInstanceIds || [];
+    setGameState(prev => {
+      const req = prev.pendingCardPick;
+      if (!req) return prev;
+      // 0.6.0 E8c — a rung may precompute the legal set (Junker's canTarget
+      // pass) or declare a live filter; anything outside it is not
+      // pickable, dev verb included.
+      const pool = cardPickPool(prev, req);
+      const picked = pool.filter(c => ids.includes(c.instanceId)).slice(0, req.count);
+      // The chained follow-up (Junker's second side) replaces the request;
+      // the funnel keeps holding until the chain is drained. A REFLEXIVE
+      // chain (Kroxa: "When you do, …") only continues when the gate was
+      // actually paid — declining skips the whole reflexive half. A STASH
+      // pick (Victimize's chosen two) applies nothing itself: its ids ride
+      // the follow-up, whose completion applies both halves.
+      const afterReq = req.action === 'stash' && req.then
+        ? { ...req.then, rider: { ...(req.then.rider || {}), stashIds: picked.map(c => c.instanceId) } }
+        : (req.then || null);
+      if (picked.length === 0) {
+        return resumeAiQueueIfIdle({
+          ...prev, pendingCardPick: req.thenRequiresPick ? null : afterReq,
+          logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER declines to choose a card.`]
+        });
+      }
+      const muts = [];
+      const notes = [];
+      if (req.action === 'discardThenDraw') {
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' }));
+        if (req.draw > 0) muts.push({ type: 'DRAW_CARDS', controller: 'ai', amount: req.draw });
+        notes.push(`discarded${req.draw > 0 ? `; the AI draws ${req.draw === 1 ? 'a card' : `${req.draw} cards`}` : ''}`);
+      } else if (req.action === 'putToBattlefield' || req.action === 'putLandRepeat') {
+        // 0.6.0 E9a — the land enters; an untapped put leaves `tapped`
+        // undefined so the land's own entry rules still evaluate.
+        picked.forEach(c => muts.push({
+          type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: 'player',
+          ...(req.tapped ? { tapped: true } : {})
+        }));
+        notes.push(`onto the battlefield${req.tapped ? ' tapped' : ''}`);
+        if (req.action === 'putLandRepeat') {
+          muts.push({ type: 'DRAW_CARDS', controller: 'player', amount: 1 });
+          notes.push('draws a card');
+        }
+      } else if (CHOICE_ACTIONS[req.action] && req.action !== 'destroy') {
+        // 0.7.10 Y4 — exileCards / returnToBattlefield / toHand now come from
+        // engine/cardPick, because the enactor's REQUEST_CHOICE can raise the
+        // same request and the AI answers it in engine/mutations. Two
+        // implementations of "what does this pick DO" is exactly the drift
+        // 0.7.9 W8 found between freshOnEntry and cleanBattlefield, with the
+        // suite green throughout. `destroy` keeps its own arm below: it
+        // carries the Demonic Junker counter rider, which is request state
+        // this leaf deliberately knows nothing about.
+        muts.push(...pickActionMutations(req.action, picked, { controller: 'player', tapped: req.tapped }));
+        notes.push(CHOICE_ACTIONS[req.action].verb + (req.tapped && req.action === 'returnToBattlefield' ? ' tapped' : ''));
+      } else if (req.action === 'toLibraryTop') {
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }));
+        notes.push('put on top of the library');
+      } else if (req.action === 'stash') {
+        // No mutations yet — the ids already rode onto the follow-up above.
+        notes.push('chosen (they return after the sacrifice)');
+      } else if (req.action === 'sacrificeThenReturn') {
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player' }));
+        notes.push('sacrificed');
+        const backIds = req.rider?.stashIds || [];
+        backIds.forEach(id => muts.push({
+          type: 'MOVE_CARD', cardId: id, to: 'battlefield', controller: 'player',
+          ...(req.tapped ? { tapped: true } : {})
+        }));
+        if (backIds.length) notes.push(`${backIds.length} chosen card(s) return${req.tapped ? ' tapped' : ''}`);
+      } else if (req.action === 'destroy') {
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' }));
+        notes.push('destroyed');
+        // Demonic Junker's rider: a casualty of the controller's OWN side
+        // grows the Vehicle. The rider rides the own-side request only —
+        // and only while the source is still on a battlefield: logging
+        // counters that ADD_COUNTER silently dropped would be a lie.
+        const riderPresent = req.rider?.counters > 0 &&
+          [...(prev.playerBattlefield || []), ...(prev.aiBattlefield || [])]
+            .some(c => c.instanceId === req.rider.sourceId);
+        if (riderPresent) {
+          muts.push({ type: 'ADD_COUNTER', cardId: req.rider.sourceId, counterType: '+1/+1', amount: req.rider.counters });
+          notes.push(`"${req.sourceCardName}" gets ${req.rider.counters} +1/+1 counters`);
+        }
+      }
+      let next = applyMutations(
+        { ...prev, pendingCardPick: afterReq,
+          logHistory: [...prev.logHistory,
+            `[Trigger] "${req.sourceCardName}": PLAYER chooses ${picked.map(c => `"${c.name}"`).join(', ')} — ${notes.join('; ')}.`] },
+        muts, 'player', { tokensData });
+      // 0.6.0 E9a — Cultivator Colossus repeats: after the put and the
+      // draw, a landful hand re-opens the pick with FRESH candidates and a
+      // FRESH pickId (the modal must remount per iteration — the E8c-2
+      // lesson). A decline (picked empty, handled above) ends the loop.
+      if (req.action === 'putLandRepeat' && !afterReq) {
+        const landsNow = cardPickPool(next, req);
+        if (landsNow.length > 0) {
+          const n = (req.iteration || 0) + 1;
+          next = {
+            ...next,
+            pendingCardPick: {
+              ...req, iteration: n,
+              pickId: `${req.pickId.split('+r')[0]}+r${n}`, then: null
+            }
+          };
+        }
+      }
+      return resumeAiQueueIfIdle(next);
+    });
+  };
+
+  const handleCompleteModalChoice = ({ selectedIndices }) => {
+    const pending = modalChoice;
+    if (!pending) return;
+    setModalChoice(null);
+
+    // 0.6.2 G4 — a modal ABILITY: stamp the chosen modes on the stack item and
+    // resolve it again. The engine takes it from there, asking for a target
+    // through the ordinary ask-flow if the chosen mode needs one. The item was
+    // never popped for this path (the request left the stack alone), so there
+    // is nothing to put back.
+    if (pending.forAbility) {
+      setGameState(prev => ({
+        ...prev,
+        stack: (prev.stack || []).map(entry => entry.instanceId === pending.item.instanceId
+          ? { ...entry, chosenModes: selectedIndices }
+          : entry)
+      }));
+      // Through the ref, like every other deferred re-entry in this file: the
+      // freshest closure, not this render's.
+      setTimeout(() => resolveTopStackItemRef.current?.(), 0);
+      return;
+    }
+
+    setGameState(prev => {
+      const modal = soleModalClause(pending.card);
+      if (!modal) return prev;
+      const mutations = modalMutations(modal, selectedIndices, {
+        controller: 'player', sourceCard: pending.card,
+        targetId: pending.item?.targetCardId || null, state: prev
+      });
+      const chosenText = selectedIndices.map(i => modal.modes[i].text);
+      let next = applyMutations(
+        { ...prev, stack: pending.newStack, logHistory: [...prev.logHistory,
+          `[Modal] "${pending.card.name}": ${chosenText.join(' · ')}`] },
+        mutations, 'player', { tokensData, resolvingCard: pending.card });
+      return next;
+    });
+  };
+
+  /**
+   * 0.4.3 Z5 — the player answered a triggered ability's choice.
+   *
+   * `selectedIndices` may legitimately be EMPTY: "you MAY create…" makes
+   * declining a real answer, which is why the request carries min 0 rather
+   * than a separate optional flag. Declining still resolves the trigger.
+   */
+  const handleCompleteChoicePrompt = ({ selectedIndices }) => {
+    const req = choicePrompt;
+    if (!req) return;
+    // E9a review follow-on — two calls in one tick (a fast double-click on
+    // Resolve, or a dev-verb race) both read the SAME render's choicePrompt
+    // and double-applied the option (two Food tokens from one Provisioner
+    // trigger, seen driving). The ref survives the render; the second call
+    // sees the request already answered.
+    if (answeredChoiceRef.current === req) return;
+    answeredChoiceRef.current = req;
+    // 0.6.0 E8c review — a MANDATORY choice (min 1, the punisher) cannot
+    // resolve as nothing: an under-min or out-of-range answer leaves the
+    // question standing instead of evaporating the trigger (rule 9). The
+    // UI's Resolve button already enforces the floor; this guards the
+    // programmatic path the same way.
+    const picked = (selectedIndices || []).filter(i =>
+      Number.isInteger(i) && i >= 0 && i < (req.labels || []).length);
+    if (picked.length < (req.min ?? 1)) return;
+    setChoicePrompt(null);
+    recordHistory();
+    setGameState(prev => {
+      const idx = picked[0];
+      const mutations = (idx === undefined) ? [] : (req.optionMutations[idx] || []);
+      const label = (idx === undefined) ? 'nothing' : (req.labels[idx] || `option ${idx + 1}`);
+      const next = applyMutations(
+        { ...prev, isBrainstorming: false,
+          logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER chooses ${label === 'nothing' ? 'nothing' : `“${label}”`}.`] },
+        mutations, 'player', { tokensData, resolvingCard: null });
+      return resumeAiQueueIfIdle(next);
+    });
+  };
+
+  /**
+   * 0.4.3 Z3 — the player has ordered the top N (or asked to shuffle instead).
+   *
+   * `selectedInstanceIds` is the order they want to SEE them in, so the first
+   * pick is the next card drawn and goes on top. The riders run afterwards,
+   * which is the whole reason they were carried on the request rather than
+   * applied when it was issued: Ponder's draw has to take the card the player
+   * just chose, not the one that was there before they chose.
+   */
+  const handleCompleteReorderTop = ({ selectedInstanceIds, shuffleInstead }) => {
+    const req = reorderTop;
+    if (!req) return;
+    setReorderTop(null);
+    recordHistory();
+    setGameState(prev => {
+      const looked = req.cards || [];
+      // The invariant, enforced rather than assumed: the cards that came OFF
+      // the library go back, each exactly once. An answer cannot duplicate a
+      // card (a repeated id) and cannot lose one (an incomplete answer keeps
+      // the unplaced cards, in their original relative order, behind the ones
+      // the player placed). A picker is user input; a library that can grow a
+      // second copy of a card is not a bug worth trusting a UI not to cause.
+      const byId = new Map(looked.map(c => [c.instanceId, c]));
+      const ordered = [];
+      if (!shuffleInstead) {
+        selectedInstanceIds.forEach(id => {
+          const c = byId.get(id);
+          if (c) { ordered.push(c); byId.delete(id); }
+        });
+      }
+      looked.forEach(c => {
+        if (byId.has(c.instanceId)) { ordered.push(c); byId.delete(c.instanceId); }
+      });
+
+      let library = [...ordered, ...(prev.playerLibrary || [])];
+      const logs = [...prev.logHistory];
+      if (shuffleInstead) {
+        library = shuffle(library);
+        logs.push(`PLAYER shuffles their library.`);
+      } else {
+        logs.push(`PLAYER puts ${ordered.length} card${ordered.length === 1 ? '' : 's'} back on top in their chosen order.`);
+      }
+
+      let updated = {
+        ...prev,
+        playerLibrary: library,
+        stack: (prev.stack || []).filter(s => s.instanceId !== req.resolveItem?.instanceId),
+        isBrainstorming: false,
+        logHistory: logs
+      };
+      // The riders, and then the spell itself to the graveyard — applyMutations
+      // with `resolvingCard` handles that placement, which is what it means.
+      updated = applyMutations(updated, req.thenMutations || [], 'player', {
+        tokensData, resolvingCard: req.card
+      });
+      return resumeAiQueueIfIdle(updated);
+    });
+  };
+
+  const handleCompleteBrainstorm = ({ selectedInstanceIds }) => {
+    recordHistory();
+    setGameState(prev => {
+      let updated = { ...prev };
+      const logs = [...updated.logHistory];
+      const card = brainstormState.card;
+
+      if (!card) return prev;
+
+      // Move chosen cards from hand to top of library
+      const cardsToPutBack = selectedInstanceIds.map(id => updated.playerHand.find(c => c.instanceId === id)).filter(Boolean);
+      const finalHand = updated.playerHand.filter(c => !selectedInstanceIds.includes(c.instanceId));
+
+      // The last card chosen is on the very top of the library (drawn first), so reverse selection order
+      const putBackReversed = [...cardsToPutBack].reverse();
+      updated.playerLibrary = [...putBackReversed, ...updated.playerLibrary];
+      updated.playerHand = finalHand;
+
+      cardsToPutBack.forEach(c => {
+        logs.push(`PLAYER puts "${c.name}" from hand on top of their library.`);
+      });
+
+      // Move Brainstorm to graveyard
+      const graveKey = 'playerGraveyard';
+      updated[graveKey] = [...updated[graveKey], card];
+      logs.push(`[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`);
+
+      // Update stack
+      updated.stack = brainstormState.newStack || prev.stack;
+
+      // Reset brainstorming flag
+      updated.isBrainstorming = false;
+
+      // Resume AI execution if queue exists and stack is empty
+      if (updated.stack.length === 0 && isAiExecuting) {
+        if (aiActionQueueRef.current?.length > 0) {
+          setTimeout(() => {
+            executeAiActionList(aiActionQueueRef.current);
+          }, 800);
+        } else {
+          setIsAiExecuting(false);
+        }
+      }
+
+      return {
+        ...updated,
+        logHistory: logs
+      };
+    });
+
+    // Reset brainstorm state
+    setBrainstormState({
+      isOpen: false,
+      card: null,
+      controller: 'player',
+      resolveItem: null,
+      newStack: null
+    });
+  };
+
+  // MANUAL SANDBOX CONTROLS (PLAYER ACTIONS)
+  const handlePlayerPlayLand = (card) => {
+    // 0.7.14 — THE LIVE STATE, not the render's closure over it.
+    //
+    // Found by driving a real game: the player played TWO lands on one turn.
+    // `gameState` is this render's snapshot, and two plays dispatched before
+    // React re-renders both read the SAME pre-play `landsPlayedThisTurn`, so
+    // the second sails through a gate that is doing its job perfectly against
+    // stale data. A fast double-click is the human version of the same thing.
+    //
+    // `gameStateRef.current` is the value the rest of this handler already
+    // trusts — the landfall read eight lines below has used it since 0.6.2.
+    // The gate was the one part still reading the closure.
+    const live = gameStateRef.current || gameState;
+    const maxLands = 1 + getExtraLandAllowance(live.playerBattlefield || playerBattlefield);
+    const currentPlayed = live.landsPlayedThisTurn || (live.hasPlayedLandThisTurn ? 1 : 0);
+    const liveActive = live.activePlayer ?? activePlayer;
+
+    if (!sandboxMode && liveActive === 'player' && currentPlayed >= maxLands) {
+      notifyRule(`You can only play ${maxLands} land${maxLands > 1 ? 's' : ''} per turn.`);
+      return;
+    }
+    if (!sandboxMode && liveActive !== 'player') {
+      notifyRule('You can only play lands during your own turn.');
+      return;
+    }
+    // Landfall toast computed before the updater (from existing battlefield),
+    // since enterBattlefield fires landfall internally rather than through the
+    // toast-emitting triggerLandfall binding.
+    const preField = (gameStateRef.current || gameState)?.playerBattlefield || [];
+    const landfallFired = [...new Set(preField.filter(c => hasRegisteredTrigger('landfall', c)).map(c => c.name))];
+    if (landfallFired.length > 0) {
+      toast(`Landfall: ${landfallFired.map(n => `"${n}"`).join(', ')} trigger${landfallFired.length > 1 ? 's' : ''} resolve${landfallFired.length > 1 ? '' : 's'}.`, 'trigger');
+    }
+
+    recordHistory();
+
+    setGameState(prev => {
+      const nextPlayed = (prev.landsPlayedThisTurn || 0) + 1;
+      // 0.6.2 G1 — "you may PLAY those cards" covers playing a land, and an
+      // impulse-exiled land is played from EXILE. instanceIds are unique, so
+      // filtering both piles removes it from wherever it actually is rather
+      // than assuming the hand.
+      const fromExile = [...(prev.playerExile || []), ...(prev.aiExile || [])]
+        .some(c => c.instanceId === card.instanceId);
+      let updated = {
+        ...prev,
+        playerHand: prev.playerHand.filter(c => c.instanceId !== card.instanceId),
+        playerExile: (prev.playerExile || []).filter(c => c.instanceId !== card.instanceId),
+        aiExile: (prev.aiExile || []).filter(c => c.instanceId !== card.instanceId),
+        landsPlayedThisTurn: activePlayer === 'player' ? nextPlayed : (prev.landsPlayedThisTurn || 0),
+        hasPlayedLandThisTurn: activePlayer === 'player' ? true : prev.hasPlayedLandThisTurn,
+        logHistory: [...prev.logHistory, `PLAYER plays land: "${card.name}"`]
+      };
+      // The single battlefield-entry path: fires special-land behavior (Temple
+      // scry, shock, karoo bounce, check/reveal-tapped) + landfall + ETB. Land
+      // enters untapped unless evaluateLandEntry decides otherwise.
+      const entering = { ...card };
+      delete entering.castPermission;   // spent; a stamp on a permanent is dead weight
+      updated = enterBattlefield(updated, entering, 'player', { tokensData });
+      // 0.6.2 audit — a LAND played from exile is still a card played from
+      // exile, and Prosper's trigger says PLAY, not cast.
+      if (fromExile) {
+        updated = emitEvent(updated, { type: 'playFromExile', controller: 'player', subject: card }, { tokensData }).state;
+      }
+      return updated;
+    });
+  };
+
+  const handlePlayerCastSpell = (card) => {
+    // 0.7.6 V6 — refuse a variable-target spell out loud rather than letting
+    // it resolve into nothing. Three layers are missing for these (a
+    // variable-length target session, a channel for a granted quoted
+    // ability, and an `attacking` token field); until they exist, a named
+    // refusal is the honest answer and the card stays in hand.
+    if (needsVariableTargets(card)) {
+      notifyRule(`"${card.name}" targets any number of creatures — this engine can't ask for that yet, so the card stays in your hand.`);
+      return;
+    }
+    // If it's Grow from the Ashes, show kicker choice modal first
+    if ((card.name || '').toLowerCase() === 'grow from the ashes') {
+      setKickerPrompt({
+        isOpen: true,
+        card: card,
+        onConfirm: (isKicked) => {
+          setKickerPrompt({ isOpen: false, card: null, onConfirm: null });
+          executeCastSpell(card, isKicked);
+        }
+      });
+      return;
+    }
+    executeCastSpell(card, false);
+  };
+
+  /**
+   * Shared cast path for hand spells and the commander. When `payment` is
+   * present its tapPlan/poolSpend are applied atomically with the cast; in
+   * sandbox mode payment is null and the spell is free (old behavior).
+   */
+  const castWithPayment = (card, opts = {}) => {
+    const {
+      isKicked = false, isCommander = false, payment = null, cost = null,
+      xValue = 0, explicitTargetId = null, addlCosts = null, addlChoice = null,
+      freeCast = false, isOverloaded = false, exileOnResolve = false
+    } = opts;
+    recordHistory();
+
+    // 0.5.2 — cast-time modal choice riding the card (Casualties of War).
+    // Its targets are PER MODE; the stack item carries the plural array so
+    // the fizzle gate and canRespond read every target, and the legacy
+    // scalar stays the first id for old readers.
+    const chosenModes = !isCommander ? (card.chosenModes || null) : null;
+    const modeTargets = chosenModes ? (card.modeTargets || []) : null;
+
+    // Explicit battlefield target (click-to-target removal) wins; otherwise
+    // instants may target the top item of the stack (counterspell support).
+    // A modal cast never defaults to the stack top — its targets are its own.
+    const currentStack = gameStateRef.current?.stack || [];
+    let targetCardId = explicitTargetId;
+    if (!targetCardId && !isCommander && !chosenModes && currentStack.length > 0) {
+      targetCardId = currentStack[currentStack.length - 1].instanceId;
+    }
+
+    // The mode stamps must NOT survive on the card object itself: the choice
+    // lives on the stack item, and the card goes on to the graveyard, where a
+    // stale truthy `chosenModes` would make a recast (Eternal Witness,
+    // Regrowth) skip the mode prompt and auto-aim at the old, dead targets.
+    const castCard = { ...card };
+    delete castCard.chosenModes;
+    delete castCard.modeTargets;
+    // 0.6.0 E12a review — the permission is SPENT by this cast. Dropping
+    // it here is what keeps the resolved (or countered, or later dead)
+    // card from carrying a free-cast stamp into the graveyard, where the
+    // review drove an unlimited re-cast loop off exactly that.
+    delete castCard.castPermission;
+    const stackItem = {
+      instanceId: generateInstanceId('stack'),
+      // `isOverloaded` rides on the card the way `isKicked` does, so
+      // resolution reads the mode off the stack item rather than guessing.
+      card: isCommander ? card : { ...castCard, isKicked, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
+      controller: 'player',
+      targetCardId: chosenModes ? (modeTargets[0]?.targetId ?? null) : targetCardId,
+      ...(chosenModes ? {
+        chosenModes,
+        modeTargets,
+        targetCardIds: modeTargets.map(t => t.targetId).filter(Boolean)
+      } : {}),
+      countered: false,
+      // 0.7.9 X6 — flashback exiles the card on resolution (CR 702.34a). The
+      // marker rides the STACK ITEM and never the card object, which is the
+      // whole lesson of `delete castCard.castPermission` a few lines up: a
+      // stamp that outlives its zone drove an unlimited re-cast loop. This one
+      // is consumed by disposal and dies with the item.
+      ...(exileOnResolve ? { exileOnResolve: true } : {}),
+      ...(isCommander ? { isCommander: true } : {})
+    };
+
+    setGameState(prev => {
+      const updated = { ...prev };
+      const logs = [...prev.logHistory];
+      let sacrificeMutations = [];
+
+      if (payment) {
+        const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
+        updated.playerBattlefield = prev.playerBattlefield.map(c => {
+          if (tappedIds.has(c.instanceId)) {
+            return { ...c, tapped: true, floatingFrom: undefined };
+          }
+          // 0.5.1 review — an unused pre-floated source KEEPS its tag. The
+          // old heuristic stripped it whenever the payment touched the pool
+          // at all, while leaving its mana IN the pool — laundering
+          // restricted floated mana (Cavern of Souls) into anonymous
+          // unrestricted mana for the rest of the phase. Every solve sees
+          // pre-floated sources, so one that was actually USED is in the
+          // tapPlan and cleared above; one that was not is still reserved.
+          return c;
+        });
+        const newPool = { ...prev.playerManaPool };
+        MANA_COLORS.forEach(color => {
+          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
+        });
+        updated.playerManaPool = newPool;
+        if (payment.tapPlan.length > 0) {
+          logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}${cost?.x ? ` (X=${xValue})` : ''}.`);
+        }
+        // 0.7.3 S5 — solver-consumed sources (a Treasure's self-sacrifice)
+        // join the additional-cost sacrifices below: through the one applier,
+        // AFTER the stack push, so their dies triggers sit above the spell
+        // (CR 601.2h) — the exact reasoning the Y1b comment gives.
+        const consumed = payment.tapPlan.filter(t => t.sacrifice);
+        if (consumed.length > 0) {
+          logs.push(`[Mana] PLAYER sacrifices ${consumed.map(t => `"${t.name}"`).join(', ')} for mana.`);
+          sacrificeMutations.push(...consumed.map(t =>
+            ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: 'player' })));
+        }
+      }
+
+      if (isCommander) {
+        updated.playerCommandZone = {
+          ...prev.playerCommandZone,
+          inZone: false,
+          taxCount: prev.playerCommandZone.taxCount + 1
+        };
+        logs.push(`PLAYER casts Commander "${card.name}" from Command Zone onto the Stack.`);
+      } else {
+        // 0.6.0 E12a — a spell leaves the zone it was CAST FROM. Hand is
+        // the overwhelming case; a card carrying a cast permission
+        // (Villainous Wealth's impulse exile) leaves the exile it was
+        // stamped in — which is its OWNER's, routinely the opponent's, so
+        // both piles are searched.
+        //
+        // E12a review — an origin that cannot be found REFUSES the cast.
+        // The old `|| 'playerHand'` fallback made the removal a silent
+        // no-op: the card stayed put while a copy reached the stack, so a
+        // stamped card in any other zone could be cast again and again,
+        // duplicating its instanceId in place (driven: two identical ids
+        // in one graveyard, React key collisions, every lookup ambiguous).
+        // 0.7.9 X6 — `playerGraveyard` joins the list so a flashback cast
+        // actually LEAVES the graveyard. Without it the card stays put while a
+        // copy reaches the stack, which is the duplicate-instanceId failure
+        // this block was written for — and for flashback specifically it is an
+        // unbounded loop, since the card would still be there to cast again.
+        const originKey = ['playerHand', 'playerExile', 'aiExile', 'playerGraveyard']
+          .find(k => (prev[k] || []).some(c => c.instanceId === card.instanceId));
+        if (!originKey) {
+          return {
+            ...prev,
+            logHistory: [...prev.logHistory,
+              `[Rules] "${card.name}" is not in a zone it can be cast from — the cast is refused.`]
+          };
+        }
+        // 0.7.2 R1 review — for an exile origin, the permission is re-read at
+        // the moment of REMOVAL, not only at the click: a payment modal can
+        // sit open across the turn boundary that lapses the stamp (the G1
+        // sweep), and no click-time gate can see that. Same single authority,
+        // freshest state. Sandbox stays anything-goes, like the rest of it.
+        if (!sandboxMode && (originKey === 'playerExile' || originKey === 'aiExile')
+            && !castableFromExile(card, prev, 'player')) {
+          return {
+            ...prev,
+            logHistory: [...prev.logHistory,
+              `[Rules] "${card.name}" can no longer be cast from exile — the permission's window has closed.`]
+          };
+        }
+        // 0.7.9 X6 — the same re-read for a graveyard origin, and the same
+        // reason: the option is re-derived from the card at the moment of
+        // removal rather than trusted from wherever the click came from.
+        if (!sandboxMode && originKey === 'playerGraveyard' && !graveyardCastOption(card)) {
+          return {
+            ...prev,
+            logHistory: [...prev.logHistory,
+              `[Rules] "${card.name}" cannot be cast from your graveyard.`]
+          };
+        }
+        updated[originKey] = (prev[originKey] || []).filter(c => c.instanceId !== card.instanceId);
+        // 0.6.2 audit — "whenever you PLAY a card from exile" (Prosper's Pact
+        // Boon). 0.6.0 E12a and 0.6.2 G1 built casting from exile; nothing was
+        // watching it happen, so Planar Portal's entire Treasure plan had
+        // never once fired. Emitted at the removal, which is the moment the
+        // card is played from that zone.
+        if (originKey === 'playerExile' || originKey === 'aiExile') {
+          updated.logHistory = [...(updated.logHistory || prev.logHistory)];
+          const evX = emitEvent({ ...updated, logHistory: [] },
+            { type: 'playFromExile', controller: 'player', subject: card }, { tokensData });
+          const evLogs = evX.state.logHistory || [];
+          Object.assign(updated, evX.state);
+          updated.logHistory = [...(prev.logHistory || []), ...evLogs];
+        }
+        // The target is looked up by its OWN id. This used to read the top of
+        // the stack instead, which is the object BENEATH this spell — right
+        // only for a counterspell, and for anything aimed at a permanent the
+        // stack is empty, so every removal spell in the game logged
+        // `Targeting "Unknown"`. Worse than cosmetic: with a spell on the
+        // stack it confidently named the wrong card, in the log this project
+        // reads bug reports out of. Found by driving the 0.4.3 Z1 scenario.
+        const nameOf = (id) =>
+          [...(prev.playerBattlefield || []), ...(prev.aiBattlefield || [])]
+            .find(c => c.instanceId === id)?.name
+          || currentStack.find(s => s.instanceId === id || s.card?.instanceId === id)?.card?.name
+          || 'Unknown';
+        // A modal cast names EVERY target — the singular line hid the fact
+        // that Casualties of War was only ever aimed at one thing.
+        const targetName = chosenModes
+          ? ((modeTargets || []).map(t => `"${nameOf(t.targetId)}"`).join(', ') || null)
+          : (targetCardId ? `"${nameOf(targetCardId)}"` : null);
+        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
+      }
+
+      // Additional cast costs (0.3.3 U2b), charged now that the spell has left
+      // the hand — so it can't be chosen to pay for itself. The chosen cards go
+      // to their OWNER's graveyard via the normal applier, which means a
+      // discarded creature still fires anything watching the graveyard.
+      if (addlCosts && addlCosts.length > 0) {
+        const chosenIds = new Set(addlChoice?.discardIds || []);
+        addlCosts.forEach(atom => {
+          if (atom.kind === 'life') {
+            // A variable amount ("pay X life") arrives as the STRING "X" and
+            // the chosen number rides on the choice. Guarded rather than
+            // trusted: `life - "X"` is NaN, and a NaN life total corrupts the
+            // game beyond recovery — it shipped that way from 0.3.3 until
+            // 0.4.2.
+            const amt = Number.isFinite(atom.amount) ? atom.amount : Number(addlChoice?.xLife);
+            if (!Number.isFinite(amt) || amt < 0) return;
+            updated.playerLife = Math.max(0, (updated.playerLife ?? prev.playerLife) - amt);
+            logs.push(`[Cost] PLAYER pays ${amt} life as an additional cost (now ${updated.playerLife}).`);
+          }
+        });
+        const discarded = (updated.playerHand || []).filter(c => chosenIds.has(c.instanceId));
+        if (discarded.length > 0) {
+          updated.playerHand = updated.playerHand.filter(c => !chosenIds.has(c.instanceId));
+          discarded.forEach(c => {
+            const gKey = ownerOf(c, 'player') === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+            updated[gKey] = [...(updated[gKey] || []), c];
+          });
+          logs.push(`[Cost] PLAYER discards ${discarded.map(c => `"${c.name}"`).join(', ')} as an additional cost.`);
+        }
+        // 0.4.2 Y1b — a sacrificed cost goes through the one applier, never
+        // spliced out of the array by hand, so `dies` fires and Blood Artist
+        // drains. Collected here and applied after the stack push below: the
+        // spell is fully cast before the death trigger goes on the stack, so
+        // the trigger sits ABOVE it and resolves first, which is what CR
+        // 601.2h/603.3 produce.
+        const sacIds = new Set(addlChoice?.sacrificeIds || []);
+        if (sacIds.size > 0) {
+          sacrificeMutations.push(...(updated.playerBattlefield || [])
+            .filter(c => sacIds.has(c.instanceId))
+            .map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player' })));
+        }
+      }
+
+      if (freeCast) {
+        logs.push(`[Alt cost] PLAYER casts "${card.name}" without paying its mana cost.`);
+      }
+
+      // Single stack-push path: emits the 'cast' event (Rhystic-class
+      // observers stack their triggers on top of the spell)
+      const castRes = pushSpellToStack({ ...updated, stack: prev.stack, logHistory: logs }, stackItem, { tokensData });
+      castRes.fired.forEach(n => toast(`Cast trigger: "${n}" resolves.`, 'trigger'));
+      if (sacrificeMutations.length > 0) {
+        // NO `resolvingCard` here. These mutations pay a COST while the spell
+        // is going ON the stack — it is not resolving. applyMutations treats
+        // a `resolvingCard` the mutations didn't move as a spell that just
+        // finished, and drops it in the graveyard: Village Rites landed in the
+        // graveyard while still sitting on the stack, so it never resolved and
+        // never drew. Found by driving a real game; no unit test touched this
+        // path because none of them go through the Tabletop cast flow.
+        return applyMutations(castRes.state, sacrificeMutations, 'player', { tokensData });
+      }
+      return castRes.state;
+    });
+  };
+
+  const executeCastSpell = (card, isKicked = false, explicitTargetId = null, addlChoice = null, { isOverloaded = false, skipOverload = false } = {}) => {
+    // 0.4.2 Y7 — Overload is asked FIRST, ahead of targeting: an overloaded
+    // spell has no targets at all ("each" replaced every instance of
+    // "target"), so prompting for one before offering the choice asks the
+    // player to pick something the overloaded mode will then discard.
+    //
+    // Unlike a free cast this is NOT taken automatically — it costs more and
+    // hits a different set of permanents, so it is a real decision. Offered
+    // only when the engine can actually EXECUTE the overloaded form and the
+    // player can afford it: an eight-mana Cyclonic Rift that silently bounced
+    // one creature would be unrecoverable.
+    {
+      const ovCost = overloadCost(card);
+      if (ovCost && !isOverloaded && !skipOverload && overloadEffects(card)) {
+        const live = gameStateRef.current || gameState;
+        const ovPayment = solveManaPayment(effectiveCost(card, ovCost, live, 'player'),
+          live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
+        if (ovPayment.ok) {
+          setOverloadChoice({ card, isKicked, explicitTargetId, addlChoice, cost: ovCost });
+          return;
+        }
+      }
+    }
+
+    // 0.6.2 G5 — Squad, asked before the modal/target walk for the same reason
+    // overload is: it changes what the spell COSTS, and a player who cannot
+    // afford the squad payments should find that out before picking targets.
+    // `squadCount` rides the card through the rest of the walk, exactly as
+    // `chosenModes` does, so re-entry never re-asks.
+    if (!isOverloaded && card.squadCount === undefined) {
+      const squad = getSquadCost(card);
+      if (squad) {
+        const live = gameStateRef.current || gameState;
+        const base = effectiveCost(card, parseManaCost(card.manaCost), live, 'player');
+        // How many extra payments are affordable, probed one at a time against
+        // the real solver rather than by counting lands — the same question
+        // the payment step will ask, so the prompt cannot offer a count that
+        // then fails to pay.
+        let max = 0;
+        while (max < 12) {
+          const probe = solveManaPayment(addCosts(base, repeatCost(squad, max + 1)),
+            live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
+          if (!probe.ok) break;
+          max += 1;
+        }
+        if (max === 0) {
+          // Nothing to decide: cast it with no squad payments and say why, so
+          // a keyword silently doing nothing is not mistaken for a bug.
+          executeCastSpell({ ...card, squadCount: 0 }, isKicked, explicitTargetId, addlChoice, { isOverloaded, skipOverload });
+          return;
+        }
+        setSquadPrompt({
+          card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, max,
+          costLabel: formatManaCost(squad)
+        });
+        return;
+      }
+    }
+
+    // A sole-modal spell chooses its modes AT CAST TIME (CR 601.2b), then one
+    // target per targeted mode — the single-target gate below must never see
+    // it (its fallback spec used to be the FIRST bullet only, so Casualties
+    // of War could target nothing but an artifact). Skipped on re-entry: the
+    // chosen modes ride the card through the cost/payment walk.
+    if (!isOverloaded && !card.chosenModes) {
+      const modal = soleModalClause(card);
+      if (modal) {
+        const live = gameStateRef.current || gameState;
+        const { min, max } = modalChoiceRange(modal, live, 'player');
+        if (max > 0) {
+          setCastModalChoice({
+            card, isKicked,
+            modes: modal.modes.map(m => m.text), min, max,
+            sourceCardName: card.name
+          });
+          return;
+        }
+      }
+    }
+
+    // Targeted removal without a chosen target: enter click-to-target mode.
+    if (!isOverloaded && !explicitTargetId && getTargetSpec(card)) {
+      setTargeting({ card, isKicked });
+      toast(`Choose a target for ${card.name} — click a permanent (Esc to cancel).`, 'info');
+      return;
+    }
+
+    // Auras pick their host at cast time (Curses auto-attach to the opponent
+    // on resolution, so they skip targeting)
+    if (!explicitTargetId && isAura(card) && enchantScope(card) !== 'player') {
+      setTargeting({ card, isKicked });
+      toast(`${card.name}: choose what to enchant — click a ${enchantScope(card)} (Esc to cancel).`, 'info');
+      return;
+    }
+
+    // Additional cast costs (0.3.3 U2b). Charged on the way to the stack, so
+    // this sits ahead of the mana solve AND ahead of the sandbox shortcut —
+    // sandbox forgives mana, not the card's own printed cost. Skipping it
+    // would hand the player Tormenting Voice as a free "draw two".
+    const addlCosts = additionalCastCosts(card);
+    if (addlCosts.length > 0 && !addlChoice) {
+      const discardNeed = addlCosts
+        .filter(c => c.kind === 'discard')
+        .reduce((n, c) => n + (c.amount === 'hand' ? 0 : c.amount), 0);
+      // The spell itself is still in hand and cannot pay for its own cast.
+      const candidates = (gameStateRef.current || gameState).playerHand
+        .filter(c => c.instanceId !== card.instanceId);
+      if (candidates.length < discardNeed) {
+        notifyRule(`You can't cast ${card.name} — its additional cost is to discard ${discardNeed} card(s) and you have ${candidates.length}.`);
+        return;
+      }
+      // 0.4.2 — "As an additional cost to cast this spell, pay X life."
+      // (Toxic Deluge). `parseCostAtoms` returns the amount as the STRING "X",
+      // and the charge below did `playerLife - "X"`, which is NaN: casting it
+      // set the player's life total to NaN and corrupted the game. The X is in
+      // the LIFE cost, not the mana cost, so `cost.x` is 0 and the ordinary
+      // X-spell prompt never opened to catch it.
+      //
+      // The same X feeds the spell's own effect (-X/-X), so it is asked once
+      // here and travels as `xValue`.
+      const xLifeAtom = addlCosts.find(c => c.kind === 'life' && !Number.isFinite(c.amount));
+      if (xLifeAtom) {
+        const live = gameStateRef.current || gameState;
+        setXLifeChoice({ card, isKicked, explicitTargetId, costs: addlCosts, maxLife: Math.max(0, (live.playerLife || 1) - 1) });
+        return;
+      }
+
+      if (discardNeed > 0) {
+        setCastCostChoice({ mode: 'discard', card, isKicked, explicitTargetId, costs: addlCosts, need: discardNeed, candidates });
+        return;
+      }
+
+      // 0.4.2 Y1b — "sacrifice a creature" as an additional cost. Reuses the
+      // activated-ability cost picker rather than a second selection UI, and
+      // candidatesFor applies the printed filter ("an artifact or creature"),
+      // so the engine never offers an illegal sacrifice.
+      const sacAtom = addlCosts.find(c => c.kind === 'sacrifice' && !c.self);
+      if (sacAtom) {
+        const live = gameStateRef.current || gameState;
+        const sacCandidates = candidatesFor(live, 'player', sacAtom, card);
+        const sacNeed = sacAtom.count ?? 1;
+        if (sacCandidates.length < sacNeed) {
+          notifyRule(`You can't cast ${card.name} — its additional cost is to sacrifice ${sacNeed} ${sacAtom.filter || 'permanent'} and you control ${sacCandidates.length}.`);
+          return;
+        }
+        setCastCostChoice({
+          mode: 'sacrifice', card, isKicked, explicitTargetId, costs: addlCosts,
+          need: { atom: sacAtom, count: sacNeed, source: card },
+          candidates: sacCandidates
+        });
+        return;
+      }
+
+      // Costs with no choice to make (pay N life) fall straight through.
+      return executeCastSpell(card, isKicked, explicitTargetId, { discardIds: [] });
+    }
+
+    if (sandboxMode) {
+      castWithPayment(card, { isKicked, explicitTargetId, addlCosts, addlChoice });
+      return;
+    }
+
+    const state = gameStateRef.current || gameState;
+    const timing = canCastNow(card, state, 'player');
+    if (!timing.ok) {
+      notifyRule(timing.reason);
+      return;
+    }
+
+    // 0.3.4 V2 — free cast ("If you control a commander, you may cast this
+    // spell without paying its mana cost"). Taken automatically: free is
+    // strictly better than paying and there is no reason to decline, which is
+    // the same reasoning U4 uses for optional upside effects. The additional
+    // costs above are still charged — those are not waived by an alternative
+    // cost, only the mana is.
+    if (canCastFree(card, state, 'player')) {
+      toast(`${card.name} is cast for free — you control a commander.`, 'info');
+      castWithPayment(card, { isKicked, explicitTargetId, addlCosts, addlChoice, freeCast: true });
+      return;
+    }
+    // 0.6.0 E12a — a permission stamped on the card itself (Villainous
+    // Wealth's impulse exile). The permission is the authority, so it is
+    // re-read here rather than trusted from wherever the click came from
+    // — and castableFromExile also requires the card to still BE in an
+    // exile pile, because the stamp outlives the zone (E12a review).
+    if (castableFromExile(card, state, 'player') && card.castPermission.free) {
+      toast(`${card.name} is cast from exile without paying its mana cost.`, 'info');
+      castWithPayment(card, { isKicked, explicitTargetId, addlCosts, addlChoice, freeCast: true });
+      return;
+    }
+
+    // 0.7.9 X6 — flashback. The SECOND alternative cost this flow knows, and
+    // like overload it REPLACES the printed cost rather than adding to it. The
+    // option is re-derived from the card here rather than trusted from the
+    // click (the 0.7.2 R1 precedent), and it only applies while the card is
+    // actually still in the graveyard — a card that reached the stack must not
+    // keep paying its flashback cost.
+    const graveOption = (state.playerGraveyard || []).some(c => c.instanceId === card.instanceId)
+      ? graveyardCastOption(card)
+      : null;
+
+    // Overload replaces the printed cost outright — it is an alternative
+    // cost, not an addition, so the kicker branch below is skipped with it.
+    let cost = isOverloaded ? overloadCost(card)
+      : graveOption ? graveOption.cost
+        : parseManaCost(card.manaCost);
+    if (graveOption) {
+      toast(`${card.name} is cast from your graveyard for its flashback cost.`, 'info');
+    }
+    if (isKicked && !isOverloaded) {
+      const kicker = getKickerCost(card);
+      if (kicker) cost = addCosts(cost, kicker);
+    }
+    // 0.6.2 G5 — squad payments are ADDITIONAL, like kicker, so they are added
+    // before the cost reducers below discount the whole thing.
+    if (!isOverloaded && card.squadCount > 0) {
+      const squad = getSquadCost(card);
+      if (squad) cost = addCosts(cost, repeatCost(squad, card.squadCount));
+    }
+    // Cost reducers / taxers on either board (0.3.1 S4). Applied after the
+    // kicker so "cost {1} less" discounts the whole cost, as printed.
+    cost = effectiveCost(card, cost, state, 'player');
+
+    // X spells always route through the manual payment modal (player picks X)
+    if (cost.x > 0) {
+      setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId });
+      return;
+    }
+
+    const untapped = state.playerBattlefield || [];
+    const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, card));
+    if (!payment.ok) {
+      // 0.7.9 X6 — the flashback marker rides the payment request too, or a
+      // cast that opens the payment modal loses it and the card would go to
+      // the graveyard instead of exile — castable again, forever.
+      setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: payment.reason, explicitTargetId,
+        exileOnResolve: !!graveOption?.exileOnResolve });
+      return;
+    }
+    // A life-X cost feeds the spell's own effect too (Toxic Deluge's -X/-X),
+    // so the chosen number travels as xValue exactly like a mana X.
+    castWithPayment(card, {
+      isKicked, payment, cost, explicitTargetId, addlCosts, addlChoice, isOverloaded,
+      exileOnResolve: !!graveOption?.exileOnResolve,
+      xValue: Number.isFinite(Number(addlChoice?.xLife)) ? Number(addlChoice.xLife) : 0
+    });
+  };
+
+  // Context the mana engine needs for dynamic producers ("for each Elf"),
+  // and identity-restricted any-color rocks
+  // 0.5.0 B3 — `spell` is what a "spend this mana only to cast …" restriction
+  // is checked against. Omitting it makes restricted mana unusable rather than
+  // unrestricted, which is the safe direction, so every caster that CAN name
+  // its spell should.
+  const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null) => ({
+    battlefield: state?.playerBattlefield || [],
+    opponentBattlefield: state?.aiBattlefield || [],
+    commanderIdentity: state?.playerCommandZone?.commander?.colorIdentity,
+    // 0.6.3 — isUsableManaSource consults this for GRANTED haste, so a dork
+    // wearing Lightning Greaves is a source the solver may tap.
+    staticsMap: computeStatics(state),
+    // 0.7.3 S5 — the solver may CONSUME a token self-sac source (Treasure),
+    // but only in its second pass, after a strict pass proves the cost is
+    // otherwise unpayable. Every applier below routes stamped entries
+    // through applyTapPlanSacrifices.
+    allowTokenSelfSac: true,
+    spell
+  });
+
+  const handlePlayerCastCommander = () => {
+    if (gameState?.isSearchingLibrary) return;
+    const cmd = playerCommandZone.commander;
+    if (!cmd || !playerCommandZone.inZone) return;
+
+    if (sandboxMode) {
+      castWithPayment(cmd, { isCommander: true });
+      return;
+    }
+
+    const state = gameStateRef.current || gameState;
+    const timing = canCastNow(cmd, state, 'player');
+    if (!timing.ok) {
+      notifyRule(timing.reason);
+      return;
+    }
+
+    const cost = effectiveCost(cmd, getCommanderCost(cmd, state.playerCommandZone.taxCount), state, 'player');
+    const untapped = state.playerBattlefield || [];
+    const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
+    if (!payment.ok) {
+      setManaPayment({ card: cmd, cost, isKicked: false, isCommander: true, reasonHint: payment.reason });
+      return;
+    }
+    castWithPayment(cmd, { isCommander: true, payment, cost });
+  };
+
+  const handleManaPaymentConfirm = (paymentSolution, xValue) => {
+    const { card, cost, isKicked, isCommander, explicitTargetId, ability, chosen } = manaPayment;
+    setManaPayment(null);
+    // The modal serves both casting and ability activation (0.3.0 R2); an
+    // `ability` on the request means the mana is paying an activation cost.
+    if (ability) {
+      // Resume the cost-choice walk with the mana already settled.
+      beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0, paymentSolution);
+      return;
+    }
+    castWithPayment(card, { isKicked, isCommander, payment: paymentSolution, cost, xValue, explicitTargetId,
+      exileOnResolve: !!manaPayment.exileOnResolve });
+  };
+
+  // --- Activated abilities (0.3.0 R2) -------------------------------------
+  // Everything routes through the ability compiler: the cost paid is the cost
+  // printed on the clause the player chose. The substring-matching handler
+  // this replaced read the whole card, so it taxed cards for words that
+  // appeared anywhere in their text.
+
+  const handlePlayerActivateAbility = (card) => {
+    // 0.4.2 Y1c — orphaned mana abilities are offered here and ONLY here.
+    // They stay out of `activatableAbilities` because `canRespond` reads that
+    // list and a mana ability is not a response (CR 605.3), and out of
+    // `getManaProduction` because the solver must never sacrifice a creature
+    // on its own initiative to pay for a spell.
+    const abilities = [...activatableAbilities(card), ...orphanedManaAbilities(card)];
+    if (abilities.length === 0) {
+      notifyRule(`"${card.name}" has no activated ability we can read.`);
+      return;
+    }
+    if (abilities.length > 1) {
+      setAbilityPicker({ card, abilities });
+      return;
+    }
+    beginAbilityActivation(card, abilities[0]);
+  };
+
+  // Timing + cost gathering. Walks any choice-requiring cost atoms through
+  // CostChoiceModal, then hands off to finalizeAbilityActivation.
+  // `manualPayment` is set when the player already settled the mana in
+  // ManaPaymentModal, so we resume the needs walk instead of re-solving.
+  const beginAbilityActivation = (card, ability, chosen = {}, needIndex = 0, manualPayment = null, targetCardId = null) => {
+    setAbilityPicker(null);
+    const state = gameStateRef.current || gameState;
+
+    // Loyalty: one per walker per turn, on top of the sorcery-speed rule
+    if (!sandboxMode && ability.kind === 'loyalty') {
+      const limit = canActivateLoyalty(card);
+      if (!limit.ok) {
+        notifyRule(limit.reason);
+        return;
+      }
+    }
+
+    // Sorcery-speed abilities (equip, loyalty, "only as a sorcery")
+    if (!sandboxMode && ability.timing === 'sorcery') {
+      const timing = canActivateSorcerySpeed(state, 'player');
+      if (!timing.ok) {
+        notifyRule(`${card.name}'s ability is sorcery-speed — ${timing.reason.replace(/^You can only do that/, 'use it only')}`);
+        return;
+      }
+    }
+
+    // Equip targets a creature you control; reuse the existing targeting mode.
+    if (ability.keyword === 'equip') {
+      toast(
+        card.attachedTo
+          ? `${card.name}: choose a new creature to equip (Esc to cancel).`
+          : `${card.name}: choose a creature to equip (Esc to cancel).`,
+        'info'
+      );
+      setTargeting({ equipment: card, equipCost: manaCostOf(ability), ability });
+      return;
+    }
+
+    // Mana: solved with the same engine casting uses; unsolvable costs fall
+    // back to the manual payment modal rather than silently failing.
+    const cost = manaCostOf(ability);
+    let payment = manualPayment;
+    if (cost && !sandboxMode && !payment) {
+      // A permanent that taps as part of the cost can't also be tapped for mana
+      payment = solveManaPayment(cost, state.playerManaPool,
+        manaSourcesFor(state.playerBattlefield, ability, card), 0, playerSolveCtx(state));
+    }
+
+    if (!sandboxMode) {
+      const check = validateCosts(ability, card, state, 'player', {
+        manaSolvable: !cost || !!payment?.ok,
+        manaReason: payment?.reason
+      });
+      if (!check.ok) {
+        // An unaffordable mana cost is worth a manual attempt (pre-floated
+        // mana, X choices); anything else is a hard stop.
+        if (cost && !payment?.ok) {
+          setManaPayment({ card, cost, isKicked: false, isCommander: false, reasonHint: payment?.reason, ability, chosen, needIndex });
+          return;
+        }
+        notifyRule(check.reason);
+        return;
+      }
+    }
+
+    // Costs that need the player to pick cards, one modal at a time.
+    const needs = costNeeds(ability, card);
+    if (needIndex < needs.length) {
+      const need = needs[needIndex];
+      setAbilityCostChoice({
+        card, ability, need, needIndex, chosen, payment,
+        candidates: candidatesFor(state, 'player', need.atom, card)
+      });
+      return;
+    }
+
+    // 0.6.3 H6 — an activated ability that TARGETS asks for its target here,
+    // where a spell asks for one: when the ability goes on the stack, before a
+    // cost is paid (CR 601.2c via 602.2b). Nothing above this line has spent
+    // anything — the mana `payment` is a plan and the cost modals only record
+    // choices — so Esc backs out clean. Until this existed the ability went
+    // straight to the stack with targetCardId: null and either did nothing or,
+    // worse, aimed at its own source.
+    const abilitySpec = triggerTargetSpec(ability);
+    if (abilitySpec && !targetCardId) {
+      // CR 601.2c: an ability with no legal target cannot be activated at all,
+      // so refuse BEFORE charging anything rather than after.
+      const legal = legalTargetsForSpec(state, abilitySpec, card, 'player');
+      if (legal.length === 0) {
+        if (!abilitySpec.optional) {
+          notifyRule(`"${card.name}": there is no legal target for that ability.`);
+          return;
+        }
+      } else {
+        setTargeting({ card, ability, abilityActivation: { payment, cost, chosen }, spec: abilitySpec });
+        toast(`${card.name}: choose a target — ${abilitySpec.hint}.`, 'info');
+        return;
+      }
+    }
+
+    finalizeAbilityActivation(card, ability, { payment, cost, chosen, targetCardId });
+  };
+
+  const handleAbilityCostChosen = (picked) => {
+    const { card, ability, needIndex, chosen, payment } = abilityCostChoice;
+    setAbilityCostChoice(null);
+    beginAbilityActivation(card, ability, { ...chosen, [needIndex]: picked }, needIndex + 1, payment);
+  };
+
+  // Pay everything, then put the ability on the stack. Card-moving costs go
+  // through applyMutations so a sacrificed creature fires the `dies` event and
+  // state-based actions run.
+  /**
+   * 0.4.2 Y1c — pay a mana ability's cost and put its mana in the pool, with
+   * no stack push (CR 605.3: a mana ability doesn't use the stack and can't be
+   * responded to).
+   *
+   * Mana is conserved (architecture rule 6a): the cost is charged through the
+   * one applier so a sacrifice fires `dies`, and the production goes in as a
+   * single ADD_MANA. Nothing here ever reaches `solveManaPayment` — the whole
+   * point of the orphan set is that the solver must not spend these on its own.
+   */
+  const finalizeManaAbility = (card, ability, { payment = null, cost = null, chosen = {}, mana }) => {
+    recordHistory();
+    setGameState(prev => {
+      let updated = { ...prev };
+      const logs = [...prev.logHistory];
+
+      // A mana component in the cost (e.g. "{2}, Sacrifice…") spends exactly
+      // as it does for any other ability.
+      if (payment?.ok) {
+        const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
+        updated.playerBattlefield = (prev.playerBattlefield || []).map(c =>
+          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        const newPool = { ...prev.playerManaPool };
+        MANA_COLORS.forEach(color => {
+          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend?.[color] || 0)) + (payment.leftover?.[color] || 0);
+        });
+        updated.playerManaPool = newPool;
+        if ((payment.tapPlan || []).length > 0) {
+          logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}.`);
+        }
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData });
+        logs.push(...updated.logHistory);
+        updated.logHistory = prev.logHistory;
+      }
+
+      const paid = payNonManaCosts({ ...updated, logHistory: logs }, ability, card, 'player', chosen);
+      updated = paid.state;
+      paid.logs.forEach(l => logs.push(l));
+      logs.push(`[Mana ability] PLAYER activates "${card.name}" — ${describeCost(ability) || 'no cost'}.`);
+      updated.logHistory = logs;
+
+      // Cost mutations (the sacrifice) and the production together, through
+      // the one applier. NO `resolvingCard` — nothing is resolving; this is a
+      // cost being paid, and passing it would drop the source in the graveyard
+      // exactly as it did in Y1b.
+      return applyMutations(
+        updated,
+        [...paid.mutations, { type: 'ADD_MANA', controller: 'player', mana }],
+        'player',
+        { tokensData }
+      );
+    });
+  };
+
+  const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null } = {}) => {
+    // 0.4.2 Y1c — a mana ability uses no stack and resolves immediately
+    // (CR 605.3). "Add one mana of any color" needs the colour picked before
+    // anything is paid: guessing it would be a confident wrong answer, and
+    // charging a sacrifice and THEN discovering we cannot read the production
+    // would be worse.
+    if (ability.kind === 'mana') {
+      const produced = manaAbilityProduction(ability);
+      if (!produced) {
+        notifyRule(`"${card.name}": this engine can't read how much mana that makes.`);
+        return;
+      }
+      if (produced.anyColor && !manaColor) {
+        setManaColorChoice({ card, ability, payment, cost, chosen });
+        return;
+      }
+      const mana = produced.anyColor ? { [manaColor]: 1 } : produced.mana;
+      finalizeManaAbility(card, ability, { payment, cost, chosen, mana });
+      return;
+    }
+    recordHistory();
+
+    setGameState(prev => {
+      let updated = { ...prev };
+      const logs = [...prev.logHistory];
+
+      // Mana, mirroring castWithPayment's spend
+      if (payment?.ok) {
+        const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
+        updated.playerBattlefield = (prev.playerBattlefield || []).map(c =>
+          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        const newPool = { ...prev.playerManaPool };
+        MANA_COLORS.forEach(color => {
+          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend?.[color] || 0)) + (payment.leftover?.[color] || 0);
+        });
+        updated.playerManaPool = newPool;
+        if ((payment.tapPlan || []).length > 0) {
+          logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}.`);
+        }
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData });
+        logs.push(...updated.logHistory);
+        updated.logHistory = prev.logHistory;
+      }
+
+      // Non-mana costs
+      const paid = payNonManaCosts({ ...updated, logHistory: logs }, ability, card, 'player', chosen);
+      updated = paid.state;
+      paid.logs.forEach(l => logs.push(l));
+
+      // Spend the walker's once-per-turn activation
+      if (ability.kind === 'loyalty') {
+        updated.playerBattlefield = (updated.playerBattlefield || []).map(c =>
+          c.instanceId === card.instanceId ? markLoyaltyActivated(c) : c);
+      }
+
+      const abilityStackItem = {
+        instanceId: generateInstanceId('ability'),
+        card: {
+          name: `${card.name} Ability`,
+          typeLine: 'Activated Ability',
+          manaCost: '',
+          cmc: 0,
+          // The chosen clause's effect, not the whole card — this is what the
+          // enactor reads when the effect wasn't parsed.
+          rulesText: ability.effectText || ability.raw || card.rulesText || `Activated ability of ${card.name}.`,
+          instanceId: `${card.instanceId}_ability_${ability.id}`,
+          isAbility: true,
+          originalCard: card,
+          ability
+        },
+        controller: 'player',
+        // 0.6.4 J3b — what the cost consumed, for an effect sized by the
+        // payment rather than by the board (Bosh, Iron Golem). Recorded at the
+        // only moment it is knowable; by resolution the artifact is a graveyard
+        // card and no scan can find it.
+        costPaid: paid.paid,
+        // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
+        // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.
+        targetCardId,
+        countered: false,
+        isAbility: true
+      };
+
+      // 0.4.0 W3 / CR 117.3c — activating is a stack push like any other, so
+      // the activator gets priority back and the pass count restarts. This
+      // does not go through pushSpellToStack (an ability is not "cast"), so
+      // the reset has to be explicit here.
+      updated = afterStackPush({ ...updated, stack: [...(updated.stack || []), abilityStackItem] }, 'player');
+      logs.push(`[Ability] PLAYER activates "${card.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
+      updated.logHistory = logs;
+
+      // Sacrifices/discards run through the one applier so `dies` fires and
+      // state-based actions settle the board.
+      //
+      // 0.6.4 J3b2 — NO `resolvingCard`, for the reason the mana-ability path
+      // above already states: nothing is RESOLVING here, a cost is being PAID.
+      // applyMutations ends with a "resolving spell the mutations didn't move"
+      // fallback, and the source permanent is neither a trigger nor an ability
+      // nor moved by its own sacrifice cost — so it took the isPermanentCard
+      // branch and ENTERED THE BATTLEFIELD A SECOND TIME. Measured: activating
+      // Bosh, Iron Golem left two Bosh entries sharing one instanceId, logging
+      // «"Bosh, Iron Golem" resolves and enters the Battlefield».
+      //
+      // 0.4.2 Y1b found this exact class and fixed the mana-ability sibling.
+      // These two — the non-mana path here and the AI path in aiExecutor — were
+      // left behind, so the rule bound one of three call sites.
+      if (paid.mutations.length > 0) {
+        updated = applyMutations(updated, paid.mutations, 'player', { tokensData });
+      }
+      return updated;
+    });
+  };
+
+  // Thin binding over the pure engine (kept so existing call sites don't churn)
+  const applyEnactorMutations = (currentState, mutations, controller, resolvingCard) =>
+    applyMutations(currentState, mutations, controller, { tokensData, resolvingCard });
+
+  // After any resolution: hand control back to a suspended AI action queue
+  // once the stack is clear and no modal is gathering input.
+  //
+  // Reads isAiExecutingRef, NOT the isAiExecuting state value. This runs
+  // inside a setGameState updater, called from an async resolution — the
+  // closure's copy of the state is from an older render and is routinely
+  // false while the queue is genuinely suspended. When that happened the
+  // queue was stranded with isAiExecuting stuck true, so the AI's turn never
+  // ended and the board sat on "AI Deciding…" forever. Every other async
+  // reader in this file uses the ref for exactly this reason.
+  const resumeAiQueueIfIdle = (nextState) => {
+    if (!nextState.isSearchingLibrary && !nextState.isBrainstorming &&
+        !pendingDecisionOf(nextState) &&
+        (nextState.stack || []).length === 0 && isAiExecutingRef.current) {
+      if (aiActionQueueRef.current?.length > 0) {
+        setTimeout(() => executeAiActionList(aiActionQueueRef.current), 800);
+      } else {
+        setIsAiExecuting(false);
+      }
+    }
+    return nextState;
+  };
+
+  const resolveTopStackItem = async ({ skipTargeting = false } = {}) => {
+    if (gameStateRef.current?.isSearchingLibrary || gameStateRef.current?.isBrainstorming ||
+        pendingDecisionOf(gameStateRef.current)) return;
+
+    const currentStack = gameStateRef.current?.stack || [];
+    if (currentStack.length === 0) return;
+
+    const itemToResolve = currentStack[currentStack.length - 1];
+    const card = itemToResolve.card;
+
+    // Scripted engine handles countered items, registry effects, and plain
+    // permanents. The always-use-enactor toggle routes everything except
+    // countered items to the LLM instead.
+    if (!alwaysUseAiEnactor || itemToResolve.countered) {
+      const probe = resolveScriptedItem(gameStateRef.current, itemToResolve, { tokensData, skipTargeting });
+
+      if (probe.handled && probe.requests) {
+        // A UI interaction gathers input first; the modal completion handlers
+        // finish the resolution (existing librarySearch/brainstorm plumbing)
+        const request = probe.requests[0];
+        recordHistory();
+        if (request.type === 'modal') {
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
+            setModalChoice({
+              card, item: itemToResolve, newStack,
+              modes: request.modes, min: request.min, max: request.max,
+              // 0.6.2 G4 — a modal ABILITY answers back onto the STACK ITEM and
+              // re-resolves, because a chosen mode may still need a target and
+              // the ask-flow owns that question. A modal SPELL applies straight
+              // away, as it always has: its targets were chosen at cast time.
+              forAbility: !!request.forAbility,
+              sourceCardName: request.sourceCardName || card.name
+            });
+            return prev;
+          });
+          return;
+        }
+        // 0.6.0 E8b — the opponent's keep-sacrifice choice aimed at the
+        // PLAYER. Pops the stack and leaves the request on GAME state, so
+        // the step funnel holds the turn and a save resumes into it.
+        if (request.type === 'keepSacrifice') {
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const popped = { ...prev, stack: prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId) };
+            // 0.6.7 M2 — the shared pool answer, and the filter travels: it is
+            // not always `creature`.
+            const ksFilter = request.filter || 'creature';
+            const pool = sacrificePool(popped.playerBattlefield, ksFilter);
+            return {
+              ...popped,
+              pendingKeepSacrifice: {
+                sourceCardName: request.sourceCardName,
+                filter: ksFilter,
+                keep: Number.isFinite(request.keep) ? Math.min(request.keep, pool.length) : null,
+                sacrifice: Number.isFinite(request.sacrifice) ? Math.min(request.sacrifice, pool.length) : null
+              },
+              logHistory: [...popped.logHistory,
+                Number.isFinite(request.sacrifice)
+                  ? `[Ability/Trigger] "${itemToResolve.card.name}" resolves — choose ${Math.min(request.sacrifice, pool.length)} ${ksFilter}(s) to SACRIFICE.`
+                  : `[Ability/Trigger] "${itemToResolve.card.name}" resolves — choose ${Math.min(request.keep, pool.length)} ${ksFilter}(s) to KEEP; the rest are sacrificed.`]
+            };
+          });
+          return;
+        }
+        // 0.6.0 E8c — a pick from a revealed zone (Oildeep Gearhulk: the
+        // AI's hand). Pops the stack and leaves the request on GAME state —
+        // the twice-learned rule: a decision the step funnel cannot see is
+        // a decision the game walks over.
+        if (request.type === 'cardPick') {
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const popped = { ...prev, stack: prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId) };
+            // 0.6.0 E9a — pre-atoms land BEFORE the question opens (the
+            // pay-gate pattern): Growth Spiral's draw happens and the spell
+            // reaches its graveyard, then the land pick asks.
+            const base = (request.preMutations && request.preMutations.length > 0) || !itemToResolve.card?.isTrigger
+              ? applyMutations(popped, request.preMutations || [], 'player',
+                  { tokensData, resolvingCard: itemToResolve.card })
+              : popped;
+            // pickId is the modal's React key: each request in a chain must
+            // REMOUNT CostChoiceModal, or its internal `picked` state leaks
+            // from request A into request B — B becomes unselectable and
+            // Confirm submits A's stale id, logged as a decline (found by
+            // the E8c-2 review, reproduced clicking the real modal).
+            const strip = (r, depth = 0) => r && {
+              zone: r.zone, count: r.count, min: r.min ?? r.count,
+              action: r.action, draw: r.draw || 0,
+              tapped: !!r.tapped,
+              candidateIds: r.candidateIds || null,
+              filterTypes: r.filterTypes || null,
+              rider: r.rider || null,
+              label: r.label || null,
+              autoPick: r.autoPick || null,
+              thenRequiresPick: !!r.thenRequiresPick,
+              sourceCardName: r.sourceCardName,
+              pickId: `${itemToResolve.instanceId}:${depth}`,
+              then: strip(r.then, depth + 1) || null
+            };
+            const req = strip(request);
+            return {
+              ...base,
+              pendingCardPick: req,
+              logHistory: [...base.logHistory,
+                `[Ability/Trigger] "${itemToResolve.card.name}" resolves — ${req.label || `look at the AI's hand and choose ${req.count} card(s)`}${req.min === 0 ? ' (or decline)' : ''}.`]
+            };
+          });
+          return;
+        }
+        // 0.6.0 E8 — the pay-gate. The stack pops and the pre-atoms apply
+        // NOW (the spell reaches its graveyard, the gain-2 lands), then the
+        // question opens. A mana gate the player cannot afford auto-declines
+        // with a log line — a modal whose only legal answer is "no" is noise.
+        if (request.type === 'payGate') {
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const popped = { ...prev, stack: prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId) };
+            const base = applyMutations(popped, request.preMutations || [], 'player',
+              { tokensData, resolvingCard: itemToResolve.card });
+            if (request.manaCost) {
+              const cost = parseManaCost(request.manaCost);
+              const payment = solveManaPayment(cost, base.playerManaPool, base.playerBattlefield || [], 0, playerSolveCtx(base));
+              if (!payment.ok) {
+                return {
+                  ...base,
+                  logHistory: [...base.logHistory,
+                    `[Pay-gate] "${request.sourceCardName}": PLAYER cannot ${request.costLabel} — declined.`]
+                };
+              }
+            }
+            setPayGatePrompt({
+              sourceCardName: request.sourceCardName,
+              sourceCard: request.sourceCard || null,   // 0.7.4 review
+              manaCost: request.manaCost, discard: request.discard,
+              costLabel: request.costLabel,
+              thenEffects: request.thenEffects || [],
+              subject: request.subject || null
+            });
+            return base;
+          });
+          return;
+        }
+        // 0.7.3 S7 — the may-gate: pre-atoms land, the yes/no opens. No
+        // affordability auto-answer exists here — a may with no cost always
+        // has both answers legal.
+        if (request.type === 'mayGate') {
+          setGameState(prev => {
+            if (!(prev.stack || []).some(st => st.instanceId === itemToResolve.instanceId)) return prev;
+            const popped = { ...prev, stack: prev.stack.filter(st => st.instanceId !== itemToResolve.instanceId) };
+            const base = applyMutations(popped, request.preMutations || [], 'player',
+              { tokensData, resolvingCard: itemToResolve.card });
+            setMayGatePrompt({
+              sourceCardName: request.sourceCardName,
+              sourceCard: request.sourceCard || null,
+              effectText: request.effectText,
+              mayEffects: request.mayEffects || [],
+              // 0.7.7 O3 — a may whose payoff is a graveyard recursion opens
+              // the picker instead of emitting. It rides here because the pool
+              // it picks from must be read AFTER `base` above: Overlord of the
+              // Balemurk mills four first, and those four are legal choices.
+              pickerAtom: request.pickerAtom || null,
+              subject: request.subject || null
+            });
+            return base;
+          });
+          return;
+        }
+        // 0.6.2 G2 — look at the top N, take at most one, bottom the rest.
+        // Rides the tutor picker deliberately: the same modal, handed ONLY the
+        // cards that were looked at, so a player cannot be offered the 40 cards
+        // under them. The completion handler puts the leftovers back.
+        if (request.type === 'lookPick') {
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
+            const looked = (prev.playerLibrary || []).slice(0, request.amount);
+            if (looked.length === 0) {
+              return {
+                ...prev, stack: newStack,
+                logHistory: [...prev.logHistory,
+                  `[Trigger] "${request.sourceCardName}": PLAYER's library is empty — nothing to look at.`]
+              };
+            }
+            setLibrarySearch({
+              isOpen: true,
+              card,
+              controller: 'player',
+              mode: 'lookPick',
+              lookedIds: looked.map(c => c.instanceId),
+              lookedCards: looked,
+              sourceCardName: `${request.sourceCardName} — top ${looked.length}`,
+              subtype: '',
+              fetchSubtypes: null,
+              basicOnly: false,
+              cardFilter: request.cardFilter || null,
+              slotConfig: [{
+                id: request.destination,
+                label: request.destination === 'battlefield'
+                  ? `Onto the Battlefield${request.tapped ? ' (Tapped)' : ''}`
+                  : request.destination === 'exile'
+                    ? 'Hide Away (Exile)'   // 0.7.7 W5
+                    : 'To Hand',
+                count: 1,
+                tapped: request.tapped
+              }],
+              hideawayOf: request.hideawayOf || null,   // 0.7.7 W5
+              resolveItem: itemToResolve,
+              newStack
+            });
+            return {
+              ...prev,
+              stack: newStack,
+              isSearchingLibrary: true,
+              logHistory: [...prev.logHistory,
+                `[Trigger] "${request.sourceCardName}": PLAYER looks at the top ${looked.length} card(s) of their library...`]
+            };
+          });
+          return;
+        }
+        if (request.type === 'search' || request.type === 'fetchSearch') {
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
+            // 0.4.3 Z1 — riders that must land BEFORE the question is asked.
+            // Path to Exile exiles the creature and only then does its
+            // controller go looking for a land, so the player answers against
+            // a board where the removal has already happened. No
+            // `resolvingCard`: the spell has not finished (0.4.2 Y1b), the
+            // search-completion handler places it.
+            const base = (request.preMutations && request.preMutations.length > 0)
+              ? applyMutations(prev, request.preMutations, itemToResolve.controller, { tokensData })
+              : prev;
+            // True fetches pay 1 life on activation
+            const lifeCost = request.lifeCost || 0;
+            const nextLife = Math.max(0, (base.playerLife || 0) - lifeCost);
+            setLibrarySearch({
+              isOpen: true,
+              card,
+              controller: 'player',
+              sourceCardName: request.sourceCardName || card.name,
+              subtype: request.subtype || '',
+              fetchSubtypes: request.fetchSubtypes || null,
+              basicOnly: request.basicOnly || false,
+              // 0.3.4 V1: explicit filter from the compiled search rung
+              cardFilter: request.cardFilter || null,
+              slotConfig: request.slotConfig,
+              resolveItem: itemToResolve,
+              newStack
+            });
+            return {
+              ...base,
+              stack: newStack,
+              playerLife: lifeCost > 0 ? nextLife : base.playerLife,
+              isSearchingLibrary: true,
+              logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches their library...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`]
+            };
+          });
+        } else if (request.type === 'graveyardPick') {
+          // 0.2.2 Q5, generalised in 0.3.1 S3: the player picks a card from
+          // their graveyard to return, either to the battlefield (reanimation)
+          // or to hand (Regrowth-class). Pop the resolving spell; the pick
+          // completion applies the move (+ optional life cost).
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
+            const graveKey = 'playerGraveyard';
+            setReanimatePick({
+              sourceCardName: request.sourceCardName,
+              destination: request.destination || 'battlefield',
+              filter: request.filter || null,
+              lifePerMv: !!request.lifePerMv,
+              gainPerMv: !!request.gainPerMv,   // 0.7.4 T2
+              attachSource: !!request.attachSource,   // 0.7.7 W3
+              // 0.7.9 X3 — the rung's own candidate list rides through. It is
+              // the only thing that knows a card reading "from A graveyard"
+              // may reach the opponent's pile, and the modal used to re-derive
+              // from `playerGraveyard` and lose it.
+              candidates: request.candidates || null,
+              sourceCardId: card?.originalCard?.instanceId || null,
+              resolvingCard: card,
+              controller: itemToResolve.controller
+            });
+            // 0.7.4 T1 — only a real SPELL finishes in the graveyard. This
+            // push predates 0.6.0 E2 opening the registry entries to trigger
+            // WRAPPERS, and a wrapper pushed here is a phantom card in the
+            // pile (reported live: "Sister Hospitaller ETB Trigger" sitting
+            // in the graveyard). Same guard handleCompleteLibrarySearch has
+            // carried since it met the same class.
+            const wrapper = card.isTrigger || card.isAbility;
+            return {
+              ...prev,
+              stack: newStack,
+              [graveKey]: wrapper ? (prev[graveKey] || []) : [...(prev[graveKey] || []), card],
+              logHistory: [...prev.logHistory,
+                ...(wrapper ? [`[Ability/Trigger] "${card.name}" resolves and is removed from the Stack.`] : []),
+                `[Stack Resolve] "${request.sourceCardName}" resolves. PLAYER chooses a ${request.filter || 'card'} to return to ${request.destination === 'hand' ? 'hand' : 'the battlefield'}...`]
+            };
+          });
+        } else if (request.type === 'chooseOne') {
+          // 0.4.3 Z5 — a TRIGGER asking a question. The mutations for each
+          // option are computed by the rung and travel on the request, so the
+          // completion applies one of them and never re-derives anything.
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
+            setChoicePrompt({
+              sourceCardName: request.sourceCardName || card.name,
+              labels: request.labels || [],
+              optionMutations: request.optionMutations || [],
+              min: request.min ?? 1,
+              max: request.max ?? 1,
+              newStack
+            });
+            // Pop the trigger and raise the "a picker is open" flag in the same
+            // commit. Leaving the item on the stack spins the priority loop —
+            // it re-armed the AI's auto-pass on every tick while the prompt sat
+            // there waiting, which is what the first version of this did.
+            // `isBrainstorming` is the flag the loop, the resolver and the AI
+            // decision already bail on; reusing it beats a seventh one that
+            // would have to be added to all three.
+            return {
+              ...prev,
+              stack: newStack,
+              isBrainstorming: true,
+              logHistory: [...prev.logHistory,
+                `[Trigger] "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`]
+            };
+          });
+        } else if (request.type === 'reorderTop') {
+          // 0.4.3 Z3 — Ponder. The top N come off the library and into the
+          // picker; the chosen order goes back on top, then the riders (the
+          // optional shuffle and the draw) run. Ordering matters: the draw
+          // must happen AFTER, or Ponder draws the card just buried.
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
+            const library = prev.playerLibrary || [];
+            const looked = library.slice(0, Math.min(request.count, library.length));
+            setReorderTop({
+              card,
+              cards: looked,
+              mayShuffle: !!request.mayShuffle,
+              thenMutations: request.thenMutations || [],
+              sourceCardName: request.sourceCardName || card.name,
+              resolveItem: itemToResolve
+            });
+            return {
+              ...prev,
+              stack: newStack,
+              playerLibrary: library.slice(looked.length),
+              isBrainstorming: true,   // reuses the "a picker is open" gate
+              logHistory: [...prev.logHistory,
+                `[Stack Resolve] "${card.name}" resolves. PLAYER looks at the top ${looked.length} card${looked.length === 1 ? '' : 's'}...`]
+            };
+          });
+        } else if (request.type === 'brainstorm') {
+          setGameState(prev => {
+            if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
+            const library = prev.playerLibrary || [];
+            const drawCount = Math.min(3, library.length);
+            setBrainstormState({ isOpen: true, card, controller: 'player', resolveItem: itemToResolve, newStack });
+            return {
+              ...prev,
+              stack: newStack,
+              playerLibrary: library.slice(drawCount),
+              playerHand: [...prev.playerHand, ...library.slice(0, drawCount)],
+              isBrainstorming: true,
+              logHistory: [...prev.logHistory, `[Stack Resolve] PLAYER's "${card.name}" resolves. Drawing ${drawCount} cards...`]
+            };
+          });
+        }
+        return;
+      }
+
+      if (probe.handled) {
+        recordHistory();
+        setGameState(prev => {
+          if (prev.isSearchingLibrary || prev.isBrainstorming) return prev;
+          if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+          const result = resolveScriptedItem(prev, itemToResolve, { tokensData, skipTargeting });
+          if (!result.handled || !result.state) return prev;
+          return resumeAiQueueIfIdle(result.state);
+        });
+        return;
+      }
+    }
+
+    // Player-controlled triggers that target ("exile/destroy/return target
+    // creature…", Hostage Taker-class) let the PLAYER pick the target through
+    // the click-to-target flow before the enactor resolves — the chosen
+    // targetCardId rides on the stack item into the enactor prompt.
+    if (!skipTargeting && itemToResolve.isTrigger && itemToResolve.controller === 'player' && !itemToResolve.targetCardId &&
+        // 0.6.2 G4 — a modal ability whose chosen mode targets. The engine
+        // already decided that by returning `handled: false`; the text scan
+        // below cannot see it, because the mode lives in a bullet and may
+        // name a SPELL rather than a permanent type.
+        (Array.isArray(itemToResolve.chosenModes) ||
+        // The ORIGINAL card's text — an ETB wrapper's own rulesText is the
+        // placeholder "Enters the battlefield ability of X", which can never
+        // match, so targeted ETB triggers (Noxious Gearhulk) skipped straight
+        // to the enactor untargeted. 0.6.0 E7.
+        /\b(exile|destroy|return|tap|gain control of)\s+(up to one\s+)?(another\s+)?target\s+(artifact or creature|creature|artifact|enchantment|permanent|nonland permanent)/i.test(card.originalCard?.rulesText || card.rulesText || ''))) {
+      // 0.6.2 G4 — which zone to click in. A spell-targeting mode wants the
+      // STACK, and telling the player to "click a permanent" for it would be
+      // an instruction that cannot be followed.
+      const zone = modalTargetZoneFor(itemToResolve);
+      setTargeting({ resolveItem: itemToResolve, zone });
+      toast(zone === 'stack'
+        ? `${card.name}: choose a target — click a spell on the stack (Esc to skip).`
+        : `${card.name}: choose a target — click a permanent (Esc to skip).`, 'info');
+      return;
+    }
+
+    // LLM enactor route: unknown spells, triggers, abilities — or everything
+    // when the always-use toggle is on
+    recordHistory();
+    setIsResolvingSpell(true);
+    setResolvingCard(card);
+
+    try {
+      const response = await queryAiEnactor(apiKey, gameStateRef.current || gameState, itemToResolve);
+
+      const { accepted, rejected } = validateEnactorMutations(gameStateRef.current || gameState, response.mutations);
+      if (accepted.length === 0 && rejected.length > 0) {
+        throw new Error(`the validator rejected all ${rejected.length} proposed mutations`);
+      }
+
+      setGameState(prev => {
+        if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+        const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
+        let nextState = applyEnactorMutations({ ...prev, stack: newStack }, accepted, itemToResolve.controller, card);
+        rejected.forEach(r => {
+          nextState = { ...nextState, logHistory: [...nextState.logHistory, `[Validator] Rejected enactor mutation: ${r.reason}`] };
+        });
+        // 0.7.9 X5 — halves the enactor described but did not perform. The
+        // prompt's own contract forbids that and nothing checked it; reported
+        // live with Breach the Multiverse, whose mills landed for real and
+        // whose reanimation existed only in a LOG_MESSAGE. These lines go in
+        // BEFORE the Judge's prose, so the correction is read before the claim.
+        unappliedClauseNotes(card, accepted).forEach(note => {
+          nextState = { ...nextState, logHistory: [...nextState.logHistory, note] };
+        });
+        if (response.dialogue) {
+          nextState = { ...nextState, logHistory: [...nextState.logHistory, `Judge: "${response.dialogue}"`] };
+        }
+        return resumeAiQueueIfIdle(nextState);
+      });
+    } catch (err) {
+      console.error('AI Resolution Enactor failed:', err);
+      setGameState(prev => {
+        if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+        const withLog = {
+          ...prev,
+          logHistory: [...prev.logHistory, `[Enactor] Could not resolve "${card.name}" dynamically (${err.message}). Running standard resolution.`]
+        };
+        return resumeAiQueueIfIdle(resolveWithFallback(withLog, itemToResolve, { tokensData }));
+      });
+    } finally {
+      setIsResolvingSpell(false);
+      setResolvingCard(null);
+    }
+  };
+  resolveTopStackItemRef.current = resolveTopStackItem;
+
+  // 0.4.0 W4 — "Pass until resolved". This used to be resolveAllStack, which
+  // resolved the whole stack directly and therefore skipped the opponent's
+  // window on every object in it. Harmless while the AI never responded;
+  // a rules hole the moment it does. Now it just suppresses the player's own
+  // stops until the stack drains, and the AI still gets every window it is
+  // entitled to.
+  const passUntilResolved = () => {
+    const live = gameStateRef.current || gameState;
+    if ((live?.stack || []).length === 0) return;
+    setPassUntilEmpty(true);
+    setGameState(prev => ({
+      ...prev,
+      holdingPriority: false,
+      logHistory: [...prev.logHistory, 'System: PLAYER passes until the stack resolves.']
+    }));
+  };
+
+  const handleCardTapToggle = (cardId, side) => {
+    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const current = gameStateRef.current || gameState;
+    const currentCard = current?.[fieldKey]?.find(c => c.instanceId === cardId);
+    if (!currentCard) return;
+    const willTap = !currentCard.tapped;
+
+    // Resolve the multi-color choice BEFORE the state updater. window.prompt is
+    // a side effect, and React can invoke an updater more than once (StrictMode
+    // does so in dev) — running the prompt inside the updater popped the dialog
+    // twice. Compute the chosen color once here and hand it to the pure updater.
+    let chosenColor = null;
+    if (willTap && side === 'player') {
+      const tapCtx = {
+        battlefield: current[fieldKey],
+        commanderIdentity: current[`${side}CommandZone`]?.commander?.colorIdentity,
+        staticsMap: computeStatics(current)
+      };
+      const production = getManaProduction(currentCard, tapCtx);
+      const sick = production && !production.usableWhileSick && currentCard.summoningSickness &&
+        !hasKeywordWithStatics(currentCard, 'haste', tapCtx.staticsMap);
+      const freeOptions = production ? production.options.filter(o => o.cost === 0) : [];
+      if (production && !sick && freeOptions.length > 1) {
+        const producible = MANA_COLORS.filter(color => freeOptions.some(o => (o.bundle[color] || 0) > 0));
+        chosenColor = producible[0];
+        if (producible.length > 1 && typeof window !== 'undefined') {
+          const answer = window.prompt(
+            `${currentCard.name}: float which color? (${producible.join('/')})\n` +
+            `You can convert it to any of this land's colors when paying a cost.`,
+            chosenColor
+          );
+          if (answer && producible.includes(answer.trim().toUpperCase())) {
+            chosenColor = answer.trim().toUpperCase();
+          }
+        }
+      }
+    }
+
+    recordHistory();
+    setGameState(prev => {
+      const card = prev[fieldKey].find(c => c.instanceId === cardId);
+      if (!card) return prev;
+      const isNowTapped = !card.tapped;
+
+      // Tapping a mana source floats its mana, tagged to the source
+      // (card.floatingFrom) so the payment solver can re-assign it later.
+      // Costed activations (Signets) and summoning-sick dorks don't float.
+      const newManaPool = { ...prev[`${side}ManaPool`] };
+      let manaNote = '';
+      let newFloatingFrom = card.floatingFrom || null;
+      const tapCtx = {
+        battlefield: prev[fieldKey],
+        commanderIdentity: prev[`${side}CommandZone`]?.commander?.colorIdentity,
+        staticsMap: computeStatics(prev)
+      };
+      const production = isNowTapped ? getManaProduction(card, tapCtx) : null;
+      if (production) {
+        const sick = !production.usableWhileSick && card.summoningSickness &&
+          !hasKeywordWithStatics(card, 'haste', tapCtx.staticsMap);
+        const freeOptions = production.options.filter(o => o.cost === 0);
+        if (sick) {
+          manaNote = ' (summoning sickness — it cannot produce mana yet)';
+        } else if (freeOptions.length === 1) {
+          const bundle = freeOptions[0].bundle;
+          MANA_COLORS.forEach(color => {
+            newManaPool[color] = (newManaPool[color] || 0) + (bundle[color] || 0);
+          });
+          newFloatingFrom = { ...createEmptyManaPool(), ...bundle };
+          manaNote = ` and floats ${formatBundle(bundle)}`;
+        } else if (freeOptions.length > 1) {
+          // One mana of a color the player picked (pre-resolved above); the
+          // solver may still convert it to another of this land's colors.
+          const producible = MANA_COLORS.filter(color => freeOptions.some(o => (o.bundle[color] || 0) > 0));
+          const chosen = (chosenColor && producible.includes(chosenColor)) ? chosenColor : producible[0];
+          newManaPool[chosen] = (newManaPool[chosen] || 0) + 1;
+          newFloatingFrom = { ...createEmptyManaPool(), [chosen]: 1 };
+          manaNote = ` and floats {${chosen}} (multi-color — convertible when paying)`;
+        } else {
+          manaNote = ' (activation cost — used automatically when paying a cost)';
+        }
+      }
+
+      // Untapping refunds any mana this source floated and clears the tag
+      if (!isNowTapped && card.floatingFrom) {
+        MANA_COLORS.forEach(color => {
+          newManaPool[color] = Math.max(0, (newManaPool[color] || 0) - (card.floatingFrom[color] || 0));
+        });
+        newFloatingFrom = null;
+        manaNote = ' (refunded its floated mana)';
+      }
+
+      const updatedField = prev[fieldKey].map(c =>
+        c.instanceId === cardId ? { ...c, tapped: isNowTapped, floatingFrom: newFloatingFrom || undefined } : c
+      );
+
+      return {
+        ...prev,
+        [fieldKey]: updatedField,
+        [`${side}ManaPool`]: newManaPool,
+        logHistory: [...prev.logHistory, `${side.toUpperCase()} ${isNowTapped ? 'taps' : 'untaps'} "${card.name}"${manaNote}`]
+      };
+    });
+  };
+
+  const handleCardAddCounter = (cardId, side) => {
+    recordHistory();
+    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    setGameState(prev => ({
+      ...prev,
+      [fieldKey]: prev[fieldKey].map(c => {
+        if (c.instanceId !== cardId) return c;
+        const counters = { ...normalizeCounters(c) };
+        counters['+1/+1'] = (counters['+1/+1'] || 0) + 1;
+        return { ...c, counters };
+      })
+    }));
+  };
+
+  const handleCardRemoveCounter = (cardId, side) => {
+    recordHistory();
+    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    setGameState(prev => ({
+      ...prev,
+      [fieldKey]: prev[fieldKey].map(c => {
+        if (c.instanceId !== cardId) return c;
+        const counters = { ...normalizeCounters(c) };
+        counters['+1/+1'] = Math.max(0, (counters['+1/+1'] || 0) - 1);
+        if (counters['+1/+1'] === 0) delete counters['+1/+1'];
+        return { ...c, counters };
+      })
+    }));
+  };
+
+  // 0.7.3 S8 — pointer-event drag: arrange your own battlefield rows, and
+  // play/cast from the hand fan by dropping onto the battlefield lane, the
+  // way Arena does it. No dependency, no HTML5 draggable (its native events
+  // cannot be synthesized in tests and it bypasses pointer capture). The
+  // drag STARTS only after ~6px of movement, so CardWidget's click-menu and
+  // dblclick survive untouched; a completed drag swallows the click that
+  // follows it (suppressDragClickRef, read by the wrappers' onClickCapture).
+  // Drops resolve through the SAME handlers every other surface uses —
+  // handlePlayerPlayLand / handlePlayerCastSpell — never a second cast path,
+  // and reordering writes through reorderBattlefield, whose file carries the
+  // "array order is presentation-only" invariant. Not a game action: no
+  // recordHistory.
+  const handleReorderBattlefield = (draggedId, beforeId, memberIds = null) => {
+    setGameState(prev => ({
+      ...prev,
+      // 0.7.13 — a collapsed token stack drags as one unit. Its members are not
+      // contiguous in the array, so moving only the representative would tear
+      // the group apart on a purely cosmetic gesture.
+      playerBattlefield: memberIds && memberIds.length > 1
+        ? reorderStack(prev.playerBattlefield, memberIds, beforeId)
+        : reorderBattlefield(prev.playerBattlefield, draggedId, beforeId)
+    }));
+  };
+
+  const beginCardDrag = (e, card, from, stackMemberIds = null) => {
+    if (e.button !== 0) return;
+    if (targeting || activeBlockingCreatureId) return;
+    if (e.target.closest && e.target.closest('button')) return;
+    if (dragRef.current) return;   // one drag at a time
+    const start = { x: e.clientX, y: e.clientY };
+    const drag = { card, from, active: false, ghost: null, stackMemberIds };
+    dragRef.current = drag;
+    // A cancelled pointer (touch turned into a scroll) never fires pointerup;
+    // without this the stale listeners ride the next gesture.
+    const onCancel = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      dragRef.current = null;
+      drag.ghost?.remove();
+      setDragUi(null);
+      suppressDragClickRef.current = false;
+    };
+
+    const makeGhost = () => {
+      const ghost = document.createElement('div');
+      ghost.style.cssText = 'position:fixed;z-index:5000;pointer-events:none;width:96px;height:134px;border-radius:8px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,0.6);opacity:0.9;transform:translate(-50%,-55%);';
+      if (card.imageUrl) {
+        const img = document.createElement('img');
+        img.src = card.imageUrl;
+        img.style.cssText = 'width:100%;height:100%;object-fit:fill;';
+        ghost.appendChild(img);
+      } else {
+        ghost.textContent = card.name || '';
+        ghost.style.cssText += 'background:#1e293b;color:#e2e8f0;font-size:10px;display:flex;align-items:center;justify-content:center;padding:4px;text-align:center;';
+      }
+      document.body.appendChild(ghost);
+      return ghost;
+    };
+
+    const onMove = (ev) => {
+      if (!drag.active) {
+        if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
+        drag.active = true;
+        drag.ghost = makeGhost();
+        suppressDragClickRef.current = true;
+        setHoveredCard(null);
+        setDragUi({ from });
+      }
+      drag.ghost.style.left = `${ev.clientX}px`;
+      drag.ghost.style.top = `${ev.clientY}px`;
+    };
+
+    const onUp = (ev) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      dragRef.current = null;
+      if (!drag.active) return;
+      drag.ghost?.remove();
+      setDragUi(null);
+      // The click that follows a cross-element drag fires on the common
+      // ANCESTOR, where no card wrapper's onClickCapture can consume the
+      // suppress flag — leaving it armed to eat the player's NEXT click.
+      // A once-capture window listener swallows exactly that one click,
+      // wherever it lands — and when NO click follows at all (a touch drag,
+      // a release off-window), a short timer disarms the trap so it can
+      // never eat a later, unrelated click.
+      const swallow = (ce) => {
+        if (suppressDragClickRef.current) {
+          suppressDragClickRef.current = false;
+          ce.stopPropagation();
+        }
+      };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => {
+        suppressDragClickRef.current = false;
+        window.removeEventListener('click', swallow, { capture: true });
+      }, 250);
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const lane = under?.closest?.('[data-cm-lane]')?.getAttribute('data-cm-lane') || null;
+      const overCardId = under?.closest?.('[data-cm-card]')?.getAttribute('data-cm-card') || null;
+      if (from === 'hand') {
+        if (lane === 'nonland' || lane === 'land') {
+          if ((card.typeLine || '').toLowerCase().includes('land')) handlePlayerPlayLand(card);
+          else handlePlayerCastSpell(card);
+        }
+        return;
+      }
+      // Reordering stays within the row the card renders in — the
+      // lands/non-lands split is render-side, so permuting one subset never
+      // disturbs the other.
+      if (lane === from && overCardId !== card.instanceId) {
+        // Dropping back on itself is an aborted drag, not a move-to-end;
+        // a null overCardId (empty lane space) still means "to the end".
+        // 0.7.13 — `stackMemberIds` is stamped by the render site when the
+        // dragged card represents a collapsed stack; it moves as one unit.
+        handleReorderBattlefield(card.instanceId, overCardId, drag.stackMemberIds);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
+  const handleMoveToZone = (cardId, from, to, side) => {
+    recordHistory();
+    setGameState(prev => {
+      const fromZoneKey = from === 'battlefield' 
+        ? (side === 'player' ? 'playerBattlefield' : 'aiBattlefield')
+        : (side === 'player' ? 'playerHand' : 'aiHand');
+        
+      const card = prev[fromZoneKey]?.find(c => c.instanceId === cardId);
+      if (!card) return prev;
+
+      const updatedState = moveCardBetweenZones(prev, cardId, from, to, side);
+      // A dissolving token already logged its own "ceases to exist" line; don't
+      // append a misleading "moves to GRAVEYARD" on top of it.
+      if (card.isToken && from === 'battlefield' && to !== 'battlefield') {
+        return updatedState;
+      }
+      return {
+        ...updatedState,
+        logHistory: [...updatedState.logHistory, `${side.toUpperCase()} moves "${card.name}" from ${from.toUpperCase()} to ${to.toUpperCase()}.`]
+      };
+    });
+  };
+
+  // --- Zone browser (graveyard/exile inspection) ---
+  const openZoneBrowser = (side, zoneName) => setZoneBrowser({ side, zoneName });
+
+  // --- Special-land choice servicing (N5) ---
+  // The active request is the head of pendingLandRequests (shock/karoo/
+  // scry-surveil). resolveLandChoice applies the answer and pops it.
+  const activeLandRequest = (gameState?.pendingLandRequests || [])[0] || null;
+  const handleLandChoice = (answer) => {
+    if (!activeLandRequest) return;
+    recordHistory();
+    setGameState(prev => resolveLandChoice(prev, (prev.pendingLandRequests || [])[0], answer));
+  };
+
+  // Intervention taxes ("unless you pay") aimed at the player — Rhystic-class.
+  // The request stores only names/costs; the registry entry is looked back up
+  // here so undo's JSON snapshots stay function-free.
+  const activeTaxRequest = (gameState?.pendingTaxRequests || [])[0] || null;
+  const handleTaxChoice = (answer) => {
+    if (!activeTaxRequest) return;
+    const entry = getInterventionByName(activeTaxRequest.cardName);
+    if (!entry) { // registry drifted — just clear the request
+      setGameState(prev => ({ ...prev, pendingTaxRequests: (prev.pendingTaxRequests || []).slice(1) }));
+      return;
+    }
+    const iv = entry.intervention;
+    const beneficiary = activeTaxRequest.listenerController;
+
+    if (answer === 'pay') {
+      const state = gameStateRef.current || gameState;
+      const payment = solveManaPayment(iv.cost, state.playerManaPool, state.playerBattlefield || [], 0, playerSolveCtx(state));
+      if (!payment.ok) {
+        notifyRule(`You can't pay {${iv.cost.generic}} right now — ${payment.reason || 'not enough mana'}.`);
+        return; // modal stays open; the player can still Decline
+      }
+      recordHistory();
+      setGameState(prev => {
+        let updated = { ...prev, pendingTaxRequests: (prev.pendingTaxRequests || []).slice(1) };
+        const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
+        updated.playerBattlefield = prev.playerBattlefield.map(c =>
+          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        const newPool = { ...prev.playerManaPool };
+        MANA_COLORS.forEach(color => {
+          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
+        });
+        updated.playerManaPool = newPool;
+        updated.logHistory = [...updated.logHistory, `PLAYER pays {${iv.cost.generic}} for "${activeTaxRequest.cardName}".`];
+        updated = applyTapPlanSacrifices(updated, payment.tapPlan, 'player', { tokensData });
+        return applyEnactorMutations(updated, iv.onPay({ controller: beneficiary }), beneficiary, null);
+      });
+    } else {
+      recordHistory();
+      setGameState(prev => {
+        const updated = {
+          ...prev,
+          pendingTaxRequests: (prev.pendingTaxRequests || []).slice(1),
+          logHistory: [...prev.logHistory, `PLAYER declines to pay for "${activeTaxRequest.cardName}".`]
+        };
+        return applyEnactorMutations(updated, iv.onDecline({ controller: beneficiary }), beneficiary, null);
+      });
+    }
+  };
+
+  // Ward {N} (0.2.2 Q4): the player targeted a warded permanent — pay the
+  // ward cost and the target lands as if clicked; decline and the spell
+  // fizzles (never reaches the stack). The stashed target + targeting shape
+  // ride on the request so undo snapshots stay serializable-by-card.
+  const activeWardRequest = (gameState?.pendingWardRequests || [])[0] || null;
+  const handleWardChoice = (answer) => {
+    if (!activeWardRequest) return;
+    const { cost, sourceName, targetCard, pendingTargeting } = activeWardRequest;
+    const clearRequest = (prev) => ({
+      ...prev,
+      pendingWardRequests: (prev.pendingWardRequests || []).slice(1)
+    });
+
+    if (answer === 'pay') {
+      const state = gameStateRef.current || gameState;
+      const payment = solveManaPayment(cost, state.playerManaPool, state.playerBattlefield || [], 0, playerSolveCtx(state));
+      if (!payment.ok) {
+        notifyRule(`You can't pay {${cost.generic}} for the Ward right now — ${payment.reason || 'not enough mana'}.`);
+        return; // modal stays open; Decline still available
+      }
+      recordHistory();
+      setGameState(prev => {
+        let updated = clearRequest(prev);
+        const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
+        updated.playerBattlefield = prev.playerBattlefield.map(c =>
+          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        const newPool = { ...prev.playerManaPool };
+        MANA_COLORS.forEach(color => {
+          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
+        });
+        updated.playerManaPool = newPool;
+        updated.logHistory = [...updated.logHistory, `PLAYER pays Ward {${cost.generic}} — ${sourceName} may target "${activeWardRequest.cardName}".`];
+        return applyTapPlanSacrifices(updated, payment.tapPlan, 'player', { tokensData });
+      });
+      // Complete the targeting now that ward is paid
+      completeTargeting(pendingTargeting, targetCard);
+      return;
+    }
+
+    // Decline: the spell/ability is countered by the ward
+    recordHistory();
+    setGameState(prev => ({
+      ...clearRequest(prev),
+      logHistory: [...prev.logHistory, `[Ward] PLAYER declines to pay {${cost.generic}} — ${sourceName} is countered by "${activeWardRequest.cardName}"'s Ward.`]
+    }));
+  };
+  const handleZoneReturn = (card, to) => {
+    if (!zoneBrowser || !sandboxMode || zoneBrowser.side !== 'player') return;
+    recordHistory();
+    setGameState(prev => {
+      const moved = moveCardBetweenZones(prev, card.instanceId, zoneBrowser.zoneName, to, 'player');
+      if (moved === prev) return prev;
+      const dest = to === 'hand' ? 'Hand' : 'Battlefield';
+      return {
+        ...moved,
+        logHistory: [...moved.logHistory, `Sandbox: PLAYER returns "${card.name}" from the ${zoneBrowser.zoneName} to the ${dest}.`]
+      };
+    });
+  };
+
+  // Graveyard pick completion (0.2.2 Q5; generalised 0.3.1 S3). The chosen
+  // card returns to the battlefield or to hand; Reanimate's life cost applies
+  // where printed.
+  const handleReanimatePickComplete = (pickedCard) => {
+    if (!reanimatePick) return;
+    const { sourceCardName, lifePerMv, gainPerMv, attachSource, sourceCardId, destination = 'battlefield' } = reanimatePick;
+    recordHistory();
+    setReanimatePick(null);
+    setGameState(prev => {
+      const lifeCost = lifePerMv ? (pickedCard.cmc || 0) : 0;
+      // 0.7.4 T2 — the gain twin, computed from the PICK the same way the
+      // cost is: Sister Hospitaller returning a mana-value-3 creature gains 3.
+      const lifeGain = gainPerMv ? (pickedCard.cmc || 0) : 0;
+      const mutations = [
+        { type: 'LOG_MESSAGE', message: `"${sourceCardName}": PLAYER returns "${pickedCard.name}" from their graveyard to ${destination === 'hand' ? 'their hand' : 'the battlefield'}.` },
+        { type: 'MOVE_CARD', cardId: pickedCard.instanceId, to: destination, controller: 'player' }
+      ];
+      if (lifeCost > 0) {
+        mutations.push({ type: 'CHANGE_LIFE', target: 'Player', amount: -lifeCost });
+      }
+      if (lifeGain > 0) {
+        mutations.push(
+          { type: 'CHANGE_LIFE', target: 'Player', amount: lifeGain },
+          { type: 'LOG_MESSAGE', message: `"${sourceCardName}": PLAYER gains ${lifeGain} life.` });
+      }
+      const applied = applyEnactorMutations(prev, mutations, 'player', null);
+      // 0.7.7 W3 — Necromancy attaches ITSELF to the creature it just
+      // returned. Done after the move so the host is on the battlefield to
+      // attach to, and stamped the way every other attach is
+      // (attachedTo + attachedToName), so the orphan sweep and every
+      // host-bound trigger read it correctly.
+      if (!attachSource || !sourceCardId) return applied;
+      const host = (applied.playerBattlefield || []).find(c => c.instanceId === pickedCard.instanceId);
+      if (!host) return applied;
+      return {
+        ...applied,
+        playerBattlefield: (applied.playerBattlefield || []).map(c =>
+          c.instanceId === sourceCardId
+            ? { ...c, attachedTo: host.instanceId, attachedToName: host.name }
+            : c),
+        logHistory: [...applied.logHistory,
+          `[Aura] "${sourceCardName}" attaches to "${host.name}".`]
+      };
+    });
+  };
+
+  // --- PREMIUM MTG COMBAT CORE HANDLERS ---
+
+  const handleDeclareAttacker = (cardId, side, walkerId = undefined) => {
+    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+
+    // Legality gate only when declaring (cancelling an attack is always allowed).
+    // Checked before the reducer so the refusal can raise a toast.
+    const currentCard = (gameStateRef.current || gameState)?.[fieldKey]?.find(c => c.instanceId === cardId);
+    if (currentCard && !currentCard.attacking && !sandboxMode) {
+      // 0.7.15 ZK / CR 508.1 — the STEP, before the creature. Checked first
+      // because declaring early TAPS the creature and beginCombat then discards
+      // the declaration without untapping it: the refusal has to come before
+      // any state is touched. Cancelling stays unguarded — it is inside the
+      // `!attacking` branch — so a player can always back out.
+      const live = gameStateRef.current || gameState;
+      if (!canDeclareAttackersIn(live, side)) {
+        notifyRule(`Attackers are declared in the declare attackers step — this is ${labelOf(live.currentPhase)}.`);
+        return;
+      }
+      // 0.6.3 — with the statics map, so an Equipment's granted haste counts.
+      const legality = canDeclareAttacker(currentCard, computeStatics(gameStateRef.current || gameState));
+      if (!legality.ok) {
+        notifyRule(legality.reason);
+        return;
+      }
+    }
+
+    // 0.4.2 Y4 — attack taxes (Propaganda, Ghostly Prison). Charged per
+    // creature as it is declared, which is exactly what "for each creature
+    // they control that's attacking you" means, and is a natural fit for a UI
+    // that declares attackers one at a time. Cancelling an attack refunds
+    // nothing, because in the real rules the cost was already paid.
+    let taxPayment = null;
+    if (currentCard && !currentCard.attacking && !sandboxMode) {
+      const st = gameStateRef.current || gameState;
+      const tax = attackTaxFor(st, side === 'player' ? 'ai' : 'player');
+      if (tax > 0) {
+        const poolKey = side === 'player' ? 'playerManaPool' : 'aiManaPool';
+        const fieldK = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+        // The attacker itself is about to tap; it can't also pay for its own
+        // attack, the same reasoning `manaSourcesFor` applies to abilities.
+        const sources = (st[fieldK] || []).filter(c => c.instanceId !== cardId);
+        const cost = parseManaCost(`{${tax}}`);
+        const solveCtx = side === 'player'
+          ? playerSolveCtx(st)
+          : { battlefield: st[fieldK] || [], staticsMap: computeStatics(st) };
+        // Prefer NON-CREATURE sources. The solver is indifferent between a
+        // Forest and a Llanowar Elves, but tapping the Elves to attack with
+        // the Bears silently disables a second attacker — legal, and a
+        // terrible choice nobody would make by hand. Falls back to the full
+        // list, so this only ever changes WHICH sources pay, never whether
+        // the attack is possible.
+        const nonCreature = sources.filter(c => !/creature/i.test(c.typeLine || ''));
+        taxPayment = solveManaPayment(cost, st[poolKey], nonCreature, 0, solveCtx);
+        if (!taxPayment.ok) {
+          taxPayment = solveManaPayment(cost, st[poolKey], sources, 0, solveCtx);
+        }
+        if (!taxPayment.ok) {
+          const names = attackTaxSources(st, side === 'player' ? 'ai' : 'player')
+            .map(c => `"${c.name}"`).join(', ');
+          notifyRule(`${currentCard.name} can't attack — ${names} taxes each attacker {${tax}}, and you can't pay it.`);
+          return;
+        }
+      }
+    }
+
+    // 0.3.0 R5: when the defender controls planeswalkers, the attacker has to
+    // say what it is attacking. Only asked when a walker is actually there, so
+    // ordinary games play exactly as before.
+    if (walkerId === undefined && currentCard && !currentCard.attacking) {
+      const st = gameStateRef.current || gameState;
+      const defenderField = side === 'player' ? st.aiBattlefield : st.playerBattlefield;
+      const walkers = planeswalkersOn(defenderField);
+      if (walkers.length > 0) {
+        setAttackTarget({ cardId, side, attackerName: currentCard.name, walkers });
+        return;
+      }
+    }
+
+    recordHistory();
+    setGameState(prev => {
+      const card = prev[fieldKey].find(c => c.instanceId === cardId);
+      if (!card) return prev;
+
+      const isNowAttacking = !card.attacking;
+      // 0.6.3 — granted vigilance counts too, or the creature an Equipment
+      // just gave vigilance to still taps when it attacks.
+      const hasVigilance = hasKeywordWithStatics(card, 'vigilance', computeStatics(prev));
+      
+      const updatedField = prev[fieldKey].map(c => {
+        if (c.instanceId === cardId) {
+          let nextTapped = c.tapped;
+          if (isNowAttacking && !hasVigilance) {
+            nextTapped = true;
+          } else if (!isNowAttacking && !hasVigilance) {
+            // Restore tap state if cancelling attack in sandbox
+            nextTapped = false;
+          }
+          return {
+            ...c,
+            attacking: isNowAttacking,
+            attackingWalkerId: isNowAttacking ? (walkerId || undefined) : undefined,
+            tapped: nextTapped,
+            blocking: null,
+            blockedBy: []
+          };
+        }
+        return c;
+      });
+
+      const actionStr = isNowAttacking ? 'declares attacking' : 'cancels attack of';
+      const defenderField = side === 'player' ? prev.aiBattlefield : prev.playerBattlefield;
+      const walkerName = walkerId
+        ? (defenderField || []).find(c => c.instanceId === walkerId)?.name
+        : null;
+
+      const taxLogs = [];
+      let taxedField = updatedField;
+      let taxedPool = prev[side === 'player' ? 'playerManaPool' : 'aiManaPool'];
+      // 0.4.2 Y4 — spend the attack tax. Mana is conserved (rule 6a): the
+      // solver told us what CAN pay and what that COSTS, and both halves are
+      // applied here — sources tapped, pool debited by poolSpend, leftover
+      // returned.
+      if (taxPayment?.ok) {
+        const tappedIds = new Set((taxPayment.tapPlan || []).map(t => t.instanceId));
+        taxedField = updatedField.map(c =>
+          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        const pool = { ...taxedPool };
+        MANA_COLORS.forEach(color => {
+          pool[color] = Math.max(0, (pool[color] || 0) - (taxPayment.poolSpend?.[color] || 0)) + (taxPayment.leftover?.[color] || 0);
+        });
+        taxedPool = pool;
+        if ((taxPayment.tapPlan || []).length > 0) {
+          taxLogs.push(`[Attack tax] ${side.toUpperCase()} taps ${taxPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to attack with "${card.name}".`);
+        } else {
+          taxLogs.push(`[Attack tax] ${side.toUpperCase()} pays the attack tax for "${card.name}".`);
+        }
+      }
+
+      let next = {
+        ...prev,
+        [fieldKey]: taxedField,
+        [side === 'player' ? 'playerManaPool' : 'aiManaPool']: taxedPool,
+        logHistory: [...prev.logHistory,
+          `Combat: ${side.toUpperCase()} ${actionStr} "${card.name}"${walkerName ? ` → attacking "${walkerName}"` : ''}`,
+          ...taxLogs]
+      };
+      // 0.7.3 review — the 11th applier site. The player-side tax solve goes
+      // through playerSolveCtx, whose second pass can stamp a Treasure; a
+      // stamped entry left un-consumed here was FREE tax mana every combat.
+      if (taxPayment?.ok) {
+        next = applyTapPlanSacrifices(next, taxPayment.tapPlan, side, { tokensData });
+      }
+      // 'attack' event on a fresh declaration (not on cancel)
+      if (isNowAttacking) {
+        const attacker = updatedField.find(c => c.instanceId === cardId);
+        const res = emitEvent(next, { type: 'attack', controller: side, subject: attacker }, { tokensData });
+        next = res.state;
+        res.fired.forEach(n => toast(`Attack trigger: "${n}" resolves.`, 'trigger'));
+      }
+      return next;
+    });
+  };
+
+  const handleBlockAttacker = (blockerId, attackerId) => {
+    recordHistory();
+    setGameState(prev => {
+      const isPlayerBlocker = prev.playerBattlefield.some(c => c.instanceId === blockerId);
+      const blockerFieldKey = isPlayerBlocker ? 'playerBattlefield' : 'aiBattlefield';
+      const attackerFieldKey = isPlayerBlocker ? 'aiBattlefield' : 'playerBattlefield';
+
+      const blocker = prev[blockerFieldKey].find(c => c.instanceId === blockerId);
+      const attacker = prev[attackerFieldKey].find(c => c.instanceId === attackerId);
+
+      if (!blocker || !attacker) return prev;
+
+      // Refuse an illegal block HERE, where the player is making it — not
+      // three clicks later at "Resolve Damage & Clash". Reported live: a
+      // single creature was allowed to block a menace attacker, logged as a
+      // successful block, and only rejected at damage time by an alert() that
+      // never reached the game log. Sits inside handleBlockAttacker rather
+      // than the click handler so the scripted path gets it too.
+      const declErr = blockDeclarationError(attacker, blocker, {
+        currentBlockerIds: attacker.blockedBy || [],
+        sideCreatures: prev[blockerFieldKey],
+        // 0.6.0 E6 — a statics-granted "can't be blocked" (Aqueous Form on
+        // the attacker) must refuse the block at declaration too.
+        staticsMap: computeStatics(prev),
+        // 0.7.1 Q6 — landwalk is not a property of the two creatures alone.
+        // The BLOCKER's own battlefield is the defending player's board.
+        defendingField: prev[blockerFieldKey]
+      });
+      if (declErr) {
+        toast(declErr, 'error');
+        return {
+          ...prev,
+          logHistory: [...prev.logHistory, `Combat: illegal block refused — ${declErr}`]
+        };
+      }
+
+      // Update blocker
+      const updatedBlockers = prev[blockerFieldKey].map(c => {
+        if (c.instanceId === blockerId) {
+          return { ...c, blocking: attackerId };
+        }
+        return c;
+      });
+
+      // Update attacker
+      const updatedAttackers = prev[attackerFieldKey].map(c => {
+        if (c.instanceId === attackerId) {
+          const blockedBy = c.blockedBy || [];
+          if (!blockedBy.includes(blockerId)) {
+            return { ...c, blockedBy: [...blockedBy, blockerId] };
+          }
+        }
+        return c;
+      });
+
+      return {
+        ...prev,
+        [blockerFieldKey]: updatedBlockers,
+        [attackerFieldKey]: updatedAttackers,
+        logHistory: [...prev.logHistory, `Combat: "${blocker.name}" blocks "${attacker.name}"`]
+      };
+    });
+  };
+
+  const handleCancelBlock = (blockerId) => {
+    recordHistory();
+    setGameState(prev => {
+      const isPlayerBlocker = prev.playerBattlefield.some(c => c.instanceId === blockerId);
+      const blockerFieldKey = isPlayerBlocker ? 'playerBattlefield' : 'aiBattlefield';
+      const attackerFieldKey = isPlayerBlocker ? 'aiBattlefield' : 'playerBattlefield';
+
+      const blocker = prev[blockerFieldKey].find(c => c.instanceId === blockerId);
+      if (!blocker || !blocker.blocking) return prev;
+
+      const attackerId = blocker.blocking;
+      const attacker = prev[attackerFieldKey].find(c => c.instanceId === attackerId);
+
+      const updatedBlockers = prev[blockerFieldKey].map(c => {
+        if (c.instanceId === blockerId) {
+          return { ...c, blocking: null };
+        }
+        return c;
+      });
+
+      const updatedAttackers = prev[attackerFieldKey].map(c => {
+        if (c.instanceId === attackerId) {
+          return { ...c, blockedBy: (c.blockedBy || []).filter(id => id !== blockerId) };
+        }
+        return c;
+      });
+
+      const attackerName = attacker ? attacker.name : 'Unknown';
+
+      return {
+        ...prev,
+        [blockerFieldKey]: updatedBlockers,
+        [attackerFieldKey]: updatedAttackers,
+        logHistory: [...prev.logHistory, `Combat: "${blocker.name}" stops blocking "${attackerName}"`]
+      };
+    });
+  };
+
+  const handleBlockTargetSelected = (targetAttackerId) => {
+    if (!activeBlockingCreatureId) return;
+    // Clicking the armed blocker again backs out of the pick, which is the
+    // only way to change your mind without assigning something first.
+    if (targetAttackerId === activeBlockingCreatureId) {
+      setActiveBlockingCreatureId(null);
+      return;
+    }
+
+    const isBlockerPlayer = gameState.playerBattlefield.some(c => c.instanceId === activeBlockingCreatureId);
+    const ownField = isBlockerPlayer ? gameState.playerBattlefield : gameState.aiBattlefield;
+    const enemyField = isBlockerPlayer ? gameState.aiBattlefield : gameState.playerBattlefield;
+    const clicked = [...ownField, ...enemyField].find(c => c.instanceId === targetAttackerId);
+    if (!clicked) return;
+
+    // SAME SIDE. Reported live: with a blocker pending, every click on the
+    // board was read as choosing an attacker, so clicking one of your OWN
+    // creatures answered "You can only block creatures that are currently
+    // attacking!" — an error about the wrong thing entirely, and the message
+    // that made the original Harald report so confusing to read back.
+    //
+    // Clicking your own creature is not a mistake worth an error: it is what
+    // you do when you meant to assign a different blocker. So switch to it,
+    // the way Arena does, and only say something when it cannot block at all.
+    if (ownField.some(c => c.instanceId === targetAttackerId)) {
+      // 0.7.12 Z7 — through the statics map: a permanent that a static has
+      // stopped being a creature is a land or a rock for this purpose.
+      const isCreature = effectiveTypeLine(clicked, computeStatics(gameState))
+        .toLowerCase().includes('creature');
+      if (!isCreature) return;      // a land or rock: just ignore the click
+      if (clicked.blocking) {
+        handleCancelBlock(targetAttackerId);
+        setActiveBlockingCreatureId(null);
+        return;
+      }
+      setActiveBlockingCreatureId(targetAttackerId);
+      addLog(`System: Select an attacking creature for "${clicked.name}" to block.`);
+      return;
+    }
+
+    // Opposing side: it has to actually be attacking.
+    if (!clicked.attacking) {
+      const blockerName = ownField.find(c => c.instanceId === activeBlockingCreatureId)?.name || 'That creature';
+      addLog(`System: "${clicked.name}" is not attacking, so "${blockerName}" cannot block it.`);
+      toast(`"${clicked.name}" is not attacking.`, 'info');
+      return;   // keep the blocker armed rather than silently dropping the pick
+    }
+
+    handleBlockAttacker(activeBlockingCreatureId, targetAttackerId);
+    setActiveBlockingCreatureId(null);
+  };
+
+  const handleAiDeclareBlockers = () => {
+    recordHistory();
+    setGameState(prev => {
+      let updatedAiBattlefield = prev.aiBattlefield.map(c => ({ ...c }));
+      let updatedPlayerBattlefield = prev.playerBattlefield.map(c => ({ ...c, blockedBy: c.blockedBy || [] }));
+      const logs = [...prev.logHistory, "AI is declaring blockers..."];
+
+      // 0.7.12 Z7 — creature-ness read through the statics map, so a permanent
+      // a static has stopped BEING a creature is not offered as a blocker.
+      // Reported live: Arixmethes, Slumbering Isle — "isn't a creature as long
+      // as it has a slumber counter on it" — blocked a Fyndhorn Elves as a
+      // 12/12. The map is computed once here and handed to assignAiBlocks
+      // below, which was already building its own.
+      const blockStatics = computeStatics(prev);
+      const potentialBlockers = updatedAiBattlefield.filter(c => 
+        !c.tapped && 
+        effectiveTypeLine(c, blockStatics).toLowerCase().includes('creature') && 
+        !c.attacking && 
+        !c.blocking
+      );
+
+      const playerAttackers = updatedPlayerBattlefield.filter(c => c.attacking);
+
+      if (playerAttackers.length === 0) {
+        logs.push("AI: No attackers declared by player to block.");
+        return prev;
+      }
+
+      if (potentialBlockers.length === 0) {
+        logs.push("AI: No untapped creatures available to block.");
+        return prev;
+      }
+
+      // 0.6.3 H5 — the assignment lives in services/combat.js now, behind the
+      // same predicates the damage step re-checks it with. It used to decide
+      // legality here with `rulesText.includes('flying'|'reach'|'menace')`,
+      // which 0.6.3 H1 turned into a hard stall: under Eldrazi Monument the AI
+      // blocked two fliers with ground Bears and the damage step then refused
+      // blocks the PLAYER never made.
+      const { assignments: attackerBlockers, logs: blockLogs } = assignAiBlocks({
+        attackers: playerAttackers,
+        blockers: potentialBlockers,
+        aiLife: prev.aiLife,
+        staticsMap: blockStatics,
+        // 0.7.1 Q6 — the AI is the defending player here, so landwalk reads its
+        // WHOLE battlefield and not just the creatures it could block with.
+        // `potentialBlockers` is filtered to untapped creatures; a Swamp is
+        // neither, and swampwalk is about the Swamp.
+        defendingField: prev.aiBattlefield
+      });
+      logs.push(...blockLogs);
+
+      // Update AI battlefield blockers list
+      updatedAiBattlefield = updatedAiBattlefield.map(c => {
+        let blockingAttackerId = null;
+        for (const [attackerId, blockerIds] of Object.entries(attackerBlockers)) {
+          if (blockerIds.includes(c.instanceId)) {
+            blockingAttackerId = attackerId;
+            break;
+          }
+        }
+        return { ...c, blocking: blockingAttackerId };
+      });
+
+      // Update Player battlefield blockedBy lists
+      updatedPlayerBattlefield = updatedPlayerBattlefield.map(c => {
+        const blockers = attackerBlockers[c.instanceId] || [];
+        return { ...c, blockedBy: blockers };
+      });
+
+      return {
+        ...prev,
+        aiBattlefield: updatedAiBattlefield,
+        playerBattlefield: updatedPlayerBattlefield,
+        logHistory: logs
+      };
+    });
+  };
+
+  // `damageOrder` is the player's CR 510.1c answer (0.4.3 Z2), or null on the
+  // first pass. It is normalised rather than trusted: this is wired to an
+  // onClick, and React hands a click handler its SYNTHETIC EVENT as the first
+  // argument — which is truthy, so `if (!damageOrder)` silently concluded the
+  // player had already answered and resolved combat with the old heuristic.
+  // The call site passes no argument now; this guard is what stops the next
+  // one reintroducing it, because the failure is invisible (combat simply
+  // resolves, correctly-looking, having skipped a rules prompt).
+  const handleResolveCombatDamage = (maybeOrder = null) => {
+    const damageOrder = (maybeOrder && typeof maybeOrder === 'object' && !maybeOrder.nativeEvent && !maybeOrder.target)
+      ? maybeOrder
+      : null;
+    // Validate blocks before resolving combat damage!
+    const allPlayerAttackers = gameState.playerBattlefield.filter(c => c.attacking);
+    const allAiAttackers = gameState.aiBattlefield.filter(c => c.attacking);
+    
+    // The same predicates the DECLARATION check uses (services/combat.js), so
+    // the two can never disagree about what is legal. They also replace a raw
+    // `rulesText.includes('menace')`, which fired on any card that merely
+    // mentions the word.
+    const blockErrors = [];
+    const resolveStatics = computeStatics(gameState);   // E6: granted evasion
+    const checkSide = (attackers, blockerField, label) => {
+      attackers.forEach(attacker => {
+        const blockerIds = attacker.blockedBy || [];
+        const menace = menaceError(attacker, blockerIds.length, resolveStatics);
+        if (menace) blockErrors.push(`${label} ${menace}`);
+        blockerIds.forEach(blockerId => {
+          const blocker = blockerField.find(c => c.instanceId === blockerId);
+          if (!blocker) return;
+          const pair = blockPairError(attacker, blocker, resolveStatics, { defendingField: blockerField });
+          if (pair) blockErrors.push(`${label} ${pair}`);
+        });
+      });
+    };
+    checkSide(allPlayerAttackers, gameState.aiBattlefield, 'Your');
+    checkSide(allAiAttackers, gameState.playerBattlefield, "AI's");
+
+    if (blockErrors.length > 0) {
+      // Into the GAME LOG as well as the alert. The alert was the only place
+      // this reason ever appeared, so it was absent from every debug capture —
+      // which is precisely why the Harald report could not be diagnosed from
+      // the log the player saved.
+      setGameState(prev => ({
+        ...prev,
+        logHistory: [...prev.logHistory,
+          ...blockErrors.map(e => `Combat: illegal block — ${e}`),
+          'Combat: damage not resolved. Correct the blocks and try again.']
+      }));
+      toast(blockErrors[0], 'error');
+      alert(`Illegal Blocks Declared:\n\n${blockErrors.join('\n')}\n\nPlease correct the blocks before resolving combat damage.`);
+      return;
+    }
+
+    // 0.4.3 Z2 / CR 510.1c — the ATTACKING player orders the blockers. Asked
+    // only for the PLAYER's own multi-blocked attackers, and only once (the
+    // modal calls back in with an order, which is what breaks the recursion).
+    // The AI keeps the ascending-lethal heuristic: it is the attacking player
+    // for its own creatures and needs an answer without a prompt.
+    if (!damageOrder) {
+      const needOrder = multiBlockedAttackers(allPlayerAttackers, gameState.aiBattlefield);
+      if (needOrder.length > 0) {
+        setDamageOrderPrompt({ assignments: needOrder, statics: computeStatics(gameState) });
+        return;
+      }
+    }
+
+    recordHistory();
+    setGameState(prev => {
+      let updatedPlayerLife;
+      let updatedAiLife;
+      let playerField = prev.playerBattlefield.map(c => ({ ...c, blockedBy: c.blockedBy || [] }));
+      let aiField = prev.aiBattlefield.map(c => ({ ...c, blockedBy: c.blockedBy || [] }));
+      
+      const playerGrave = [...prev.playerGraveyard];
+      const aiGrave = [...prev.aiGraveyard];
+      
+      const logs = [...prev.logHistory, "--- Resolving Combat Damage ---"];
+
+      const playerCreaturesToDestroy = new Set();
+      const aiCreaturesToDestroy = new Set();
+
+      // Commander combat damage tracking (21+ from one commander = loss)
+      const cmdDamage = {
+        player: { ...(prev.commanderDamage?.player || {}) },
+        ai: { ...(prev.commanderDamage?.ai || {}) }
+      };
+      const recordCommanderDamage = (attacker, defenderSide, amount) => {
+        if (!attacker.isCommander || amount <= 0) return;
+        cmdDamage[defenderSide][attacker.instanceId] =
+          (cmdDamage[defenderSide][attacker.instanceId] || 0) + amount;
+        logs.push(`Commander damage: "${attacker.name}" has dealt ${cmdDamage[defenderSide][attacker.instanceId]}/21 total to ${defenderSide.toUpperCase()}.`);
+      };
+
+      // Keyword-aware resolution (first/double strike, deathtouch, trample,
+      // lifelink, indestructible) via the pure combat service. Statics (lords,
+      // anthems, equipment) computed once per combat and shared both ways.
+      const combatStatics = computeStatics(prev);
+      const playerCombat = resolveCombatSide({
+        attackers: playerField.filter(c => c.attacking),
+        defenders: aiField,
+        statics: combatStatics,
+        // The player's CR 510.1c answer. Null on every combat with no
+        // multi-blocked attacker, which is nearly all of them.
+        damageOrder
+      });
+      const aiCombat = resolveCombatSide({
+        attackers: aiField.filter(c => c.attacking),
+        defenders: playerField,
+        statics: combatStatics
+      });
+
+      playerCombat.events.forEach(e => logs.push(`Combat: ${e}`));
+      aiCombat.events.forEach(e => logs.push(`Combat: ${e}`));
+
+      updatedAiLife = Math.max(0, prev.aiLife + aiCombat.attackerLifeGain + playerCombat.defenderLifeGain - playerCombat.damageToDefender);
+      updatedPlayerLife = Math.max(0, prev.playerLife + playerCombat.attackerLifeGain + aiCombat.defenderLifeGain - aiCombat.damageToDefender);
+      // 0.7.17 — ONE ledger line per side: damage taken AND life gained, with
+      // the single life total they add up to. Two separate lines each printed
+      // the final total while naming one component, so neither closed.
+      //
+      // A side draws lifelink from BOTH halves — its own attackers, and its own
+      // blockers sitting in the opponent's half — which is the same pairing the
+      // life arithmetic directly above uses, kept next to it so the two cannot
+      // drift. The formatter is in services/combat.js so the strings are
+      // testable; nothing in this file is.
+      [
+        { label: 'AI', damage: playerCombat.damageToDefender, newLife: updatedAiLife,
+          gain: aiCombat.attackerLifeGain + playerCombat.defenderLifeGain,
+          sources: [...aiCombat.lifelinkBySource.filter(x => x.isAttacker),
+            ...playerCombat.lifelinkBySource.filter(x => !x.isAttacker)] },
+        { label: 'Player', damage: aiCombat.damageToDefender, newLife: updatedPlayerLife,
+          gain: playerCombat.attackerLifeGain + aiCombat.defenderLifeGain,
+          sources: [...playerCombat.lifelinkBySource.filter(x => x.isAttacker),
+            ...aiCombat.lifelinkBySource.filter(x => !x.isAttacker)] }
+      ].forEach(side => {
+        const line = combatLifeLine(side);
+        if (line) logs.push(line);
+      });
+
+      playerCombat.deadAttackers.forEach(id => playerCreaturesToDestroy.add(id));
+      aiCombat.deadDefenders.forEach(id => playerCreaturesToDestroy.add(id));
+      playerCombat.deadDefenders.forEach(id => aiCreaturesToDestroy.add(id));
+      aiCombat.deadAttackers.forEach(id => aiCreaturesToDestroy.add(id));
+
+      playerCombat.commanderDamage.forEach(entry =>
+        recordCommanderDamage({ isCommander: true, instanceId: entry.instanceId, name: entry.name }, 'ai', entry.amount));
+      aiCombat.commanderDamage.forEach(entry =>
+        recordCommanderDamage({ isCommander: true, instanceId: entry.instanceId, name: entry.name }, 'player', entry.amount));
+
+      // Move dead creatures to the graveyard; tokens cease to exist instead.
+      // Casualties are collected so the 'dies' event fires for each one after
+      // the combat state settles.
+      //
+      // 0.3.2 T2 / CR 400.3: the casualty's `side` is who CONTROLLED it (that
+      // is what the `dies` event reports), but the card itself goes to its
+      // OWNER's graveyard — a borrowed attacker that trades in combat goes
+      // home rather than into the borrower's yard.
+      const combatCasualties = [];
+      const buryCasualty = (c, side) => {
+        combatCasualties.push({ card: c, side });
+        if (c.isToken) {
+          logs.push(`System: token "${c.name}" dies and ceases to exist.`);
+          return;
+        }
+        const owner = ownerOf(c, side);
+        const grave = owner === 'player' ? playerGrave : aiGrave;
+        grave.push({
+          ...c,
+          tapped: false,
+          counters: 0,
+          attacking: false,
+          blocking: null,
+          blockedBy: [],
+          summoningSickness: true
+        });
+        logs.push(`System: "${c.name}" dies and is placed in ${owner === 'player' ? "Player's" : "AI's"} Graveyard.`);
+      };
+      const clearCombatFlags = (c) => ({ ...c, attacking: false, blocking: null, blockedBy: [] });
+
+      const finalPlayerField = [];
+      playerField.forEach(c => {
+        if (playerCreaturesToDestroy.has(c.instanceId)) buryCasualty(c, 'player');
+        else finalPlayerField.push(clearCombatFlags(c));
+      });
+
+      const finalAiField = [];
+      aiField.forEach(c => {
+        if (aiCreaturesToDestroy.has(c.instanceId)) buryCasualty(c, 'ai');
+        else finalAiField.push(clearCombatFlags(c));
+      });
+
+      logs.push("Combat damage resolved. All combat flags cleared.");
+
+      let next = {
+        ...prev,
+        // 0.4.0 W1: resolving damage IS the combat-damage step, so say so.
+        // The button still costs one click and the player still clicks Next
+        // to leave combat — W2 replaces that click with a priority pass, and
+        // this is the seam it hangs off.
+        currentPhase: isCombatStep(prev.currentPhase) ? 'combatDamage' : prev.currentPhase,
+        playerLife: updatedPlayerLife,
+        aiLife: updatedAiLife,
+        // 0.7.17 — and the LOSS is tracked, which it never was. This block
+        // writes life directly rather than emitting CHANGE_LIFE, so the tracker
+        // that applier maintains sat at zero through any amount of combat and
+        // every consumer read 0 after an alpha strike. Reproduced in a driven
+        // game: Davros made no Dalek and offered no choice after a connecting
+        // 3/3. `aiCombat` is the AI ATTACKING, so its damage is the player's
+        // loss, and vice versa.
+        lifeLostThisTurn: withCombatLifeLost(prev.lifeLostThisTurn, {
+          playerDamage: aiCombat.damageToDefender,
+          aiDamage: playerCombat.damageToDefender
+        }),
+        playerBattlefield: finalPlayerField,
+        aiBattlefield: finalAiField,
+        playerGraveyard: playerGrave,
+        aiGraveyard: aiGrave,
+        commanderDamage: cmdDamage,
+        logHistory: logs
+      };
+
+      // Planeswalkers that were attacked lose that much loyalty (0.3.0 R5).
+      // The SBA sweep below puts any walker at 0 into its graveyard.
+      const applyWalkerDamage = (entries, defendingSide) => {
+        if (!entries || entries.length === 0) return;
+        const fieldKey = defendingSide === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+        entries.forEach(({ instanceId, amount }) => {
+          const walker = (next[fieldKey] || []).find(c => c.instanceId === instanceId);
+          if (!walker) return;
+          next = {
+            ...next,
+            [fieldKey]: next[fieldKey].map(c =>
+              c.instanceId === instanceId ? damagePlaneswalker(c, amount) : c)
+          };
+          const left = loyaltyOf(next[fieldKey].find(c => c.instanceId === instanceId));
+          next.logHistory = [...next.logHistory,
+            `Combat: "${walker.name}" loses ${amount} loyalty (${left} remaining).`];
+        });
+      };
+      applyWalkerDamage(playerCombat.walkerDamage, 'ai');
+      applyWalkerDamage(aiCombat.walkerDamage, 'player');
+      // 0.7.6 V2 — state-based actions run AFTER the casualty events below,
+      // not here. Every other death site in the engine emits first and sweeps
+      // second (sba.js, and all three MOVE_CARD/damage/wipe appliers); combat
+      // was the one outlier, and the sweep it ran early DETACHES equipment —
+      // so by the time `dies` fired, Skullclamp had already lost the
+      // attachedTo that says whose death it watches. A leaves-the-battlefield
+      // trigger looks back at the board as it was (CR 603.10a), which is
+      // exactly what emitting first restores. Without this, V2a's host arm
+      // would turn Skullclamp's over-fire into permanent silence.
+
+      // "Deals combat damage to a player" triggers (e.g. Lathril's Elf Warriors).
+      // Registry-known cards resolve immediately; unknown cards with matching
+      // oracle text push a generic trigger onto the stack for the enactor.
+      const fireCombatDamageTriggers = (combat, controller, attackerField) => {
+        combat.playerDamageByAttacker.forEach(({ instanceId, amount }) => {
+          const attacker = attackerField.find(c => c.instanceId === instanceId);
+          if (!attacker) return;
+          // Unified event bus: registry-known → scripted mutations + toast;
+          // oracle-matched unknown → generic stack trigger for the enactor
+          const res = emitEvent(next, {
+            type: 'combatDamageToPlayer', controller, subject: attacker, payload: { damage: amount }
+          }, { tokensData });
+          next = res.state;
+          res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
+        });
+      };
+
+      fireCombatDamageTriggers(playerCombat, 'player', playerField);
+      fireCombatDamageTriggers(aiCombat, 'ai', aiField);
+
+      // 0.6.2 audit — the BATCH trigger: "whenever ONE OR MORE creatures you
+      // control deal combat damage to a player" (Grim Hireling, Grazilaxx).
+      // Fired once per side that connected, after the per-attacker loop above,
+      // because that loop fires per creature and no number of those makes one
+      // batch trigger. Three attackers connecting is one Treasure pair, not
+      // three.
+      const fireCombatBatch = (combat, controller) => {
+        if ((combat.playerDamageByAttacker || []).length === 0) return;
+        const res = emitEvent(next, { type: 'combatDamageBatch', controller }, { tokensData });
+        next = res.state;
+        res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
+      };
+      fireCombatBatch(playerCombat, 'player');
+      fireCombatBatch(aiCombat, 'ai');
+
+      // 'dies' events for every combat casualty (Blood Artist-class observers,
+      // "when ~ dies" self-triggers) — after the post-combat board settles.
+      //
+      // 0.7.6 V2 review — every casualty in one combat dies SIMULTANEOUSLY,
+      // and a leaves-the-battlefield trigger looks back at the board as it
+      // was (CR 603.10a). Emitting first is not enough on its own: the first
+      // casualty whose trigger applies mutations re-enters applyMutations,
+      // which ends in runStateBasedActions, whose orphan sweep DETACHES the
+      // equipment — so whether Skullclamp saw its own host die came down to
+      // which casualty happened to be processed first. The attachment map is
+      // snapshotted before the loop and restored before each emission, so
+      // every casualty's triggers read the same pre-combat bindings.
+      const attachSnapshot = new Map();
+      [...(next.playerBattlefield || []), ...(next.aiBattlefield || [])].forEach(c => {
+        if (c.attachedTo) attachSnapshot.set(c.instanceId, { attachedTo: c.attachedTo, attachedToName: c.attachedToName });
+      });
+      const restoreAttachments = (st) => {
+        if (attachSnapshot.size === 0) return st;
+        const patch = (field) => (field || []).map(c => {
+          const snap = attachSnapshot.get(c.instanceId);
+          return (snap && !c.attachedTo) ? { ...c, ...snap } : c;
+        });
+        return { ...st, playerBattlefield: patch(st.playerBattlefield), aiBattlefield: patch(st.aiBattlefield) };
+      };
+      combatCasualties.forEach(({ card: dead, side }) => {
+        // 0.6.6 L2 — through the one departure funnel: a combat casualty left the
+        // battlefield as well as died, and both halves have the same six sites.
+        const res = emitPermanentLeft(restoreAttachments(next), dead, side, { tokensData });
+        next = res.state;
+        res.fired.forEach(n => toast(`Death trigger: "${n}" resolves.`, 'trigger'));
+      });
+
+      // 0.7.6 V2 — NOW the board settles: state-based actions (which subsume
+      // the aura/equipment sweep and loop to a fixed point) run once the
+      // casualties' triggers have seen the board they died on.
+      next = runStateBasedActions(next);
+
+      return next;
+    });
+
+    setActiveBlockingCreatureId(null);
+  };
+
+  const handleDeclareAllAttackers = (side) => {
+    // 0.7.15 ZK / CR 508.1 — the same rule the per-card path gets. This panel is
+    // wrapped only in `isCombatStep`, so beginCombat, declareBlockers,
+    // combatDamage and endCombat all reached it — four steps in which a mass
+    // declaration taps the whole board and is then discarded.
+    const live = gameStateRef.current || gameState;
+    if (!sandboxMode && !canDeclareAttackersIn(live, side)) {
+      notifyRule(`Attackers are declared in the declare attackers step — this is ${labelOf(live.currentPhase)}.`);
+      return;
+    }
+    recordHistory();
+    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    setGameState(prev => {
+      // 0.6.3 — one statics map for the whole sweep: granted haste decides who
+      // is viable, granted vigilance decides who stays untapped.
+      const declareStatics = computeStatics(prev);
+      const newlyDeclared = [];
+      const updatedField = prev[fieldKey].map(c => {
+        if (!c.attacking && canDeclareAttacker(c, declareStatics).ok) {
+          const declared = {
+            ...c,
+            attacking: true,
+            tapped: hasKeywordWithStatics(c, 'vigilance', declareStatics) ? c.tapped : true,
+            blocking: null,
+            blockedBy: []
+          };
+          newlyDeclared.push(declared);
+          return declared;
+        }
+        return c;
+      });
+
+      // 0.6.3 — say what actually happened. "Declares ALL viable creatures as
+      // attackers" was logged unconditionally, so a board with nothing able to
+      // swing printed a confident line and changed nothing: the debug log for
+      // the Lightning Greaves bug shows it three times in a row with no
+      // attacker ever declared, which is what made the bug look like a UI
+      // freeze instead of a refused declaration.
+      const logs = [...prev.logHistory, newlyDeclared.length > 0
+        ? `Combat: ${side.toUpperCase()} declares ALL viable creatures as attackers: ${newlyDeclared.map(c => `"${c.name}"`).join(', ')}.`
+        : `Combat: ${side.toUpperCase()} has no creature able to attack right now.`];
+
+      let next = {
+        ...prev,
+        [fieldKey]: updatedField,
+        logHistory: logs
+      };
+      newlyDeclared.forEach(attacker => {
+        const res = emitEvent(next, { type: 'attack', controller: side, subject: attacker }, { tokensData });
+        next = res.state;
+        res.fired.forEach(n => toast(`Attack trigger: "${n}" resolves.`, 'trigger'));
+      });
+      return next;
+    });
+  };
+
+  const handleClearAttackers = (side) => {
+    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    setGameState(prev => {
+      const logs = [...prev.logHistory, `Combat: ${side.toUpperCase()} clears all declared attackers.`];
+      const clearStatics = computeStatics(prev);
+      const updatedField = prev[fieldKey].map(c => {
+        if (c.attacking) {
+          // 0.6.3 — the same answer the DECLARE path uses. This was a raw
+          // substring on the rules text, so it fired on any card that merely
+          // mentions the word and missed every granted vigilance.
+          const hasVigilance = hasKeywordWithStatics(c, 'vigilance', clearStatics);
+          return {
+            ...c,
+            attacking: false,
+            tapped: hasVigilance ? c.tapped : false,
+            blocking: null,
+            blockedBy: []
+          };
+        }
+        return c;
+      });
+
+      return {
+        ...prev,
+        [fieldKey]: updatedField,
+        logHistory: logs
+      };
+    });
+  };
+
+  const handleBattlefieldCardAction = (card, actionType, side) => {
+    if (gameState?.isSearchingLibrary) return;
+    const { instanceId } = card;
+
+    if (actionType === 'attack') {
+      handleDeclareAttacker(instanceId, side);
+    } else if (actionType === 'block') {
+      if (card.blocking) {
+        // Undo: an assignment is cancelled by clicking its blocker again, and
+        // the line disappears with it. Blocks stay editable right up until
+        // damage is resolved.
+        handleCancelBlock(instanceId);
+      } else if (activeBlockingCreatureId === instanceId) {
+        // Clicking the pending blocker again backs out of choosing a target,
+        // rather than re-arming the same pick and looking like nothing
+        // happened.
+        setActiveBlockingCreatureId(null);
+        addLog(`System: "${card.name}" is no longer being assigned to block.`);
+      } else {
+        setActiveBlockingCreatureId(instanceId);
+        addLog(`System: Select an attacking creature for "${card.name}" to block.`);
+      }
+    }
+  };
+
+  // Helper to split Lands and non-lands for beautiful clean tabletop columns
+  const filterBattlefield = (cards, landsOnly) => {
+    if (!cards || !Array.isArray(cards)) return [];
+    return cards.filter(c => {
+      if (!c) return false;
+      const isLand = (c.typeLine || '').toLowerCase().includes('land');
+      return landsOnly ? isLand : !isLand;
+    });
+  };
+
+  // --- Aura grouping (0.2.1 P4) ---
+  // Auras attached to a host permanent render nested beneath it, not as
+  // standalone cards. Curses (attachedToPlayer) stay in the top-level list on
+  // their controller's side (they sit on the battlefield per the real rule).
+  const isAttachedAura = (c) => isAura(c) && !!c.attachedTo;
+  // Attached equipment nests under its host exactly like an aura
+  const isAttachedEquipment = (c) => isEquipment(c) && !!c.attachedTo;
+  const aurasAttachedTo = (battlefield, hostId) =>
+    (battlefield || []).filter(c => (isAttachedAura(c) || isAttachedEquipment(c)) && c.attachedTo === hostId);
+  // Top-level permanents = everything EXCEPT auras/equipment attached to a host
+  const topLevel = (cards) => (cards || []).filter(c => !isAttachedAura(c) && !isAttachedEquipment(c));
+
+  // 0.4.3 — every declared block, as blocker → attacker, for the assignment
+  // lines. Read from BOTH battlefields because either side can be blocking.
+  // Derived during render rather than stored: `blocking` is already the single
+  // source of truth and a second copy would drift out of sync with cancels.
+  const blockAssignmentPairs = [
+    ...topLevel(playerBattlefield || []),
+    ...topLevel(aiBattlefield || [])
+  ]
+    .filter(c => c.blocking)
+    .map(c => ({ blockerId: c.instanceId, attackerId: c.blocking }));
+
+  // --- The action API (0.4.2 Y2b) -----------------------------------------
+  //
+  // A dev-only remote control so a scenario can be PLAYED without clicking.
+  // Setting up a board was only half the friction; casting, passing priority,
+  // paying a sacrifice and picking a target were all clicks too, and clicking
+  // from a harness meant dispatched MouseEvents, walking three DOM ancestors
+  // to find a card root, and disambiguating the same card name on the
+  // battlefield from the one inside a modal by z-index.
+  //
+  // THE RULE: every call here goes through the handler the UI already calls.
+  // This is a remote control, never a second implementation. A parallel cast
+  // path would verify code no player ever runs — and 0.4.2 Y1b found a bug
+  // that lived ONLY in this cast flow and that every unit test missed.
+  //
+  // Cards are addressed by NAME because that is how a scenario is written and
+  // how a person thinks; the first match in the named zone wins.
+  //
+  // Assigned during render rather than in an effect: the effect that publishes
+  // it to `window` lives above this component's early return (see devApiRef),
+  // and this is the standard latest-ref pattern the rest of this file already
+  // leans on for the same reason.
+  if (import.meta.env.DEV) {
+    const live = () => gameStateRef.current || gameState;
+    const find = (name, zone) => {
+      const hay = live()?.[zone] || [];
+      const hit = hay.find(c => c.name?.toLowerCase() === String(name).toLowerCase());
+      if (!hit) throw new Error(`No "${name}" in ${zone}. Present: ${hay.map(c => c.name).join(', ') || '(empty)'}`);
+      return hit;
+    };
+    // 0.7.2 R1 — a ghost (castable from another zone) must be playable by
+    // name too, or the harness cannot drive the new surface. Hand first, so
+    // a same-name hand copy keeps winning; the ghost is the fallback.
+    const findPlayable = (name) => {
+      const hand = live()?.playerHand || [];
+      const wanted = String(name).toLowerCase();
+      const hit = hand.find(c => c.name?.toLowerCase() === wanted);
+      if (hit) return hit;
+      const ghost = ghostHandEntries(live(), 'player')
+        .find(g => g.card.name?.toLowerCase() === wanted);
+      if (ghost) return ghost.card;
+      throw new Error(`No "${name}" in hand or castable from another zone. Holding: ${hand.map(c => c.name).join(', ') || '(empty)'}`);
+    };
+    const api = {
+      // — playing from hand, or a ghost castable from another zone —
+      cast: (name) => handlePlayerCastSpell(findPlayable(name)),
+      playLand: (name) => handlePlayerPlayLand(findPlayable(name)),
+      // 0.7.3 S8 — the drag-to-arrange write, by NAME, through the same
+      // handler the pointer drop calls. beforeName null moves to the end.
+      reorder: (name, beforeName = null) => {
+        const bf = live()?.playerBattlefield || [];
+        const dragged = bf.find(c => c.name?.toLowerCase() === String(name).toLowerCase());
+        if (!dragged) throw new Error(`No "${name}" on your battlefield.`);
+        let beforeId = null;
+        if (beforeName != null) {
+          const before = bf.find(c => c.name?.toLowerCase() === String(beforeName).toLowerCase());
+          if (!before) throw new Error(`No "${beforeName}" on your battlefield.`);
+          beforeId = before.instanceId;
+        }
+        handleReorderBattlefield(dragged.instanceId, beforeId);
+      },
+      castCommander: () => handlePlayerCastCommander(),
+      // — the board —
+      activate: (name) => handlePlayerActivateAbility(find(name, 'playerBattlefield')),
+      tap: (name) => handleCardTapToggle(find(name, 'playerBattlefield').instanceId, 'player'),
+      attack: (...names) => names.forEach(n =>
+        handleDeclareAttacker(find(n, 'playerBattlefield').instanceId, 'player')),
+      block: (blocker, attacker) => handleBlockAttacker(
+        find(blocker, 'playerBattlefield').instanceId,
+        find(attacker, 'aiBattlefield').instanceId),
+      // — priority and phases —
+      pass: () => passPriorityFor('player', { manual: true }),
+      passUntilResolved: () => passUntilResolved(),
+      nextStep: () => handleProgressPhase(),
+      // — servicing whatever prompt is open —
+      target: (name, side = 'ai') => {
+        const zone = side === 'ai' ? 'aiBattlefield' : 'playerBattlefield';
+        handleTargetSelected(find(name, zone), side);
+      },
+      // Services whichever cost picker is open — a spell's additional cost
+      // (Y1b) or an activated/mana ability's (R2, Y1c). They are different
+      // prompts with different handlers, and a harness should not have to know
+      // which one it tripped.
+      payCost: (...names) => {
+        const choice = castCostChoice || abilityCostChoice;
+        if (!choice) throw new Error('No cost prompt is open.');
+        const pool = choice.candidates || [];
+        const ids = names.map(n => {
+          const hit = pool.find(c => c.name?.toLowerCase() === String(n).toLowerCase());
+          if (!hit) throw new Error(`"${n}" is not a legal choice. Offered: ${pool.map(c => c.name).join(', ') || '(none)'}`);
+          return hit.instanceId;
+        });
+        if (castCostChoice) handleCompleteCastCost({ selectedInstanceIds: ids });
+        else handleAbilityCostChosen(ids);
+      },
+      // Services whichever modal prompt is open — the cast-time choice
+      // (0.5.2, before targeting) or the legacy resolution-time one.
+      chooseModes: (...indices) => {
+        if (payGatePrompt) return handleCompletePayGate({ selectedIndices: indices });
+        if (mayGatePrompt) return handleCompleteMayGate({ selectedIndices: indices });
+        if (castModalChoice) return handleCompleteCastModal({ selectedIndices: indices });
+        return handleCompleteModalChoice({ selectedIndices: indices });
+      },
+      // 0.6.0 E5 — answer a compiled scry/surveil: 'keep' | 'bottom' | 'graveyard'.
+      answerLook: (answer) => handleCompiledLookChoice(answer),
+      // 0.6.0 E8b — answer the keep-sacrifice choice by NAME.
+      keepCreatures: (...names) => {
+        const field = (gameStateRef.current || gameState)?.playerBattlefield || [];
+        const ids = names.map(n => {
+          const hit = field.find(c => c.name?.toLowerCase() === String(n).toLowerCase());
+          if (!hit) throw new Error(`"${n}" is not on your battlefield.`);
+          return hit.instanceId;
+        });
+        handleCompleteKeepSacrifice(ids);
+      },
+      // 0.6.0 E8c — answer a card-pick (Oildeep's peek at the AI's hand) by
+      // NAME; pickCards() with no names (or declinePick) declines a min-0 pick.
+      pickCards: (...names) => {
+        const req = live()?.pendingCardPick;
+        if (!req) throw new Error('No card-pick prompt is open.');
+        if (names.length > req.count) throw new Error(`This pick allows at most ${req.count} card(s).`);
+        const pool = cardPickPool(live(), req);
+        const used = new Set();
+        const ids = names.map(n => {
+          const hit = pool.find(c => !used.has(c.instanceId) && c.name?.toLowerCase() === String(n).toLowerCase());
+          if (!hit) throw new Error(`"${n}" is not a legal pick in ${req.zone} (legal: ${pool.map(c => c.name).join(', ') || 'nothing'}).`);
+          used.add(hit.instanceId);
+          return hit.instanceId;
+        });
+        handleCompleteCardPick(ids);
+      },
+      declinePick: () => {
+        const req = live()?.pendingCardPick;
+        if (!req) throw new Error('No card-pick prompt is open.');
+        if ((req.min ?? 0) > 0) throw new Error('This pick is mandatory — pickCards(...) a card (the UI Cancel auto-picks the biggest).');
+        handleCompleteCardPick([]);
+      },
+      // 0.6.0 E8c — answer a chooseOne trigger prompt (Z5/E7b/punisher) by
+      // option index; choose() with no index declines a min-0 choice. A
+      // mandatory choice (min 1, the punisher) refuses an empty or
+      // out-of-range answer the way pickCards refuses an unknown name —
+      // the UI's Resolve button enforces the same floor.
+      choose: (...indices) => {
+        if (!choicePrompt) throw new Error('No chooseOne prompt is open.');
+        const lo = choicePrompt.min ?? 1;
+        const labels = choicePrompt.labels || [];
+        if (indices.length < lo) throw new Error(`This choice requires at least ${lo} option(s): ${labels.join(' | ')}`);
+        if (indices.some(i => !Number.isInteger(i) || i < 0 || i >= labels.length)) {
+          throw new Error(`Option index out of range (0..${labels.length - 1}).`);
+        }
+        return handleCompleteChoicePrompt({ selectedIndices: indices });
+      },
+      // 0.6.0 E12a — answer the mana-payment modal, choosing X. Mirrors
+      // exactly what the modal's Confirm does (solve against every source,
+      // then the same handler), so the harness drives an X spell the way a
+      // player does rather than through a second implementation.
+      payX: (x = 0) => {
+        const req = manaPayment;
+        if (!req) throw new Error('No mana-payment prompt is open.');
+        const live = gameStateRef.current || gameState;
+        const attempt = solveManaPayment(req.cost, live.playerManaPool,
+          live.playerBattlefield || [], req.cost.x > 0 ? x : 0,
+          playerSolveCtx(live, req.card));
+        if (!attempt.ok) throw new Error(`Cannot pay ${req.card?.name} with X=${x}.`);
+        handleManaPaymentConfirm(attempt, x);
+      },
+      payXLife: (n) => {
+        const c = xLifeChoice;
+        if (!c) throw new Error('No "pay X life" prompt is open.');
+        const x = Math.max(0, Math.min(c.maxLife, Number(n) || 0));
+        setXLifeChoice(null);
+        executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { xLife: x });
+      },
+      chooseColor: (sym) => {
+        const c = manaColorChoice;
+        if (!c) throw new Error('No mana-colour prompt is open.');
+        setManaColorChoice(null);
+        finalizeAbilityActivation(c.card, c.ability, {
+          payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: String(sym).toUpperCase()
+        });
+      },
+      // — waiting —
+      // A scenario usually starts with priority on the AI, so a script that
+      // acts immediately acts too early and its call is silently dropped by
+      // `passPriorityFor`'s `priorityPlayer !== side` guard. These make the
+      // wait explicit instead of leaving every caller to invent a sleep.
+      until: (predicate, timeoutMs = 30000) => new Promise((resolve, reject) => {
+        const started = Date.now();
+        const check = () => {
+          try {
+            if (predicate(live())) return resolve(true);
+          } catch (e) { return reject(e); }
+          if (Date.now() - started > timeoutMs) {
+            return reject(new Error(`until(): timed out after ${timeoutMs}ms`));
+          }
+          setTimeout(check, 50);
+        };
+        check();
+      }),
+      waitForPriority: (side = 'player', timeoutMs = 30000) =>
+        api.until(s => s?.priorityPlayer === side, timeoutMs),
+      waitForStack: (length = 0, timeoutMs = 30000) =>
+        api.until(s => (s?.stack || []).length === length, timeoutMs),
+
+      // — inspection, so a harness can assert without scraping the DOM —
+      hand: () => (live()?.playerHand || []).map(c => c.name),
+      board: (side = 'player') =>
+        (live()?.[side === 'ai' ? 'aiBattlefield' : 'playerBattlefield'] || [])
+          .map(c => `${c.name}${c.tapped ? ' (tapped)' : ''}${c.attacking ? ' (attacking)' : ''}`),
+      stack: () => (live()?.stack || []).map(i => `${i.card?.name} [${i.controller}]`),
+      log: (n = 12) => (live()?.logHistory || []).slice(-n),
+      // Which prompt is currently blocking, if any — the harness's version of
+      // "look at the screen".
+      prompt: () => {
+        if (castCostChoice) return { kind: 'castCost', mode: castCostChoice.mode, candidates: (castCostChoice.candidates || []).map(c => c.name) };
+        if (abilityCostChoice) return { kind: 'abilityCost', card: abilityCostChoice.card?.name, candidates: (abilityCostChoice.candidates || []).map(c => c.name) };
+        if (targeting) return { kind: 'targeting', card: targeting.card?.name };
+        if (manaPayment) return { kind: 'manaPayment', card: manaPayment.card?.name };
+        if (modalChoice) return { kind: 'modalChoice' };
+        if (castModalChoice) return { kind: 'castModalChoice', card: castModalChoice.card?.name };
+        if (payGatePrompt) return { kind: 'payGate', source: payGatePrompt.sourceCardName, cost: payGatePrompt.costLabel };
+        if (mayGatePrompt) return { kind: 'mayGate', source: mayGatePrompt.sourceCardName, effect: mayGatePrompt.effectText };
+        if (choicePrompt) return { kind: 'chooseOne', source: choicePrompt.sourceCardName, labels: choicePrompt.labels };
+        if (live()?.pendingKeepSacrifice) return { kind: 'keepSacrifice', source: live().pendingKeepSacrifice.sourceCardName, keep: live().pendingKeepSacrifice.keep };
+        if (live()?.pendingCardPick) {
+          const cp = live().pendingCardPick;
+          return { kind: 'cardPick', source: cp.sourceCardName, zone: cp.zone, count: cp.count, min: cp.min, action: cp.action, label: cp.label, chained: !!cp.then, candidates: cardPickPool(live(), cp).map(c => c.name) };
+        }
+        if (manaColorChoice) return { kind: 'manaColor', card: manaColorChoice.card?.name };
+        if (xLifeChoice) return { kind: 'xLife', card: xLifeChoice.card?.name, max: xLifeChoice.maxLife };
+        if (abilityPicker) return { kind: 'abilityPicker', card: abilityPicker.card?.name };
+        if (commanderChoice) return { kind: 'commanderChoice' };
+        if (gameState?.mulliganPhase) return { kind: 'mulligan' };
+        // Requests that ride on GAME STATE rather than component state — the
+        // harness has to see these too, or a resolution that is merely
+        // waiting looks like one that silently did nothing.
+        if (live()?.pendingLookRequest) {
+          return { kind: 'look', mode: live().pendingLookRequest.mode, remaining: live().pendingLookRequest.remaining };
+        }
+        if (live()?.pendingDiscardRequest) {
+          return { kind: 'discard', count: live().pendingDiscardRequest.count };
+        }
+        if (live()?.isSearchingLibrary) return { kind: 'librarySearch' };
+        if ((live()?.pendingLandRequests || []).length > 0) return { kind: 'landChoice' };
+        if ((live()?.pendingTaxRequests || []).length > 0) return { kind: 'taxChoice' };
+        if ((live()?.pendingWardRequests || []).length > 0) return { kind: 'wardChoice' };
+        return null;
+      },
+      discard: (...names) => {
+        const req = live()?.pendingDiscardRequest;
+        if (!req) throw new Error('No discard prompt is open.');
+        const hand = live()?.playerHand || [];
+        // Each name claims a DISTINCT card, or discard('Forest','Forest')
+        // silently resolves to the same instance twice and sheds one card.
+        const used = new Set();
+        const ids = names.map(n => {
+          const hit = hand.find(c => !used.has(c.instanceId) && c.name?.toLowerCase() === String(n).toLowerCase());
+          if (!hit) throw new Error(`"${n}" is not in hand (or already picked). Holding: ${hand.map(c => c.name).join(', ') || '(empty)'}`);
+          used.add(hit.instanceId);
+          return hit.instanceId;
+        });
+        handleCompleteDiscard({ selectedInstanceIds: ids });
+      },
+      // — scenarios (Y2a) —
+      // Loading replaces the whole board, so it also clears every open prompt:
+      // a targeting session left over from the previous scenario would attach
+      // itself to a card that no longer exists.
+      load: async (spec) => {
+        const { state, warnings } = await loadScenario(spec);
+        setTargeting(null); setManaPayment(null); setCastCostChoice(null);
+        setModalChoice(null); setCastModalChoice(null); setAbilityPicker(null); setAbilityCostChoice(null);
+        setCommanderChoice(null); setAttackTarget(null); setReanimatePick(null);
+        // 0.7.3 — the two gate prompts were missing from this clear list; a
+        // pay/may question left over from the previous scenario would apply
+        // its answer to a board where the source no longer exists.
+        setPayGatePrompt(null); setMayGatePrompt(null);
+        setActiveBlockingCreatureId(null); setAiActionQueue([]);
+        setStateHistory([]);
+        setGameState(state);
+        // The decks describe THIS board, not the one before it. A capture that
+        // carried the previous scenario's library would be worse than one that
+        // carried none — it reads as fact.
+        recordDecks(state);
+        // `await load(...)` must mean "the board is ready", or every harness
+        // script needs a manual sleep after it — which is the stale-read
+        // friction this whole milestone exists to remove. React commits on a
+        // later tick, so wait for the ref mirror to actually carry the new
+        // state before resolving. Bounded, so a scenario that is immediately
+        // replaced by the priority loop can never hang the caller.
+        // setTimeout, NOT requestAnimationFrame: rAF is paused entirely in a
+        // hidden or backgrounded tab, and the harness that uses this often
+        // drives a pane that is not on screen — the wait would never resolve.
+        await new Promise(resolve => {
+          let tries = 0;
+          const check = () => {
+            if (gameStateRef.current === state || tries++ > 60) return resolve();
+            setTimeout(check, 16);
+          };
+          check();
+        });
+        return warnings.length > 0 ? { ok: true, warnings } : { ok: true };
+      },
+      save: (name = 'captured', note = '') => toScenario(live(), { name, note })
+    };
+    devApiRef.current = api;
+  }
+
+  return (
+    <div style={{
+      display: 'grid',
+      gridTemplateColumns: '1fr 420px',
+      height: '100vh',
+      backgroundColor: '#07050a',
+      overflow: 'hidden'
+    }}>
+      
+      {/* Visual Arena Board */}
+      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', padding: '12px' }}>
+        
+        {/* Floating steps bar */}
+        <PhaseTracker
+          currentPhase={currentPhase}
+          activePlayer={activePlayer}
+          opponent={opponent}
+          onScoop={handleScoop}
+          turnNumber={turnNumber}
+          onNextPhase={handleProgressPhase}
+          onJumpToPhase={handleJumpToPhase}
+          onSkipToEnd={handleSkipToEnd}
+          playerHasPriority={gameState.priorityPlayer === 'player'}
+          holdingPriority={!!gameState.holdingPriority}
+          onToggleHoldPriority={() => setGameState(prev => ({
+            ...prev,
+            holdingPriority: !prev.holdingPriority,
+            logHistory: [...prev.logHistory,
+              prev.holdingPriority
+                ? 'System: PLAYER releases priority.'
+                : 'System: PLAYER holds priority — the game will wait at your next window.']
+          }))}
+        />
+
+        {/* Cinematic battlefield zones grid */}
+        <div style={{
+          flex: 1,
+          display: 'grid',
+          gridTemplateRows: '1fr auto 1fr',
+          gap: '8px',
+          overflow: 'hidden',
+          marginBottom: '8px'
+        }}>
+          
+          {/* AI OPPONENT ROW */}
+          <div style={{
+            position: 'relative',
+            display: 'grid',
+            gridTemplateColumns: '300px 1fr 120px',
+            overflow: 'hidden',
+            border: activePlayer === 'ai'
+              ? '2px solid rgba(192, 132, 252, 0.7)'
+              : '1px solid rgba(139, 92, 246, 0.25)',
+            boxShadow: activePlayer === 'ai'
+              ? 'inset 0 0 30px rgba(192, 132, 252, 0.15), 0 0 25px rgba(192, 132, 252, 0.25), 0 8px 32px rgba(0, 0, 0, 0.4)'
+              : 'inset 0 0 30px rgba(139, 92, 246, 0.06), 0 8px 32px rgba(0, 0, 0, 0.4)',
+            borderRadius: '16px',
+            opacity: activePlayer === 'ai' ? 1.0 : 0.65,
+            transition: 'all 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
+          }}>
+            {/* The opponent's portrait, watermarked across their half of the
+                table (0.6.1). Behind the cards, never clickable, and brighter
+                while it is their turn — the point of the redesign is that you
+                are playing a named planeswalker, not "the AI". */}
+            {opponentPortraitUrl && (
+              <img
+                src={opponentPortraitUrl}
+                alt=""
+                aria-hidden="true"
+                className={`opponent-watermark${activePlayer === 'ai' ? ' is-active' : ''}`}
+              />
+            )}
+
+            {/* 0.7.16 — the OFFER. A banner rather than a modal, deliberately:
+                a modal stops the game to tell you the opponent stopped playing,
+                and the pass is legal, so the notice must not be more disruptive
+                than the fault. A banner is unmissable, non-blocking, and stays
+                actionable for as long as the problem lasts — which a toast
+                (4.2s, pointer-events none) and a scrolling log line are not. */}
+            {aiOffline && !aiFallbackAnswered && (
+              <div
+                data-cm-ai-offline-banner="1"
+                style={{
+                  // BOTTOM of the AI's half, not the top: the top-left of this
+                  // container is the opponent's nameplate, and a banner anchored
+                  // there covers their life total and the offline chip itself —
+                  // hiding the state to show the offer.
+                  position: 'absolute', bottom: '10px', left: '50%', transform: 'translateX(-50%)',
+                  zIndex: 40, maxWidth: '620px',
+                  display: 'flex', alignItems: 'center', gap: '12px',
+                  padding: '10px 14px', borderRadius: '10px',
+                  background: 'rgba(76, 5, 25, 0.92)',
+                  border: '1px solid rgba(244, 63, 94, 0.55)',
+                  boxShadow: '0 6px 24px rgba(0,0,0,0.45)'
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: '#fecdd3', fontWeight: 800, fontSize: '0.78rem', lineHeight: 1.3 }}>
+                    {aiOffline.title}
+                  </div>
+                  <div style={{ color: '#fda4af', fontSize: '0.68rem', lineHeight: 1.35, marginTop: '2px' }}>
+                    {aiOffline.detail} Until then your opponent passes every turn.
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                  <button
+                    onClick={acceptPracticeFallback}
+                    style={{
+                      background: 'rgba(52, 211, 153, 0.16)', color: '#6ee7b7',
+                      border: '1px solid rgba(52, 211, 153, 0.5)', borderRadius: '7px',
+                      padding: '6px 10px', fontSize: '0.68rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
+                    }}
+                  >
+                    Use built-in opponent
+                  </button>
+                  <button
+                    onClick={() => setAiFallbackAnswered(true)}
+                    style={{
+                      background: 'transparent', color: '#fda4af',
+                      border: '1px solid rgba(244, 63, 94, 0.35)', borderRadius: '7px',
+                      padding: '6px 10px', fontSize: '0.68rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap'
+                    }}
+                  >
+                    Keep trying
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* AI nameplate HUD — avatar, life orb, status chips */}
+            <div style={{ position: 'absolute', top: '8px', left: '10px', zIndex: 30 }}>
+              <PlayerNameplate
+                side="ai"
+                name={opponent.short}
+                subtitle={opponent.title}
+                accent={opponent.accent}
+                avatarUrl={opponentPortraitUrl}
+                previewOpponent={opponent}
+                thinking={isAiThinking || isAiExecuting}
+                offline={aiOffline}
+                fallbackOpponent={isSessionPracticeMode()}
+                life={aiLife}
+                isActive={activePlayer === 'ai'}
+                tax={aiCommandZone.taxCount}
+                cmdDamage={Math.max(0, ...Object.values(gameState.commanderDamage?.ai || {}), 0)}
+                floating={MANA_COLORS.filter(c => (aiManaPool?.[c] || 0) > 0).map(c => ({ color: c, count: aiManaPool[c] }))}
+                onLifeChange={handleAiLifeChange}
+              />
+            </div>
+            {/* AI Zone decks */}
+            <div style={{ 
+              borderRight: '1px solid rgba(255,255,255,0.05)', 
+              padding: '10px', 
+              display: 'flex', 
+              gap: '12px', 
+              alignItems: 'center', 
+              justifyContent: 'center',
+              backgroundColor: 'rgba(0, 0, 0, 0.15)'
+            }}>
+              
+              {/* AI Library */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                <div className="card-back" style={{ width: '54px', height: '76px', borderRadius: '6px' }}>
+                  <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'rgba(255,255,255,0.3)' }}>
+                    {aiLibrary.length}
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Library</span>
+              </div>
+
+              {/* AI Command Zone */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                {aiCommandZone.inZone && aiCommandZone.commander ? (
+                  <div style={{ 
+                    width: '54px', 
+                    height: '76px', 
+                    overflow: 'hidden', 
+                    borderRadius: '6px',
+                    position: 'relative'
+                  }}>
+                    <div style={{
+                      transform: 'scale(0.42)',
+                      transformOrigin: 'top left',
+                      width: '130px',
+                      height: '182px'
+                    }}>
+                      <CardWidget 
+                        card={aiCommandZone.commander}
+                        onHover={setHoveredCard}
+                        canInteract={false}
+                        showActionsMenu={false}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ width: '54px', height: '76px', border: '1.5px dashed rgba(255,255,255,0.06)', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155', fontSize: '0.5rem', fontWeight: 700 }}>
+                    EMPTY
+                  </div>
+                )}
+                <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Cmd</span>
+              </div>
+
+              {/* AI Graveyard */}
+              <div
+                onClick={() => openZoneBrowser('ai', 'graveyard')}
+                title="Browse AI graveyard"
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+              >
+                {aiGraveyard.length > 0 ? (
+                  <div className="zone-pile-clickable" style={{
+                    width: '54px', 
+                    height: '76px', 
+                    overflow: 'hidden', 
+                    borderRadius: '6px',
+                    position: 'relative',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    transition: 'box-shadow 0.15s ease, transform 0.15s ease'
+                  }}>
+                    <ZonePreview card={aiGraveyard[aiGraveyard.length - 1]} filter="grayscale(0.3)" />
+                    <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: '#e2e8f0', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
+                      {aiGraveyard.length}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px', backgroundColor: 'rgba(0,0,0,0.3)', transition: 'box-shadow 0.15s ease' }} />
+                )}
+                <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Grave ({aiGraveyard.length})</span>
+              </div>
+
+              {/* AI Exile */}
+              <div
+                onClick={() => openZoneBrowser('ai', 'exile')}
+                title="Browse AI exile"
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+              >
+                {aiExile.length > 0 ? (
+                  <div className="zone-pile-clickable" style={{
+                    width: '54px', 
+                    height: '76px', 
+                    overflow: 'hidden', 
+                    borderRadius: '6px',
+                    position: 'relative',
+                    border: '1px solid var(--accent-rose)',
+                    transition: 'box-shadow 0.15s ease, transform 0.15s ease'
+                  }}>
+                    <ZonePreview card={aiExile[aiExile.length - 1]} filter="sepia(0.4) saturate(1.2)" />
+                    <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: '#f43f5e', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
+                      {aiExile.length}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px dashed rgba(244, 63, 94, 0.15)', borderRadius: '6px', backgroundColor: 'rgba(244, 63, 94, 0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(244, 63, 94, 0.3)', fontSize: '0.5rem', fontWeight: 700, transition: 'box-shadow 0.15s ease' }}>
+                    EXILE
+                  </div>
+                )}
+                <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Exile ({aiExile.length})</span>
+              </div>
+            </div>
+
+            {/* AI Battlefield lane */}
+            <div style={{ 
+              padding: '12px', 
+              display: 'flex', 
+              flexDirection: 'column', 
+              gap: '8px', 
+              overflowY: 'auto',
+              background: 'radial-gradient(circle at 50% 50%, rgba(139, 92, 246, 0.02) 0%, transparent 80%)'
+            }}>
+              
+              {/* AI Non-lands */}
+              <div style={{
+                  /* 0.7.13 — `flex: '1 0 auto'`, and the 0 is the whole fix.
+
+                   `flex: 1` is `grow:1 shrink:1 basis:0%`, and the explicit
+                   minHeight overrides the min-height:auto that would otherwise
+                   stop a flex item shrinking below its content. So this row was
+                   squeezed to 237px while holding 287px of cards, and
+                   `alignContent: center` put half the overflow ABOVE the box.
+                   Overflow toward the block-start is not scrollable in any
+                   browser, and because the row is not itself a scroll container
+                   the lane's scrollHeight never learned about it — measured
+                   `maxScroll: 0` at every card count. EIGHT permanents were
+                   permanently unreachable on the reported board, and the cliff
+                   is hard: it appears on the first wrap (9 non-lands at
+                   1920x1080, FOUR at 1366x768).
+
+                   Never-shrink means centre and start coincide, so a small
+                   board is pixel-identical (measured) and a big one scrolls.
+                   The LAND rows are deliberately untouched: they have no
+                   alignContent, their overflow goes downward only, and they
+                   already scroll — changing them is the second failure
+                   direction. */
+                  display: 'flex', gap: '12px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'center', minHeight: '80px' }}>
+                {filterBattlefield(topLevel(aiBattlefield), false).length === 0 ? (
+                  <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.1)', fontStyle: 'italic', paddingLeft: '8px' }}>No active permanents</div>
+                ) : (
+                  // 0.7.13 — identical tokens render as ONE card with a count.
+                  // The grouping is a pure function of what the lane was about
+                  // to draw (services/stackPermanents.js); a stack is a VIEW,
+                  // so every interaction below still resolves to one real card.
+                  stackPermanents(filterBattlefield(topLevel(aiBattlefield), false), aiBattlefield)
+                    .map(({ rep: card, count: stackCount }) => {
+                    const attached = aurasAttachedTo(aiBattlefield, card.instanceId);
+                    return (
+                    <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div
+                      data-cm-card={card.instanceId}
+                      onClickCapture={(e) => {
+                        if (targeting) {
+                          e.stopPropagation();
+                          handleTargetSelected(card, 'ai');
+                          return;
+                        }
+                        if (activeBlockingCreatureId) {
+                          e.stopPropagation();
+                          handleBlockTargetSelected(card.instanceId);
+                        }
+                      }}
+                      style={{
+                        transform: 'scale(0.85)',
+                        transformOrigin: 'center center',
+                        margin: '-10px -8px',
+                        cursor: (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default',
+                        position: 'relative'
+                      }}
+                    >
+                      <CardWidget
+                        key={card.instanceId}
+                        card={card}
+                        onHover={setHoveredCard}
+                        onClick={(c, action) => handleBattlefieldCardAction(c, action, 'ai')}
+                        onTapToggle={(id) => handleCardTapToggle(id, 'ai')}
+                        onAddCounter={(id) => handleCardAddCounter(id, 'ai')}
+                        onRemoveCounter={(id) => handleCardRemoveCounter(id, 'ai')}
+                        onMoveToZone={(id, from, to) => handleMoveToZone(id, from, to, 'ai')}
+                        zone="battlefield"
+                      />
+                      {attached.length > 0 && (
+                        <span title={attached.map(a => a.name).join(', ')} style={{
+                          position: 'absolute', top: '2px', right: '2px', zIndex: 3,
+                          background: 'rgba(139, 92, 246, 0.9)', color: 'white',
+                          fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+                          borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+                        }}>
+                          ✦{attached.length}
+                        </span>
+                      )}
+                      {stackCount > 1 && (
+                        <span title={`${stackCount} identical tokens — click to act on one; it peels off the stack`} style={{
+                          position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
+                          background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                          fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+                          borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', pointerEvents: 'none'
+                        }}>
+                          x{stackCount}
+                        </span>
+                      )}
+                    </div>
+                    {/* Attached auras nested beneath the host */}
+                    {attached.map(aura => (
+                      <div key={aura.instanceId}
+                        onClickCapture={(e) => {
+                          if (targeting) {
+                            e.stopPropagation();
+                            handleTargetSelected(aura, 'ai');
+                          }
+                        }}
+                        onMouseEnter={() => setHoveredCard(aura)}
+                        onMouseLeave={() => setHoveredCard(null)}
+                        title={`${aura.name} (enchanting ${card.name})`}
+                        style={{
+                          transform: 'scale(0.42)', transformOrigin: 'top center',
+                          marginTop: '-96px', marginBottom: '-78px', zIndex: 2,
+                          borderRadius: '6px', boxShadow: '0 2px 8px rgba(139,92,246,0.4)',
+                          cursor: targeting ? 'crosshair' : 'default'
+                        }}>
+                        <CardWidget card={aura} onHover={setHoveredCard} canInteract={false} showActionsMenu={false} zone="battlefield" />
+                      </div>
+                    ))}
+                    </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* AI Lands */}
+              <div style={{ 
+                display: 'flex', 
+                gap: '8px', 
+                flexWrap: 'wrap', 
+                borderTop: '1px solid rgba(139, 92, 246, 0.12)', 
+                paddingTop: '8px',
+                minHeight: '40px' 
+              }}>
+                {filterBattlefield(topLevel(aiBattlefield), true).length === 0 ? (
+                  <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.08)', fontStyle: 'italic', paddingLeft: '8px' }}>No resource zones deployed</div>
+                ) : (
+                  // 0.7.13 — lands stack too, and this is where most of the
+                  // screen space is: five untapped Forests are five slots
+                  // showing one fact. Tapping one splits it, because `tapped`
+                  // is a field.
+                  stackPermanents(filterBattlefield(topLevel(aiBattlefield), true), aiBattlefield)
+                    .map(({ rep: card, count: stackCount }) => {
+                    const attached = aurasAttachedTo(aiBattlefield, card.instanceId);
+                    return (
+                    <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div
+                      // 0.7.13 — the AI's LAND lane was the one card wrapper in
+                      // the four with no `data-cm-card` and no blocker branch,
+                      // and 0.7.12 Z8 made both matter: an animated manland
+                      // keeps "Land" in its type line (mutations.js), so it
+                      // renders HERE while being a creature. Without the
+                      // attribute BlockAssignmentLines has no DOM anchor to
+                      // draw to, and without the branch the player cannot click
+                      // it as a block target at all. Both were free before
+                      // manlands could animate; neither is now.
+                      data-cm-card={card.instanceId}
+                      onClickCapture={(e) => {
+                        if (targeting) {
+                          e.stopPropagation();
+                          handleTargetSelected(card, 'ai');
+                          return;
+                        }
+                        if (activeBlockingCreatureId) {
+                          e.stopPropagation();
+                          handleBlockTargetSelected(card.instanceId);
+                        }
+                      }}
+                      style={{ transform: 'scale(0.68)', transformOrigin: 'center center', margin: '-22px -16px', cursor: (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default', position: 'relative' }}
+                    >
+                      <CardWidget
+                        key={card.instanceId}
+                        card={card}
+                        onHover={setHoveredCard}
+                        onTapToggle={(id) => handleCardTapToggle(id, 'ai')}
+                        onMoveToZone={(id, from, to) => handleMoveToZone(id, from, to, 'ai')}
+                        zone="battlefield"
+                      />
+                      {attached.length > 0 && (
+                        <span title={attached.map(a => a.name).join(', ')} style={{
+                          position: 'absolute', top: '2px', right: '2px', zIndex: 3,
+                          background: 'rgba(139, 92, 246, 0.9)', color: 'white',
+                          fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+                          borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+                        }}>
+                          ✦{attached.length}
+                        </span>
+                      )}
+                      {stackCount > 1 && (
+                        <span title={`${stackCount} identical permanents — act on one and it peels off the stack`} style={{
+                          position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
+                          background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                          fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+                          borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', pointerEvents: 'none'
+                        }}>
+                          x{stackCount}
+                        </span>
+                      )}
+                    </div>
+                    {attached.map(aura => (
+                      <div key={aura.instanceId}
+                        onClickCapture={(e) => {
+                          if (targeting) {
+                            e.stopPropagation();
+                            handleTargetSelected(aura, 'ai');
+                          }
+                        }}
+                        onMouseEnter={() => setHoveredCard(aura)}
+                        onMouseLeave={() => setHoveredCard(null)}
+                        title={`${aura.name} (enchanting ${card.name})`}
+                        style={{
+                          transform: 'scale(0.34)', transformOrigin: 'top center',
+                          marginTop: '-110px', marginBottom: '-100px', zIndex: 2,
+                          borderRadius: '6px', boxShadow: '0 2px 8px rgba(139,92,246,0.4)',
+                          cursor: targeting ? 'crosshair' : 'default'
+                        }}>
+                        <CardWidget card={aura} onHover={setHoveredCard} canInteract={false} showActionsMenu={false} zone="battlefield" />
+                      </div>
+                    ))}
+                    </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* AI hand — card backs, or face-up CardWidgets when revealed */}
+            <div style={{ borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', backgroundColor: 'rgba(0, 0, 0, 0.1)', minWidth: '70px', maxWidth: aiHandRevealed ? '300px' : 'none' }}>
+              {aiHandRevealed ? (
+                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', justifyContent: 'center', maxWidth: '290px' }}>
+                  {aiHand.map((c) => (
+                    <div
+                      key={c.instanceId}
+                      style={{
+                        transform: 'scale(0.38)',
+                        transformOrigin: 'top left',
+                        width: '130px',
+                        height: '182px',
+                        marginRight: '-81px',
+                        marginBottom: '-113px',
+                        borderRadius: '6px',
+                        boxShadow: c.revealed ? '0 0 8px rgba(251, 191, 36, 0.5)' : 'none'
+                      }}
+                      title={c.revealed ? `${c.name} (revealed)` : undefined}
+                    >
+                      <CardWidget
+                        card={c}
+                        onHover={setHoveredCard}
+                        canInteract={false}
+                        showActionsMenu={false}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: '-15px', position: 'relative', width: '60px', height: '80px' }}>
+                  {aiHand.map((_, i) => (
+                    <div 
+                      key={i} 
+                      className="card-back" 
+                      style={{
+                        position: 'absolute',
+                        left: `${i * 4}px`,
+                        top: `${i * 2}px`,
+                        width: '45px',
+                        height: '63px',
+                        borderRadius: '4px',
+                        boxShadow: '0 4px 6px rgba(0,0,0,0.3)',
+                        zIndex: i
+                      }} 
+                    />
+                  ))}
+                </div>
+              )}
+              <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#c084fc', fontFamily: 'Outfit', marginTop: '6px' }}>
+                {aiHand.length} cards
+              </span>
+              <span style={{ fontSize: '0.55rem', color: '#64748b', fontWeight: 600 }}>
+                {opponent.short}&apos;s hand{aiHandRevealed ? ' · REVEALED' : ''}
+              </span>
+            </div>
+          </div>
+
+          {/* Interactive Stack Visualizer / Divider */}
+          {gameState.stack && gameState.stack.length > 0 ? (
+            <div style={{
+              margin: '6px 0',
+              padding: '12px 16px',
+              border: '1.5px solid rgba(139, 92, 246, 0.4)',
+              borderRadius: '16px',
+              background: 'rgba(15, 10, 25, 0.75)',
+              backdropFilter: 'blur(16px)',
+              boxShadow: '0 0 30px rgba(139, 92, 246, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
+              display: 'grid',
+              gridTemplateColumns: '1fr 240px',
+              gap: '16px',
+              alignItems: 'center'
+            }}>
+              {/* Left Side: Overlapping/Cascading Stack Items */}
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0',
+                overflowX: 'auto',
+                padding: '4px 12px',
+                minHeight: '120px'
+              }}>
+                {gameState.stack.map((item, index) => {
+                  const isTop = index === gameState.stack.length - 1;
+                  const isPlayer = item.controller === 'player';
+                  const card = item.card;
+                  const isCountered = item.countered;
+                  
+                  // Resolve the target: another stack item (counter wars) or a
+                  // battlefield permanent on either side (targeted removal)
+                  const targetItem = item.targetCardId 
+                    ? gameState.stack.find(s => s.instanceId === item.targetCardId || s.card?.instanceId === item.targetCardId)
+                    : null;
+                  const targetPerm = !targetItem && item.targetCardId
+                    ? [...playerBattlefield, ...aiBattlefield].find(c => c.instanceId === item.targetCardId)
+                    : null;
+                  const targetName = targetItem?.card?.name || targetPerm?.name || null;
+                  const targetKind = targetItem ? 'Counters' : (targetPerm ? 'Targets' : null);
+
+                  return (
+                    <div
+                      key={item.instanceId}
+                      className="stack-cascade-item"
+                      onMouseEnter={() => setHoveredCard(card)}
+                      onClick={() => {
+                        // 0.6.2 G4 — targeting a SPELL. Only live while the
+                        // ask-flow is pointed at the stack, so an ordinary
+                        // click on the stack still does nothing.
+                        if (targeting?.zone !== 'stack' || !targeting.resolveItem) return;
+                        handleTargetSelected(card, isPlayer ? 'player' : 'ai');
+                      }}
+                      style={{
+                        width: '90px',
+                        height: '126px',
+                        borderRadius: '8px',
+                        position: 'relative',
+                        flexShrink: 0,
+                        marginLeft: index === 0 ? 0 : '-24px',
+                        zIndex: index,
+                        backgroundColor: '#110d18',
+                        border: isPlayer ? '1.5px solid #06b6d4' : '1.5px solid #8b5cf6',
+                        boxShadow: isPlayer
+                          ? `0 0 12px rgba(6, 182, 212, ${isTop ? 0.6 : 0.2})`
+                          : `0 0 12px rgba(139, 92, 246, ${isTop ? 0.6 : 0.2})`,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        overflow: 'hidden',
+                        cursor: 'pointer',
+                        transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                        transform: isTop ? 'scale(1.03)' : 'scale(1)'
+                      }}
+                    >
+                      {/* Controller Badge: avatar + side */}
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '4px',
+                        background: isPlayer ? 'rgba(6, 182, 212, 0.15)' : 'rgba(139, 92, 246, 0.15)',
+                        color: isPlayer ? '#22d3ee' : '#c084fc',
+                        padding: '2px 4px',
+                        borderBottom: '1px solid rgba(255,255,255,0.05)'
+                      }}>
+                        <img
+                          src={isPlayer ? playerAvatar : (opponentPortraitUrl || playerAvatar)}
+                          alt={isPlayer ? 'You' : opponent.short}
+                          style={{
+                            width: '11px', height: '11px', borderRadius: '50%', flexShrink: 0,
+                            objectFit: 'cover', border: '1px solid rgba(255,255,255,0.35)',
+                            display: (isPlayer || opponentPortraitUrl) ? 'block' : 'none'
+                          }}
+                        />
+                        {!isPlayer && !opponentPortraitUrl && (
+                          <span style={{
+                            width: '11px', height: '11px', borderRadius: '50%', flexShrink: 0,
+                            background: `radial-gradient(circle at 50% 35%, ${opponent.accent}, rgba(8,5,14,0.9))`,
+                            border: '1px solid rgba(255,255,255,0.35)'
+                          }} />
+                        )}
+                        <span style={{
+                          fontSize: '0.48rem', fontWeight: 800,
+                          textTransform: 'uppercase', letterSpacing: '0.05em'
+                        }}>
+                          {isPlayer ? 'You' : opponent.short}
+                        </span>
+                      </div>
+
+                      {/* Position / Resolves Badge */}
+                      <div style={{
+                        position: 'absolute',
+                        top: '15px',
+                        left: '4px',
+                        background: isTop ? 'linear-gradient(135deg, #06b6d4, #8b5cf6)' : 'rgba(0,0,0,0.65)',
+                        color: 'white',
+                        fontSize: '0.45rem',
+                        fontWeight: 800,
+                        padding: '1px 3px',
+                        borderRadius: '3px',
+                        zIndex: 2
+                      }}>
+                        {isTop ? 'TOP' : `#${index + 1}`}
+                      </div>
+
+                      {/* Card Visual Body */}
+                      <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+                        {card.imageUrl ? (
+                          <img 
+                            src={card.imageUrl} 
+                            style={{ width: '100%', height: '100%', objectFit: 'fill' }} 
+                            alt={card.name} 
+                          />
+                        ) : (
+                          <div style={{ padding: '6px', fontSize: '0.55rem', color: '#cbd5e1', fontWeight: 600, textAlign: 'center' }}>
+                            {card.name}
+                          </div>
+                        )}
+
+                        {/* Target line overlay */}
+                        {targetName && (
+                          <div style={{
+                            position: 'absolute',
+                            bottom: '0',
+                            left: '0',
+                            right: '0',
+                            background: 'rgba(0, 0, 0, 0.85)',
+                            color: '#f59e0b',
+                            fontSize: '0.42rem',
+                            fontWeight: 700,
+                            padding: '1px 2px',
+                            textAlign: 'center',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }} title={`${targetKind}: ${targetName}`}>
+                            🎯 {targetKind}: {targetName}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Countered / Negated Overlay */}
+                      {isCountered && (
+                        <div style={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          background: 'rgba(239, 68, 68, 0.75)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          zIndex: 5
+                        }}>
+                          <span style={{
+                            color: 'white',
+                            fontWeight: 900,
+                            fontSize: '0.52rem',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.05em',
+                            transform: 'rotate(-25deg)',
+                            border: '1px solid white',
+                            padding: '1px 3px',
+                            borderRadius: '3px',
+                            background: '#ef4444',
+                            boxShadow: '0 0 6px rgba(0,0,0,0.5)'
+                          }}>
+                            Countered
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Right Side: Priority Resolution Controls */}
+              <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                borderLeft: '1px solid rgba(255,255,255,0.08)',
+                paddingLeft: '16px',
+                height: '100%'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                  <Sparkles size={10} style={{ color: '#a78bfa' }} />
+                  <span style={{
+                    fontSize: '0.62rem',
+                    fontWeight: 800,
+                    color: 'white',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.08em',
+                    fontFamily: 'Outfit'
+                  }}>
+                    Stack ({gameState.stack.length})
+                  </span>
+                </div>
+                
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {/* 0.4.0 W3: passing is what resolves things now. The top
+                      of the stack goes away when BOTH sides have passed, so
+                      this button no longer skips the opponent's window. */}
+                  <button
+                    onClick={() => passPriorityFor('player', { manual: true })}
+                    disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming || gameState?.priorityPlayer !== 'player'}
+                    title={gameState?.priorityPlayer === 'player'
+                      ? 'Pass priority. The top of the stack resolves once the AI passes too.'
+                      : 'The AI holds priority right now.'}
+                    className="btn-primary"
+                    style={{
+                      fontSize: '0.62rem',
+                      padding: '4px 10px',
+                      width: '100%',
+                      justifyContent: 'center',
+                      background: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'rgba(255, 255, 255, 0.05)' : 'linear-gradient(135deg, #06b6d4, #0891b2)',
+                      border: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? '1px solid rgba(255, 255, 255, 0.1)' : 'none',
+                      boxShadow: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'none' : '0 0 8px rgba(6, 182, 212, 0.25)',
+                      height: '24px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 0.5 : 1,
+                      cursor: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'not-allowed' : 'pointer'
+                    }}
+                  >
+                    {gameState?.priorityPlayer === 'player' ? 'Pass Priority' : 'AI has priority'}
+                  </button>
+                  
+                  {/* 0.4.4 A4 — the escape hatch. Applies the default
+                      placement only; the effects are yours to apply. */}
+                  <button
+                    onClick={handleResolveManually}
+                    disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming}
+                    title={`Take "${gameState.stack[gameState.stack.length - 1]?.card?.name || 'the top object'}" off the stack and apply its effects yourself with the board controls. For anything the engine reads wrongly, or cannot read at all.`}
+                    className="btn-secondary"
+                    style={{
+                      fontSize: '0.62rem', padding: '4px 10px', width: '100%',
+                      justifyContent: 'center', border: '1px solid rgba(251, 191, 36, 0.4)',
+                      color: '#fbbf24', height: '24px', display: 'flex', alignItems: 'center',
+                      opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 0.5 : 1
+                    }}
+                  >
+                    Resolve It Myself
+                  </button>
+
+                  <button
+                    onClick={passUntilResolved}
+                    disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming || gameState?.priorityPlayer !== 'player'}
+                    title="Keep passing until the stack is empty. The AI still gets its window on every object."
+                    className="btn-secondary"
+                    style={{
+                      fontSize: '0.62rem',
+                      padding: '4px 10px',
+                      width: '100%',
+                      justifyContent: 'center',
+                      border: '1px solid rgba(139, 92, 246, 0.4)',
+                      color: '#c084fc',
+                      height: '24px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 0.5 : 1,
+                      cursor: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'not-allowed' : 'pointer'
+                    }}
+                  >
+                    Pass Until Resolved
+                  </button>
+
+                  {/* 0.4.0 W4: "Ask AI to Respond" is gone. The AI is asked
+                      because it holds priority, not because the human
+                      volunteered to be blown out. This is what it looks like
+                      while that is happening. */}
+                  {isAiThinking && (
+                    <div style={{
+                      fontSize: '0.62rem', fontWeight: 700, fontFamily: 'Outfit',
+                      color: '#22d3ee', height: '24px', display: 'flex',
+                      alignItems: 'center', justifyContent: 'center', gap: '6px',
+                      border: '1px solid rgba(6, 182, 212, 0.3)', borderRadius: '6px'
+                    }}>
+                      <Sparkles size={10} />
+                      AI considering a response…
+                    </div>
+                  )}
+
+                </div>
+
+                <div 
+                  className={gameState.stack.length > 0 ? "pulse-glowing" : ""}
+                  style={{
+                    marginTop: '6px',
+                    fontSize: '0.52rem',
+                    color: gameState.stack.length > 0 ? '#fbbf24' : '#64748b',
+                    fontWeight: gameState.stack.length > 0 ? 600 : 400,
+                    textShadow: gameState.stack.length > 0 ? '0 0 6px rgba(251, 191, 36, 0.4)' : 'none',
+                    fontStyle: 'italic',
+                    textAlign: 'center',
+                    lineHeight: '1.2',
+                    transition: 'all 0.3s ease'
+                  }}
+                >
+                  {gameState.stack.length > 0 
+                    ? "⚡ Priority open! Cast Instants in hand to respond before resolving!"
+                    : "⚡ Cast Instants in hand to respond to the Stack!"
+                  }
+                </div>
+              </div>
+            </div>
+          ) : isCombatStep(currentPhase) ? (
+            /* SLEEK GLASSMORPHIC COMBAT CONTROL DASHBOARD */
+            <div style={{
+              margin: '6px 0',
+              padding: '12px 16px',
+              border: '1.5px solid rgba(239, 68, 68, 0.4)',
+              borderRadius: '16px',
+              background: 'rgba(20, 10, 10, 0.82)',
+              backdropFilter: 'blur(16px)',
+              boxShadow: '0 0 30px rgba(239, 68, 68, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
+              display: 'grid',
+              gridTemplateColumns: '1fr 280px',
+              gap: '16px',
+              alignItems: 'center',
+              fontFamily: 'Outfit'
+            }}>
+              {/* Left side: Combat Phase status & actions */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Swords size={18} style={{ color: '#ef4444' }} />
+                  <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#fca5a5', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                    Active Combat Arena
+                  </span>
+                  <span style={{ fontSize: '0.68rem', backgroundColor: 'rgba(239, 68, 68, 0.2)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.4)', padding: '1px 6px', borderRadius: '4px' }}>
+                    Turn {turnNumber} • {activePlayer === 'player' ? "Player's Attack" : "AI's Attack"}
+                  </span>
+                  {/* 0.4.0 W1: which of combat's five steps we're actually in */}
+                  <span style={{ fontSize: '0.68rem', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#7dd3fc', border: '1px solid rgba(56, 189, 248, 0.35)', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                    {labelOf(currentPhase)}
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.72rem', color: '#cbd5e1', margin: 0, lineHeight: '1.4' }}>
+                  {activePlayer === 'player' 
+                    ? "Declare your attackers! Click a creature's Swords button to toggle attack. Once attackers are set, let the AI block or resolve damage."
+                    : "The AI is attacking! Click the Shield buttons on your creatures to declare blocker assignments."}
+                </p>
+                
+                {/* Action buttons list */}
+                <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
+                  {activePlayer === 'player' ? (
+                    <>
+                      <button
+                        onClick={() => handleDeclareAllAttackers('player')}
+                        style={{
+                          background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+                          border: 'none',
+                          color: 'white',
+                          borderRadius: '8px',
+                          padding: '6px 12px',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          boxShadow: '0 0 10px rgba(239, 68, 68, 0.3)'
+                        }}
+                      >
+                        <Swords size={12} />
+                        Declare All Attackers
+                      </button>
+                      
+                      <button
+                        onClick={() => handleClearAttackers('player')}
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          color: '#e2e8f0',
+                          borderRadius: '8px',
+                          padding: '6px 12px',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Clear Attackers
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => handleDeclareAllAttackers('ai')}
+                        style={{
+                          background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                          border: 'none',
+                          color: 'white',
+                          borderRadius: '8px',
+                          padding: '6px 12px',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <Swords size={12} />
+                        AI Attack All
+                      </button>
+
+                      <button
+                        onClick={() => handleClearAttackers('ai')}
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          color: '#e2e8f0',
+                          borderRadius: '8px',
+                          padding: '6px 12px',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Clear AI Attackers
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Right side: Combat engine & AI blocker resolution */}
+              <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                borderLeft: '1px solid rgba(255, 255, 255, 0.08)',
+                paddingLeft: '16px',
+                height: '100%'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Shield size={12} style={{ color: '#3b82f6' }} />
+                  <span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'white', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                    Combat Operations
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {activePlayer === 'player' && (
+                    <button
+                      onClick={handleAiDeclareBlockers}
+                      style={{
+                        background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                        border: 'none',
+                        color: 'white',
+                        borderRadius: '6px',
+                        padding: '5px 10px',
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '4px',
+                        boxShadow: '0 0 8px rgba(37, 99, 235, 0.25)'
+                      }}
+                    >
+                      <Shield size={11} />
+                      AI Declare Blockers
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => handleResolveCombatDamage()}
+                    style={{
+                      background: 'linear-gradient(135deg, #10b981, #059669)',
+                      border: 'none',
+                      color: 'white',
+                      borderRadius: '6px',
+                      padding: '5px 10px',
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '4px',
+                      boxShadow: '0 0 8px rgba(16, 185, 129, 0.25)'
+                    }}
+                  >
+                    <Sparkles size={11} />
+                    Resolve Damage & Clash
+                  </button>
+                </div>
+
+                <div style={{ fontSize: '0.52rem', color: '#64748b', fontStyle: 'italic', textAlign: 'center', lineHeight: '1.2' }}>
+                  ⚔️ Damage reduces life & sends dead cards to the Graveyard!
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Standard Battlefield Holographic Divider */
+            <div style={{
+              height: '2px',
+              background: 'linear-gradient(90deg, transparent 0%, rgba(6, 182, 212, 0.35) 30%, rgba(139, 92, 246, 0.35) 70%, transparent 100%)',
+              position: 'relative',
+              margin: '2px 0'
+            }}>
+              <div style={{
+                position: 'absolute',
+                top: '50%',
+                left: '50%',
+                transform: 'translate(-50%, -50%)',
+                background: '#07050a',
+                border: '1.5px solid rgba(139, 92, 246, 0.35)',
+                borderRadius: '10px',
+                padding: '2px 12px',
+                fontSize: '0.58rem',
+                fontWeight: 800,
+                color: '#a78bfa',
+                textTransform: 'uppercase',
+                letterSpacing: '0.15em',
+                boxShadow: '0 0 12px rgba(139, 92, 246, 0.25)',
+                fontFamily: 'Outfit',
+                whiteSpace: 'nowrap',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <Sparkles size={8} style={{ color: '#06b6d4' }} />
+                Battlefield
+                <Sparkles size={8} style={{ color: '#9061f9' }} />
+              </div>
+            </div>
+          )}
+
+          {/* PLAYER ROW */}
+          <div className="glass-panel" style={{
+            position: 'relative',
+            display: 'grid',
+            gridTemplateColumns: '300px 1fr 120px',
+            overflow: 'hidden',
+            border: activePlayer === 'player'
+              ? '2px solid rgba(6, 182, 212, 0.7)'
+              : '1px solid rgba(6, 182, 212, 0.25)',
+            boxShadow: activePlayer === 'player'
+              ? 'inset 0 0 30px rgba(6, 182, 212, 0.15), 0 0 25px rgba(6, 182, 212, 0.25), 0 8px 32px rgba(0, 0, 0, 0.4)'
+              : 'inset 0 0 30px rgba(6, 182, 212, 0.04), 0 8px 32px rgba(0, 0, 0, 0.4)',
+            borderRadius: '16px',
+            opacity: activePlayer === 'player' ? 1.0 : 0.65,
+            transition: 'all 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
+          }}>
+            {/* Player nameplate HUD — avatar, life orb, status chips */}
+            <div style={{ position: 'absolute', bottom: '8px', left: '10px', zIndex: 30 }}>
+              <PlayerNameplate
+                side="player"
+                name="You"
+                avatarUrl={playerAvatar}
+                life={playerLife}
+                isActive={activePlayer === 'player'}
+                tax={playerCommandZone.taxCount}
+                cmdDamage={Math.max(0, ...Object.values(gameState.commanderDamage?.player || {}), 0)}
+                floating={MANA_COLORS.filter(c => (playerManaPool?.[c] || 0) > 0).map(c => ({ color: c, count: playerManaPool[c] }))}
+                onLifeChange={handlePlayerLifeChange}
+              />
+            </div>
+            {/* Player Zone decks */}
+            <div style={{ 
+              borderRight: '1px solid rgba(255,255,255,0.05)', 
+              padding: '10px', 
+              display: 'flex', 
+              gap: '12px', 
+              alignItems: 'center', 
+              justifyContent: 'center',
+              backgroundColor: 'rgba(0, 0, 0, 0.15)'
+            }}>
+              
+              {/* Library */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', position: 'relative' }}>
+                <div 
+                  onClick={() => {
+                    if (gameState?.isSearchingLibrary || gameState?.isBrainstorming) return;
+                    // Manual Draw helper
+                    if (playerLibrary.length > 0) {
+                      setGameState(prev => {
+                        const drawn = prev.playerLibrary[0];
+                        return {
+                          ...prev,
+                          playerLibrary: prev.playerLibrary.slice(1),
+                          playerHand: [...prev.playerHand, drawn],
+                          logHistory: [...prev.logHistory, `PLAYER draws manual card.`]
+                        };
+                      });
+                    }
+                  }}
+                  className="card-back" 
+                  style={{ 
+                    width: '54px', 
+                    height: '76px', 
+                    borderRadius: '6px', 
+                    cursor: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'not-allowed' : 'pointer',
+                    opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 0.55 : 1,
+                    transition: 'all 0.2s ease'
+                  }}
+                >
+                  <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'rgba(255,255,255,0.3)' }}>
+                    {playerLibrary.length}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
+                  <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Draw</span>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (gameState?.isSearchingLibrary || gameState?.isBrainstorming) return;
+                      setGameState(prev => ({
+                        ...prev,
+                        playerLibrary: shuffle(prev.playerLibrary),
+                        logHistory: [...prev.logHistory, `PLAYER shuffles their library.`]
+                      }));
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#c084fc',
+                      cursor: 'pointer',
+                      padding: '2px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: '4px',
+                      transition: 'all 0.2s',
+                    }}
+                    title="Shuffle Library"
+                    className="hover-scale"
+                  >
+                    <Shuffle size={11} style={{ filter: 'drop-shadow(0 0 2px rgba(192, 132, 252, 0.4))' }} />
+                  </button>
+
+                  {/* 0.4.4 A4 — scry / surveil / mill by hand. The pile could
+                      already be clicked to draw at any time and that was its
+                      only verb, which left "I'll resolve this trigger myself"
+                      impossible for most of the cards that need it. */}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setLibraryToolsOpen(o => !o); }}
+                    style={{
+                      background: 'none', border: 'none', color: '#38bdf8', cursor: 'pointer',
+                      padding: '2px', display: 'flex', alignItems: 'center', borderRadius: '4px'
+                    }}
+                    title="Library tools — scry, surveil, mill"
+                    className="hover-scale"
+                  >
+                    <Eye size={11} style={{ filter: 'drop-shadow(0 0 2px rgba(56, 189, 248, 0.4))' }} />
+                  </button>
+                </div>
+
+                {libraryToolsOpen && (
+                  <div style={{
+                    position: 'absolute', zIndex: 60, marginTop: '104px',
+                    background: 'rgba(10, 8, 16, 0.97)', border: '1px solid rgba(56, 189, 248, 0.3)',
+                    borderRadius: '10px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px',
+                    boxShadow: '0 10px 30px rgba(0,0,0,0.6)'
+                  }}>
+                    {[
+                      { key: 'scry', label: 'Scry', color: '#38bdf8' },
+                      { key: 'surveil', label: 'Surveil', color: '#c084fc' },
+                      { key: 'mill', label: 'Mill', color: '#f87171' }
+                    ].map(tool => (
+                      <div key={tool.key} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        <span style={{
+                          fontSize: '0.58rem', fontWeight: 800, color: tool.color,
+                          width: '44px', textTransform: 'uppercase', letterSpacing: '0.05em'
+                        }}>
+                          {tool.label}
+                        </span>
+                        {[1, 2, 3, 5].map(n => (
+                          <button
+                            key={n}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLibraryToolsOpen(false);
+                              if (tool.key === 'mill') manualMill(n);
+                              else setManualLook({ mode: tool.key, remaining: n });
+                            }}
+                            disabled={playerLibrary.length === 0}
+                            style={{
+                              width: '19px', height: '19px', borderRadius: '5px',
+                              background: 'rgba(255,255,255,0.05)',
+                              border: `1px solid ${tool.color}44`, color: tool.color,
+                              fontSize: '0.6rem', fontWeight: 800,
+                              cursor: playerLibrary.length === 0 ? 'not-allowed' : 'pointer',
+                              opacity: playerLibrary.length === 0 ? 0.4 : 1
+                            }}
+                            title={`${tool.label} ${n}`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Command Zone */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                {playerCommandZone.inZone && playerCommandZone.commander ? (
+                  <div 
+                    onClick={handlePlayerCastCommander}
+                    style={{ 
+                      width: '54px', 
+                      height: '76px', 
+                      overflow: 'hidden', 
+                      borderRadius: '6px',
+                      position: 'relative',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <div style={{
+                      transform: 'scale(0.42)',
+                      transformOrigin: 'top left',
+                      width: '130px',
+                      height: '182px'
+                    }}>
+                      <CardWidget 
+                        card={playerCommandZone.commander}
+                        onHover={setHoveredCard}
+                        canInteract={true}
+                        showActionsMenu={false}
+                      />
+                    </div>
+                  </div>
+                ) : playerCommanderRecoverable ? (
+                  <button
+                    onClick={handleReturnCommanderToZone}
+                    title="Your commander died — return it to the Command Zone"
+                    style={{
+                      width: '54px', height: '76px',
+                      border: '1.5px dashed rgba(192, 132, 252, 0.5)',
+                      borderRadius: '6px',
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                      gap: '3px',
+                      color: '#c084fc', fontSize: '0.46rem', fontWeight: 800,
+                      background: 'rgba(139, 92, 246, 0.1)',
+                      cursor: 'pointer',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em'
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    Recover
+                  </button>
+                ) : (
+                  <div style={{ width: '54px', height: '76px', border: '1.5px dashed rgba(255,255,255,0.06)', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155', fontSize: '0.5rem', fontWeight: 700 }}>
+                    EMPTY
+                  </div>
+                )}
+                <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Cmd</span>
+              </div>
+
+              {/* Graveyard */}
+              <div
+                onClick={() => openZoneBrowser('player', 'graveyard')}
+                title="Browse your graveyard"
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+              >
+                {playerGraveyard.length > 0 ? (
+                  <div className="zone-pile-clickable" style={{
+                    width: '54px', 
+                    height: '76px', 
+                    overflow: 'hidden', 
+                    borderRadius: '6px',
+                    position: 'relative',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    transition: 'box-shadow 0.15s ease, transform 0.15s ease'
+                  }}>
+                    <ZonePreview card={playerGraveyard[playerGraveyard.length - 1]} filter="grayscale(0.3)" />
+                    <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: '#e2e8f0', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
+                      {playerGraveyard.length}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px', backgroundColor: 'rgba(0,0,0,0.3)', transition: 'box-shadow 0.15s ease' }} />
+                )}
+                <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Grave ({playerGraveyard.length})</span>
+              </div>
+
+              {/* Exile */}
+              <div
+                onClick={() => openZoneBrowser('player', 'exile')}
+                title="Browse your exile"
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+              >
+                {playerExile.length > 0 ? (
+                  <div className="zone-pile-clickable" style={{
+                    width: '54px', 
+                    height: '76px', 
+                    overflow: 'hidden', 
+                    borderRadius: '6px',
+                    position: 'relative',
+                    border: '1px solid var(--accent-rose)',
+                    transition: 'box-shadow 0.15s ease, transform 0.15s ease'
+                  }}>
+                    <ZonePreview card={playerExile[playerExile.length - 1]} filter="sepia(0.4) saturate(1.2)" />
+                    <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: '#f43f5e', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
+                      {playerExile.length}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px dashed rgba(244, 63, 94, 0.15)', borderRadius: '6px', backgroundColor: 'rgba(244, 63, 94, 0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(244, 63, 94, 0.3)', fontSize: '0.5rem', fontWeight: 700, transition: 'box-shadow 0.15s ease' }}>
+                    EXILE
+                  </div>
+                )}
+                <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Exile ({playerExile.length})</span>
+              </div>
+            </div>
+
+            {/* Player Battlefield lane */}
+            <div style={{ 
+              padding: '12px', 
+              display: 'flex', 
+              flexDirection: 'column', 
+              gap: '8px', 
+              overflowY: 'auto',
+              background: 'radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.02) 0%, transparent 80%)'
+            }}>
+              
+              {/* Player Non-lands */}
+              <div
+                data-cm-lane="nonland"
+                style={{
+                  /* 0.7.13 — `flex: '1 0 auto'`, and the 0 is the whole fix.
+
+                   `flex: 1` is `grow:1 shrink:1 basis:0%`, and the explicit
+                   minHeight overrides the min-height:auto that would otherwise
+                   stop a flex item shrinking below its content. So this row was
+                   squeezed to 237px while holding 287px of cards, and
+                   `alignContent: center` put half the overflow ABOVE the box.
+                   Overflow toward the block-start is not scrollable in any
+                   browser, and because the row is not itself a scroll container
+                   the lane's scrollHeight never learned about it — measured
+                   `maxScroll: 0` at every card count. EIGHT permanents were
+                   permanently unreachable on the reported board, and the cliff
+                   is hard: it appears on the first wrap (9 non-lands at
+                   1920x1080, FOUR at 1366x768).
+
+                   Never-shrink means centre and start coincide, so a small
+                   board is pixel-identical (measured) and a big one scrolls.
+                   The LAND rows are deliberately untouched: they have no
+                   alignContent, their overflow goes downward only, and they
+                   already scroll — changing them is the second failure
+                   direction. */
+                  display: 'flex', gap: '12px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'center', minHeight: '80px',
+                  ...(dragUi && (dragUi.from === 'hand' || dragUi.from === 'nonland') ? {
+                    outline: '2px dashed rgba(6, 182, 212, 0.45)', outlineOffset: '-4px',
+                    borderRadius: '10px', background: 'rgba(6, 182, 212, 0.05)'
+                  } : {})
+                }}>
+                {filterBattlefield(topLevel(playerBattlefield), false).length === 0 ? (
+                  <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.1)', fontStyle: 'italic', paddingLeft: '8px' }}>No active permanents</div>
+                ) : (
+                  // 0.7.13 — see the AI lane above; same pure grouping.
+                  stackPermanents(filterBattlefield(topLevel(playerBattlefield), false), playerBattlefield)
+                    .map(({ rep: card, count: stackCount, members: stackMembers }) => {
+                    const attached = aurasAttachedTo(playerBattlefield, card.instanceId);
+                    return (
+                    <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div
+                      data-cm-card={card.instanceId}
+                      onPointerDown={(e) => beginCardDrag(e, card, 'nonland', stackMembers.map(m => m.instanceId))}
+                      onClickCapture={(e) => {
+                        if (suppressDragClickRef.current) {
+                          suppressDragClickRef.current = false;
+                          e.stopPropagation();
+                          return;
+                        }
+                        if (targeting) {
+                          e.stopPropagation();
+                          handleTargetSelected(card, 'player');
+                          return;
+                        }
+                        if (activeBlockingCreatureId) {
+                          e.stopPropagation();
+                          handleBlockTargetSelected(card.instanceId);
+                        }
+                      }}
+                      style={{
+                        transform: 'scale(0.85)',
+                        transformOrigin: 'center center',
+                        margin: '-10px -8px',
+                        cursor: (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default',
+                        position: 'relative'
+                      }}
+                    >
+                      <CardWidget
+                        key={card.instanceId}
+                        card={card}
+                        onHover={setHoveredCard}
+                        onClick={(c, action) => handleBattlefieldCardAction(c, action, 'player')}
+                        onTapToggle={(id) => handleCardTapToggle(id, 'player')}
+                        onAddCounter={(id) => handleCardAddCounter(id, 'player')}
+                        onRemoveCounter={(id) => handleCardRemoveCounter(id, 'player')}
+                        onMoveToZone={(id, from, to) => handleMoveToZone(id, from, to, 'player')}
+                        onActivateAbility={handlePlayerActivateAbility}
+                        zone="battlefield"
+                      />
+                      {attached.length > 0 && (
+                        <span title={attached.map(a => a.name).join(', ')} style={{
+                          position: 'absolute', top: '2px', right: '2px', zIndex: 3,
+                          background: 'rgba(139, 92, 246, 0.9)', color: 'white',
+                          fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+                          borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+                        }}>
+                          ✦{attached.length}
+                        </span>
+                      )}
+                      {stackCount > 1 && (
+                        <span title={`${stackCount} identical tokens — click to act on one; it peels off the stack`} style={{
+                          position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
+                          background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                          fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+                          borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', pointerEvents: 'none'
+                        }}>
+                          x{stackCount}
+                        </span>
+                      )}
+                    </div>
+                    {attached.map(aura => (
+                      <div key={aura.instanceId}
+                        onClickCapture={(e) => {
+                          if (targeting) {
+                            e.stopPropagation();
+                            handleTargetSelected(aura, 'player');
+                          }
+                        }}
+                        onMouseEnter={() => setHoveredCard(aura)}
+                        onMouseLeave={() => setHoveredCard(null)}
+                        title={`${aura.name} (enchanting ${card.name})`}
+                        style={{
+                          transform: 'scale(0.42)', transformOrigin: 'top center',
+                          marginTop: '-96px', marginBottom: '-78px', zIndex: 2,
+                          borderRadius: '6px', boxShadow: '0 2px 8px rgba(139,92,246,0.4)',
+                          cursor: targeting ? 'crosshair' : 'default'
+                        }}>
+                        <CardWidget card={aura} onHover={setHoveredCard} canInteract={false} showActionsMenu={false} zone="battlefield" />
+                      </div>
+                    ))}
+                    </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Player Lands */}
+              <div
+                data-cm-lane="land"
+                style={{ 
+                display: 'flex', 
+                gap: '8px', 
+                flexWrap: 'wrap', 
+                borderTop: '1px solid rgba(6, 182, 212, 0.12)', 
+                paddingTop: '8px',
+                minHeight: '40px',
+                ...(dragUi && (dragUi.from === 'hand' || dragUi.from === 'land') ? {
+                  outline: '2px dashed rgba(6, 182, 212, 0.45)', outlineOffset: '-4px',
+                  borderRadius: '10px', background: 'rgba(6, 182, 212, 0.05)'
+                } : {})
+              }}>
+                {filterBattlefield(topLevel(playerBattlefield), true).length === 0 ? (
+                  <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.08)', fontStyle: 'italic', paddingLeft: '8px' }}>No resource zones deployed</div>
+                ) : (
+                  // 0.7.13 — see the AI land lane above.
+                  stackPermanents(filterBattlefield(topLevel(playerBattlefield), true), playerBattlefield)
+                    .map(({ rep: card, count: stackCount, members: stackMembers }) => {
+                    const attached = aurasAttachedTo(playerBattlefield, card.instanceId);
+                    return (
+                    <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div
+                      data-cm-card={card.instanceId}
+                      onPointerDown={(e) => beginCardDrag(e, card, 'land', stackMembers.map(m => m.instanceId))}
+                      onClickCapture={(e) => {
+                        if (suppressDragClickRef.current) {
+                          suppressDragClickRef.current = false;
+                          e.stopPropagation();
+                          return;
+                        }
+                        if (targeting) {
+                          e.stopPropagation();
+                          handleTargetSelected(card, 'player');
+                        }
+                      }}
+                      style={{ transform: 'scale(0.68)', transformOrigin: 'center center', margin: '-22px -16px', cursor: targeting ? 'crosshair' : 'default', position: 'relative' }}
+                    >
+                      <CardWidget
+                        key={card.instanceId}
+                        card={card}
+                        onHover={setHoveredCard}
+                        onTapToggle={(id) => handleCardTapToggle(id, 'player')}
+                        onMoveToZone={(id, from, to) => handleMoveToZone(id, from, to, 'player')}
+                        onActivateAbility={handlePlayerActivateAbility}
+                        zone="battlefield"
+                      />
+                      {attached.length > 0 && (
+                        <span title={attached.map(a => a.name).join(', ')} style={{
+                          position: 'absolute', top: '2px', right: '2px', zIndex: 3,
+                          background: 'rgba(139, 92, 246, 0.9)', color: 'white',
+                          fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+                          borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+                        }}>
+                          ✦{attached.length}
+                        </span>
+                      )}
+                      {stackCount > 1 && (
+                        <span title={`${stackCount} identical permanents — act on one and it peels off the stack`} style={{
+                          position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
+                          background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                          fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+                          borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', pointerEvents: 'none'
+                        }}>
+                          x{stackCount}
+                        </span>
+                      )}
+                    </div>
+                    {attached.map(aura => (
+                      <div key={aura.instanceId}
+                        onClickCapture={(e) => {
+                          if (targeting) {
+                            e.stopPropagation();
+                            handleTargetSelected(aura, 'player');
+                          }
+                        }}
+                        onMouseEnter={() => setHoveredCard(aura)}
+                        onMouseLeave={() => setHoveredCard(null)}
+                        title={`${aura.name} (enchanting ${card.name})`}
+                        style={{
+                          transform: 'scale(0.34)', transformOrigin: 'top center',
+                          marginTop: '-110px', marginBottom: '-100px', zIndex: 2,
+                          borderRadius: '6px', boxShadow: '0 2px 8px rgba(139,92,246,0.4)',
+                          cursor: targeting ? 'crosshair' : 'default'
+                        }}>
+                        <CardWidget card={aura} onHover={setHoveredCard} canInteract={false} showActionsMenu={false} zone="battlefield" />
+                      </div>
+                    ))}
+                    </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Exit/Sandbox Reset actions bar */}
+            <div style={{ borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '10px', backgroundColor: 'rgba(0, 0, 0, 0.1)' }}>
+              
+              <button 
+                onClick={() => {
+                  if (gameState?.isSearchingLibrary || gameState?.isBrainstorming) return;
+                  // Sandbox Untap All helper
+                  setGameState(prev => ({
+                    ...prev,
+                    playerBattlefield: prev.playerBattlefield.map(c => ({ ...c, tapped: false })),
+                    playerManaPool: createEmptyManaPool(),
+                    logHistory: [...prev.logHistory, "PLAYER manual untapped all permanents."]
+                  }));
+                }}
+                disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming}
+                className="btn-secondary"
+                style={{ 
+                  fontSize: '0.65rem', 
+                  padding: '6px 8px', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '4px', 
+                  border: '1px solid rgba(6, 182, 212, 0.2)', 
+                  width: '100%', 
+                  justifyContent: 'center',
+                  opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 0.5 : 1,
+                  cursor: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'not-allowed' : 'pointer'
+                }}
+              >
+                <RefreshCw size={10} style={{ color: '#06b6d4' }} />
+                Untap All
+              </button>
+
+              <button 
+                onClick={onExitGame}
+                className="btn-secondary"
+                style={{ fontSize: '0.65rem', padding: '6px 8px', borderColor: 'rgba(244,63,94,0.2)', color: '#fb7185', width: '100%', justifyContent: 'center' }}
+              >
+                Exit Arena
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* PLAYER HAND AREA (Vibrant, hovering tray at bottom) */}
+        <div className="glass-panel" style={{
+          height: '180px',
+          display: 'flex',
+          alignItems: 'stretch',
+          overflow: 'hidden',
+          padding: '0 20px 8px',
+          border: '1.5px solid rgba(6, 182, 212, 0.25)',
+          boxShadow: '0 12px 40px rgba(0, 0, 0, 0.65), 0 0 25px rgba(6, 182, 212, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
+          backgroundColor: 'rgba(8, 5, 12, 0.85)',
+          borderRadius: '16px',
+          position: 'relative'
+        }}>
+          {playerHandRevealed && (
+            <div style={{
+              position: 'absolute', top: '4px', right: '10px', zIndex: 5,
+              display: 'flex', alignItems: 'center', gap: '4px',
+              fontSize: '0.52rem', fontWeight: 800, color: '#fbbf24',
+              textTransform: 'uppercase', letterSpacing: '0.08em',
+              background: 'rgba(251, 191, 36, 0.1)', border: '1px solid rgba(251, 191, 36, 0.35)',
+              padding: '2px 7px', borderRadius: '6px'
+            }}>
+              <Eye size={10} /> Your hand is revealed
+            </div>
+          )}
+          {/* 0.4.4 A2 — the count, shown only once it MATTERS. A rule the
+              player cannot see coming is one that feels like the game taking
+              cards away at end of turn; a rule that nags from card one is
+              clutter. So it appears at the maximum, not before. */}
+          {(() => {
+            const max = maxHandSizeFor(gameState, 'player');
+            if (!Number.isFinite(max) || playerHand.length < max) return null;
+            const over = playerHand.length > max;
+            return (
+              <div style={{
+                position: 'absolute', top: '4px', left: '10px', zIndex: 5,
+                fontSize: '0.52rem', fontWeight: 800,
+                color: over ? '#f87171' : '#94a3b8',
+                textTransform: 'uppercase', letterSpacing: '0.08em',
+                background: over ? 'rgba(239, 68, 68, 0.12)' : 'rgba(148, 163, 184, 0.1)',
+                border: `1px solid ${over ? 'rgba(239, 68, 68, 0.4)' : 'rgba(148, 163, 184, 0.28)'}`,
+                padding: '2px 7px', borderRadius: '6px'
+              }}
+                title={over
+                  ? `You will discard ${playerHand.length - max} at end of turn (CR 514.1).`
+                  : 'At your maximum hand size.'}
+              >
+                Hand {playerHand.length}/{max}
+              </div>
+            );
+          })()}
+          {(() => {
+            // 0.7.2 — the fan holds the hand plus every GHOST: a card
+            // castable right now from another zone, wearing that zone's
+            // chrome the way Arena presents it. Ghosts fan, hover and cast
+            // exactly like hand cards — the same handlers, which already
+            // remove a cast card from whichever zone it really occupies —
+            // but they offer no Discard (they are not in the hand to
+            // discard) and never count against hand size.
+            const fanEntries = [
+              ...playerHand.map(card => ({ card, ghostZone: null })),
+              ...ghostHand.map(({ card, zone }) => ({ card, ghostZone: zone }))
+            ];
+            if (fanEntries.length === 0) {
+              return (
+                <span style={{ fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.15)', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', margin: 'auto' }}>
+                  Your Hand is Empty
+                </span>
+              );
+            }
+            return (
+              <div className="hand-fan" style={{ flex: 1, minWidth: 0, gap: fanEntries.length > 8 ? '2px' : '6px' }}>
+                {fanEntries.map(({ card, ghostZone }, i) => {
+                  // Gentle Arena arc: middle card upright, edges fan out + dip.
+                  const n = fanEntries.length;
+                  const center = (n - 1) / 2;
+                  const offset = i - center;
+                  const step = Math.min(5, 34 / Math.max(n, 1)); // deg/card, flatter as the hand grows
+                  const rot = offset * step;
+                  const lift = Math.pow(Math.abs(offset), 1.35) * 3; // px, edges settle lower
+                  const chrome = ghostZone ? GHOST_ZONE_CHROME[ghostZone] : null;
+                  return (
+                    <div
+                      key={card.instanceId}
+                      className="hand-fan-card"
+                      onPointerDown={(e) => beginCardDrag(e, card, 'hand')}
+                      onClickCapture={(e) => {
+                        if (suppressDragClickRef.current) {
+                          suppressDragClickRef.current = false;
+                          e.stopPropagation();
+                        }
+                      }}
+                      style={{ '--rot': `${rot}deg`, '--lift': `${lift}px`, zIndex: i }}
+                    >
+                      <div
+                        style={chrome ? {
+                          position: 'relative',
+                          borderRadius: '10px',
+                          border: `2px solid ${chrome.border}`,
+                          boxShadow: `0 0 14px ${chrome.glow}, inset 0 0 10px ${chrome.glow}`
+                        } : undefined}
+                        title={chrome
+                          ? `From ${chrome.label.toLowerCase()} — ${card.castPermission?.sourceName || 'an effect'}'s window is open. Normal timing rules apply, as with a card in hand.`
+                          : undefined}
+                      >
+                        {chrome && (
+                          <div style={{
+                            position: 'absolute', top: '-7px', left: '50%', transform: 'translateX(-50%)',
+                            zIndex: 30, pointerEvents: 'none',
+                            background: chrome.badgeBg, border: `1px solid ${chrome.border}`,
+                            color: chrome.text, borderRadius: '7px', padding: '1px 7px',
+                            fontSize: '0.5rem', fontWeight: 800, textTransform: 'uppercase',
+                            letterSpacing: '0.08em', fontFamily: 'Outfit', whiteSpace: 'nowrap'
+                          }}>
+                            {chrome.label}
+                          </div>
+                        )}
+                        <CardWidget
+                          card={card}
+                          onHover={setHoveredCard}
+                          onClick={(c, action) => {
+                            if (action === 'play_land' || (c.typeLine || '').toLowerCase().includes('land')) {
+                              handlePlayerPlayLand(c);
+                            } else {
+                              handlePlayerCastSpell(c);
+                            }
+                          }}
+                          onMoveToZone={ghostZone ? undefined : ((id, from, to) => handleMoveToZone(id, from, to, 'player'))}
+                          zone="hand"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+
+      {/* RIGHT UTILITIES SIDEBAR */}
+      <div style={{
+        backgroundColor: '#0c0812',
+        background: 'linear-gradient(180deg, #09060d 0%, #0e0a17 100%)',
+        borderLeft: '1px solid rgba(255,255,255,0.06)',
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100vh',
+        overflowY: 'auto',
+        padding: '20px',
+        boxSizing: 'border-box',
+        gap: '16px'
+      }}>
+        
+        {/* 0.4.4 A6 — the card examiner is a cursor-following popup now
+            (CardPreview), not a fixed sidebar slot. Locked to this spot, the
+            readable copy of a card was unreachable exactly when it was most
+            wanted — browsing a graveyard, picking from a tutor — because a
+            full-screen picker covers the sidebar. Removing it also gives the
+            board back the ~48vh this panel was holding. */}
+
+        {/* 0.4.4 A5 — the Judge & Rules Office moved to a POP-OUT.
+            Reported live: "the interface is getting a bit cramped again."
+            This panel is ~290 lines of controls that are reached rarely and
+            read carefully when they are — undo, judge rulings, the settings
+            toggles, debug capture — which is exactly the profile that should
+            not hold permanent board space. */}
+        <button
+          onClick={() => setJudgePanelOpen(true)}
+          className="glass-panel"
+          style={{
+            padding: '8px 12px', border: '1px solid rgba(245, 158, 11, 0.25)',
+            background: 'linear-gradient(135deg, rgba(22, 14, 30, 0.6) 0%, rgba(12, 8, 18, 0.8) 100%)',
+            display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
+            color: '#fbbf24', fontSize: '0.68rem', fontWeight: 800,
+            textTransform: 'uppercase', letterSpacing: '0.06em', fontFamily: 'Outfit'
+          }}
+          title="Undo, judge rulings, manual overrides and settings"
+        >
+          <Scale size={12} style={{ color: '#fbbf24', filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.4))' }} />
+          Judge &amp; Rules Office
+          <span style={{ marginLeft: 'auto', color: '#64748b', fontWeight: 700 }}>&#8599;</span>
+        </button>
+
+        {judgePanelOpen && (
+        <div
+          onClick={() => setJudgePanelOpen(false)}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 2350,
+            backgroundColor: 'rgba(7, 5, 12, 0.72)', backdropFilter: 'blur(6px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px'
+          }}
+        >
+        <div className="glass-panel" onClick={(e) => e.stopPropagation()} style={{
+          width: 'min(560px, 94vw)',
+          maxHeight: '86vh',
+          overflowY: 'auto',
+          padding: '14px',
+          border: '1px solid rgba(245, 158, 11, 0.25)',
+          backgroundColor: 'rgba(18, 12, 28, 0.65)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+          boxShadow: 'inset 0 1px 0 rgba(245, 158, 11, 0.05), 0 8px 24px rgba(0, 0, 0, 0.3)',
+          background: 'linear-gradient(135deg, rgba(22, 14, 30, 0.6) 0%, rgba(12, 8, 18, 0.8) 100%)'
+        }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div style={{ 
+              fontSize: '0.68rem', 
+              fontWeight: 800, 
+              color: '#fbbf24', 
+              textTransform: 'uppercase', 
+              letterSpacing: '0.06em',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              backgroundColor: 'rgba(245, 158, 11, 0.08)',
+              padding: '4px 10px',
+              borderRadius: '20px',
+              border: '1px solid rgba(245, 158, 11, 0.15)'
+            }}>
+              <Scale size={12} style={{ color: '#fbbf24', filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.4))' }} />
+              Judge & Rules Office
+              <button
+                onClick={() => setJudgePanelOpen(false)}
+                style={{
+                  marginLeft: 'auto', background: 'none', border: 'none', color: '#94a3b8',
+                  cursor: 'pointer', fontSize: '0.85rem', fontWeight: 800, lineHeight: 1, padding: '0 2px'
+                }}
+                title="Close (or click outside)"
+              >
+                ×
+              </button>
+            </div>
+            <span style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 500, paddingLeft: '2px' }}>
+              Rollback rule infractions or run manual tabletop overrides.
+            </span>
+          </div>
+          
+          <div style={{ display: 'flex', gap: '10px' }}>
+            {/* Undo Button */}
+            <button
+              onClick={handleUndoLastAction}
+              disabled={stateHistory.length === 0}
+              style={{
+                flex: 1,
+                backgroundColor: stateHistory.length === 0 ? 'rgba(255, 255, 255, 0.01)' : 'rgba(245, 158, 11, 0.06)',
+                border: '1.5px solid ' + (stateHistory.length === 0 ? 'rgba(255, 255, 255, 0.03)' : 'rgba(245, 158, 11, 0.25)'),
+                borderRadius: '8px',
+                padding: '9px 12px',
+                color: stateHistory.length === 0 ? '#475569' : '#fbbf24',
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                cursor: stateHistory.length === 0 ? 'not-allowed' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                transition: 'all 0.2s',
+                fontFamily: 'Outfit'
+              }}
+              onMouseEnter={(e) => {
+                if (stateHistory.length > 0) {
+                  e.currentTarget.style.backgroundColor = 'rgba(245, 158, 11, 0.12)';
+                  e.currentTarget.style.borderColor = 'rgba(245, 158, 11, 0.4)';
+                }
+              }}
+              onMouseLeave={(e) => {
+                if (stateHistory.length > 0) {
+                  e.currentTarget.style.backgroundColor = 'rgba(245, 158, 11, 0.06)';
+                  e.currentTarget.style.borderColor = 'rgba(245, 158, 11, 0.25)';
+                }
+              }}
+            >
+              <RotateCcw size={13} />
+              Undo ({stateHistory.length})
+            </button>
+
+            {/* Call Judge Button */}
+            <button
+              onClick={() => setIsJudgeModalOpen(true)}
+              style={{
+                flex: 1,
+                background: 'linear-gradient(135deg, #fbbf24 0%, #d97706 100%)',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '9px 12px',
+                color: '#050307',
+                fontSize: '0.75rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                transition: 'all 0.25s',
+                boxShadow: '0 4px 12px rgba(245, 158, 11, 0.25)',
+                fontFamily: 'Outfit'
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.filter = 'brightness(1.15)';
+                e.currentTarget.style.boxShadow = '0 6px 16px rgba(245, 158, 11, 0.4)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.filter = 'none';
+                e.currentTarget.style.boxShadow = '0 4px 12px rgba(245, 158, 11, 0.25)';
+              }}
+            >
+              <Scale size={13} />
+              Call Judge
+            </button>
+          </div>
+
+          {/* Sandbox mode toggle: relaxes mana payment / timing / win-loss enforcement */}
+          <button
+            onClick={onToggleSandbox}
+            title={sandboxMode
+              ? 'Sandbox mode: rules are NOT enforced (free casting, no game over). Click to enforce rules.'
+              : 'Rules enforced: mana costs, timing and win/loss are checked. Click for free-form sandbox.'}
+            style={{
+              width: '100%',
+              marginTop: '10px',
+              background: sandboxMode ? 'rgba(244, 63, 94, 0.1)' : 'rgba(52, 211, 153, 0.08)',
+              border: sandboxMode ? '1px solid rgba(244, 63, 94, 0.35)' : '1px solid rgba(52, 211, 153, 0.3)',
+              borderRadius: '8px',
+              padding: '8px 12px',
+              color: sandboxMode ? '#fb7185' : '#34d399',
+              fontSize: '0.72rem',
+              fontWeight: 800,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              fontFamily: 'Outfit',
+              letterSpacing: '0.03em'
+            }}
+          >
+            <Shield size={13} />
+            {sandboxMode ? 'SANDBOX MODE — RULES OFF' : 'RULES ENFORCED'}
+          </button>
+
+          {/* Table settings */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '10px' }}>
+            {[
+              {
+                label: 'Full control',
+                title: 'Stop at EVERY priority window, whether or not you have a legal play. Off = the game passes for you unless you could actually respond.',
+                value: stopSettings.mode === STOP_MODES.FULL,
+                onToggle: () => updateStops({
+                  mode: stopSettings.mode === STOP_MODES.FULL ? STOP_MODES.AUTO : STOP_MODES.FULL
+                })
+              },
+              {
+                label: 'Debug capture',
+                title: 'Record state transitions, priority decisions and AI requests/responses to a file for bug reports. Never records your API key.',
+                value: debugCapture,
+                onToggle: () => {
+                  const next = !debugCapture;
+                  setDebugCapture(next);
+                  setDebugCaptureOn(next);
+                  // Capture is usually switched on mid-game, once something
+                  // has already gone wrong, so the decks are recorded here as
+                  // well as at game start.
+                  if (next) recordDecks(gameStateRef.current || gameState);
+                  addLog(next
+                    ? 'System: debug capture ON — reproduce the problem, then "Save debug log".'
+                    : 'System: debug capture off.');
+                }
+              },
+              {
+                label: 'Stop for opponent spells',
+                title: 'Pause when the AI puts something on the stack and you hold an instant you could answer it with.',
+                value: stopSettings.opponentSpell,
+                onToggle: () => updateStops({ opponentSpell: !stopSettings.opponentSpell })
+              },
+              {
+                // 0.7.9 — the old copy described a feature with an off switch,
+                // and this has never had one. The enactor is the BOTTOM RUNG of
+                // the ladder: a card the engine cannot read goes to the model
+                // whether this is on or off. Reported by a user who had it off
+                // and found LLM Judge lines in their log — three enactor calls
+                // in one session, exactly as the code says. All this toggle
+                // decides is whether the model ALSO replaces the rungs above it.
+                label: 'Always use AI for resolution',
+                title: 'Cards the engine cannot read always go to your connected AI model — that is the bottom rung, and it runs whether this is on or off. Turn this ON to send EVERY spell and ability to the model instead, including the ones the engine already resolves itself (countered spells still fizzle normally). If the model is unavailable or its answer is rejected, the card simply enters the battlefield / goes to the graveyard.',
+                value: alwaysUseAiEnactor,
+                onToggle: toggleAlwaysUseAiEnactor
+              }
+            ].map(setting => (
+              <button
+                key={setting.label}
+                onClick={setting.onToggle}
+                title={setting.title}
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
+                  borderRadius: '8px', padding: '7px 10px', cursor: 'pointer',
+                  color: '#cbd5e1', fontSize: '0.66rem', fontWeight: 700, fontFamily: 'Outfit'
+                }}
+              >
+                {setting.label}
+                <span style={{
+                  width: '26px', height: '13px', borderRadius: '10px', position: 'relative',
+                  background: setting.value ? 'linear-gradient(135deg, #a78bfa, #8b5cf6)' : 'rgba(255,255,255,0.12)',
+                  transition: 'background 0.25s'
+                }}>
+                  <span style={{
+                    position: 'absolute', top: '2px', left: setting.value ? '15px' : '2px',
+                    width: '9px', height: '9px', borderRadius: '50%', background: 'white',
+                    transition: 'left 0.25s'
+                  }} />
+                </span>
+              </button>
+            ))}
+
+            {/* 0.4.0 W3 — per-step stops. Only consulted in AUTO mode, and
+                only once you actually have something to do at that step, so
+                switching one on never produces an empty prompt. Untap and
+                draw are absent on purpose: untap grants no priority at all
+                (CR 117.5) and the passive-phase automation owns the walk
+                through upkeep and draw. */}
+            {stopSettings.mode !== STOP_MODES.FULL && (
+              <div style={{
+                background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
+                borderRadius: '8px', padding: '8px 10px'
+              }}>
+                <div style={{
+                  fontSize: '0.6rem', fontWeight: 800, color: '#94a3b8', fontFamily: 'Outfit',
+                  textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '6px'
+                }}>
+                  Stop at step
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                  {['main1', 'declareAttackers', 'declareBlockers', 'combatDamage', 'main2', 'end'].map(step => (
+                    <button
+                      key={step}
+                      onClick={() => toggleStepStop(step)}
+                      title={`Pause at ${labelOf(step)} when you have a legal play`}
+                      style={{
+                        fontSize: '0.6rem', fontWeight: 700, fontFamily: 'Outfit',
+                        padding: '3px 7px', borderRadius: '6px', cursor: 'pointer',
+                        background: stopSettings.steps[step] ? 'rgba(167, 139, 250, 0.18)' : 'rgba(255,255,255,0.03)',
+                        border: stopSettings.steps[step] ? '1px solid rgba(167, 139, 250, 0.5)' : '1px solid rgba(255,255,255,0.08)',
+                        color: stopSettings.steps[step] ? '#c4b5fd' : '#64748b'
+                      }}
+                    >
+                      {labelOf(step)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {debugCapture && (
+              <button
+                onClick={async () => {
+                  const res = await saveDebugLog({ finalState: summarizeState(gameStateRef.current || gameState) });
+                  addLog(res?.ok
+                    ? `System: debug log written to ${res.path}`
+                    : `System: could not save debug log — ${res?.error || 'unknown error'}`);
+                  if (res?.ok) toast('Debug log saved — the path is in the game log.', 'info');
+                }}
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                  background: 'rgba(251, 191, 36, 0.1)', border: '1px solid rgba(251, 191, 36, 0.4)',
+                  borderRadius: '8px', padding: '7px 10px', cursor: 'pointer',
+                  color: '#fbbf24', fontSize: '0.66rem', fontWeight: 800, fontFamily: 'Outfit'
+                }}
+              >
+                Save Debug Log
+              </button>
+            )}
+
+            <button
+              onClick={() => setTokenCreatorOpen(true)}
+              style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
+                borderRadius: '8px', padding: '7px 10px', cursor: 'pointer',
+                color: '#cbd5e1', fontSize: '0.66rem', fontWeight: 700, fontFamily: 'Outfit'
+              }}
+            >
+              <Sparkles size={12} style={{ color: '#c084fc' }} />
+              Create Token…
+            </button>
+
+          </div>
+        </div>
+        </div>
+        )}
+
+        {/* MATCH SCOREBOARD — slim life readout; life controls, tax, commander
+            damage and floating mana now live on the on-board nameplates */}
+        <div className="glass-panel" style={{
+          padding: '10px 18px',
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-around',
+          gap: '10px',
+          border: '1.5px solid rgba(255, 255, 255, 0.06)',
+          backgroundColor: 'rgba(12, 8, 18, 0.85)'
+        }}>
+          {[
+            { key: 'player', label: 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player' },
+            { key: 'ai', label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai' }
+          ].map((row, i) => {
+            // Curses targeting THIS player sit on the opponent's battlefield
+            const oppField = row.key === 'player' ? aiBattlefield : playerBattlefield;
+            const curses = (oppField || []).filter(c => c.attachedToPlayer === row.key);
+            return (
+            <React.Fragment key={row.key}>
+              {i === 1 && (
+                <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#334155', fontFamily: 'Outfit' }}>VS</span>
+              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{
+                  width: '9px', height: '9px', borderRadius: '50%', flexShrink: 0,
+                  backgroundColor: row.color,
+                  boxShadow: row.active ? `0 0 10px ${row.color}` : 'none',
+                  opacity: row.active ? 1 : 0.5
+                }} />
+                <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#cbd5e1', fontFamily: 'Outfit' }}>
+                  {row.label}
+                </span>
+                {curses.length > 0 && (
+                  <span
+                    title={curses.map(c => `${c.name} (enchanting you)`).join('\n')}
+                    style={{
+                      fontSize: '0.5rem', fontWeight: 900, color: '#e879f9',
+                      background: 'rgba(232, 121, 249, 0.12)', border: '1px solid rgba(232, 121, 249, 0.4)',
+                      padding: '1px 6px', borderRadius: '8px', textTransform: 'uppercase', letterSpacing: '0.05em',
+                      cursor: 'default'
+                    }}>
+                    ☠ Cursed{curses.length > 1 ? ` ×${curses.length}` : ''}
+                  </span>
+                )}
+                <span style={{
+                  fontSize: '1.55rem', fontWeight: 900, fontFamily: 'Outfit', color: row.color,
+                  textShadow: `0 0 12px ${row.color}55`, minWidth: '40px', textAlign: 'center'
+                }}>
+                  {row.life}
+                </span>
+              </div>
+            </React.Fragment>
+            );
+          })}
+        </div>
+
+        {/* Table Talk (0.2.2 Q6, rebuilt 0.6.1) — the opponent's voice. Flavor
+            only, zero rules authority. It inherits the space the "strategist
+            core" panel used to take: everything the planeswalker says, whether
+            it came with a play or with a message from the player, lands here. */}
+        <div style={{ flex: '1.35 1 0', minHeight: '220px', overflow: 'hidden' }}>
+          <AiChatPanel
+            history={chatHistory}
+            opponent={opponent}
+            isThinking={isChatThinking}
+            isPlaying={isAiThinking}
+            onSend={handleChatSend}
+            tauntsEnabled={tauntsEnabled}
+            onToggleTaunts={() => setTauntsEnabled(v => !v)}
+          />
+        </div>
+
+        {/* GAME LOG */}
+        <div style={{ flex: '1 1 0', minHeight: '150px' }}>
+          <GameLog logHistory={logHistory} />
+        </div>
+
+        {/* Build info footer */}
+        <div style={{
+          flexShrink: 0, textAlign: 'center', fontSize: '0.6rem', color: '#334155',
+          fontWeight: 600, fontFamily: 'Outfit', paddingTop: '2px'
+        }}>
+          ChuckleMagic {VERSION_LABEL}
+        </div>
+
+      </div>
+
+      {/* Judge Modal Overlay */}
+      <JudgeModal 
+        isOpen={isJudgeModalOpen} 
+        onClose={() => setIsJudgeModalOpen(false)} 
+        gameState={gameState} 
+        apiKey={apiKey} 
+        onApplyCorrection={handleApplyJudgeCorrection}
+      />
+
+      {/* Library Search Modal — mounted only while open so hooks re-initialize per search */}
+      {librarySearch.isOpen && (
+        <LibrarySearchModal
+          isOpen={librarySearch.isOpen}
+          onClose={() => setLibrarySearch(prev => ({ ...prev, isOpen: false }))}
+          /* 0.6.2 G2 — a look-pick sees ONLY the cards it looked at, and says
+             so: it is not a search, it never shuffles, and the decline path
+             bottoms the cards rather than failing to find them. */
+          library={librarySearch.mode === 'lookPick' ? (librarySearch.lookedCards || []) : playerLibrary}
+          title={librarySearch.mode === 'lookPick' ? 'Looking at the Top of Your Library' : 'Searching Library'}
+          declineLabel={librarySearch.mode === 'lookPick'
+            ? 'Take Nothing (All to the Bottom)'
+            : 'Fail to Find (Shuffle Only)'}
+          sourceCardName={librarySearch.sourceCardName}
+          subtype={librarySearch.subtype}
+          fetchSubtypes={librarySearch.fetchSubtypes}
+          basicOnly={librarySearch.basicOnly}
+          cardFilter={librarySearch.cardFilter}
+          slotConfig={librarySearch.slotConfig}
+          rulesText={librarySearch.rulesText}
+          onHover={setHoveredCard}
+          onComplete={handleCompleteLibrarySearch}
+        />
+      )}
+
+      {modalChoice && (
+        <ModalChoiceModal
+          isOpen={!!modalChoice}
+          sourceCardName={modalChoice.sourceCardName}
+          modes={modalChoice.modes}
+          min={modalChoice.min}
+          max={modalChoice.max}
+          onComplete={handleCompleteModalChoice}
+        />
+      )}
+
+      {/* 0.5.2 — cast-time mode choice (CR 601.2b). Same component, different
+          completion: the answer starts targeting instead of resolving. */}
+      {castModalChoice && (
+        <ModalChoiceModal
+          isOpen={!!castModalChoice}
+          sourceCardName={castModalChoice.sourceCardName}
+          modes={castModalChoice.modes}
+          min={castModalChoice.min}
+          max={castModalChoice.max}
+          onComplete={handleCompleteCastModal}
+        />
+      )}
+
+      {/* Arena-style block assignment lines (0.4.3). A pure read of the board:
+          every creature with `blocking` set gets a line to the attacker it is
+          assigned to, so several attackers coming in are tellable apart before
+          damage. Clicking an assigned blocker again cancels it. */}
+      <BlockAssignmentLines
+        pairs={blockAssignmentPairs}
+        activeBlockerId={activeBlockingCreatureId}
+      />
+
+      {/* 0.4.4 A6 — the hovered card, large, following the cursor. Rendered
+          here at the top level so it sits ABOVE the zone browser and the
+          search modal, which is the case the sidebar version could not serve. */}
+      <CardPreview card={hoveredCard} />
+
+      {/* Damage assignment order (0.4.3 Z2 / CR 510.1c). Mounted only when one
+          of the player's attackers is blocked by more than one creature. */}
+      {damageOrderPrompt && (
+        <DamageOrderModal
+          isOpen
+          assignments={damageOrderPrompt.assignments}
+          statics={damageOrderPrompt.statics}
+          onHover={setHoveredCard}
+          onComplete={(order) => {
+            setDamageOrderPrompt(null);
+            handleResolveCombatDamage(order);
+          }}
+        />
+      )}
+
+      {/* 0.6.0 E8b — pick which creatures SURVIVE Archfiend of Depravity.
+          Cancel is not an escape (the sacrifice is mandatory): it keeps the
+          biggest, the same policy the AI uses. Candidates are read LIVE so a
+          resumed save shows the current board. */}
+      {gameState?.pendingKeepSacrifice && (() => {
+        const ksReq = gameState.pendingKeepSacrifice;
+        const ksCandidates = sacrificePool(gameState.playerBattlefield, ksReq.filter || 'creature');
+        const ksSacrificing = Number.isFinite(ksReq.sacrifice);
+        const ksCount = Math.min(ksSacrificing ? ksReq.sacrifice : ksReq.keep, ksCandidates.length);
+        return (
+          <CostChoiceModal
+            need={{ atom: { kind: ksSacrificing ? 'sacrifice' : 'keep' }, count: ksCount }}
+            candidates={ksCandidates}
+            sourceName={`${ksReq.sourceCardName} — choose ${ksCount} to ${ksSacrificing ? 'SACRIFICE' : 'KEEP'}`}
+            onConfirm={handleCompleteKeepSacrifice}
+            onCancel={() => {
+              const biggest = [...ksCandidates]
+                .sort((a, b) => (parseInt(b.power, 10) || 0) - (parseInt(a.power, 10) || 0))
+                .slice(0, ksReq.keep)
+                .map(c => c.instanceId);
+              handleCompleteKeepSacrifice(biggest);
+            }}
+          />
+        );
+      })()}
+
+      {/* 0.6.0 E8c — the card-pick request (Oildeep's hand peek, Chaos
+          Defiler's choose-and-destroy, Demonic Junker's per-side targets).
+          Candidates read LIVE, narrowed to the rung's precomputed legal set
+          when one rides the request. Cancel: a min-0 pick declines honestly;
+          a MANDATORY pick (Defiler) auto-picks the biggest mana value — the
+          same policy the AI uses, mirroring keep-sacrifice's cancel. */}
+      {gameState?.pendingCardPick && (() => {
+        const cpReq = gameState.pendingCardPick;
+        const cpCandidates = cardPickPool(gameState, cpReq);
+        const cpCount = Math.min(cpReq.count, cpCandidates.length);
+        return (
+          <CostChoiceModal
+            key={cpReq.pickId || cpReq.label || 'cardPick'}
+            need={{ atom: { kind: 'cardPick' }, count: cpCount }}
+            candidates={cpCandidates}
+            sourceName={`${cpReq.sourceCardName} — ${cpReq.label || `choose ${cpCount} card(s) from the AI's hand`}`}
+            onConfirm={handleCompleteCardPick}
+            onCancel={() => {
+              if ((cpReq.min ?? 0) > 0 && cpCandidates.length > 0) {
+                // 0.6.0 E11b review — WHICH way the auto-pick leans is the
+                // request's to say. Biggest-first is right when the pick
+                // costs the OPPONENT something (Chaos Defiler's destroy);
+                // on your OWN board a mandatory sacrifice must give up the
+                // least, or Cancel would eat your best creature.
+                const smallestFirst = cpReq.autoPick === 'smallest';
+                const auto = [...cpCandidates]
+                  .sort((a, b) => smallestFirst
+                    ? (a.cmc || 0) - (b.cmc || 0)
+                    : (b.cmc || 0) - (a.cmc || 0))
+                  .slice(0, cpCount)
+                  .map(c => c.instanceId);
+                handleCompleteCardPick(auto);
+              } else {
+                handleCompleteCardPick([]);
+              }
+            }}
+          />
+        );
+      })()}
+
+      {/* 0.6.0 E8 — the controller pay-gate. Two options, the same modal. */}
+      {payGatePrompt && (
+        <ModalChoiceModal
+          isOpen
+          sourceCardName={payGatePrompt.sourceCardName}
+          modes={[
+            `Pay: ${payGatePrompt.costLabel}`,
+            'Decline'
+          ]}
+          min={1}
+          max={1}
+          onComplete={handleCompletePayGate}
+        />
+      )}
+
+      {/* 0.7.3 S7 — the may-gate. The label IS the oracle wording, same as
+          every reused ModalChoiceModal above. */}
+      {mayGatePrompt && (
+        <ModalChoiceModal
+          isOpen
+          sourceCardName={mayGatePrompt.sourceCardName}
+          modes={[
+            mayGatePrompt.effectText,
+            'Decline'
+          ]}
+          min={1}
+          max={1}
+          onComplete={handleCompleteMayGate}
+        />
+      )}
+
+      {/* 0.5.0 B2 — an as-enters choice (CR 614.12). The permanent is already
+          on the battlefield carrying the default, so this is a correction, not
+          a blocking decision — which is why it reuses the modal rather than
+          gating the game behind a bespoke one. */}
+      {gameState?.pendingAsEntersChoice && (
+        <ModalChoiceModal
+          isOpen
+          sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
+            gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'choose a creature type'
+              : gameState.pendingAsEntersChoice.kind === 'mode' ? 'choose a mode'
+                : 'choose a color'}`}
+          modes={gameState.pendingAsEntersChoice.options}
+          min={1}
+          max={1}
+          onComplete={({ selectedIndices }) =>
+            handleAsEntersChoice(gameState.pendingAsEntersChoice.options[selectedIndices?.[0]])}
+        />
+      )}
+
+      {/* A triggered ability's choice (0.4.3 Z5). ModalChoiceModal already
+          renders "pick from these options", so it is reused rather than a
+          fifteenth modal being written; the labels ARE the oracle wording. */}
+      {choicePrompt && (
+        <ModalChoiceModal
+          isOpen
+          sourceCardName={choicePrompt.sourceCardName}
+          modes={choicePrompt.labels}
+          min={choicePrompt.min}
+          max={choicePrompt.max}
+          onComplete={handleCompleteChoicePrompt}
+        />
+      )}
+
+      {/* Ponder's reorder (0.4.3 Z3). The same select-in-order interaction as
+          Brainstorm with the cards coming from the top of the library, so it
+          is the same component rather than a fourteenth modal. */}
+      {reorderTop && (
+        <BrainstormModal
+          isOpen
+          hand={reorderTop.cards}
+          count={reorderTop.cards.length}
+          onHover={setHoveredCard}
+          title={`${reorderTop.sourceCardName} — Put Back in Any Order`}
+          instruction="back on top of your library — your FIRST pick is the next card you draw"
+          confirmLabel="Confirm Order"
+          secondaryLabel={reorderTop.mayShuffle ? 'Shuffle Instead' : null}
+          onSecondary={reorderTop.mayShuffle
+            ? () => handleCompleteReorderTop({ selectedInstanceIds: [], shuffleInstead: true })
+            : null}
+          onComplete={({ selectedInstanceIds }) =>
+            handleCompleteReorderTop({ selectedInstanceIds, shuffleInstead: false })}
+        />
+      )}
+
+      {/* Brainstorm Modal — mounted only while open */}
+      {brainstormState.isOpen && (
+        <BrainstormModal
+          isOpen={brainstormState.isOpen}
+          hand={playerHand}
+          onHover={setHoveredCard}
+          onComplete={handleCompleteBrainstorm}
+          confirmLabel="Confirm Put Back"
+        />
+      )}
+
+      {/* Discard selection (0.3.3 U2). Same hand-select interaction as
+          Brainstorm, so it is the same component with different words —
+          `pendingDiscardRequest` is put on state by the DISCARD mutation. */}
+      {pendingDiscard && (
+        <BrainstormModal
+          isOpen={!!pendingDiscard}
+          hand={playerHand}
+          onHover={setHoveredCard}
+          count={pendingDiscard.count}
+          title={pendingDiscard.sourceName ? `${pendingDiscard.sourceName} — Discard` : 'Discard'}
+          instruction="from hand to discard"
+          confirmLabel="Discard"
+          onComplete={handleCompleteDiscard}
+        />
+      )}
+
+      {/* Additional cast cost (0.3.3 U2b). `candidates` excludes the spell
+          being cast — it cannot pay for itself. A sacrifice cost (0.4.2 Y1b)
+          picks off the battlefield instead of the hand, so it uses the same
+          picker activated abilities already use rather than a second UI. */}
+      {/* "Pay X life" as an additional cast cost (0.4.2 — Toxic Deluge).
+          Asked BEFORE the spell reaches the stack, because the same X is both
+          the cost and the effect's size. Capped one below the player's life:
+          paying your whole total to cast a spell loses the game on the next
+          state-based check, which nobody means to do. */}
+      {xLifeChoice && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 2500,
+          background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
+        }}>
+          <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', border: '1px solid rgba(244,63,94,0.3)' }}>
+            <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '4px' }}>
+              {xLifeChoice.card.name}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '16px' }}>
+              Pay how much life? (0–{xLifeChoice.maxLife})
+            </div>
+            <input
+              type="number" min={0} max={xLifeChoice.maxLife} defaultValue={0}
+              id="x-life-input"
+              style={{
+                width: '110px', textAlign: 'center', fontSize: '1.1rem', fontWeight: 800,
+                padding: '8px', borderRadius: '8px', fontFamily: 'Outfit',
+                background: 'rgba(0,0,0,0.45)', color: 'white',
+                border: '1px solid rgba(255,255,255,0.15)'
+              }}
+            />
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', marginTop: '16px' }}>
+              <button
+                className="btn-primary"
+                style={{ fontSize: '0.72rem', padding: '7px 16px' }}
+                onClick={() => {
+                  const el = document.getElementById('x-life-input');
+                  const raw = parseInt(el?.value, 10);
+                  const x = Math.max(0, Math.min(xLifeChoice.maxLife, Number.isFinite(raw) ? raw : 0));
+                  const c = xLifeChoice;
+                  setXLifeChoice(null);
+                  executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { xLife: x });
+                }}
+              >
+                Pay
+              </button>
+              <button
+                className="btn-secondary"
+                style={{ fontSize: '0.72rem', padding: '7px 16px' }}
+                onClick={() => setXLifeChoice(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Overload (0.4.2 Y7). A real decision, unlike a free cast: it costs
+          more and hits a different set of permanents. */}
+      {overloadChoice && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 2500,
+          background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
+        }}>
+          <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '420px', border: '1px solid rgba(56,189,248,0.3)' }}>
+            <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
+              {overloadChoice.card.name}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px', lineHeight: 1.5 }}>
+              Cast it normally for {formatManaCost(parseManaCost(overloadChoice.card.manaCost))},
+              or <strong style={{ color: '#38bdf8' }}>overload</strong> it for {formatManaCost(overloadChoice.cost)} —
+              every “target” becomes “each”.
+            </div>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              <button
+                className="btn-primary"
+                style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => {
+                  const c = overloadChoice;
+                  setOverloadChoice(null);
+                  executeCastSpell(c.card, c.isKicked, c.explicitTargetId, c.addlChoice, { isOverloaded: true });
+                }}
+              >
+                Overload {formatManaCost(overloadChoice.cost)}
+              </button>
+              <button
+                className="btn-secondary"
+                style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => {
+                  const c = overloadChoice;
+                  setOverloadChoice(null);
+                  executeCastSpell(c.card, c.isKicked, c.explicitTargetId, c.addlChoice, { skipOverload: true });
+                }}
+              >
+                Cast normally
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* "Add one mana of any color" (0.4.2 Y1c). Chosen before the cost is
+          charged, so cancelling is free. */}
+      {manaColorChoice && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 2500,
+          background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontFamily: 'Outfit'
+        }}>
+          <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', border: '1px solid rgba(139,92,246,0.3)' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'white', marginBottom: '4px' }}>
+              {manaColorChoice.card.name}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px' }}>
+              Choose a color to add
+            </div>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              {[['W', '#f8f4e3', 'White'], ['U', '#3b82f6', 'Blue'], ['B', '#4b3a63', 'Black'],
+                ['R', '#ef4444', 'Red'], ['G', '#22c55e', 'Green']].map(([sym, bg, label]) => (
+                <button
+                  key={sym}
+                  title={label}
+                  onClick={() => {
+                    const c = manaColorChoice;
+                    setManaColorChoice(null);
+                    finalizeAbilityActivation(c.card, c.ability, {
+                      payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: sym
+                    });
+                  }}
+                  style={{
+                    width: '46px', height: '46px', borderRadius: '50%',
+                    background: bg, color: sym === 'W' ? '#3b2f1e' : 'white',
+                    border: '2px solid rgba(255,255,255,0.25)', cursor: 'pointer',
+                    fontWeight: 800, fontSize: '1rem', fontFamily: 'Outfit'
+                  }}
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setManaColorChoice(null)}
+              className="btn-secondary"
+              style={{ marginTop: '16px', fontSize: '0.65rem', padding: '5px 14px' }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Scenario panel (0.4.2 Y2c) — dev only, and the DEV guard is what
+          keeps both it and the scenario loader out of the shipped bundle. */}
+      {import.meta.env.DEV && (
+        <ScenarioPanel
+          onLoad={(spec) => devApiRef.current.load(spec)}
+          onCapture={() => devApiRef.current.save('captured', '')}
+        />
+      )}
+
+      {castCostChoice && castCostChoice.mode === 'sacrifice' && (
+        <CostChoiceModal
+          need={castCostChoice.need}
+          candidates={castCostChoice.candidates}
+          sourceName={castCostChoice.card.name}
+          onConfirm={(ids) => handleCompleteCastCost({ selectedInstanceIds: ids })}
+          onCancel={() => setCastCostChoice(null)}
+        />
+      )}
+      {castCostChoice && castCostChoice.mode !== 'sacrifice' && (
+        <BrainstormModal
+          isOpen={!!castCostChoice}
+          hand={castCostChoice.candidates}
+          onHover={setHoveredCard}
+          count={castCostChoice.need}
+          title={`${castCostChoice.card.name} — Additional Cost`}
+          instruction="from hand to discard to cast this spell"
+          confirmLabel="Pay Cost"
+          onComplete={handleCompleteCastCost}
+        />
+      )}
+
+      {/* Manual mana payment (auto-tap fallback / X spells) */}
+      {manaPayment && (
+        <ManaPaymentModal
+          card={manaPayment.card}
+          baseCost={manaPayment.cost}
+          pool={playerManaPool}
+          sources={playerBattlefield}
+          solveCtx={playerSolveCtx(undefined, manaPayment?.card)}
+          reasonHint={manaPayment.reasonHint}
+          onConfirm={handleManaPaymentConfirm}
+          onCancel={() => setManaPayment(null)}
+        />
+      )}
+
+      {/* What is this creature attacking — player or a planeswalker? */}
+      {attackTarget && (
+        <AttackTargetModal
+          attackerName={attackTarget.attackerName}
+          walkers={attackTarget.walkers}
+          onChoose={(walkerId) => {
+            const { cardId, side } = attackTarget;
+            setAttackTarget(null);
+            handleDeclareAttacker(cardId, side, walkerId);
+          }}
+          onCancel={() => setAttackTarget(null)}
+        />
+      )}
+
+      {/* Activated-ability picker (more than one readable ability) */}
+      {abilityPicker && (
+        <AbilityPickerModal
+          card={abilityPicker.card}
+          abilities={abilityPicker.abilities}
+          onChoose={(ability) => beginAbilityActivation(abilityPicker.card, ability)}
+          onCancel={() => setAbilityPicker(null)}
+        />
+      )}
+
+      {/* Choosing the cards that pay a sacrifice/discard/tap cost */}
+      {abilityCostChoice && (
+        <CostChoiceModal
+          need={abilityCostChoice.need}
+          candidates={abilityCostChoice.candidates}
+          sourceName={abilityCostChoice.card.name}
+          onConfirm={handleAbilityCostChosen}
+          onCancel={() => setAbilityCostChoice(null)}
+        />
+      )}
+
+      {/* Manual token creation */}
+      {tokenCreatorOpen && (
+        <TokenCreatorModal
+          onCreate={handleCreateTokens}
+          onClose={() => setTokenCreatorOpen(false)}
+        />
+      )}
+
+      {/* Commander died/exiled: return-to-zone choice */}
+      {commanderChoice && (
+        <CommanderZoneModal
+          card={commanderChoice.card}
+          fromZone={commanderChoice.fromZone}
+          onReturn={handleCommanderChoiceReturn}
+          onLeave={handleCommanderChoiceLeave}
+        />
+      )}
+
+      {/* Zone browser: graveyard/exile inspection (reads live gameState) */}
+      {zoneBrowser && (
+        <ZoneBrowserModal
+          isOpen={!!zoneBrowser}
+          title={`${zoneBrowser.side === 'player' ? 'Your' : `${opponent.short}'s`} ${zoneBrowser.zoneName}`}
+          cards={
+            zoneBrowser.side === 'player'
+              ? (zoneBrowser.zoneName === 'graveyard' ? playerGraveyard : playerExile)
+              : (zoneBrowser.zoneName === 'graveyard' ? aiGraveyard : aiExile)
+          }
+          side={zoneBrowser.side}
+          zoneName={zoneBrowser.zoneName}
+          sandboxMode={sandboxMode}
+          /* 0.6.0 E12a — cards an impulse exile left castable. The
+             permission lives on the card, so it survives a save and does
+             not care which pile it is browsed from; timing is the same
+             canCastNow every hand cast answers to. */
+          castMode={zoneBrowser.zoneName === 'exile' ? {
+            canCast: (c) => {
+              const live = gameStateRef.current || gameState;
+              if (!castableFromExile(c, live, 'player')) return false;
+              // 0.6.2 G1 — a land is PLAYED, never cast, so canCastNow is the
+              // wrong question for it. The land-drop limit and the whose-turn
+              // rule are handlePlayerPlayLand's to enforce, and it refuses out
+              // loud (notifyRule) rather than silently — which is why this
+              // offers the land and lets that handler have the last word.
+              if (/land/i.test(c.typeLine || '')) return true;
+              return canCastNow(c, live, 'player').ok;
+            },
+            onCast: (c) => {
+              setZoneBrowser(null);
+              if (/land/i.test(c.typeLine || '')) handlePlayerPlayLand(c);
+              else handlePlayerCastSpell(c);
+            }
+          } : null}
+          onHover={setHoveredCard}
+          onReturnToHand={(card) => handleZoneReturn(card, 'hand')}
+          onReturnToBattlefield={(card) => handleZoneReturn(card, 'battlefield')}
+          onClose={() => setZoneBrowser(null)}
+        />
+      )}
+
+      {/* Graveyard pick (0.2.2 Q5; both destinations since 0.3.1 S3) */}
+      {reanimatePick && (
+        <ZoneBrowserModal
+          isOpen={!!reanimatePick}
+          title={reanimatePick.sourceCardName}
+          // 0.7.9 X3 — the CANDIDATES the rung computed, when it sent any. The
+          // rung knows whose graveyards the card may reach ("from A graveyard"
+          // is either one; "from YOUR graveyard" is not), and re-deriving here
+          // from `playerGraveyard` threw that away — which is how Reanimate
+          // could never take the opponent's creature. Falling back to the old
+          // local derivation keeps every caller that sends no candidate list
+          // (the to-hand pickers) working unchanged.
+          cards={reanimatePick.candidates?.length
+            ? reanimatePick.candidates
+            : (playerGraveyard || []).filter(c => {
+              // Reanimation is creatures-only; to-hand honours the printed
+              // filter. 0.7.15 ZI — `destination` is used here as a PROXY for
+              // "this request came from the reanimate entry", and since
+              // Threshold that implication no longer holds: `recursion-to-hand`
+              // now sends destination 'battlefield' while carrying its own
+              // printed filter. This branch is unreachable today (that entry
+              // always ships `candidates`, and only requests at all when the
+              // match list is non-empty), so nothing changed — but trim a
+              // candidate list anywhere and this silently swaps the printed
+              // filter for 'creature'. Prefer `reanimatePick.filter ?? 'creature'`
+              // the moment a caller reaches it.
+              const want = reanimatePick.destination === 'hand' ? reanimatePick.filter : 'creature';
+              // 0.7.7 O1 — `matchesFilter`, not a substring test: a filter can be
+              // a disjunction with a negated half ("non-Avatar creature or
+              // planeswalker"), and no typeLine contains that as a substring, so
+              // the picker would have offered an empty graveyard.
+              return !want || matchesFilter(c, want);
+            })}
+          side="player"
+          zoneName="graveyard"
+          pickMode={{
+            sourceCardName: reanimatePick.sourceCardName,
+            destination: reanimatePick.destination || 'battlefield',
+            onPick: handleReanimatePickComplete
+          }}
+          onHover={setHoveredCard}
+          onClose={() => setReanimatePick(null)}
+        />
+      )}
+
+      {/* Special-land choices (N5): shock pay-2-life, karoo bounce */}
+      {activeLandRequest && (activeLandRequest.type === 'shockChoice' || activeLandRequest.type === 'karooBounce') && (
+        <LandChoiceModal
+          isOpen={!!activeLandRequest}
+          request={activeLandRequest}
+          playerLands={
+            activeLandRequest.type === 'karooBounce'
+              ? playerBattlefield.filter(c =>
+                  (c.typeLine || '').toLowerCase().includes('land') &&
+                  c.instanceId !== activeLandRequest.instanceId)
+              : []
+          }
+          onHover={setHoveredCard}
+          onResolve={handleLandChoice}
+        />
+      )}
+
+      {/* Intervention taxes (Rhystic-class): pay or accept the effect. Rendered
+          above land requests — a cast tax should interrupt immediately. */}
+      {activeTaxRequest && (
+        <LandChoiceModal
+          isOpen={!!activeTaxRequest}
+          request={activeTaxRequest}
+          onHover={setHoveredCard}
+          onResolve={handleTaxChoice}
+        />
+      )}
+
+      {/* Ward {N}: the player targeted a warded permanent — pay or the spell
+          is countered. */}
+      {activeWardRequest && (
+        <LandChoiceModal
+          isOpen={!!activeWardRequest}
+          request={{ type: 'taxChoice', cardName: activeWardRequest.cardName, cost: activeWardRequest.cost }}
+          onHover={setHoveredCard}
+          onResolve={handleWardChoice}
+        />
+      )}
+
+      {/* Special-land choices (N5): temple scry / surveil */}
+      {activeLandRequest && activeLandRequest.type === 'scrySurveil' && (
+        <ScrySurveilModal
+          isOpen={!!activeLandRequest}
+          mode={activeLandRequest.mode}
+          topCard={playerLibrary[0] || null}
+          sourceCardName={activeLandRequest.cardName}
+          onHover={setHoveredCard}
+          onChoose={handleLandChoice}
+        />
+      )}
+
+      {/* 0.4.4 A4 — the same modal, driven by hand rather than by a card.
+          Mounted separately from the land request so neither can close the
+          other's sequence out from under it. */}
+      {manualLook && playerLibrary.length > 0 && (
+        <ScrySurveilModal
+          isOpen
+          mode={manualLook.mode}
+          topCard={playerLibrary[0]}
+          sourceCardName={`manual — ${manualLook.remaining} to go`}
+          onHover={setHoveredCard}
+          onChoose={handleManualLookChoice}
+        />
+      )}
+
+      {/* 0.6.0 E5 — the same modal again, driven by a COMPILED scry/surveil
+          (LOOK_TOP left the request on game state, so it survives a save). */}
+      {gameState?.pendingLookRequest?.side === 'player' && playerLibrary.length > 0 && (
+        <ScrySurveilModal
+          isOpen
+          mode={gameState.pendingLookRequest.mode}
+          topCard={playerLibrary[0]}
+          sourceCardName={`${gameState.pendingLookRequest.sourceName} — ${gameState.pendingLookRequest.remaining} to go`}
+          onHover={setHoveredCard}
+          onChoose={handleCompiledLookChoice}
+        />
+      )}
+
+      {/* Targeting mode banner */}
+      {targeting && (
+        <div style={{
+          position: 'fixed', top: '18px', left: '50%', transform: 'translateX(-50%)',
+          zIndex: 320, display: 'flex', alignItems: 'center', gap: '12px',
+          padding: '10px 20px', borderRadius: '12px',
+          backgroundColor: 'rgba(10, 6, 18, 0.96)', backdropFilter: 'blur(10px)',
+          border: '1.5px solid rgba(251, 191, 36, 0.5)',
+          color: '#fbbf24', fontSize: '0.82rem', fontWeight: 700, fontFamily: 'Outfit',
+          boxShadow: '0 8px 30px rgba(0,0,0,0.6), 0 0 25px rgba(251, 191, 36, 0.15)'
+        }}>
+          <Swords size={15} />
+          Targeting with {targeting.card?.name || targeting.resolveItem?.card?.name || 'ability'} — click a permanent
+          <button
+            onClick={() => setTargeting(null)}
+            className="btn-secondary"
+            style={{ padding: '4px 10px', fontSize: '0.68rem' }}
+          >
+            Cancel (Esc)
+          </button>
+        </div>
+      )}
+
+      {/* Game over overlay (dismissible to inspect the final board) */}
+      {gameState.gameOver && !gameOverDismissed && (
+        <GameOverScreen
+          gameOver={gameState.gameOver}
+          turnNumber={turnNumber}
+          playerLife={playerLife}
+          aiLife={aiLife}
+          opponent={opponent}
+          onNewGame={onExitGame}
+          onDismiss={() => setGameOverDismissed(true)}
+        />
+      )}
+
+      {/* Kicker Prompt Modal */}
+      {/* 0.6.2 G5 — how many times to pay Squad. A count, so the prompt offers
+          every affordable number rather than a yes/no; 0 is always legal and
+          is what the Escape-shaped "no thanks" button means. */}
+      {squadPrompt && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 470,
+          background: 'rgba(6, 4, 11, 0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px'
+        }}>
+          <div className="glass-panel" style={{
+            width: 'min(520px, 94vw)', padding: '26px', borderRadius: '16px',
+            border: '1px solid rgba(139, 92, 246, 0.35)', textAlign: 'center'
+          }}>
+            <h2 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', fontWeight: 800, color: '#f8fafc' }}>
+              Squad {squadPrompt.costLabel}
+            </h2>
+            <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
+              Casting <strong style={{ color: '#e2e8f0' }}>{squadPrompt.card?.name}</strong>. Pay{' '}
+              {squadPrompt.costLabel} any number of times — each payment makes one token copy
+              when it enters.
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center' }}>
+              {Array.from({ length: squadPrompt.max + 1 }, (_, n) => (
+                <button
+                  key={n}
+                  onClick={() => {
+                    const p = squadPrompt;
+                    setSquadPrompt(null);
+                    executeCastSpell({ ...p.card, squadCount: n }, p.isKicked, p.explicitTargetId,
+                      p.addlChoice, { isOverloaded: p.isOverloaded, skipOverload: p.skipOverload });
+                  }}
+                  className={n === 0 ? 'btn-secondary' : 'btn-premium'}
+                  style={{ padding: '10px 16px', fontSize: '0.85rem', fontWeight: 800, minWidth: '86px', justifyContent: 'center' }}
+                >
+                  {n === 0 ? 'No squad' : `×${n}`}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setSquadPrompt(null)}
+              className="btn-secondary"
+              style={{ marginTop: '18px', padding: '8px 16px', fontSize: '0.75rem' }}
+            >
+              Cancel the cast
+            </button>
+          </div>
+        </div>
+      )}
+
+      {kickerPrompt.isOpen && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(7, 5, 12, 0.85)',
+          backdropFilter: 'blur(12px)',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          zIndex: 3000,
+          fontFamily: 'Outfit, Inter, sans-serif'
+        }}>
+          <div style={{
+            background: 'linear-gradient(135deg, rgba(30, 20, 50, 0.9), rgba(15, 10, 30, 0.95))',
+            border: '2px solid rgba(139, 92, 246, 0.45)',
+            borderRadius: '16px',
+            padding: '32px',
+            maxWidth: '440px',
+            width: '100%',
+            textAlign: 'center',
+            boxShadow: '0 10px 40px rgba(139, 92, 246, 0.3), inset 0 0 20px rgba(139, 92, 246, 0.1)',
+            color: '#f8fafc',
+            transform: 'scale(1)',
+            animation: 'fadeInScale 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)'
+          }}>
+            <div style={{
+              background: 'linear-gradient(135deg, #d946ef, #8b5cf6)',
+              borderRadius: '12px',
+              padding: '12px',
+              width: 'max-content',
+              margin: '0 auto 20px auto',
+              boxShadow: '0 0 20px rgba(139, 92, 246, 0.6)'
+            }}>
+              <Flame size={28} style={{ color: '#ffffff' }} />
+            </div>
+            
+            <h3 style={{
+              fontSize: '1.5rem',
+              fontWeight: 800,
+              margin: '0 0 8px 0',
+              background: 'linear-gradient(to right, #ffffff, #d946ef)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              letterSpacing: '0.01em'
+            }}>
+              Pay Kicker Cost?
+            </h3>
+            
+            <p style={{ fontSize: '0.88rem', color: '#94a3b8', margin: '0 0 24px 0', lineHeight: '1.5' }}>
+              You are casting <strong style={{ color: '#e2e8f0' }}>{kickerPrompt.card?.name}</strong>.<br />
+              Would you like to pay the kicker cost of <strong style={{ color: '#c084fc' }}>{'{2}{G}'}</strong> to search for up to <strong style={{ color: '#a78bfa' }}>two</strong> basic land cards instead of one?
+            </p>
+
+            <div style={{ display: 'flex', gap: '16px', justifyContent: 'center' }}>
+              <button
+                onClick={() => kickerPrompt.onConfirm(false)}
+                style={{
+                  flex: 1,
+                  padding: '12px 20px',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  color: '#e2e8f0',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.1)';
+                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.2)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.05)';
+                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.1)';
+                }}
+              >
+                No Kicker
+              </button>
+              
+              <button
+                onClick={() => kickerPrompt.onConfirm(true)}
+                style={{
+                  flex: 1,
+                  padding: '12px 20px',
+                  borderRadius: '10px',
+                  background: 'linear-gradient(135deg, #8b5cf6, #d946ef)',
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxShadow: '0 0 15px rgba(139, 92, 246, 0.4)',
+                  transition: 'all 0.2s ease'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = 'translateY(-1px)';
+                  e.currentTarget.style.boxShadow = '0 0 25px rgba(139, 92, 246, 0.7)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = 'none';
+                  e.currentTarget.style.boxShadow = '0 0 15px rgba(139, 92, 246, 0.4)';
+                }}
+              >
+                Pay Kicker ({'{2}{G}'})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Starting Mulligan Phase Overlay */}
+      {gameState?.mulliganPhase && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(7, 5, 12, 0.88)',
+          backdropFilter: 'blur(16px)',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          zIndex: 4000,
+          fontFamily: 'Outfit, Inter, sans-serif'
+        }}>
+          <div className="glass-panel" style={{
+            background: 'linear-gradient(135deg, rgba(20, 15, 35, 0.92), rgba(10, 5, 20, 0.96))',
+            border: '1.5px solid rgba(139, 92, 246, 0.35)',
+            borderRadius: '20px',
+            padding: '40px',
+            maxWidth: '1100px',
+            width: '95%',
+            maxHeight: '90vh',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '24px',
+            boxShadow: '0 25px 60px rgba(139, 92, 246, 0.2), inset 0 0 30px rgba(139, 92, 246, 0.05)',
+            color: '#f8fafc',
+            overflow: 'auto'
+          }}>
+            {/* Header */}
+            <div style={{ textAlign: 'center' }}>
+              <div style={{
+                display: 'inline-flex',
+                backgroundColor: 'rgba(139, 92, 246, 0.15)',
+                border: '1px solid rgba(139, 92, 246, 0.3)',
+                borderRadius: '50%',
+                padding: '12px',
+                marginBottom: '16px',
+                color: '#c084fc',
+                boxShadow: '0 0 20px rgba(139, 92, 246, 0.3)'
+              }}>
+                <Swords size={28} />
+              </div>
+              <h2 style={{
+                fontSize: '2rem',
+                fontWeight: 800,
+                letterSpacing: '-0.03em',
+                margin: '0 0 6px 0',
+                background: 'linear-gradient(to right, #ffffff, #c084fc, #818cf8)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent'
+              }}>
+                Mulligan Decisions
+              </h2>
+              <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: 0, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>
+                Commander/London Rules: Your first mulligan is completely free (keep 7). Subsequent mulligans draw 7, but you must place one card on the bottom of your library for each mulligan taken beyond the first.
+              </p>
+            </div>
+
+            {/* Layout Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '30px', flex: 1, minHeight: 0 }}>
+              
+              {/* Hand Section */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'flex', justifycontent: 'space-between', alignItems: 'center' }}>
+                  <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: '#e2e8f0' }}>
+                    {gameState.playerMulliganState === 'putting_back' 
+                      ? `Select cards to put on the bottom (${selectedMulliganCards.length} of ${gameState.playerMulliganCount - 1} selected)`
+                      : "Your Starting Hand"}
+                  </h3>
+                  {gameState.playerMulliganState === 'putting_back' && (
+                    <span style={{ fontSize: '0.75rem', color: '#c084fc', fontWeight: 600, animation: 'pulse 1.5s infinite' }}>
+                      Click on cards to select/deselect them
+                    </span>
+                  )}
+                </div>
+
+                {/* Hand Cards */}
+                <div style={{ 
+                  display: 'flex', 
+                  flexWrap: 'wrap', 
+                  gap: '12px', 
+                  backgroundColor: 'rgba(0,0,0,0.2)', 
+                  border: '1px solid rgba(255,255,255,0.03)', 
+                  borderRadius: '12px', 
+                  padding: '20px', 
+                  flex: 1, 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  minHeight: '260px' 
+                }}>
+                  {gameState.playerHand.map(card => {
+                    const isSelected = selectedMulliganCards.some(c => c.instanceId === card.instanceId);
+                    return (
+                      <div 
+                        key={card.instanceId}
+                        onClick={() => {
+                          if (gameState.playerMulliganState !== 'putting_back') return;
+                          
+                          setSelectedMulliganCards(prev => {
+                            const exists = prev.some(c => c.instanceId === card.instanceId);
+                            if (exists) {
+                              return prev.filter(c => c.instanceId !== card.instanceId);
+                            } else {
+                              const needed = gameState.playerMulliganCount - 1;
+                              if (prev.length >= needed) {
+                                return prev;
+                              }
+                              return [...prev, card];
+                            }
+                          });
+                        }}
+                        style={{
+                          transform: isSelected ? 'translateY(-15px) scale(1.02)' : 'none',
+                          border: isSelected ? '2.5px solid #d946ef' : '1px solid rgba(255,255,255,0.08)',
+                          borderRadius: '8px',
+                          boxShadow: isSelected ? '0 8px 25px rgba(217, 70, 239, 0.4)' : 'none',
+                          cursor: gameState.playerMulliganState === 'putting_back' ? 'pointer' : 'default',
+                          transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+                          position: 'relative'
+                        }}
+                      >
+                        <div style={{ width: '130px', height: '182px', overflow: 'hidden', borderRadius: '8px' }}>
+                          <CardWidget 
+                            card={card}
+                            onHover={setHoveredCard}
+                            canInteract={false}
+                            showActionsMenu={false}
+                          />
+                        </div>
+                        {isSelected && (
+                          <div style={{
+                            position: 'absolute',
+                            top: '-8px',
+                            right: '-8px',
+                            background: 'linear-gradient(135deg, #d946ef, #8b5cf6)',
+                            border: '1.5px solid white',
+                            color: 'white',
+                            fontSize: '0.65rem',
+                            fontWeight: 800,
+                            borderRadius: '50%',
+                            width: '20px',
+                            height: '20px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            boxShadow: '0 0 10px rgba(0,0,0,0.5)'
+                          }}>
+                            ✓
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Status and Action Sidebar */}
+              <div style={{ 
+                display: 'flex', 
+                flexDirection: 'column', 
+                gap: '20px',
+                borderLeft: '1px solid rgba(255,255,255,0.06)',
+                paddingLeft: '24px'
+              }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 4px 0', color: '#e2e8f0' }}>Status & Stats</h3>
+                
+                {/* Stats Panel */}
+                <div style={{ 
+                  backgroundColor: 'rgba(255,255,255,0.02)', 
+                  border: '1px solid rgba(255,255,255,0.04)', 
+                  borderRadius: '10px', 
+                  padding: '16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+                    <span style={{ color: '#94a3b8' }}>Your Mulligans Taken:</span>
+                    <span style={{ color: '#fff', fontWeight: 700 }}>{gameState.playerMulliganCount}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+                    <span style={{ color: '#94a3b8' }}>AI Mulligans Taken:</span>
+                    <span style={{ color: '#fff', fontWeight: 700 }}>{gameState.aiMulliganCount}</span>
+                  </div>
+                  <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', paddingTop: '8px' }}>
+                    <span style={{ color: '#94a3b8' }}>AI State:</span>
+                    <span style={{ 
+                      color: gameState.aiMulliganState === 'kept' ? '#34d399' : '#f59e0b', 
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}>
+                      <span style={{ 
+                        width: '6px', 
+                        height: '6px', 
+                        backgroundColor: gameState.aiMulliganState === 'kept' ? '#34d399' : '#f59e0b', 
+                        borderRadius: '50%',
+                        display: 'inline-block' 
+                      }} />
+                      {/* 0.7.15 ZN — say WHAT the AI decided, not just that it
+                          finished. The user asked "does the AI actually get to
+                          decide? I've never seen it take a single mulligan" —
+                          it does, and it had: 2 mulligans across the 11 games
+                          on disk, against an exact hypergeometric 19.6% for a
+                          37-land Commander deck. Both were invisible. This pill
+                          read "Deciding..." straight through the mulligan and
+                          flipped to "Kept hand"; the count below ticked 0 to 1
+                          with nothing saying when; and the log line went behind
+                          this very full-screen overlay. */}
+                      {gameState.aiMulliganState === 'kept'
+                        ? (gameState.aiMulliganCount > 0
+                          ? `Kept after ${gameState.aiMulliganCount} mulligan${gameState.aiMulliganCount === 1 ? '' : 's'}`
+                          : 'Kept opening hand')
+                        : (gameState.aiMulliganCount > 0
+                          ? `Mulliganed to ${7 - Math.max(0, gameState.aiMulliganCount - 1)} — deciding…`
+                          : 'Deciding…')}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Instructions */}
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  {gameState.playerMulliganState === 'deciding' && (
+                    <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: '0.82rem', lineHeight: '1.5' }}>
+                      <p>Analyze your hand above. Do you have a good balance of lands and playable early spells?</p>
+                      <p style={{ color: '#c084fc', fontWeight: 600 }}>
+                        {gameState.playerMulliganCount === 0 ? "This starting hand draw is completely free." : "This mulligan is free (1st mulligan)."}
+                      </p>
+                    </div>
+                  )}
+                  {gameState.playerMulliganState === 'putting_back' && (
+                    <div style={{ textAlign: 'center', color: '#cbd5e1', fontSize: '0.82rem', lineHeight: '1.5' }}>
+                      <p style={{ color: '#fbbf24', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>London Mulligan Placement</p>
+                      <p>Since you took {gameState.playerMulliganCount} mulligan(s), you must put <strong>{gameState.playerMulliganCount - 1}</strong> card(s) onto the bottom of your library.</p>
+                      <p style={{ fontSize: '0.75rem', color: '#64748b' }}>Select {gameState.playerMulliganCount - 1} card(s) from your hand above to continue.</p>
+                    </div>
+                  )}
+                  {gameState.playerMulliganState === 'kept' && (
+                    <div style={{ textAlign: 'center', color: '#34d399', fontSize: '0.85rem', fontWeight: 600 }}>
+                      <p>✓ You have kept your starting hand!</p>
+                      <p style={{ color: '#94a3b8', fontSize: '0.78rem', fontWeight: 400 }}>Waiting for the AI opponent to make its final mulligan decisions...</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Buttons */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {gameState.playerMulliganState === 'deciding' && (
+                    <>
+                      <button
+                        onClick={() => {
+                          const mullCount = gameState.playerMulliganCount || 0;
+                          if (mullCount <= 1) {
+                            // Keep all 7 cards
+                            setGameState(prev => {
+                              const updated = { ...prev };
+                              updated.playerMulliganState = 'kept';
+                              const logs = [...updated.logHistory];
+                              logs.push(`PLAYER keeps their starting hand after ${mullCount} mulligans.`);
+                              if (updated.aiMulliganState === 'kept') {
+                                updated.mulliganPhase = null;
+                                logs.push(`Mulligan phase complete! Turn 1 begins.`);
+                              }
+                              updated.logHistory = logs;
+                              return updated;
+                            });
+                          } else {
+                            // Move to putting_back state
+                            setGameState(prev => ({
+                              ...prev,
+                              playerMulliganState: 'putting_back'
+                            }));
+                            setSelectedMulliganCards([]);
+                          }
+                        }}
+                        className="btn-premium"
+                        style={{ padding: '14px', borderRadius: '10px', fontWeight: 700, width: '100%', justifyContent: 'center' }}
+                      >
+                        Keep Hand
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setGameState(prev => {
+                            const updated = { ...prev };
+                            const logs = [...updated.logHistory];
+                            
+                            const mullCount = updated.playerMulliganCount || 0;
+                            const nextMullCount = mullCount + 1;
+                            
+                            // Shuffle hand back
+                            const fullDeck = [...updated.playerHand, ...updated.playerLibrary];
+                            const shuffledDeck = shuffle(fullDeck);
+                            
+                            updated.playerMulliganCount = nextMullCount;
+                            updated.playerHand = shuffledDeck.slice(0, 7);
+                            updated.playerLibrary = shuffledDeck.slice(7);
+                            updated.playerMulliganState = 'deciding';
+                            
+                            logs.push(`PLAYER decides to MULLIGAN. Shuffling and drawing a new hand of 7 cards.`);
+                            updated.logHistory = logs;
+                            return updated;
+                          });
+                          setSelectedMulliganCards([]);
+                        }}
+                        style={{
+                          padding: '12px',
+                          borderRadius: '10px',
+                          backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                          border: '1.5px dashed rgba(255, 255, 255, 0.1)',
+                          color: '#fff',
+                          fontWeight: 700,
+                          fontSize: '0.85rem',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s'
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.08)'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.04)'}
+                      >
+                        Mulligan Hand
+                      </button>
+                    </>
+                  )}
+
+                  {gameState.playerMulliganState === 'putting_back' && (
+                    <>
+                      <button
+                        onClick={() => {
+                          const mullCount = gameState.playerMulliganCount || 0;
+                          const numToBottom = mullCount - 1;
+                          if (selectedMulliganCards.length !== numToBottom) return;
+
+                          setGameState(prev => {
+                            const updated = { ...prev };
+                            const logs = [...updated.logHistory];
+                            
+                            const selectedIds = selectedMulliganCards.map(c => c.instanceId);
+                            
+                            // Filter hand
+                            const keptHand = updated.playerHand.filter(c => !selectedIds.includes(c.instanceId));
+                            // Put selected cards on bottom of library (push to the end of array)
+                            const newLibrary = [...updated.playerLibrary, ...selectedMulliganCards];
+                            
+                            updated.playerHand = keptHand;
+                            updated.playerLibrary = newLibrary;
+                            updated.playerMulliganState = 'kept';
+                            
+                            logs.push(`PLAYER keeps their starting hand after ${mullCount} mulligans, putting ${numToBottom} card(s) on the bottom of their library.`);
+                            
+                            if (updated.aiMulliganState === 'kept') {
+                              updated.mulliganPhase = null;
+                              logs.push(`Mulligan phase complete! Turn 1 begins.`);
+                            }
+                            
+                            updated.logHistory = logs;
+                            return updated;
+                          });
+                          setSelectedMulliganCards([]);
+                        }}
+                        disabled={selectedMulliganCards.length !== (gameState.playerMulliganCount - 1)}
+                        className="btn-premium"
+                        style={{ 
+                          padding: '14px', 
+                          borderRadius: '10px', 
+                          fontWeight: 700, 
+                          width: '100%', 
+                          justifyContent: 'center',
+                          opacity: selectedMulliganCards.length === (gameState.playerMulliganCount - 1) ? 1 : 0.45,
+                          cursor: selectedMulliganCards.length === (gameState.playerMulliganCount - 1) ? 'pointer' : 'not-allowed'
+                        }}
+                      >
+                        Confirm Keep
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setGameState(prev => ({
+                            ...prev,
+                            playerMulliganState: 'deciding'
+                          }));
+                          setSelectedMulliganCards([]);
+                        }}
+                        style={{
+                          padding: '10px',
+                          borderRadius: '8px',
+                          backgroundColor: 'transparent',
+                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          color: '#94a3b8',
+                          fontWeight: 600,
+                          fontSize: '0.78rem',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s'
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.color = '#fff'}
+                        onMouseLeave={(e) => e.currentTarget.style.color = '#94a3b8'}
+                      >
+                        Go Back
+                      </button>
+                    </>
+                  )}
+                </div>
+
+              </div>
+
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* AI Resolution Portal Overlay */}
+      {isResolvingSpell && resolvingCard && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(7, 5, 12, 0.92)',
+          backdropFilter: 'blur(20px)',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          zIndex: 5000,
+          fontFamily: 'Outfit, Inter, sans-serif'
+        }}>
+          <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '30px',
+            maxWidth: '500px',
+            width: '90%',
+            textAlign: 'center'
+          }}>
+            <div style={{
+              position: 'relative',
+              width: '260px',
+              height: '370px',
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center'
+            }}>
+              {/* Outer spinning glow ring */}
+              <div 
+                className="glowing-spinner"
+                style={{
+                  position: 'absolute',
+                  width: '320px',
+                  height: '320px',
+                  borderRadius: '50%',
+                  border: '3px solid transparent',
+                  borderTopColor: '#c084fc',
+                  borderBottomColor: '#22d3ee',
+                  boxShadow: '0 0 40px rgba(192, 132, 252, 0.4), inset 0 0 40px rgba(34, 211, 238, 0.2)',
+                  animation: 'spin 3s linear infinite'
+                }} 
+              />
+              <div style={{
+                position: 'absolute',
+                width: '340px',
+                height: '340px',
+                borderRadius: '50%',
+                border: '1.5px dashed rgba(167, 139, 250, 0.3)',
+                animation: 'spin 12s linear infinite reverse'
+              }} />
+              <div style={{
+                zIndex: 10,
+                transform: 'scale(1.05)',
+                boxShadow: '0 20px 50px rgba(0,0,0,0.6)'
+              }}>
+                <CardWidget 
+                  card={resolvingCard} 
+                  hideActions={true} 
+                  interactive={false} 
+                />
+              </div>
+            </div>
+
+            {/* Officiating Console */}
+            <div className="glass-panel" style={{
+              width: '100%',
+              padding: '20px',
+              borderRadius: '16px',
+              background: 'rgba(15, 10, 25, 0.8)',
+              border: '1px solid rgba(192, 132, 252, 0.25)',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.5)'
+            }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                color: '#c084fc',
+                fontSize: '0.9rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.15em',
+                marginBottom: '14px'
+              }}>
+                <Scale size={18} style={{ animation: 'bounce 2s infinite' }} />
+                AI Resolution
+              </div>
+              <div style={{
+                fontSize: '0.78rem',
+                color: '#e2e8f0',
+                fontFamily: 'monospace',
+                textAlign: 'left',
+                backgroundColor: 'rgba(0, 0, 0, 0.4)',
+                padding: '12px',
+                borderRadius: '8px',
+                border: '1px solid rgba(255, 255, 255, 0.05)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                maxHeight: '120px',
+                overflowY: 'auto'
+              }}>
+                <div style={{ color: '#8b5cf6' }}>&gt; Initializing Level 3 Rules Judge...</div>
+                <div style={{ color: '#22d3ee' }}>&gt; Reading Oracle Text for "{resolvingCard.name}"...</div>
+                <div style={{ color: '#a78bfa' }}>&gt; Assessing battlefield state & targets...</div>
+                <div className="blink-text" style={{ color: '#c084fc' }}>&gt; Officiating dynamic card resolution...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
+

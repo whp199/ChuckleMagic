@@ -1,0 +1,21 @@
+{
+  "name": "as-enters-choice",
+  "note": "0.5.0 B2 / CR 614.12. 'As ~ enters, choose a creature type' is a REPLACEMENT effect, not a triggered ability — the difference matters because a trigger uses the stack, can be responded to, and would leave a window in which Cavern of Souls is on the battlefield with no chosen type. It is stamped inside enterBattlefield, beside seedEnterCounters (CR 614.1c). enterBattlefield is synchronous and cannot await a prompt, so the card arrives carrying a DEFAULT (the commonest creature type that side owns) and leaves a pendingAsEntersChoice for the player to change — the board is never in a state where the choice is missing. The deck here is Elves, so the default should be Elf, and the prompt should offer the types actually in the deck rather than all 250.",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "hasPlayedLandThisTurn": false,
+  "player": {
+    "life": 40,
+    "battlefield": ["Llanowar Elves", "Forest"],
+    "hand": ["Cavern of Souls"],
+    "library": ["Elvish Mystic", "Llanowar Elves", "Grizzly Bears"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

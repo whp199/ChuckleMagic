@@ -1,0 +1,587 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  Play, Library, RotateCcw, Crown, AlertTriangle, RefreshCw,
+  Settings2, FlaskConical, Sparkles
+} from 'lucide-react';
+import DeckBoxModal from './DeckBoxModal';
+import FixNamesModal from './FixNamesModal';
+import OpponentPortrait from './OpponentPortrait';
+import { OPPONENTS, DEFAULT_OPPONENT_ID, getOpponent } from '../services/opponents';
+import { resolveDecklist, applyFixes, deckColorIdentity } from '../services/deckImport';
+import { rememberDeck } from '../services/deckLibrary';
+import { PRESETS } from '../services/presetDecks';
+import { describeProvider } from '../services/aiConfig';
+import { VERSION_LABEL } from '../services/appInfo';
+import playerAvatar from '../assets/khan_chuckling.jpg';
+
+// The home screen (0.6.1). Everything that used to be spread over a splash
+// page, a two-textarea importer and a separate "choose commander" screen now
+// lives on one screen that fits without scrolling:
+//
+//   YOU (deck + commander)   |   OPPONENT (planeswalker + deck + commander)
+//                     [ Start Match ]
+//
+// Decks resolve against Scryfall the moment they are chosen, not when the
+// match starts — which is what lets the commander picker sit in the slot
+// instead of being a second screen.
+
+const PIP = { W: '#f9fafb', U: '#3b82f6', B: '#6b7280', R: '#ef4444', G: '#10b981' };
+
+const remembered = (key, fallback) => {
+  try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
+};
+
+const freshSide = (name, text) => ({
+  name, text, status: 'idle', progress: 0, currentCard: '',
+  deck: [], commanders: [], commanderName: '', error: ''
+});
+
+// ------------------------------------------------------------------ deck slot
+// Hoisted out of HomeScreen: a component declared inside render is a NEW type
+// every render, so React remounts it — which blanks the commander <select>
+// mid-interaction and restarts the progress bar's transition on every tick.
+function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderChange }) {
+  const commander = s.deck.find(c => c.name === s.commanderName);
+  const colors = s.status === 'ready' ? deckColorIdentity(s.deck) : [];
+
+  return (
+    <div style={{
+      background: 'rgba(10, 7, 17, 0.6)',
+      border: `1px solid ${accent}2b`,
+      borderRadius: '14px', padding: '12px 14px',
+      display: 'flex', flexDirection: 'column', gap: '10px'
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{
+          fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.1em',
+          textTransform: 'uppercase', color: accent
+        }}>
+          {side === 'player' ? 'Your deck' : 'Their deck'}
+        </span>
+        <button
+          onClick={onOpenDeckBox}
+          className="btn-secondary"
+          style={{ marginLeft: 'auto', padding: '5px 11px', fontSize: '0.68rem', fontWeight: 700, gap: '5px' }}
+        >
+          <Library size={11} />
+          Deck box
+        </button>
+      </div>
+
+      {s.status === 'loading' ? (
+        <div style={{ padding: '6px 0 10px 0' }}>
+          <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginBottom: '8px' }}>
+            Looking up cards… <span style={{ color: accent, fontFamily: 'monospace' }}>{s.currentCard}</span>
+          </div>
+          <div style={{ height: '6px', background: 'rgba(0,0,0,0.6)', borderRadius: '50px', overflow: 'hidden' }}>
+            <div style={{
+              width: `${s.progress}%`, height: '100%', background: accent,
+              transition: 'width 0.25s ease', boxShadow: `0 0 10px ${accent}88`
+            }} />
+          </div>
+        </div>
+      ) : s.status === 'error' ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '9px', padding: '4px 0' }}>
+          <AlertTriangle size={15} style={{ color: '#fb7185', flexShrink: 0 }} />
+          <span style={{ fontSize: '0.73rem', color: '#fda4af', flex: 1, lineHeight: 1.4 }}>{s.error}</span>
+          <button onClick={onRetry} className="btn-secondary" style={{ padding: '5px 10px', fontSize: '0.68rem', gap: '5px' }}>
+            <RefreshCw size={11} /> Retry
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: '11px', alignItems: 'flex-start' }}>
+          {commander?.imageUrl ? (
+            <img src={commander.imageUrl} alt={commander.name}
+              style={{ width: '46px', height: '64px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0, border: `1px solid ${accent}44` }} />
+          ) : (
+            <div style={{
+              width: '46px', height: '64px', borderRadius: '6px', flexShrink: 0,
+              background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.07)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center'
+            }}>
+              <Crown size={15} style={{ color: '#475569' }} />
+            </div>
+          )}
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{
+              fontSize: '0.9rem', fontWeight: 800, color: '#f1f5f9', fontFamily: 'Outfit',
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+            }}>
+              {s.name}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', margin: '3px 0 7px 0' }}>
+              <span style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
+                {s.deck.length} cards
+              </span>
+              <span style={{ display: 'flex', gap: '3px' }}>
+                {colors.map(c => (
+                  <span key={c} title={c} style={{
+                    width: '9px', height: '9px', borderRadius: '50%', background: PIP[c],
+                    border: '1px solid rgba(0,0,0,0.5)', display: 'inline-block'
+                  }} />
+                ))}
+              </span>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Crown size={11} style={{ color: accent, flexShrink: 0 }} />
+              <select
+                value={s.commanderName}
+                onChange={e => onCommanderChange(e.target.value)}
+                disabled={s.commanders.length === 0}
+                style={{
+                  flex: 1, minWidth: 0, background: 'rgba(4, 2, 8, 0.9)',
+                  border: `1px solid ${accent}3d`, borderRadius: '7px',
+                  color: '#e2e8f0', fontSize: '0.74rem', fontWeight: 600,
+                  padding: '5px 8px', outline: 'none', cursor: 'pointer', fontFamily: 'Outfit'
+                }}
+              >
+                {s.commanders.length === 0
+                  ? <option>No legendary creature found</option>
+                  : s.commanders.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+              </select>
+            </label>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function HomeScreen({
+  aiConfig, onOpenSetup, onStart,
+  savedMatch, onResumeMatch, onDiscardMatch,
+  sandboxMode, onToggleSandbox
+}) {
+  const [sides, setSides] = useState(() => ({
+    player: freshSide(
+      remembered('last_player_deck_name_v2', PRESETS.elves.commander),
+      remembered('last_player_deck_v2', PRESETS.elves.decklist)
+    ),
+    ai: freshSide(
+      remembered('last_ai_deck_name_v2', PRESETS.lands.commander),
+      remembered('last_ai_deck_v2', PRESETS.lands.decklist)
+    )
+  }));
+  const [opponentId, setOpponentId] = useState(() => remembered('last_opponent_id', DEFAULT_OPPONENT_ID));
+  const [life, setLife] = useState(() => ({
+    player: parseInt(remembered('starting_life_player', '40'), 10) || 40,
+    ai: parseInt(remembered('starting_life_ai', '40'), 10) || 40
+  }));
+  const [deckBoxSide, setDeckBoxSide] = useState(null);
+  const [fix, setFix] = useState(null); // { side, names, unresolved }
+
+  const opponent = getOpponent(opponentId);
+  const patch = (side, next) => setSides(prev => ({ ...prev, [side]: { ...prev[side], ...next } }));
+
+  // Resolve a decklist into a playable deck, reporting progress into the slot.
+  // A stale run (the user picked another deck mid-fetch) is dropped on arrival
+  // rather than overwriting the newer selection.
+  const runRef = useRef({ player: 0, ai: 0 });
+  const resolve = useCallback(async (side, source, name) => {
+    const run = ++runRef.current[side];
+    setSides(prev => ({
+      ...prev,
+      [side]: {
+        ...prev[side],
+        ...(name ? { name } : {}),
+        ...(typeof source === 'string' ? { text: source } : {}),
+        status: 'loading', progress: 0, currentCard: '', error: '',
+        deck: [], commanders: [], commanderName: ''
+      }
+    }));
+
+    const result = await resolveDecklist(source, (percent, cardName) => {
+      if (runRef.current[side] !== run) return;
+      patch(side, { progress: percent, currentCard: cardName });
+    });
+    if (runRef.current[side] !== run) return;
+
+    if (result.status === 'ok') {
+      patch(side, {
+        status: 'ready',
+        deck: result.deck,
+        commanders: result.commanders,
+        commanderName: result.commanders[0]?.name || result.deck[0]?.name || '',
+        error: ''
+      });
+    } else if (result.status === 'fix') {
+      patch(side, { status: 'fixing' });
+      setFix({ side, names: result.names, unresolved: result.unresolved });
+    } else {
+      patch(side, { status: 'error', error: result.error });
+    }
+  }, []);
+
+  // Resolve whatever both sides start on, so the commander pickers are
+  // populated and Start is live without the player touching anything.
+  // Scryfall results are cached in localStorage, so this is instant after the
+  // first run.
+  const bootedRef = useRef(false);
+  useEffect(() => {
+    if (bootedRef.current) return;
+    bootedRef.current = true;
+    resolve('player', sides.player.text);
+    resolve('ai', sides.ai.text);
+  }, [resolve, sides.player.text, sides.ai.text]);
+
+  const handlePick = ({ name, text }) => {
+    const side = deckBoxSide;
+    setDeckBoxSide(null);
+    resolve(side, text, name);
+  };
+
+  const handleApplyFixes = () => {
+    const { side, names, unresolved } = fix;
+    setFix(null);
+    resolve(side, applyFixes(names, unresolved));
+  };
+
+  const handleCancelFixes = () => {
+    const side = fix.side;
+    setFix(null);
+    patch(side, { status: 'error', error: 'Some card names could not be matched. Fix them or pick another deck.' });
+  };
+
+  const ready = sides.player.status === 'ready' && sides.ai.status === 'ready';
+
+  const handleStart = async () => {
+    if (!ready) return;
+    const pick = (side) => sides[side].deck.find(c => c.name === sides[side].commanderName) || sides[side].deck[0];
+    try {
+      localStorage.setItem('last_player_deck_v2', sides.player.text);
+      localStorage.setItem('last_ai_deck_v2', sides.ai.text);
+      localStorage.setItem('last_player_deck_name_v2', sides.player.name);
+      localStorage.setItem('last_ai_deck_name_v2', sides.ai.name);
+      localStorage.setItem('last_opponent_id', opponentId);
+      localStorage.setItem('starting_life_player', String(life.player));
+      localStorage.setItem('starting_life_ai', String(life.ai));
+    } catch { /* storage full */ }
+
+    // The deck box fills itself: every deck a match starts with lands on the
+    // shelf, deduplicated by normalized text. Sequential — rememberDeck is
+    // read-modify-write, so two concurrent calls would lose one.
+    await rememberDeck({ name: sides.player.commanderName || sides.player.name, decklistText: sides.player.text });
+    await rememberDeck({ name: sides.ai.commanderName || sides.ai.name, decklistText: sides.ai.text });
+
+    onStart({
+      playerDeck: sides.player.deck,
+      aiDeck: sides.ai.deck,
+      playerCommander: pick('player'),
+      aiCommander: pick('ai'),
+      startingLife: life,
+      opponentId
+    });
+  };
+
+  const lifeInput = (side) => (
+    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#64748b', fontSize: '0.64rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+      Life
+      <input
+        type="number" min="1" max="999"
+        value={life[side]}
+        onChange={e => setLife(prev => ({ ...prev, [side]: Math.max(1, parseInt(e.target.value, 10) || 40) }))}
+        style={{
+          width: '52px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(148,163,184,0.2)',
+          borderRadius: '6px', padding: '4px 6px', color: '#e2e8f0', fontSize: '0.8rem',
+          fontWeight: 800, textAlign: 'center', outline: 'none', fontFamily: 'Outfit'
+        }}
+      />
+    </label>
+  );
+
+  const panel = {
+    background: 'rgba(13, 9, 21, 0.55)',
+    border: '1px solid rgba(255,255,255,0.055)',
+    borderRadius: '18px', padding: '16px 18px',
+    display: 'flex', flexDirection: 'column', gap: '13px',
+    // The screen is sized to fit 100vh and does at every window size worth
+    // caring about. On a very short window the PANEL scrolls rather than the
+    // page, so the header and the Start button never leave the screen.
+    minHeight: 0, overflowY: 'auto'
+  };
+
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      {/* ---------------------------------------------------------- header */}
+      <header style={{
+        flexShrink: 0, display: 'flex', alignItems: 'center', gap: '12px',
+        padding: '12px 24px', borderBottom: '1px solid rgba(255,255,255,0.05)'
+      }}>
+        <span style={{
+          fontFamily: 'Outfit', fontWeight: 900, fontSize: '1.3rem', letterSpacing: '0.02em',
+          background: 'linear-gradient(100deg, #ffffff 20%, #c084fc 70%, #6366f1 100%)',
+          WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent'
+        }}>
+          CHUCKLEMAGIC
+        </span>
+        <span style={{ fontSize: '0.6rem', color: '#475569', fontWeight: 700, alignSelf: 'flex-end', marginBottom: '4px' }}>
+          {VERSION_LABEL}
+        </span>
+        {/* The tagline. "Playtest harness", deliberately — this is a deck
+            TESTING tool in the way Moxfield's playtester is, not a game
+            product, and no WotC format name belongs in the branding. */}
+        <span style={{
+          fontSize: '0.68rem', color: '#7c8aa5', fontWeight: 700,
+          letterSpacing: '0.06em', textTransform: 'uppercase',
+          borderLeft: '1px solid rgba(255,255,255,0.12)', paddingLeft: '12px'
+        }}>
+          AI-Powered Playtest Harness
+        </span>
+
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '9px' }}>
+          <span style={{
+            display: 'flex', alignItems: 'center', gap: '6px',
+            fontSize: '0.68rem', fontWeight: 700, borderRadius: '50px', padding: '4px 11px',
+            color: aiConfig ? '#34d399' : '#fbbf24',
+            background: aiConfig ? 'rgba(16,185,129,0.09)' : 'rgba(251,191,36,0.09)',
+            border: `1px solid ${aiConfig ? 'rgba(16,185,129,0.22)' : 'rgba(251,191,36,0.25)'}`
+          }}>
+            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'currentColor' }} />
+            {describeProvider(aiConfig)}
+          </span>
+          <button onClick={onOpenSetup} className="btn-secondary" style={{ padding: '5px 12px', fontSize: '0.68rem', gap: '5px' }}>
+            <Settings2 size={12} />
+            AI setup
+          </button>
+        </div>
+      </header>
+
+      {/* Non-affiliation disclaimer — on the MAIN screen, visible without
+          digging, which is the requirement it exists to meet. */}
+      <div style={{
+        flexShrink: 0, padding: '5px 24px', fontSize: '0.63rem', lineHeight: 1.4,
+        color: '#556072', borderBottom: '1px solid rgba(255,255,255,0.04)',
+        background: 'rgba(255,255,255,0.015)'
+      }}>
+        ChuckleMagic is an unofficial deck-playtesting tool. It is not affiliated with, endorsed,
+        sponsored, or approved by Wizards of the Coast. Magic: The Gathering, its card names and
+        card text are property of Wizards of the Coast LLC.
+      </div>
+
+      {/* ------------------------------------------------------------ body */}
+      <main style={{
+        flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
+        gap: '12px', padding: '14px 24px'
+      }}>
+        {savedMatch && (
+          <div style={{
+            flexShrink: 0, display: 'flex', alignItems: 'center', gap: '12px',
+            padding: '10px 16px', borderRadius: '12px',
+            background: 'rgba(139, 92, 246, 0.09)', border: '1px solid rgba(139, 92, 246, 0.28)'
+          }}>
+            <RotateCcw size={16} style={{ color: '#c084fc', flexShrink: 0 }} />
+            <span style={{ fontSize: '0.8rem', color: '#e2e8f0', flex: 1 }}>
+              <strong style={{ fontWeight: 800 }}>Match in progress</strong>
+              <span style={{ color: '#94a3b8' }}>
+                {' '}— turn {savedMatch.turnNumber ?? '?'}, {savedMatch.activePlayer === 'ai' ? "opponent's" : 'your'} turn.
+              </span>
+            </span>
+            <button onClick={onDiscardMatch} className="btn-secondary" style={{ padding: '7px 13px', fontSize: '0.73rem' }}>
+              Discard
+            </button>
+            <button onClick={onResumeMatch} className="btn-premium" style={{ padding: '7px 16px', fontSize: '0.73rem' }}>
+              Resume match
+            </button>
+          </div>
+        )}
+
+        <div style={{
+          flex: 1, minHeight: 0, display: 'grid',
+          gridTemplateColumns: 'minmax(280px, 0.85fr) minmax(420px, 1.15fr)', gap: '16px'
+        }}>
+          {/* ------------------------------------------------------ you */}
+          <section style={panel}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <img src={playerAvatar} alt="You" style={{
+                width: '38px', height: '38px', borderRadius: '50%', objectFit: 'cover',
+                border: '1.5px solid rgba(56, 189, 248, 0.5)', boxShadow: '0 0 14px rgba(56,189,248,0.2)'
+              }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
+                  You
+                </div>
+                <div style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
+                  the deck you&apos;ll be playing
+                </div>
+              </div>
+              {lifeInput('player')}
+            </div>
+
+            <DeckSlot
+              side="player"
+              s={sides.player}
+              accent="#38bdf8"
+              onOpenDeckBox={() => setDeckBoxSide('player')}
+              onRetry={() => resolve('player', sides.player.text)}
+              onCommanderChange={name => patch('player', { commanderName: name })}
+            />
+
+            <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                onClick={onToggleSandbox}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer',
+                  padding: '9px 12px', borderRadius: '10px', textAlign: 'left',
+                  border: `1px solid ${sandboxMode ? 'rgba(251, 191, 36, 0.4)' : 'rgba(255,255,255,0.06)'}`,
+                  background: sandboxMode ? 'rgba(251, 191, 36, 0.09)' : 'rgba(255,255,255,0.02)',
+                  color: sandboxMode ? '#fbbf24' : '#94a3b8'
+                }}
+              >
+                <FlaskConical size={14} style={{ flexShrink: 0 }} />
+                <span style={{ flex: 1 }}>
+                  <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800 }}>Sandbox mode</span>
+                  <span style={{ display: 'block', fontSize: '0.63rem', color: '#64748b', marginTop: '1px' }}>
+                    Rules enforcement off — move anything anywhere
+                  </span>
+                </span>
+                <span style={{
+                  width: '30px', height: '17px', borderRadius: '50px', flexShrink: 0, position: 'relative',
+                  background: sandboxMode ? 'rgba(251, 191, 36, 0.35)' : 'rgba(255,255,255,0.08)'
+                }}>
+                  <span style={{
+                    position: 'absolute', top: '2px', left: sandboxMode ? '15px' : '2px',
+                    width: '13px', height: '13px', borderRadius: '50%',
+                    background: sandboxMode ? '#fbbf24' : '#64748b', transition: 'left 0.18s ease'
+                  }} />
+                </span>
+              </button>
+            </div>
+          </section>
+
+          {/* ------------------------------------------------- opponent */}
+          <section style={{ ...panel, borderColor: `${opponent.accent}26` }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Sparkles size={15} style={{ color: opponent.accent }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
+                  Your opponent
+                </div>
+                <div style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
+                  the planeswalker the AI plays as
+                </div>
+              </div>
+              {lifeInput('ai')}
+            </div>
+
+            {/* roster */}
+            {/* 0.6.4: the portraits carry this screen, so the tiles take the
+                width the panel gives them (`fill`) instead of a fixed 54px
+                thumbnail, and hovering pops a full-size copy.
+                `auto-fit` with an 84px floor rather than a hard `repeat(7, …)`:
+                seven fixed columns is what kept these tiny, and on a narrow
+                window it made them SMALLER than the thumbnail it replaced. This
+                gives one row of ~120px tiles on a wide display and wraps to two
+                rows of ~90px when the panel is cramped, instead of shrinking.
+                The `minmax(0, …)` floor matters too — a plain `1fr` track is
+                min-content wide, so the columns were being sized by the LABELS
+                and "Chandra" came out 8px wider than "Jace". */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))',
+              gap: '10px', flexShrink: 0
+            }}>
+              {OPPONENTS.map(o => {
+                const active = o.id === opponentId;
+                return (
+                  <button
+                    key={o.id}
+                    onClick={() => setOpponentId(o.id)}
+                    title={`${o.name} — ${o.tagline}`}
+                    style={{
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px',
+                      padding: '6px 4px', borderRadius: '12px', cursor: 'pointer',
+                      border: `1px solid ${active ? `${o.accent}99` : 'rgba(255,255,255,0.055)'}`,
+                      background: active ? `${o.accent}1a` : 'rgba(255,255,255,0.018)',
+                      boxShadow: active ? `0 0 18px ${o.accent}2e` : 'none',
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    <OpponentPortrait opponent={o} size={54} shape="card" dim={!active} fill preview />
+                    <span style={{
+                      fontSize: '0.63rem', fontWeight: 800, fontFamily: 'Outfit',
+                      color: active ? o.accent : '#64748b', letterSpacing: '0.01em'
+                    }}>
+                      {o.short}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* selected opponent */}
+            <div style={{
+              display: 'flex', gap: '13px', alignItems: 'center', flexShrink: 0,
+              padding: '11px 13px', borderRadius: '14px',
+              background: `linear-gradient(100deg, ${opponent.accent}14, rgba(10,7,17,0.4) 70%)`,
+              border: `1px solid ${opponent.accent}33`
+            }}>
+              <OpponentPortrait opponent={opponent} size={72} shape="circle" preview />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '1.02rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.02em' }}>
+                    {opponent.name}
+                  </span>
+                  <span style={{ fontSize: '0.66rem', fontWeight: 700, color: opponent.accent, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                    {opponent.style}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '2px', lineHeight: 1.4 }}>
+                  {opponent.tagline}
+                </div>
+              </div>
+            </div>
+
+            <DeckSlot
+              side="ai"
+              s={sides.ai}
+              accent={opponent.accent}
+              onOpenDeckBox={() => setDeckBoxSide('ai')}
+              onRetry={() => resolve('ai', sides.ai.text)}
+              onCommanderChange={name => patch('ai', { commanderName: name })}
+            />
+          </section>
+        </div>
+      </main>
+
+      {/* ---------------------------------------------------------- footer */}
+      <footer style={{
+        flexShrink: 0, display: 'flex', alignItems: 'center', gap: '16px',
+        padding: '12px 24px', borderTop: '1px solid rgba(255,255,255,0.05)'
+      }}>
+        <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+          {ready
+            ? <>You lead <strong style={{ color: '#38bdf8' }}>{sides.player.commanderName || sides.player.name}</strong>
+              {' · '}{opponent.short} leads <strong style={{ color: opponent.accent }}>{sides.ai.commanderName || sides.ai.name}</strong></>
+            : 'Preparing decks…'}
+        </span>
+        <button
+          onClick={handleStart}
+          disabled={!ready}
+          className={ready ? 'btn-premium pulse-glowing' : 'btn-premium'}
+          style={{
+            marginLeft: 'auto', padding: '12px 34px', fontSize: '0.95rem', borderRadius: '12px',
+            gap: '9px', opacity: ready ? 1 : 0.4, cursor: ready ? 'pointer' : 'not-allowed'
+          }}
+        >
+          <Play size={18} />
+          Start match
+        </button>
+      </footer>
+
+      {deckBoxSide && (
+        <DeckBoxModal side={deckBoxSide} onClose={() => setDeckBoxSide(null)} onPick={handlePick} />
+      )}
+      {fix && (
+        <FixNamesModal
+          side={fix.side}
+          unresolved={fix.unresolved}
+          onChange={unresolved => setFix(prev => ({ ...prev, unresolved }))}
+          onApply={handleApplyFixes}
+          onCancel={handleCancelFixes}
+        />
+      )}
+    </div>
+  );
+}

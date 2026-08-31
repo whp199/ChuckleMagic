@@ -1,0 +1,23 @@
+{
+  "name": "casualties-multitarget",
+  "note": "0.5.2 D1, reported live with a debug log. Casualties of War ('Choose one or more — destroy target artifact/creature/enchantment/land/planeswalker') could only ever take ONE target, and only an artifact: getEffectTargetSpec's removal fallback read the first bullet and claimed the whole card as single-target artifact removal, and modes were asked at RESOLUTION, after the lone target could die. Expected now: casting it opens the mode choice FIRST, each targeted mode collects its own target, the cast log names every target, and resolution destroys each surviving target (a dead one drops only its mode, CR 608.2b). The board mirrors the reported game's turn 4; the payment should also show the autotapper preferring lands — six taps, at most one mana dork, nothing left floating.",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      "Forest", "Elvish Mystic", "Overgrown Tomb", "Jungle Hollow",
+      "Forest", "Fyndhorn Elves", "Swamp"
+    ],
+    "hand": ["Casualties of War"],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Commander's Sphere", "Wall of Blossoms", "Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

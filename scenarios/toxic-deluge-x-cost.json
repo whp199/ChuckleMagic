@@ -1,0 +1,19 @@
+{
+  "name": "toxic-deluge-x-cost",
+  "note": "Toxic Deluge: 'As an additional cost to cast this spell, pay X life.' additionalCastCosts returns {kind:'life', amount:'X'} — the STRING X, not a number — and the cast flow does playerLife - 'X', which is NaN. The X is in the LIFE cost, not the mana cost, so cost.x is 0 and the X-spell prompt never opens; the board-wipe entry then reads xValue 0 and destroys nothing. Expected after the fix: the spell does not set life to NaN.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Swamp", "Swamp", "Swamp"],
+    "hand": ["Toxic Deluge"],
+    "library": ["Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Grizzly Bears", "Llanowar Elves", "Island"],
+    "library": ["Island"]
+  }
+}

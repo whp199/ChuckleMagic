@@ -1,0 +1,20 @@
+{
+  "name": "growth-spiral-put-land",
+  "note": "0.6.0 E9a — Growth Spiral whole: cast it, the draw lands and the spell reaches the graveyard BEFORE the land pick opens (the pay-gate pattern), then pickCards('Forest') puts it untapped — or declinePick() keeps it. The AI direction (draw + fresh-name land policy) is unit-tested.",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Forest", "Island"],
+    "hand": ["Growth Spiral", "Forest", "Grizzly Bears"],
+    "library": ["Island", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": [],
+    "library": ["Swamp", "Swamp"]
+  }
+}

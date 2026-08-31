@@ -1,0 +1,19 @@
+{
+  "name": "vampiric-tutor-rider",
+  "note": "0.4.2 Y3. Vampiric Tutor compiles to [search, life] and the search rung refused it, because soleSearchSpec required a LONE search clause -- so the card executed nothing at all. 0.3.4 V1's rule is why it was refused rather than handed to the spell rung: a search atom emits no mutations, so the spell rung would have resolved the life loss and dropped the search, which is how this card once paid 2 life and never searched. The fix widens what the SEARCH rung accepts (a life rider is a cost it can charge itself, through the same lifeCost the request already carries for fetch lands) without touching the rule that only that rung may service a search. Expected: casting it opens the library modal AND takes the player from 40 to 38.",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": ["Vampiric Tutor"],
+    "library": ["Sol Ring", "Grizzly Bears", "Forest", "Llanowar Elves"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "library": ["Island"]
+  }
+}

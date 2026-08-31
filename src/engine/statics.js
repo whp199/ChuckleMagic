@@ -1,0 +1,1564 @@
+// Continuous-effects statics layer (0.2.2 Q2). computeStatics scans both
+// battlefields and derives per-card { powerDelta, toughnessDelta,
+// grantedKeywords } from anthem/lord/aura-equipment static abilities.
+//
+// Pragmatic subset (not the full layer system): named registry entries for
+// exactness + oracle patterns for the common shapes. Unparseable statics are
+// silently ignored — continuous effects can never be delegated to the
+// enactor, so a card we can't parse simply grants nothing.
+
+import { toNumber, normalizeCounters, getStats } from '../services/rules';
+import { effectiveTypeLine } from './replacements';
+
+const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+
+const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The anthem/lord shape. Three real phrasings, all in the preset decks:
+//   "Creatures you control get +X/+Y"            (plain anthem)
+//   "Other Elf creatures you control get +X/+Y"  (subtype + "creatures" — Dwynen)
+//   "Other Elves you control get +X/+Y"          (plural subtype noun, no "creatures")
+// The third form was missed until 0.3.0 R1, which silently disabled every lord
+// in the preset Elf deck (Elvish Archdruid, Imperious Perfect, Canopy Tactician).
+// Group 3 is the head noun: "creatures" means the subtype is in group 2,
+// anything else IS the subtype.
+//
+// 0.6.3 H3 — ANCHORED, and fed one STATIC SENTENCE at a time (staticClauses
+// below) rather than swept globally over the whole rules text. Unanchored and
+// global, this phrase is matched wherever it appears, and a continuous effect
+// is then applied permanently, unconditionally and for free out of clauses
+// that are none of those things. Measured against the seven shipped preset
+// decks, with the real computeStatics and a bystander creature:
+//
+//   Elvish Warmaster   "{5}{G}{G}: Elves you control get +2/+2 and gain
+//                       deathtouch until end of turn"   -> +2/+2 deathtouch, free
+//   Ezuri, Renegade Leader  same shape                  -> +3/+3 trample, free
+//   Company Commander  "Bring it Down! — Whenever this creature attacks,
+//                       creatures you control gain deathtouch until end of turn"
+//   Terror of Mount Velus  an ETB trigger, same shape
+//   Jor Kadeen         "Metalcraft — Creatures you control get +3/+0 as long
+//                       as you control three or more artifacts" -> +3/+0 with none
+//   Bitter Reunion     "{1}, Sacrifice this enchantment: … gain haste …"
+//
+// The two Elves stack: +5/+5 with deathtouch AND trample, on an empty board,
+// for zero mana, in a shipped precon. Same root mistake as the 0.6.3 H1 attach
+// clause one row over — a regex answering a question about a game object
+// without asking which ability owns the sentence.
+const LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
+
+// "Equipped creature gets +X/+Y" / "Enchanted creature gets +X/+Y"
+//
+// 0.7.0 P5 — the tail also accepts the COMMA form. Demonic Embrace is
+// "Enchanted creature gets +3/+1, has flying, and is a Demon in addition to its
+// other types", and requiring a bare " and has" read the +3/+1 while throwing
+// away the flying printed in the same sentence.
+const ATTACH_RE = /(equipped|enchanted)\s+creature\s+gets?\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:,?\s+(?:and\s+)?(?:has|gains?)\s+([^\n.]+))?/gi;
+
+// 0.6.3 — the attach clause that grants ONLY keywords, no P/T:
+//   "Equipped creature has haste and shroud."      (Lightning Greaves)
+//   "Equipped creature has hexproof and haste."    (Swiftfoot Boots)
+//   "Enchanted creature has flying."
+// ATTACH_RE demands a "+X/+Y" before the "and has …" tail, so every one of
+// these matched NOTHING and granted nothing — live since equipment landed in
+// 0.2.2 Q3, and equipment.js's own header has been promising that "stat and
+// keyword grants ride the Q2 statics layer" the whole time. The shipped
+// symptom: cast your commander, bolt Lightning Greaves onto it, go to combat,
+// and the swing is refused for summoning sickness because the haste the card
+// grants never reaches the host.
+//
+// Same file, same lesson as GRANT_RE below, which learned the keyword-only
+// shape for lords in 0.3.1 S4 and left its attach sibling behind.
+//
+// ANCHORED at the start of a sentence, like the E6 "can't be blocked" scan
+// further down, and for the same reason. An unanchored version of this reads
+// the phrase wherever it appears and grants the keyword permanently and for
+// free out of clauses that are neither static nor unconditional:
+//   "{2}: Equipped creature gains flying until end of turn."
+//   "Whenever equipped creature attacks, equipped creature gains trample…"
+// Both of those are somebody else's rung. A static grant is a whole sentence
+// that begins with its subject.
+const ATTACH_GRANT_SENTENCE = /^(?:equipped|enchanted) creature (?:has|have|gains?)\s+(.+)$/i;
+
+// Clause shapes this vocabulary cannot express faithfully. A sentence carrying
+// one refuses WHOLE — 0.6.2 G8's rule — because granting the half we can read
+// out of "has flying if you control an Island" or "has hexproof from
+// monocolored" is an over-claim, and the over-claim is the one nobody notices.
+// unclaimedStaticRestriction still names the ward and type-grant forms, so the
+// coverage report keeps refusing Brotherhood Regalia honestly.
+// 0.7.0 P5 — this used to be one pattern, INEXPRESSIBLE_GRANT, listing both
+// kinds of unserveable clause together and vetoing the sentence for either. It
+// is only the WHOLE-CLAUSE half now: a condition, a duration or a type grant
+// governs the entire sentence and cannot be reduced to the keywords beside it.
+//
+// Its other half — a QUOTED ability and a PARAMETERISED keyword — are ITEMS in
+// a list, and `expressibleKeywords` drops just those, so the readable rest of
+// the sentence survives. That is what lets Power Fist grant its trample and
+// Winged Boots its flying while the quoted trigger and the `ward {4}` stay
+// unserved. `unclaimedStaticRestriction` names both, so the CARD is still
+// refused even though the GRANT now lands.
+//
+// 0.7.0 P6 — "in addition to its other types" came OUT, one-for-one with the
+// `addedTypes` field that now serves it. `except` stays: it is a whole-clause
+// shape, and the only form of it this file can express — "can't be blocked
+// except by creatures with <keyword>" — is read by its own arm, not by the
+// keyword list.
+const INEXPRESSIBLE_GRANT_CLAUSE =
+  /\bas long as\b|\bexcept\b|\bunless\b|\bif\b|\bwhile\b|until end of turn/i;
+
+// Keyword-only grants, with no P/T attached (0.3.1 S4):
+//   "Other artifact creatures you control have flying"   (Cyberdrive Awakener)
+//   "Other artifacts you control have ward {2}"          (Bronze Guardian)
+//   "Creatures you control have trample"
+// LORD_RE cannot see these because it requires a "+X/+Y" before the keyword
+// clause. Note this can grant to NON-creatures, which the P/T path never does.
+// 0.6.3 H3 anchored it for the same reason as LORD_RE.
+const GRANT_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|artifacts?|enchantments?|permanents?|lands?|[\w']+)\s+you control (?:have|has|gain)\s+([^\n.]+)/i;
+
+// Keyword words we recognize in a grant clause
+const KEYWORD_WORDS = [
+  'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
+  'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
+  'reach', 'shroud', 'ward'
+];
+
+// 0.7.0 P6 — `nonbasic landwalk` was added here and TAKEN BACK OUT, for the
+// same reason `addedTypes` is excluded from `grantsAnything`: nothing would
+// read it. Landwalk is not a property of the attacker alone — "can't be blocked
+// as long as defending player controls a nonbasic land" needs the DEFENDING
+// PLAYER'S LANDS, and `blockPairError` is handed an attacker, a blocker and a
+// statics map, with no board anywhere in its four call sites. Granting the
+// keyword would have made Trailblazer's Boots count as covered while changing
+// nothing about any block. Wiring it means threading the defending field
+// through `blockDeclarationError`, `assignAiBlocks` and both UI paths — a
+// contained change, and a named follow-up rather than a rider on this one.
+
+const parseKeywords = (clause) => {
+  if (!clause) return [];
+  const lower = clause.toLowerCase();
+  return KEYWORD_WORDS.filter(kw => new RegExp(`\\b${escapeRe(kw)}\\b`).test(lower));
+};
+
+// Expand a matched subtype string into test words: "Elf" → ['elf'],
+// "Goblin" → ['goblin']. Multiword ("Elf Warrior") → both words.
+const subtypeWords = (sub) =>
+  (sub || '').trim().toLowerCase().split(/\s+/).filter(w =>
+    w.length > 1 && !['creature', 'creatures', 'other', 'you', 'control', 'get', 'all'].includes(w));
+
+/**
+ * Candidate singulars for a subtype word written in the plural. MTG plurals
+ * are irregular enough that we test a small candidate set against the type
+ * line rather than trying to singularize exactly: "Elves" -> elf, "Faeries"
+ * -> faerie, "Allies" -> ally, "Merfolk" -> merfolk.
+ */
+const singularCandidates = (word) => {
+  const out = [word];
+  if (word.endsWith('ves')) out.push(word.slice(0, -3) + 'f');
+  if (word.endsWith('ies')) out.push(word.slice(0, -3) + 'y');
+  if (word.endsWith('s')) out.push(word.slice(0, -1));
+  return out;
+};
+
+// 0.5.1: type membership reads the DERIVED line, not the printed one, so a
+// Roaming Throne stamped "Elf" gets the Elf lord's +1/+1 — its own third
+// clause ("the chosen type in addition to its other types") was implemented
+// and tested in 0.5.0 but wired to nothing.
+const matchesSubtype = (card, words) => {
+  if (words.length === 0) return true; // no subtype qualifier — anthem
+  // 0.7.0 P6 — `commander` is not a type line word, it is a GAME state the
+  // engine already stamps. Guardian Augmenter's "Commander creatures you
+  // control get +2/+2" and "Commanders you control have hexproof" were refused
+  // for having a subject no type line can carry; this is where that subject
+  // gets its real answer, so the refusal can be lifted without inventing one.
+  const commanderWords = words.filter(w => w === 'commander' || w === 'commanders');
+  if (commanderWords.length > 0) {
+    if (!card?.isCommander) return false;
+    const rest = words.filter(w => !commanderWords.includes(w));
+    if (rest.length === 0) return true;
+    return matchesSubtype(card, rest);
+  }
+  const tl = effectiveTypeLine(card).toLowerCase();
+  // 0.6.3 H3 — a WORD boundary, not a substring. `tl.includes('rat')` is true
+  // of "Creature — Human Pirate", and Planar Portal ships Ogre Slumlord ("Rats
+  // you control have deathtouch"), Piper of the Swarm ("Rats you control have
+  // menace") and Dire Fleet Daredevil in the same 100 cards — so that deck's
+  // Pirates quietly had deathtouch and menace.
+  return words.every(w =>
+    singularCandidates(w).some(cand => new RegExp(`\\b${escapeRe(cand)}\\b`).test(tl)));
+};
+
+const isCreature = (card) => effectiveTypeLine(card).toLowerCase().includes('creature');
+
+// Every card type that can BE on a battlefield. Mirrors mutations.isPermanentCard,
+// plus battle, and is deliberately a positive test — see staticClauses.
+const PERMANENT_TYPE = /\b(creature|land|artifact|enchantment|planeswalker|battle)\b/i;
+
+// ---------------------------------------------------------------------------
+// Which sentences on a card can carry a STATIC continuous effect (0.6.3 H3)
+// ---------------------------------------------------------------------------
+//
+// The one question LORD_RE and GRANT_RE never asked: does this sentence belong
+// to the PERMANENT, or to an ability the permanent has? A static is a sentence
+// the card simply states, from the battlefield, all the time. Everything else —
+// an activated ability's effect, a triggered ability's effect, a one-shot spell,
+// a mode of one — is a different rung's job, and reading it here turns a cost
+// somebody has to pay into a continuous effect nobody pays for.
+//
+// Vocabulary is CLOSED and built from measurement, like every other vocabulary
+// in this file. Each rule below is here because a card in a shipped preset deck
+// needs it.
+
+// An ABILITY WORD prefix: flavour labelling in italics. Stripped rather than
+// rejected, because five real statics in the corpus hide behind one:
+//   "Unquestionable Wisdom — Other creatures you control get +1/+0 and have vigilance."  (Inquisitor Greyfax)
+//   "Protector — Other artifact creatures you control have hexproof."                    (Cryptothrall)
+//   "Aegis of the Emperor — Commanders you control have protection from everything."     (Vexilus Praetor)
+// Charset-restricted deliberately. `[^—:.]{0,44}` also matches
+// `Permanents you control have "Ward—`, eating the subject and emitting
+// "Sacrifice a permanent" as though it were a static — Mishra, Tamer of Mak
+// Fawa and Winter, Cursed Rider both do that. They granted nothing either way,
+// but the coverage report would have named the mangled fragment as the blocker.
+const ABILITY_WORD_PREFIX = /^[A-Z][A-Za-z'!,\- ]{0,44}—\s*/;
+
+// …but some of those labels are a GATE, not a label, and stripping one is
+// exactly what exposes a clause that is not in play yet:
+//   "Solved — Creatures you control get +1/+0."          a Case, unsolved
+//   "To solve — Creatures you control have total power 8 or greater."   the CONDITION,
+//                                                        read as a grant
+//   "Max speed — Other creatures you control have first strike."        at speed 0
+//   "Metalcraft — Creatures you control get +3/+0 …"     Jor Kadeen, also caught
+//                                                        by "as long as"
+// A closed list, and it grows by measurement like every other vocabulary here.
+// The engine tracks none of these conditions.
+const GATING_ABILITY_WORD =
+  /^(?:to solve|solved|max speed|metalcraft|threshold|delirium|hellbent|fateful hour|ferocious|formidable|coven|corrupted|undergrowth|revolt)\b/i;
+
+// A TRIGGERED ability. Its effect lasts as long as the effect says, which is
+// never "forever":
+//   "When this creature enters, creatures you control gain double strike until end of turn."  (Terror of Mount Velus)
+//   "Bring it Down! — Whenever this creature attacks, creatures you control gain deathtouch…" (Company Commander)
+const TRIGGER_OPENER = /^(whenever|when|at the beginning|at end of)\b/i;
+
+// A sentence that states something OTHER than a permanent, unconditional
+// continuous effect. Refuses whole (0.6.2 G8's rule) rather than granting the
+// half it can read:
+//   until end of turn   — every temporary mass pump, leading OR trailing:
+//                         "Until end of turn, creatures you control gain trample and get +X/+X…"  (Overwhelming Stampede)
+//                         "Creatures you control get +2/+2 and gain vigilance and lifelink until end of turn."  (For the Emperor!)
+//   as long as          — "Metalcraft — Creatures you control get +3/+0 as long as you control three or more artifacts."  (Jor Kadeen)
+//                         "As long as this card is in your graveyard and you control a Mountain, creatures you control have haste."  (Anger)
+//   for each            — a VARIABLE amount the flat "+1/+1" in the text is not.
+//                         See FOR_EACH_OWN_COUNTER below for the single form
+//                         this vocabulary can actually compute.
+//   during your turn    — a TURN-SCOPED static: "During your turn, creatures
+//                         you control get +1/+0 and have trample." (Street Riot)
+//                         This one is genuinely a continuous ability of a
+//                         permanent, and computeStatics could evaluate it —
+//                         `state.activePlayer` is right there. It refuses
+//                         instead because none of the nine cards carrying this
+//                         wording is in the shipped corpus, and this file's
+//                         vocabularies are built from measurement. Refusing
+//                         also beats what it replaces: granting always was
+//                         right half the time and SILENT about it, where a
+//                         refusal is named by the coverage report.
+const NOT_A_STATIC =
+  /until end of turn|until your next turn|\bas long as\b|\bfor as long as\b|\bif you control\b|\bonly if\b|\bduring your turn\b|\bnon-?\w+/i;
+
+// "+1/+1 for each +1/+1 counter on this creature" — the ONE variable magnitude
+// this vocabulary can compute, because the source is right there in the scan.
+// Joraga Warcaller (presetDecks.js:59) is a named member of the 0.3.0 R1 Elf
+// lord set, and reading its "+1/+1" flat was wrong in every direction: a
+// Warcaller with no counters gave +1/+1, one with three gave +1/+1.
+// "on it" is a DIFFERENT card — that counts the TARGET's counters — and stays
+// refused, as does every other "for each".
+const FOR_EACH_OWN_COUNTER = /\bfor each \+1\/\+1 counter on this (?:creature|permanent)\b/i;
+const FOR_EACH_ANY = /\bfor each\b/i;
+
+// A subject qualifier a TYPE LINE can never carry, so matchesSubtype can never
+// match it and the grant can never land. Refused explicitly rather than left to
+// fail silently, because ownsStaticGrant asks the PATTERN — without this,
+// Murkfiend Liege ("Green creatures you control…"), Bastion Protector
+// ("Commander creatures you control…") and Guardian Augmenter read as owned
+// coverage while granting nothing to anybody.
+// `legendary` is deliberately ABSENT: "Legendary Creature — Angel" carries it.
+// 0.7.0 P6 — `commander` and `commanders` came OUT. They are the one subject
+// this format guarantees has exactly one referent per player, the game already
+// stamps `isCommander`, and `matchesSubtype` is taught to read that flag rather
+// than the type line. Guardian Augmenter's two clauses compiled `static/exact`
+// and were refused only because the vocabulary had no such noun.
+const INEXPRESSIBLE_SUBJECT = new Set([
+  'white', 'blue', 'black', 'red', 'green', 'colorless', 'multicolored', 'monocolored',
+  'each', 'tapped', 'untapped', 'attacking', 'blocking'
+]);
+const expressibleSubject = (words) =>
+  words.every(w => !INEXPRESSIBLE_SUBJECT.has(w) && !/^non/.test(w));
+
+/**
+ * Is a keyword we DO read broader on the board than the card grants it?
+ *
+ * 0.6.2 G8's rule ("a sentence that swallowed a second clause refuses whole"),
+ * applied to the anthem and the P/T attach clause — H1 gave it only to the
+ * keyword-only attach path. The discriminator is deliberately NOT "the tail
+ * contains an inexpressible token", which refuses far too much:
+ *   Bear Umbra        "…gets +2/+2 and has \"Whenever this creature attacks,
+ *                      untap all lands you control.\"" — the tail yields NO
+ *                      keyword, so the correct +2/+2 must survive.
+ *   Akroma's Memorial "…have flying, first strike, vigilance, trample, haste,
+ *                      and protection from black and from red." — protection is
+ *                      not in the vocabulary, so nothing corrupt was read and
+ *                      the five real keywords must survive.
+ * Dropping a keyword this vocabulary does not know UNDER-claims, which is safe.
+ * Broadening one it does know is the over-claim nobody notices:
+ *   Dragonfire Blade  "hexproof from monocolored"  -> plain hexproof
+ *   Bronze Guardian   "ward {2}"                   -> a ward nothing charges
+ *   Hellraiser Goblin "haste and attack each combat if able" -> drawback dropped
+ */
+const overclaimsKeyword = (tail, kws) => {
+  if (!kws || kws.length === 0) return false;
+  const t = String(tail || '');
+  if (/["“”]/.test(t)) return true;
+  if (conditionalTail(t)) return true;
+  return overclaimedKeywords(t, kws).length > 0;
+};
+
+/**
+ * 0.7.0 P5 — the two halves of the question above, separated, because on the
+ * ATTACH path they deserve different answers.
+ *
+ * A CONDITIONAL tail stays a whole-clause veto and must stay one. "Equipped
+ * creature gets +2/+2 and has flying if you control an Island" cannot be
+ * reduced to an unconditional +2/+2 by dropping the word `flying` — the
+ * condition governs the entire sentence, and granting the readable half is the
+ * silent over-claim this whole file exists to prevent.
+ *
+ * A PARAMETERISED or QUOTED keyword is different: it is one item in a list, and
+ * the rest of the list is still true. Dragonfire Blade really does give +2/+2;
+ * "hexproof from monocolored" is the only part nobody can serve. Vetoing the
+ * clause for it threw away a readable grant on three cards in the corpus.
+ */
+const conditionalTail = (tail) => /\b(?:except|unless|if|while)\b/i.test(String(tail || ''));
+
+/**
+ * The part of a grant tail that is NOT inside a quoted granted ability.
+ *
+ * Truncated at the FIRST quotation mark rather than by matching pairs, and that
+ * is the whole point: these sentences have already been split on `. `, and a
+ * granted ability's closing quote sits AFTER its full stop — so the tail this
+ * function receives routinely carries an opening quote and no closing one.
+ * Matching pairs found nothing to strip and let a ward printed inside somebody
+ * else's triggered ability become the host's ward. Anything at or after a quote
+ * mark is treated as inside it.
+ */
+const beforeQuote = (tail) => String(tail || '').split(/["“”]/)[0];
+
+/** Which of `kws` this tail reads BROADER than the card grants them. */
+const overclaimedKeywords = (tail, kws) => {
+  const t = String(tail || '');
+  const readable = beforeQuote(t);
+  return (kws || []).filter(kw =>
+    // A keyword with a PARAMETER. `ward {2}` leaves the keyword list and
+    // becomes `keywordParams.ward`, so `wardCost` stays the single source of
+    // truth for the number; `hexproof from` has no field and is simply not
+    // granted.
+    new RegExp(`\\b${escapeRe(kw)}\\s*(?:from\\b|\\{|—)`, 'i').test(readable) ||
+    // …or the keyword only ever appeared inside a granted ability.
+    !new RegExp(`\\b${escapeRe(kw)}\\b`, 'i').test(readable));
+};
+
+/**
+ * 0.7.0 P6 — "…, is an Assassin in addition to its other types, …" and
+ * "…and is a Demon in addition to its other types."
+ *
+ * ANCHORED on "in addition to its other types", strictly, and this is the
+ * sharpest preset risk in the milestone. Darksteel Mutation reads "Enchanted
+ * creature is a 0/1 Insect artifact creature and loses all other abilities,
+ * card types, and creature types" — a type-SETTING clause with a "loses all"
+ * that a sloppy regex reads as a grant while ignoring the half that matters.
+ * Requiring the exact phrase is what keeps the two apart.
+ */
+const ADDED_TYPE_RE = /\bis an? ([A-Z][\w-]*(?:\s+[A-Z][\w-]*)?) in addition to its other types/;
+
+const addedTypesFrom = (sentence) => {
+  const m = String(sentence || '').match(ADDED_TYPE_RE);
+  return m ? m[1].trim().split(/\s+/) : [];
+};
+
+/**
+ * 0.7.0 P6 — "can't be blocked except by creatures with flying or reach"
+ * (Canopy Cover). The ONE blocking restriction this vocabulary can express, and
+ * only in terms of keywords it already knows; anything else stays refused and
+ * `unclaimedStaticRestriction` goes on naming it.
+ */
+const BLOCK_EXCEPT_RE =
+  /can'?t be blocked except by creatures with ([\w\s]+?)(?:\.|$)/i;
+
+const blockExceptFrom = (sentence) => {
+  const m = String(sentence || '').match(BLOCK_EXCEPT_RE);
+  if (!m) return null;
+  const kws = parseKeywords(m[1]);
+  // Every word in the phrase must be a keyword we know, or the restriction is
+  // narrower than we can express and letting anything through over-claims.
+  const words = m[1].toLowerCase().split(/\s+|,/).map(w => w.trim())
+    .filter(w => w && w !== 'or' && w !== 'and');
+  if (kws.length === 0 || words.length !== kws.length) return null;
+  return { keywords: kws };
+};
+
+/**
+ * 0.7.0 P6 — the reminder-text paraphrase of hexproof and shroud, which several
+ * cards print instead of the keyword. "Enchanted creature can't be the target of
+ * spells or abilities your opponents control" IS hexproof; the same sentence
+ * without "your opponents control" is shroud. No new field — it is a plain
+ * granted keyword, and every consumer already reads it.
+ */
+const paraphrasedKeyword = (sentence) => {
+  const s = String(sentence || '');
+  if (!/can'?t be the target of spells or abilities/i.test(s)) return null;
+  return /your opponents control|an opponent controls/i.test(s) ? 'hexproof' : 'shroud';
+};
+
+/**
+ * 0.7.0 P6 — the PARAMETER on a granted keyword, which the record now has room
+ * for. `grantedKeywords: ['ward']` loses the `{2}`, and charging {0} is not
+ * what the card says — which is why 0.6.3 H3 refused to grant it at all. That
+ * refusal was right on the record it had; this is the record it needed.
+ *
+ * Read from OUTSIDE quotation marks only: a ward printed inside a granted
+ * ability belongs to that ability, not to the host.
+ */
+const keywordParamsFrom = (tail) => {
+  const out = {};
+  const w = beforeQuote(tail).match(/\bward\s*\{(\d+)\}/i);
+  if (w) out.ward = parseInt(w[1], 10);
+  return out;
+};
+
+/**
+ * Merge granted parameters into a record. Ward takes the MAX, deliberately and
+ * not the sum: two granted wards are two separate triggers in real Magic, and
+ * this engine's ward flow charges one. Summing would OVER-charge, which is the
+ * direction that silently changes games. Written here so nobody "fixes" it.
+ */
+const mergeKeywordParams = (rec, params) => {
+  Object.entries(params).forEach(([kw, n]) => {
+    rec.keywordParams[kw] = Math.max(rec.keywordParams[kw] || 0, n);
+  });
+};
+
+/** `kws` minus the ones this tail over-claims. */
+const expressibleKeywords = (tail, kws) => {
+  const bad = new Set(overclaimedKeywords(tail, kws));
+  return (kws || []).filter(kw => !bad.has(kw));
+};
+
+// A section of the card that is GATED behind a level or stage this engine does
+// not track at all (`grep -rn "classLevel\|levelUp" src/` returns nothing).
+// Three real markers, all opening a band you have to pay to reach:
+//   "{2}{R}: Level 3"   a Class enchantment  — Barbarian Class, in the
+//                       Draconic Rage precon, whose LEVEL THREE line is
+//                       "Creatures you control have haste."
+//   "LEVEL 5+"          a leveler            — Kabira Vindicator, whose two
+//                       bands would otherwise BOTH apply, at level 0
+//   "2+ |"              a Spacecraft/Station — Lumen-Class Frigate
+// Everything from the first marker down is not in play yet. Measured: only
+// Barbarian Class is in the shipped corpus; the other two are the same family
+// and cost one alternation each.
+const LEVEL_MARKER = /^(?:\{.*\}\s*:\s*Level\s+\d|LEVEL\s+\d|\d+\+\s*\|)/i;
+
+// LEGACY SHAPE. Until 0.7.12 a double-faced card's rules text was stored as
+// "[Front] <front oracle>\n\n[Back] <back oracle>" (services/scryfall.js).
+// `extractCardProperties` now stores the FRONT face alone and puts the other
+// face in `backRulesText`, so freshly-resolved cards never carry these markers.
+// The handling stays because a SAVED MATCH persists whole card objects
+// (services/matchPersistence.js) and a save written before 0.7.12 still holds
+// the folded string.
+//
+// The marker has to come OFF the front line or it sits in front of the subject
+// and defeats the anchor — that alone refused Thranduil, Sindarin Liege, an
+// Elf lord, which is precisely the 0.3.0 R1 failure mode. And the BACK half
+// has to be dropped: this engine implements no transform, so that face can
+// never be the one on the battlefield.
+const FRONT_MARKER = /^\[Front\]\s*/i;
+const BACK_MARKER = /^\[Back\]/i;
+
+/**
+ * The sentences of `card` that may carry a static continuous effect, with any
+ * ability-word prefix stripped and ready to be matched ANCHORED.
+ *
+ * Exported because scripts/coverage-report.mjs has to ask the same question
+ * this module answers — `ownsStaticGrant` below is that shared answer. A
+ * measure that decides for itself whether a rung owns a clause is the trap
+ * PROJECT_STATE has recorded five times.
+ */
+export const staticClauses = (card) => {
+  // A one-shot is never ON the battlefield, so it can never be the source of a
+  // continuous effect from there. computeStatics only ever scans battlefields,
+  // which is why Heroic Intervention and Boros Charm were harmless in play and
+  // dangerous only to the coverage report — it asks about a card, not a board.
+  //
+  // Asked as "has NO permanent type", never as "says instant or sorcery". An
+  // Adventure prints both halves on one line — Thranduil, Sindarin Liege //
+  // Silvan Rally is "Legendary Creature — Elf Noble // Sorcery — Adventure" —
+  // and matching the word `sorcery` there refuses an ELF LORD, which is the
+  // one regression 0.3.0 R1 exists to prevent.
+  if (!PERMANENT_TYPE.test(effectiveTypeLine(card))) return [];
+
+  const out = [];
+  let gated = false;
+  String(card?.rulesText || '').split(/\n/).forEach(rawLine => {
+    const line = rawLine.trim().replace(FRONT_MARKER, '');
+    if (!line) return;
+    if (BACK_MARKER.test(line)) { gated = true; return; }
+    if (LEVEL_MARKER.test(line)) { gated = true; return; }
+    if (gated) return;
+    // A bullet is one MODE of a modal spell, not a sentence the card states.
+    if (/^[•·*]/.test(line)) return;
+
+    const prefix = line.match(ABILITY_WORD_PREFIX);
+    if (prefix && GATING_ABILITY_WORD.test(prefix[0])) return;
+    const body = line.replace(ABILITY_WORD_PREFIX, '');
+    // A trigger word opens the whole line; everything after it is the effect.
+    if (TRIGGER_OPENER.test(body)) return;
+
+    // A ':' is an activation cost, and everything after it is what you get for
+    // paying — "{5}{G}{G}: Elves you control get +2/+2 …" (Elvish Warmaster).
+    // Both halves are refused: the sentence that CARRIES the colon (cost and
+    // effect together on one sentence) and any sentence that STARTS after it.
+    // Offsets are tracked as we split rather than looked up, because a card
+    // can repeat a sentence and indexOf would find the wrong copy.
+    const colon = body.indexOf(':');
+    let offset = 0;
+
+    body.split(/\.\s*/).forEach(raw => {
+      const start = body.indexOf(raw, offset);
+      offset = start + raw.length;
+      const sentence = raw.trim();
+      if (!sentence) return;
+      if (sentence.includes(':')) return;
+      if (colon !== -1 && start > colon) return;
+      if (NOT_A_STATIC.test(sentence)) return;
+      // Every "for each" but the one this file can compute (see the constant).
+      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence)) return;
+      out.push(sentence);
+    });
+  });
+  return out;
+};
+
+
+
+/**
+ * 0.7.0 P5 — the sentences of an ATTACHED permanent that may carry a static
+ * grant to its host.
+ *
+ * `staticClauses` is the anthem path's equivalent and cannot simply be reused:
+ * its `NOT_A_STATIC` refuses `\bnon-?\w+`, which would throw away
+ * "Equipped creature has nonbasic landwalk", and `\bas long as\b`, which is
+ * the conditional shape P6 goes on to serve on this path only. So this is a
+ * SEPARATE walk with the attach path's own refusal set — but it shares every
+ * constant with its sibling, so a guard added to one is a guard both can use.
+ *
+ * What it refuses, and why each was already refused elsewhere in this file:
+ *   a colon      an activation cost — "{2}: Equipped creature gains flying
+ *                until end of turn" is somebody else's rung entirely
+ *   a trigger    "Whenever equipped creature attacks…" is not a static
+ *   until EOT    a durational grant, not a continuous one
+ *   for each     a magnitude this vocabulary cannot compute (0.6.2's rule);
+ *                the OWN-counter form has no meaning on an attach clause, so
+ *                unlike the anthem path there is no exception to make
+ */
+// 0.7.0 P6 — the ONE "for each" an attach clause can compute, and the exact
+// sibling of FOR_EACH_OWN_COUNTER on the anthem path: the thing being counted
+// is right there in the scan. "for each Aura and Equipment attached to it"
+// counts what is attached to the HOST, which the attach loop already holds.
+// Thran Power Suit and Strong Back are the two in the corpus. Every other "for
+// each" stays refused — P5's whole point.
+const FOR_EACH_ATTACHED = /\bfor each aura and equipment attached to it\b/i;
+
+const attachClauses = (card) => {
+  const out = [];
+  // 0.7.12 — this sibling stripped FRONT_MARKER and never tested BACK_MARKER,
+  // so on the legacy folded shape the BACK face's grant reached the host: a
+  // double-faced Equipment reading "[Front] Equipped creature gets +1/+1." /
+  // "[Back] Equipped creature gets +5/+5." handed out +6/+6. `staticClauses`
+  // above has always gated it; this one is the hole that made "exactly one
+  // module knows the format" false.
+  let gated = false;
+  String(card?.rulesText || '').split(/\n/).forEach(rawLine => {
+    if (gated) return;
+    const line = rawLine.trim().replace(FRONT_MARKER, '');
+    if (BACK_MARKER.test(line)) { gated = true; return; }
+    if (!line || line.includes(':')) return;
+    const body = line.replace(ABILITY_WORD_PREFIX, '');
+    if (TRIGGER_OPENER.test(body)) return;
+    body.split(/\.\s*/).forEach(raw => {
+      const sentence = raw.trim().replace(/^\(+/, '');
+      if (!sentence) return;
+      if (TRIGGER_OPENER.test(sentence)) return;
+      if (/until end of turn|until your next turn/i.test(sentence)) return;
+      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_ATTACHED.test(sentence)) return;
+      out.push(sentence);
+    });
+  });
+  return out;
+};
+
+/**
+ * 0.7.0 P6 — the statics record, widened, and the one place its shape is
+ * written down.
+ *
+ * Until P6 it was `{ powerDelta, toughnessDelta, grantedKeywords: [] }` — a flat
+ * list of bare keyword strings with nowhere to put a COST or a CONDITION. That
+ * was the ceiling on the whole attach family, and the reason `ward` and
+ * `hexproof from` were refused rather than served: `grantedKeywords: ['ward']`
+ * loses the `{2}`, and charging {0} is not what the card says (0.6.3 H3/H4
+ * decided that, correctly, on the record it had).
+ *
+ * Three fields, each with exactly one consumer, each read through a shared
+ * answer so the game and the report cannot disagree:
+ *
+ *   keywordParams.ward   a number. `wardCost` reads it; MAX of the granted and
+ *                        the printed, never the sum — see the note at its use.
+ *   addedTypes           type words added to the host's type line, read
+ *                        DERIVED through `effectiveTypeLine`, never stamped.
+ *   blockExcept          the only blocking restriction this vocabulary can
+ *                        express: "can't be blocked except by creatures with
+ *                        <keyword>", read by combat's block-legality check.
+ */
+/**
+ * 0.7.0 P6 — "As long as equipped/enchanted creature is X, …".
+ *
+ * A CLOSED vocabulary, built from measurement across the corpus exactly the way
+ * `GATING_ABILITY_WORD` was. An unrecognised condition grants NOTHING — the same
+ * contract `hasCostModifier` gives an unrecognised affinity noun, and the reason
+ * this pattern is safe to add on the attach path when `NOT_A_STATIC` still
+ * refuses `as long as` on the ANTHEM path. That refusal is load-bearing: it is
+ * what stops Jor Kadeen handing out +3/+0 in a shipped precon with none of the
+ * three artifacts it names, and P6 does not touch it.
+ *
+ * Each entry answers from the HOST and the board, both of which the attach loop
+ * already has in scope.
+ */
+const HOST_CONDITIONS = [
+  {
+    re: /^is legendary$/i,
+    holds: (host) => /\blegendary\b/i.test(host.typeLine || '')
+  },
+  {
+    re: /^is (white|blue|black|red|green)$/i,
+    // Colour comes from mana-cost pips plus colour words in the type line,
+    // which is `targeting.js`'s answer for the same question — good enough for
+    // a two-player game and consistent with how protection is already read.
+    holds: (host, _state, m) => cardColorWords(host).includes(m[1].toLowerCase())
+  },
+  {
+    re: /^is attacking alone$/i,
+    holds: (host, state) => {
+      const attackers = [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])]
+        .filter(c => c.attacking);
+      return attackers.length === 1 && attackers[0].instanceId === host.instanceId;
+    }
+  }
+];
+
+const COLOR_LETTER_WORDS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green'];
+
+/** The colour words a card is, from its pips and its type line. */
+const cardColorWords = (card) => {
+  const out = new Set();
+  (String(card?.manaCost || '').match(/\{[^}]+\}/g) || []).forEach(pip => {
+    pip.slice(1, -1).toUpperCase().split('/').forEach(sym => {
+      if (COLOR_LETTER_WORDS[sym]) out.add(COLOR_LETTER_WORDS[sym]);
+    });
+  });
+  const tl = String(card?.typeLine || '').toLowerCase();
+  COLOR_WORDS.forEach(w => { if (tl.includes(w)) out.add(w); });
+  return [...out];
+};
+
+// "As long as equipped creature is legendary, it has hexproof."
+// "As long as enchanted creature is green, it gets +1/+1 and has vigilance."
+const COND_ATTACH =
+  /^as long as (equipped|enchanted) creature ([^,]+),\s*(?:it|they)\s+(.+)$/i;
+
+/**
+ * 0.7.0 P6 — the sentences the attach scan should act on for `source`, which is
+ * `attachClauses` plus one synthetic sentence per CONDITIONAL clause whose
+ * condition currently holds.
+ *
+ * Normalising the conditional back into the plain shape — "As long as enchanted
+ * creature is green, it gets +1/+1 and has vigilance" becomes "enchanted
+ * creature gets +1/+1 and has vigilance" — is what keeps ONE grant vocabulary.
+ * The three arms below read the same sentences whether the card printed a
+ * condition or not, so a shape they can express conditionally is exactly the
+ * set they can express unconditionally, and neither can drift from the other.
+ *
+ * A condition this vocabulary does not recognise emits NOTHING: the sentence is
+ * dropped, not converted, so the grant simply does not happen.
+ */
+const attachGrantSentences = (source, host, state) => {
+  const out = [];
+  attachClauses(source).forEach(sentence => {
+    const cond = sentence.match(COND_ATTACH);
+    if (!cond) { out.push(sentence); return; }
+    const entry = HOST_CONDITIONS
+      .map(c => ({ c, m: cond[2].trim().match(c.re) }))
+      .find(x => x.m);
+    if (!entry) return;                         // unreadable condition: grant nothing
+    if (!entry.c.holds(host, state, entry.m)) return;
+    out.push(`${cond[1]} creature ${cond[3]}`);
+  });
+  return out;
+};
+
+const EMPTY_STATICS = () => ({
+  powerDelta: 0, toughnessDelta: 0, grantedKeywords: [],
+  // 0.7.12 Z7 — `removedTypes` is the symmetric operation to `addedTypes`, in
+  // the same record, read through the same derived function
+  // (`effectiveTypeLine`). See `selfTypeChange` below for what fills it and why
+  // it is deliberately the narrowest possible thing.
+  keywordParams: {}, addedTypes: [], removedTypes: [], blockExcept: null
+});
+
+// 0.7.12 Z7 — a counter-gated change to a permanent's OWN types.
+//
+// Reported live: "Arixmethes came in as a creature and was allowed to block."
+// Arixmethes, Slumbering Isle reads
+//
+//   Arixmethes enters tapped with five slumber counters on it.
+//   As long as Arixmethes has a slumber counter on it, it's a land.
+//   (It's not a creature.)
+//
+// Nothing in the engine could remove a type. `effectiveTypeLine` only ever
+// ADDED, its statics argument was unused at every call site, and the anthem
+// scan actively refuses any sentence containing "as long as" (NOT_A_STATIC) —
+// so every rung correctly stayed silent, and statics has no enactor rung below
+// it. A 12/12 Kraken blocked a Fyndhorn Elves.
+//
+// AND THE GOVERNING PRINCIPLE POINTS THE OTHER WAY HERE, which is the reason
+// this is built rather than deferred. "Silence is the safe answer" is a claim
+// about ADDITIVE effects: an anthem nobody can read grants nothing, and nothing
+// is the under-claim. This clause is SUBTRACTIVE, so doing nothing IS the
+// confident wrong answer — it leaves a creature on the battlefield that the
+// card says is not one, attacking, blocking and dying in combat.
+//
+// Deliberately the narrowest mechanism that can express it:
+//   * SELF-REFERENTIAL ONLY. The sentence may name this card or "this
+//     creature"/"it" and nothing else. A clause about another object needs CR
+//     613 layer dependencies, which this file's header is explicit about not
+//     being.
+//   * the counter type must be one this permanent is actually tracking;
+//   * and the REMOVED type is read from the card, never inferred. "It's a land"
+//     does not by itself say it stops being a creature — Dryad Arbor is both —
+//     so the parenthetical is required and the clause is refused without it.
+const SELF_TYPE_OLD = /as long as (?:%SELF%) has an? ([\w+/-]+) counter on it, it's an? (\w+)\b/i;
+const SELF_TYPE_NEW = /(?:%SELF%) isn't an? (\w+) as long as it has an? ([\w+/-]+) counter on it/i;
+const NOT_A = /\(\s*it's not an? (\w+)\.?\s*\)/i;
+
+const selfTypeChange = (card) => {
+  const text = String(card?.rulesText || '');
+  const self = [
+    escapeRe(card?.name || ''),
+    escapeRe(String(card?.name || '').split(',')[0]),
+    'this (?:creature|permanent|land)', 'it'
+  ].filter(Boolean).join('|');
+
+  const older = text.match(new RegExp(SELF_TYPE_OLD.source.replace('%SELF%', self), 'i'));
+  if (older) {
+    // "it's a land" is the type it GAINS; what it stops being is only in the
+    // parenthetical, and without one there is nothing honest to remove.
+    const not = text.match(NOT_A);
+    if (!not) return null;
+    return { counter: older[1].toLowerCase(), adds: older[2], removes: not[1] };
+  }
+  const newer = text.match(new RegExp(SELF_TYPE_NEW.source.replace('%SELF%', self), 'i'));
+  if (newer) return { counter: newer[2].toLowerCase(), adds: null, removes: newer[1] };
+  return null;
+};
+
+/**
+ * computeStatics(state) → Map<instanceId, { powerDelta, toughnessDelta,
+ * grantedKeywords: [] }>. Pure: rebuild from scratch each call. Callers that
+ * need it per-render memoize on state identity.
+ */
+export const computeStatics = (state) => {
+  const out = new Map();
+  const ensure = (id) => {
+    if (!out.has(id)) out.set(id, EMPTY_STATICS());
+    return out.get(id);
+  };
+
+  const allPermanents = [
+    ...(state?.playerBattlefield || []),
+    ...(state?.aiBattlefield || [])
+  ];
+
+  // 0.7.12 Z7 — the counter-gated self type change, before anything else reads
+  // a type line. Side-agnostic: it is a fact about the permanent, not about who
+  // controls it, so it runs over every permanent once rather than per side.
+  allPermanents.forEach(card => {
+    const change = selfTypeChange(card);
+    if (!change) return;
+    if ((normalizeCounters(card)[change.counter] || 0) <= 0) return;
+    const rec = ensure(card.instanceId);
+    if (change.removes) rec.removedTypes.push(change.removes);
+    // Both halves of one CR 205 change travel together, so a permanent that
+    // stops being a creature and becomes a land is both at once.
+    if (change.adds) rec.addedTypes.push(change.adds[0].toUpperCase() + change.adds.slice(1).toLowerCase());
+  });
+
+  ['player', 'ai'].forEach(side => {
+    const field = state?.[fieldKeyFor(side)] || [];
+
+    // ---- Anthem/lord sources on this side ----
+    // 0.6.3 H3 — one STATIC SENTENCE at a time, anchored. See staticClauses.
+    field.forEach(source => {
+      staticClauses(source).forEach(sentence => {
+        const m = sentence.match(LORD_RE);
+        if (m) {
+          const otherOnly = !!m[1];
+          const headNoun = m[3] || '';
+          // "creatures" as the head noun means the subtype (if any) sits in
+          // group 2; any other head noun IS the subtype ("Other Elves ...").
+          const sub = ((m[2] || '') + (/^creatures?$/i.test(headNoun) ? '' : ` ${headNoun}`)).trim();
+          const kws = parseKeywords(m[6]);
+          if (overclaimsKeyword(m[6], kws)) return;
+          const words = subtypeWords(sub);
+          if (!expressibleSubject(words)) return;
+          // The only variable magnitude this vocabulary computes: the source's
+          // OWN +1/+1 counters (Joraga Warcaller).
+          const scale = FOR_EACH_OWN_COUNTER.test(sentence)
+            ? toNumber(normalizeCounters(source)['+1/+1']) : 1;
+          const p = toNumber(m[4]) * scale;
+          const t = toNumber(m[5]) * scale;
+          field.forEach(target => {
+            if (!isCreature(target)) return;
+            if (otherOnly && target.instanceId === source.instanceId) return;
+            if (!matchesSubtype(target, words)) return;
+            const rec = ensure(target.instanceId);
+            rec.powerDelta += p;
+            rec.toughnessDelta += t;
+            kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+          });
+        }
+
+        // Keyword-only grants ("Other artifacts you control have ward {2}").
+        // No P/T, and the target need not be a creature.
+        const g = sentence.match(GRANT_RE);
+        if (!g) return;
+        const kws = parseKeywords(g[4]);
+        if (kws.length === 0) return; // not a keyword clause — ignore it
+        if (overclaimsKeyword(g[4], kws)) return;
+        const otherOnly = !!g[1];
+        const headNoun = (g[3] || '').toLowerCase();
+        const broad = /^(creatures?|permanents?)$/.test(headNoun);
+        const sub = ((g[2] || '') + (broad ? '' : ` ${headNoun}`)).trim();
+        const words = subtypeWords(sub);
+        if (!expressibleSubject(words)) return;
+        field.forEach(target => {
+          if (otherOnly && target.instanceId === source.instanceId) return;
+          if (headNoun.startsWith('creature') && !isCreature(target)) return;
+          if (!matchesSubtype(target, words)) return;
+          const rec = ensure(target.instanceId);
+          kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+        });
+      });
+    });
+
+    // ---- Attached auras / equipment on this side ----
+    field.forEach(source => {
+      if (!source.attachedTo) return;
+      // 0.6.3 — the host is found across BOTH battlefields, not just this one.
+      // auras.js:49 picks its host from either side (that is what "Enchant
+      // creature" means, and Control Magic-shaped auras depend on it), while
+      // this scan only ever searched the aura's own field — so an aura sitting
+      // on an OPPONENT's creature granted, and pumped, nothing at all.
+      const host = allPermanents.find(c => c.instanceId === source.attachedTo);
+      if (!host || !isCreature(host)) return;
+      // 0.7.0 P5 — walked SENTENCE BY SENTENCE through `attachClauses`, not
+      // swept globally over the whole card. Global, this loop inherited none
+      // of the guards `staticClauses` applies to every other static in the
+      // file, and the one that mattered was `for each`: measured with a real
+      // host on an otherwise empty board, Ancestral Mask granted +2/+2 with
+      // zero other enchantments, Blackblade Reforged +1/+1 with zero lands,
+      // and Conqueror's Flail +1/+1 for zero colours. A magnitude nobody can
+      // compute must grant NOTHING, which is 0.6.2's rule and was already
+      // written down one function away.
+      const grantSentences = attachGrantSentences(source, host, state);
+      grantSentences.forEach(sentence => {
+        ATTACH_RE.lastIndex = 0;
+        const m = ATTACH_RE.exec(sentence);
+        if (!m) return;
+        // 0.6.3 H3 — the P/T attach clause gets H1's rule too. 0.7.0 P5 splits
+        // that rule in half: a CONDITIONAL tail still refuses the whole
+        // sentence (the condition governs the +X/+Y as much as the keyword),
+        // while a parameterised or quoted keyword is dropped as one ITEM and
+        // the readable rest survives. Dragonfire Blade really does give +2/+2;
+        // "hexproof from monocolored" is the only half nobody can serve.
+        if (conditionalTail(m[4])) return;
+        const kws = expressibleKeywords(m[4], parseKeywords(m[4]));
+        // The one computable magnitude on this path. Counting the source
+        // itself is correct — Thran Power Suit is an Equipment attached to it.
+        const scale = FOR_EACH_ATTACHED.test(sentence)
+          ? allPermanents.filter(c => c.attachedTo === host.instanceId).length : 1;
+        const p = toNumber(m[2]) * scale;
+        const t = toNumber(m[3]) * scale;
+        const rec = ensure(host.instanceId);
+        // Read from the WHOLE sentence, not just ATTACH_RE's tail group. That
+        // group must follow the P/T immediately, and Thran Power Suit reads
+        // "gets +1/+1 for each Aura and Equipment attached to it and has ward
+        // {2}" — the ward sits past the for-each phrase and the tail never
+        // reached it. Widening the tail to skip arbitrary text would let it
+        // swallow a clause; scanning the sentence for the PARAMETER only does
+        // not, because the sentence is already one attach static (colon,
+        // trigger and duration lines are refused upstream).
+        mergeKeywordParams(rec, keywordParamsFrom(sentence));
+        rec.powerDelta += p;
+        rec.toughnessDelta += t;
+        kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+      });
+      // 0.6.3 — the keyword-only sibling, walked sentence by sentence so the
+      // anchor can do its work. Cannot double-count with ATTACH_RE: that one
+      // requires "creature gets +X/+Y", this one requires the sentence to
+      // BEGIN "equipped/enchanted creature has|gains".
+      grantSentences.forEach(sentence => {
+        const hit = sentence.match(ATTACH_GRANT_SENTENCE);
+        if (!hit) return;
+        // 0.7.0 P5 — INEXPRESSIBLE_GRANT keeps its conditional and type-grant
+        // arms as whole-clause vetoes; the parameterised and quoted keywords it
+        // also listed are handled as ITEMS now, so a readable sibling survives.
+        // Power Fist grants its trample and Winged Boots its flying; the quoted
+        // triggered ability and the `ward {4}` stay unserved, and
+        // unclaimedStaticRestriction names both so the report keeps refusing
+        // the CARD.
+        if (INEXPRESSIBLE_GRANT_CLAUSE.test(hit[1])) return;
+        const kws = expressibleKeywords(hit[1], parseKeywords(hit[1]));
+        const params = keywordParamsFrom(hit[1]);
+        if (kws.length === 0 && Object.keys(params).length === 0) return;
+        const rec = ensure(host.instanceId);
+        mergeKeywordParams(rec, params);
+        kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+      });
+      // 0.6.0 E6 — "Equipped/Enchanted creature … can't be blocked", the
+      // PLAIN form only (Aqueous Form, Aether Tunnel). A sentence carrying
+      // "except" or a condition is not expressible and stays a partial
+      // claim — unclaimedStaticRestriction still names it, so the report
+      // keeps refusing Canopy Cover and Security Bypass honestly.
+      grantSentences.forEach(sentence => {
+        if (!/^(equipped|enchanted) creature\b/i.test(sentence)) return;
+        // 0.7.0 P6 — the three shapes the widened record made expressible, each
+        // read from the same attach sentences as everything above.
+        const rec = ensure(host.instanceId);
+        addedTypesFrom(sentence).forEach(t => {
+          if (!rec.addedTypes.includes(t)) rec.addedTypes.push(t);
+        });
+        const para = paraphrasedKeyword(sentence);
+        if (para && !rec.grantedKeywords.includes(para)) rec.grantedKeywords.push(para);
+        const except = blockExceptFrom(sentence);
+        if (except) rec.blockExcept = except;
+        if (!/can't be blocked/i.test(sentence)) return;
+        // 0.6.0 E6 — the PLAIN form. `except` is served by blockExcept above;
+        // `as long as` reaches here only when its condition already held, and
+        // the synthetic sentence carries no such words.
+        if (/except|as long as/i.test(sentence)) return;
+        if (!rec.grantedKeywords.includes('unblockable')) rec.grantedKeywords.push('unblockable');
+      });
+    });
+
+    // ---- CDA-defined P/T on this side (CR 604.3) ----
+    // basePower/baseToughness REPLACE the printed star; counters, temp deltas
+    // and anthem deltas still apply on top of them in getStats, which is the
+    // layer order the CR gives (7a before 7c/7d). An unreadable CDA stamps
+    // nothing — getStats' 0/1-style fallback owns that case.
+    field.forEach(cardOnField => {
+      const cda = parseCdaStats(cardOnField);
+      if (!cda || !cda.readable) return;
+      const n = countCdaFor(cda.count, state, side);
+      if (n === null) return;
+      const rec = ensure(cardOnField.instanceId);
+      rec.basePower = n;
+      if (!cda.powerOnly) rec.baseToughness = n + (cda.toughnessPlus || 0);
+    });
+  });
+
+  return out;
+};
+
+/**
+ * getStats through a fresh statics scan — for engine sites that read a stat
+ * off a battlefield card mid-resolution and have no map in hand. Bare
+ * getStats(card) cannot see CDA bases or anthem deltas; this can.
+ */
+export const effectiveStats = (state, card) =>
+  getStats(card, staticsFor(computeStatics(state), card));
+
+/** Convenience: statics record for one card (empty deltas when absent). */
+export const staticsFor = (staticsMap, card) =>
+  (card && staticsMap.get(card.instanceId)) || EMPTY_STATICS();
+
+// 0.6.3 — hasKeywordWithStatics now LIVES in services/rules.js and is
+// re-exported here so its long-standing import path keeps working. It moved
+// because rules.js needs it too (canDeclareAttacker has to see the haste an
+// Equipment grants) and rules.js cannot import this module — this module
+// imports rules.js. One tested copy, two import paths.
+export { hasKeywordWithStatics } from '../services/rules';
+
+/** Counter snapshot helper for tests/debug: net P/T including counters. */
+export const effectiveWithCounters = (card) => {
+  const counters = normalizeCounters(card);
+  return toNumber(counters['+1/+1']) - toNumber(counters['-1/-1']);
+};
+
+// ---------------------------------------------------------------------------
+// Characteristic-defining P/T (CR 604.3) — star creatures
+// ---------------------------------------------------------------------------
+//
+// A creature printed */* defines its power and toughness in its own text
+// ("Cultivator Colossus's power and toughness are each equal to the number of
+// lands you control"). toNumber('*') is 0, so before this layer existed every
+// such creature read 0/0 and the SBA killed it the instant it was on the
+// battlefield — the CDA sentence was never consulted by anything.
+//
+// Closed vocabulary, refusal discipline as everywhere else: a CDA whose count
+// this parser cannot express returns { readable: false }, computeStatics
+// stamps no base, and getStats falls back to 0/1-style survival (the decision
+// is documented at getStats). Claiming a count we would get wrong is the
+// direction nobody notices — a false zero here is a creature the engine
+// confidently destroys.
+
+// The countable scopes. A phrase that does not END in one of these refuses,
+// which is what keeps Tarmogoyf's "card types among cards in all graveyards"
+// out: its noun tokenizes to four words and single-noun discipline refuses it.
+const CDA_SCOPE_RE = /^([\w' ]+?)\s+(you control|on the battlefield|in your graveyard|in all graveyards|in your hand)$/i;
+
+const parseCdaCount = (phrase) => {
+  const m = String(phrase || '').trim().replace(/\.$/, '').match(CDA_SCOPE_RE);
+  if (!m) return null;
+  const scope = m[2].toLowerCase();
+  const words = m[1].toLowerCase().trim().split(/\s+/);
+  // ONE noun, with an optional "card(s)" head: "lands", "Swamps", "creature
+  // cards", bare "cards". Anything longer is a count this vocabulary cannot
+  // express and must refuse. A single unknown noun would count a FALSE zero,
+  // but a lone plural in these scopes is a type or subtype word on every
+  // printed CDA; compounds ("card types among cards") are where the lies live.
+  if (words.length === 1) {
+    return { scope, filter: /^cards?$/.test(words[0]) ? null : words[0] };
+  }
+  if (words.length === 2 && /^cards?$/.test(words[1])) {
+    return { scope, filter: words[0] };
+  }
+  return null;
+};
+
+// Self-reference: the printed name, the short name legendaries use ("Kagemaro,
+// First to Suffer" self-refs as "Kagemaro"), and BOTH oracle templatings
+// (architecture rule 12) — newer cards say "this creature".
+const cdaSubjectRe = (card) => {
+  const parts = [escapeRe(card?.name || ''), escapeRe(String(card?.name || '').split(',')[0].trim())]
+    .filter(Boolean);
+  return `(?:${[...new Set(parts)].join('|')}|this creature|this permanent)`;
+};
+
+/**
+ * Reads a card's characteristic-defining P/T ability. Returns:
+ *   null                         — not a star creature, or no CDA sentence
+ *   { readable: false, raw }     — a CDA exists but the count is not in the
+ *                                  vocabulary (Tarmogoyf's card types)
+ *   { readable: true, count, toughnessPlus, powerOnly, raw }
+ *
+ * `text` narrows the scan to one clause (the compiler classifies per clause);
+ * omitted, the whole rulesText is scanned.
+ */
+export const parseCdaStats = (card, text = null) => {
+  const printedStar = /\*/.test(String(card?.power ?? '')) || /\*/.test(String(card?.toughness ?? ''));
+  if (!printedStar) return null;
+  const source = String(text ?? card?.rulesText ?? '');
+  if (!source) return null;
+  const subject = cdaSubjectRe(card);
+
+  // "~'s power and toughness are each equal to the number of <count>."
+  const each = source.match(new RegExp(
+    `${subject}'s power and toughness are each equal to the number of ([^.\\n]+)`, 'i'));
+  if (each) {
+    const count = parseCdaCount(each[1]);
+    return count ? { readable: true, count, toughnessPlus: 0, powerOnly: false, raw: each[0] }
+      : { readable: false, raw: each[0] };
+  }
+
+  // "~'s power and toughness are each equal to your life total." (Serra Avatar)
+  const life = source.match(new RegExp(
+    `${subject}'s power and toughness are each equal to your life total`, 'i'));
+  if (life) {
+    return { readable: true, count: { scope: 'lifeTotal', filter: null }, toughnessPlus: 0, powerOnly: false, raw: life[0] };
+  }
+
+  // "~'s power is equal to the number of <count> and its toughness is equal to
+  // that number plus N." (Lhurgoyf)
+  const split = source.match(new RegExp(
+    `${subject}'s power is equal to the number of (.+?),? and its toughness is equal to that number plus (\\d+)`, 'i'));
+  if (split) {
+    const count = parseCdaCount(split[1]);
+    return count ? { readable: true, count, toughnessPlus: toNumber(split[2]), powerOnly: false, raw: split[0] }
+      : { readable: false, raw: split[0] };
+  }
+
+  // "~'s power is equal to the number of <count>." with a printed toughness
+  // (Soulsurge Elemental, */4). Only the star half is defined.
+  const powerOnly = source.match(new RegExp(
+    `${subject}'s power is equal to the number of ([^.\\n]+)`, 'i'));
+  if (powerOnly) {
+    const count = parseCdaCount(powerOnly[1]);
+    return count ? { readable: true, count, toughnessPlus: 0, powerOnly: true, raw: powerOnly[0] }
+      : { readable: false, raw: powerOnly[0] };
+  }
+
+  // Any other self-referential P/T definition: a CDA exists, the shape is not
+  // in the vocabulary. Distinct from null so the star creature is known to
+  // HAVE a definition we refused, rather than to have none.
+  const other = source.match(new RegExp(
+    `${subject}'s (?:base )?(?:power|toughness)[^.\\n]*(?:equal to|the number of)[^.\\n]*`, 'i'));
+  if (other) return { readable: false, raw: other[0] };
+
+  return null;
+};
+
+const cdaFilterMatches = (card, word) => {
+  if (/^permanents?$/.test(word)) return true; // typeLines never say "permanent"
+  const tl = effectiveTypeLine(card).toLowerCase();
+  return singularCandidates(word).some(cand => tl.includes(cand));
+};
+
+/** Evaluates a readable CDA count against the state, for `side`'s card. */
+const countCdaFor = (count, state, side) => {
+  if (count.scope === 'lifeTotal') {
+    return toNumber(side === 'player' ? state.playerLife : state.aiLife);
+  }
+  const own = side === 'player' ? 'player' : 'ai';
+  const zones = {
+    'you control': [state[`${own}Battlefield`]],
+    'on the battlefield': [state.playerBattlefield, state.aiBattlefield],
+    'in your graveyard': [state[`${own}Graveyard`]],
+    'in all graveyards': [state.playerGraveyard, state.aiGraveyard],
+    'in your hand': [state[`${own}Hand`]]
+  }[count.scope];
+  if (!zones) return null;
+  const cards = zones.flatMap(z => z || []);
+  return count.filter ? cards.filter(c => cdaFilterMatches(c, count.filter)).length : cards.length;
+};
+
+// ---------------------------------------------------------------------------
+// Cost adjustment (0.3.1 S4)
+// ---------------------------------------------------------------------------
+//
+// "Artifact spells you cast cost {1} less to cast" (Etherium Sculptor, Foundry
+// Inspector, Enthusiastic Mechanaut) and "Nonartifact spells cost {1} more to
+// cast" (Lodestone Golem). This is the only static that changes what a spell
+// COSTS rather than what a permanent IS, so it needs its own hook into the
+// mana solver rather than riding computeStatics' per-card deltas.
+//
+// Only GENERIC mana is adjusted, and it floors at zero — reducing a coloured
+// pip is not a thing in Magic, and "cost {N} less" never makes a spell free of
+// its colour requirements.
+
+//  1: the type word ("artifact", "creature", "instant"…), or absent = all
+//     spells; may carry a "non" prefix
+//  2: "you cast"  -> only its controller's spells
+//  3: "of the chosen type" (0.5.0 B4) -> also gated on the SOURCE's as-enters
+//     choice. Herald's Horn is "Creature spells you cast of the chosen type
+//     cost {1} less to cast", and that qualifier sits between "you cast" and
+//     "cost", which is why the old pattern matched none of it and the card
+//     discounted nothing at all.
+//  4: the amount
+//  5: less | more
+const COST_RE = /\b((?:non)?[a-z]+)?\s*spells?(\s+you\s+cast)?(\s+of the chosen type)?\s+cost\s+\{(\d+)\}\s+(less|more)\s+to\s+cast/gi;
+
+const SPELL_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land'];
+
+/** Does a spell match a cost-modifier's type filter? `filter` may be negated. */
+const spellMatchesFilter = (spell, filter) => {
+  if (!filter) return true; // "Spells cost {1} more"
+  const negated = filter.startsWith('non');
+  const word = negated ? filter.slice(3) : filter;
+  if (!SPELL_TYPES.includes(word)) return false; // unreadable filter grants nothing
+  const isType = String(spell?.typeLine || '').toLowerCase().includes(word);
+  return negated ? !isType : isType;
+};
+
+/**
+ * Net generic mana adjustment for `side` casting `spell`, from every permanent
+ * on BOTH battlefields. Negative is cheaper.
+ *
+ * "you cast" scopes an effect to its own controller; without it the effect is
+ * symmetric and taxes or discounts both players (Lodestone Golem).
+ */
+/**
+ * Does statics.js own a cost-modifier clause on this card? (0.5.0 B4)
+ *
+ * `costAdjustmentFor` needs a SPELL to answer with a number, which makes it
+ * useless for asking "is this card's text owned by this rung at all" — the
+ * question `coverage-report` has to ask. Herald's Horn is the case that
+ * exposed it: the compiler files its cost line as unparsed spell text, because
+ * statics.js owns it, so the report saw a card doing nothing.
+ */
+export const hasCostModifier = (card) => {
+  const text = String(card?.rulesText || '');
+  COST_RE.lastIndex = 0;
+  if (COST_RE.test(text)) return true;
+  // 0.6.0 E1 — affinity and explicit self-reduction have been EXECUTED by
+  // selfCostReductionFor since 0.4.4 A3, but this predicate never learned
+  // them, so the coverage report kept naming "Affinity for artifacts" as a
+  // blocker on Emry — a clause the engine solves. Claim only nouns the
+  // counter table counts: an unrecognised noun deliberately counts NOTHING,
+  // and claiming it here would over-count.
+  const noun = (text.match(AFFINITY_RE)?.[1] ||
+    text.match(SELF_REDUCTION_RE)?.[2] || '').toLowerCase();
+  return noun ? !!(AFFINITY_COUNTERS[noun] || AFFINITY_COUNTERS[`${noun}s`]) : false;
+};
+
+/**
+ * 0.6.0 E1 — an attach/anthem sentence carrying a restriction this module's
+ * vocabulary cannot express. parseKeywords grants only positive keywords, so
+ * a dropped sibling clause made the report count a half-working card as
+ * executable. E6 made the PLAIN "can't be blocked" real (the scan above), so
+ * what this now names is what is still inexpressible: the "except …" form
+ * (Canopy Cover), a conditional form (Security Bypass), a granted ward, and
+ * a type grant "in addition to its other types" (Brotherhood Regalia).
+ */
+export const unclaimedStaticRestriction = (card) => {
+  // 0.7.0 P5 — walked through `attachClauses`, the SAME sentences the grant
+  // scan reads, rather than a raw split of the whole card. A raw split cuts a
+  // triggered ability's line into fragments, and a fragment can carry both the
+  // words "enchanted creature" and a stray quotation mark from the cut: Animate
+  // Dead was named partial for `" Return enchanted creature card to the
+  // battlefield…`, which is a piece of its ETB TRIGGER and not a static at all.
+  // Asking about a sentence the grant scan never sees is asking about a
+  // sentence the card does not have.
+  {
+    for (const raw of attachClauses(card)) {
+      const s = raw.trim();
+      if (!s || !/\b(equipped|enchanted) creature\b/i.test(s)) continue;
+      // 0.7.0 P6 — three arms retired ONE-FOR-ONE with the capability that
+      // replaces each, and not one of them before it. The `except` form is
+      // served by `blockExcept`, the conditional form by HOST_CONDITIONS, the
+      // `ward {N}` by `keywordParams.ward`, the type grant by `addedTypes`.
+      // What is left below is what still genuinely reaches nobody.
+      if (/\b(?:can't|cannot) be blocked\b/i.test(s) && /except/i.test(s) &&
+          !blockExceptFrom(s)) return s;
+      // The type grant stays NAMED: the scan records it and no consumer reads
+      // it, so the clause does nothing in play. See `grantsAnything`.
+      if (/in addition to its other types/i.test(s)) return s;
+      // 0.7.0 P5 — the two arms that keep P5's item filter honest. Dropping an
+      // unserveable keyword and granting its readable siblings is right for the
+      // GRANT; it is not a reason to call the CARD covered. Without these,
+      // Dragonfire Blade and Power Fist would flip to executable with half of
+      // each printed sentence still doing nothing — the Aether Tunnel shape
+      // 0.6.0 E1 was written to close, one keyword family over.
+      if (/["“”]/.test(s)) return s;
+      if (/\b(?:hexproof|protection|shroud)\s+from\b/i.test(s)) return s;
+    }
+  }
+  return null;
+};
+
+export const costAdjustmentFor = (spell, state, side) => {
+  if (!spell) return 0;
+  let delta = 0;
+
+  ['player', 'ai'].forEach(owner => {
+    (state?.[fieldKeyFor(owner)] || []).forEach(source => {
+      const text = source.rulesText || '';
+      COST_RE.lastIndex = 0;
+      let m;
+      while ((m = COST_RE.exec(text)) !== null) {
+        const filter = (m[1] || '').toLowerCase();
+        const ownOnly = !!m[2];
+        const chosenTypeOnly = !!m[3];
+        const amount = toNumber(m[4]);
+        const cheaper = m[5].toLowerCase() === 'less';
+
+        // "…you cast" only affects the source's controller
+        if (ownOnly && owner !== side) continue;
+        // A filter word we don't recognise means we misread the clause; skip it
+        if (filter && !spellMatchesFilter(spell, filter)) continue;
+        if (filter && filter !== 'non' && !SPELL_TYPES.includes(filter.replace(/^non/, ''))) continue;
+
+        // 0.5.0 B4 — "of the chosen type" reads the choice made AS the source
+        // entered (CR 614.12, engine/asEnters.js). A source with no chosen
+        // type discounts NOTHING rather than everything: an unstamped Herald's
+        // Horn making every creature cheaper is the over-claim direction, and
+        // the one nobody notices.
+        if (chosenTypeOnly) {
+          const chosen = String(source.chosenType || '').toLowerCase();
+          if (!chosen) continue;
+          if (!String(spell.typeLine || '').toLowerCase().includes(chosen)) continue;
+        }
+
+        delta += cheaper ? -amount : amount;
+      }
+    });
+  });
+
+  return delta;
+};
+
+/**
+ * Apply a generic-mana adjustment to a parsed cost. Generic floors at zero;
+ * coloured pips and X are untouched.
+ */
+export const adjustCost = (cost, delta) => {
+  if (!cost || !delta) return cost;
+  return { ...cost, generic: Math.max(0, (cost.generic || 0) + delta) };
+};
+
+// 0.4.4 A3 — a reduction printed on the SPELL ITSELF, scaling with a board
+// count. `costAdjustmentFor` above scans permanents on both battlefields, and
+// a spell being cast is in hand, so it was never looked at.
+//
+// Reported live: the validator blocked the AI casting Emry, Lurker of the Loch
+// four times for "Not enough mana for {2}{U}" while it controlled Vault of
+// Whispers — an ARTIFACT land — and an Island. Emry has affinity for
+// artifacts, so it cost {1}{U}, and the AI had exactly two mana.
+//
+// Two spellings, because Scryfall gives the keyword AND its reminder text:
+//   "Affinity for artifacts"
+//   "This spell costs {1} less to cast for each artifact you control."
+const AFFINITY_RE = /\baffinity for ([a-z]+)\b/i;
+// 0.7.13 — the SCOPE is captured, not discarded. The old pattern made
+// " you control" optional and then never looked at it, so Blasphemous Act's
+// "for each creature ON THE BATTLEFIELD" silently read as "you control".
+// Reported from a live game where the AI had six creatures and the player none:
+// the spell stayed at its printed {8}{R} for the player and would have cost
+// {2}{R}. Widened on the LITERAL words only — a card that says "you control"
+// must keep counting one field, because over-discounting lets a spell be cast
+// that cannot legally be paid for, which is the direction AFFINITY_COUNTERS is
+// closed against.
+const SELF_REDUCTION_RE =
+  /\bthis spell costs \{(\d+)\} less to cast for each ([a-z]+)\b( you control| on the battlefield)?/i;
+
+// What each affinity noun counts. A closed list on purpose: an unrecognised
+// noun must count NOTHING rather than guess, because a discount the engine
+// invents lets a spell be cast that could not legally be paid for — the
+// mirror image of the bug this fixes, and harder to notice.
+const AFFINITY_COUNTERS = {
+  artifacts: (c) => /\bartifact\b/.test(typeOf(c)),
+  creatures: (c) => /\bcreature\b/.test(typeOf(c)),
+  enchantments: (c) => /\benchantment\b/.test(typeOf(c)),
+  lands: (c) => /\bland\b/.test(typeOf(c)),
+  planeswalkers: (c) => /\bplaneswalker\b/.test(typeOf(c)),
+  plains: (c) => /\bplains\b/.test(typeOf(c)),
+  islands: (c) => /\bisland\b/.test(typeOf(c)),
+  swamps: (c) => /\bswamp\b/.test(typeOf(c)),
+  mountains: (c) => /\bmountain\b/.test(typeOf(c)),
+  forests: (c) => /\bforest\b/.test(typeOf(c))
+};
+
+const typeOf = (c) => String(c?.typeLine || '').toLowerCase();
+
+/**
+ * How much cheaper this spell is because of its OWN text. Never positive.
+ *
+ * Counts permanents `side` controls for affinity and for "you control", which
+ * is what both have always meant — and BOTH battlefields for the one printed
+ * scope that says so, "for each <noun> on the battlefield". 0.7.13; see the
+ * regex above for why the widening is anchored on the literal words.
+ */
+export const selfCostReductionFor = (spell, state, side) => {
+  const text = String(spell?.rulesText || '');
+  const affinity = text.match(AFFINITY_RE);
+  const explicit = text.match(SELF_REDUCTION_RE);
+  if (!affinity && !explicit) return 0;
+
+  const noun = (affinity ? affinity[1] : explicit[2]).toLowerCase();
+  const per = affinity ? 1 : toNumber(explicit[1]);
+  const counter = AFFINITY_COUNTERS[noun] || AFFINITY_COUNTERS[`${noun}s`];
+  if (!counter || !per) return 0;
+
+  // Affinity is hard-wired to the controller's own field: the keyword has no
+  // other scope, and only the explicit form can print one.
+  const scope = affinity ? 'you control' : (explicit[3] || ' you control').trim();
+  const field = scope === 'on the battlefield'
+    ? [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])]
+    : (state?.[fieldKeyFor(side)] || []);
+  // `+ 0` normalises -0, which JS produces for -per * 0 and which would read
+  // as a "-0" discount anywhere this is displayed or logged.
+  return -per * field.filter(counter).length + 0;
+};
+
+/** parsed cost + every applicable cost modifier on the board. */
+export const effectiveCost = (spell, cost, state, side) =>
+  adjustCost(cost,
+    costAdjustmentFor(spell, state, side) + selfCostReductionFor(spell, state, side));
+
+// 0.4.2 Y4 — attack taxes (Propaganda, Ghostly Prison).
+//
+// This is NOT a resolution prompt and does not belong to the effect compiler:
+// it is a continuous ability that changes the rules of the declare-attackers
+// step, and it is charged per attacking creature, to the ATTACKING player, by
+// a permanent the DEFENDER controls. Which is why the roadmap lists it apart
+// from the "unless that player pays" interventions despite the similar
+// wording — those interrupt a resolution, this one gates a turn-based action.
+//
+// Propaganda and Ghostly Prison print the clause verbatim, and copies stack:
+// two Propagandas is {4} per attacker, so the amounts sum.
+const ATTACK_TAX_RE = /creatures can'?t attack you unless their controller pays \{(\d+)\}/i;
+
+/**
+ * The generic mana an attacker must pay for EACH creature it declares against
+ * `defendingSide`. 0 when the defender has no such permanent.
+ */
+export const attackTaxFor = (state, defendingSide) => {
+  const field = state?.[fieldKeyFor(defendingSide)] || [];
+  return field.reduce((total, card) => {
+    const m = String(card.rulesText || '').match(ATTACK_TAX_RE);
+    return total + (m ? (toNumber(m[1]) || 0) : 0);
+  }, 0);
+};
+
+/** The permanents imposing an attack tax, for logs and refusal messages. */
+export const attackTaxSources = (state, defendingSide) =>
+  (state?.[fieldKeyFor(defendingSide)] || [])
+    .filter(c => ATTACK_TAX_RE.test(String(c.rulesText || '')));
+
+/**
+ * Does this module actually EXECUTE a static clause on this card? (0.6.3 H3)
+ *
+ * The shared answer `hasCostModifier` and `decisionServedTrigger` already
+ * provide for their rungs: the engine and scripts/coverage-report.mjs ask ONE
+ * function, so a clause the engine quietly stopped granting cannot go on being
+ * counted as coverage. H3 is exactly that situation — the compiler files a
+ * clause as `static` from its wording, and whether anything is granted is a
+ * different question that only this module can answer.
+ *
+ * It must cover EVERY static this module owns, not just the anthem: the first
+ * draft answered only for LORD_RE/GRANT_RE and demoted every Equipment and
+ * every cost reducer in the corpus. Measured, not assumed — Lightning Greaves,
+ * Champion's Helm, Etherium Sculptor and Foundry Inspector were the proof.
+ */
+export const ownsStaticGrant = (card) => {
+  if (!card) return false;
+
+  // Cost modifiers and attack taxes are statics with their own hooks; neither
+  // shows up in computeStatics' per-card deltas.
+  if (hasCostModifier(card)) return true;
+  if (attackTaxFor({ playerBattlefield: [card], aiBattlefield: [] }, 'player') > 0) return true;
+
+  // Anthem / lord / keyword grants read a SENTENCE, and match any creature,
+  // so ask the patterns directly rather than probing with one bystander whose
+  // subtype a lord might not match.
+  const grants = staticClauses(card).some(sentence => {
+    const m = sentence.match(LORD_RE);
+    if (m) {
+      const headNoun = m[3] || '';
+      const sub = ((m[2] || '') + (/^creatures?$/i.test(headNoun) ? '' : ` ${headNoun}`)).trim();
+      if (expressibleSubject(subtypeWords(sub)) && !overclaimsKeyword(m[6], parseKeywords(m[6]))) return true;
+    }
+    const g = sentence.match(GRANT_RE);
+    if (!g) return false;
+    const kws = parseKeywords(g[4]);
+    if (kws.length === 0 || overclaimsKeyword(g[4], kws)) return false;
+    const headNoun = (g[3] || '').toLowerCase();
+    const broad = /^(creatures?|permanents?)$/.test(headNoun);
+    const sub = ((g[2] || '') + (broad ? '' : ` ${headNoun}`)).trim();
+    return expressibleSubject(subtypeWords(sub));
+  });
+  if (grants) return true;
+
+  // An attach grant only lands once the card is ATTACHED, so give it a host.
+  const host = probeHost();
+  const attached = { ...card, instanceId: '__probe_source__', attachedTo: host.instanceId };
+  const rec = computeStatics({ playerBattlefield: [attached, host], aiBattlefield: [] })
+    .get(host.instanceId);
+  return grantsAnything(rec);
+};
+
+/**
+ * 0.7.0 P1 — the per-CLAUSE twin of `ownsStaticGrant`, and THE shared answer
+ * for "does the statics rung serve this one sentence?".
+ *
+ * `ownsStaticGrant` asks about a CARD, which is the right question for a
+ * bucket and the wrong one for a row. A card with two static sentences, one
+ * expressible and one not, answers `true` — and the coverage report then
+ * marked BOTH rows served. Same shape as every other over-count in §1a: a
+ * verdict at the wrong granularity.
+ *
+ * Implemented by asking the very same function about a card wearing only that
+ * sentence, so the two can never drift — the no-drift contract
+ * `hasCostModifier` and `decisionServedTrigger` already have.
+ *
+ * Note this answers about the STATICS rung only. Whether the clause is *also*
+ * a partial claim (a sibling restriction the vocabulary drops) is
+ * `unclaimedStaticRestriction`'s separate question, and the caller must still
+ * ask it — granting half a sentence is the over-claim nobody notices.
+ */
+/**
+ * 0.7.0 P6 — ONE probe host, shared by every "does this rung own the clause?"
+ * predicate in this file.
+ *
+ * It deliberately SATISFIES every condition in HOST_CONDITIONS — legendary,
+ * every colour, attacking alone — because these predicates ask whether a
+ * SENTENCE is expressible, not whether it happens to apply on some board. A
+ * probe host that satisfied none of them answered "not owned" for every
+ * conditional clause P6 exists to serve, which is the same class of mistake as
+ * the 0.6.3 H7a probe handing every atom a target the game never supplies:
+ * a measurement taken against a board that cannot occur.
+ */
+const probeHost = () => ({
+  instanceId: '__probe_host__', name: 'Probe', typeLine: 'Legendary Creature — Probe',
+  rulesText: '', manaCost: '{W}{U}{B}{R}{G}', power: 1, toughness: 1,
+  counters: 0, attacking: true
+});
+
+/**
+ * Did the statics layer put anything on this record that a CONSUMER READS?
+ *
+ * `addedTypes` is deliberately absent. The attach scan records it — the field
+ * exists, `effectiveTypeLine` can read it, and the data is right — but nothing
+ * in the engine passes the statics map to `effectiveTypeLine` yet, so a
+ * creature that "is an Assassin in addition to its other types" is an Assassin
+ * to nobody. Counting it here would make the coverage report claim a clause the
+ * game does not run, which is the "tested but wired to nothing" failure class
+ * 0.5.1 named and precisely what this file's honesty rules exist to prevent.
+ * `unclaimedStaticRestriction` keeps naming the type grant until a consumer
+ * reads it. Whoever wires one: delete the exclusion here in the same commit.
+ */
+const grantsAnything = (rec) => !!rec && (
+  rec.powerDelta !== 0 || rec.toughnessDelta !== 0 ||
+  rec.grantedKeywords.length > 0 ||
+  Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept
+);
+
+/**
+ * 0.7.0 P6 — THE shared answer to "can the attach scan read this sentence?",
+ * consulted by BOTH this module and the compiler's `STATIC_RE`.
+ *
+ * Without it the rest of P6 is invisible. `STATIC_RE` requires
+ * `(?:equipped|enchanted) creature (?:gets|has)` — adjacency — so "As long as
+ * enchanted creature is green, it gets +1/+1 and has vigilance" compiles as
+ * `spell`/`unparsed`, the coverage report's statics row is only reached for
+ * `kind === 'static'`, and a statics.js-only change moves nothing at all.
+ *
+ * Architecture rule 9 is what makes this the right shape rather than simply
+ * widening `STATIC_RE`: the compiler may only CLAIM a clause the scan can
+ * actually read. One question, one answer, no drift.
+ *
+ * The probe host deliberately satisfies every condition in HOST_CONDITIONS —
+ * legendary, every colour, attacking alone — because the question is whether
+ * the SENTENCE is expressible, not whether it happens to apply on some board.
+ */
+export const attachClauseServed = (sentence) => {
+  const s = String(sentence || '').trim();
+  if (!s) return false;
+  const host = probeHost();
+  const source = {
+    instanceId: '__probe_attach__', name: 'Probe Source', typeLine: 'Artifact — Equipment',
+    rulesText: s, counters: 0, attachedTo: host.instanceId
+  };
+  return grantsAnything(computeStatics({ playerBattlefield: [source, host], aiBattlefield: [] })
+    .get(host.instanceId));
+};
+
+export const staticClauseServed = (card, sentence) => {
+  const s = String(sentence || '').trim();
+  if (!s || !card) return false;
+  return ownsStaticGrant({ ...card, rulesText: s });
+};

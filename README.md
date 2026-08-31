@@ -1,0 +1,237 @@
+# ChuckleMagic 🔥
+
+**AI-Powered Playtest Harness — test your decks against an AI opponent.**
+
+A deck-playtesting tool in the spirit of Moxfield's playtester, with an
+opponent on the other side of the table: paste any two decklists (or use the
+built-in ones) and test yours against an AI that plays lands, casts spells,
+attacks, blocks, and trash-talks — powered by the LLM of your choice, or by a
+built-in practice opponent that needs no account at all.
+
+> ChuckleMagic is an unofficial deck-playtesting tool, not a game product. It
+> is not affiliated with, endorsed, sponsored, or approved by Wizards of the
+> Coast. Magic: The Gathering, its card names and card text are property of
+> Wizards of the Coast LLC.
+
+---
+
+## For players (no coding required)
+
+### 1. Install it
+
+Grab the latest installer from the [Releases page](../../releases):
+
+| Your computer | Download | After downloading |
+|---|---|---|
+| **Windows** | `ChuckleMagic-Setup-x.y.z.exe` | Windows may show a blue **"Windows protected your PC"** screen because the app isn't code-signed. Click **More info → Run anyway**. |
+| **Linux** | `ChuckleMagic-x.y.z.AppImage` | Make it executable (right-click → Properties → allow executing, or `chmod +x` it), then double-click. A `.deb` is also available for Debian/Ubuntu. |
+
+### 2. Pick your AI opponent
+
+On first launch a setup wizard walks you through it. Your options:
+
+- **Practice Mode** — zero setup. Plays against a built-in scripted opponent.
+  Great for learning the app (it plays competently but won't outwit you).
+- **Google Gemini** *(recommended)* — free API tier that easily covers casual
+  play. The wizard links you to [aistudio.google.com/apikey](https://aistudio.google.com/apikey);
+  sign in, click *Create API key*, paste it in, test, done (~3 minutes).
+- **OpenRouter** — one key for hundreds of models (Claude, GPT, Gemini, free
+  Llama models…). Get a key at [openrouter.ai/keys](https://openrouter.ai/keys)
+  and pick a model in the wizard.
+- **Advanced / Local** — any OpenAI-compatible endpoint, including fully local
+  models via Ollama (`http://localhost:11434/v1`, set `OLLAMA_ORIGINS=*`) or
+  LM Studio (enable CORS in its server settings).
+
+Your key is stored only on your computer and is sent only to the provider you chose.
+
+### 3. Set up the match
+
+Everything happens on one screen: **your side** on the left, **your opponent**
+on the right.
+
+- **Your deck** — open the **deck box** to pick a saved deck, use a built-in
+  one, or paste any decklist (one card per line; set codes, `1x` prefixes, foil
+  markers and double-faced names are all handled). Copy from your deck site's
+  plain-text export — Moxfield's is **⋯ → Export → Copy to clipboard**. There is
+  no link import: Moxfield blocks it at their end, so paste is the route.
+- **Seven decks ship with the app**, all legal 100-card lists: two built for
+  ChuckleMagic (Lathril elves, Aesi ramp) and five official preconstructed
+  decks — **Planar Portal** (Prosper), **Draconic Rage** (Vrondiss),
+  **Lorehold Legacies** (Osgir), **Mind Flayarrrs** (Captain N'ghathrod) and
+  **Forces of the Imperium** (Inquisitor Greyfax). The precons were chosen by
+  measuring how much of each deck this engine can actually run, with the
+  commander weighted heaviest — see
+  [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) §2o for the numbers.
+- Every deck you start a match with is saved to the deck box automatically, and
+  you can name, rename or delete them there.
+- Misspelled a card? The importer catches it and suggests corrections.
+- The **commander picker** sits in the deck slot — the usual pick is already
+  selected, so most of the time you just hit Start.
+- **Your opponent** — choose the planeswalker you want to face: Jace, Liliana,
+  Chandra, Nissa, Teferi, Saheeli or Elspeth. Each one has a portrait, and plays
+  and talks in character, both with a connected model and in Practice Mode. Give
+  them a deck the same way you picked yours.
+- Starting life is per side, and **Sandbox mode** turns rules enforcement off
+  if you want a free-form tabletop.
+
+### 4. Play
+
+- Double-click cards in hand to play them; mana is auto-tapped when you cast —
+  including Signets, karoo lands, and other multi-color sources.
+- Your opponent's portrait sits above their battlefield, and everything they
+  say — reactions to your plays, replies to you, unprompted needling — appears
+  in **Table Talk**. It is flavor only and has zero rules authority.
+- On a big monitor? **Ctrl+= / Ctrl+-** zoom the whole app; **F11** goes fullscreen.
+- The **phase ribbon** at the top shows every step — click a later step to skip
+  ahead, or hit **End Step** to fast-forward your turn.
+- Special lands do their thing: shock lands ask about the 2 life, Temples let
+  you scry, surveil lands surveil, karoos bounce, check lands check.
+- A unified trigger bus fires ETB, landfall, upkeep, end-step, combat-damage,
+  **death, cast, and attack** triggers automatically — Rhystic Study-style
+  "unless you pay" effects give you the choice, and unknown cards go on the
+  stack for the AI to interpret.
+- **Auras and Curses attach for real**: creature auras stack under their host,
+  Curses mark the enchanted player and fire on their upkeep, and killing the
+  host sends the aura to the graveyard.
+- **Counters come in types** — +1/+1, −1/−1, time, charge, fade — with per-type
+  chips on the card. Vanishing and fading creatures (Deep Forest Hermit!) tick
+  down every upkeep and sacrifice themselves when the last counter goes.
+- **Lords and anthems actually buff**: Dwynen-class "other Elves get +1/+1"
+  effects, plus equipment and auras that grant stats or keywords, flow into
+  combat math, and a creature dropped to 0 toughness dies on the spot.
+- **Equipment works**: click an equipment, pick one of your creatures, pay the
+  equip cost, and the boost applies. Kill the creature and the equipment
+  survives, ready to be re-equipped.
+- **Targeting got rules-teeth**: shroud, hexproof, and protection from a color
+  block illegal picks outright; Ward makes you pay or your spell is countered;
+  and a spell whose targets all vanished fizzles instead of whiffing silently.
+- **Raise the dead**: Reanimate-class spells open your graveyard and put a
+  creature straight back onto the battlefield (life cost included where printed).
+- **Abilities actually work, on any card**: the game now *reads* oracle text
+  instead of recognising a list of card names. Click a permanent's ability
+  button and you get its real abilities with their real costs — `{2}{G}`, tap,
+  pay 3 life, sacrifice a creature, discard two cards, remove a counter — each
+  charged exactly as printed, with a picker when a card has more than one.
+- **The AI uses its board**: sacrifice outlets, mana sinks, pump effects,
+  tap-to-draw engines and equip costs. It pays for them like you do.
+- **Triggers fire from the card, not a lookup table**: "whenever an opponent
+  casts a spell", "when this dies", "at the beginning of your upkeep" and the
+  rest resolve straight from the text — no round trip to the AI.
+- **Planeswalkers**: loyalty counters, plus/minus/zero abilities (one per turn,
+  sorcery speed), destroyed at 0 loyalty, and you can send attackers at them
+  instead of at your opponent's face.
+- **Lands behave**: triomes and check lands enter tapped or untapped by their
+  real condition, and a three-colour land taps for one mana of your choice —
+  not two at once.
+- **Graveyards give things back**: Reanimate, Persist, Unburial Rites and
+  Regrowth-class recursion open your graveyard and let you pick.
+- **Ramp works from the card**: Solemn Simulacrum, Farhaven Elf and friends
+  fetch a basic land without needing to be on a hand-written list.
+- **Cost reducers reduce**: "Artifact spells you cast cost {1} less" actually
+  makes your next artifact cheaper.
+- **Table talk**: the AI now chats back — smack talk, table politics, and
+  event taunts on board wipes, commander casts, and when your life gets low.
+  Flavor only; it can't touch the game state. Mute it with one click.
+- Choose your **starting life totals** (per side, defaults to 40) right on the
+  deck screen.
+- Click any **graveyard or exile pile** to browse it. Telepathy-style effects
+  reveal hands for real.
+- Board wipes, targeted removal, and more resolve through a scripted effects
+  engine — anything unscripted falls back to your connected LLM.
+- Made a mistake? **Undo** rolls back any action, and the **AI Judge** answers
+  rules questions mid-game (needs a connected LLM provider).
+
+---
+
+## For developers
+
+```bash
+npm install
+npm run dev        # web app at http://localhost:5173
+npm run dev:app    # same, inside the Electron shell
+npm test           # vitest unit suite (rules engine, combat, validators)
+npm run lint
+npm run deck-report -- deck.txt        # what can the compiler READ?
+npm run coverage-report -- --top 200   # what does the engine EXECUTE? (scoping)
+npm run coverage-report -- --presets   # regression floor, what CI measures
+npm run coverage-report -- --abilities "Prosper, Tome-Bound"   # one card, rung by rung
+npm run verify-oracle                  # local card text vs live Scryfall (CI runs this weekly)
+npm run dist:linux # build AppImage + deb into release/
+npm run dist:win   # build Windows NSIS installer (run on Windows / CI)
+```
+
+### Releasing
+
+`npm run build` is Vite, **not** electron-builder, so anything electron-builder
+reads (`author`, `build.*`, `productName`) has no local gate. Run the packager
+itself before tagging:
+
+```bash
+npx electron-builder --linux deb --publish never
+npm version 0.2.0
+git push && git push --tags
+```
+
+Installers are built by `npm run dist:linux` / `dist:win`. Wiring those to a CI
+runner and an artifact host is left to whoever forks this — `.gitlab-ci.yml`
+runs the three gates (lint, test, build) and nothing else.
+
+### Architecture map
+
+| Area | Where |
+|---|---|
+| Game state & turn loop | `src/components/Tabletop.jsx` (single `gameState`, inline reducers) |
+| Pure engine: mutations, battlefield entry, resolution | `src/engine/mutations.js`, `src/engine/resolution.js` |
+| Card ownership & control change (owner ≠ controller) | `src/engine/ownership.js` |
+| Coverage diagnostics (what the engine EXECUTES) | `scripts/coverage-report.mjs`, `docs/DECK_REPORT.md` |
+| AI action executor (the AI's eight verbs, pure) | `src/engine/aiExecutor.js` |
+| Unified trigger event bus (all MTG trigger events) | `src/engine/events.js` |
+| Ability compiler: oracle text → cost/effect IR | `src/engine/abilities.js` |
+| Decklist text parsing (paste import) | `src/services/decklist.js` |
+| Ability cost checking & payment | `src/engine/abilityCosts.js` |
+| Compiled triggered abilities | `src/engine/abilityTriggers.js` |
+| Planeswalkers (loyalty, attacks, SBA) | `src/engine/planeswalkers.js` |
+| Statics layer (lords/anthems/grants) | `src/engine/statics.js` |
+| State-based actions (0-toughness deaths, orphan sweeps) | `src/engine/sba.js` |
+| Equipment (equip cost, attach/detach, AI heuristic) | `src/engine/equipment.js` |
+| Targeting rules (ward, protection, shroud) | `src/engine/targeting.js` |
+| Scripted effects registry (counters, wipes, removal…) | `src/engine/effects.js` |
+| Aura/Curse attachment (P4) | `src/engine/auras.js` |
+| Special-land entry (shock/check/karoo/scry/surveil/fetch) | `src/engine/landEntry.js` |
+| Revealed-hands / public-info computation | `src/engine/visibility.js` |
+| Phase engine, zones, draws | `src/services/gameEngine.js` |
+| Rules: mana production/payment solver, timing, win/loss, keywords | `src/services/rules.js` |
+| Combat resolution (first strike, trample, deathtouch…) | `src/services/combat.js` |
+| Named trigger overrides (exact entries the templates get wrong) | `src/services/triggers.js` |
+| LLM prompts + providers + JSON hardening | `src/services/gemini.js` |
+| LLM output validation (anti-cheat) | `src/services/aiValidation.js` |
+| Practice-mode scripted opponent | `src/services/dummyAi.js` |
+| Provider config (single localStorage blob) | `src/services/aiConfig.js` |
+| Card data: Scryfall batch fetch + cache | `src/services/scryfall.js` |
+| Opponent roster (personas, banter, accents) | `src/services/opponents.js` |
+| Portrait lookup | `src/services/portraits.js` |
+| Electron shell | `electron/main.cjs` |
+
+Card behaviour resolves down a three-rung ladder, used identically for spells,
+activated abilities and triggers:
+
+```
+named registry (exact overrides)  →  compiled from oracle text  →  LLM enactor
+```
+
+Anything the compiler cannot read *faithfully* produces no result and falls to
+the next rung — a confident wrong answer is worse than delegating. For a spell
+this is all-or-nothing: one unreadable clause and the whole card goes to the
+next rung rather than half-resolving.
+
+The AI opponent works in four LLM roles: a **turn actor** (decides plays), a
+**judge** (rules questions / rollbacks), an **enactor** (resolves cards the
+compiler couldn't read, by emitting bounded state mutations), and a **chat**
+voice with no rules authority. Every model output passes through
+`aiValidation.js` before it can touch game state — and for abilities the model
+only ever picks an id from a list derived from the card's own text, so it can
+never invent a cost or an effect.
+
+A fuller picture of what is and isn't implemented lives in
+[`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md).
+

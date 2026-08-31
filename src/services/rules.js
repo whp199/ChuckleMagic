@@ -1,0 +1,1003 @@
+// Pure MTG rules helpers shared by the tabletop UI, combat, and AI validation.
+// Everything here is a pure function of (card/state, args) so it can be unit tested.
+
+import { isMainPhase } from '../engine/phases';
+// engine/replacements.js imports nothing, so this cannot cycle. It owns the one
+// answer to "what types does this permanent actually have" (0.7.0 P6's added
+// types, 0.7.12 Z7's removed ones).
+import { effectiveTypeLine } from '../engine/replacements';
+
+/**
+ * Parses a possibly-string numeric value. Scryfall returns power/toughness as
+ * strings, so all stat math must funnel through this to avoid string concatenation.
+ */
+export const toNumber = (value, fallback = 0) => {
+  const n = parseInt(value, 10);
+  return Number.isNaN(n) ? fallback : n;
+};
+
+/**
+ * Counter model (0.2.2 Q1): `card.counters` is a map
+ *   { '+1/+1': n, '-1/-1': n, time: n, charge: n, fade: n, … }
+ * Legacy number shape (old saves, enactor output) means that many +1/+1.
+ * Everything that reads or writes counters funnels through normalizeCounters
+ * so the two shapes never mix.
+ */
+export const normalizeCounters = (cardOrCounters) => {
+  const raw = (cardOrCounters && typeof cardOrCounters === 'object' && !Array.isArray(cardOrCounters) && ('counters' in cardOrCounters || 'power' in cardOrCounters || 'instanceId' in cardOrCounters))
+    ? cardOrCounters.counters
+    : cardOrCounters;
+  if (!raw) return {};
+  if (typeof raw === 'number') return raw > 0 ? { '+1/+1': raw } : {};
+  if (typeof raw === 'object') {
+    const out = {};
+    Object.entries(raw).forEach(([k, v]) => {
+      const n = toNumber(v);
+      if (n > 0) out[k] = n;
+    });
+    return out;
+  }
+  return {};
+};
+
+/** Net power/toughness delta from counters (+1/+1 vs −1/−1 cancel). */
+export const counterNet = (card) => {
+  const counters = normalizeCounters(card);
+  return toNumber(counters['+1/+1']) - toNumber(counters['-1/-1']);
+};
+
+/** Known counter types → display metadata for chips/log lines. */
+export const COUNTER_TYPES = {
+  '+1/+1': { color: '#10b981', border: '#34d399', abbrev: '+1/+1' },
+  '-1/-1': { color: '#ef4444', border: '#f87171', abbrev: '-1/-1' },
+  time:    { color: '#f59e0b', border: '#fbbf24', abbrev: 'time' },
+  fade:    { color: '#fb923c', border: '#fdba74', abbrev: 'fade' },
+  charge:  { color: '#a78bfa', border: '#c4b5fd', abbrev: 'charge' },
+  // Planeswalker loyalty (0.3.0 R5) — rendered as the card's own big badge
+  // rather than a chip, but it needs metadata for logs and any generic chip UI.
+  loyalty: { color: '#0f172a', border: '#e2e8f0', abbrev: 'loyalty' }
+};
+export const counterTypeMeta = (type) =>
+  COUNTER_TYPES[type] || { color: '#64748b', border: '#94a3b8', abbrev: type };
+
+/**
+ * Effective power/toughness: printed stats plus net counters plus temporary
+ * until-end-of-turn deltas (tempPower/tempToughness, cleared by progressPhase).
+ * `statics` (Q2) is an optional per-card derived delta from computeStatics.
+ *
+ * Star P/T (CR 604.3): a "*" parses as 0 through toNumber, and the SBA read
+ * that 0 as a dead creature the moment a Cultivator Colossus was on the
+ * battlefield — its CDA sentence was never consulted. A readable CDA supplies
+ * the real base through computeStatics (delta.basePower/baseToughness, which
+ * replace the printed star; counters and deltas still stack on top). A star
+ * whose CDA the engine cannot read gets 0/1 — the smallest stats that keep a
+ * creature alive on an empty board. That is a deliberate call against
+ * CR 208.2b (a star with NO ability is 0): this card's ability exists, the
+ * engine merely cannot read it, and rule 9 says a permanent must not be
+ * confidently destroyed over a value the engine invented.
+ */
+export const getStats = (card, statics) => {
+  if (!card) return { power: 0, toughness: 0 };
+  const net = counterNet(card);
+  const delta = statics || {};
+  const starPower = /\*/.test(String(card.power ?? ''));
+  const starToughness = /\*/.test(String(card.toughness ?? ''));
+  const basePower = delta.basePower ?? (starPower ? 0 : toNumber(card.power));
+  const baseToughness = delta.baseToughness ?? (starToughness ? 1 : toNumber(card.toughness));
+  return {
+    power: basePower + net + toNumber(card.tempPower) + toNumber(delta.powerDelta),
+    toughness: baseToughness + net + toNumber(card.tempToughness) + toNumber(delta.toughnessDelta)
+  };
+};
+
+/**
+ * Checks a keyword ability. Precedence: Scryfall's structured keywords array,
+ * then granted-flag booleans (e.g. Heroic Intervention sets card.indestructible),
+ * then a word-boundary match on oracle text as a last resort.
+ *
+ * 0.6.3 H4 — that last resort now runs ONLY for a card with no keywords array
+ * at all. Scryfall's array lists what a card HAS and never what it hands out:
+ *
+ *   Lightning Greaves  ["Equip"]   — it GRANTS haste and shroud
+ *   Swiftfoot Boots    ["Equip"]   — it GRANTS hexproof and haste
+ *   Eldrazi Monument   []          — it GRANTS flying and indestructible
+ *   Avacyn            ["Flying","Indestructible","Vigilance"]  — it HAS them
+ *
+ * Reading the text regardless is why `hasShroud(theGreaves)` was true and you
+ * could not Naturalize your own Equipment, and it is the known limitation
+ * block-legality.test.js records: a card that GRANTS menace read as having it.
+ * An EMPTY array is an answer, not a missing one — Eldrazi Monument is the
+ * case that proves it — so the array's mere presence ends the search.
+ *
+ * services/scryfall.js and services/deckImport.js both stamp `keywords: … || []`,
+ * so every real card takes the structured path. Engine-made tokens and
+ * hand-written fixtures carry no array and keep the text fallback, which is the
+ * right default for a card whose whole text is "Flying".
+ */
+export const hasKeyword = (card, keyword) => {
+  if (!card) return false;
+  const kw = keyword.toLowerCase();
+  if (Array.isArray(card.keywords) && card.keywords.some(k => String(k).toLowerCase() === kw)) {
+    return true;
+  }
+  if (card[kw] === true) return true;
+  if (Array.isArray(card.keywords)) return false;
+  const rules = (card.rulesText || '').toLowerCase();
+  return new RegExp(`\\b${kw}\\b`).test(rules);
+};
+
+/**
+ * hasKeyword that also honors keywords GRANTED by the continuous-effects
+ * layer (engine/statics.computeStatics) — an anthem's trample, an
+ * Equipment's haste. `staticsMap` is optional; without one this is exactly
+ * hasKeyword.
+ *
+ * 0.6.3 moved this here from engine/statics.js, which re-exports it. It has
+ * to live below hasKeyword rather than beside computeStatics because rules.js
+ * consumes it (canDeclareAttacker) and statics.js already imports rules.js —
+ * a second copy here would be the "two places, one right fallback" trap
+ * canActivateSorcerySpeed was written to close.
+ */
+export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
+  if (!card) return false;
+  const kw = String(keyword).toLowerCase();
+  if (staticsMap && typeof staticsMap.get === 'function') {
+    const rec = staticsMap.get(card.instanceId);
+    if (rec && (rec.grantedKeywords || []).some(k => String(k).toLowerCase() === kw)) return true;
+  }
+  return hasKeyword(card, kw);
+};
+
+// ---------------------------------------------------------------------------
+// Mana costs and payment
+// ---------------------------------------------------------------------------
+
+export const MANA_COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
+const ALL_FIVE = ['W', 'U', 'B', 'R', 'G'];
+
+/**
+ * Parses a Scryfall mana cost string like "{2}{G}{G}" or "{X}{U}".
+ * Hybrid pips ({G/U}) become entries in `hybrid` (array of color-option arrays).
+ * Phyrexian pips ({G/P}) are treated as their colored half. Returns:
+ *   { generic, pips: {W,U,B,R,G,C}, hybrid: [['G','U'], ...], x }
+ */
+export const parseManaCost = (manaCostStr) => {
+  const cost = {
+    generic: 0,
+    pips: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
+    hybrid: [],
+    x: 0
+  };
+  const symbols = String(manaCostStr || '').match(/\{[^}]+\}/g) || [];
+  symbols.forEach(sym => {
+    const inner = sym.slice(1, -1).toUpperCase();
+    if (/^\d+$/.test(inner)) {
+      cost.generic += parseInt(inner, 10);
+    } else if (inner === 'X') {
+      cost.x += 1;
+    } else if (cost.pips[inner] !== undefined) {
+      cost.pips[inner] += 1;
+    } else if (inner.includes('/')) {
+      const parts = inner.split('/').filter(p => p !== 'P');
+      const colorParts = parts.filter(p => cost.pips[p] !== undefined);
+      const numericParts = parts.filter(p => /^\d+$/.test(p));
+      if (colorParts.length > 1) {
+        cost.hybrid.push(colorParts);
+      } else if (colorParts.length === 1 && numericParts.length > 0) {
+        // Mono-hybrid like {2/W}: simplify to the colored half
+        cost.pips[colorParts[0]] += 1;
+      } else if (colorParts.length === 1) {
+        // Phyrexian like {G/P}: pay with the colored half
+        cost.pips[colorParts[0]] += 1;
+      }
+      // Anything else (e.g. snow) is ignored rather than blocking the cast
+    }
+  });
+  return cost;
+};
+
+/** Total number of mana a parsed cost demands (X counted at the value given). */
+export const totalManaCost = (cost, xValue = 0) =>
+  cost.generic + cost.hybrid.length + cost.x * xValue +
+  MANA_COLORS.reduce((sum, c) => sum + cost.pips[c], 0);
+
+/** Renders a parsed cost back to "{2}{G}{G}" style text for logs/UI. */
+export const formatManaCost = (cost) => {
+  let out = '';
+  if (cost.x > 0) out += '{X}'.repeat(cost.x);
+  if (cost.generic > 0) out += `{${cost.generic}}`;
+  ['W', 'U', 'B', 'R', 'G', 'C'].forEach(c => { out += `{${c}}`.repeat(cost.pips[c]); });
+  cost.hybrid.forEach(group => { out += `{${group.join('/')}}`; });
+  return out || '{0}';
+};
+
+// ---------------------------------------------------------------------------
+// Mana production (v2): bundle model
+//
+// A "bundle" is a partial {W,U,B,R,G,C} count object describing one tap's
+// output. A source offers one or more alternative bundles (options), each
+// possibly gated behind a generic activation cost (Signets' {1}).
+//   "Add {B}{G}"        → options: [{bundle:{B:1,G:1}, cost:0}]   (BOTH — the old
+//                          model called this a choice, which was the Signet bug)
+//   "Add {B} or {G}"    → options: [{bundle:{B:1}},{bundle:{G:1}}] (a choice)
+//   "Add {C}{C}"        → options: [{bundle:{C:2}}]
+//   "{1},{T}: Add {G}{U}" → options: [{bundle:{G:1,U:1}, cost:1}]
+// ---------------------------------------------------------------------------
+
+const emptyBundle = () => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
+
+export const bundleTotal = (bundle) =>
+  MANA_COLORS.reduce((n, c) => n + (bundle[c] || 0), 0);
+
+/** Renders a bundle as "{B}{G}" text for logs/UI. */
+export const formatBundle = (bundle) => {
+  let out = '';
+  MANA_COLORS.forEach(c => { out += `{${c}}`.repeat(bundle[c] || 0); });
+  return out || '{0}';
+};
+
+const symbolsToBundle = (text) => {
+  const bundle = emptyBundle();
+  (text.toUpperCase().match(/\{[WUBRGC]\}/g) || []).forEach(sym => {
+    bundle[sym[1]] += 1;
+  });
+  return bundle;
+};
+
+/**
+ * What mana a permanent can produce when tapped.
+ *
+ * Returns null (not a tappable mana source) or:
+ *   { options: [{ bundle, cost }...], usableWhileSick }
+ *
+ * ctx (all optional):
+ *   battlefield          — controller's battlefield ("for each Elf you control")
+ *   opponentBattlefield  — for "for each ... on the battlefield" counts
+ *   commanderIdentity    — restricts "any color in your commander's color identity"
+ *
+ * Deliberately excluded from tappable sources: triggered producers (no "{T}:",
+ * e.g. Lotus Cobra) and abilities with non-mana effects before the Add
+ * (Deathrite Shaman's exile). Damage riders (painlands) are ignored.
+ */
+// 0.5.0 B3 — "Spend this mana only to …".
+//
+// Reported by measurement, not by a player, which is what makes it the worst
+// kind of bug: Cavern of Souls was offering ALL FIVE COLOURS at cost 0 with no
+// restriction at all, because nothing in this codebase had ever read the
+// sentence. A grep for "spend this mana only" returned nothing. It was a
+// five-colour land that paid for anything — the Ruinous Ultimatum failure
+// again, and unlike a card that does nothing, nobody playing it would notice.
+//
+// The restriction is a serialisable descriptor rather than a closure, because
+// it has to survive a save/resume round trip like everything else on a card.
+const RESTRICTION_ANY_RE = /spend this mana only\b([^.]*)/i;
+const RESTRICTION_RE = /spend this mana only to cast (?:an?\s+)?([^.,]+?)(?:\s+spell)?(?:\s*,|\s*\.|$)/i;
+
+export const parseManaRestriction = (text) => {
+  // 0.5.1 — catch the restriction SENTENCE before the phrasing we can read.
+  // "Spend this mana only on costs that contain {X}" (Rosheen Meanderer) and
+  // "only to activate …" are real printed phrasings the cast-branch below
+  // cannot express; before this, they parsed as NO restriction — the exact
+  // pre-B3 bug class, in the direction nobody notices. An unread restriction
+  // must narrow, so they now refuse the mana instead.
+  const any = String(text || '').match(RESTRICTION_ANY_RE);
+  if (!any) return null;
+  const m = String(text || '').match(RESTRICTION_RE);
+  if (!m) return { raw: any[1].trim() || 'unreadable restriction', unreadable: true };
+  const phrase = m[1].toLowerCase().trim();
+  const restriction = { raw: m[1].trim() };
+  // "a creature spell of the chosen type" — the type is on the SOURCE, chosen
+  // as it entered (CR 614.12), so the predicate reads the source rather than
+  // baking a value in here.
+  if (/of the chosen type/.test(phrase)) restriction.chosenType = true;
+  if (/\blegendary\b/.test(phrase)) restriction.legendary = true;
+  const TYPES = ['creature', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land', 'battle'];
+  const types = TYPES.filter(t => new RegExp(`\\b${t}\\b`).test(phrase));
+  if (types.length > 0) restriction.types = types;
+  // A restriction we cannot express must NOT become "no restriction" — that is
+  // exactly the bug being fixed. Mark it so the solver refuses the mana.
+  if (!restriction.chosenType && !restriction.legendary && !restriction.types) {
+    restriction.unreadable = true;
+  }
+  return restriction;
+};
+
+/**
+ * May mana carrying `restriction`, produced by `source`, pay for `spell`?
+ *
+ * With no spell in hand to check against, the answer is NO. Refusing
+ * restricted mana can only ever make a payment fail; allowing it can let a
+ * spell be cast that could not legally be paid for, which is the direction
+ * that goes unnoticed.
+ */
+export const manaRestrictionAllows = (restriction, spell, source) => {
+  if (!restriction) return true;
+  if (restriction.unreadable) return false;
+  if (!spell) return false;
+
+  const typeLine = String(spell.typeLine || '').toLowerCase();
+  if (restriction.types && !restriction.types.some(t => typeLine.includes(t))) return false;
+  if (restriction.legendary && !/\blegendary\b/.test(typeLine)) return false;
+  if (restriction.chosenType) {
+    const chosen = String(source?.chosenType || '').toLowerCase();
+    if (!chosen || !typeLine.includes(chosen)) return false;
+  }
+  return true;
+};
+
+export const getManaProduction = (card, ctx = {}) => {
+  if (!card) return null;
+  const typeLine = (card.typeLine || '').toLowerCase();
+  const usableWhileSick = !typeLine.includes('creature');
+  const options = [];
+
+  let lineIsSelfSac = false;   // set per oracle line, read by pushOption
+  const pushOption = (bundle, cost = 0, restriction = null) => {
+    if (bundleTotal(bundle) > 0) {
+      options.push({ bundle, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}) });
+    }
+  };
+
+  // Basic land types (incl. dual-typed shocks: "Land — Swamp Forest" = choice)
+  const SUBTYPES = [['forest', 'G'], ['island', 'U'], ['swamp', 'B'], ['mountain', 'R'], ['plains', 'W']];
+  SUBTYPES.forEach(([subtype, color]) => {
+    if (typeLine.includes(subtype)) pushOption({ ...emptyBundle(), [color]: 1 });
+  });
+
+  // Oracle-text mana abilities: one per line, "cost part : Add ..."
+  const lines = (card.rulesText || '').split('\n');
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
+    const parts = line.split(':');
+    if (parts.length < 2) continue;
+    const activation = parts[0];
+    const effect = parts.slice(1).join(':').trim();
+
+    // 0.7.0 P2(b) — a QUOTED ability belongs to something else.
+    //
+    // Imprisoned in the Moon reads: Enchanted permanent is a colorless land
+    // with "{T}: Add {C}" and loses all other card types and creature types.
+    // Split on the colon, that hands this scan an activation half ending
+    // `... a colorless land with "{T}` and an effect half beginning `Add {C}"`,
+    // both of which pass every test below — so the AURA tapped for a free {C}
+    // and `solveManaPayment` put it in the tap plan. The mana it granted was
+    // real, spendable, and belonged to a permanent that produces none.
+    //
+    // The quote is the discriminator `overclaimsKeyword` already uses in
+    // statics.js, and for the same reason: a sentence that hands an ability to
+    // another object is not a sentence about this one. Refusing it makes the
+    // Aura produce nothing, which is the narrowing direction — the Aura's real
+    // job, turning the enchanted permanent INTO a mana land, needs CR 613
+    // layers and is honestly out of reach.
+    if (/["“”]/.test(activation)) continue;
+
+    // Must be a {T}-activated ability whose effect BEGINS with "Add ..." —
+    // anything else (triggered producers, effect-before-add like Deathrite)
+    // is not an auto-tappable source.
+    if (!/\{T\}/i.test(activation)) continue;
+    if (!/^add\b/i.test(effect)) continue;
+
+    // Activation cost: generic numerals are supported ({1},{T}: Signets);
+    // colored pips or worded costs (Sacrifice/Pay/Discard/Exile) disqualify.
+    const activationWithoutTap = activation.replace(/\{T\}/gi, '');
+    // 0.7.3 S5 — the ONE worded cost the solver may pay on its own: a TOKEN
+    // sacrificing ITSELF (Treasure, Gold). Opt-in via ctx.allowTokenSelfSac
+    // (the solver's second pass sets it), never for a real card — the
+    // exclusion below exists so the solver cannot sacrifice a Lotus Petal or
+    // an Ashnod's Altar creature on its own initiative, and that rule is not
+    // relaxed here: isToken + self-sac only, and every option minted from
+    // such a line is stamped `sacrifice: true` so the appliers can consume it.
+    const selfSacToken = Boolean(ctx.allowTokenSelfSac) && Boolean(card.isToken) &&
+      /sacrifice this (?:token|artifact)/i.test(activationWithoutTap) &&
+      !/pay|discard|exile|remove/i.test(activationWithoutTap) &&
+      !/sacrifice (?!this (?:token|artifact))/i.test(activationWithoutTap);
+    if (/sacrifice|pay|discard|exile|remove/i.test(activationWithoutTap) && !selfSacToken) continue;
+    lineIsSelfSac = selfSacToken;
+    if (/\{[WUBRGC]\}/i.test(activationWithoutTap)) continue;
+    let cost = 0;
+    (activationWithoutTap.match(/\{(\d+)\}/g) || []).forEach(sym => {
+      cost += parseInt(sym.slice(1, -1), 10);
+    });
+
+    const clause = (effect.match(/^add ([^.\n]*)/i) || [])[1] || '';
+    const clauseLower = clause.toLowerCase();
+    // 0.5.0 B3 — the restriction is on the WHOLE effect ("Add one mana of any
+    // color. Spend this mana only to cast a creature spell of the chosen
+    // type"), not on the Add clause, so it is read from `effect` and stamped
+    // on every option this line produces.
+    const restriction = parseManaRestriction(effect);
+
+    // "any color", optionally restricted to the commander's color identity
+    if (clauseLower.includes('any color') || clauseLower.includes('any one color')) {
+      const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity) && ctx.commanderIdentity.length > 0
+        ? ctx.commanderIdentity.filter(c => ALL_FIVE.includes(c))
+        : [...ALL_FIVE];
+      colors.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));
+      continue;
+    }
+
+    // Dynamic amounts: "for each <word> ..." / "equal to ~'s power"
+    const forEachMatch = clauseLower.match(/\{([wubrgc])\}\s+for each (\w+)/);
+    const equalPowerMatch = clauseLower.match(/of \{([wubrgc])\} equal to .*power/);
+    if (forEachMatch) {
+      const color = forEachMatch[1].toUpperCase();
+      const word = forEachMatch[2];
+      const own = ctx.battlefield || [];
+      const both = clauseLower.includes('on the battlefield')
+        ? [...own, ...(ctx.opponentBattlefield || [])]
+        : own;
+      const count = both.filter(c =>
+        (c.typeLine || '').toLowerCase().includes(word) || (c.name || '').toLowerCase().includes(word)
+      ).length;
+      pushOption({ ...emptyBundle(), [color]: count }, cost, restriction);
+      continue;
+    }
+    if (equalPowerMatch) {
+      const color = equalPowerMatch[1].toUpperCase();
+      pushOption({ ...emptyBundle(), [color]: getStats(card).power }, cost, restriction);
+      continue;
+    }
+
+    // Symbol clauses: a COMMA or "or" separates alternative bundles; within a
+    // segment, adjacent symbols are produced together ("Add {B}{G}" = both).
+    //
+    // Splitting on "or" alone made a triome's "Add {R}, {W}, or {B}" parse as
+    // the bundle {W}{R} plus the alternative {B} — i.e. tapping one land for
+    // two mana. Three-colour lands are everywhere in modern decks, so this was
+    // free mana for both sides in every game.
+    clause.split(/\s*,\s*|\bor\b/i)
+      .filter(segment => /\{/.test(segment))
+      .forEach(segment => pushOption(symbolsToBundle(segment), cost, restriction));
+  }
+
+  if (options.length === 0) return null;
+
+  // De-duplicate identical options (dual-typed land + matching oracle line)
+  const seen = new Set();
+  const unique = options.filter(option => {
+    const key = `${formatBundle(option.bundle)}|${option.cost}|${option.restriction ? option.restriction.raw : ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  return { options: unique, usableWhileSick };
+};
+
+/**
+ * Whether a battlefield card can be tapped for mana right now
+ * (untapped, is a producer, and not a summoning-sick creature without haste).
+ *
+ * ctx.allowTapped: a tapped source still counts if it pre-floated mana into
+ * the pool this turn (card.floatingFrom has positive entries) — that mana is
+ * pending "tap to add" output the solver may convert to a concrete color.
+ *
+ * ctx.staticsMap (0.6.3): computeStatics, so the haste an Equipment grants
+ * unlocks the dork it is bolted to. Lightning Greaves on a Llanowar Elves is
+ * the whole reason the card is played on turn two.
+ */
+export const isUsableManaSource = (card, ctx = {}) => {
+  if (!card) return false;
+  const production = getManaProduction(card, ctx);
+  if (!production) return false;
+  if (card.tapped) {
+    const preFloated = ctx.allowTapped &&
+      Object.values(card.floatingFrom || {}).some(v => v > 0);
+    if (!preFloated) return false;
+  }
+  if (!production.usableWhileSick && card.summoningSickness &&
+      !hasKeywordWithStatics(card, 'haste', ctx.staticsMap)) {
+    return false;
+  }
+  return true;
+};
+
+/**
+ * Mana payment solver (v2): one exact backtracking search over bundles.
+ *
+ * cost: parsed cost (X folded in via xValue). floatingPool: {W..C} floating
+ * mana, folded into the search as zero-cost single-unit pseudo-sources (pools
+ * are tiny). untappedSources: untapped battlefield cards — summoning-sick
+ * creatures (without haste) are excluded here, not by the callers. ctx feeds
+ * getManaProduction (dynamic counts, commander identity).
+ *
+ * Returns { ok, tapPlan: [{ instanceId, name, produces, activationCost }],
+ *           poolSpend, leftover, reason } — `produces` is the chosen bundle
+ * ({B:1,G:1}); `leftover` is overproduction returned to the floating pool.
+ */
+export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0, ctx = {}) => {
+  const fail = (reason) => ({ ok: false, reason, tapPlan: [], poolSpend: null, leftover: null });
+
+  // 0.7.3 S5 — TWO passes, not one pass with ordering. The DFS takes the
+  // first solution it finds, so ordering alone is a preference; only a strict
+  // pass that FAILS proves the cost is unpayable without consuming anything.
+  // Pass 1 is exactly the historical solve; pass 2 (this same body, flag
+  // kept) may additionally eat token self-sac sources (Treasure, Gold),
+  // sorted dead-last and stamped `sacrifice: true` in the tapPlan.
+  if (ctx.allowTokenSelfSac) {
+    const strict = solveManaPayment(cost, floatingPool, untappedSources, xValue,
+      { ...ctx, allowTokenSelfSac: false });
+    if (strict.ok) return strict;
+  }
+
+  // Mana a source pre-floated this turn is RESERVED to that source: it leaves
+  // the generic pool (so it can't be double-spent as anonymous mana) and
+  // re-enters the search as that source's pending output, which the solver
+  // may re-assign to any bundle the source can actually produce.
+  const sourcesInput = untappedSources || [];
+  const preFloatByCard = new Map();
+  sourcesInput.forEach(card => {
+    const ff = card?.floatingFrom;
+    if (!ff) return;
+    let total = 0;
+    const bundle = emptyBundle();
+    MANA_COLORS.forEach(color => {
+      const n = ff[color] || 0;
+      if (n > 0) { bundle[color] = n; total += n; }
+    });
+    if (total > 0) preFloatByCard.set(card.instanceId, bundle);
+  });
+
+  const cardSources = sourcesInput
+    .filter(card => isUsableManaSource(card, { ...ctx, allowTapped: true }))
+    .map(card => ({
+      kind: 'card', card,
+      // 0.5.0 B3 — "Spend this mana only to …". An option whose restriction
+      // the spell does not satisfy is not available, and with NO spell to
+      // check against it is not available either: refusing restricted mana
+      // can only make a payment fail, while allowing it lets a spell be cast
+      // that could not legally be paid for. Cavern of Souls was offering all
+      // five colours unrestricted before this.
+      options: getManaProduction(card, ctx).options
+        .filter(o => manaRestrictionAllows(o.restriction, ctx.spell, card))
+    }))
+    .filter(src => src.options.length > 0);
+
+  // Floating pool as free single-mana pseudo-sources, minus what pre-floated
+  // sources already account for
+  const poolSources = [];
+  MANA_COLORS.forEach(color => {
+    let available = floatingPool?.[color] || 0;
+    preFloatByCard.forEach(bundle => { available -= (bundle[color] || 0); });
+    for (let i = 0; i < Math.max(0, available); i++) {
+      poolSources.push({
+        kind: 'pool',
+        color,
+        options: [{ bundle: { ...emptyBundle(), [color]: 1 }, cost: 0 }]
+      });
+    }
+  });
+
+  // Hybrid pips: enumerate concrete color choices up front (rare; cap 4 groups)
+  if (cost.hybrid.length > 4) {
+    return fail('Too many hybrid symbols to solve automatically — pay manually.');
+  }
+  const hybridChoices = cost.hybrid.reduce((acc, group) => {
+    const next = [];
+    acc.forEach(chosenColors => group.forEach(color => next.push([...chosenColors, color])));
+    return next;
+  }, [[]]);
+
+  // Pool first (free to spend), then cards. Card order is a preference, not a
+  // correctness rule — the DFS still explores skips — but the first solution
+  // found is the one used, so the order encodes what a player would tap:
+  // pre-floated sources first (their mana is already paid for; tapping them
+  // "again" taps nothing), then free sources before costed ones (a Signet
+  // spends an extra mana to use), then non-creatures before creatures (a dork
+  // tapped for mana loses its blocks, attacks and abilities; a land loses
+  // nothing), then least-flexible first (mono producers before duals).
+  const isCreatureSource = (src) =>
+    (src.card.typeLine || '').toLowerCase().includes('creature');
+  const minOptionCost = (src) => Math.min(...src.options.map(o => o.cost));
+  // 0.7.3 S5 — a source whose every option consumes it (a Treasure) sorts
+  // after everything else: within the pass that may eat it, a plan that can
+  // finish on ordinary sources is found first.
+  const isConsumableSource = (src) =>
+    src.options.length > 0 && src.options.every(o => o.sacrifice);
+  const sources = [
+    ...poolSources,
+    ...cardSources.sort((a, b) =>
+      ((preFloatByCard.has(a.card.instanceId) ? 0 : 1) -
+       (preFloatByCard.has(b.card.instanceId) ? 0 : 1)) ||
+      ((isConsumableSource(a) ? 1 : 0) - (isConsumableSource(b) ? 1 : 0)) ||
+      ((minOptionCost(a) > 0 ? 1 : 0) - (minOptionCost(b) > 0 ? 1 : 0)) ||
+      ((isCreatureSource(a) ? 1 : 0) - (isCreatureSource(b) ? 1 : 0)) ||
+      (a.options.length - b.options.length) ||
+      (Math.max(...a.options.map(o => bundleTotal(o.bundle))) -
+       Math.max(...b.options.map(o => bundleTotal(o.bundle))))
+    )
+  ];
+
+  // Optimistic GROSS output per remaining source, for pruning. Gross (not
+  // net-of-cost) because banked surplus can pay activation costs — net would
+  // wrongly prune pool-fronts-a-Signet branches.
+  const suffixSupply = new Array(sources.length + 1).fill(0);
+  for (let i = sources.length - 1; i >= 0; i--) {
+    const best = Math.max(...sources[i].options.map(o => bundleTotal(o.bundle)));
+    suffixSupply[i] = suffixSupply[i + 1] + Math.max(0, best);
+  }
+
+  // Whether any source at index >= i has an activation cost. Banked surplus
+  // (negative genericLeft) is only ever USEFUL to front such a cost, so a
+  // pure-surplus tap with generic already covered and no costed source ahead
+  // is a wasted tap — the 7-sources-for-6-mana bug.
+  const suffixHasCostedOption = new Array(sources.length + 1).fill(false);
+  for (let i = sources.length - 1; i >= 0; i--) {
+    suffixHasCostedOption[i] = suffixHasCostedOption[i + 1] ||
+      sources[i].options.some(o => o.cost > 0);
+  }
+
+  let nodeBudget = 60000;
+
+  const attempt = (hybridColors) => {
+    const pipsLeft = { ...cost.pips };
+    hybridColors.forEach(color => { pipsLeft[color] += 1; });
+    let genericLeft = cost.generic + cost.x * xValue;
+    const chosen = new Array(sources.length).fill(null);
+
+    // genericLeft may go NEGATIVE: banked surplus that can fund later
+    // activation costs (e.g. a floated {C} fronting a Signet's {1})
+    const remainingDemand = () =>
+      Math.max(0, genericLeft) + MANA_COLORS.reduce((n, c) => n + pipsLeft[c], 0);
+
+    // Activation-order realizability, COLOR-AWARE, judged at accept time so a
+    // failed plan backtracks instead of failing the whole payment. The old
+    // post-DFS check was numeric only: it verified enough TOTAL mana existed
+    // before each costed activation, but not that paying it left the right
+    // COLORS for the pips — [Gruul Signet, Elvish Mystic] paying {G}{G} chose
+    // the Signet, whose {1} could only be fronted by the Mystic's {G}, the
+    // exact mana the pips needed. Simulation: free options first (a
+    // pre-floated source's mana is already in the pool, so its cost-0 option
+    // sorts with them), then costed ascending; a generic activation cost
+    // burns the colors with the most surplus over remaining pip need, which
+    // is optimal; the final pool must cover every colored pip.
+    const sequenceable = () => {
+      const picked = [];
+      sources.forEach((s, i) => { if (chosen[i] !== null) picked.push(s.options[chosen[i]]); });
+      const ordered = [...picked].sort((a, b) => a.cost - b.cost);
+      const pipNeed = { ...cost.pips };
+      hybridColors.forEach(color => { pipNeed[color] += 1; });
+      const sim = emptyBundle();
+      let simTotal = 0;
+      for (const option of ordered) {
+        let toPay = option.cost;
+        if (toPay > simTotal) return false;   // e.g. lone Signet on an empty board
+        while (toPay > 0) {
+          let best = null;
+          MANA_COLORS.forEach(color => {
+            if ((sim[color] || 0) <= 0) return;
+            const surplus = sim[color] - (pipNeed[color] || 0);
+            if (best === null || surplus > best.surplus) best = { color, surplus };
+          });
+          if (!best) return false;
+          sim[best.color] -= 1;
+          simTotal -= 1;
+          toPay -= 1;
+        }
+        MANA_COLORS.forEach(color => {
+          sim[color] += option.bundle[color] || 0;
+          simTotal += option.bundle[color] || 0;
+        });
+      }
+      return MANA_COLORS.every(color => sim[color] >= pipNeed[color]);
+    };
+
+    // Count of chosen options with an activation cost: sequencing may need
+    // one MORE free source purely to front such a cost (a Mystic's {G} paying
+    // a Signet's {1}), so demand hitting zero must not end the search when
+    // the plan so far cannot be sequenced.
+    let chosenCosted = 0;
+
+    const dfs = (index) => {
+      if (remainingDemand() === 0 && sequenceable()) return true;
+      if (index >= sources.length) return false;
+      if (nodeBudget-- <= 0) return false;
+      if (suffixSupply[index] < remainingDemand()) return false;
+
+      const source = sources[index];
+      // Try options that cover pips before options that only bank surplus:
+      // a dual offering {G} then {B} against a lone {B} pip must not spend
+      // itself on generic and force a further tap for the pip.
+      const optionOrder = source.options
+        .map((option, optionIndex) => {
+          let onPips = 0;
+          MANA_COLORS.forEach(color => {
+            onPips += Math.min(option.bundle[color] || 0, pipsLeft[color]);
+          });
+          return { optionIndex, onPips };
+        })
+        .sort((a, b) => b.onPips - a.onPips);
+      for (const { optionIndex } of optionOrder) {
+        const option = source.options[optionIndex];
+
+        // Canonical application: bundle covers matching pips first, spare
+        // banks against generic; the activation cost adds to generic demand
+        const appliedToPips = emptyBundle();
+        let onPipsTotal = 0;
+        let spare = 0;
+        MANA_COLORS.forEach(color => {
+          const toPips = Math.min(option.bundle[color] || 0, pipsLeft[color]);
+          appliedToPips[color] = toPips;
+          onPipsTotal += toPips;
+          spare += (option.bundle[color] || 0) - toPips;
+        });
+
+        // Skip options that contribute nothing at all
+        if (onPipsTotal === 0 && spare <= option.cost) continue;
+        // A pure-surplus option with generic already covered helps nothing
+        // unless an activation cost could use the surplus — a costed source
+        // AHEAD (pool-fronts-a-Signet), or one already CHOSEN whose cost the
+        // sequencing needs fronted. Without either, it is a wasted tap.
+        if (onPipsTotal === 0 && genericLeft <= 0 &&
+            !suffixHasCostedOption[index + 1] && chosenCosted === 0) continue;
+
+        MANA_COLORS.forEach(color => { pipsLeft[color] -= appliedToPips[color]; });
+        const genericBefore = genericLeft;
+        genericLeft = genericLeft + option.cost - spare;
+
+        chosen[index] = optionIndex;
+        if (option.cost > 0) chosenCosted += 1;
+        if (dfs(index + 1)) return true;
+
+        if (option.cost > 0) chosenCosted -= 1;
+        chosen[index] = null;
+        genericLeft = genericBefore;
+        MANA_COLORS.forEach(color => { pipsLeft[color] += appliedToPips[color]; });
+      }
+
+      return dfs(index + 1); // skip this source
+    };
+
+    if (!dfs(0)) return null;
+
+    const picks = [];
+    sources.forEach((source, i) => {
+      if (chosen[i] !== null) picks.push({ source, option: source.options[chosen[i]] });
+    });
+    // Realizability was judged inside the DFS (sequenceable, above) so an
+    // unsequenceable plan backtracked rather than failing the whole payment.
+
+    // Final accounting: production covers pips → generic + activation costs
+    // → leftover (returned to the floating pool)
+    const producedTotals = emptyBundle();
+    picks.forEach(({ option }) => {
+      MANA_COLORS.forEach(color => { producedTotals[color] += option.bundle[color] || 0; });
+    });
+    const demandPips = { ...cost.pips };
+    hybridColors.forEach(color => { demandPips[color] += 1; });
+    let genericToCover = cost.generic + cost.x * xValue +
+      picks.reduce((n, p) => n + p.option.cost, 0);
+    const leftover = createPool();
+    MANA_COLORS.forEach(color => {
+      let remaining = producedTotals[color];
+      const onPips = Math.min(remaining, demandPips[color]);
+      remaining -= onPips;
+      const onGeneric = Math.min(remaining, genericToCover);
+      genericToCover -= onGeneric;
+      leftover[color] += remaining - onGeneric;
+    });
+
+    const poolSpend = createPool();
+    const tapPlan = [];
+    picks.forEach(({ source, option }) => {
+      if (source.kind === 'pool') {
+        poolSpend[source.color] += 1;
+      } else {
+        // A PRE-FLOATED source is already paid for: its mana is sitting in the
+        // floating pool right now. Using it here spends that mana, so charge
+        // the pool for exactly what the card floated — not for what the solver
+        // chose to produce, which may be a different colour (re-assignment is
+        // the whole point of the reservation).
+        //
+        // Shipped bug this fixes, and it minted mana for both sides: the
+        // reservation removed the pre-float from the anonymous pool during the
+        // SEARCH but nothing removed it from the pool on PAYMENT, so a tapped
+        // land paid for a spell and its floating mana survived to pay for the
+        // next one. From a reported game: the AI floated {U}{G} off two lands,
+        // cast Explore for {1}{G} "tapping" those same two lands, and then had
+        // {U}{G} still in pool for Growth Spiral. Two lands, four mana.
+        const preFloat = preFloatByCard.get(source.card.instanceId);
+        if (preFloat) {
+          MANA_COLORS.forEach(color => { poolSpend[color] += preFloat[color] || 0; });
+        }
+        tapPlan.push({
+          instanceId: source.card.instanceId,
+          name: source.card.name,
+          produces: option.bundle,
+          activationCost: option.cost,
+          // 0.7.3 S5 — the appliers route a stamped entry through MOVE_CARD →
+          // graveyard (so `dies` fires and the token dissolves) instead of
+          // marking it tapped.
+          ...(option.sacrifice ? { sacrifice: true } : {})
+        });
+      }
+    });
+
+    return { ok: true, reason: null, tapPlan, poolSpend, leftover };
+  };
+
+  for (const hybridColors of hybridChoices) {
+    const solution = attempt(hybridColors);
+    if (solution) return solution;
+  }
+
+  // Failure diagnostics: name a scarce colored pip when that's the blocker
+  const shortColor = MANA_COLORS.find(color => cost.pips[color] > 0 &&
+    (floatingPool?.[color] || 0) +
+      cardSources.filter(s => s.options.some(o => (o.bundle[color] || 0) > 0)).length
+    < cost.pips[color]);
+  if (shortColor) return fail(`Not enough {${shortColor}} mana.`);
+  return fail(`Not enough mana for ${formatManaCost(cost)}${cost.x ? ` (X=${xValue})` : ''}.`);
+};
+
+const createPool = () => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
+
+/** Commander cost = printed cost plus {2} for each previous cast from the command zone. */
+export const getCommanderCost = (commanderCard, taxCount) => {
+  const cost = parseManaCost(commanderCard?.manaCost);
+  cost.generic += 2 * Math.max(0, toNumber(taxCount));
+  return cost;
+};
+
+/** Parses "Kicker {2}{G}" style additional costs from oracle text. */
+export const getKickerCost = (card) => {
+  const match = (card?.rulesText || '').match(/Kicker ((?:\{[^}]+\})+)/i);
+  return match ? parseManaCost(match[1]) : null;
+};
+
+/**
+ * 0.6.2 G5 — Squad {N}. "As an additional cost to cast this spell, you may pay
+ * {N} any number of times. When this creature enters, create that many tokens
+ * that are copies of it."
+ *
+ * Read off the rules text like kicker above, and for the same reason: the
+ * whole meaning of the keyword lives in reminder text that the ability
+ * compiler strips, so there is no clause to compile — only the keyword and its
+ * cost. Six cards in the shipped Forces of the Imperium deck carry it.
+ */
+export const getSquadCost = (card) => {
+  const match = (card?.rulesText || '').match(/\bSquad ((?:\{[^}]+\})+)/i);
+  return match ? parseManaCost(match[1]) : null;
+};
+
+/**
+ * A parsed cost paid `times` times. Squad is the only repeated cost in the
+ * game today, and `addCosts` in a loop is exactly what "pay it again" means —
+ * including for a hybrid or coloured squad cost, which no printed card has yet
+ * but which this handles for free by not special-casing generic.
+ */
+export const repeatCost = (cost, times) => {
+  let out = parseManaCost('');
+  for (let i = 0; i < Math.max(0, times); i++) out = addCosts(out, cost);
+  return out;
+};
+
+/** Adds two parsed costs together (for kicker etc.). */
+export const addCosts = (a, b) => {
+  const sum = {
+    generic: a.generic + b.generic,
+    pips: { ...a.pips },
+    hybrid: [...a.hybrid, ...b.hybrid],
+    x: a.x + b.x
+  };
+  MANA_COLORS.forEach(c => { sum.pips[c] = a.pips[c] + b.pips[c]; });
+  return sum;
+};
+
+/**
+ * Timing legality for casting a card from hand.
+ * We don't model full priority — instants/flash are allowed any time.
+ */
+export const canCastNow = (card, state, side) => {
+  const typeLine = (card?.typeLine || '').toLowerCase();
+  if (typeLine.includes('land')) {
+    return { ok: false, reason: 'Lands are played (one per turn), not cast.' };
+  }
+  if (typeLine.includes('instant') || hasKeyword(card, 'flash')) {
+    return { ok: true, reason: null };
+  }
+  if (state.activePlayer !== side) {
+    return { ok: false, reason: `"${card.name}" can only be cast during your own turn.` };
+  }
+  if (!isMainPhase(state.currentPhase)) {
+    return { ok: false, reason: `"${card.name}" can only be cast during a main phase.` };
+  }
+  if ((state.stack || []).length > 0) {
+    return { ok: false, reason: `"${card.name}" must wait until the stack is empty (it isn't an instant).` };
+  }
+  return { ok: true, reason: null };
+};
+
+/**
+ * May `side` activate a SORCERY-SPEED ability right now? Equip, loyalty, and
+ * anything printed "activate only as a sorcery": their own main phase, with an
+ * empty stack. Returns { ok, reason }.
+ *
+ * Shipped bug this replaces, live since equipment landed in 0.2.2 Q3: the
+ * equip handler read `state.phase`, and the field has always been called
+ * `currentPhase`. It therefore read '' every single time, matched no main
+ * phase, and **equip was refused in every game ever played** with "Equip is a
+ * sorcery-speed ability". A second copy of the same rule elsewhere had the
+ * right fallback, which is exactly why it belongs in one tested place.
+ *
+ * Summoning sickness is deliberately NOT consulted: equipping a creature that
+ * just arrived is legal, and Lightning Greaves granting haste to it is the
+ * entire point of the card.
+ */
+export const canActivateSorcerySpeed = (state, side) => {
+  if (state?.activePlayer !== side) {
+    return { ok: false, reason: 'You can only do that during your own turn.' };
+  }
+  if (!isMainPhase(state?.currentPhase)) {
+    return { ok: false, reason: 'You can only do that during a main phase.' };
+  }
+  if ((state?.stack || []).length > 0) {
+    return { ok: false, reason: 'The stack must be empty first.' };
+  }
+  return { ok: true, reason: null };
+};
+
+// ---------------------------------------------------------------------------
+// Game end
+// ---------------------------------------------------------------------------
+
+/**
+ * State-based game-over check. commanderDamage is keyed by defending side:
+ * { player: { [commanderInstanceId]: total }, ai: { ... } }.
+ * Returns { over: false } or { over: true, winner, reason, detail }.
+ */
+export const checkGameEnd = (state) => {
+  if (!state) return { over: false };
+  const cmdDamage = state.commanderDamage || { player: {}, ai: {} };
+  const tookLethalCommander = (side) =>
+    Object.values(cmdDamage[side] || {}).some(total => toNumber(total) >= 21);
+
+  const playerLost = state.playerLife <= 0 || state.playerDeckedOut || tookLethalCommander('player');
+  const aiLost = state.aiLife <= 0 || state.aiDeckedOut || tookLethalCommander('ai');
+
+  if (!playerLost && !aiLost) return { over: false };
+
+  const reasonFor = (side) => {
+    if ((side === 'player' ? state.playerLife : state.aiLife) <= 0) return 'life';
+    if (side === 'player' ? state.playerDeckedOut : state.aiDeckedOut) return 'decking';
+    return 'commander';
+  };
+
+  if (playerLost && aiLost) {
+    return { over: true, winner: 'draw', reason: reasonFor('player'), detail: 'Both players lost simultaneously.' };
+  }
+  const loser = playerLost ? 'player' : 'ai';
+  return { over: true, winner: playerLost ? 'ai' : 'player', reason: reasonFor(loser), detail: null };
+};
+
+/**
+ * Whether a creature may legally be declared as an attacker right now.
+ * Returns { ok, reason } so callers can surface why a declaration was refused.
+ *
+ * `staticsMap` (computeStatics) is optional but every real caller should pass
+ * it: haste is the keyword most often GRANTED rather than printed, and
+ * reading only the card refuses the whole point of Lightning Greaves — equip
+ * the commander you just cast, swing, and be told it has summoning sickness.
+ */
+export const canDeclareAttacker = (card, staticsMap = null) => {
+  if (!card) return { ok: false, reason: 'No creature selected.' };
+  // 0.7.12 Z7 — through effectiveTypeLine, so a permanent a static has stopped
+  // being a creature cannot attack. Arixmethes, Slumbering Isle with slumber
+  // counters on it is a land; it read as a 12/12 Kraken here. Callers that pass
+  // no map get the printed line, exactly as before.
+  if (!effectiveTypeLine(card, staticsMap).toLowerCase().includes('creature')) {
+    return { ok: false, reason: `"${card.name}" is not a creature.` };
+  }
+  if (card.tapped) {
+    return { ok: false, reason: `"${card.name}" is tapped and cannot attack.` };
+  }
+  if (card.summoningSickness && !hasKeywordWithStatics(card, 'haste', staticsMap)) {
+    return { ok: false, reason: `"${card.name}" has summoning sickness and cannot attack yet.` };
+  }
+  // 0.7.4 T6 — Defender (CR 702.3): the attack-side sibling of "can't
+  // block". Read through statics so a GRANTED defender counts too.
+  if (hasKeywordWithStatics(card, 'defender', staticsMap)) {
+    return { ok: false, reason: `"${card.name}" has defender and can't attack.` };
+  }
+  return { ok: true, reason: null };
+};

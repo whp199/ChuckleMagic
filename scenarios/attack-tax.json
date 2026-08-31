@@ -1,0 +1,19 @@
+{
+  "name": "attack-tax",
+  "note": "0.4.2 Y4. Propaganda/Ghostly Prison: 'Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you.' NOT a resolution prompt -- a continuous ability that gates the declare-attackers step, charged per attacking creature, to the ATTACKING player, by a permanent the DEFENDER controls. The player here faces the AI's Ghostly Prison with three Forests: the first attacker should cost {2} (two Forests tap), and a second attacker should then be REFUSED because only one Forest is left. Rule 6a applies -- check the pool and the tapped lands afterwards, not just that the attack was allowed.",
+  "turn": 6,
+  "phase": "declareAttackers",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Grizzly Bears", "Llanowar Elves", "Forest", "Forest", "Forest"],
+    "hand": [],
+    "library": ["Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Ghostly Prison", "Island", "Island"],
+    "library": ["Island"]
+  }
+}

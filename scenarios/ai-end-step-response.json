@@ -1,0 +1,21 @@
+{
+  "name": "ai-end-step-response",
+  "note": "The AI's ONLY ambient (empty-stack) response window: aiHasResponseWindow opens one at the player's end step and nowhere else -- not declareAttackers, not declareBlockers. Carried open from 0.4.1 X4. Consequence: the AI's removal can never interrupt an attacker BEFORE damage, even though generateDummyResponse's own thought process says 'Removing X before damage', and no combat trick has ever been demonstrated live. Also the scenario that found the 0.4.2 log-clobber bug -- against a live model the AI declined (Pongify on a 2/2 hands the opponent a 3/3 token, which is correct play) and 'AI passes priority.' never reached the log. Expected now: exactly one model round-trip, and a log line either way.",
+  "turn": 6,
+  "phase": "end",
+  "activePlayer": "player",
+  "priority": "ai",
+  "passedInSuccession": 0,
+  "player": {
+    "life": 40,
+    "battlefield": ["Grizzly Bears", "Forest", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island", "Island", "Island"],
+    "hand": ["Pongify", "Counterspell"],
+    "library": ["Island", "Island"]
+  }
+}

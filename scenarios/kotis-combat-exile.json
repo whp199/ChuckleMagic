@@ -1,0 +1,24 @@
+{
+  "name": "kotis-combat-exile",
+  "note": "0.6.0 E12b — Kotis, the Fangkeeper (COMMANDER #3) through the NATURAL path. DRIVING IT: nextStep to declareAttackers, attack('Kotis, the Fangkeeper'), then use the Combat Operations CONTROLS — 'AI Declare Blockers', then 'Resolve Damage & Clash'. Combat deliberately does not advance itself out of declare-blockers while attackers exist (the defender must get the window), so passing priority alone leaves it sitting there; that is the harness trap, not an engine fault. Damage then stacks his trigger with the amount on its payload, the rung exiles that many cards off the top of the DAMAGED player's library and stamps the ones with mana value <= the damage, and they show CAST FREE in the AI's exile pile. The X-from-payload read is the piece E12a could not reach.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Kotis, the Fangkeeper", "summoningSickness": false },
+      "Swamp",
+      "Forest"
+    ],
+    "hand": [],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": [],
+    "library": ["Sol Ring", "Grizzly Bears", "Archon of Cruelty", "Doom Blade", "Swamp", "Llanowar Elves"]
+  }
+}

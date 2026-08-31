@@ -1,0 +1,148 @@
+import { useState, useEffect } from 'react';
+import SetupWizard from './components/SetupWizard';
+import HomeScreen from './components/HomeScreen';
+import Tabletop from './components/Tabletop';
+import ErrorBoundary from './components/ErrorBoundary';
+import { getAiConfig } from './services/aiConfig';
+import { loadMatch, clearMatch } from './services/matchPersistence';
+import { loadScenario } from './services/scenario';
+import { ToastHost } from './components/Toast';
+
+export default function App() {
+  const [aiConfig, setAiConfigState] = useState(() => getAiConfig());
+  // null | 'first-run' | 'settings'. The first-run wizard opens by itself when
+  // nothing has been configured yet; the same component reopens as a plain
+  // settings dialog from the home screen's "AI setup" button.
+  const [wizardMode, setWizardMode] = useState(() => (getAiConfig() ? null : 'first-run'));
+  const [setupData, setSetupData] = useState(null); // { playerDeck, aiDeck, playerCommander, aiCommander, opponentId }
+  // 0.4.1 X2 — a saved match to resume into. `undefined` while still
+  // checking, `null` once confirmed there isn't one, else the saved
+  // gameState. Mutually exclusive with `setupData` in Tabletop's props.
+  const [savedMatch, setSavedMatch] = useState(undefined);
+  const [resumedGameState, setResumedGameState] = useState(null);
+  const [inGame, setInGame] = useState(false);
+  const [sandboxMode, setSandboxMode] = useState(localStorage.getItem('sandbox_mode') === 'true');
+
+  const apiKey = aiConfig?.apiKey || '';
+
+  useEffect(() => {
+    loadMatch().then(setSavedMatch);
+  }, []);
+
+  // Dev-only scenario boot (0.4.2 Y2b). `__chuckle.do.load` lives inside
+  // Tabletop and is therefore unreachable until a game is already running —
+  // which left the harness clicking through deck import and the mulligan
+  // just to reach the thing designed to eliminate clicking. This mounts
+  // straight into a scenario from the landing screen, reusing the
+  // `initialGameState` prop 0.4.1 X2 already added for resume.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    window.__chuckleBoot = async (spec) => {
+      // If a game is ALREADY running, delegate to the in-game loader. It
+      // clears every open prompt; this path does not, and a stale `targeting`
+      // left over from a previous cast silently wedges the priority loop —
+      // the trace just repeats "flag" forever and the board looks frozen.
+      if (window.__chuckle?.do?.load) return window.__chuckle.do.load(spec);
+
+      const { state, warnings } = await loadScenario(spec);
+      setResumedGameState(state);
+      setInGame(true);
+      // Resolve only once Tabletop has mounted and published its state mirror,
+      // so `await __chuckleBoot(...)` is immediately followed by usable
+      // `__chuckle.do` calls rather than a race.
+      // setTimeout, not rAF — rAF is paused in a hidden tab and the harness
+      // frequently drives one that is off screen.
+      await new Promise(resolve => {
+        let tries = 0;
+        const check = () => {
+          if (window.__chuckle?.state || tries++ > 120) return resolve();
+          setTimeout(check, 16);
+        };
+        check();
+      });
+      return warnings.length > 0 ? { ok: true, warnings } : { ok: true };
+    };
+  }, []);
+
+  const handleResumeMatch = () => {
+    setResumedGameState(savedMatch);
+    setInGame(true);
+  };
+
+  const handleDiscardMatch = () => {
+    if (!window.confirm('Discard the saved match in progress? This cannot be undone.')) return;
+    clearMatch();
+    setSavedMatch(null);
+  };
+
+  const handleToggleSandbox = () => {
+    setSandboxMode(prev => {
+      const next = !prev;
+      localStorage.setItem('sandbox_mode', String(next));
+      return next;
+    });
+  };
+
+  const handleStartMatch = (data) => {
+    // Starting a new match replaces any saved one; the autosave slot holds a
+    // single match, so leaving the old row on screen would be a lie.
+    clearMatch();
+    setSavedMatch(null);
+    setSetupData(data);
+    setInGame(true);
+  };
+
+  const handleExitGame = () => {
+    setInGame(false);
+    setSetupData(null);
+    setResumedGameState(null);
+    // Autosave ran continuously during play, so re-check rather than assume:
+    // an unfinished match reappears as "Resume match" next time.
+    loadMatch().then(setSavedMatch);
+  };
+
+  if (inGame && (setupData || resumedGameState)) {
+    return (
+      <ErrorBoundary>
+        <Tabletop
+          setupData={resumedGameState ? null : setupData}
+          initialGameState={resumedGameState}
+          apiKey={apiKey}
+          onExitGame={handleExitGame}
+          sandboxMode={sandboxMode}
+          onToggleSandbox={handleToggleSandbox}
+        />
+        <ToastHost />
+      </ErrorBoundary>
+    );
+  }
+
+  return (
+    <>
+      <HomeScreen
+        aiConfig={aiConfig}
+        // "AI setup" opens the wizard on the EXISTING config so it can be
+        // adjusted. It used to clear the saved key first, which destroyed it
+        // just for looking — wiping configuration is not what "change" means.
+        onOpenSetup={() => setWizardMode('settings')}
+        onStart={handleStartMatch}
+        savedMatch={savedMatch || null}
+        onResumeMatch={handleResumeMatch}
+        onDiscardMatch={handleDiscardMatch}
+        sandboxMode={sandboxMode}
+        onToggleSandbox={handleToggleSandbox}
+      />
+
+      <ToastHost />
+
+      {wizardMode && (
+        <SetupWizard
+          isOpen
+          firstRun={wizardMode === 'first-run'}
+          onClose={() => setWizardMode(null)}
+          onSave={setAiConfigState}
+        />
+      )}
+    </>
+  );
+}

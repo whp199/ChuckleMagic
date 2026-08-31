@@ -1,0 +1,128 @@
+import { useState } from 'react';
+import { X, Check } from 'lucide-react';
+import CardWidget from './CardWidget';
+
+const VERB = {
+  sacrifice: 'Sacrifice',
+  discard: 'Discard',
+  tapOther: 'Tap',
+  returnToHand: 'Return to hand',
+  crew: 'Tap to crew'
+};
+
+// Pick the cards that pay a cost atom (0.3.0 R2) — "Sacrifice a creature",
+// "Discard three cards", "Tap ten untapped Elves you control". One modal per
+// atom that needs a choice; Tabletop walks the list in order.
+export default function CostChoiceModal({ need, candidates = [], sourceName, onConfirm, onCancel }) {
+  const [picked, setPicked] = useState([]);
+  if (!need) return null;
+
+  // 0.7.0 P7 — THRESHOLD mode. Crew is the first cost whose requirement is
+  // "any number of creatures with total power N or greater" rather than a
+  // count, and this modal is the wiring, not the polish: without it the
+  // coverage report moves and the game does not, which is the 0.5.1 lesson-2
+  // failure exactly. `need.metric` is absent on every other cost, so every
+  // other cost behaves as it always has.
+  const threshold = need.metric === 'power' ? need.threshold : null;
+  const required = need.count === 'hand' ? candidates.length : need.count;
+  const verb = VERB[need.atom.kind] || 'Choose';
+
+  const powerOf = (c) => {
+    const n = Number(c?.power);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const total = candidates
+    .filter(c => picked.includes(c.instanceId))
+    .reduce((n, c) => n + powerOf(c), 0);
+
+  const toggle = (instanceId) => {
+    setPicked(prev => prev.includes(instanceId)
+      ? prev.filter(id => id !== instanceId)
+      // A threshold has no upper bound — over-crewing is legal, and refusing
+      // the click would be a rule this modal invented.
+      : (threshold === null && prev.length >= required) ? prev : [...prev, instanceId]);
+  };
+
+  const ready = threshold === null ? picked.length === required : total >= threshold;
+
+  return (
+    <div style={{
+      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+      backgroundColor: 'rgba(7, 5, 12, 0.94)', backdropFilter: 'blur(14px)',
+      display: 'flex', flexDirection: 'column', zIndex: 2400,
+      padding: '24px 32px', color: '#f8fafc', fontFamily: 'Outfit, Inter, sans-serif'
+    }}>
+      <div style={{
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        paddingBottom: '14px', borderBottom: '1px solid rgba(244, 63, 94, 0.25)',
+        marginBottom: '16px', flexShrink: 0
+      }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px' }}>
+          <span style={{
+            fontSize: '1.05rem', fontWeight: 800, letterSpacing: '0.06em',
+            textTransform: 'uppercase', color: '#fb7185'
+          }}>
+            {threshold !== null
+              ? `${verb} — total power ${threshold}`
+              : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`}
+          </span>
+          <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+            to pay {sourceName}&apos;s cost · {threshold !== null
+              ? `${total}/${threshold} power chosen`
+              : `${picked.length}/${required} chosen`}
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            onClick={() => onConfirm(picked)}
+            disabled={!ready}
+            id="btn-cost-confirm"
+            className="btn-primary"
+            style={{
+              display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 16px',
+              fontSize: '0.72rem', opacity: ready ? 1 : 0.4, cursor: ready ? 'pointer' : 'not-allowed'
+            }}
+          >
+            <Check size={13} /> Confirm
+          </button>
+          <button
+            onClick={onCancel}
+            className="btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', fontSize: '0.72rem' }}
+          >
+            <X size={13} /> Cancel
+          </button>
+        </div>
+      </div>
+
+      <div style={{
+        flex: 1, overflowY: 'auto', display: 'flex', flexWrap: 'wrap', gap: '16px',
+        alignContent: 'flex-start'
+      }}>
+        {candidates.length === 0 ? (
+          <div style={{ color: '#475569', fontSize: '0.85rem', fontStyle: 'italic' }}>
+            Nothing available to pay this cost.
+          </div>
+        ) : candidates.map(card => {
+          const isPicked = picked.includes(card.instanceId);
+          return (
+            <div
+              key={card.instanceId}
+              onClick={() => toggle(card.instanceId)}
+              id={`cost-pick-${card.instanceId}`}
+              style={{
+                width: '150px', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer',
+                border: isPicked ? '2px solid #fb7185' : '1px solid rgba(255,255,255,0.08)',
+                boxShadow: isPicked ? '0 0 18px rgba(251,113,133,0.45)' : '0 4px 14px rgba(0,0,0,0.5)',
+                transform: isPicked ? 'translateY(-4px)' : 'none',
+                transition: 'transform 0.15s ease, box-shadow 0.15s ease'
+              }}
+            >
+              <CardWidget card={card} canInteract={false} showActionsMenu={false} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

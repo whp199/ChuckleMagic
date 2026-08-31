@@ -1,0 +1,20 @@
+{
+  "name": "cleanup-hand-size",
+  "note": "0.4.4 A2 / CR 514.1, reported live as simply absent: nothing in this engine had ever tracked maximum hand size or discarded down to it, for either side. It runs on the way OUT of the end step through the 0.4.4 A1 funnel rather than as a sixth turn step — CR 514 puts it in a cleanup step during which nobody gets priority, and adding a step would mean touching the ribbon, progressPhase, the priority machine and every stop for something that in a two-player game is only ever 'discard down, move on'. The player holds NINE at their end step, so expect the discard picker for two, and the turn must not end until it is answered. The AI holds ten and sheds deterministically with no prompt. Swap a Reliquary Tower onto the battlefield to check the no-maximum path.",
+  "turn": 6,
+  "phase": "end",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Forest", "Island"],
+    "hand": ["Llanowar Elves", "Grizzly Bears", "Counterspell", "Ponder", "Forest", "Island", "Swamp", "Mountain", "Plains"],
+    "library": ["Forest", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": ["Swamp", "Swamp", "Swamp", "Swamp", "Swamp", "Mountain", "Mountain", "Grizzly Bears", "Counterspell", "Ponder"],
+    "library": ["Swamp", "Island"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "thrilling-discovery-paygate",
+  "note": "0.6.0 E8a — the controller pay-gate. Thrilling Discovery ('You gain 2 life. Then you may discard two cards. If you do, draw three cards') resolves in three acts: the gain lands and the spell reaches the graveyard, the pay prompt opens, and paying opens the discard picker whose completion draws three. Declining leaves just the 2 life. Deliberately kept on the enactor since 0.3.3 U4 because the machinery to ask did not exist; now it does.",
+  "turn": 3,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Mountain", "Plains"],
+    "hand": ["Thrilling Discovery", "Lightning Greaves", "Sol Ring"],
+    "library": ["Mountain", "Plains", "Mountain", "Plains"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}

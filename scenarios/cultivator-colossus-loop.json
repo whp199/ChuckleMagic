@@ -1,0 +1,23 @@
+{
+  "name": "cultivator-colossus-loop",
+  "note": "0.6.0 E9a — Cultivator Colossus' repeating pick: each put draws a card and re-opens the pick with FRESH candidates and a fresh modal (the E8c-2 remount lesson); declinePick() ends the loop. The AI direction (loop with the empty-library deck-out guard) is unit-tested.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Cultivator Colossus", "Forest"],
+    "hand": ["Forest", "Swamp", "Grizzly Bears"],
+    "library": ["Island", "Doom Blade", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": [],
+    "library": ["Swamp", "Swamp"]
+  },
+  "stack": [
+    { "card": "Cultivator Colossus", "controller": "player", "etbTrigger": true }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "name": "multi-attacker-blocks",
+  "note": "Reported live 2026-08-16: with several attackers coming in, block assignments were invisible and could not be told apart. Clicking a blocker and then an attacker already worked; nothing showed you what you had assigned. Three AI attackers and three player blockers, so every assignment is ambiguous without the lines. Expected: clicking a blocker rings it, clicking an attacker draws a line blocker -> attacker, clicking an assigned blocker again cancels it, and all of it stays editable until Resolve Damage. Note Harald has MENACE and needs two blockers, which is also the shape that made the original report confusing.",
+  "turn": 6,
+  "phase": "declareBlockers",
+  "activePlayer": "ai",
+  "priority": "player",
+  "player": {
+    "life": 36,
+    "battlefield": ["Yavimaya Elder", "Llanowar Elves", "Grizzly Bears", "Forest", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Harald, King of Skemfar", "tapped": true, "attacking": true },
+      { "name": "Deathrite Shaman", "tapped": true, "attacking": true },
+      { "name": "Grave Titan", "tapped": true, "attacking": true },
+      { "name": "Swamp", "tapped": true }
+    ],
+    "hand": [],
+    "library": ["Swamp", "Forest"]
+  }
+}

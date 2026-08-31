@@ -1,0 +1,30 @@
+{
+  "name": "greaves-shroud-targeting",
+  "note": "0.6.3 H4. Aesi wears Lightning Greaves ('Equipped creature has haste and shroud'). Four things to check, and two of them are refusals people mistake for bugs. (1) The AI cannot target Aesi with removal — before the fix targeting.js never asked the statics layer, so Murder resolved on it. (2) YOU cannot target Aesi either: shroud is not hexproof, so no Giant Growth, no aura, no SECOND Equipment onto it. That is correct MTG and it is what makes Greaves a commitment. (3) You CAN still Naturalize the Greaves — before the fix hasKeyword read 'shroud' out of the Equipment's own rules text, so the Equipment itself was untargetable. (4) You CAN still move the Greaves to Llanowar Elves, because Equip targets the creature it is moving TO. Grizzly Bears is on the board as the control: everything works on it normally.",
+  "turn": 7,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "commander": "Aesi, Tyrant of Gyre Strait",
+    "commanderInZone": false,
+    "battlefield": [
+      { "name": "Aesi, Tyrant of Gyre Strait", "isCommander": true },
+      { "name": "Lightning Greaves", "attachedToName": "Aesi, Tyrant of Gyre Strait" },
+      "Llanowar Elves",
+      "Forest",
+      "Forest",
+      "Island"
+    ],
+    "hand": ["Giant Growth", "Naturalize"],
+    "library": ["Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "commander": "Lathril, Blade of the Elves",
+    "battlefield": ["Grizzly Bears", "Swamp", "Swamp", "Swamp"],
+    "hand": ["Murder"],
+    "library": ["Swamp"]
+  }
+}

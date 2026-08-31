@@ -1,0 +1,21 @@
+{
+  "name": "kroxa-graveyard-gate",
+  "note": "0.6.0 E11a — Kroxa and Kunoros' reflexive graveyard gate, driven through the NATURAL attack path (declare the attack; the compound 'enters or attacks' trigger stacks; resolve into the chained graveyard picks — exile five, then the mandatory creature return; declining the exile skips the reflexive half). Academy Ruins is fielded too: activate {1}{U},{T} for the graveyard-to-library-top pick. The AI directions are unit-tested (keeps its best creature out of the exile; declines when paying would eat it).",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Kroxa and Kunoros", "Academy Ruins", "Island", "Swamp", "Mountain"],
+    "hand": [],
+    "graveyard": ["Swamp", "Mountain", "Doom Blade", "Thrilling Discovery", "Llanowar Elves", "Grizzly Bears", "Archon of Cruelty", "Sol Ring"],
+    "library": ["Swamp", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Swamp"],
+    "hand": [],
+    "library": ["Swamp", "Swamp"]
+  }
+}

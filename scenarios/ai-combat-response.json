@@ -1,0 +1,23 @@
+{
+  "name": "ai-combat-response",
+  "note": "0.4.2 Y8, carried open since 0.4.1 X4. aiHasResponseWindow opened an ambient (empty-stack) window ONLY at the player's end step, so the AI could never answer an attacker before combat damage — by the time it got a window the damage was dealt. dummyAi's own reasoning string says 'Removing X before damage', which was unreachable, and no combat trick had ever been demonstrated in a driven game. The player is attacking with a 4/4; the AI holds Pongify and three Islands. Expected: the AI gets a response window during declare-attackers/blockers and kills the attacker BEFORE damage. Gated on creatures actually attacking, so an empty combat step still costs no model call.",
+  "turn": 7,
+  "phase": "declareAttackers",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Serra Angel", "attacking": true, "tapped": true },
+      "Forest", "Forest"
+    ],
+    "hand": [],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island", "Island", "Island"],
+    "hand": ["Pongify"],
+    "library": ["Island", "Island"]
+  }
+}

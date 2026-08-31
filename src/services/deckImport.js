@@ -1,0 +1,109 @@
+// Decklist → playable deck (0.6.1). Extracted from the old DeckImporter
+// component so the home screen can resolve ONE side at a time, the moment a
+// deck is chosen, instead of resolving both at the start of a match.
+//
+// The pipeline is unchanged: parse → bulk Scryfall fetch → correct anything
+// unresolved → build card objects → find the legendary creatures that could
+// lead the deck. No fabricated fallback art or stats: a name that never
+// resolves is corrected or removed by the caller, never invented.
+
+import { bulkFetchCards, autocompleteCardName } from './scryfall';
+import { parseDecklist } from './decklist';
+
+/** Builds a complete engine card object from a Scryfall payload. */
+export const buildCompleteCard = (cardName, scryfallData = {}) => {
+  const data = scryfallData || {};
+  return {
+    id: data.id || `card_${Math.random().toString(36).slice(2, 11)}`,
+    name: data.name || cardName,
+    imageUrl: data.imageUrl || '',
+    backImageUrl: data.backImageUrl || '',
+    rulesText: data.rulesText || 'No oracle or rules text available.',
+    typeLine: data.typeLine || 'Unknown',
+    manaCost: data.manaCost || '',
+    power: data.power !== undefined ? data.power : null,
+    toughness: data.toughness !== undefined ? data.toughness : null,
+    // Printed starting loyalty (0.3.0 R5); dropping it made every imported
+    // planeswalker enter with 0 and die to the next state-based action.
+    loyalty: data.loyalty !== undefined ? data.loyalty : null,
+    cmc: data.cmc || 0,
+    colors: data.colors || [],
+    colorIdentity: data.colorIdentity || [],
+    keywords: data.keywords || [],
+    isLegendary: data.isLegendary || false,
+    tapped: false,
+    counters: 0
+  };
+};
+
+/** The legendary creatures/planeswalkers in a deck, deduplicated by name. */
+export const findCommanders = (deck) => {
+  const seen = new Set();
+  return deck.filter(c => {
+    const type = (c.typeLine || '').toLowerCase();
+    const eligible = c.isLegendary && (type.includes('creature') || type.includes('planeswalker'));
+    if (!eligible || seen.has(c.name)) return false;
+    seen.add(c.name);
+    return true;
+  });
+};
+
+/** The colour identity of a whole deck, as an array of WUBRG letters. */
+export const deckColorIdentity = (deck) => {
+  const set = new Set();
+  deck.forEach(card => (card.colorIdentity || []).forEach(c => set.add(c)));
+  return ['W', 'U', 'B', 'R', 'G'].filter(c => set.has(c));
+};
+
+/**
+ * Resolves a decklist into a playable deck.
+ *
+ * Returns one of:
+ *   { status: 'ok',      deck, commanders, names }
+ *   { status: 'fix',     names, unresolved: [{ original, replacement, suggestions, removed }] }
+ *   { status: 'error',   error }
+ *
+ * `names` is echoed back on both the ok and fix paths so a correction can be
+ * applied against the parsed list rather than by rewriting the raw text.
+ */
+export const resolveDecklist = async (source, onProgress = () => {}) => {
+  const names = Array.isArray(source) ? source : parseDecklist(source);
+  if (names.length === 0) {
+    return { status: 'error', error: 'That decklist is empty — paste some card names first.' };
+  }
+
+  try {
+    const { cards, notFound } = await bulkFetchCards([...new Set(names)], onProgress);
+
+    if (notFound.length > 0) {
+      const suggestions = await Promise.all(notFound.map(name => autocompleteCardName(name)));
+      return {
+        status: 'fix',
+        names,
+        unresolved: notFound.map((name, i) => ({
+          original: name,
+          replacement: suggestions[i]?.[0] || name,
+          suggestions: (suggestions[i] || []).slice(0, 5),
+          removed: false
+        }))
+      };
+    }
+
+    const deck = names.map(name => buildCompleteCard(name, cards[name]));
+    return { status: 'ok', names, deck, commanders: findCommanders(deck) };
+  } catch (e) {
+    console.error(e);
+    return { status: 'error', error: e.message || 'Could not reach Scryfall. Check your internet connection.' };
+  }
+};
+
+/** Applies a set of corrections from a `fix` result to the parsed name list. */
+export const applyFixes = (names, unresolved) => {
+  const renames = {};
+  const removed = new Set();
+  unresolved.forEach(fix => {
+    if (fix.removed) removed.add(fix.original);
+    else if (fix.replacement && fix.replacement !== fix.original) renames[fix.original] = fix.replacement;
+  });
+  return names.filter(n => !removed.has(n)).map(n => renames[n] || n);
+};

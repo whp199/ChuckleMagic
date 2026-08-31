@@ -1,0 +1,20 @@
+{
+  "name": "koma-each-upkeep",
+  "note": "0.5.2 D2, reported live (no debug log). Koma, Cosmos Serpent says 'At the beginning of EACH upkeep, create a 3/3 blue Serpent creature token named Koma's Coil' — and made no Coil on the opponent's upkeep, ever: the upkeep scan read only the upkeep player's battlefield, so a cross-side 'each' trigger did not exist. The token clause also refused to compile ('named …' failed the template's end anchor), so even own-upkeep Coils depended on the LLM enactor. Expected now: pass the turn; at the AI's upkeep a Koma's Coil appears on the PLAYER's battlefield, deterministically, and another at the player's next upkeep.",
+  "turn": 5,
+  "phase": "main2",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Koma, Cosmos Serpent", "Island", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Forest", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island", "Forest"],
+    "hand": [],
+    "library": ["Island", "Island", "Forest"]
+  }
+}

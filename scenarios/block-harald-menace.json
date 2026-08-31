@@ -1,0 +1,32 @@
+{
+  "name": "block-harald-menace",
+  "note": "Reported live 2026-08-16 against v0.4.2, with a debug log. The player blocked Harald, King of Skemfar with Yavimaya Elder; the Elder neither died nor fired its dies-trigger. The log shows why: the block never happened. Selecting the Elder logged 'Select an attacking creature for Yavimaya Elder to block' and clicking Harald answered 'System Error: You can only block creatures that are currently attacking!' — after which Harald was unblocked and hit for 3. Board reproduced verbatim from the debug log's state entry at declareBlockers (turn 4, player 36 life). Harald has MENACE, which is the thread worth pulling: menace is validated only at Resolve-Damage time, not at block declaration.",
+  "turn": 4,
+  "phase": "declareBlockers",
+  "activePlayer": "ai",
+  "priority": "player",
+  "player": {
+    "life": 36,
+    "battlefield": [
+      { "name": "Island", "tapped": true },
+      { "name": "Forest", "tapped": true },
+      "Breeding Pool",
+      "Yavimaya Elder",
+      { "name": "Island", "tapped": true }
+    ],
+    "hand": [],
+    "library": ["Forest", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": [
+      "Deathrite Shaman",
+      { "name": "Golgari Rot Farm", "tapped": true },
+      { "name": "Swamp", "tapped": true },
+      { "name": "Harald, King of Skemfar", "tapped": true, "attacking": true },
+      { "name": "Jungle Hollow", "tapped": true }
+    ],
+    "hand": [],
+    "library": ["Swamp", "Forest"]
+  }
+}

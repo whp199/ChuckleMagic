@@ -1,0 +1,19 @@
+{
+  "name": "esper-sentinel-tax",
+  "note": "0.4.2 Y5. Esper Sentinel: 'Whenever an opponent casts their first noncreature spell each turn, draw a card unless that player pays {X}, where X is this creature's power.' The intervention MACHINERY existed since 0.2.1 but was hand-written per card (Rhystic Study, Mystic Remora, Smothering Tithe); this compiles the entry from oracle text. Needs two things nothing else did: a per-turn count of noncreature spells (spellsCastThisTurn) and a cost read off the source's POWER. Expected: casting Ponder (first noncreature spell) prompts the player to pay {1} or the AI draws; casting a SECOND noncreature spell the same turn does NOT prompt; a creature spell never prompts.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Island", "Island", "Island", "Island"],
+    "hand": ["Ponder", "Brainstorm", "Grizzly Bears"],
+    "library": ["Island", "Island", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Esper Sentinel", "Plains"],
+    "library": ["Plains", "Plains"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "windfall-symmetry",
+  "note": "0.4.2 Y6. Windfall's redraw count is not in its text -- it is the LARGEST hand pitched, read off the board at resolution. Here the player holds Windfall + 1 (2 cards, one of which leaves for the stack) and the AI holds 4, so BOTH players should redraw to 4. The discards must land before the draws or the freshly-drawn cards get pitched too. Frantic Search is in hand as well: draw 3, discard 2, and untap up to three lands -- which should prefer DISTINCT lands, leaving the widest colour range rather than untapping two Islands.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Island", "Island", "Forest", "Mountain"],
+    "hand": ["Windfall", "Frantic Search"],
+    "library": ["Forest", "Island", "Mountain", "Swamp", "Plains", "Forest", "Island", "Sol Ring"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island", "Island", "Island"],
+    "hand": ["Counterspell", "Pongify", "Island", "Forest"],
+    "library": ["Island", "Island", "Island", "Island", "Island", "Island"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "upkeep-trigger-race",
+  "note": "0.4.4 A1, from a reported game with a debug log. 'My Cemetery Tampering did not do my upkeep trigger.' The card parses correctly and correctly wants to go on the stack — it was never asked. There were TWO paths out of the upkeep step and only one fired triggers: the passive-phase automation (an 800ms timer) did, and the priority loop's ADVANCE_STEP called progressPhase directly and did not. The reported log shows the loop winning at ~525ms. The same hole swallowed the PLAYER's end step entirely, since end-step triggers were only fired on the branch handling the AI's. Load at the player's UPKEEP with Cemetery Tampering already out and expect the trigger on the stack every time — this is a RACE, so the point is that it no longer matters which path gets there first.",
+  "turn": 5,
+  "phase": "upkeep",
+  "activePlayer": "player",
+  "priority": "player",
+  "player": {
+    "life": 40,
+    "battlefield": ["Cemetery Tampering", "Godless Shrine", "Nomad Outpost"],
+    "hand": [],
+    "library": ["Swamp", "Plains", "Mountain", "Island", "Forest", "Swamp"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Island"],
+    "hand": [],
+    "library": ["Island", "Island"]
+  }
+}
