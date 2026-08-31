@@ -33,6 +33,10 @@
   },
   "build": {
     "appId": "com.chucklemagic.app",
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US"
+    ],
     "productName": "ChuckleMagic",
     "files": [
       "dist/**",

@@ -176,6 +176,30 @@ correct and will work the day a runner is registered. Publishing needs a
 `GITLAB_TOKEN` CI/CD variable; if it is marked *protected*, `v*` must also be
 added under Protected tags or it will not reach the tag pipeline.
 
+**The package registry caps assets at 100 MiB (104,857,600 bytes), and all
+three installers were within half a percent of it.** `build.compression:
+"maximum"` and `build.electronLanguages: ["en-US"]` are what buy the room, and
+only the second one matters much:
+
+| | normal, all locales | maximum + en-US |
+|---|---|---|
+| AppImage | 133,411,758 | 95,090,654 |
+| deb | 104,388,656 | 94,941,888 |
+| exe | 104,642,528 | 96,154,792 |
+
+`compression: maximum` alone moved the AppImage 22% and the deb by 908 bytes and
+the exe by **nothing** — it recompresses the squashfs, and the other two were
+already LZMA. The saving that reaches all three is dropping 54 unused Chromium
+locale `.pak` files: 47 MB down to 544 KB, for an app whose every string is
+English. Verified safe under a non-English system locale — a 20-second run with
+`LC_ALL=de_DE.UTF-8` produced no locale or pak diagnostics at all, Chromium
+falling back to en-US as designed. Non-English users see Chromium's own menus in
+English, which they already did.
+
+Headroom is now 8-9 MB per artifact rather than 210-458 KB. When it runs out
+again, the next cut is the same kind: measure `du -ah release/win-unpacked | sort -rh`
+and look at what is shipped but unused.
+
 **Windows builds work on Linux, with wine.** electron-builder needs it only for
 `signtool.exe` — NSIS ships a native Linux `makensis`. On Gentoo,
 `app-emulation/wine-vanilla` resolves with `wow64` and `ABI_X86="64 -32"`, so no
