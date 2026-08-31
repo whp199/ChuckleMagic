@@ -1,7 +1,7 @@
 {
   "name": "chucklemagic",
   "private": true,
-  "version": "0.7.16",
+  "version": "0.7.17",
   "description": "AI-Powered Playtest Harness — test your decks against an AI opponent",
   "author": {
     "name": "ChuckleMagic",

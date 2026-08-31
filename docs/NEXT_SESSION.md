@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-08-31 at v0.7.16 "Say When It Breaks".**
+**Written 2026-08-31 at v0.7.17 "Said in the Log".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -17,8 +17,9 @@ npm test && npm run lint && npm run build
 ```
 
 **Baseline to beat:** merged **253**/310 cards (81.6%) · **440**/580 abilities
-(75.9%). Suite: **2732 + 1 expected fail, 196 files**. Lint: 0 errors, 2
-standing warnings. Measured on `main` after ZP, not recalled.
+(75.9%). Suite: **2752 + 1 expected fail, 196 files** (2737 + 15 skipped
+without `.scryfall-cache`, which is what CI runs). Lint: 0 errors, 2
+standing warnings. Measured after ZR, not recalled.
 
 ---
 

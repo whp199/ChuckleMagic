@@ -1,6 +1,6 @@
 # ChuckleMagic — Project State
 
-**As of 2026-08-31 · shipped version 0.7.16 "Say When It Breaks" (public, Latest)**
+**As of 2026-08-31 · shipped version 0.7.17 "Said in the Log"**
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -29,7 +29,7 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **2732 passed** + 1 expected-fail, 196 files (2717 + 15 skipped without `.scryfall-cache`, which is what CI runs) |
+| `npm test` | **2752 passed** + 1 expected-fail, 196 files (2737 + 15 skipped without `.scryfall-cache`, which is what CI runs) |
 | `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **253/310 cards (81.6%) · 440/580 abilities (75.9%)** |
@@ -2076,6 +2076,30 @@ time to find.
 ---
 
 ## 5. Roadmap
+
+**0.7.17 "Said in the Log" — SHIPPED 2026-08-31. Record in
+`docs/milestones/said-in-the-log-0717.md`, milestone prefixes ZQ–ZR.** Two
+reported defects of the same shape — the engine changed a life total and did
+not say why — plus the move of development to an anonymous host.
+
+**ZQ: lifelink was applied and never logged.** A sweep of every saved debug log
+turned one reported gain into SIX across FIVE games, and four of the six went
+to the player. The first fix pushed the gain as a separate line, which gave a
+side two lines that each printed the final total while naming one component and
+therefore neither closed; it is one ledger line per side now, and the formatter
+moved into `combat.js` because a string built in `Tabletop.jsx` cannot be
+asserted by a suite that never loads it.
+
+**ZR: combat damage never reached `lifeLostThisTurn`**, contradicting a comment
+in `mutations.js` that claimed to be the one funnel every life change goes
+through. Reproduced in a driven game before fixing: Davros made no Dalek and
+offered no villainous choice after a connecting attacker.
+
+**The move.** History flattened, C2PA stripped from three generated JPEGs,
+eleven tracked scratch scripts removed, the corpus deck provenance replaced by
+decks A–D, 30 pre-flatten commit SHAs and the release inventory removed, and
+the portrait generator deleted with its rig fingerprint. **§0 and
+`docs/NEXT_SESSION.md` §0a are the standing constraint.**
 
 **0.7.16 "Say When It Breaks" — SHIPPED 2026-08-31 (v0.7.16 public, Latest). Record in
 `docs/milestones/say-when-it-breaks-0716.md`, milestone prefixes ZO–ZP.** One
