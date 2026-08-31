@@ -1,0 +1,93 @@
+ChuckleMagic — NOTICE
+=====================
+
+ChuckleMagic is licensed under the GNU Affero General Public License, version 3
+or later. See LICENSE.
+
+That license covers this project's own source code, documentation and original
+assets. This file identifies what it does NOT cover. Read it before relying on
+the grant, and before redistributing anything from this repository.
+
+
+1. MAGIC: THE GATHERING MATERIAL
+--------------------------------
+
+ChuckleMagic is an unofficial deck-playtesting tool. It is not affiliated with,
+endorsed, sponsored, or approved by Wizards of the Coast. Magic: The Gathering,
+its card names, its rules text, its set names and its characters are the
+property of Wizards of the Coast LLC.
+
+The author of this project does not hold copyright in any of that material and
+therefore grants no rights in it. The AGPL applies to the code around it, never
+to it. Specifically, the following are third-party content, present here to make
+a rules engine testable and playable, and conveyed to you under no grant from
+this project:
+
+  * Card names and rules text embedded in `src/services/cardDatabase.js`
+    (an offline fallback used only when the Scryfall API is unreachable) and in
+    the test fixtures under `src/engine/__tests__/` and `src/services/__tests__/`
+    — chiefly `real-cards.js`, which states its own provenance.
+
+  * Official preconstructed decklists in `src/services/presetDecks.js` (those
+    carrying a `set` field) and in `docs/precon-candidates/`, transcribed from
+    MTGJSON's deck data. Several of these are crossover products whose
+    underlying properties belong to other rights-holders again — among them
+    Games Workshop (Warhammer 40,000), Middle-earth Enterprises (The Lord of
+    the Rings) and Bethesda Softworks (Fallout).
+
+  * The names and personas of the seven planeswalkers in
+    `src/services/opponents.js`. The portrait images in
+    `src/assets/planeswalkers/` were generated for this project rather than
+    copied from any published source, but they depict Wizards of the Coast
+    characters, and no claim is made over those characters.
+
+Card ART is never redistributed by this project. It is fetched from Scryfall at
+runtime and cached on the user's own machine; no card image is committed to this
+repository or packed into a release.
+
+This project takes no position on the legal basis for the above beyond the
+disclaimer stated here, and does not purport to pass any permission through to
+you. If you redistribute or fork this project, that assessment is yours to make.
+
+
+2. SCRYFALL
+-----------
+
+Card data and card images are retrieved from the Scryfall API
+(https://scryfall.com). Scryfall is not affiliated with this project and does
+not endorse it. Scryfall offers its own database contributions as public domain
+to the extent it is able, but the underlying card names, rules text and artwork
+remain the property of Wizards of the Coast and the individual artists, as
+stated in section 1.
+
+
+3. SOFTWARE DISTRIBUTED WITH THE BINARY RELEASES
+------------------------------------------------
+
+The AppImage, .deb and .exe releases bundle third-party software under its own
+separate terms. The AGPL covers this project's code; it does not relicense any
+of the following.
+
+  * npm packages compiled into the application bundle — currently React,
+    react-dom, scheduler (MIT) and lucide-react (ISC). Their notices are
+    reproduced verbatim in THIRD-PARTY-NOTICES.txt, which is generated at build
+    time from the lockfile and ships inside the application.
+
+  * Electron (MIT) and the Chromium runtime it embeds. Their notices ship beside
+    the application binary as LICENSE.electron.txt and LICENSES.chromium.html.
+
+  * libffmpeg.so, under the GNU Lesser General Public License version 2.1 or
+    later. It is distributed as a separately loadable shared library and is not
+    statically linked, so it may be replaced with a modified version. Its source
+    is available from ffmpeg.org and from the Electron release the binary was
+    built against; the Electron version is recorded in this project's
+    package.json.
+
+
+4. LARGE LANGUAGE MODEL PROVIDERS
+---------------------------------
+
+ChuckleMagic talks to an LLM of the user's choosing over the network. Those
+services are operated by third parties under their own terms, are not
+distributed with this software, and are not covered by this license. The
+built-in practice opponent requires no such service.

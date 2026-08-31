@@ -11,7 +11,7 @@ import { resolveDecklist, applyFixes, deckColorIdentity } from '../services/deck
 import { rememberDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
 import { describeProvider } from '../services/aiConfig';
-import { VERSION_LABEL } from '../services/appInfo';
+import { VERSION_LABEL, SOURCE_URL } from '../services/appInfo';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 
 // The home screen (0.6.1). Everything that used to be spread over a splash
@@ -349,7 +349,13 @@ export default function HomeScreen({
       </header>
 
       {/* Non-affiliation disclaimer — on the MAIN screen, visible without
-          digging, which is the requirement it exists to meet. */}
+          digging, which is the requirement it exists to meet.
+
+          The source link beside it is the AGPL's requirement, not decoration.
+          §13 obliges anyone running a MODIFIED version as a network service to
+          "prominently offer" Corresponding Source to the people using it, and
+          this strip is the one surface every user already sees. Card art is
+          fetched from Scryfall, so the credit belongs here too. */}
       <div style={{
         flexShrink: 0, padding: '5px 24px', fontSize: '0.63rem', lineHeight: 1.4,
         color: '#556072', borderBottom: '1px solid rgba(255,255,255,0.04)',
@@ -357,7 +363,16 @@ export default function HomeScreen({
       }}>
         ChuckleMagic is an unofficial deck-playtesting tool. It is not affiliated with, endorsed,
         sponsored, or approved by Wizards of the Coast. Magic: The Gathering, its card names and
-        card text are property of Wizards of the Coast LLC.
+        card text are property of Wizards of the Coast LLC. Card data and images from Scryfall.
+        {' '}Free software under the AGPL-3.0-or-later —{' '}
+        <a
+          href={SOURCE_URL}
+          target="_blank"
+          rel="noreferrer noopener"
+          style={{ color: '#7c8598', textDecoration: 'underline' }}
+        >
+          source
+        </a>.
       </div>
 
       {/* ------------------------------------------------------------ body */}

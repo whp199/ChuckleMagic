@@ -21,6 +21,7 @@ export default defineConfig([
         // Injected by vite.config.js `define`
         __APP_VERSION__: 'readonly',
         __BUILD_DATE__: 'readonly',
+        __APP_HOMEPAGE__: 'readonly',
       },
       parserOptions: { ecmaFeatures: { jsx: true } },
     },

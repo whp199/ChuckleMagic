@@ -12,6 +12,10 @@ built-in practice opponent that needs no account at all.
 > is not affiliated with, endorsed, sponsored, or approved by Wizards of the
 > Coast. Magic: The Gathering, its card names and card text are property of
 > Wizards of the Coast LLC.
+>
+> The tool itself is free software under the [AGPL-3.0-or-later](LICENSE). That
+> licence covers this project's code, not the game content — see
+> [`NOTICE`](NOTICE) and [License](#license).
 
 ---
 
@@ -278,3 +282,27 @@ never invent a cost or an effect.
 A fuller picture of what is and isn't implemented lives in
 [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md).
 
+
+---
+
+## License
+
+ChuckleMagic is free software under the
+[GNU Affero General Public License, version 3 or later](LICENSE). You may use,
+study, modify and redistribute it; if you distribute a modified version, or run
+one as a network service that other people interact with, they are entitled to
+its source under the same terms.
+
+**That grant covers this project's own code and assets — not the game content
+it works with.** Magic: The Gathering, its card names, its rules text and its
+characters are the property of Wizards of the Coast LLC, which has not endorsed
+this project and is not affiliated with it. The author holds no copyright in any
+of that material and grants no rights in it. Official decklists here come from
+MTGJSON, and some are crossover products belonging to other rights-holders
+again. Card art is never redistributed — it is fetched from Scryfall at runtime
+and cached on your own machine.
+
+[`NOTICE`](NOTICE) says exactly which files that carve-out applies to, and
+covers the third-party software bundled into the binary releases (Electron,
+Chromium, an LGPL ffmpeg, and the npm packages whose notices ship inside the app
+as `THIRD-PARTY-NOTICES.txt`). Read it before forking or redistributing.
