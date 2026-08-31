@@ -78,6 +78,27 @@ provenance** inside generated JPEGs (stripped with `jpegtran -copy none`), and
 **scratch scripts** committed past a `.gitignore` rule that was added after
 they were already tracked.
 
+**That command cannot see the thing that leaked longest.** It reads tracked
+files; it does not read what the BUILD writes. Every `.deb` from 0.1.0 to
+0.7.17 carried `Homepage: https://github.com/<oldaccount>/ChuckleMagic`, and
+the earliest ones carried `<email>` as Maintainer and Vendor. None of that
+appears in any tracked file. electron-builder has no `homepage`, so it falls
+back to reading `[remote "origin"]` out of `.git/config` — which still points
+at the old host, and is untracked, so no audit over the repo could ever have
+found it. Fixed by setting `homepage`/`repository`/`bugs` in `package.json`,
+which overrides the fallback. **Audit the artifact, not just the tree:**
+
+```bash
+npx electron-builder --linux deb --publish never
+dpkg-deb -I release/*_amd64.deb | grep -iE 'Homepage|Maintainer|Vendor'
+```
+
+That `homepage` field is also load-bearing for CI, not cosmetic. `hosted-git-info`
+does not recognise `gitgud.io` (verified: `fromUrl(...)` returns `undefined`), so
+with no `homepage` electron-builder's `computePackageUrl` returns null and fpm
+aborts with "Please specify project homepage" — the `.deb` build fails outright
+on any clone that lacks the stale GitHub remote, which is every CI checkout.
+
 ---
 
 ## 1. The release process, which has not changed

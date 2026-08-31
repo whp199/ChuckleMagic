@@ -2,7 +2,15 @@
   "name": "chucklemagic",
   "private": true,
   "version": "0.7.17",
-  "description": "AI-Powered Playtest Harness — test your decks against an AI opponent",
+  "description": "AI-Powered Playtest Harness \u2014 test your decks against an AI opponent",
+  "homepage": "https://gitgud.io/PunishedChuckle/ChuckleMagic",
+  "repository": {
+    "type": "git",
+    "url": "git+https://gitgud.io/PunishedChuckle/ChuckleMagic.git"
+  },
+  "bugs": {
+    "url": "https://gitgud.io/PunishedChuckle/ChuckleMagic/-/issues"
+  },
   "author": {
     "name": "ChuckleMagic",
     "email": "punishedchuckle@users.noreply.gitgud.io"
