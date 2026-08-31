@@ -37,10 +37,11 @@ commander damage, their log lines, and the mulligan help text are rules the
 harness enforces — renaming them would make the logs lie about what the rules
 do. The sweep removed the word from *branding*, not from *rules*.
 
-**The git history still carries a personal email** on 35 commits. Only a full
-`git filter-repo` rewrite removes it — every SHA changes, every tag and
-release invalidates — and the planned repo flatten solves it for free. Waiting
-on an explicit go, per the handoff.
+**Author identity is not something a text sweep can reach.** It lives in commit
+metadata, not in files, so renaming things in the tree does nothing to it. Only
+a full history rewrite removes it — every SHA changes, every tag and release
+invalidates — which is why a flatten is the cheap answer when one is planned
+anyway.
 
 ## Verification
 

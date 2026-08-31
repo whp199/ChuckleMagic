@@ -122,7 +122,7 @@ Ordered by measured frequency, each roughly one template:
   `docs/PROJECT_STATE.md` so regressions in coverage are visible.
 
 ### S7 — Release 0.3.1
-Gates; E2E in a real game with **one of the user's own decks**, not a preset —
+Gates; E2E in a real game with **one of the playtest decks**, not a preset —
 that is the whole thesis of this release. Confirm a triome enters tapped, a
 check land reads its condition, a reanimation spell returns a creature, and a
 cost reducer actually reduces. Tag, publish, re-assert `--latest`.

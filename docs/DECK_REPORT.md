@@ -194,7 +194,7 @@ deck. This is the release-scoping instrument; the decks are the regression
 floor.
 
 **Why it exists.** Through 0.3.3 the project scoped from four decks — two of
-them the user's own. That sample is idiosyncratic, and it under-reported what
+them playtest lists rather than precons. That sample is idiosyncratic, and it under-reported what
 was worth building next: 0.3.3's target of "10 of 17 instants/sorceries" was
 set against a card list whose remainder needed *machinery* rather than
 templates, and that only became visible at the end of the release.

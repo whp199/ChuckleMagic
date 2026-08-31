@@ -10,6 +10,21 @@ milestone rather than re-deriving it.**
 
 ---
 
+## 0. Anonymity is a project constraint, not a preference
+
+This project is developed anonymously at `gitgud.io/PunishedChuckle/ChuckleMagic`.
+Real names, email addresses, the previous GitHub account, home-directory paths,
+personal deck provenance, local-rig fingerprints and links back to the old
+repository must not enter any tracked file, commit message, or commit identity.
+**`docs/NEXT_SESSION.md` §0a is the operative checklist — read it before your
+first commit.**
+
+The rule that keeps the docs usable while satisfying this: a card NAME is
+engineering content and stays; a sentence saying whose DECK it is, is
+provenance and goes.
+
+---
+
 ## 1. Health check
 
 | Gate | Result |
@@ -723,9 +738,9 @@ independent probe-verified agents before landing.
 
 Record: `docs/milestones/four-decks-060.md`. Twelve milestones (E0–E12) in two days, each
 one committed green, adversarially reviewed before landing, and driven in
-a real game. **Merged four-deck corpus 226 → 247/310 (79.7%)**; all three
-three of the four deck commanders execute; preset
-floors Elvish 66 / Simic 62 / deck A 79 / Kotis 71; 1113 → 1446 tests.
+a real game. **Merged four-deck corpus 226 → 247/310 (79.7%)**; three of the
+four deck commanders execute; preset
+floors Elvish 66 / Simic 62 / deck C 79 / deck A 71; 1113 → 1446 tests.
 
 What the reviews caught is the real story of this release: an etb event
 that had never fired for observers at all, a trigger silently swallowed
@@ -768,7 +783,7 @@ searches to one destination (Buried Alive driven in the browser, three
 creatures to the graveyard; Cultivate-style splits still refuse).
 
 **E12b (Kotis, the Fangkeeper) landed 2026-08-22 — E0–E12 COMPLETE:**
-merged corpus **247/310 (79.7%)**, deck B 71/88. All three deck
+merged corpus **247/310 (79.7%)**, deck A 71/88. All three deck
 commanders now execute. No
 payload plumbing was needed: the inline compiled path never forwards an
 event payload, but `buildStackItem` already records it, and Kotis'
@@ -782,7 +797,7 @@ damage steps, which was invisible while X only fed a COUNT (Lathril) and
 became a rules violation the moment X fed a THRESHOLD (Kotis' free-cast
 ceiling). Damage steps are reported per step now. Named follow-up: the
 keyword-only attach path does not grant double strike, which is why
-Fireshrieker (in deck B) does not reproduce it today.
+Fireshrieker (in deck A) does not reproduce it today.
 
 **A verification habit this milestone added (§6 belongs here too):
 COMBAT IS DRIVEN BY CONTROLS, NOT BY PASSING PRIORITY.** Declare-blockers
@@ -794,7 +809,7 @@ the UI: attack → 2 damage → trigger → two cards exiled and stamped →
 CAST FREE out of the AI's exile onto the player's battlefield.
 
 **E12a (cast from a non-hand zone) landed 2026-08-22:** merged corpus
-**246/310 (79.4%)**, deck B 69 → 70. Villainous Wealth stamps
+**246/310 (79.4%)**, deck A 69 → 70. Villainous Wealth stamps
 `castPermission` on impulse-exiled cards; **the permission travels on the
 card**, so nothing models "a spell you may cast eventually" and it
 survives a save. Exile is owner-keyed, so both piles are searched by
@@ -811,7 +826,7 @@ origin now refuses the cast (the `|| 'playerHand'` fallback duplicated
 instanceIds), and AI exile casts pay their additional costs.
 
 **E11b (Victimize + Scrap Trawler) landed 2026-08-22:** merged corpus
-**245/310 (79.0%)**, deck A 78 → 79. Victimize as a STASH chain (the
+**245/310 (79.0%)**, deck C 78 → 79. Victimize as a STASH chain (the
 first pick applies nothing; the return is contingent on the sacrifice, as
 printed); Scrap Trawler's inverted recursion compared against the trigger
 subject. **The dies event now reports EVERY permanent's
@@ -842,7 +857,7 @@ path driven.
 
 **E10a (the villainous choice) landed 2026-08-22:** merged corpus
 **243/310 (78.4%)** — **Dr. Eggman, deck 1's COMMANDER, executes whole**
-(deck A 78/90). Missy honest over "chaos ensues"; Davros needs a
+(deck C 78/90). Missy honest over "chaos ensues"; Davros needs a
 lifeLostThisTurn tracker (named); Valeyard declared. The review's
 headline lesson, worth its weight: **scenario drives prove the RUNG,
 only the natural path proves the DELIVERY** — the endStep scan's
@@ -972,8 +987,8 @@ Terror of the Peaks, Flayer) declared, rides with E8.
 (73.2%)** — a declared honest regression with the release's biggest catch:
 widening the partial-claim check exposed **Combat Research applying its
 "as long as … legendary" pump UNCONDITIONALLY and Thran Power Suit's
-for-each pump applied as flat +1/+1** (both live mis-executions in the
-deck B, now refused by the report; the engine-side ATTACH_RE
+for-each pump applied as flat +1/+1** (both live mis-executions in
+deck A, now refused by the report; the engine-side ATTACH_RE
 all-or-nothing fix is named follow-up work). Unblockable is real in three
 forms (statics grant / granted flag / own standalone sentence), qualified
 forms deliberately excluded, blocks refused AT DECLARATION with a log
@@ -1575,7 +1590,7 @@ untapped and zero `[Mana]` tap lines in the turn.
 ## 2w. 0.7.0 — "Attached" — SHIPPED 2026-08-26 (v0.7.0 public, Latest)
 
 **Full record in `docs/milestones/attached-070.md` (milestone prefix P).** Scoped from the
-user's own question — *make the four playtest decks playable* — by a measurement
+the scoping question — *make the four playtest decks playable* — by a measurement
 fan-out over every dead-ability cluster in `deck-playtest.txt`, with three
 adversarial critics attacking the reach claims before anything was written.
 
@@ -1584,9 +1599,9 @@ adversarial critics attacking the reach claims before anything was written.
 | baseline (v0.6.8) | 237/310 (76.5%) | 409/581 (70.4%) |
 | **after 0.7.0** | **247/310 (79.7%)** | **434/581 (74.7%)** |
 
-Per deck: deck A 78→**80** cards / 126→**131** abilities; **deck B 64→68 /
-116→127** (67.8% → 74.3%, the deck the release was scoped around); deck C 58→57 /
-88→**92**; deck D 79→**84** / 131→**137**. Preset floor: Elvish **67**, Simic 63,
+Per deck: deck C 78→**80** cards / 126→**131** abilities; **deck A 64→68 /
+116→127** (67.8% → 74.3%, the deck the release was scoped around); deck D 58→57 /
+88→**92**; deck B 79→**84** / 131→**137**. Preset floor: Elvish **67**, Simic 63,
 Planar Portal **40**, Draconic Rage **42**, Lorehold 50, Mind Flayarrrs **47**,
 Imperium **53** — six of seven up, and Lorehold's −1 is a live cheat removed.
 
@@ -2327,7 +2342,7 @@ strongest playability target; modal abilities (A) the strongest coverage one.
 **0.7.1 "Copies" — SHIPPED 2026-08-26 (v0.7.1 public, Latest). Record in
 `docs/milestones/copies-071.md`, milestone prefix Q.** CR 707 token copies (Q1–Q4) plus NINE
 fixes scoped from live play (Q6–Q10). Merged corpus 247 → **250/310 cards
-(80.6%)** and 434 → **438/580 abilities**; deck C up 3 cards and 4
+(80.6%)** and 434 → **438/580 abilities**; deck D up 3 cards and 4
 abilities before its commander does anything; **preset Mind Flayarrrs 47 → 50
 cards and 86 → 90 abilities, entirely from bug reports.** Nothing anywhere fell.
 
@@ -2565,8 +2580,8 @@ top-200 first, then commence full compatibility for these decks — which needs
 the `--merge` flag above plus a splitter for the blank-line multi-deck format.
 
 **Measured 2026-08-21, and the 0.6.0 plan is DRAFTED from it:
-`docs/milestones/four-decks-060.md`.** Baseline per deck (unmerged): deck A 68/90 (75.6%),
-deck B 69/87 (79.3%), deck C 52/74 (70.3%), deck D 78/100 (78.0%). Every
+`docs/milestones/four-decks-060.md`.** Baseline per deck (unmerged): deck C 68/90 (75.6%),
+deck A 69/87 (79.3%), deck D 52/74 (70.3%), deck B 78/100 (78.0%). Every
 non-executable card was probed against its owning rung by a five-agent
 measurement pass. Headline: three of four commanders execute by the end;
 Esix (token copies, CR 707) is the declared 0.7.0 headline. Two findings
@@ -2581,7 +2596,7 @@ numbers.
 
 ### The benchmark changed after 0.3.3 — scope from `--top 200`
 
-Four decks, two of them the user's own, was an idiosyncratic sample.
+Four decks, two of them playtest lists rather than precons, was an idiosyncratic sample.
 `npm run coverage-report -- --top 200` scores the most-played Commander cards
 instead, ranked by EDHREC play rate straight off Scryfall (no scraping). It
 runs weekly in CI beside `--presets`; the decks are now the regression floor,

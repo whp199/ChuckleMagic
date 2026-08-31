@@ -1,7 +1,7 @@
 # 0.6.0 — "Four Decks" (IN PROGRESS, milestone prefix E)
 
 **E12b landed — Kotis, the Fangkeeper (COMMANDER #3) executes. E0–E12
-COMPLETE. Merged corpus 247/310 (79.7%), deck B 70 → 71.** It was
+COMPLETE. Merged corpus 247/310 (79.7%), deck A 70 → 71.** It was
 smaller than the plan feared: the compiled INLINE path really does never
 forward an event payload, but `buildStackItem` already records it on
 `triggerContext` — and Kotis' shape is rung-served, so it stacks and the
@@ -30,7 +30,7 @@ instanceId, which that check compares on (the E7 rung's shape).
   should not have been. Damage steps are reported separately now
   (mirroring `commanderDamage`, which already did), so a double striker
   produces two triggers at the right X each. **The reviewer also found
-  that Fireshrieker is in deck B itself** — inert today only
+  that Fireshrieker is in deck A itself** — inert today only
   because the keyword-only attach path does not grant it, which is a
   named follow-up rather than luck.
 1446 tests. The natural path is pinned at the BUS level in the tests
@@ -53,7 +53,7 @@ only passes priority has looked like an engine fault: **the combat steps
 are driven by controls, not by passing**.
 
 **E12a landed — CASTING FROM A ZONE THAT IS NOT YOUR HAND. Merged corpus
-246/310 (79.4%), deck B 69 → 70.** The structural milestone, and the
+246/310 (79.4%), deck A 69 → 70.** The structural milestone, and the
 probe made it smaller than feared: `canCastNow` never checked "is this in
 hand" (it is pure timing), and `pushSpellToStack` and resolution were
 already zone-agnostic. The hand assumption lived in exactly two removal
@@ -103,7 +103,7 @@ subject and state but not `payload`), so "X is the amount of damage
 dealt" is structurally unreachable. Contained plumbing now that the
 cast-from-exile spine exists.
 
-**E11b landed: merged corpus 245/310 (79.0%), deck A 78 → 79.**
+**E11b landed: merged corpus 245/310 (79.0%), deck C 78 → 79.**
 Victimize and Scrap Trawler on the graveyard-pick machinery. **Victimize**
 is a STASH chain: the first pick chooses two creature cards in the
 graveyard and applies NOTHING (their ids ride the follow-up), the
@@ -165,7 +165,7 @@ shape-helpers' undeliverable checks — the E9b no-drift pattern.**
 1417 tests.
 
 **E10a landed: merged corpus 243/310 (78.4%) — Dr. Eggman, deck 1's
-COMMANDER, executes whole. deck A 78/90.** The villainous choice
+COMMANDER, executes whole. deck C 78/90.** The villainous choice
 (CR 701.39): the FACING opponent picks. The whole-sentence template
 parses both options through `parseVillainousOption` ("That player …"
 re-anchors to the facing side); an unreadable option refuses the
@@ -420,7 +420,7 @@ refused AT DECLARATION with a game-log line (browser-verified via
 `scenarios/unblockable-block-refused.json`; the scenario loader gained
 `attachedToName`). Widening `unclaimedStaticRestriction` to granted ward and
 "in addition to its other types" exposed **two live mis-executions in the
-deck B: Combat Research's "as long as … legendary" pump was applied
+deck A: Combat Research's "as long as … legendary" pump was applied
 UNCONDITIONALLY, and Thran Power Suit's for-each pump as a flat +1/+1** —
 plus Demonic Embrace and Winged Boots dropping their type/ward halves. All
 now honestly refused by the report (the engine still applies the readable
@@ -479,9 +479,9 @@ guessed.
 | deck | executable |
 |---|---|
 | Dr. Eggman (artifacts) | 68/90 (75.6%) |
-| deck B | 69/87 (79.3%) |
-| deck C | 52/74 (70.3%) |
-| deck D | 78/100 (78.0%) |
+| deck A | 69/87 (79.3%) |
+| deck D | 52/74 (70.3%) |
+| deck B | 78/100 (78.0%) |
 
 **Release headline: three of the four commanders execute by the end** (Eggman
 E10, Kroxa E11, Kotis E12). Esix — token copies, CR 707 — is the declared

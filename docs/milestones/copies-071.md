@@ -21,10 +21,10 @@ abilities; Draconic Rage 42 → **43**; Imperium 53. Nothing anywhere fell.
 
 | deck | cards | abilities | at v0.7.0 |
 |---|---|---|---|
-| deck A | 80/90 (88.9%) | 131/162 (80.9%) | 80/90 · 131/162 |
-| deck B | 68/88 (77.3%) | 127/171 (74.3%) | 68/88 · 127/171 |
+| deck C | 80/90 (88.9%) | 131/162 (80.9%) | 80/90 · 131/162 |
+| deck A | 68/88 (77.3%) | 127/171 (74.3%) | 68/88 · 127/171 |
 | **Esix, Fractal Bloom** | **60/74 (81.1%)** | **96/124 (77.4%)** | 57/74 · 92/125 |
-| deck D | 84/100 (84.0%) | 137/177 (77.4%) | 84/100 · 137/177 |
+| deck B | 84/100 (84.0%) | 137/177 (77.4%) | 84/100 · 137/177 |
 
 | preset | cards | abilities | at v0.7.0 |
 |---|---|---|---|
@@ -40,7 +40,7 @@ Simic Ramp's 98/133 → 97/132 is Grow from the Ashes' Kicker line leaving both
 halves of the fraction — the same correction Q4 makes to Rite of Replication,
 and net-neutral.
 
-**deck C is up 3 cards and 4 abilities before its commander does anything**,
+**deck D is up 3 cards and 4 abilities before its commander does anything**,
 and **Mind Flayarrrs is up 3 cards and 4 abilities entirely from bug reports.**
 
 ---

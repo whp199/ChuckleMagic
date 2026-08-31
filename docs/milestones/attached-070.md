@@ -3,9 +3,9 @@
 **Milestone prefix `P`. Scoped 2026-08-26 against v0.6.8 + P0.**
 
 The corpus is the four playtest decks (`deck-playtest.txt`, gitignored —
-recovered this session from an earlier commit, where it was tracked as `decks.txt`
-before the 0.6.3 rename). The question this release is scoped from is the
-user's own: *make these decks playable*, with weight on the ones that are not
+recovered this session from an earlier commit, before the 0.6.3 rename
+that moved it behind the ignore rule). The question this release is scoped from:
+*make these decks playable*, with weight on the ones that are not
 part of the shipping set.
 
 ---
@@ -15,10 +15,10 @@ part of the shipping set.
 | | cards | abilities | half-working cards | dead abilities | `staticPartial` |
 |---|---|---|---|---|---|
 | **merged 4 decks** | **237/310 (76.5%)** | **409/581 (70.4%)** | 79 | 111 | 12 |
-| deck A | 78/90 | 126/162 (77.8%) | 17 | 24 | 1 |
+| deck C | 78/90 | 126/162 (77.8%) | 17 | 24 | 1 |
 | **Kotis, the Fangkeeper** | **64/88 (72.7%)** | **116/171 (67.8%)** | **29** | **40** | **10** |
-| deck C | 58/74 | 88/125 (70.4%) | 17 | 22 | 0 |
-| deck D | 79/100 | 131/177 (74.0%) | 17 | 26 | 1 |
+| deck D | 58/74 | 88/125 (70.4%) | 17 | 22 | 0 |
+| deck B | 79/100 | 131/177 (74.0%) | 17 | 26 | 1 |
 
 Preset regression floor, re-measured on HEAD (these correct several numbers
 carried in older notes):
@@ -310,9 +310,9 @@ here the emitter serves, so the precedent supports this rather than forbids it.
 
 | card | deck | today | after |
 |---|---|---|---|
-| Snakeskin Veil | deck B | `spellParsedNoEmit` 0/1 | **executable 1/1** |
-| Eutropia the Twice-Favored | deck B | `silent` 0/1 | **executable 1/1** |
-| Rogue's Passage | deck B | 1/2 | **2/2** |
+| Snakeskin Veil | deck A | `spellParsedNoEmit` 0/1 | **executable 1/1** |
+| Eutropia the Twice-Favored | deck A | `silent` 0/1 | **executable 1/1** |
+| Rogue's Passage | deck A | 1/2 | **2/2** |
 
 **Delta: +2 cards / +3 abilities, all Kotis.** Report teaching required: **none**
 — the probe supplies a target once the entry exists. Say so explicitly in the
@@ -573,10 +573,10 @@ projected ability total exactly, from a different distribution than projected.
 
 | deck | cards | abilities | at baseline |
 |---|---|---|---|
-| deck A | **80/90 (88.9%)** | **131/162 (80.9%)** | 78/90 · 126/162 |
+| deck C | **80/90 (88.9%)** | **131/162 (80.9%)** | 78/90 · 126/162 |
 | **Kotis, the Fangkeeper** | **68/88 (77.3%)** | **127/171 (74.3%)** | 64/88 · 116/171 |
-| deck C | 57/74 (77.0%) | **92/125 (73.6%)** | 58/74 · 88/125 |
-| deck D | **84/100 (84.0%)** | **137/177 (77.4%)** | 79/100 · 131/177 |
+| deck D | 57/74 (77.0%) | **92/125 (73.6%)** | 58/74 · 88/125 |
+| deck B | **84/100 (84.0%)** | **137/177 (77.4%)** | 79/100 · 131/177 |
 
 Kotis — the deck this release was scoped around — goes **67.8% → 74.3%** of its
 abilities. Kroxa gains most on cards (79 → 84), almost all from P2(a)'s registry

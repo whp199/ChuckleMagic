@@ -48,6 +48,11 @@
     "nsis": {
       "oneClick": true,
       "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "gitlab",
+      "host": "gitgud.io",
+      "projectId": "PunishedChuckle/ChuckleMagic"
     }
   },
   "dependencies": {

@@ -22,6 +22,63 @@ standing warnings. Measured on `main` after ZP, not recalled.
 
 ---
 
+## 0a. THIS PROJECT IS DEVELOPED ANONYMOUSLY. READ THIS BEFORE COMMITTING.
+
+Development moved to `gitgud.io/PunishedChuckle/ChuckleMagic` on 2026-08-31 and
+the history was flattened to one commit to shed the old authorship. **The
+following must never appear in any tracked file, commit message, or commit
+identity:**
+
+- the owner's real name, their email address, or their old GitHub account name
+- absolute paths under a home directory (`/home/<user>/…`, `~/bin/…`)
+- anything tying the corpus decks to a real person: the commanders they play,
+  a Moxfield/Archidekt profile, a playgroup, "the user's own deck". The four
+  playtest decks are **decks A–D** and nothing else. `deck A` is the 87/88-card
+  attach list, `B` the 100-card graveyard list, `C` the 90-card artifact list,
+  `D` the 74-card token-copy list — a convention `docs/DECK_REPORT.md` set in
+  0.3.2, so do not re-letter them.
+- hardware or local-tooling fingerprints (image-generation rigs, model names,
+  seeds, GPU, distro)
+- links back to the old repository: commit SHAs from before the flatten, its
+  release/tag inventory, agent branch names, GitHub Actions references
+
+A card NAME is not a fingerprint — these are real Magic cards and they appear
+in `cardDatabase.js` and the fixtures regardless. "Kroxa and Kunoros enters or
+attacks" is a rules fact and stays. "the Kroxa deck" was provenance and went.
+The line is: does the sentence say the card is in **someone's** deck?
+
+**Commit identity.** The repository is configured with a local `user.name` /
+`user.email` — check `git config --local -l` before your first commit and do
+not override it.
+
+**Commit TIMEZONE leaks too, and git has no setting for it.** A local-time
+offset on every commit reveals a region, and the hour-of-day distribution over
+many commits reveals a working rhythm — the pre-flatten history was 417 commits
+of `-0500`. Both commits here are `+0000` and the next one should be:
+
+```bash
+TZ=UTC git commit --date="$(date -u +%Y-%m-%dT%H:%M:%S%z)" -m "…"
+```
+
+Or fix a stray one before pushing:
+`GIT_COMMITTER_DATE=… TZ=UTC git commit --amend --no-edit --date=…`.
+Check with `git log --format=%ci | awk '{print $3}' | sort -u` — it should
+print `+0000` and nothing else. I got this wrong on my first commit here and
+the pre-push audit caught it, which is the argument for running that audit.
+
+**Verify before pushing**, over text and raw bytes, not just tracked text:
+
+```bash
+git archive HEAD | strings -n 3 | grep -icE '<name>|<email>|<oldaccount>|/home/[a-z]'
+```
+
+Two non-obvious carriers found the last time this was audited: **C2PA
+provenance** inside generated JPEGs (stripped with `jpegtran -copy none`), and
+**scratch scripts** committed past a `.gitignore` rule that was added after
+they were already tracked.
+
+---
+
 ## 1. The release process, which has not changed
 
 **`npm run build` is VITE, not electron-builder, so anything electron-builder

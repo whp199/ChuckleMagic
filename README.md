@@ -162,9 +162,15 @@ npm run dist:win   # build Windows NSIS installer (run on Windows / CI)
 
 ### Releasing
 
+Tagging `v*` runs the `package:linux` job in `.gitlab-ci.yml`, which builds the
+AppImage and .deb and attaches them to the GitLab Release for that tag.
+It needs a **`GITLAB_TOKEN`** CI/CD variable (a project access token with the
+`api` scope, set masked and protected).
+
 `npm run build` is Vite, **not** electron-builder, so anything electron-builder
-reads (`author`, `build.*`, `productName`) has no local gate. Run the packager
-itself before tagging:
+reads (`author`, `build.*`, `productName`) has no local gate — and the tag
+pipeline is the first thing that would find out. Run the packager yourself
+before tagging:
 
 ```bash
 npx electron-builder --linux deb --publish never
@@ -172,9 +178,9 @@ npm version 0.2.0
 git push && git push --tags
 ```
 
-Installers are built by `npm run dist:linux` / `dist:win`. Wiring those to a CI
-runner and an artifact host is left to whoever forks this — `.gitlab-ci.yml`
-runs the three gates (lint, test, build) and nothing else.
+Windows is not built in CI: GitLab's shared runners are Linux containers, so a
+`.exe` needs a self-hosted Windows runner or a wine cross-build. Until then
+`npm run dist:win` on a Windows machine is the route.
 
 ### Architecture map
 

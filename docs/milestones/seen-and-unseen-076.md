@@ -166,7 +166,7 @@ one of those was the highest-severity item in the batch.
   COMPOUND ("this creature dies OR another artifact you control is put into
   a graveyard", Scrap Trawler) keeps observing. The V2 test never caught it
   because it only ever put Solemn in as the DYING subject.
-- **Two cards in the user's own deck became uncastable (high).** V6's
+- **Two cards in a playtest deck became uncastable (high).** V6's
   predicate read the whole card, so Perpetual Timepiece and Ancient Brass
   Dragon — whose "any number of target" lives in an ABILITY — were refused
   at cast with a message that misdescribed them. It reads the spell's own
