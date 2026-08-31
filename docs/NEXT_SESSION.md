@@ -115,10 +115,20 @@ flattened line and none of the 423. `archive/github-preflatten` was renamed from
 `main` in 0.7.18 precisely because it sat one tab-completion away from
 `gitgud-main`.
 
+**The pre-flatten TAGS are the same trap, and easier to spring.** The clone
+holds 44 tags; the host has 2. The other 42 are the old line's releases, and
+**five of them carry the author's real name in the tag object's `tagger`
+field** — v0.6.1, v0.6.2, v0.7.12, v0.7.13, v0.7.14 — with a sixth naming an
+identifier in its message. A tag object records its tagger independently of the
+commit it points at, so scrubbing commits does nothing for them.
+
+`git push --tags` sends all 44.
+
 **One command undoes the entire anonymisation.** `git push --all`, `git push
---mirror`, or a careless `git push gitgud main` sends a branch whose tree
-contains the email. **Always push an explicit refspec** — `git push gitgud
-gitgud-main:main` — and never `--all` or `--mirror` to gitgud.
+--tags`, `git push --mirror`, or a careless `git push gitgud main` publishes a
+branch whose tree contains the email or a tag signed with the real name.
+**Always push explicit refspecs** — `git push gitgud gitgud-main:main` and
+`git push gitgud v0.7.19` — and never `--all`, `--tags` or `--mirror`.
 
 Before any push, list anything that is not on the gitgud line:
 
@@ -130,6 +140,16 @@ done
 
 Anything that prints is pre-flatten history and must not be pushed. A new agent
 worktree will create another such branch, so this check does not go stale.
+
+And for the tags, which the branch check does not see:
+
+```bash
+git for-each-ref refs/tags --format='%(refname:short) %(taggername)' \
+  | grep -v 'PunishedChuckle$'
+```
+
+Anything that prints has a tagger that is not the project identity. Only tags
+you have just created should ever be pushed, by name.
 
 ### The audit must not "clean" other people's names
 
