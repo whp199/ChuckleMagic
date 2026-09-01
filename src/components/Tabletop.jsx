@@ -20,7 +20,7 @@ import { resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamage
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
-import { computeStatics, effectiveCost } from '../engine/statics';
+import { computeStatics, effectiveCost, hasLostAllAbilities } from '../engine/statics';
 import { effectiveTypeLine, collectReplacements } from '../engine/replacements';
 import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
@@ -3435,7 +3435,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 0.7.9 X6 — the same re-read for a graveyard origin, and the same
         // reason: the option is re-derived from the card at the moment of
         // removal rather than trusted from wherever the click came from.
-        if (!sandboxMode && originKey === 'playerGraveyard' && !graveyardCastOption(card)) {
+        // 0.7.21 ZJ — or a graveyard card wearing a cast WINDOW (Emry's stamp),
+        // asked of the same single authority the exile arm above asks.
+        if (!sandboxMode && originKey === 'playerGraveyard' && !graveyardCastOption(card)
+            && !castableFromExile(card, prev, 'player')) {
           return {
             ...prev,
             logHistory: [...prev.logHistory,
@@ -3939,6 +3942,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // appeared anywhere in their text.
 
   const handlePlayerActivateAbility = (card) => {
+    // 0.7.21 ZH — a permanent under a transform Aura (Imprisoned in the Moon,
+    // Darksteel Mutation) has no abilities to activate; its granted tap, if
+    // any, goes through the mana path like any land's.
+    if (!sandboxMode && hasLostAllAbilities(computeStatics(gameStateRef.current || gameState), card)) {
+      notifyRule(`"${card.name}" has lost all its abilities.`);
+      return;
+    }
     // 0.4.2 Y1c — orphaned mana abilities are offered here and ONLY here.
     // They stay out of `activatableAbilities` because `canRespond` reads that
     // list and a mana ability is not a response (CR 605.3), and out of

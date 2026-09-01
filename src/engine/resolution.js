@@ -13,6 +13,7 @@
 //                                       (graveyard/battlefield fallback)
 
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
+import { rankForAi } from './cardPick';
 import { matchEffect, getEffectTargetSpec } from './effects';
 import {
   toMutations, compiledSpellEffects, soleSearchSpec, matchesSearchFilter,
@@ -24,7 +25,7 @@ import {
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
-  soleAnyTargetDamage, soleTargetPlayerDrawLose, countXPermanents, sacrificePool, sacrificeCountFor,
+  soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
@@ -2031,6 +2032,48 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": AI deals ${activatedAmount} to the player.`] },
         options[0].muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
+    // 0.7.21 ZJ — Emry, Lurker of the Loch: "Choose target artifact card in
+    // your graveyard. You may cast that card this turn." The pick opens the
+    // graveyard picker for the player (a resolution-time pick, CR 115.10c —
+    // the same approximation every non-battlefield target here makes) and
+    // the AI takes its most expensive candidate; either way the chosen card
+    // is STAMPED castable until the turn ends, and the cast pipeline reads
+    // the stamp. No candidate is a deliberate nothing, said so.
+    const graveWindow = soleGraveyardCastWindow({ effects: atoms });
+    if (graveWindow) {
+      const source = card.originalCard || card;
+      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const matches = (c) => graveWindow.filterTypes.some(t => String(c.typeLine || '').toLowerCase().includes(t));
+      const candidates = (state[gyKey] || []).filter(matches);
+      const what = graveWindow.filterTypes.join(' or ');
+      if (candidates.length === 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": no ${what} card in the graveyard — nothing happens.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: 'playerGraveyard',
+            filterTypes: graveWindow.filterTypes, count: 1, min: 1,
+            action: 'grantCastWindow',
+            label: `choose ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} card in your graveyard — you may ${graveWindow.verb} it this turn`,
+            sourceCardName: source.name
+          }]
+        };
+      }
+      const pick = rankForAi(candidates)[0];
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": AI chooses "${pick.name}" in its graveyard.`] },
+        [{ type: 'GRANT_CAST_WINDOW', cardId: pick.instanceId, controller, sourceName: source.name }],
+        controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
 

@@ -588,7 +588,11 @@ const attachClauses = (card) => {
     if (gated) return;
     const line = rawLine.trim().replace(FRONT_MARKER, '');
     if (BACK_MARKER.test(line)) { gated = true; return; }
-    if (!line || line.includes(':')) return;
+    // 0.7.21 ZH — a colon INSIDE a quoted grant ("{T}: Add {C}", Imprisoned in
+    // the Moon) is not the cost colon this gate is looking for; the sentence
+    // around it is a static. Colons outside quotes still mark an activated
+    // ability and refuse the line, exactly as before.
+    if (!line || line.replace(/"[^"]*"/g, '""').includes(':')) return;
     const body = line.replace(ABILITY_WORD_PREFIX, '');
     if (TRIGGER_OPENER.test(body)) return;
     body.split(/\.\s*/).forEach(raw => {
@@ -718,8 +722,94 @@ const EMPTY_STATICS = () => ({
   // the same record, read through the same derived function
   // (`effectiveTypeLine`). See `selfTypeChange` below for what fills it and why
   // it is deliberately the narrowest possible thing.
-  keywordParams: {}, addedTypes: [], removedTypes: [], blockExcept: null
+  keywordParams: {}, addedTypes: [], removedTypes: [], blockExcept: null,
+  // 0.7.21 ZH — a TRANSFORM Aura (Imprisoned in the Moon, Darksteel Mutation,
+  // Song of the Dryads, Kenrith's Transformation, Witness Protection, Lignify):
+  // the host loses every ability it has (`losesAbilities`), wears a new type
+  // line whole (`typeLineOverride`, read by effectiveTypeLine ahead of the
+  // add/remove lists), and may tap for one colour the Aura grants
+  // (`manaGrant`). Base P/T rides the CDA fields already here.
+  losesAbilities: false, typeLineOverride: null, manaGrant: null
 });
+
+// ---------------------------------------------------------------------------
+// 0.7.21 ZH — transform Auras (CR 613 layers 4, 6 and 7b)
+//
+// Reported live: Dr. Eggman wearing Imprisoned in the Moon ("Enchanted
+// permanent is a colorless land with '{T}: Add {C}' and loses all other card
+// types and abilities") still fired its end-step trigger every turn. Nothing
+// in the engine could say that a permanent had LOST an ability: the statics
+// layer only ever added. This reader turns the printed sentence into one
+// record the consumers already have seams for — effectiveTypeLine for the
+// type, getStats for the base P/T, hasKeywordWithStatics for the keywords,
+// getManaProduction for the granted tap, and the event bus / activation gates
+// for "has no abilities".
+//
+// Closed vocabulary, as always: a sentence this cannot read returns null and
+// the Aura's clause stays honestly unparsed. The one inference is CR 305.7 —
+// "is a colorless Forest land" (Song of the Dryads) loses its abilities
+// whether or not the card says so, and gains the Forest's tap.
+// ---------------------------------------------------------------------------
+const TRANSFORM_COLOR_WORD = /^(?:colorless|white|blue|black|red|green|and)$/i;
+const BASIC_LAND_MANA = { forest: 'G', island: 'U', swamp: 'B', mountain: 'R', plains: 'W' };
+const LOSES_ABILITIES_RE =
+  /\bloses all (?:other )?(?:card types(?:,| and) (?:creature types(?:,| and) )?)?abilities\b|\bloses all (?:other )?abilities\b/i;
+
+export const attachedTransformOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  if (!/^enchanted (?:creature|permanent|land)\b/i.test(s)) return null;
+  const loses = LOSES_ABILITIES_RE.test(s);
+  let descriptor = null;
+  let typeWords = null;
+  // "is a colorless land with …", "is a green Elk creature", "is an Insect
+  // artifact creature", "is a colorless Forest land", "is a green and white
+  // Citizen creature named …". The lookahead keeps "is a Demon in addition to
+  // its other types" (a type ADDITION, ADDED_TYPE_RE's) out of this family.
+  const withType = s.match(/\bis an? ((?:[\w-]+ )*?)(artifact creature|creature|land|artifact)\b(?! in addition)/i);
+  if (withType) {
+    descriptor = withType[1];
+    typeWords = withType[2].toLowerCase();
+  } else {
+    // Lignify: "is a Treefolk with base power and toughness 0/4" — a subtype
+    // set with the card types kept.
+    const sub = s.match(/\bis an? ((?:[A-Z][\w-]* ?)+?) with base power/);
+    if (sub) descriptor = sub[1];
+  }
+  if (!descriptor && !loses) return null;
+  const words = String(descriptor || '').trim().split(/\s+/).filter(Boolean);
+  const subtypes = words.filter(w => !TRANSFORM_COLOR_WORD.test(w) && /^[A-Z]/.test(w));
+  const losesAbilities = loses || typeWords === 'land';
+  if (!losesAbilities) return null;
+  let typeLine = null;
+  let setSubtypes = null;
+  if (typeWords === 'land') typeLine = subtypes.length ? `Land — ${subtypes.join(' ')}` : 'Land';
+  else if (typeWords === 'artifact creature') typeLine = subtypes.length ? `Artifact Creature — ${subtypes.join(' ')}` : 'Artifact Creature';
+  else if (typeWords === 'creature') typeLine = subtypes.length ? `Creature — ${subtypes.join(' ')}` : 'Creature';
+  else if (typeWords === 'artifact') typeLine = 'Artifact';
+  else if (subtypes.length) setSubtypes = subtypes;
+  const base = s.match(/base power and toughness (\d+)\/(\d+)/i);
+  const hasM = s.match(/\bhas ([a-z][a-z ,]*?)(?:,? and (?:it )?loses\b|$)/i);
+  const keywords = hasM ? parseKeywords(hasM[1]) : [];
+  const printedMana = /\{T\}: Add \{([WUBRGC])\}/i.exec(s);
+  const mana = printedMana
+    ? printedMana[1].toUpperCase()
+    : (typeWords === 'land' && subtypes.length ? (BASIC_LAND_MANA[subtypes[0].toLowerCase()] || null) : null);
+  return {
+    losesAbilities: true,
+    typeLine, setSubtypes,
+    basePower: base ? parseInt(base[1], 10) : null,
+    baseToughness: base ? parseInt(base[2], 10) : null,
+    keywords, mana
+  };
+};
+
+/** The shared answer to "can the statics scan read this transform sentence?" (rule 9). */
+export const attachTransformServed = (sentence) => !!attachedTransformOf(sentence);
+
+/** Has this permanent lost all its abilities (a transform Aura is on it)? */
+export const hasLostAllAbilities = (staticsMap, card) =>
+  !!(staticsMap && typeof staticsMap.get === 'function' && card &&
+    staticsMap.get(card.instanceId)?.losesAbilities);
 
 // 0.7.12 Z7 — a counter-gated change to a permanent's OWN types.
 //
@@ -898,6 +988,31 @@ export const computeStatics = (state) => {
           mergeKeywordParams(rec, params);
           kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
         });
+      });
+    });
+
+    // ---- 0.7.21 ZH — transform Auras on this side, host on either side ----
+    field.forEach(source => {
+      if (!source.attachedTo) return;
+      const host = allPermanents.find(c => c.instanceId === source.attachedTo);
+      if (!host) return;
+      attachClauses(source).forEach(sentence => {
+        const t = attachedTransformOf(sentence);
+        if (!t) return;
+        const rec = ensure(host.instanceId);
+        rec.losesAbilities = true;
+        if (t.typeLine) rec.typeLineOverride = t.typeLine;
+        else if (t.setSubtypes) {
+          // The card types stay; the subtypes are replaced (Lignify).
+          const types = String(host.typeLine || '').split(/\s[—–-]\s|—/)[0].trim();
+          rec.typeLineOverride = `${types} — ${t.setSubtypes.join(' ')}`;
+        }
+        if (t.basePower !== null) {
+          rec.basePower = t.basePower;
+          rec.baseToughness = t.baseToughness;
+        }
+        t.keywords.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+        if (t.mana) rec.manaGrant = t.mana;
       });
     });
 
@@ -1447,6 +1562,9 @@ export const unclaimedStaticRestriction = (card) => {
     for (const raw of attachClauses(card)) {
       const s = raw.trim();
       if (!s || !/\b(equipped|enchanted) creature\b/i.test(s)) continue;
+      // 0.7.21 ZH — a transform sentence is claimed WHOLE by the transform
+      // record; its "loses all abilities" is the effect, not a dropped rider.
+      if (attachedTransformOf(s)) continue;
       // 0.7.0 P6 — three arms retired ONE-FOR-ONE with the capability that
       // replaces each, and not one of them before it. The `except` form is
       // served by `blockExcept`, the conditional form by HOST_CONDITIONS, the
@@ -1654,6 +1772,8 @@ export const ownsStaticGrant = (card) => {
   // 0.7.20 ZD — the extra land drop is a static with its own hook too: the
   // land-play gates on both sides read getExtraLandAllowance, never a delta.
   if (extraLandsPerTurnOf(card) > 0) return true;
+  // 0.7.21 ZH — a transform Aura's sentence is served by the record above.
+  if (attachClauses(card).some(s => attachedTransformOf(s))) return true;
 
   // Anthem / lord / keyword grants read a SENTENCE, and match any creature,
   // so ask the patterns directly rather than probing with one bystander whose

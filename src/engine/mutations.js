@@ -24,7 +24,7 @@ import { collectReplacements, replaceMutation, replaceCounterAmount } from './re
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS } from './asEnters';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
-import { turnOrdinal } from './phases';
+import { turnOrdinal, windowExpiry } from './phases';
 // 0.7.19 — the entry-time roll (Neverwinter Hydra) is a roll like any other and
 // must go through the one roll function, so a dice replacement on the same
 // battlefield applies to it. engine/dice imports only services/gameEngine.
@@ -1363,6 +1363,29 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (amount === 0) break;
           updated.extraLandDrops = { ...(updated.extraLandDrops || {}), [who]: (updated.extraLandDrops?.[who] || 0) + amount };
           logs.push(`${who.toUpperCase()} may play ${amount === 1 ? 'an additional land' : `${amount} additional lands`} this turn.`);
+          break;
+        }
+
+        // 0.7.21 ZJ — stamp a graveyard card castable by `controller` until
+        // this turn ends (Emry, Lurker of the Loch). The permission travels on
+        // the CARD (the E12a rule) and every read site asks castableFromExile,
+        // which reads the stamp and its window, never the pile it sits in.
+        case 'GRANT_CAST_WINDOW': {
+          const who = mut.controller || controller;
+          const gyKey = ['playerGraveyard', 'aiGraveyard'].find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
+          if (!gyKey) break;
+          const permission = {
+            by: who, zone: 'graveyard',
+            expiresAfterTurn: windowExpiry(updated, who, 'endOfTurn'),
+            sourceName: mut.sourceName || resolvingCard?.name || null
+          };
+          let stampedName = null;
+          updated[gyKey] = updated[gyKey].map(c => {
+            if (c.instanceId !== mut.cardId) return c;
+            stampedName = c.name;
+            return { ...c, castPermission: permission };
+          });
+          if (stampedName) logs.push(`${who.toUpperCase()} may cast "${stampedName}" from the graveyard this turn.`);
           break;
         }
 

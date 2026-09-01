@@ -14,6 +14,7 @@
 
 import { getStats } from '../services/rules';
 import { computeStatics, staticsFor } from './statics';
+import { effectiveTypeLine } from './replacements';
 import { emitPermanentLeft } from './events';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
@@ -24,7 +25,10 @@ import { ownerOf, revertControlWhere } from './ownership';
 const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
 const graveKeyFor = (controller) => controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
 
-const isCreature = (card) => (card.typeLine || '').toLowerCase().includes('creature');
+// 0.7.21 ZH — through the derived line, so a creature a transform Aura turned
+// into a land (Imprisoned in the Moon) is not checked for lethal toughness,
+// and a 0/1 it made of something IS.
+const isCreature = (card, statics = null) => effectiveTypeLine(card, statics).toLowerCase().includes('creature');
 
 // A creature with no printed toughness (test stubs, non-creature shells)
 // isn't subject to the toughness SBA — there is no baseline to check.
@@ -54,7 +58,7 @@ const sbaPass = (state) => {
     const dying = [];
     const staying = [];
     field.forEach(card => {
-      if (isCreature(card) && hasPrintedToughness(card) && statsOf(card).toughness <= 0) {
+      if (isCreature(card, statics) && hasPrintedToughness(card) && statsOf(card).toughness <= 0) {
         dying.push(card);
       } else {
         staying.push(card);

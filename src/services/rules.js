@@ -144,6 +144,10 @@ export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
   if (staticsMap && typeof staticsMap.get === 'function') {
     const rec = staticsMap.get(card.instanceId);
     if (rec && (rec.grantedKeywords || []).some(k => String(k).toLowerCase() === kw)) return true;
+    // 0.7.21 ZH — a permanent that has LOST all its abilities has no printed
+    // keywords left; only what an attachment grants (Darksteel Mutation's
+    // indestructible) survives, and that was answered just above.
+    if (rec?.losesAbilities) return false;
   }
   return hasKeyword(card, kw);
 };
@@ -327,6 +331,17 @@ export const manaRestrictionAllows = (restriction, spell, source) => {
 
 export const getManaProduction = (card, ctx = {}) => {
   if (!card) return null;
+  // 0.7.21 ZH — a transformed permanent produces exactly what its Aura grants:
+  // Imprisoned in the Moon's "{T}: Add {C}", Song of the Dryads' Forest tap —
+  // and nothing it used to print. Read off the statics map every solver
+  // context already carries (0.6.3); a caller without one sees the printed
+  // card, which is the conservative side for a permanent that lost a tap.
+  const transformed = ctx.staticsMap && typeof ctx.staticsMap.get === 'function'
+    ? ctx.staticsMap.get(card.instanceId) : null;
+  if (transformed?.losesAbilities) {
+    if (!transformed.manaGrant) return null;
+    return { options: [{ bundle: { ...emptyBundle(), [transformed.manaGrant]: 1 }, cost: 0 }], usableWhileSick: true };
+  }
   const typeLine = (card.typeLine || '').toLowerCase();
   const usableWhileSick = !typeLine.includes('creature');
   const options = [];

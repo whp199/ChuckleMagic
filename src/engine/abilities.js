@@ -28,6 +28,7 @@ import { tokenCopySpec, addTypesToLine } from './tokens';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
 import { extraLandStaticServed } from '../services/triggers';
+import { attachTransformServed } from './statics';
 
 const text = (card) => String(card?.rulesText || '');
 const name = (card) => String(card?.name || '');
@@ -1188,6 +1189,19 @@ const EFFECT_TEMPLATES = [
   // The destination atom is deliberately its own kind rather than a generic
   // "put onto the battlefield": "it" is the pick the sentence before it made,
   // and nothing but the rung holding that pick can deliver it.
+  // 0.7.21 ZJ — Emry, Lurker of the Loch: "Choose target artifact card in your
+  // graveyard. You may cast that card this turn." The first sentence is a
+  // graveyard-zone pick (a resolution-time pick, CR 115.10c, like every
+  // non-battlefield "target" here); the second is the playExiledWindow atom
+  // the impulse cluster already parses. Rung-only, paired by
+  // soleGraveyardCastWindow, served by the activated rung in resolution.js.
+  // Reported live: the AI activated Emry twice, the LLM narrated "may cast
+  // that card this turn", and its cast was then rejected for want of a real
+  // permission on the card.
+  {
+    re: /^choose target ([\w' -]+?) card in your graveyard\.?$/i,
+    build: (m) => ({ kind: 'chooseGraveyardCard', filterTypes: m[1].trim().toLowerCase().split(/\s+or\s+/) })
+  },
   {
     re: /^choose target artifact or creature card in an opponent'?s graveyard that was put there from their library this turn\.?$/i,
     build: () => ({ kind: 'stealMilled', filter: ['artifact', 'creature'] })
@@ -3116,8 +3130,11 @@ export const castableFromExile = (card, state, controller) => {
     const fieldKey = p.by === 'player' ? 'playerBattlefield' : 'aiBattlefield';
     if (!(state?.[fieldKey] || []).some(c => c.instanceId === p.whileSourcePresent)) return false;
   }
-  return ['playerExile', 'aiExile']
-    .some(k => (state?.[k] || []).some(c => c.instanceId === card.instanceId));
+  // 0.7.21 ZJ — the stamp names its zone. A graveyard window (Emry) is live
+  // only while the card is in a GRAVEYARD; every older stamp names none and
+  // keeps meaning exile, so nothing that existed before reads differently.
+  const piles = p.zone === 'graveyard' ? ['playerGraveyard', 'aiGraveyard'] : ['playerExile', 'aiExile'];
+  return piles.some(k => (state?.[k] || []).some(c => c.instanceId === card.instanceId));
 };
 
 /**
@@ -3250,9 +3267,14 @@ export const ghostHandEntries = (state, controller) => {
     .filter(c => castableFromExile(c, state, controller))
     .map(card => ({ card, zone: 'exile' }));
   const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+  // 0.7.21 ZJ — and a graveyard card carrying a cast WINDOW (Emry's stamp):
+  // no alternative cost, so `option` stays null and the normal cost applies;
+  // `castableFromExile` is the one permission answer, zone-agnostic by
+  // construction (it reads the stamp, never the pile).
   const buried = (state?.[graveKey] || [])
-    .map(card => ({ card, zone: 'graveyard', option: graveyardCastOption(card) }))
-    .filter(e => e.option);
+    .map(card => ({ card, zone: 'graveyard', option: graveyardCastOption(card),
+      permission: castableFromExile(card, state, controller) }))
+    .filter(e => e.option || e.permission);
   return [...exiled, ...buried];
 };
 
@@ -4456,6 +4478,12 @@ const classifyClause = (clause, card, index) => {
   if (extraLandStaticServed(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
+  // 0.7.21 ZH — a transform Aura's sentence ("Enchanted creature loses all
+  // abilities and is a green Elk creature with base power and toughness
+  // 3/3"), claimed only where statics.js's reader reads it.
+  if (attachTransformServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
 
   // Everything else is spell text / an unreadable clause.
   const effects = parseEffectAtoms(clause);
@@ -4952,6 +4980,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'activationTiming',
   // 0.7.20 ZE — the once-per-turn rider, on the same terms.
   'oncePerTurn',
+  // 0.7.21 ZJ — the graveyard pick half of Emry's cast window.
+  'chooseGraveyardCard',
   // 0.7.7 O3 — the graveyard recursions, which have said so in prose since
   // 0.3.1 S3 and were never on the list: "toMutations deliberately emits
   // nothing and the registry entry in effects.js services the choice". Stated
@@ -5901,9 +5931,26 @@ export const soleGyToHandLesser = (ability) => {
  * cannot drift. True when an activated ability's effect is fully served
  * by a decision rung despite emitting no inline mutations.
  */
+/**
+ * 0.7.21 ZJ — an activated ability that is exactly "choose target <type> card
+ * in your graveyard" + "you may cast/play that card this turn" (Emry, Lurker
+ * of the Loch). One answer for the rung, decisionServedActivated and the
+ * coverage report.
+ */
+export const soleGraveyardCastWindow = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  const [pick, window] = effects;
+  if (pick.kind !== 'chooseGraveyardCard' || window.kind !== 'playExiledWindow') return null;
+  if (window.duration !== 'endOfTurn' || window.free) return null;
+  return { filterTypes: pick.filterTypes, verb: window.verb };
+};
+
 export const decisionServedActivated = (ability) => {
   if (ability?.kind !== 'activated') return false;
   if (soleGyToTop(ability)) return true;
+  // 0.7.21 ZJ — Emry's graveyard cast window, served by the activated rung.
+  if (soleGraveyardCastWindow(ability)) return true;
   // 0.7.19 — the cost-sized look-pick (Belisarius Cawl), NARROWED to the
   // amountFromCost member: the numeric member on an activated ability has no
   // rung and must not be claimed here. Taught in the same commit as the rung,

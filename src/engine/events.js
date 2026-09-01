@@ -26,6 +26,7 @@ import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getIn
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn } from './abilityTriggers';
 import { stripReminder } from './abilities';
 import { extraTriggerTimes } from './replacements';
+import { computeStatics, hasLostAllAbilities } from './statics';
 import { normalizeCounters } from '../services/rules';
 // 0.6.6 L1 — from the LEAF, not from priority.js: priority.js now imports
 // sba.js, and sba.js imports this file. See priorityCore.js's header.
@@ -1148,6 +1149,14 @@ export const emitEvent = (state, event, ctx = {}) => {
   const entry = EVENT_CATALOG[event.type];
   if (!entry) return { state, fired: [], stacked: [] };
 
+  // 0.7.21 ZH — a permanent that has lost all its abilities (a transform
+  // Aura is on it) neither triggers nor observes. Read once per event, off
+  // the state the event arrived with; every listener walk below asks it.
+  // Reported live: Dr. Eggman under Imprisoned in the Moon fired its end-step
+  // trigger every turn while the card said it was a land with no abilities.
+  const silencedMap = computeStatics(state);
+  const silenced = (c) => hasLostAllAbilities(silencedMap, c);
+
   const controller = event.controller;
   const field = state[fieldKeyFor(controller)] || [];
   let updated = entry.preScan ? entry.preScan(state, controller) : state;
@@ -1157,6 +1166,7 @@ export const emitEvent = (state, event, ctx = {}) => {
   if (entry.mode === 'subject') {
     const card = event.subject;
     if (!card) return { state, fired, stacked };
+    if (silenced(card)) return { state: updated, fired, stacked };
 
     if (hasRegisteredTrigger(event.type, card)) {
       const mutations = fireTriggers(event.type, {
@@ -1189,7 +1199,7 @@ export const emitEvent = (state, event, ctx = {}) => {
 
     // 1. The subject's own trigger ("When ~ dies/attacks"). For dies the card
     //    has already left the battlefield, so it must be checked explicitly.
-    if (entry.checkSubject && subject) {
+    if (entry.checkSubject && subject && !silenced(subject)) {
       if (!entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
         const mutations = fireTriggers(event.type, {
           // 0.7.1 Q7 — `damage` alongside `payload`. Subject mode passed
@@ -1240,6 +1250,7 @@ export const emitEvent = (state, event, ctx = {}) => {
       const sideField = updated[fieldKeyFor(side)] || [];
       sideField.forEach(listener => {
         if (subject && listener.instanceId === subject.instanceId) return;
+        if (silenced(listener)) return;
 
         // Intervention ("unless … pays"): the event's ACTOR chooses. The player
         // gets a modal via state.pendingTaxRequests; the AI pays only when its
@@ -1368,7 +1379,7 @@ export const emitEvent = (state, event, ctx = {}) => {
   // unknown permanent gets its own stack trigger. `field` here reads from
   // `updated` so a preScan (vanishing) that already removed a permanent
   // doesn't try to trigger it.
-  const scanField = updated[fieldKeyFor(controller)] || [];
+  const scanField = (updated[fieldKeyFor(controller)] || []).filter(c => !silenced(c));
   // The scan registry batches identical permanents into one effect call with
   // `copies` = n, so the trigger-count replacement multiplies THERE: a
   // replaced listener contributes 1 + extra to its entry's copies.

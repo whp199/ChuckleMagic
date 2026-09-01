@@ -483,6 +483,13 @@ export const extraTriggerTimes = (state, listener, side) => {
  */
 export const effectiveTypeLine = (card, staticsMap = null) => {
   const base = String(card?.typeLine || '');
+  // 0.7.21 ZH — a transform Aura SETS the whole line (CR 613 layer 4: "is a
+  // colorless land", "is a green Elk creature"). Whole, so the add/remove
+  // lists and the chosen type below — all of them ADDITIONS to a printed line
+  // that no longer applies — are not consulted.
+  const override = staticsMap && typeof staticsMap.get === 'function'
+    ? staticsMap.get(card?.instanceId)?.typeLineOverride : null;
+  if (override) return override;
   // 0.7.0 P6 — types an ATTACHED permanent adds ("…is an Assassin in addition
   // to its other types"). Read DERIVED here, through the same function that
   // already answered the chosen-type question, rather than stamped onto

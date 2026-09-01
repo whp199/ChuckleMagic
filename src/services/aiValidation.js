@@ -3,7 +3,7 @@
 // the Tabletop appliers touch state.
 
 import { canDeclareAttacker, getManaProduction, hasKeyword, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment } from './rules';
-import { attackTaxFor, computeStatics } from '../engine/statics';
+import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import { activatableAbilities, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS } from '../engine/abilities';
 import { canTarget } from '../engine/targeting';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
@@ -150,8 +150,11 @@ export const validateAiAction = (state, action) => {
       // 0.6.0 E12a — a card an impulse exile left castable. Re-derived from
       // the permission ON the card, never trusted from the action (rule 4):
       // the model may name any id it likes, and only a stamped card passes.
+      // 0.7.21 ZJ — and its OWN graveyard, for a card Emry's window stamped:
+      // the stamp is the authority there too, and it is re-checked for its
+      // turn window by castTimingProblem's caller path (castableFromExile).
       const fromExile = (!fromHand && !isCommander)
-        ? [...(state.aiExile || []), ...(state.playerExile || [])]
+        ? [...(state.aiExile || []), ...(state.playerExile || []), ...(state.aiGraveyard || [])]
           .find(c => c.instanceId === action.cardId && c.castPermission?.by === 'ai')
         : null;
       if (!fromHand && !isCommander && !fromExile) {
@@ -326,6 +329,10 @@ export const validateAiAction = (state, action) => {
         return { ok: false, reason: `ACTIVATE_ABILITY: card ${action.cardId} is not on the AI battlefield.`, action };
       }
 
+      // 0.7.21 ZH — a permanent under a transform Aura has no abilities left.
+      if (hasLostAllAbilities(computeStatics(state), found.card)) {
+        return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}" has lost all its abilities.`, action };
+      }
       // The anti-cheat property: the ability is re-derived from the card's own
       // oracle text. The model picks an id from that list — it can never
       // describe an ability, a cost, or an effect of its own invention.
@@ -651,6 +658,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      discard request. Handed to a model it would be a
       //                      draw of unknowable size, and the compiled rung
       //                      already serves every printing of the clause.
+      //   GRANT_CAST_WINDOW  added by 0.7.21 ZJ for Emry, Lurker of the Loch,
+      //                      and withheld on GRANT_HIDEAWAY_CAST's exact
+      //                      reasoning: it grants permission to cast a card
+      //                      from a zone it cannot normally be cast from.
       //   EXTRA_LAND_DROP    added by 0.7.20 ZD for Explore. A land allowance
       //                      is permission the RULES grant; a model minting
       //                      one for itself would be the cheapest cheat on the

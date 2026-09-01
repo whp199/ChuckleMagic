@@ -41,6 +41,12 @@ export const CHOICE_ACTIONS = {
     // launder a graveyard-hate effect through the wrong verb.
     from: ['Battlefield'],
     verb: 'destroyed'
+  },
+  // 0.7.21 ZJ — Emry's window: the pick is stamped castable from the graveyard
+  // until the turn ends; nothing moves. Graveyard only, as the card says.
+  grantCastWindow: {
+    from: ['Graveyard'],
+    verb: 'castable from the graveyard this turn'
   }
 };
 
@@ -92,6 +98,8 @@ export const pickActionMutations = (action, picked, { controller = 'player', tap
       return ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' }));
     case 'destroy':
       return ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'graveyard' }));
+    case 'grantCastWindow':
+      return ids.map(cardId => ({ type: 'GRANT_CAST_WINDOW', cardId, controller }));
     default:
       // An action nobody serves emits nothing rather than guessing at one —
       // architecture rule 9. The caller reports the refusal.

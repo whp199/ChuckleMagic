@@ -126,8 +126,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // on the card is the authority (not the zone it sits in), and exile
       // is owner-keyed, so the opponent's pile is searched too: Villainous
       // Wealth exiles THEIR cards for the caster to play.
+      // 0.7.21 ZJ — and the AI's own graveyard, for Emry's cast window.
       if (!card) {
-        for (const zoneKey of ['aiExile', 'playerExile']) {
+        for (const zoneKey of ['aiExile', 'playerExile', 'aiGraveyard']) {
           const hit = (updated[zoneKey] || []).find(c =>
             c.instanceId === cardId && c.castPermission?.by === 'ai');
           if (hit) { card = hit; fromZone = zoneKey; break; }

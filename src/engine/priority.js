@@ -19,7 +19,7 @@ import { runStateBasedActions } from './sba';
 import { hasKeyword, parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
 import { activatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
 import { validateCosts, manaSourcesFor } from './abilityCosts';
-import { effectiveCost, computeStatics } from './statics';
+import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
 
@@ -233,7 +233,11 @@ export const respondableOptions = (state, side, { firstOnly = false } = {}) => {
   // activatableAbilities — they resolve immediately and never use the stack,
   // so tapping a land is not a response. Sorcery-speed abilities (equip,
   // loyalty, "activate only as a sorcery") are not responses either.
+  // 0.7.21 ZH — one map for the walk: the targets below read it, and a
+  // permanent that lost all its abilities has nothing to activate.
+  const respStatics = computeStatics(state);
   for (const card of battlefield) {
+    if (hasLostAllAbilities(respStatics, card)) continue;
     for (const ability of activatableAbilities(card)) {
       if (ability.timing === 'sorcery') continue;
       if (!validateCosts(ability, card, state, side, { manaSolvable: true }).ok) continue;
