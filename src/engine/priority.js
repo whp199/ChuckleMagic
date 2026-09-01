@@ -186,7 +186,11 @@ const ruledOutByTargeting = (card, state, side) => {
  * does, because compiling a battlefield's oracle text on every priority window
  * is the one thing here that is not cheap.
  */
-export const respondableOptions = (state, side, { firstOnly = false } = {}) => {
+// 0.7.22 ZN — `anySpeed` widens the walk to sorcery-speed plays (every spell
+// in hand, equip, loyalty, "activate only as a sorcery"): the question
+// stops.js asks about your OWN main phase is "is there anything to do", not
+// "is there a response". The instant-speed walk is untouched.
+export const respondableOptions = (state, side, { firstOnly = false, anySpeed = false } = {}) => {
   const found = { spells: [], abilities: [] };
   if (!state || state.gameOver || state.mulliganPhase) return found;
 
@@ -207,7 +211,8 @@ export const respondableOptions = (state, side, { firstOnly = false } = {}) => {
   const commander = state[z.cmd]?.inZone ? state[z.cmd]?.commander : null;
 
   for (const card of castable) {
-    if (!isInstantSpeed(card)) continue;
+    if (!anySpeed && !isInstantSpeed(card)) continue;
+    if (anySpeed && /\bland\b/i.test(String(card?.typeLine || ''))) continue;   // played, not cast
     if (ruledOutByTargeting(card, state, side)) continue;
     if (canCastFree(card, state, side)) {
       found.spells.push({ card, free: true });
@@ -220,7 +225,7 @@ export const respondableOptions = (state, side, { firstOnly = false } = {}) => {
     }
   }
 
-  if (commander && isInstantSpeed(commander) && !ruledOutByTargeting(commander, state, side)) {
+  if (commander && (anySpeed || isInstantSpeed(commander)) && !ruledOutByTargeting(commander, state, side)) {
     const cost = effectiveCost(commander,
       getCommanderCost(commander, state[z.cmd]?.taxCount), state, side);
     if (canPay(state, side, cost, untapped, commander)) {
@@ -239,7 +244,7 @@ export const respondableOptions = (state, side, { firstOnly = false } = {}) => {
   for (const card of battlefield) {
     if (hasLostAllAbilities(respStatics, card)) continue;
     for (const ability of activatableAbilities(card)) {
-      if (ability.timing === 'sorcery') continue;
+      if (!anySpeed && ability.timing === 'sorcery') continue;
       if (!validateCosts(ability, card, state, side, { manaSolvable: true }).ok) continue;
       // 0.6.3 H6b — an ability with a READABLE target spec and no legal target
       // cannot be activated at all (CR 601.2c), so it is not a response. The

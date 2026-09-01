@@ -12,6 +12,9 @@
 
 import { normalizeStep } from './phases';
 import { canRespond, respondableOptions } from './priority';
+import { getExtraLandAllowance } from '../services/triggers';
+import { ghostHandEntries } from './abilities';
+import { viableAttackers, proposedAttackers } from './attackers';
 
 /**
  * Does `side` have a decision here that is NOT a spell?
@@ -139,9 +142,16 @@ export const shouldStop = (state, side, settings) => {
   // player's own main phase and combat from passing themselves by.
   const step = normalizeStep(state.currentPhase);
   if (hasTurnBasedAction(state, side)) {
-    return stops.steps[step]
-      ? { stop: true, reason: `your ${step}` }
-      : { stop: false, reason: `no stop set for ${step}` };
+    if (stops.steps[step]) return { stop: true, reason: `your ${step}` };
+    // 0.7.22 ZN — a turn-based window with something to DO never passes
+    // itself, whatever the step toggle says. Reported live: "If I remove
+    // stops … it forces me to skip my turn." The toggle governs a window
+    // with nothing in it — a main phase with no land to play and nothing
+    // castable, a declare-attackers step with nothing that can attack.
+    const todo = turnActionAvailable(state, side);
+    return todo
+      ? { stop: true, reason: `your ${step} — ${todo}` }
+      : { stop: false, reason: `no stop set for ${step} and nothing to do` };
   }
 
   // The gate that makes real priority affordable: with no legal play, there
@@ -222,4 +232,40 @@ export const combatPrepOptions = (state, side) => {
     if (ability?.keyword === 'crew') return true;
     return (ability?.effects || []).some(e => e.kind === 'animateSelf');
   });
+};
+
+/**
+ * 0.7.22 ZN — what `side` could DO in its current turn-based window, as a
+ * short reason, or null when the window is empty. Main phases: a land drop
+ * still available with a land to play (hand or a ghost-hand zone), a spell
+ * payable at any speed, an ability activatable at any speed. Declare
+ * attackers: a creature that can attack, or one already marked. Declare
+ * blockers, defending: always (the attackers are the reason the window
+ * exists). Read by `shouldStop` so a turn is never auto-passed away from a
+ * player who had a play.
+ */
+export const turnActionAvailable = (state, side) => {
+  const step = normalizeStep(state?.currentPhase);
+  const isActive = state?.activePlayer === side;
+  if (isActive && (step === 'main1' || step === 'main2')) {
+    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const handKey = side === 'player' ? 'playerHand' : 'aiHand';
+    const isLand = (c) => /\bland\b/i.test(String(c?.typeLine || ''));
+    const drops = 1 + getExtraLandAllowance(state[fieldKey] || []) + (state.extraLandDrops?.[side] || 0);
+    const played = state.landsPlayedThisTurn || (state.hasPlayedLandThisTurn ? 1 : 0);
+    if (played < drops &&
+        ((state[handKey] || []).some(isLand) || ghostHandEntries(state, side).some(e => isLand(e.card)))) {
+      return 'a land to play';
+    }
+    const { spells, abilities } = respondableOptions(state, side, { firstOnly: true, anySpeed: true });
+    if (spells.length > 0) return 'a spell you can cast';
+    if (abilities.length > 0) return 'an ability you can activate';
+    return null;
+  }
+  if (isActive && step === 'declareAttackers') {
+    return (viableAttackers(state, side).length > 0 || proposedAttackers(state, side).length > 0)
+      ? 'creatures that can attack' : null;
+  }
+  if (!isActive && step === 'declareBlockers') return 'blockers to declare';
+  return null;
 };

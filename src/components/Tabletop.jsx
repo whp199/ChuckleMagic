@@ -8608,7 +8608,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     <button
                       key={step}
                       onClick={() => toggleStepStop(step)}
-                      title={`Pause at ${labelOf(step)} when you have a legal play`}
+                      title={`Pause at ${labelOf(step)} whenever you have a legal play. Off, your own turn still waits while you have a land to play, a spell you can cast or creatures that can attack — the toggle governs windows with nothing to do.`}
                       style={{
                         fontSize: '0.6rem', fontWeight: 700, fontFamily: 'Outfit',
                         padding: '3px 7px', borderRadius: '6px', cursor: 'pointer',
