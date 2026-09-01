@@ -1,7 +1,6 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-01 · shipped version 0.7.18 "What It Covers" · 0.7.19 in
-progress on `gitgud-main` (§2ae)**
+**As of 2026-09-01 · shipped version 0.7.19 "What It Deals"**
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -1898,7 +1897,7 @@ untap-step hang risk).
 
 ---
 
-## 2ae. 0.7.19 — "What It Deals" — IN PROGRESS
+## 2ae. 0.7.19 — "What It Deals" — SHIPPED 2026-09-01 (v0.7.19)
 
 Scoped from one live bug report carrying five distinct rules failures, then
 from the preset decks' own coverage gaps. Every fix adversarially reviewed by
