@@ -31,6 +31,7 @@ import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFo
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
 import AttachmentFan from './AttachmentFan';
+import { tokenCopySpec } from '../engine/tokens';
 import AttackTargetModal from './AttackTargetModal';
 import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '../engine/targeting';
 import { ownerOf } from '../engine/ownership';
@@ -2839,6 +2840,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         ? { ...req.then, rider: { ...(req.then.rider || {}), stashIds: picked.map(c => c.instanceId) } }
         : (req.then || null);
       if (picked.length === 0) {
+        // 0.7.23 ZO — declining Esix's copy keeps the printed tokens: the
+        // original mutation rode the request for exactly this branch.
+        if (req.action === 'esixCopy' && req.rider?.original) {
+          const printed = applyMutations(
+            { ...prev, pendingCardPick: null, logHistory: [...prev.logHistory, `[Replacement] "${req.sourceCardName}": PLAYER keeps the printed tokens.`] },
+            [req.rider.original], 'player', { tokensData });
+          return resumeAiQueueIfIdle(printed);
+        }
         return resumeAiQueueIfIdle({
           ...prev, pendingCardPick: req.thenRequiresPick ? null : afterReq,
           logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER declines to choose a card.`]
@@ -2846,7 +2855,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
       const muts = [];
       const notes = [];
-      if (req.action === 'discardThenDraw') {
+      if (req.action === 'esixCopy') {
+        // 0.7.23 ZO — the chosen creature, copied that many times, in place
+        // of the printed tokens. `esixResolved` keeps the layer from asking
+        // again on the way back through the applier.
+        const original = req.rider?.original || {};
+        const n = original.amount !== undefined ? original.amount : 1;
+        muts.push({ ...tokenCopySpec(picked[0], { controller: 'player', amount: n }), esixResolved: true });
+        notes.push(`copied — ${n} token ${n === 1 ? 'copy' : 'copies'} of "${picked[0].name}" instead of "${original.name || 'Token'}"`);
+      } else if (req.action === 'discardThenDraw') {
         picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' }));
         if (req.draw > 0) muts.push({ type: 'DRAW_CARDS', controller: 'ai', amount: req.draw });
         notes.push(`discarded${req.draw > 0 ? `; the AI draws ${req.draw === 1 ? 'a card' : `${req.draw} cards`}` : ''}`);

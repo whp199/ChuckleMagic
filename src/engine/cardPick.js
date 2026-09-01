@@ -123,7 +123,11 @@ export const rankForAi = (pool) => [...(pool || [])].sort((a, b) => (b.cmc || 0)
  * `candidateIds` is an explicit set; `filterTypes` is a type-line contains-any.
  */
 export const poolFor = (state, req) => {
-  const zone = state?.[req?.zone] || [];
+  // 0.7.23 ZO — a pick may span zones (Esix: "a creature other than Esix" is
+  // on either battlefield). `zone` stays for every existing request.
+  const zone = Array.isArray(req?.zones)
+    ? req.zones.flatMap(z => state?.[z] || [])
+    : (state?.[req?.zone] || []);
   if (req?.candidateIds) return zone.filter(c => req.candidateIds.includes(c.instanceId));
   // Truthiness, not `length > 0`, to keep Tabletop's `cardPickPool` semantics
   // exactly: an EMPTY filter list has always meant "nothing qualifies", and

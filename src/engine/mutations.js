@@ -334,6 +334,8 @@ const freshOnEntry = (card) => {
     // 0.7.20 ZE — "triggers only once each turn" is a fact about THIS object;
     // a blinked Morbid Opportunist is a new one and may trigger again.
     'oncePerTurnFired',
+    // 0.7.23 ZO — Esix's "first time each turn" is this object's.
+    'esixUsedTurn',
     // 0.7.19 — `timesKicked` is CONSUMED by this entry and must not outlive
     // it. enterBattlefield reads it off the card before this scrub runs and
     // hands it to seedEnterCounters explicitly, which is the only reader.
@@ -1024,6 +1026,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }
           }
 
+          // 0.7.23 ZO — a token COPY enters with what its text says it enters
+          // with (CR 614.1c): four Esix copies of Deep Forest Hermit arrived
+          // with no time counters and would never have vanished. The seeder is
+          // the same one a cast permanent goes through in enterBattlefield;
+          // seeded in place so every later read of `newTokens` sees it.
+          newTokens.forEach((tok, i) => { newTokens[i] = seedEnterCounters(tok); });
           updated[fieldKey] = [...(updated[fieldKey] || []), ...newTokens];
           logs.push(`${destController.toUpperCase()} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.`);
           // 0.6.2 audit — "whenever one or more TOKENS you control enter"
@@ -1363,6 +1371,61 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (amount === 0) break;
           updated.extraLandDrops = { ...(updated.extraLandDrops || {}), [who]: (updated.extraLandDrops?.[who] || 0) + amount };
           logs.push(`${who.toUpperCase()} may play ${amount === 1 ? 'an additional land' : `${amount} additional lands`} this turn.`);
+          break;
+        }
+
+        // 0.7.23 ZO — Esix, Fractal Bloom's replacement, handed over by
+        // replaceMutation with the ORIGINAL token mutation riding along. The
+        // first time has happened whichever way the choice goes, so Esix is
+        // stamped used for the turn first. The AI copies its best creature;
+        // the player is asked through the card-pick channel (both battlefields
+        // — "a creature other than Esix" is anyone's), and declining creates
+        // the printed tokens. A busy channel creates the printed tokens too,
+        // and says so: a replacement that cannot ask must not silently choose.
+        case 'ESIX_REPLACE': {
+          const who = mut.controller || controller;
+          const fKey = fieldKeyFor(who);
+          const key = turnOrdinal(updated);
+          updated[fKey] = (updated[fKey] || []).map(c => c.instanceId === mut.esixId ? { ...c, esixUsedTurn: key } : c);
+          const esix = (updated[fKey] || []).find(c => c.instanceId === mut.esixId);
+          const original = mut.original;
+          const count = original?.amount !== undefined ? original.amount : 1;
+          const candidates = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
+            .filter(c => c.instanceId !== mut.esixId && /creature/i.test(String(c.typeLine || '')));
+          const applyInner = (m) => {
+            const inner = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, [m], who, { ...ctx, resolvingCard: null });
+            updated = inner;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          };
+          const plural = count === 1 ? 'copy' : 'copies';
+          if (!esix || candidates.length === 0) {
+            applyInner(original);
+            break;
+          }
+          if (who === 'ai') {
+            const best = [...candidates].sort((a, b) =>
+              (Number(b.power) || 0) - (Number(a.power) || 0) ||
+              (a.isToken ? 1 : 0) - (b.isToken ? 1 : 0) ||
+              (b.cmc || 0) - (a.cmc || 0))[0];
+            logs.push(`[Replacement] "${esix.name}": AI creates ${count} token ${plural} of "${best.name}" instead of ${count} "${original.name || 'Token'}".`);
+            applyInner({ ...tokenCopySpec(best, { controller: who, amount: count }), esixResolved: true });
+            break;
+          }
+          if (updated.pendingCardPick) {
+            logs.push(`[Replacement] "${esix.name}": another choice is already open — the ${count} "${original.name || 'Token'}" token(s) are created as printed.`);
+            applyInner(original);
+            break;
+          }
+          updated.pendingCardPick = {
+            type: 'cardPick', zone: 'playerBattlefield', zones: ['playerBattlefield', 'aiBattlefield'],
+            candidateIds: candidates.map(c => c.instanceId), count: 1, min: 0,
+            action: 'esixCopy', pickId: generateInstanceId('esix'),
+            label: `choose a creature to copy — ${count} token ${plural} of it instead of ${count} "${original.name || 'Token'}" (Cancel keeps the printed tokens)`,
+            sourceCardName: esix.name,
+            rider: { original }
+          };
+          logs.push(`[Replacement] "${esix.name}": PLAYER may create ${count} token ${plural} of a creature instead of ${count} "${original.name || 'Token'}".`);
           break;
         }
 

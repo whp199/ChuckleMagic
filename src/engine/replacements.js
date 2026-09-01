@@ -1,3 +1,4 @@
+import { turnOrdinal } from './phases';
 // Replacement effects (CR 614). 0.5.0 B1.
 //
 // Deferred from 0.4.0, 0.4.2 and 0.4.3, each time as "structural work that
@@ -113,6 +114,13 @@ export const collectReplacements = (state) => {
   SIDES.forEach(side => {
     (state?.[fieldKeyFor(side)] || []).forEach(source => {
       const text = String(source?.rulesText || '');
+
+      // 0.7.23 ZO — Esix is collected so the applier consults the layer at all
+      // (it skips replaceMutation on a batch with an empty collection); whether
+      // this particular creation is the turn's FIRST is decided live there.
+      if (ESIX_RE.test(text)) {
+        out.push({ id: `${source.instanceId}:esix`, source: source.name, side, event: 'esix', mode: 'ask' });
+      }
 
       const tokenM = text.match(TOKEN_MULTIPLY);
       if (tokenM) {
@@ -353,7 +361,37 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
   return { amount, notes };
 };
 
+// 0.7.23 ZO — Esix, Fractal Bloom: "The first time you would create one or
+// more tokens during each of your turns, you may instead choose a creature
+// other than Esix and create that many tokens that are copies of that
+// creature." A CR 614 replacement with a CHOICE. The layer here cannot ask,
+// so it hands the applier an ESIX_REPLACE that carries the original token
+// mutation: the applier stamps Esix as used for the turn (whether the choice
+// is taken or not — the FIRST time has happened), asks the player through the
+// card-pick channel, or picks for the AI. Reported live: Deep Forest Hermit's
+// four Squirrels arrived with no offer to make them four Hermits.
+const ESIX_RE =
+  /the first time you would create one or more tokens during each of your turns, you may instead choose a creature other than [\w', ]+? and create that many tokens that are copies of that creature/i;
+
+/** The unused Esix on `side`'s battlefield during `side`'s own turn, or null. */
+export const tokenCopyReplacerOf = (state, side) => {
+  if (!state || state.activePlayer !== side) return null;
+  const key = turnOrdinal(state);
+  return (state[fieldKeyFor(side)] || [])
+    .find(c => ESIX_RE.test(String(c?.rulesText || '')) && c.esixUsedTurn !== key) || null;
+};
+
 export const replaceMutation = (state, mut, controller, replacements = null) => {
+  if (mut && mut.type === 'CREATE_TOKEN' && !mut.esixResolved && (mut.amount === undefined || mut.amount > 0)) {
+    const affectedSide = mut.controller || controller;
+    const esix = tokenCopyReplacerOf(state, affectedSide);
+    if (esix) {
+      return {
+        mutation: { type: 'ESIX_REPLACE', esixId: esix.instanceId, controller: affectedSide, original: { ...mut, esixResolved: true } },
+        notes: []
+      };
+    }
+  }
   // Damage-typed mutations (CR 614.6). DAMAGE_CREATURE carries its target on
   // the battlefield; a CHANGE_LIFE is damage ONLY when its emitter tagged it
   // so (`isDamage`) — an untagged life change may be life loss, which no
@@ -574,7 +612,7 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
   return TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
-    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
+    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text);
