@@ -30,6 +30,7 @@ import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activata
 import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
+import AttachmentFan from './AttachmentFan';
 import AttackTargetModal from './AttackTargetModal';
 import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '../engine/targeting';
 import { ownerOf } from '../engine/ownership';
@@ -270,6 +271,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // 0.4.0 W4 — a one-shot "stop asking me until this stack is gone".
   const [passUntilEmpty, setPassUntilEmpty] = useState(false);
+  // 0.7.21 ZI — which permanent's attachments are fanned out (one at a time).
+  const [fannedHostId, setFannedHostId] = useState(null);
 
   // Debug capture. Survives a reload so a bug never has to be reproduced twice.
   const [debugCapture, setDebugCaptureOn] = useState(() => initDebugCapture());
@@ -6130,8 +6133,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const isAttachedAura = (c) => isAura(c) && !!c.attachedTo;
   // Attached equipment nests under its host exactly like an aura
   const isAttachedEquipment = (c) => isEquipment(c) && !!c.attachedTo;
-  const aurasAttachedTo = (battlefield, hostId) =>
-    (battlefield || []).filter(c => (isAttachedAura(c) || isAttachedEquipment(c)) && c.attachedTo === hostId);
+  // 0.7.21 ZI — read across BOTH battlefields: an Aura you put on the
+  // opponent's permanent sits on YOUR battlefield (auras.js), and the host
+  // lane used to look only at its own. The parameter is kept for the four
+  // call sites; the answer no longer depends on it.
+  const aurasAttachedTo = (_battlefield, hostId) =>
+    [...(gameState?.playerBattlefield || []), ...(gameState?.aiBattlefield || [])]
+      .filter(c => (isAttachedAura(c) || isAttachedEquipment(c)) && c.attachedTo === hostId);
+  const sideOfPermanent = (c) =>
+    (gameState?.playerBattlefield || []).some(x => x.instanceId === c?.instanceId) ? 'player' : 'ai';
   // Top-level permanents = everything EXCEPT auras/equipment attached to a host
   const topLevel = (cards) => (cards || []).filter(c => !isAttachedAura(c) && !isAttachedEquipment(c));
 
@@ -6803,12 +6813,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         zone="battlefield"
                       />
                       {attached.length > 0 && (
-                        <span title={attached.map(a => a.name).join(', ')} style={{
-                          position: 'absolute', top: '2px', right: '2px', zIndex: 3,
-                          background: 'rgba(139, 92, 246, 0.9)', color: 'white',
-                          fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
-                          borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
-                        }}>
+                        <span
+                          title={`${attached.map(a => a.name).join(', ')} — click to ${fannedHostId === card.instanceId ? 'collapse' : 'fan out'}`}
+                          onClick={(e) => { e.stopPropagation(); setFannedHostId(prev => (prev === card.instanceId ? null : card.instanceId)); }}
+                          style={{
+                            position: 'absolute', top: '2px', right: '2px', zIndex: 3, cursor: 'pointer',
+                            background: attached.some(a => sideOfPermanent(a) !== sideOfPermanent(card)) ? 'rgba(239, 68, 68, 0.92)' : 'rgba(139, 92, 246, 0.9)',
+                            color: 'white', fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+                            borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+                          }}>
                           ✦{attached.length}
                         </span>
                       )}
@@ -6825,26 +6838,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       )}
                     </div>
                     {/* Attached auras nested beneath the host */}
-                    {attached.map(aura => (
-                      <div key={aura.instanceId}
-                        onClickCapture={(e) => {
-                          if (targeting) {
-                            e.stopPropagation();
-                            handleTargetSelected(aura, 'ai');
-                          }
-                        }}
-                        onMouseEnter={() => setHoveredCard(aura)}
-                        onMouseLeave={() => setHoveredCard(null)}
-                        title={`${aura.name} (enchanting ${card.name})`}
-                        style={{
-                          transform: 'scale(0.42)', transformOrigin: 'top center',
-                          marginTop: '-96px', marginBottom: '-78px', zIndex: 2,
-                          borderRadius: '6px', boxShadow: '0 2px 8px rgba(139,92,246,0.4)',
-                          cursor: targeting ? 'crosshair' : 'default'
-                        }}>
-                        <CardWidget card={aura} onHover={setHoveredCard} canInteract={false} showActionsMenu={false} zone="battlefield" />
-                      </div>
-                    ))}
+                    <AttachmentFan
+                      host={card}
+                      attached={attached}
+                      fanned={fannedHostId === card.instanceId}
+                      onToggle={() => setFannedHostId(prev => (prev === card.instanceId ? null : card.instanceId))}
+                      onHover={setHoveredCard}
+                      targeting={targeting}
+                      onTarget={(aura, side) => handleTargetSelected(aura, side)}
+                      sideOf={sideOfPermanent}
+                    />
                     </div>
                     );
                   })
@@ -6905,12 +6908,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         zone="battlefield"
                       />
                       {attached.length > 0 && (
-                        <span title={attached.map(a => a.name).join(', ')} style={{
-                          position: 'absolute', top: '2px', right: '2px', zIndex: 3,
-                          background: 'rgba(139, 92, 246, 0.9)', color: 'white',
-                          fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
-                          borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
-                        }}>
+                        <span
+                          title={`${attached.map(a => a.name).join(', ')} — click to ${fannedHostId === card.instanceId ? 'collapse' : 'fan out'}`}
+                          onClick={(e) => { e.stopPropagation(); setFannedHostId(prev => (prev === card.instanceId ? null : card.instanceId)); }}
+                          style={{
+                            position: 'absolute', top: '2px', right: '2px', zIndex: 3, cursor: 'pointer',
+                            background: attached.some(a => sideOfPermanent(a) !== sideOfPermanent(card)) ? 'rgba(239, 68, 68, 0.92)' : 'rgba(139, 92, 246, 0.9)',
+                            color: 'white', fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+                            borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+                          }}>
                           ✦{attached.length}
                         </span>
                       )}
@@ -6926,26 +6932,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         </span>
                       )}
                     </div>
-                    {attached.map(aura => (
-                      <div key={aura.instanceId}
-                        onClickCapture={(e) => {
-                          if (targeting) {
-                            e.stopPropagation();
-                            handleTargetSelected(aura, 'ai');
-                          }
-                        }}
-                        onMouseEnter={() => setHoveredCard(aura)}
-                        onMouseLeave={() => setHoveredCard(null)}
-                        title={`${aura.name} (enchanting ${card.name})`}
-                        style={{
-                          transform: 'scale(0.34)', transformOrigin: 'top center',
-                          marginTop: '-110px', marginBottom: '-100px', zIndex: 2,
-                          borderRadius: '6px', boxShadow: '0 2px 8px rgba(139,92,246,0.4)',
-                          cursor: targeting ? 'crosshair' : 'default'
-                        }}>
-                        <CardWidget card={aura} onHover={setHoveredCard} canInteract={false} showActionsMenu={false} zone="battlefield" />
-                      </div>
-                    ))}
+                    <AttachmentFan
+                      host={card}
+                      attached={attached}
+                      fanned={fannedHostId === card.instanceId}
+                      onToggle={() => setFannedHostId(prev => (prev === card.instanceId ? null : card.instanceId))}
+                      onHover={setHoveredCard}
+                      targeting={targeting}
+                      onTarget={(aura, side) => handleTargetSelected(aura, side)}
+                      sideOf={sideOfPermanent}
+                    />
                     </div>
                     );
                   })
@@ -7980,12 +7976,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         zone="battlefield"
                       />
                       {attached.length > 0 && (
-                        <span title={attached.map(a => a.name).join(', ')} style={{
-                          position: 'absolute', top: '2px', right: '2px', zIndex: 3,
-                          background: 'rgba(139, 92, 246, 0.9)', color: 'white',
-                          fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
-                          borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
-                        }}>
+                        <span
+                          title={`${attached.map(a => a.name).join(', ')} — click to ${fannedHostId === card.instanceId ? 'collapse' : 'fan out'}`}
+                          onClick={(e) => { e.stopPropagation(); setFannedHostId(prev => (prev === card.instanceId ? null : card.instanceId)); }}
+                          style={{
+                            position: 'absolute', top: '2px', right: '2px', zIndex: 3, cursor: 'pointer',
+                            background: attached.some(a => sideOfPermanent(a) !== sideOfPermanent(card)) ? 'rgba(239, 68, 68, 0.92)' : 'rgba(139, 92, 246, 0.9)',
+                            color: 'white', fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+                            borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+                          }}>
                           ✦{attached.length}
                         </span>
                       )}
@@ -8001,26 +8000,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         </span>
                       )}
                     </div>
-                    {attached.map(aura => (
-                      <div key={aura.instanceId}
-                        onClickCapture={(e) => {
-                          if (targeting) {
-                            e.stopPropagation();
-                            handleTargetSelected(aura, 'player');
-                          }
-                        }}
-                        onMouseEnter={() => setHoveredCard(aura)}
-                        onMouseLeave={() => setHoveredCard(null)}
-                        title={`${aura.name} (enchanting ${card.name})`}
-                        style={{
-                          transform: 'scale(0.42)', transformOrigin: 'top center',
-                          marginTop: '-96px', marginBottom: '-78px', zIndex: 2,
-                          borderRadius: '6px', boxShadow: '0 2px 8px rgba(139,92,246,0.4)',
-                          cursor: targeting ? 'crosshair' : 'default'
-                        }}>
-                        <CardWidget card={aura} onHover={setHoveredCard} canInteract={false} showActionsMenu={false} zone="battlefield" />
-                      </div>
-                    ))}
+                    <AttachmentFan
+                      host={card}
+                      attached={attached}
+                      fanned={fannedHostId === card.instanceId}
+                      onToggle={() => setFannedHostId(prev => (prev === card.instanceId ? null : card.instanceId))}
+                      onHover={setHoveredCard}
+                      targeting={targeting}
+                      onTarget={(aura, side) => handleTargetSelected(aura, side)}
+                      sideOf={sideOfPermanent}
+                    />
                     </div>
                     );
                   })
@@ -8077,12 +8066,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         zone="battlefield"
                       />
                       {attached.length > 0 && (
-                        <span title={attached.map(a => a.name).join(', ')} style={{
-                          position: 'absolute', top: '2px', right: '2px', zIndex: 3,
-                          background: 'rgba(139, 92, 246, 0.9)', color: 'white',
-                          fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
-                          borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
-                        }}>
+                        <span
+                          title={`${attached.map(a => a.name).join(', ')} — click to ${fannedHostId === card.instanceId ? 'collapse' : 'fan out'}`}
+                          onClick={(e) => { e.stopPropagation(); setFannedHostId(prev => (prev === card.instanceId ? null : card.instanceId)); }}
+                          style={{
+                            position: 'absolute', top: '2px', right: '2px', zIndex: 3, cursor: 'pointer',
+                            background: attached.some(a => sideOfPermanent(a) !== sideOfPermanent(card)) ? 'rgba(239, 68, 68, 0.92)' : 'rgba(139, 92, 246, 0.9)',
+                            color: 'white', fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+                            borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+                          }}>
                           ✦{attached.length}
                         </span>
                       )}
@@ -8098,26 +8090,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         </span>
                       )}
                     </div>
-                    {attached.map(aura => (
-                      <div key={aura.instanceId}
-                        onClickCapture={(e) => {
-                          if (targeting) {
-                            e.stopPropagation();
-                            handleTargetSelected(aura, 'player');
-                          }
-                        }}
-                        onMouseEnter={() => setHoveredCard(aura)}
-                        onMouseLeave={() => setHoveredCard(null)}
-                        title={`${aura.name} (enchanting ${card.name})`}
-                        style={{
-                          transform: 'scale(0.34)', transformOrigin: 'top center',
-                          marginTop: '-110px', marginBottom: '-100px', zIndex: 2,
-                          borderRadius: '6px', boxShadow: '0 2px 8px rgba(139,92,246,0.4)',
-                          cursor: targeting ? 'crosshair' : 'default'
-                        }}>
-                        <CardWidget card={aura} onHover={setHoveredCard} canInteract={false} showActionsMenu={false} zone="battlefield" />
-                      </div>
-                    ))}
+                    <AttachmentFan
+                      host={card}
+                      attached={attached}
+                      fanned={fannedHostId === card.instanceId}
+                      onToggle={() => setFannedHostId(prev => (prev === card.instanceId ? null : card.instanceId))}
+                      onHover={setHoveredCard}
+                      targeting={targeting}
+                      onTarget={(aura, side) => handleTargetSelected(aura, side)}
+                      sideOf={sideOfPermanent}
+                    />
                     </div>
                     );
                   })
