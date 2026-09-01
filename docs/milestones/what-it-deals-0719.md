@@ -142,7 +142,60 @@ Also confirmed and fixed:
 
 ---
 
-## Part 3 — coverage
+## Part 3 — coverage: five clusters, 376 → 411 on the shipping decks
+
+Scoped from the presets' own failure list, clustered by **mechanism** rather
+than by card, and built in dependency order. Every number was re-measured
+against a clean worktree at the parent commit rather than taken from the
+implementing agent's report — the §1 health-table lesson applied to milestone
+claims.
+
+| Cluster | Presets | The real blocker |
+|---|---|---|
+| X-valued effects | 376 → 387 | No closed vocabulary for "X = a count of something" |
+| Alt-cost keywords | 387 → 390 | Cycling was never an activation from HAND |
+| Impulse exile | 390 → 399 | The machinery existed; the ROUTING did not. Planar Portal 43 → 51 |
+| Dice routing | 399 → 404 | The 0.6.2 rung had no cards reaching it, and the blockers were never dice |
+| Count-dependent | 404 → 411 | Two vocabularies that should have been one |
+
+### Three findings about the ENGINE, not about cards
+
+1. **Merging two vocabularies found a bug neither showed alone.** `parseXCount`
+   singularised at parse time with a naive rule — "Elves" → "elve", "Zombies" →
+   "zomby" — nouns matching no type line, a silent false **zero**. Invisible
+   until the CDA parser and the X resolver were forced to share one list. The
+   vocabulary had to live in `statics.js`, the LOWER module: `abilities.js`
+   already imports it, and the other direction is a cycle.
+2. **The sweep finds what tests do not.** Slayers' Stronghold was charging
+   `{R}{W}` and a tap for nothing. Overprotect had no target spec. Bronze
+   Guardian's granted ward was parsed and then dropped, so `wardCost` charged
+   zero. None was the target of any milestone; all three came out of the
+   corpus routing sweep.
+3. **Guiltfeeder had been firing whether or not it was blocked** — no
+   `attackUnblocked` event existed. CR puts that trigger at declare-blockers
+   and this engine has no such emission point, so it fires at the damage step
+   where `blockedBy` is settled for both sides. Stated in-code, not hidden.
+
+### Refusals worth more than the wins
+
+- **Shark Typhoon's cycling half.** It prints `Cycling {X}{1}{U}`; nothing on
+  the activation path asks for X, so shipping it would have charged `{1}{U}`
+  for an `{X}` cost and handed its trigger an unchosen X.
+- **Sewer Nemesis**, whole. Its as-enters "choose a player" tail would make
+  `parseCdaStats` readable for a count that evaluates to null without a stamp —
+  readable-but-unstampable is exactly the state that file exists to refuse.
+- **Demonstrate** (Excavation Technique) is left dead on purpose. Serving it
+  means the engine always declining a printed "may", which is a standing
+  behavioural decision about how games play, not an implementation detail.
+
+### Two cast-time facts that had to be scrubbed, not carried
+
+- **Everflowing Chalice was measured re-earning three charge counters after a
+  blink**, having been cast once. `timesKicked` is consumed by the entry.
+- **`evoked` rides the STACK ITEM, never the card** — the `castPermission`
+  lesson again. A countered evoke never enters, so a card-borne flag would
+  follow it to the graveyard and make any later reanimation sacrifice itself
+  forever.
 
 ### The X cluster
 
@@ -164,21 +217,50 @@ Deferred by design: Steel Hellkite's {X} sweep (needs per-source combat-damage
 turn memory), Crucible of the Spirit Dragon (restricted X mana is a solver
 feature), Shark Typhoon's cycling half.
 
-**Presets 376 → 387 cards**, +18 abilities, no deck moved down — verified
-against a clean worktree at the parent commit rather than self-reported.
+**Presets 376 → 387 cards**, +18 abilities, no deck moved down.
 
 ### The top-1000 instrument, run for the first time
 
 `coverage-report --top 2000` **caps at 1000** (Scryfall's page limit), so the
-play-rate corpus scores **682/1000 cards (68.2%) · 1197/1792 abilities (66.8%)**
-at 0.7.18. Its blocking list is the roadmap, and it paid immediately: rank 15 —
-"if a source you control would deal damage" (Twinflame Tyrant, Fiery
-Emancipation, City on Fire) — was three cards the brand-new damage family
-already had the seam for. **Two scopes, not one:** Twinflame's clause is
-opponent-side only, and reading it as the wider "permanent or player" form
-would multiply a player's damage to their own board.
+play-rate corpus is the top 1000: **682/1000 (68.2%) at 0.7.18 → 689/1000
+(68.9%)**, abilities **1197 → 1231/1790 (68.8%)**.
 
-The next clusters that list names, in its own order: Phyrexian mana, additional
-land drops, "triggers only once each turn", playing lands from the graveyard,
-equipment with protection riders, sorcery-speed activation riders, Auras,
-copy-with-new-targets, and enter-as-a-copy.
+Its blocking list is the roadmap, and it paid immediately: rank 15 — "if a
+source you control would deal damage" (Twinflame Tyrant, Fiery Emancipation,
+City on Fire) — was three cards the brand-new damage family already had the
+seam for. **Two scopes, not one:** Twinflame's clause is opponent-side only,
+and reading it as the wider "permanent or player" form would multiply a
+player's damage to their own board.
+
+**Where to go next, in the list's own order:** Phyrexian mana (6), additional
+land drops (5), "this ability triggers only once each turn" (4), playing lands
+from the graveyard (4), equipment with protection riders (4), sorcery-speed
+activation riders (4), Auras (4), copy-with-new-targets (4), enter-as-a-copy
+(3), the Enduring cycle's "if it was a creature, return it" (3).
+
+**"Triggers only once each turn" is the cheapest of these**, because it also
+blocks Elvish Warmaster and Losheel in the preset decks — a cross-corpus
+cluster pays twice.
+
+---
+
+## Carried, and named rather than buried
+
+- **`resolveScriptedItem` runs twice per non-request resolution**
+  (`Tabletop.jsx`, the probe and then the real call inside `setGameState`), and
+  the probe's state is discarded. Invisible for every rung before this release;
+  for dice it means two rolls are physically generated though only one is ever
+  logged or applied. The dice rung routes around it by putting the roll on the
+  REQUEST. It is the same double-execution shape as the 0.4.0 `shouldPause`
+  race and deserves its own look.
+- **`modalChoice` is not in `pendingDecisionOf`** — a pre-existing gap from
+  0.6.2 G4, now with new users (Reckless Endeavor, Wild Endeavor).
+- **Golbez's 8-artifact rider** needs an afterPick rider on the graveyardPick
+  request.
+- **Etali's window is `endOfTurn`**, the engine's narrowest, standing in for
+  "during resolution" — deliberately more generous than printed.
+- **Chaos Wand does not ask for its target opponent** (two-seat game, one legal
+  choice) and bottoms passed-over cards immediately rather than after the cast.
+- **`attackUnblocked` fires at the damage step**, not declare-blockers, because
+  no such emission point exists. Its emission site is in `Tabletop.jsx` and has
+  no automated test — worth one driven game.

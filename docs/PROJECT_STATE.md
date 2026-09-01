@@ -30,12 +30,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **2871 passed** + 1 expected-fail, 203 files (measured 2026-09-01 on the 0.7.19 tree, not recalled) |
+| `npm test` | **3125 passed** + 1 expected-fail, 212 files (measured 2026-09-01 on the 0.7.19 tree, not recalled) |
 | `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects) |
 | `npm run build` | clean |
-| `coverage-report` (merged playtest decks) | **253/310 cards (81.6%) · 442/580 abilities (76.2%)** |
-| `coverage-report --presets` (the seven shipping decks) | **387/553 cards** — Golgari 67/78, Simic 66/78, Planar Portal 43/75, Draconic Rage 46/75, Lorehold 56/82, Mind Flayarrrs 50/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **682/1000 cards (68.2%) · 1197/1792 abilities (66.8%)** at 0.7.18. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report` (merged playtest decks) | **255/310 cards (82.3%) · 448/579 abilities (77.4%)** |
+| `coverage-report --presets` (the seven shipping decks) | **411/553 cards** — Golgari 70/78, Simic 66/78, Planar Portal 52/75, Draconic Rage 50/75, Lorehold 60/82, Mind Flayarrrs 54/82, Forces 59/83 |
+| `coverage-report --top 2000` (play-rate corpus) | **689/1000 cards (68.9%) · 1231/1790 abilities (68.8%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -1977,6 +1977,39 @@ left the battlefield (now reads the attack-time snapshot, CR 608.2h); the
 and the enactor prompt never said the engine now owns replacement arithmetic,
 so a model that pre-halved its own damage got replaced a SECOND time.
 
+### Coverage: five clusters, 376 → 411 on the shipping decks
+
+Scoped from the presets' own failure list, clustered by MECHANISM rather than
+by card, and built in dependency order. **Every number below was re-measured
+against a clean worktree at the parent commit rather than taken from the
+implementing agent's report.**
+
+| Cluster | Presets | What it really was |
+|---|---|---|
+| X-valued effects | 376 → 387 | One closed six-shape vocabulary; `toMutations` refuses the WHOLE list on an unresolvable X |
+| Alt-cost keywords | 387 → 390 | Cycling/landcycling as activations from hand, multikicker, evoke, Rout's flash line |
+| Impulse exile | 390 → 399 | The machinery mostly existed; the ROUTING did not. Planar Portal 43 → 51 |
+| Dice routing | 399 → 404 | The 0.6.2 rung had no cards reaching it — and the blockers were never the dice |
+| Count-dependent | 404 → 411 | One shared count vocabulary, which is the entry below |
+
+Three findings from these that are about the ENGINE, not about cards:
+
+1. **Merging two vocabularies found a bug neither showed alone.** `parseXCount`
+   singularised at parse time with a naive rule — "Elves" → "elve", "Zombies" →
+   "zomby" — nouns matching no type line, i.e. a silent false ZERO. It only
+   became visible when the CDA parser and the X resolver were made to share
+   one list. The vocabulary lives in `statics.js`, the LOWER module, because
+   `abilities.js` already imports it and the other direction is a cycle.
+2. **A sweep finds what tests do not.** Slayers' Stronghold was charging
+   `{R}{W}` and a tap for nothing; Overprotect was missing its target spec;
+   Bronze Guardian's granted ward was parsed and then dropped so `wardCost`
+   charged zero. None of these were the target of any milestone — all three
+   surfaced from the corpus routing sweep.
+3. **Guiltfeeder had been firing whether or not it was blocked**, because no
+   `attackUnblocked` event existed. CR puts that trigger at declare-blockers;
+   this engine has no such emission point, so it fires at the damage step
+   where `blockedBy` is settled. Stated, not hidden.
+
 ### Coverage: the X cluster
 
 `parseXDescriptor` is one closed six-shape vocabulary (board counts,
@@ -1986,24 +2019,33 @@ with refusal for everything else, and `resolveXAmount` is the one resolver.
 anything emits — a half-resolved X is the partial-claim bug class — while a
 resolved X=0 logs its deliberate nothing.
 
-**Presets 376 → 387 cards** (Simic 63→66, Draconic Rage 44→46, Lorehold 53→56,
-Forces 56→59), +18 abilities, no deck moved down. Verified against a clean
-worktree at the parent commit rather than self-reported.
-
 Deferred by design: Steel Hellkite's {X} sweep (needs per-source combat-damage
 turn memory), Crucible of the Spirit Dragon (restricted X mana is a solver
-feature), Shark Typhoon's cycling half.
+feature), Shark Typhoon's cycling half — which turned out to be a REFUSAL
+worth having: it prints `Cycling {X}{1}{U}` and nothing on the activation path
+asks for X, so shipping it would have charged `{1}{U}` for an `{X}` cost.
 
 ### The top-1000 instrument, run for the first time
 
 `coverage-report --top 2000` caps at Scryfall's 1000-card page limit, so the
-play-rate corpus is now **682/1000 cards (68.2%), 1197/1792 abilities (66.8%)**
-at 0.7.18. Its blocking list is the roadmap, and it immediately paid: the
-cluster at rank 15 — "if a source you control would deal damage" (Twinflame
-Tyrant, Fiery Emancipation, City on Fire) — was three cards the brand-new
-damage family already had the seam for. Two scopes, not one: Twinflame's clause
-is opponent-side only, and reading it as the wider form would multiply a
-player's damage to their own board.
+play-rate corpus is the top 1000: **682/1000 cards (68.2%) at 0.7.18 →
+689/1000 (68.9%), abilities 1197 → 1231/1790 (68.8%)**.
+
+Its blocking list is the roadmap, and it paid immediately: the cluster at rank
+15 — "if a source you control would deal damage" (Twinflame Tyrant, Fiery
+Emancipation, City on Fire) — was three cards the brand-new damage family
+already had the seam for. Two scopes, not one: Twinflame's clause is
+opponent-side only, and reading it as the wider form would multiply a player's
+damage to their own board.
+
+**The next clusters it names, in its own order:** Phyrexian mana (6),
+additional land drops (5), "this ability triggers only once each turn" (4),
+playing lands from the graveyard (4), equipment with protection riders (4),
+sorcery-speed activation riders (4), Auras (4), copy-with-new-targets (4),
+enter-as-a-copy (3), and the Enduring cycle's "if it was a creature, return
+it" (3). Note that "triggers only once each turn" also blocks Elvish Warmaster
+and Losheel in the presets — a cross-corpus cluster, which is the cheapest
+kind.
 
 ---
 
