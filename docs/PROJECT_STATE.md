@@ -29,12 +29,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3217 passed** + 1 expected-fail, 223 files (measured 2026-09-01 on the 0.7.21 tree, not recalled) |
+| `npm test` | **3228 passed** + 1 expected-fail, 225 files (measured 2026-09-01 on the 0.7.22 tree, not recalled) |
 | `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **260/310 cards (83.9%) · 455/579 abilities (78.6%)** |
-| `coverage-report --presets` (the seven shipping decks) | **418/553 cards** — Golgari 71/78, Simic 69/78, Planar Portal 52/75, Draconic Rage 52/75, Lorehold 61/82, Mind Flayarrrs 54/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **703/1000 cards (70.3%) · 1251/1790 abilities (69.9%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report --presets` (the seven shipping decks) | **419/553 cards** — Golgari 71/78, Simic 70/78, Planar Portal 52/75, Draconic Rage 52/75, Lorehold 61/82, Mind Flayarrrs 54/82, Forces 59/83 |
+| `coverage-report --top 2000` (play-rate corpus) | **707/1000 cards (70.7%) · 1256/1790 abilities (70.2%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -2116,6 +2116,23 @@ abilities; nine rows moved, all gains.
 
 ---
 
+## 2ah. 0.7.22 — "Your Turn" — SHIPPED 2026-09-01 (v0.7.22)
+
+Record in `docs/milestones/your-turn-0722.md`, prefixes ZM–ZN. **ZN** — with
+the main-phase stops off, the loop auto-passed the player's own main phase
+("no stop set for main1"); a turn-based window with something to do holds
+now whatever the toggle says (`turnActionAvailable`: a land to play, a spell
+payable at any speed, an ability at any speed, a creature that can attack).
+**ZM** — "You may play lands from your graveyard" at every land-play surface.
+The two long-term goals are written down and sized in §5a. Presets 418 → 419,
+top-1000 703 → 707 / 1251 → 1256 abilities.
+
+### The rule this release adds
+
+- A stop setting is a preference about EMPTY windows; a window with something to do is the player's.
+
+---
+
 ## 3. What is real now (and what still isn't)
 
 ### Fixed in 0.4.0
@@ -2311,6 +2328,15 @@ time to find.
    through a permission the author does not hold.
 
 ## 5. Roadmap
+
+**0.7.22 "Your Turn" — SHIPPED 2026-09-01. Record in
+`docs/milestones/your-turn-0722.md`, prefixes ZM–ZN.** The stop toggles no
+longer pass a turn that has a play in it; lands from the graveyard. **Next:**
+the AI-in-the-human-seat harness (§5a, first of the two long-term goals),
+then the coverage clusters still open: Phyrexian mana (6), equipment with
+protection riders (4), Auras granting quoted TRIGGERS (Bear Umbra, Combat
+Research), copy-with-new-targets (4), enter-as-a-copy (3), the Enduring
+cycle (3), Wild Growth, Bloom Tender.
 
 **0.7.21 "Silenced" — SHIPPED 2026-09-01. Record in
 `docs/milestones/silenced-0721.md`, prefixes ZH–ZL.** Transform Auras (the

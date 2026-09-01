@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-01 at v0.7.21 "Silenced".**
+**Written 2026-09-01 at v0.7.22 "Your Turn".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -19,9 +19,9 @@ npm test && npm run lint && npm run build
 ```
 
 **Baseline to beat:** merged **260**/310 cards (83.9%) · **455**/579 abilities
-(78.6%); presets **418**/553; top-1000 **703**/1000 cards · **1251**/1790
-abilities. Suite: **3217 + 1 expected fail, 223 files**. Lint: 0 errors, 2
-standing warnings. Measured after ZL, not recalled.
+(78.6%); presets **419**/553; top-1000 **707**/1000 cards · **1256**/1790
+abilities. Suite: **3228 + 1 expected fail, 225 files**. Lint: 0 errors, 2
+standing warnings. Measured after ZN, not recalled.
 
 ---
 
@@ -162,6 +162,9 @@ New in 0.7.20, each earned:
 - **THE MAY-HANDLER RUNS BEFORE THE TEMPLATES.** A template anchored on
   `^you may …` never sees the sentence; write `^(?:you may )?…` and decide
   whether the atom is a real decision (most are) or permission (Explore).
+- **A STOP SETTING IS A PREFERENCE ABOUT EMPTY WINDOWS.** With the main-phase
+  toggles off the loop passed the player's own main phase away. Any new
+  turn-based window must ask `turnActionAvailable` before the toggle.
 - **A COLON INSIDE QUOTES IS NOT A COST COLON.** Both clause splitters refused
   Imprisoned in the Moon's and Chromatic Lantern's sentences as activated
   abilities for years; they mask quoted text now. Any new splitter must too.
