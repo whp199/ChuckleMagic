@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-01 at v0.7.20 "Declared".**
+**Written 2026-09-01 at v0.7.21 "Silenced".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -18,10 +18,10 @@ npm run coverage-report -- --top 2000
 npm test && npm run lint && npm run build
 ```
 
-**Baseline to beat:** merged **257**/310 cards (82.9%) · **450**/579 abilities
-(77.7%); presets **416**/553; top-1000 **701**/1000 cards · **1246**/1790
-abilities. Suite: **3189 + 1 expected fail, 219 files**. Lint: 0 errors, 2
-standing warnings. Measured after ZG, not recalled.
+**Baseline to beat:** merged **260**/310 cards (83.9%) · **455**/579 abilities
+(78.6%); presets **418**/553; top-1000 **703**/1000 cards · **1251**/1790
+abilities. Suite: **3217 + 1 expected fail, 223 files**. Lint: 0 errors, 2
+standing warnings. Measured after ZL, not recalled.
 
 ---
 
@@ -96,9 +96,10 @@ need wine on PATH (`/etc/eselect/wine/bin`).
 
 **(a) The coverage clusters PROJECT_STATE §5 names**, from the top-1000
 blocking list: Phyrexian mana (6), lands from the graveyard (4), equipment with
-protection riders (4), Auras granting quoted triggers (4 — the playtest corpus's
-largest blocker too), copy-with-new-targets (4), enter-as-a-copy (3), the
-Enduring cycle (3), Panharmonicon. **Measure each before building** (`--json`,
+protection riders (4), Auras granting quoted TRIGGERS (Bear Umbra, Combat
+Research — a pseudo-listener per host on the bus; the statics record from ZH
+is the model), copy-with-new-targets (4), enter-as-a-copy (3), the Enduring
+cycle (3), Wild Growth's mana trigger, Bloom Tender's colour count. **Measure each before building** (`--json`,
 diff `perCard` rows against a clean worktree at the parent commit — the recipe
 in §5 below found 17 gains and 0 losses this release, in one command).
 
@@ -155,6 +156,12 @@ New in 0.7.20, each earned:
 - **THE MAY-HANDLER RUNS BEFORE THE TEMPLATES.** A template anchored on
   `^you may …` never sees the sentence; write `^(?:you may )?…` and decide
   whether the atom is a real decision (most are) or permission (Explore).
+- **A COLON INSIDE QUOTES IS NOT A COST COLON.** Both clause splitters refused
+  Imprisoned in the Moon's and Chromatic Lantern's sentences as activated
+  abilities for years; they mask quoted text now. Any new splitter must too.
+- **NEVER `pkill -f` A PATTERN IN YOUR OWN COMMAND LINE.** It matched the shell
+  running it and killed the commit mid-way (exit 144); the tree was intact,
+  the commits were not. Kill by pid from `ss -ltnp`.
 - **A COMPILED TRIGGER RESOLVES INLINE, NOT ON THE STACK.** A test asserting
   "the trigger is on the stack after declaration" was wrong for a readable
   trigger; assert the effect's ORDER against the declaration instead.
@@ -217,6 +224,9 @@ the "Discard (n / n)" button); restart the dev server before any UI A/B.
 
 ## 7. Known-and-deliberate, so nobody "fixes" them
 
+- **A transformed permanent keeps its printed image and menu**; only the engine
+  knows it is a land now. The fan's red badge is the cue. A "transformed" chip
+  on the card is a reasonable next UI touch.
 - **The AI's declare-attackers window stays turn-based for the whole step**
   (`hasTurnBasedAction`, `side === 'ai'`). Its queue owns it; flipping it
   mid-queue would let the loop pass for the AI while it is still deciding.
