@@ -6,10 +6,9 @@
 // Every oracle string is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
-import { matchEffect, getEffectTargetSpec } from '../effects';
+import { getEffectTargetSpec } from '../effects';
 import { emitEvent } from '../events';
 import { resolveScriptedItem } from '../resolution';
-import { applyMutations } from '../mutations';
 import { progressPhase } from '../../services/gameEngine';
 
 const card = (name, typeLine, rulesText, over = {}) => ({
