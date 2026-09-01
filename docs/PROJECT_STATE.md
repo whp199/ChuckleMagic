@@ -29,12 +29,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3125 passed** + 1 expected-fail, 212 files (measured 2026-09-01 on the 0.7.19 tree, not recalled) |
+| `npm test` | **3189 passed** + 1 expected-fail, 219 files (measured 2026-09-01 on the 0.7.20 tree, not recalled) |
 | `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects) |
 | `npm run build` | clean |
-| `coverage-report` (merged playtest decks) | **255/310 cards (82.3%) · 448/579 abilities (77.4%)** |
-| `coverage-report --presets` (the seven shipping decks) | **411/553 cards** — Golgari 70/78, Simic 66/78, Planar Portal 52/75, Draconic Rage 50/75, Lorehold 60/82, Mind Flayarrrs 54/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **689/1000 cards (68.9%) · 1231/1790 abilities (68.8%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report` (merged playtest decks) | **257/310 cards (82.9%) · 450/579 abilities (77.7%)** |
+| `coverage-report --presets` (the seven shipping decks) | **416/553 cards** — Golgari 71/78, Simic 69/78, Planar Portal 52/75, Draconic Rage 51/75, Lorehold 60/82, Mind Flayarrrs 54/82, Forces 59/83 |
+| `coverage-report --top 2000` (play-rate corpus) | **701/1000 cards (70.1%) · 1246/1790 abilities (69.6%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -2048,6 +2048,44 @@ kind.
 
 ---
 
+## 2af. 0.7.20 — "Declared" — SHIPPED 2026-09-01 (v0.7.20)
+
+Record in `docs/milestones/declared-0720.md`, prefixes ZA–ZG. One live bug
+report (three rules failures) plus four coverage clusters scoped from the
+play-rate corpus's own blocking list.
+
+**The three reports.** The crew picker summed PRINTED power while the validator
+read through statics (a 0/0 with two counters could not crew) — one shared
+`crewPowerOf`. Kefka's "then you draw a card for each card type among cards
+discarded this way" went to the LLM whole, which could not know what the player
+would pitch — the count is the APPLIER's now, parked on the open discard request
+until the choice is made. And attackers were declared one click at a time, each
+tapping, taxing and triggering before the next — `engine/attackers.js` is the
+one declaration (CR 508.1) for the player's handlers and the AI executor, the
+Swords button marks, Confirm declares, "one or more creatures attack" fires once
+per declaration, and nobody has priority in the step until it is made.
+
+**The step that had never existed.** Beginning of combat was walked over by the
+combat auto-advance timer 350ms after the loop announced a stop there — every
+beginCombat stop since 0.4.0. It stops now for a crewable Vehicle or a manland
+(Arena's behaviour), it is in the stop settings, and the timer asks
+`shouldStop` first.
+
+**The clusters** (ZD land drops, ZE once-per-turn, ZF drain-gain + devotion, ZG
+spell decisions): merged 255 → 257, presets 411 → 416, top-1000 689 → 701 cards
+and 1231 → 1246 abilities, 17 rows moved and none lost. Found underneath ZF:
+"loses X life" built `-('X')` = NaN and the emitter dropped it silently.
+
+### The rules this release adds
+
+- A turn-based action is ONE action; a UI that performs it piecemeal performs it wrong.
+- A step the player is stopped in is not empty ceremony: every step-walking timer asks `shouldStop`.
+- An amount that depends on a choice not yet made is the applier's, and it waits on the request.
+- A "may" that is pure permission is not a decision.
+- `toCount('X')` returns the STRING 'X'; arithmetic on it is NaN and NaN is silence.
+
+---
+
 ## 3. What is real now (and what still isn't)
 
 ### Fixed in 0.4.0
@@ -2243,6 +2281,24 @@ time to find.
    through a permission the author does not hold.
 
 ## 5. Roadmap
+
+**0.7.20 "Declared" — SHIPPED 2026-09-01. Record in
+`docs/milestones/declared-0720.md`, milestone prefixes ZA–ZG.** Three reported
+rules failures (crew power, Kefka's deferred draw, attackers declared as one
+turn-based action with the beginning-of-combat stop that had never held) and
+four play-rate clusters (land drops, "triggers only once each turn", drain-gain
+with devotion, the two spell decisions). Top-1000 689 → 701 cards.
+
+**Next clusters, from the top-1000 blocking list after this release:**
+Phyrexian mana (6), "may play lands from your graveyard" (4), equipment with
+protection riders (4), Auras granting quoted triggers (4 — Bear Umbra, Combat
+Research, Security Bypass in the playtest corpus), copy-with-new-targets (4),
+enter-as-a-copy (3), the Enduring cycle (3), "this spell costs {M} less" (3),
+Panharmonicon (the funnel exists; it needs the event type at
+`applyTriggerTimes`). The most-played still-dead cards, in play order:
+Deflecting Swat, Chromatic Lantern, The One Ring, Teferi's Protection, Mana
+Drain, Black Market Connections, Chrome Mox, Wild Growth, Rhythm of the Wild,
+Sensei's Divining Top.
 
 **0.7.18 "What It Covers" — SHIPPED 2026-08-31. Record in
 `docs/milestones/what-it-covers-0718.md`, milestone prefixes ZS–ZU.** No engine
