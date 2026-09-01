@@ -274,6 +274,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const [passUntilEmpty, setPassUntilEmpty] = useState(false);
   // 0.7.21 ZI — which permanent's attachments are fanned out (one at a time).
   const [fannedHostId, setFannedHostId] = useState(null);
+  // 0.7.23 ZR — which identical-permanent stack is fanned out into its members
+  // (Arena's tap: attack with some, block with some, tap some).
+  const [fannedStackId, setFannedStackId] = useState(null);
 
   // Debug capture. Survives a reload so a bug never has to be reproduced twice.
   const [debugCapture, setDebugCaptureOn] = useState(() => initDebugCapture());
@@ -6803,7 +6806,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   // to draw (services/stackPermanents.js); a stack is a VIEW,
                   // so every interaction below still resolves to one real card.
                   stackPermanents(filterBattlefield(topLevel(aiBattlefield), false), aiBattlefield)
-                    .map(({ rep: card, count: stackCount }) => {
+                    .flatMap(({ rep, count: stackCount, members: stackMembers }) => (fannedStackId === rep.instanceId ? stackMembers : [rep]).map((card, fanIndex) => {
                     const attached = aurasAttachedTo(aiBattlefield, card.instanceId);
                     return (
                     <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -6852,15 +6855,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           ✦{attached.length}
                         </span>
                       )}
-                      {stackCount > 1 && (
-                        <span title={`${stackCount} identical tokens — click to act on one; it peels off the stack`} style={{
+                      {stackCount > 1 && fannedStackId !== rep.instanceId && (
+                        <span onClick={(e) => { e.stopPropagation(); setFannedStackId(rep.instanceId); }} title={`${stackCount} identical tokens — click to fan them out and act on any of them`} style={{
                           position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
                           background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
                           fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
                           borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
-                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', pointerEvents: 'none'
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', cursor: 'pointer'
                         }}>
                           x{stackCount}
+                        </span>
+                      )}
+                      {fannedStackId === rep.instanceId && fanIndex === 0 && (
+                        <span
+                          onClick={(e) => { e.stopPropagation(); setFannedStackId(null); }}
+                          title={`Collapse the ${stackCount} identical permanents back into a stack`}
+                          style={{
+                            position: 'absolute', bottom: '2px', left: '2px', zIndex: 3, cursor: 'pointer',
+                            background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                            fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+                            borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+                            boxShadow: '0 1px 4px rgba(0,0,0,0.7)'
+                          }}>
+                          ▲ x{stackCount}
                         </span>
                       )}
                     </div>
@@ -6877,7 +6894,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     />
                     </div>
                     );
-                  })
+                  }))
                 )}
               </div>
 
@@ -6898,7 +6915,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   // showing one fact. Tapping one splits it, because `tapped`
                   // is a field.
                   stackPermanents(filterBattlefield(topLevel(aiBattlefield), true), aiBattlefield)
-                    .map(({ rep: card, count: stackCount }) => {
+                    .flatMap(({ rep, count: stackCount, members: stackMembers }) => (fannedStackId === rep.instanceId ? stackMembers : [rep]).map((card, fanIndex) => {
                     const attached = aurasAttachedTo(aiBattlefield, card.instanceId);
                     return (
                     <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -6947,15 +6964,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           ✦{attached.length}
                         </span>
                       )}
-                      {stackCount > 1 && (
-                        <span title={`${stackCount} identical permanents — act on one and it peels off the stack`} style={{
+                      {stackCount > 1 && fannedStackId !== rep.instanceId && (
+                        <span onClick={(e) => { e.stopPropagation(); setFannedStackId(rep.instanceId); }} title={`${stackCount} identical permanents — click to fan them out`} style={{
                           position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
                           background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
                           fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
                           borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
-                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', pointerEvents: 'none'
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', cursor: 'pointer'
                         }}>
                           x{stackCount}
+                        </span>
+                      )}
+                      {fannedStackId === rep.instanceId && fanIndex === 0 && (
+                        <span
+                          onClick={(e) => { e.stopPropagation(); setFannedStackId(null); }}
+                          title={`Collapse the ${stackCount} identical permanents back into a stack`}
+                          style={{
+                            position: 'absolute', bottom: '2px', left: '2px', zIndex: 3, cursor: 'pointer',
+                            background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                            fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+                            borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+                            boxShadow: '0 1px 4px rgba(0,0,0,0.7)'
+                          }}>
+                          ▲ x{stackCount}
                         </span>
                       )}
                     </div>
@@ -6971,7 +7002,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     />
                     </div>
                     );
-                  })
+                  }))
                 )}
               </div>
             </div>
@@ -7959,13 +7990,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 ) : (
                   // 0.7.13 — see the AI lane above; same pure grouping.
                   stackPermanents(filterBattlefield(topLevel(playerBattlefield), false), playerBattlefield)
-                    .map(({ rep: card, count: stackCount, members: stackMembers }) => {
+                    .flatMap(({ rep, count: stackCount, members: stackMembers }) => (fannedStackId === rep.instanceId ? stackMembers : [rep]).map((card, fanIndex) => {
                     const attached = aurasAttachedTo(playerBattlefield, card.instanceId);
                     return (
                     <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                     <div
                       data-cm-card={card.instanceId}
-                      onPointerDown={(e) => beginCardDrag(e, card, 'nonland', stackMembers.map(m => m.instanceId))}
+                      onPointerDown={(e) => beginCardDrag(e, card, 'nonland', (fannedStackId === rep.instanceId ? [card.instanceId] : stackMembers.map(m => m.instanceId)))}
                       onClickCapture={(e) => {
                         if (suppressDragClickRef.current) {
                           suppressDragClickRef.current = false;
@@ -8015,15 +8046,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           ✦{attached.length}
                         </span>
                       )}
-                      {stackCount > 1 && (
-                        <span title={`${stackCount} identical tokens — click to act on one; it peels off the stack`} style={{
+                      {stackCount > 1 && fannedStackId !== rep.instanceId && (
+                        <span onClick={(e) => { e.stopPropagation(); setFannedStackId(rep.instanceId); }} title={`${stackCount} identical tokens — click to fan them out and act on any of them`} style={{
                           position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
                           background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
                           fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
                           borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
-                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', pointerEvents: 'none'
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', cursor: 'pointer'
                         }}>
                           x{stackCount}
+                        </span>
+                      )}
+                      {fannedStackId === rep.instanceId && fanIndex === 0 && (
+                        <span
+                          onClick={(e) => { e.stopPropagation(); setFannedStackId(null); }}
+                          title={`Collapse the ${stackCount} identical permanents back into a stack`}
+                          style={{
+                            position: 'absolute', bottom: '2px', left: '2px', zIndex: 3, cursor: 'pointer',
+                            background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                            fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+                            borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+                            boxShadow: '0 1px 4px rgba(0,0,0,0.7)'
+                          }}>
+                          ▲ x{stackCount}
                         </span>
                       )}
                     </div>
@@ -8039,7 +8084,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     />
                     </div>
                     );
-                  })
+                  }))
                 )}
               </div>
 
@@ -8063,13 +8108,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 ) : (
                   // 0.7.13 — see the AI land lane above.
                   stackPermanents(filterBattlefield(topLevel(playerBattlefield), true), playerBattlefield)
-                    .map(({ rep: card, count: stackCount, members: stackMembers }) => {
+                    .flatMap(({ rep, count: stackCount, members: stackMembers }) => (fannedStackId === rep.instanceId ? stackMembers : [rep]).map((card, fanIndex) => {
                     const attached = aurasAttachedTo(playerBattlefield, card.instanceId);
                     return (
                     <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                     <div
                       data-cm-card={card.instanceId}
-                      onPointerDown={(e) => beginCardDrag(e, card, 'land', stackMembers.map(m => m.instanceId))}
+                      onPointerDown={(e) => beginCardDrag(e, card, 'land', (fannedStackId === rep.instanceId ? [card.instanceId] : stackMembers.map(m => m.instanceId)))}
                       onClickCapture={(e) => {
                         if (suppressDragClickRef.current) {
                           suppressDragClickRef.current = false;
@@ -8105,15 +8150,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           ✦{attached.length}
                         </span>
                       )}
-                      {stackCount > 1 && (
-                        <span title={`${stackCount} identical permanents — act on one and it peels off the stack`} style={{
+                      {stackCount > 1 && fannedStackId !== rep.instanceId && (
+                        <span onClick={(e) => { e.stopPropagation(); setFannedStackId(rep.instanceId); }} title={`${stackCount} identical permanents — click to fan them out`} style={{
                           position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
                           background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
                           fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
                           borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
-                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', pointerEvents: 'none'
+                          boxShadow: '0 1px 4px rgba(0,0,0,0.7)', cursor: 'pointer'
                         }}>
                           x{stackCount}
+                        </span>
+                      )}
+                      {fannedStackId === rep.instanceId && fanIndex === 0 && (
+                        <span
+                          onClick={(e) => { e.stopPropagation(); setFannedStackId(null); }}
+                          title={`Collapse the ${stackCount} identical permanents back into a stack`}
+                          style={{
+                            position: 'absolute', bottom: '2px', left: '2px', zIndex: 3, cursor: 'pointer',
+                            background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                            fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+                            borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+                            boxShadow: '0 1px 4px rgba(0,0,0,0.7)'
+                          }}>
+                          ▲ x{stackCount}
                         </span>
                       )}
                     </div>
@@ -8129,7 +8188,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     />
                     </div>
                     );
-                  })
+                  }))
                 )}
               </div>
             </div>
