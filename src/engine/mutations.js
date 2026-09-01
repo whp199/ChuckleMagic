@@ -857,6 +857,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        case 'ADD_END_STEP': {
+          // 0.7.19 — Y'shtola Rhul: "there is an additional end step after
+          // this step." A pending count on state; progressPhase consumes it
+          // instead of wrapping the turn. Routed through the one applier so
+          // it sits behind the CR 614 layer like every other mutation.
+          updated.extraEndSteps = (updated.extraEndSteps || 0) + 1;
+          logs.push('[Turn] An additional end step is created after this one.');
+          break;
+        }
+
         case 'CHANGE_LIFE': {
           const { target, amount } = mut;
           if (!target || !amount) break;

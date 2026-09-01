@@ -13,7 +13,7 @@
 //                                       (graveyard/battlefield fallback)
 
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
-import { matchEffect } from './effects';
+import { matchEffect, getEffectTargetSpec } from './effects';
 import {
   toMutations, compiledSpellEffects, soleSearchSpec, matchesSearchFilter,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
@@ -529,8 +529,51 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Scripted effect?
   const entry = matchEffect(card);
   if (entry) {
+    // 0.7.19 — an entry that resolves a TRIGGER wrapper by TARGET must get
+    // the target ASKED, not resolve with null. Reported live: Y'shtola's
+    // end-step blink logged "no target to blink" on a board full of legal
+    // creatures, because this rung sits ABOVE the Tabletop ask-flow and
+    // consumed the wrapper before the flow could arm. Opt-in per entry
+    // (`asksTriggerTarget`) so no other entry's resolution order moves.
+    let askItem = item;
+    if (card.isTrigger && entry.asksTriggerTarget) {
+      const spec = getEffectTargetSpec(card);
+      if (spec) {
+        const original = card.originalCard || card;
+        const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+        const sideOfId = (id) => (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player' : 'ai';
+        let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+        if (targetId) {
+          const target = everywhere.find(c => c.instanceId === targetId);
+          if (!target || !spec.legal(target) ||
+              (spec.side === 'own' && sideOfId(targetId) !== controller) ||
+              !canTarget(original, controller, target, sideOfId(targetId), computeStatics(state))) {
+            targetId = null;
+          }
+        }
+        if (!targetId && controller !== 'player') {
+          const pool = spec.side === 'own'
+            ? (controller === 'player' ? state.playerBattlefield : state.aiBattlefield) || []
+            : everywhere;
+          const trigStatics = computeStatics(state);
+          const pick = pool.find(c => spec.legal(c) &&
+            canTarget(original, controller, c, sideOfId(c.instanceId), trigStatics));
+          if (pick) targetId = pick.instanceId;
+        }
+        if (!targetId && controller === 'player' && !ctx.skipTargeting) {
+          // The Tabletop ask-flow owns the question: it arms click-to-target,
+          // stamps targetCardId on the item, and re-enters this rung. Esc
+          // arrives as ctx.skipTargeting and falls through to an honest
+          // no-target resolution.
+          return { handled: false };
+        }
+        if (targetId && targetId !== (item.targetCardIds?.[0] || item.targetCardId)) {
+          askItem = { ...item, targetCardId: targetId };
+        }
+      }
+    }
     // Probe without mutating: requests mean the UI must gather input first
-    const result = entry.resolve({ state, item, controller, ctx });
+    const result = entry.resolve({ state, item: askItem, controller, ctx });
     if (result.requests && result.requests.length > 0) {
       return { handled: true, requests: result.requests };
     }

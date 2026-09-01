@@ -237,6 +237,27 @@ export const progressPhase = (state) => {
   
   let updatedState = { ...state };
 
+  // 0.7.19 — an additional end step (Y'shtola Rhul: "there is an additional
+  // end step after this step"). Consumed FIRST on the way out of the last
+  // step: the turn does NOT wrap, so until-end-of-turn effects, control
+  // reversion and the exile-window sweeps stay live through the extra step
+  // and run when the turn really ends. `endStepOrdinal` re-keys the
+  // once-per-step trigger latch (so beginning-of-end-step triggers fire
+  // again) and answers "is it the first end step of the turn".
+  if (nextIndex >= phaseOrder.length && (state.extraEndSteps || 0) > 0) {
+    return {
+      ...state,
+      currentPhase: 'end',
+      extraEndSteps: state.extraEndSteps - 1,
+      endStepOrdinal: (state.endStepOrdinal || 1) + 1,
+      priorityPlayer: stepGrantsPriority('end') ? state.activePlayer : null,
+      passedInSuccession: 0,
+      logHistory: [...state.logHistory,
+        '--- Additional end step ---',
+        `${state.activePlayer.toUpperCase()} entering END Phase (additional).`]
+    };
+  }
+
   if (nextIndex >= phaseOrder.length) {
     // End of turn, switch players
     nextIndex = 0;
@@ -323,6 +344,10 @@ export const progressPhase = (state) => {
     // condition Spectacle and Theater of Horrors read. Cleared with the turn,
     // like the two counters above it.
     updatedState.lifeLostThisTurn = { player: 0, ai: 0 };
+    // 0.7.19 — defensive reset: nothing about extra end steps may leak into
+    // the next turn. (JSON drops the undefined on save.)
+    updatedState.extraEndSteps = 0;
+    updatedState.endStepOrdinal = undefined;
     
     newLogs.push(`--- Turn ${nextTurnNumber}: ${nextActivePlayer.toUpperCase()}'s Turn ---`);
   }

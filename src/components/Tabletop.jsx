@@ -671,8 +671,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
    *     scan re-pushes them on every attempt and the step never ends.
    *     `phaseTriggersFiredFor` is that latch, keyed so it self-invalidates.
    */
+  // 0.7.19 — a SECOND end step in the same turn (Y'shtola Rhul) must get a
+  // fresh key or its beginning-of-end-step triggers are latched out, which
+  // from the table looks identical to never firing. The FIRST instance keeps
+  // the legacy key shape on purpose: a save latched mid-end-step under the
+  // old format still matches on resume (no double-fire).
   const stepTriggerKey = (s) =>
-    `${s?.turnNumber}:${s?.activePlayer}:${normalizeStep(s?.currentPhase)}`;
+    `${s?.turnNumber}:${s?.activePlayer}:${normalizeStep(s?.currentPhase)}${
+      normalizeStep(s?.currentPhase) === 'end' && (s?.endStepOrdinal || 1) > 1
+        ? `:${s.endStepOrdinal}` : ''}`;
 
   // 0.6.0 E8c review — the game-state decision requests hold MORE than the
   // step funnel: stack resolution, priority passing, the automation effects
@@ -796,7 +803,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // already knows both sides: the AI sheds deterministically, the player
     // gets the picker via `pendingDiscardRequest`.
     const cleanupThenProgress = (s) => {
-      if (event === 'endStep') {
+      // 0.7.19 — with an additional end step pending, the CR 514.1 discard
+      // belongs to the LAST end step, not this one; progressPhase will bring
+      // the turn back into 'end' and this funnel runs the discard then.
+      if (event === 'endStep' && (s.extraEndSteps || 0) === 0) {
         const excess = cleanupDiscardCount(s, s.activePlayer);
         if (excess > 0) {
           let next = applyMutations(
@@ -1668,6 +1678,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Resolution-time targeting: a player trigger picked its target — store it
     // on the stack item and resume resolution (the enactor reads it from there)
     if (targeting.resolveItem) {
+      // 0.7.19 — validate the click against the entry's own spec (the
+      // Y'shtola fix): "exile target creature YOU CONTROL" must refuse an
+      // AI permanent. This branch used to store any click unchecked.
+      const wrapperCard = targeting.resolveItem.card;
+      const rtSpec = wrapperCard ? getEffectTargetSpec(wrapperCard) : null;
+      if (rtSpec) {
+        if (!rtSpec.legal(targetCard)) {
+          notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${rtSpec.hint}.`);
+          return;
+        }
+        if (rtSpec.side === 'own' && targetSide !== 'player') {
+          notifyRule(`That ability targets ${rtSpec.hint} — choose one of your own.`);
+          return;
+        }
+      }
       setTargeting(null);
       completeTargeting(targeting, targetCard);
       return;

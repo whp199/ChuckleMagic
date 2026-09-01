@@ -598,6 +598,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_HIDEAWAY_CAST  added by 0.7.7 H2, and the ONE thing the prompt
       //                      already tells the model it may never do — grant
       //                      permission to play an exiled card
+      //   ADD_END_STEP       turn structure is the engine's alone (0.7.19,
+      //                      Y'shtola's named registry entry emits it); a
+      //                      model minting extra steps would let one bad
+      //                      resolution rewrite the turn
 
       // 0.7.10 Y1 — ANIMATE_PERMANENT. Bounded the way DAMAGE_CREATURE below
       // is: every id must be a real permanent on a real battlefield, and the

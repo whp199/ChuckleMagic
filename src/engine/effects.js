@@ -366,6 +366,25 @@ const conditionNotMetLine = (source, cond) => ({
 });
 
 /**
+ * Per-card narrowing for the blink family: "exile target creature YOU
+ * CONTROL" (Y'shtola Rhul) must not offer the whole board. An unreadable
+ * qualifier tail narrows to the controller's own side rather than widening.
+ * `side: 'own'` is enforced by the callers that know sides (the trigger
+ * resolution rung and the click validation).
+ */
+const blinkSpecFor = (card) => {
+  const source = card?.originalCard || card;
+  const text = String(source?.rulesText || '');
+  const own = /target (?:[\w-]+ )?(?:creature|permanent)[^.]{0,40}?you control/i.test(text);
+  const wantCreature = /target (?:[\w-]+ )?creature\b/i.test(text);
+  return {
+    legal: (c) => !!c && (!wantCreature || /creature/i.test(String(c.typeLine || ''))),
+    hint: `${wantCreature ? 'a creature' : 'a permanent'}${own ? ' you control' : ''}`,
+    ...(own ? { side: 'own' } : {})
+  };
+};
+
+/**
  * 0.7.0 P2 — the non-wrapper type gate 0.6.0 E2 gave `reanimate`, extracted so
  * its three siblings stop being the only entries without it.
  *
@@ -1337,6 +1356,51 @@ export const EFFECT_REGISTRY = [
   },
 
   {
+    id: 'yshtola-extra-end-step',
+    // Y'shtola Rhul: "At the beginning of your end step, exile target
+    // creature you control, then return it to the battlefield under its
+    // owner's control. Then if it's the first end step of the turn, there is
+    // an additional end step after this step."
+    //
+    // A NAMED entry ABOVE 'blink' (matchEffect is first-match), because blink
+    // was swallowing the additional-end-step sentence silently — reported
+    // live, together with the trigger resolving with no target ever asked.
+    // The extra step is granted only when the blink actually resolves (a
+    // trigger whose target is gone does not resolve, CR 608.2b), and only on
+    // the first end step of the turn, read from `endStepOrdinal` at
+    // resolution time.
+    asksTriggerTarget: true,
+    match: (card) => {
+      if (!scriptedSpellShapeOk(card)) return false;
+      const source = card?.originalCard || card;
+      const text = String(source?.rulesText || '');
+      return /there is an additional end step after this step/i.test(text) && BLINK_RE.test(text);
+    },
+    targetSpecFor: (card) => blinkSpecFor(card),
+    resolve: ({ state, item }) => {
+      const source = item.card?.originalCard || item.card;
+      const targetId = item.targetCardIds?.[0] || item.targetCardId;
+      const all = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+      const target = all.find(c => c.instanceId === targetId);
+      if (!target) {
+        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no target to blink.` }] };
+      }
+      const owner = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+      const firstEndStep = (state.endStepOrdinal || 1) === 1;
+      return {
+        mutations: [
+          { type: 'LOG_MESSAGE', message: `"${source.name}" blinks "${target.name}" — it leaves and returns.` },
+          { type: 'MOVE_CARD', cardId: targetId, to: 'exile', controller: owner },
+          { type: 'MOVE_CARD', cardId: targetId, to: 'battlefield', controller: owner, summoningSickness: true },
+          ...(firstEndStep
+            ? [{ type: 'ADD_END_STEP' }]
+            : [{ type: 'LOG_MESSAGE', message: `"${source.name}": not the first end step of the turn — no additional end step.` }])
+        ]
+      };
+    }
+  },
+
+  {
     id: 'blink',
     // "Exile target creature, then return it to the battlefield under its
     // owner's control" — Displace, Felidar Guardian, Flickerwisp, Ghostly
@@ -1344,6 +1408,7 @@ export const EFFECT_REGISTRY = [
     //
     // Modelled as a re-entry rather than a true exile round trip: the card
     // leaves and comes straight back, which is what makes its ETB fire again.
+    asksTriggerTarget: true,
     match: (card) => {
       // 0.7.3 S1 — the P2 gate, here too: a PERMANENT whose trigger says
       // "exile target creature, then return it" (Y'shtola Rhul's end step)
@@ -1355,6 +1420,9 @@ export const EFFECT_REGISTRY = [
       const text = source?.rulesText || '';
       return BLINK_RE.test(text) && !MULTI_BLINK_RE.test(text);
     },
+    // The per-card narrowing lives in targetSpecFor (blinkSpecFor); this
+    // static spec survives as the fallback for callers that never pass the
+    // card.
     targetSpec: {
       // "another target permanent" is the common wording, so this is broader
       // than creatures — Flickerwisp and Felidar Guardian both blink any
@@ -1362,6 +1430,7 @@ export const EFFECT_REGISTRY = [
       legal: (c) => !!c,
       hint: 'a permanent'
     },
+    targetSpecFor: (card) => blinkSpecFor(card),
     // The blinked permanent returns under ITS OWN owner's control, not the
     // spell controller's, so `controller` is deliberately unused here.
     resolve: ({ state, item }) => {
@@ -1573,6 +1642,9 @@ export const matchEffect = (card) => {
 export const getEffectTargetSpec = (card) => {
   const entry = matchEffect(card);
   if (entry) {
+    // A per-card spec builder wins over a static spec: the blink family
+    // narrows "target creature you control" to the controller's own side.
+    if (entry.targetSpecFor) return entry.targetSpecFor(card);
     if (entry.targetSpec) return entry.targetSpec;
     // Generic removal carries a per-card spec memoized during match()
     if (entry.id === 'generic-removal') {
