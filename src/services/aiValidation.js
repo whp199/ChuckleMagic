@@ -644,6 +644,13 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      ONTO THE BATTLEFIELD for free, with the mana value
       //                      it hunts for supplied as a bare number. A model
       //                      that picked the number picks the permanent.
+      //   DRAW_PER_DISCARDED_TYPES  added by 0.7.20 ZB for Kefka, Court Mage.
+      //                      Its count is not a number anyone supplies: the
+      //                      applier reads the cards the SAME mutation batch
+      //                      discarded, or parks itself on the player's open
+      //                      discard request. Handed to a model it would be a
+      //                      draw of unknowable size, and the compiled rung
+      //                      already serves every printing of the clause.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine
       //                      is the one source of randomness, engine/dice the one
       //                      place replacements are applied). This verb only

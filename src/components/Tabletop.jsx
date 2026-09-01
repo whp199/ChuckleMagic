@@ -2573,6 +2573,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           { controller: 'player', sourceCard: req.thenSourceCard || null, targetId: null, state: updated, subject: req.thenSubject });
         updated = applyMutations(updated, thenMuts, 'player', { tokensData });
       }
+      // 0.7.20 ZB — mutations parked on the request because their amount
+      // depended on THIS choice (Kefka's draw-per-card-type). The player's
+      // picks join the type lines discarded before the request opened, and
+      // the mutation re-enters the one applier with its own controller.
+      if (Array.isArray(req?.thenMutations) && req.thenMutations.length > 0) {
+        const picked = toExilePile ? [] : discarded.map(c => c.typeLine || c.type || '');
+        const resumed = req.thenMutations.map(m => m.type === 'DRAW_PER_DISCARDED_TYPES'
+          ? { ...m, priorDiscards: [...(m.priorDiscards || []), ...picked] }
+          : m);
+        updated = applyMutations(updated, resumed, 'player', { tokensData });
+      }
       return updated;
     });
   };

@@ -842,6 +842,19 @@ const EFFECT_TEMPLATES = [
     re: /^you draw a card for each card discarded this way\.?$/i,
     build: () => ({ kind: 'drawPerDiscarded' })
   },
+  // 0.7.20 ZB — Kefka, Court Mage: "each player discards a card. Then you draw
+  // a card for each card TYPE among cards discarded this way." The count is
+  // not knowable when the ability is emitted: the player's discard is a
+  // choice served by `pendingDiscardRequest`, so the draw must wait for it.
+  // The emitter turns this into DRAW_PER_DISCARDED_TYPES, which the applier
+  // either resolves from the cards discarded in the same batch or DEFERS onto
+  // the open request (engine/mutations.js). Reported live: the LLM narrated
+  // this trigger, could not know what the player would pitch, and so the
+  // player discarded and never drew — three times in one game.
+  {
+    re: /^you draw a card for each card type among cards discarded this way\.?$/i,
+    build: () => ({ kind: 'drawPerDiscardedType' })
+  },
   {
     re: new RegExp(`^(?:you )?draw ${COUNT_RE} cards?`, 'i'),
     build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'you' })
@@ -6673,6 +6686,14 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'DRAW_CARDS', controller, amount: 1 });
         break;
       }
+
+      // 0.7.20 ZB — the count is decided by the applier, AFTER the discards
+      // in the same list have happened (or, for the player's picker, after
+      // the request completes). Emitting a DRAW_CARDS with a number here
+      // would be the LLM's mistake all over again.
+      case 'drawPerDiscardedType':
+        out.push({ type: 'DRAW_PER_DISCARDED_TYPES', controller, sourceName: sourceCard?.name || null });
+        break;
 
       case 'shuffle':
         out.push({ type: 'SHUFFLE_LIBRARY', controller });

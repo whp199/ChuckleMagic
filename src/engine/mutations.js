@@ -734,11 +734,37 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
  * REMOVE_COUNTER joins the LLM-visible vocabulary in 0.2.2 (counterType
  * honored on both ADD/REMOVE; validator bounds amounts).
  */
+/**
+ * 0.7.20 ZB — the distinct CARD TYPES (CR 205.2a) among a list of type
+ * lines. Supertypes ("Legendary") and subtypes (everything after the dash)
+ * do not count; "Kindred" is the 2024 name for "Tribal" and both are one
+ * type. Kefka's "a card for each card type among cards discarded this way"
+ * reads this, so a Legendary Artifact Creature and a Swamp are three types.
+ */
+const CARD_TYPE_WORDS = ['artifact', 'battle', 'creature', 'enchantment', 'instant',
+  'kindred', 'land', 'planeswalker', 'sorcery', 'tribal'];
+export const distinctCardTypes = (typeLines = []) => {
+  const found = new Set();
+  typeLines.forEach(line => {
+    const left = String(line || '').split(/\s[—–-]\s|—/)[0].toLowerCase();
+    left.split(/\s+/).forEach(w => {
+      const t = w === 'tribal' ? 'kindred' : w;
+      if (CARD_TYPE_WORDS.includes(t)) found.add(t);
+    });
+  });
+  return [...found];
+};
+
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
   const { tokensData = {}, resolvingCard = null } = ctx;
   let updated = { ...state };
   const logs = [...updated.logHistory];
   const movedCardIds = new Set();
+  // 0.7.20 ZB — the cards actually discarded by THIS batch (the AI's
+  // heuristic picks and the player's whole-hand fast path). A later
+  // DRAW_PER_DISCARDED_TYPES in the same list counts types among them; the
+  // player's picker discards are added by the completion handler instead.
+  const batchDiscards = [];
   // 0.7.6 V1 — sides whose library/graveyard lost cards to EXILE this batch.
   // Collected here and fired ONCE per side after the loop: every printed
   // listener says "one or more cards", so a five-card impulse is one trigger.
@@ -1251,6 +1277,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const chosen = ranked.slice(0, n);
             const chosenIds = new Set(chosen.map(c => c.instanceId));
             updated[handKey] = hand.filter(c => !chosenIds.has(c.instanceId));
+            if (!toExilePile) batchDiscards.push(...chosen);
             // To the OWNER's graveyard (0.3.2 T2) — the AI may be holding a
             // card it does not own once cards change hands.
             chosen.forEach(c => placeShed(c, ownerOf(c, side)));
@@ -1284,6 +1311,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             // large because the request was still open.
             updated[handKey] = [];
             hand.forEach(c => placeShed(c, ownerOf(c, side)));
+            if (!toExilePile) batchDiscards.push(...hand);
             logs.push(`PLAYER ${shedVerb} their hand (${hand.length} card${hand.length === 1 ? '' : 's'}).`);
           } else {
             updated.pendingDiscardRequest = {
@@ -1303,6 +1331,53 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               ? `PLAYER must exile ${n} card(s) from their hand.`
               : `PLAYER must discard ${n} card(s).`);
           }
+          break;
+        }
+
+        // 0.7.20 ZB — "you draw a card for each card type among cards
+        // discarded this way" (Kefka, Court Mage). Two situations:
+        //
+        //   · every discard in the batch has already happened (the AI chose,
+        //     or the player's whole hand went without a choice) — count the
+        //     types among `batchDiscards` and draw now;
+        //   · the PLAYER's discard is an open `pendingDiscardRequest` — the
+        //     count cannot exist yet. The mutation is parked on the request as
+        //     `thenMutations`, carrying the type lines discarded so far, and
+        //     the completion handler (Tabletop's handleCompleteDiscard) adds
+        //     the player's picks and re-applies it through this same case.
+        //
+        // `priorDiscards` is a list of TYPE LINES, not cards: the deferred copy
+        // rides on game state and must survive a save. The controller is
+        // stamped explicitly so an AI-controlled Kefka waiting on the player's
+        // discard still draws for the AI when the request completes.
+        case 'DRAW_PER_DISCARDED_TYPES': {
+          const who = mut.controller || controller;
+          const name = mut.sourceName || resolvingCard?.name || 'This ability';
+          const typeLines = [...(mut.priorDiscards || []), ...batchDiscards.map(c => c.typeLine || c.type || '')];
+          if (updated.pendingDiscardRequest) {
+            const req = updated.pendingDiscardRequest;
+            updated.pendingDiscardRequest = {
+              ...req,
+              thenMutations: [...(req.thenMutations || []),
+                { type: 'DRAW_PER_DISCARDED_TYPES', controller: who, sourceName: name, priorDiscards: typeLines }]
+            };
+            logs.push(`"${name}": ${who.toUpperCase()} will draw a card for each card type among the discarded cards once PLAYER has chosen.`);
+            break;
+          }
+          const types = distinctCardTypes(typeLines);
+          const pretty = types.map(t => t.charAt(0).toUpperCase() + t.slice(1)).join(', ');
+          logs.push(types.length > 0
+            ? `"${name}": ${types.length} card type${types.length === 1 ? '' : 's'} among the discarded cards (${pretty}) — ${who.toUpperCase()} draws ${types.length}.`
+            : `"${name}": no cards were discarded, so ${who.toUpperCase()} draws nothing.`);
+          if (types.length === 0) break;
+          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, who, types.length);
+          updated = drawnState;
+          for (let d = 0; d < types.length; d++) {
+            const evD = emitEvent(updated, { type: 'draw', controller: who }, ctx);
+            updated = evD.state;
+          }
+          logs.push(...updated.logHistory);
+          updated = { ...updated, logHistory: [] };
           break;
         }
 
