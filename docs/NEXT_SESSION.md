@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-01 at v0.7.22 "Your Turn".**
+**Written 2026-09-01 at v0.7.23 "Fractal".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -18,10 +18,10 @@ npm run coverage-report -- --top 2000
 npm test && npm run lint && npm run build
 ```
 
-**Baseline to beat:** merged **260**/310 cards (83.9%) · **455**/579 abilities
-(78.6%); presets **419**/553; top-1000 **707**/1000 cards · **1256**/1790
-abilities. Suite: **3228 + 1 expected fail, 225 files**. Lint: 0 errors, 2
-standing warnings. Measured after ZN, not recalled.
+**Baseline to beat:** merged **261**/310 cards (84.2%) · **456**/579 abilities
+(78.8%); presets **419**/553; top-1000 **707**/1000 cards · **1256**/1790
+abilities. Suite: **3239 + 1 expected fail, 227 files**. Lint: 0 errors, 2
+standing warnings. Measured after ZR, not recalled.
 
 ---
 
@@ -168,9 +168,9 @@ New in 0.7.20, each earned:
 - **A COLON INSIDE QUOTES IS NOT A COST COLON.** Both clause splitters refused
   Imprisoned in the Moon's and Chromatic Lantern's sentences as activated
   abilities for years; they mask quoted text now. Any new splitter must too.
-- **NEVER `pkill -f` A PATTERN IN YOUR OWN COMMAND LINE.** It matched the shell
-  running it and killed the commit mid-way (exit 144); the tree was intact,
-  the commits were not. Kill by pid from `ss -ltnp`.
+- **NEVER `pkill -f` OR `pgrep -f` A PATTERN IN YOUR OWN COMMAND LINE.** It
+  matches the shell running it and kills it (exit 144) — twice this session,
+  once mid-commit. Kill by pid from `ss -ltnp` (the listening port).
 - **A COMPILED TRIGGER RESOLVES INLINE, NOT ON THE STACK.** A test asserting
   "the trigger is on the stack after declaration" was wrong for a readable
   trigger; assert the effect's ORDER against the declaration instead.
