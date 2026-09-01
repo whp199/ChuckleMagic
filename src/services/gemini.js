@@ -1,5 +1,6 @@
 // Gemini API Interaction Service
 
+import { canPlayLandsFromGraveyard } from './triggers';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats } from './rules';
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
@@ -234,13 +235,26 @@ ${(() => {
   // 0.6.0 E12a — cards an impulse exile left castable from where they sit.
   // Listed separately because they are NOT in hand: the model must name
   // their ids to cast them, and the validator re-derives the permission.
-  const castable = [...(gameState.aiExile || []), ...(gameState.playerExile || [])]
+  // 0.7.21 ZJ — and the AI's own graveyard, for a card Emry's window stamped.
+  const castable = [...(gameState.aiExile || []), ...(gameState.playerExile || []), ...(gameState.aiGraveyard || [])]
     .filter(c => c.castPermission?.by === 'ai');
   if (castable.length === 0) return '';
   return `
--- CASTABLE FROM EXILE (AI) --
+-- CASTABLE FROM EXILE OR YOUR GRAVEYARD (AI) --
 These are NOT in your hand. Each may be cast with CAST_SPELL using its id${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
 ${formatZone(castable, false)}`;
+})()}
+${(() => {
+  // 0.7.22 ZM — "You may play lands from your graveyard" (Ramunap Excavator,
+  // Crucible of Worlds). The lands are listed so the model can name them;
+  // the validator re-derives the grant from the board.
+  if (!canPlayLandsFromGraveyard(gameState.aiBattlefield)) return '';
+  const lands = (gameState.aiGraveyard || []).filter(c => /\bland\b/i.test(String(c.typeLine || '')));
+  if (lands.length === 0) return '';
+  return `
+-- LANDS YOU MAY PLAY FROM YOUR GRAVEYARD (AI) --
+A permanent you control lets you play lands from your graveyard. Each counts as your land drop; use PLAY_LAND with the id:
+${formatZone(lands, false)}`;
 })()}
 
 -- YOUR BATTLEFIELD (AI) --

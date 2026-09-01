@@ -24,7 +24,7 @@ import {
   getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
   getManaProduction
 } from '../services/rules';
-import { getExtraLandAllowance } from '../services/triggers';
+import { getExtraLandAllowance, canPlayLandsFromGraveyard } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield } from './mutations';
 import { modalTargetSpecs } from './abilities';
 import { replaceMutation } from './replacements';
@@ -415,7 +415,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
     case 'PLAY_LAND': {
       const cardId = action.cardId;
-      const land = updated.aiHand.find(c => c.instanceId === cardId);
+      // 0.7.22 ZM — or a land in the AI's graveyard while a permanent grants
+      // "you may play lands from your graveyard" (the validator re-derived
+      // the grant; it is re-read here at removal all the same).
+      const fromGraveyard = !updated.aiHand.some(c => c.instanceId === cardId) &&
+        canPlayLandsFromGraveyard(updated.aiBattlefield)
+        ? (updated.aiGraveyard || []).find(c => c.instanceId === cardId && /\bland\b/i.test(String(c.typeLine || '')))
+        : null;
+      const land = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard;
       if (land) {
         // 0.7.20 ZD — plus this turn's one-shot allowance, the same sum the player's gate reads.
         const maxLands = 1 + getExtraLandAllowance(updated.aiBattlefield) + (updated.extraLandDrops?.ai || 0);
@@ -426,6 +433,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           console.warn(`AI attempted to play an illegal land: ${land.name}`);
         } else {
           updated.aiHand = updated.aiHand.filter(c => c.instanceId !== cardId);
+          if (fromGraveyard) updated.aiGraveyard = (updated.aiGraveyard || []).filter(c => c.instanceId !== cardId);
           // Route through the engine's single battlefield-entry path so AI
           // special lands run their auto-behavior (shock auto-pay, scry/
           // surveil, karoo bounce, tapped) + landfall/ETB. Splice logs in

@@ -271,6 +271,18 @@ export const extraLandsPerTurnOf = (card) => {
 /** The shared answer to "is this sentence the extra-land static?" */
 export const extraLandStaticServed = (sentence) => EXTRA_LANDS_RE.test(String(sentence || ''));
 
+/**
+ * 0.7.22 ZM — "You may play lands from your graveyard." (Ramunap Excavator,
+ * Crucible of Worlds, Icetill Explorer, Conduit of Worlds, Ancient
+ * Greenwarden). A static permission, read off the printed text like the
+ * extra-land one above and consulted by the ghost hand, the player's land
+ * play and the AI's PLAY_LAND. Same leaf, same reason.
+ */
+const LANDS_FROM_GRAVEYARD_RE = /\byou may play (?:lands|land cards) from your graveyard\b/i;
+export const graveyardLandPlayServed = (sentence) => LANDS_FROM_GRAVEYARD_RE.test(String(sentence || ''));
+export const canPlayLandsFromGraveyard = (battlefield) =>
+  (battlefield || []).some(c => LANDS_FROM_GRAVEYARD_RE.test(String(c?.rulesText || '')));
+
 /** Whether a card has a registry-known trigger for the given event. */
 export const hasRegisteredTrigger = (event, card) =>
   TRIGGER_REGISTRY.some(entry => entry.event === event && matchesCard(entry, card));

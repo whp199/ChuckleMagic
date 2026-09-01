@@ -9,7 +9,7 @@
 
 import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
-import { extraLandsPerTurnOf } from '../services/triggers';
+import { extraLandsPerTurnOf, graveyardLandPlayServed } from '../services/triggers';
 
 const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
 
@@ -1795,6 +1795,8 @@ export const ownsStaticGrant = (card) => {
   if (attachClauses(card).some(s => attachedTransformOf(s))) return true;
   // 0.7.21 ZL — the board-wide land mana grant, stamped by the scan above.
   if (staticClauses(card).some(landsManaGrantServed)) return true;
+  // 0.7.22 ZM — the graveyard land play, read by the land-play gates.
+  if (staticClauses(card).some(graveyardLandPlayServed)) return true;
 
   // Anthem / lord / keyword grants read a SENTENCE, and match any creature,
   // so ask the patterns directly rather than probing with one bystander whose

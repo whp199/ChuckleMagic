@@ -17,7 +17,7 @@ import CommanderZoneModal from './CommanderZoneModal';
 import TokenCreatorModal from './TokenCreatorModal';
 import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
 import { resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamageDealt, multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
-import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName } from '../services/triggers';
+import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities } from '../engine/statics';
@@ -3215,11 +3215,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // than assuming the hand.
       const fromExile = [...(prev.playerExile || []), ...(prev.aiExile || [])]
         .some(c => c.instanceId === card.instanceId);
+      // 0.7.22 ZM — a land played from the GRAVEYARD leaves it, and only while
+      // a permanent grants that (re-read here, at removal, the 0.7.2 R1 rule).
+      const fromGraveyard = (prev.playerGraveyard || []).some(c => c.instanceId === card.instanceId);
+      if (fromGraveyard && !sandboxMode && !canPlayLandsFromGraveyard(prev.playerBattlefield)) {
+        return {
+          ...prev,
+          logHistory: [...prev.logHistory, `[Rules] "${card.name}" cannot be played from your graveyard — nothing you control allows it.`]
+        };
+      }
       let updated = {
         ...prev,
         playerHand: prev.playerHand.filter(c => c.instanceId !== card.instanceId),
         playerExile: (prev.playerExile || []).filter(c => c.instanceId !== card.instanceId),
         aiExile: (prev.aiExile || []).filter(c => c.instanceId !== card.instanceId),
+        playerGraveyard: (prev.playerGraveyard || []).filter(c => c.instanceId !== card.instanceId),
         landsPlayedThisTurn: activePlayer === 'player' ? nextPlayed : (prev.landsPlayedThisTurn || 0),
         hasPlayedLandThisTurn: activePlayer === 'player' ? true : prev.hasPlayedLandThisTurn,
         logHistory: [...prev.logHistory, `PLAYER plays land: "${card.name}"`]
@@ -8253,7 +8263,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           boxShadow: `0 0 14px ${chrome.glow}, inset 0 0 10px ${chrome.glow}`
                         } : undefined}
                         title={chrome
-                          ? `From ${chrome.label.toLowerCase()} — ${card.castPermission?.sourceName || 'an effect'}'s window is open. Normal timing rules apply, as with a card in hand.`
+                          ? `From ${chrome.label.toLowerCase()} — ${card.castPermission?.sourceName
+                            ? `${card.castPermission.sourceName}'s window is open`
+                            : (ghostZone === 'graveyard' && /\bland\b/i.test(card.typeLine || '')
+                              ? 'a permanent you control lets you play lands from your graveyard'
+                              : 'it may be cast from there')}. Normal timing rules apply, as with a card in hand.`
                           : undefined}
                       >
                         {chrome && (

@@ -27,7 +27,7 @@ import {
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
-import { extraLandStaticServed } from '../services/triggers';
+import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard } from '../services/triggers';
 import { attachTransformServed } from './statics';
 
 const text = (card) => String(card?.rulesText || '');
@@ -3275,7 +3275,17 @@ export const ghostHandEntries = (state, controller) => {
     .map(card => ({ card, zone: 'graveyard', option: graveyardCastOption(card),
       permission: castableFromExile(card, state, controller) }))
     .filter(e => e.option || e.permission);
-  return [...exiled, ...buried];
+  // 0.7.22 ZM — and every LAND in the graveyard while a permanent grants
+  // "you may play lands from your graveyard". A land is PLAYED, not cast, so
+  // the entry carries no option and no permission; `landPlay` says why it is
+  // here, and the land-play handlers re-check the grant at removal time.
+  const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  const landsFromGrave = canPlayLandsFromGraveyard(state?.[fieldKey])
+    ? (state?.[graveKey] || [])
+      .filter(c => /\bland\b/i.test(String(c.typeLine || '')) && !buried.some(b => b.card.instanceId === c.instanceId))
+      .map(card => ({ card, zone: 'graveyard', option: null, permission: false, landPlay: true }))
+    : [];
+  return [...exiled, ...buried, ...landsFromGrave];
 };
 
 export const canCastFree = (card, state, controller) => {
@@ -4476,6 +4486,10 @@ const classifyClause = (clause, card, index) => {
   // land-play gates read. Claimed here only where that reader reads it —
   // architecture rule 9, the attachClauseServed contract.
   if (extraLandStaticServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // 0.7.22 ZM — "You may play lands from your graveyard", the same way.
+  if (graveyardLandPlayServed(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // 0.7.21 ZH — a transform Aura's sentence ("Enchanted creature loses all
