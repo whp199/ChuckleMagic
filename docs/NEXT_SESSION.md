@@ -94,6 +94,12 @@ need wine on PATH (`/etc/eselect/wine/bin`).
 
 ## 2. What to do next, in order
 
+**Two long-term goals are now fixed (PROJECT_STATE §5a): four-player pods
+(one human vs three AIs) and an AI in the human seat (AI-vs-AI deck testing).
+The second comes first — it is the harness the first needs — and both are
+sized there from the code. Coverage continues throughout.**
+
+
 **(a) The coverage clusters PROJECT_STATE §5 names**, from the top-1000
 blocking list: Phyrexian mana (6), lands from the graveyard (4), equipment with
 protection riders (4), Auras granting quoted TRIGGERS (Bear Umbra, Combat

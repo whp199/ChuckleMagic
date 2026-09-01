@@ -3208,6 +3208,52 @@ macOS builds, auto-update, and code signing are all still absent.
 
 ---
 
+## 5a. Long-term goals — fixed by the owner, 2026-09-01
+
+**The stated mission: a free and open-source replacement for MTG Arena, and
+the perfect way to test a new deck before bringing it to the card shop for
+FNM.** Every coverage cluster serves the second half of that sentence; the two
+goals below are the shape the first half takes. Both are STRUCTURAL and both
+are sized here from the code, not guessed.
+
+**1. Four-player pods — one human against three AIs.** The engine seats
+exactly two players, and it says so at every level:
+
+| assumption | files | occurrences |
+|---|---|---|
+| per-side state keys (`playerBattlefield`/`aiBattlefield`, hand, graveyard, exile, library, life, pool, command zone, mulligan — 16 keys) | 35 | 274 + 237 |
+| `controller === 'player'` / `=== 'ai'` forks | 16 / 26 | 136 / 74 |
+| "the opponent" resolved as the one other side (`opponentOf`, `'player' : 'ai'`) | 10 | 47 |
+
+The way through is a **seat model**: `state.seats[]` with one record per seat
+(zones, life, pool, command zone, controller kind), the two-player keys kept as
+DERIVED views during the migration so nothing has to move at once, and "each
+opponent" / "target opponent" / "defending player" becoming real questions
+(APNAP order, attack declarations per defender, a villainous choice faced by
+each opponent in turn). The AI executor already runs one queue per decision;
+it would run one per AI seat. The UI needs three opponent lanes and a table
+layout. This is the largest change since 0.4.0's priority machine and should
+be planned as its own series, not a milestone.
+
+**2. An AI in the human seat — AI-vs-AI games.** For the owner it is the "test
+a deck without playing it" mode; for this project it is the automated
+playtester that finds engine bugs no suite can. The engine already has both
+halves of every decision: `resolution.js` forks 65 times on `controller ===
+'player'` — request for the human, policy for the AI — and the practice
+opponent (`dummyAi.js`) and the LLM actor both produce action lists from a
+state. What is missing is one predicate, `seatIsAi(state, side)`, consulted
+at those forks and at the ~20 Tabletop decision surfaces (discard, card pick,
+choose-one, targeting, mana payment, mulligan, blocks, attackers), so that a
+`player` seat flagged AI is answered by the policies instead of the modals.
+This is the smaller of the two and should come FIRST: it is the harness the
+four-player work will need to test itself.
+
+**Order:** AI-in-the-human-seat, then the seat model, then pods. Coverage
+work continues throughout — a pod of four decks the engine cannot read is not
+a playtest.
+
+---
+
 ## 6. Verifying changes
 
 Unit tests are necessary but have repeatedly missed shipped bugs, because a
