@@ -363,6 +363,31 @@ const parseCostSegment = (segment, card) => {
   m = seg.match(/^exile (.+?) from your graveyard$/i);
   if (m) return [{ kind: 'exile', zone: 'graveyard', filter: m[1].trim() }];
 
+  // 0.7.19 — "Exile this land" as a COST (Underdark Rift). parseCostAtoms is
+  // all-or-nothing, so this one unreadable segment kept the WHOLE line out of
+  // the activated branch: the colon never split, the roll and its consequence
+  // compiled as two unparsed spell atoms, and the land had no ability at all.
+  //
+  // SELF only. "Exile a creature you control" is a different cost with a
+  // different payer (a picker, candidatesFor, a needs slot) and reading it as
+  // this one would exile the source instead of what the player chose.
+  //
+  // MEASURED SIDE-EFFECT of arming this segment, over the 762-card cache: three
+  // further abilities move from unreadable spell text to `activated` with the
+  // cost known and the effect still unread — Tomb Fortress, Perpetual Timepiece
+  // and Defenders of Humanity. That is the same `confidence: 'partial'` state
+  // Orazca Relic's "Sacrifice this artifact:" cost has always produced (charge
+  // the right cost, hand the raw clause to the enactor), not a new claim: none
+  // of the three gains a rung, and coverage reports each as "ability cost
+  // known, effect to enactor". The one thing that WOULD have been new is
+  // Defenders of Humanity's "…and only during your turn", which the timing
+  // rider in classifyClause now reads (see there).
+  m = seg.match(/^exile (this (?:land|artifact|creature|permanent|enchantment)|~)$/i);
+  if (m) return [{ kind: 'exileSelf' }];
+  if (name(card) && seg.toLowerCase() === `exile ${name(card).toLowerCase()}`) {
+    return [{ kind: 'exileSelf' }];
+  }
+
   // Tap N untapped <filter> you control  (Lathril's second cost)
   m = seg.match(new RegExp(`^tap ${COUNT_RE} untapped (.+?) you control$`, 'i'));
   if (m) {
@@ -662,6 +687,114 @@ const SWALLOWED_RE = new RegExp(
 export const swallowedClause = (text) => SWALLOWED_RE.test(String(text || ''));
 
 const EFFECT_TEMPLATES = [
+  // 0.7.19 — THE INLINE DICE CONSUMERS.
+  //
+  // 0.6.2 G3 read the roll and a TABLE of numbered outcome rows beneath it.
+  // Every dice card in the shipped decks instead prints its consequence as the
+  // NEXT SENTENCE of the same ability — "Roll a d6. Until end of turn, you may
+  // have this artifact become an X/X …" — so the table assembler found no rows,
+  // returned null, and the rung rolled nothing at all.
+  //
+  // Each atom below is RUNG-ONLY (see RUNG_ONLY_EFFECT_KINDS) and emits NOTHING
+  // from toMutations, without exception. That is not an oversight: the number
+  // these sentences read does not exist until the rung has rolled, so an atom
+  // that emitted at compile time would be inventing one. The rung recognises a
+  // whole shape (soleInlineDiceShape / soleRollTwoChoose) and builds the
+  // mutations itself; anything that reaches an emitter is silence, which is the
+  // correct answer for a consequence whose input is missing.
+  {
+    // Deliberately NOT "Roll two d20 and ignore the lower roll" (Berserker's
+    // Frenzy): that card's two outcome rows are block-control the combat code
+    // has no hooks for, and matching its roll would arm a rung that can run
+    // neither row.
+    re: /^rolls? two d(\d+) and choose one result\.?$/i,
+    build: (m) => ({ kind: 'rollTwoChoose', sides: parseInt(m[1], 10), count: 2 })
+  },
+  {
+    // Reckless Endeavor. The leading group is the card's own name as printed.
+    re: /^[\w' ,:-]{1,40} deals damage equal to that result to each creature\.?$/i,
+    build: () => ({ kind: 'resultDamageEachCreature', fromResult: 'chosen' })
+  },
+  {
+    // "Then create a number of Treasure tokens equal to the other result."
+    // The token itself is read by the EXISTING parseTokenSpec, so a body this
+    // engine cannot mint (a copy, a rider it would have to drop) refuses the
+    // whole sentence rather than creating something else — an unreadable
+    // qualifier narrows.
+    //
+    // "equal to THE result" (Bucknard's Everfull Purse) is deliberately not
+    // matched: that card pairs its roll with "The player to your right gains
+    // control of this artifact", a clause with no server, and half of a card is
+    // the partial claim this family exists to avoid.
+    re: /^(?:then )?create a number of (.+?) tokens? equal to (that result|the other result)\.?$/i,
+    build: (m) => {
+      const spec = parseTokenSpec(`create a ${m[1].trim()} token`);
+      if (!spec) return { kind: 'unparsed' };
+      return {
+        kind: 'resultTokens', spec,
+        fromResult: /other/i.test(m[2]) ? 'other' : 'chosen'
+      };
+    }
+  },
+  {
+    // Wild Endeavor's second half. `min 0` at the search request is CR-correct
+    // for a search with a stated quality (CR 701.19b — a player may fail to
+    // find), and that is the ONLY reason the count is allowed to come up short;
+    // a future exact-count search must not cite this comment for a clause that
+    // names no quality.
+    re: /^(?:then )?search your library for a number of basic land cards equal to the other result, put them onto the battlefield tapped, then shuffle\.?$/i,
+    build: () => ({ kind: 'resultBasicLands', fromResult: 'other', tapped: true })
+  },
+  {
+    // Ebony Fly. The keyword list goes through parseKeywordList, so a keyword
+    // the engine cannot grant refuses the sentence instead of animating a
+    // creature that is missing half of what it was promised.
+    re: /^until end of turn, you may have this artifact become an x\/x ([\w ]+?) artifact creature(?: with ([\w, ]+))?, where x is the result\.?$/i,
+    build: (m) => {
+      const keywords = m[2] ? parseKeywordList(m[2]) : { keywords: [], protection: [] };
+      if (!keywords) return { kind: 'unparsed' };
+      return {
+        kind: 'resultAnimateSelf',
+        subtypes: m[1].trim().split(/\s+/).filter(Boolean)
+          .map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()),
+        keywords: keywords.keywords,
+        optional: true
+      };
+    }
+  },
+  {
+    // Underdark Rift. Registered in TARGETING_KINDS so the ordinary activation
+    // ask-flow gathers the target BEFORE any cost is paid (CR 601.2c).
+    re: /^put (target artifact, creature, or planeswalker) into its owner'?s library just beneath the top x cards of that library, where x is the result\.?$/i,
+    build: (m) => ({ kind: 'resultTuckTarget', target: m[1] })
+  },
+  {
+    // Bag of Tricks, first half.
+    re: /^reveal cards from the top of your library until you reveal a creature card with mana value equal to the result\.?$/i,
+    build: () => ({ kind: 'resultRevealHunt', filter: 'creature' })
+  },
+  {
+    // Bag of Tricks, second half. Also printed on Audacious Reshapers, whose
+    // hunt sentence names an ARTIFACT card and stays unread — so that ability
+    // still refuses whole (its shape needs a rollDice head it does not have),
+    // and this atom's silence is what keeps it refused.
+    re: /^put that card onto the battlefield and the rest on the bottom of your library in a random order\.?$/i,
+    build: () => ({ kind: 'huntedToBattlefieldRestBottom' })
+  },
+  {
+    // Maddening Hex. "That player" is the enchanted player, which only the
+    // Aura's own attachment knows — hence rung-only rather than a `damage`
+    // atom with an unreadable target phrase.
+    re: /^this aura deals damage to that player equal to the result\.?$/i,
+    build: () => ({ kind: 'resultDamageEnchanted' })
+  },
+  {
+    // The leading "Then" survives on some sentence splits and not others, so
+    // both forms are accepted rather than relying on which one the splitter
+    // happened to hand over.
+    re: /^(?:then )?attach this aura to another one of your opponents chosen at random\.?$/i,
+    build: () => ({ kind: 'curseHopRandom' })
+  },
   // Mana abilities. Matched first: they never use the stack.
   {
     re: /^add ((?:\{[^}]+\}\s*)+)$/i,
@@ -1932,13 +2065,22 @@ const EFFECT_TEMPLATES = [
   // gets +3/+3 and gains trample, hexproof, and indestructible until end of
   // turn." (Overprotect). GRANT_TEMP carries both halves in one mutation.
   {
-    re: /^target creature(?: you control)? gets ([+-]\d+)\s*\/\s*([+-]\d+) and gains (.+?) until end of turn\.?$/i,
+    re: /^target creature( you control)? gets ([+-]\d+)\s*\/\s*([+-]\d+) and gains (.+?) until end of turn\.?$/i,
     build: (m) => {
-      const parsed = parseKeywordList(m[3]);
+      const parsed = parseKeywordList(m[4]);
       if (!parsed) return { kind: 'unparsed' };
       return {
         kind: 'targetPumpGrant',
-        power: parseInt(m[1], 10), toughness: parseInt(m[2], 10),
+        // 0.7.19 — CARRY THE FILTER, the verbatim 0.7.0 P4 fix its `targetGrant`
+        // sibling got twenty lines above. Without `target` the atom is invisible
+        // to TARGETING_KINDS, so nothing ever aimed it and the emitter's
+        // `if (targetId)` was never true: Slayers' Stronghold charged {R}{W} and
+        // a tap for nothing, Overprotect was cast with no target, and Barbarian
+        // Class's level-2 dice trigger — the whole reason the dice cluster
+        // exists — had no spec for the E7 rung to read. "you control" rides
+        // along so `ownSideOnly` narrows the picker to the caster's own board.
+        target: `creature${m[1] || ''}`.trim(),
+        power: parseInt(m[2], 10), toughness: parseInt(m[3], 10),
         keywords: parsed.keywords, protection: parsed.protection
       };
     }
@@ -4122,6 +4264,16 @@ const classifyClause = (clause, card, index) => {
         // the rider test below can never see it.
         timing: (timingAtom || effects.some(e => e.kind === 'levelUp')) ? 'sorcery'
           : /activate (?:this ability )?only (?:any time you could cast a sorcery|during your turn)/i.test(clause)
+            // 0.7.19 — the same restriction with a CONDITION in front of it:
+            // "Activate only if you control no creatures and only during your
+            // turn" (Defenders of Humanity). The contiguous form above cannot
+            // see it, so the ability read as instant-speed. Narrowing only, and
+            // it matters now because the new `exileSelf` cost is what first
+            // brings that card into the activated branch at all. The "only if
+            // you control no creatures" half stays unenforced and unclaimed,
+            // exactly as it is on the eleven other corpus abilities carrying an
+            // "Activate only if …" this engine cannot check.
+            || /\bactivate\b[^.]*\bonly during your turn\b/i.test(clause)
             ? 'sorcery' : 'instant',
         targetSpec: effects.some(e => /^target/i.test(e.raw || '')) ? { scope: 'any' } : null,
         // 'partial' = the cost is known but at least one effect isn't. Still
@@ -4625,6 +4777,16 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'exileTopSelf', 'playExiledWindow',
   'lookTopN', 'takeLooked', 'bottomRest',
   'rollDice', 'tapXOfYours',
+  // 0.7.19 — the INLINE dice consumers, listed in the same commit as the
+  // templates that build them. Every one reads a number that does not exist
+  // until the rung has rolled, so none of them may ever emit: an atom of this
+  // family reaching a generic emitter means the shape was not recognised, and
+  // the honest result of an unrecognised shape is silence. Membership here also
+  // makes diceTable refuse any outcome ROW carrying one (the 0.6.7 M2b guard),
+  // which is what stops a row from parsing perfectly and doing nothing.
+  'rollTwoChoose', 'resultDamageEachCreature', 'resultTokens', 'resultBasicLands',
+  'resultAnimateSelf', 'resultTuckTarget', 'resultRevealHunt',
+  'huntedToBattlefieldRestBottom', 'resultDamageEnchanted', 'curseHopRandom',
   // 0.7.19 — the impulse-exile cluster. Every one of these grants or shapes a
   // PLAY PERMISSION, and a permission is the one thing a half-delivering
   // emitter can never take back: the card is already in exile by then. So they
@@ -4773,6 +4935,12 @@ export const compiledSpellEffects = (card) => {
   // which asks the player a colour. Card-level, so it sits with the other
   // card-level escapes rather than inside the per-ability loop.
   if (soleApexShape(abilities)) return abilities;
+  // 0.7.19 — "Roll two dN and choose one result", on the same terms as the
+  // impulse escapes above: the two numbers do not exist until the rung has
+  // rolled, and CHOOSING between them is a request only the stack item can
+  // carry. Reckless Endeavor and Wild Endeavor were the first spells in the
+  // corpus to reach the dice rung at all — before this line no spell item could.
+  if (abilities.length === 1 && soleRollTwoChoose(abilities[0])) return abilities;
   if (abilities.some(a => (a.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind)))) return [];
 
   // 0.6.0 E9a — putLandFromHand mirrors the pay-gate escape: a spell whose
@@ -4869,6 +5037,19 @@ const TARGETING_KINDS = {
   // in `target` ("creature", "creature you control"). specFor is reached only
   // when that field is set, so an atom without one still aims nothing.
   targetGrant: specFor,
+  // 0.7.19 — `targetGrant`'s pump-and-grant sibling, added the day its template
+  // learned to carry a filter. Same argument P4 made for the two atoms above:
+  // the EMITTER has worked all along (`case 'targetPumpGrant'` emits GRANT_TEMP
+  // with both halves and refuses without a targetId), so handed an id it emits
+  // the complete effect and handed none it emits nothing. The kind exists only
+  // for a clause that literally begins "Target creature", which is why it takes
+  // the plain builder rather than the declining one.
+  targetPumpGrant: specFor,
+  // 0.7.19 — Underdark Rift's tuck. Rung-only for the EFFECT (the depth is a
+  // die result that does not exist at compile time) and aimable for the TARGET:
+  // the two are separate questions, and the activation ask-flow must gather the
+  // target before a cost is paid (CR 601.2c) whoever ends up executing it.
+  resultTuckTarget: specFor,
   // 0.6.3 H7a — `damage` was ADDED here and then TAKEN BACK OUT. Measured over
   // the 710-card corpus, adding it delivered exactly ONE new working effect and
   // that effect was a bug: Rip Apart's "target creature or planeswalker" became
@@ -5229,6 +5410,71 @@ export const diceRowFor = (table, result) =>
   (table?.rows || []).find(r => result >= r.min && result <= r.max) || null;
 
 /**
+ * 0.7.19 — the INLINE dice shape: "Roll a dN." followed by consequence
+ * sentences in the SAME ability, rather than by numbered table rows.
+ *
+ * Sits BESIDE diceTable, never in front of it: the resolution rung asks for a
+ * table first and only consults this when there is none, so Component Pouch,
+ * Chaos Channeler, Earth-Cult Elemental and Danse Macabre take exactly the path
+ * they took at 0.7.18.
+ *
+ * Whole-or-nothing, for the same reason the table is: the recognised consumer
+ * chains below are the only ones the rung can build mutations for, and a roll
+ * followed by a sentence nobody can read is a die thrown for no reason. One
+ * extra atom, one unreadable atom, a second roll — any of them is null, and
+ * null means the card stays honestly on the enactor.
+ *
+ * Returns { sides, consumers } or null.
+ */
+const INLINE_DICE_CHAINS = [
+  ['resultAnimateSelf'],
+  ['resultTuckTarget'],
+  ['resultRevealHunt', 'huntedToBattlefieldRestBottom'],
+  ['resultDamageEnchanted'],
+  ['resultDamageEnchanted', 'curseHopRandom']
+];
+
+export const soleInlineDiceShape = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length < 2) return null;
+  const roll = effects[0];
+  // One die only, and it must be the FIRST sentence: a consumer that reads
+  // "the result" before the roll has happened is a sentence this rung would
+  // have to reorder, and reordering a card's own text is inventing one.
+  if (roll.kind !== 'rollDice' || roll.count !== 1) return null;
+  const rest = effects.slice(1);
+  const kinds = rest.map(e => e.kind);
+  const matched = INLINE_DICE_CHAINS.some(chain =>
+    chain.length === kinds.length && chain.every((k, i) => k === kinds[i]));
+  if (!matched) return null;
+  return { sides: roll.sides, consumers: rest };
+};
+
+/**
+ * 0.7.19 — "Roll two dN and choose one result", then two consequences: one
+ * sized by the CHOSEN result and one by the OTHER (Reckless Endeavor, Wild
+ * Endeavor).
+ *
+ * Exactly one 'chosen' consumer and exactly one 'other' consumer, in either
+ * printed order, and nothing else. Two 'other's would leave the chosen result
+ * unread, which is a choice that changes nothing — the shape of a modal whose
+ * answer is ignored, and worse than refusing.
+ */
+const ROLL_TWO_CONSUMERS = ['resultDamageEachCreature', 'resultTokens', 'resultBasicLands'];
+
+export const soleRollTwoChoose = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 3) return null;
+  const [roll, ...rest] = effects;
+  if (roll.kind !== 'rollTwoChoose') return null;
+  if (!rest.every(e => ROLL_TWO_CONSUMERS.includes(e.kind))) return null;
+  const chosenEffect = rest.find(e => e.fromResult === 'chosen') || null;
+  const otherEffect = rest.find(e => e.fromResult === 'other') || null;
+  if (!chosenEffect || !otherEffect) return null;
+  return { sides: roll.sides, chosenEffect, otherEffect, order: rest };
+};
+
+/**
  * 0.6.2 G2 — look at the top N, take at most one, bottom the rest.
  *
  * One answer for the resolution rung, `decisionServedTrigger` and
@@ -5511,6 +5757,11 @@ export const decisionServedActivated = (ability) => {
   // the hit and bottoms the rest; nothing is emitted inline. Taught here in the
   // same commit as that rung, per the standing rule.
   if (soleChaosDig(ability)) return true;
+  // 0.7.19 — the INLINE dice shapes (Ebony Fly's may-animate, Underdark Rift's
+  // tuck, Bag of Tricks' hunt). The rung rolls, logs the number and builds the
+  // mutations itself; nothing is emitted inline, which is exactly the state
+  // this shared answer exists to record. Taught in the same commit as the rung.
+  if (soleInlineDiceShape(ability)) return true;
   // 0.6.4 J3 — Shivan Hellkite's `{1}{R}: deals 1 damage to any target`. The
   // resolution rung asks the player (or answers for the AI) and emits nothing
   // inline, which is exactly the shape this answer exists to record.
@@ -5750,6 +6001,9 @@ export const decisionServedTrigger = (ability) => {
   // the player, taps everything for the AI. Taught here in the same commit
   // as the rung — this is the shared answer coverage-report consumes.
   if (soleTapXPump(ability)) return true;
+  // 0.7.19 — Maddening Hex's roll-and-burn, on the TRIGGER side of the same
+  // inline dice rung. Same commit as the rung, same shared-answer contract.
+  if (soleInlineDiceShape(ability)) return true;
   // E12b review — narrowed to the member a TRIGGER rung actually serves.
   // soleImpulseExile grew a second member (the spell's own X), and a bare
   // truthy check here claimed it as decision-served while nothing served
@@ -6039,6 +6293,7 @@ export const describeCost = (ability) =>
       case 'tapOther': return `Tap ${c.amount} untapped ${c.filter}`;
       case 'returnToHand': return `Return ${c.filter} to hand`;
       case 'exile': return `Exile ${c.filter} from your graveyard`;
+      case 'exileSelf': return 'Exile this';
       case 'loyalty': return c.amount >= 0 ? `+${c.amount}` : String(c.amount);
       case 'crew': return `Crew ${c.power}`;
       case 'energy': return '{E}';

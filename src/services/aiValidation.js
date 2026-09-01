@@ -638,6 +638,19 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      also digs an unbounded number of cards out of a
       //                      library, and the validator has no way to bound
       //                      "until" against a state it cannot look ahead in.
+      //   REVEAL_UNTIL_MV    added by 0.7.19 for Bag of Tricks, and withheld on
+      //                      REVEAL_TOP_ROUTE's reasoning one step further: it
+      //                      walks a library of unknown depth and PUTS A CARD
+      //                      ONTO THE BATTLEFIELD for free, with the mana value
+      //                      it hunts for supplied as a bare number. A model
+      //                      that picked the number picks the permanent.
+      //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine
+      //                      is the one source of randomness, engine/dice the one
+      //                      place replacements are applied). This verb only
+      //                      ANNOUNCES a roll that already happened, so a model
+      //                      emitting it would be claiming an event with no die
+      //                      behind it — and "whenever you roll one or more
+      //                      dice" payoffs would fire for free.
 
       // 0.7.10 Y1 — ANIMATE_PERMANENT. Bounded the way DAMAGE_CREATURE below
       // is: every id must be a real permanent on a real battlefield, and the

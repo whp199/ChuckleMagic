@@ -32,14 +32,24 @@ import {
   // coverage-report read, so a rung here and the report there cannot drift.
   soleEachImpulse, soleOpponentImpulse, soleThief, soleLinkedImpulse,
   soleStealMilled, soleOpponentLookSteal, soleChaosDig, soleApexShape,
-  decisionServedActivated
+  decisionServedActivated,
+  // 0.7.19 — the INLINE dice shapes, beside diceTable rather than in front of
+  // it: the table is asked first and only a card with none reaches these.
+  soleInlineDiceShape, soleRollTwoChoose
 } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities } from './abilityTriggers';
 import { emitEvent } from './events';
-import { shuffle, rollDice } from '../services/gameEngine';
+import { shuffle } from '../services/gameEngine';
+// 0.7.19 — EVERY roll site in this file goes through performRoll, the table
+// path included: that is where the dice replacements live (Barbarian Class
+// level 1), and a rung that honoured "if you would roll one or more dice" for
+// the inline shapes and not for Component Pouch would be claiming a clause it
+// only half executes. `rollDice` is no longer imported here for the same
+// reason — one roll function, one place replacements apply.
+import { performRoll, rollLogLines } from './dice';
 import { attachAuraOnResolve } from './auras';
 import { canTarget, wardCost } from './targeting';
 // 0.3.2 T2 / CR 400.3. A cast spell's controller IS its owner today — you
@@ -646,9 +656,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             !canTarget(original, controller, target, tSide, computeStatics(state))) targetId = null;
       }
       if (!targetId && controller !== 'player') {
-        const oppField = state.playerBattlefield || [];
+        // 0.7.19 — WHICH SIDE the AI looks at. This scanned the player's
+        // battlefield unconditionally, which is right for "destroy target
+        // creature" and exactly wrong for "target creature YOU CONTROL":
+        // Barbarian Class's level-2 trigger would have hunted for a legal pump
+        // among the opponent's creatures, found none that `spec.legal` accepts
+        // on a board where the filter says "you control", and declined a
+        // trigger it can always take. `ownSideOnly` is the spec field 0.7.0 P4
+        // added for precisely this narrowing; the same choice `legalTargetsForSpec`
+        // and the E7b rung already make.
+        const pickSide = spec.ownSideOnly ? controller : (controller === 'player' ? 'ai' : 'player');
+        const pickField = (pickSide === 'player' ? state.playerBattlefield : state.aiBattlefield) || [];
         const trigStatics = computeStatics(state);
-        const pick = oppField.find(c => spec.legal(c) && canTarget(original, controller, c, 'player', trigStatics));
+        const pick = pickField.find(c => spec.legal(c) && canTarget(original, controller, c, pickSide, trigStatics));
         if (pick) targetId = pick.instanceId;
       }
       if (!targetId && controller === 'player' && !ctx.skipTargeting) {
@@ -2109,14 +2129,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // table, and guessing whether they sum or count separately is the kind of
     // invention that reads as executable and plays wrong.
     if (table && table.count === 1) {
-      const [result] = rollDice(1, table.sides);
-      const row = diceRowFor(table, result);
       const label = card.originalCard?.name || card.name;
+      // 0.7.19 — through `performRoll`, so a dice REPLACEMENT on the roller's
+      // battlefield applies to the table cards too. Barbarian Class level 1
+      // says "if you would roll one or more dice", and a rung that honoured it
+      // for the inline shapes and not for Component Pouch would be claiming a
+      // clause it only half executes. With no replacement out this is
+      // `rollDice(1, sides)` and the first log line below is byte-identical to
+      // the one 0.7.18 printed.
+      const roll = performRoll(state, controller, table.sides, 1);
+      const result = roll.kept[0];
+      const row = diceRowFor(table, result);
       let next = popStack(state);
       next = {
         ...next,
         logHistory: [...next.logHistory,
-          `[Dice] ${controller.toUpperCase()} rolls a d${table.sides} for "${label}": ${result}.`,
+          ...rollLogLines(roll, { controller, sides: table.sides, label }),
           `[Dice] ${result} — ${row ? row.text : 'no outcome for that result'}`]
       };
       if (row && row.selfImpulse) {
@@ -2137,6 +2165,327 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // board the roll produced, which is the order the stack gives anyway —
       // the ability finishes, then the trigger it put there resolves.
       next = emitEvent(next, { type: 'diceRolled', controller }, ctx).state;
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.7.19 — the INLINE dice shapes: a roll whose consequence is the NEXT
+  // SENTENCE of the same ability rather than a numbered outcome row.
+  //
+  // Reached only when `diceTable` said no, so Component Pouch, Chaos Channeler,
+  // Earth-Cult Elemental and Danse Macabre never see this code — the table is
+  // asked first and answers for all of them.
+  //
+  // ONE ROLL, ALWAYS, and the ordering is what guarantees it: the TARGET is
+  // settled before the die is thrown (a rung that rolls and then returns
+  // `handled: false` to ask for a target has thrown a die nobody will ever
+  // see), and a shape that needs a player DECISION hands the number it already
+  // rolled to the request rather than rolling again on re-entry. The caller
+  // discards the state of a request-returning probe by design; only the request
+  // survives, so anything the roll produced has to travel on it.
+  if (card.isAbility || card.isTrigger) {
+    const original = card.originalCard || card;
+    let inlineAbility = null;
+    if (card.isAbility && card.ability && soleInlineDiceShape(card.ability)) {
+      inlineAbility = card.ability;
+    } else if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+      // Matched for THIS event only, exactly as the table path above does:
+      // a card with an unrelated second trigger must not roll for it.
+      inlineAbility = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+        controller,
+        subjectController: item.triggerContext.subjectController || controller,
+        subject: item.triggerContext.subject || original,
+        state
+      }).find(a => soleInlineDiceShape(a)) || null;
+    }
+    // The table wins. Asked LAST because it recompiles the whole card and the
+    // shape check above is what makes that question worth asking at all — but
+    // it is still the one that decides: a card whose sentences somehow read as
+    // both stays on the 0.6.2 path it already shipped with.
+    const inline = (inlineAbility && !diceTable(original))
+      ? soleInlineDiceShape(inlineAbility) : null;
+    if (inline) {
+      const label = original.name;
+      const sourceSnap = { name: original.name, typeLine: original.typeLine || '', instanceId: original.instanceId };
+      const kinds = inline.consumers.map(e => e.kind);
+      const tuck = inline.consumers.find(e => e.kind === 'resultTuckTarget') || null;
+
+      // --- the target, BEFORE the roll (CR 601.2c chose it at activation; this
+      // is the re-check, and the AI's pick when the model supplied none).
+      let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      if (tuck) {
+        const spec = triggerTargetSpec(inlineAbility);
+        if (spec) {
+          const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+          if (targetId) {
+            const t = everywhere.find(c => c.instanceId === targetId);
+            const tSide = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+            if (!t || !spec.legal(t) || !canTarget(original, controller, t, tSide, computeStatics(state))) targetId = null;
+          }
+          if (!targetId && controller !== 'player') {
+            const oppField = (controller === 'player' ? state.aiBattlefield : state.playerBattlefield) || [];
+            const oppSide = controller === 'player' ? 'ai' : 'player';
+            const st = computeStatics(state);
+            const pick = oppField.find(c => spec.legal(c) && canTarget(original, controller, c, oppSide, st));
+            if (pick) targetId = pick.instanceId;
+          }
+          if (!targetId && controller === 'player' && !ctx.skipTargeting) {
+            // The ask-flow owns the question and re-enters here with the id
+            // stamped. NOTHING has been rolled yet, which is the point.
+            return { handled: false };
+          }
+        }
+      }
+
+      const roll = performRoll(state, controller, inline.sides, 1);
+      const result = roll.kept[0];
+      const rollLogs = rollLogLines(roll, { controller, sides: inline.sides, label });
+
+      // ---------------------------------------------------------- Ebony Fly
+      // "…you MAY have this artifact become an X/X …": a decision, so the
+      // player is asked and the AI answers. The animation is built HERE, from
+      // the number already rolled, and travels on the request as ready-made
+      // mutations — `resultAnimateSelf` has no emitter and never will.
+      if (kinds.length === 1 && kinds[0] === 'resultAnimateSelf') {
+        const atom = inline.consumers[0];
+        const animate = {
+          type: 'ANIMATE_PERMANENT', cardIds: [original.instanceId],
+          power: result, toughness: result,
+          subtypes: atom.subtypes || [], flags: atom.keywords || []
+        };
+        const describe = `"${label}" becomes a ${result}/${result} ${[...(atom.subtypes || []), 'artifact creature'].join(' ')}` +
+          `${(atom.keywords || []).length > 0 ? ` with ${atom.keywords.join(' and ')}` : ''} until end of turn (rolled ${result})`;
+        const rollMutations = rollLogs.map(message => ({ type: 'LOG_MESSAGE', message }));
+        if (controller === 'player') {
+          return {
+            handled: true,
+            requests: [{
+              type: 'chooseOne',
+              sourceCardName: label,
+              // The numbers land BEFORE the question opens: the player chooses
+              // knowing what they rolled, and the log records it either way.
+              preMutations: rollMutations,
+              labels: [describe, `Leave "${label}" a noncreature artifact`],
+              optionMutations: [
+                [animate, { type: 'DICE_ROLLED', controller }],
+                [{ type: 'LOG_MESSAGE', message: `[Dice] "${label}": PLAYER declines the animation.` },
+                  { type: 'DICE_ROLLED', controller }]
+              ],
+              min: 1, max: 1
+            }]
+          };
+        }
+        // The AI always takes it: a bigger body for free is why the ability is
+        // printed, and unlike the may-gate's judged payoffs there is no side of
+        // the board this can land on but its own.
+        const popped = popStack(state);
+        return {
+          handled: true,
+          state: applyMutations(
+            { ...popped, logHistory: [...popped.logHistory, ...rollLogs, `[Dice] AI takes it — ${describe}.`] },
+            [animate, { type: 'DICE_ROLLED', controller }],
+            controller, { ...ctx, resolvingCard: card })
+        };
+      }
+
+      // Everything below is DETERMINISTIC: one pass, no request, no decision.
+      const muts = [];
+      const logs = [...rollLogs];
+
+      if (tuck) {
+        if (!targetId) {
+          logs.push(`[Dice] "${label}": no legal target — nothing is put into a library.`);
+        } else {
+          muts.push({ type: 'MOVE_CARD', cardId: targetId, to: 'library', position: result });
+        }
+      }
+
+      if (kinds[0] === 'resultRevealHunt') {
+        muts.push({
+          type: 'REVEAL_UNTIL_MV', controller, cmc: result,
+          matchType: inline.consumers[0].filter || 'creature'
+        });
+      }
+
+      if (kinds[0] === 'resultDamageEnchanted') {
+        // "that player" is the ENCHANTED player, a fact only the Aura's own
+        // attachment knows — which is why this atom is rung-only rather than a
+        // `damage` atom with an unreadable target phrase.
+        const victim = original.attachedToPlayer === 'player' || original.attachedToPlayer === 'ai'
+          ? original.attachedToPlayer : null;
+        if (!victim) {
+          logs.push(`[Dice] "${label}" is attached to nobody — no damage is dealt.`);
+        } else {
+          muts.push({
+            type: 'CHANGE_LIFE', target: victim, amount: -result,
+            isDamage: true, sourceCard: sourceSnap, sourceSide: controller
+          });
+        }
+        if (kinds.includes('curseHopRandom')) {
+          // CR-exact in a two-player game rather than an approximation: with a
+          // single opponent there is no "ANOTHER one of your opponents", so the
+          // Aura does not move. Said out loud, because a clause that silently
+          // does nothing is indistinguishable from one nobody implemented.
+          logs.push(`[Dice] "${label}": no other opponent — the Aura stays attached.`);
+        }
+      }
+
+      const popped = popStack(state);
+      let next = applyMutations({ ...popped, logHistory: [...popped.logHistory, ...logs] },
+        muts, controller, { ...ctx, resolvingCard: card });
+      // The roll is an EVENT, emitted after its outcome — the same order the
+      // table path above keeps, and the reason Barbarian Class's level-2
+      // trigger sees the board the roll produced.
+      next = emitEvent(next, { type: 'diceRolled', controller }, ctx).state;
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.7.19 — "Roll two dN and choose one result", then two consequences: one
+  // sized by the chosen result and one by the other (Reckless Endeavor, Wild
+  // Endeavor). A SPELL, and until now no spell item reached the dice rung at
+  // all — which is why both cards compiled to three unreadable sentences.
+  //
+  // THE ROLL HAPPENS ONCE AND IS STAMPED. The player's choice needs a round
+  // trip through the UI, and the stack item is the only thing that survives it
+  // — so pass one rolls, logs, stamps `diceRolls` on the retained item and
+  // asks; pass two reads the stamp back. Re-deriving here would give the player
+  // a modal describing one pair of numbers and resolve a different pair.
+  if (!card.isAbility && !card.isTrigger) {
+    const spells = compiledSpellEffects(card);
+    const shape = spells.length === 1 ? soleRollTwoChoose(spells[0]) : null;
+    if (shape) {
+      const label = card.name;
+      const sourceSnap = { name: card.name, typeLine: card.typeLine || '', instanceId: card.instanceId };
+      const describe = (atom, n) => {
+        if (atom.kind === 'resultDamageEachCreature') return `${n} damage to each creature`;
+        if (atom.kind === 'resultTokens') return `${n} ${atom.spec.subtype} token${n === 1 ? '' : 's'}`;
+        return `${n} basic land${n === 1 ? '' : 's'} onto the battlefield tapped`;
+      };
+      const valueFor = (atom, chosenValue, otherValue) =>
+        atom.fromResult === 'chosen' ? chosenValue : otherValue;
+
+      const stamped = Array.isArray(item.diceRolls) && item.diceRolls.length === 2
+        ? item.diceRolls : null;
+      let kept = stamped;
+      let rollLogs = [];
+      if (!kept) {
+        // Advantage-aware: Barbarian Class turns "roll two d12" into three dice
+        // with the lowest ignored, and the CHOICE is made among the two kept.
+        const roll = performRoll(state, controller, shape.sides, 2);
+        kept = roll.kept;
+        rollLogs = rollLogLines(roll, { controller, sides: shape.sides, label });
+      }
+
+      // Which of the two is the CHOSEN result. Index into `kept`.
+      let pick = Array.isArray(item.chosenModes) ? item.chosenModes[0] : null;
+      if (pick !== 0 && pick !== 1) pick = null;
+
+      if (pick === null && controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'modal',
+            forAbility: true,
+            sourceCardName: label,
+            min: 1, max: 1,
+            // The rung has already rolled; the item keeps the numbers so the
+            // re-entry cannot produce different ones, and the log records them
+            // before the question is asked.
+            stampOnItem: { diceRolls: kept },
+            logs: rollLogs,
+            modes: [0, 1].map(i => {
+              const chosenValue = kept[i];
+              const otherValue = kept[1 - i];
+              return `Choose ${chosenValue} — ` + shape.order
+                .map(a => describe(a, valueFor(a, chosenValue, otherValue))).join(', then ');
+            })
+          }]
+        };
+      }
+      // The AI's policy: the HIGHER kept result goes to the first-printed
+      // effect. Deterministic and never illegal, the bar every AI policy in
+      // this file is held to — not clever, and the same answer every time.
+      if (pick === null) {
+        pick = kept[0] >= kept[1] ? 0 : 1;
+        if (shape.order[0].fromResult === 'other') pick = 1 - pick;
+      }
+      const chosenValue = kept[pick];
+      const otherValue = kept[1 - pick];
+
+      const logs = [...rollLogs,
+        `[Dice] "${label}": ${chosenValue} is chosen — ` +
+        shape.order.map(a => describe(a, valueFor(a, chosenValue, otherValue))).join(', then ') + '.'];
+      const muts = [];
+      let searchCount = null;
+      for (const atom of shape.order) {
+        const n = valueFor(atom, chosenValue, otherValue);
+        if (atom.kind === 'resultDamageEachCreature') {
+          [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+            .filter(c => String(c.typeLine || '').toLowerCase().includes('creature'))
+            .forEach(c => muts.push({
+              type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: n,
+              sourceName: label, sourceCard: sourceSnap, sourceSide: controller
+            }));
+        } else if (atom.kind === 'resultTokens') {
+          if (n > 0) {
+            muts.push(...toMutations({ effects: [{ ...atom.spec, amount: n }] },
+              { controller, sourceCard: card, targetId: null, state }));
+          }
+        } else {
+          searchCount = n;
+        }
+      }
+      // The roll is an EVENT. Emitted after the outcome, the same order the
+      // table path keeps — and for the search half it rides in `preMutations`
+      // so it lands once the spell is already off the stack.
+      muts.push({ type: 'DICE_ROLLED', controller });
+
+      if (searchCount === null) {
+        // `resolvingCard` is what puts the sorcery in its owner's graveyard —
+        // the one disposal path, rather than a second copy of it here.
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, ...logs] },
+          muts, controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+
+      // Wild Endeavor's second half. `min 0` is CR 701.19b — a search for cards
+      // with a stated quality may legally find fewer, and that is the ONLY
+      // reason the count may come up short here.
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'search', who: 'player',
+            sourceCardName: label,
+            cardFilter: { types: ['land'], basicOnly: true },
+            preMutations: [...logs.map(message => ({ type: 'LOG_MESSAGE', message })), ...muts],
+            optional: true,
+            slotConfig: [{
+              id: 'battlefield',
+              label: `Onto the Battlefield (Tapped) — up to ${searchCount}`,
+              count: searchCount, min: 0, tapped: true
+            }]
+          }]
+        };
+      }
+      // The AI searches by policy: its cheapest basic lands, however many it
+      // can find. Finding fewer is legal and is logged rather than passed over.
+      const basics = ((state.aiLibrary || [])
+        .filter(c => matchesSearchFilter(c, { types: ['land'], basicOnly: true })))
+        .slice(0, searchCount);
+      const popped = popStack(state);
+      const searchLogs = basics.length > 0
+        ? [`[Dice] "${label}": AI finds ${basics.map(c => `"${c.name}"`).join(', ')}.`]
+        : [`[Dice] "${label}": AI finds no basic land to put onto the battlefield.`];
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, ...logs, ...searchLogs] },
+        [...muts,
+          ...basics.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller, tapped: true })),
+          { type: 'SHUFFLE_LIBRARY', controller }],
+        controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }

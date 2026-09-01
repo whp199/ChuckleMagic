@@ -369,6 +369,20 @@ const classify = (card, engine) => {
   if (engine.abilities.diceTable?.(card)) {
     return { bucket: 'abilityExecutes', executable: true };
   }
+  // 0.7.19 — the INLINE dice shapes, the same shared answer the rung uses:
+  // "Roll a dN." followed by a consequence sentence rather than by outcome
+  // rows (Ebony Fly, Underdark Rift, Bag of Tricks, Maddening Hex). The rung
+  // rolls and builds the mutations itself, so `emits` sees nothing here.
+  if (compileAbilities(card).some(a => engine.abilities.soleInlineDiceShape?.(a))) {
+    return { bucket: 'abilityExecutes', executable: true };
+  }
+  // 0.7.19 — Neverwinter Hydra's entry roll. A CR 614.1c replacement executed
+  // inside enterBattlefield, invisible to every compiler-shaped question above,
+  // so the module that runs it is asked directly — the handSize/equipment
+  // precedent, and the reason `diceEntrySeed` is exported at all.
+  if (engine.dice?.diceEntrySeed?.(card)) {
+    return { bucket: 'abilityExecutes', executable: true };
+  }
 
   // --- Squad (0.6.2 G5) ----------------------------------------------------
   // The keyword is not an IR clause at all — its meaning is entirely in
@@ -407,6 +421,14 @@ const classify = (card, engine) => {
     // half-resolution `compiledSpellEffects`' own gate guard exists to prevent.
     // It was right about the card and right for the wrong reason. Ask the rung.
     if (compiled.length === 1 && engine.abilities.solePayGateShape?.(compiled[0])) {
+      return { bucket: 'abilityExecutes', executable: true };
+    }
+    // 0.7.19 — "Roll two dN and choose one result" (Reckless Endeavor, Wild
+    // Endeavor). Served by the dice rung, which rolls, asks which result to
+    // use and applies both halves; nothing is emitted inline, so `emits` below
+    // is false by construction. Same shape and same reason as the pay-gate arm
+    // directly above, asked of the shared answer the rung itself consults.
+    if (compiled.length === 1 && engine.abilities.soleRollTwoChoose?.(compiled[0])) {
       return { bucket: 'abilityExecutes', executable: true };
     }
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
@@ -880,6 +902,20 @@ const classifyPerAbility = (card, engine) => {
     // The roll and its outcome rows are ONE ability wearing several lines.
     if (table && (a.effects || []).some(e => e.kind === 'rollDice')) return { text, served: true, by: 'dice' };
     if (table && /^\d+(\s*[—–-]\s*\d+)?\s*\|/.test(a.raw || '')) return { text, served: true, by: 'dice' };
+    // 0.7.19 — the INLINE dice family. The roll-and-consequence abilities are
+    // already covered by the `decision` arms above (soleInlineDiceShape is one
+    // of their answers); these two rows are the clauses NO compiled ability can
+    // represent, so the module that executes each is asked directly.
+    //
+    //   * Barbarian Class level 1, a static dice REPLACEMENT that performRoll
+    //     consults on every roll in the game;
+    //   * Neverwinter Hydra's "As this creature enters, roll X d6", a CR 614.1c
+    //     entry replacement enterBattlefield runs.
+    if (engine.dice?.ownsDiceModifier?.(clauseCard(a))) return { text, served: true, by: 'dice' };
+    if (engine.dice?.diceEntrySeed?.(clauseCard(a))) return { text, served: true, by: 'dice' };
+    // 0.7.19 — the roll-two-choose SPELL is one ability wearing three
+    // sentences, and it is served by the dice rung rather than by an emitter.
+    if (A.soleRollTwoChoose?.(a)) return { text, served: true, by: 'dice' };
     if (A.soleModalClause?.(card) && a.kind === 'modal') return { text, served: true, by: 'modal' };
     // 0.7.19 — a HAND-activated ability whose effect is a tutor (typecycling:
     // "Basic landcycling {1}", "Plainscycling {2}"). It resolves by opening the

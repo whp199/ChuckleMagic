@@ -333,17 +333,12 @@ const observesDraw = (listener, listenerController, event) => {
   return true;
 };
 
-const observesCast = (listener, listenerController, event) => {
-  const text = listener.rulesText || '';
-  const m = text.match(/\bwhenever\s+(you|an opponent|a player|any player)\s+casts?\s+(?:a|an|their first|your first)?\s*([^.,\n]{0,40}?)\s*spell/i);
-  if (!m) return false;
-  const who = m[1].toLowerCase();
-  const casterIsListener = event.controller === listenerController;
-  if (who === 'you' && !casterIsListener) return false;
-  if (who === 'an opponent' && casterIsListener) return false;
-  // Quick spell-type qualifier check ("creature spell", "noncreature spell",
-  // "instant or sorcery spell") against the cast card's type line
-  const qual = (m[2] || '').toLowerCase();
+// Quick spell-type qualifier check ("creature spell", "noncreature spell",
+// "instant or sorcery spell") against the cast card's type line. Split out in
+// 0.7.19 so the enchanted-player branch below and the person branch cannot
+// answer the same question two ways.
+const castQualifierOk = (qualifier, event) => {
+  const qual = String(qualifier || '').toLowerCase();
   const tl = (event.subject?.typeLine || '').toLowerCase();
   if (qual.includes('noncreature')) {
     if (tl.includes('creature')) return false;
@@ -352,6 +347,32 @@ const observesCast = (listener, listenerController, event) => {
   }
   if (qual.includes('instant or sorcery') && !tl.includes('instant') && !tl.includes('sorcery')) return false;
   return true;
+};
+
+const observesCast = (listener, listenerController, event) => {
+  const text = listener.rulesText || '';
+  // 0.7.19 — "Whenever ENCHANTED PLAYER casts a noncreature spell" (Maddening
+  // Hex). The person match below reads only "you / an opponent / a player /
+  // any player", so a Curse enchanting a player matched nothing and never woke
+  // on this bus at all — the whole card was unreachable, not merely unread.
+  //
+  // Narrower than the generic branch by construction, and deliberately so: the
+  // listener must actually BE attached, and attached to the caster. An
+  // unattached Aura (one whose host answer is missing for any reason) observes
+  // nothing rather than everything.
+  const enchantedPlayer = text.match(
+    /\bwhenever\s+enchanted\s+player\s+casts?\s+(?:a|an)?\s*([^.,\n]{0,40}?)\s*spell/i);
+  if (enchantedPlayer) {
+    if (!listener.attachedToPlayer || listener.attachedToPlayer !== event.controller) return false;
+    return castQualifierOk(enchantedPlayer[1], event);
+  }
+  const m = text.match(/\bwhenever\s+(you|an opponent|a player|any player)\s+casts?\s+(?:a|an|their first|your first)?\s*([^.,\n]{0,40}?)\s*spell/i);
+  if (!m) return false;
+  const who = m[1].toLowerCase();
+  const casterIsListener = event.controller === listenerController;
+  if (who === 'you' && !casterIsListener) return false;
+  if (who === 'an opponent' && casterIsListener) return false;
+  return castQualifierOk(m[2], event);
 };
 
 /**

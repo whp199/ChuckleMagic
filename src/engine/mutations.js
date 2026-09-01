@@ -25,6 +25,10 @@ import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueO
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
 import { turnOrdinal } from './phases';
+// 0.7.19 — the entry-time roll (Neverwinter Hydra) is a roll like any other and
+// must go through the one roll function, so a dice replacement on the same
+// battlefield applies to it. engine/dice imports only services/gameEngine.
+import { diceEntrySeed, performRoll, rollLogLines } from './dice';
 
 export const isPermanentCard = (card) => {
   const typeLower = (card?.typeLine || '').toLowerCase();
@@ -392,6 +396,43 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     delete cardToInsert.timesKicked;
   }
 
+  // 0.7.19 — Neverwinter Hydra: "As this creature enters, roll X d6. It enters
+  // with a number of +1/+1 counters on it equal to the total of those results."
+  //
+  // A CR 614.1c entry replacement like seedEnterCounters right above, and it
+  // sits in the same chain for the same reason: the counters must exist before
+  // the replacement pass below, or a Doubling Season would not see them.
+  //
+  // X is the cast's X, which freshOnEntry deliberately preserves. X = 0 rolls
+  // NOTHING (CR: zero dice), seeds nothing and emits no event — an honest
+  // zero, not a refusal. `performRoll` is what makes a Barbarian Class on the
+  // same battlefield apply here too, which is the whole point of routing every
+  // roll site through one function.
+  const entrySeed = diceEntrySeed(cardToInsert);
+  const entryRollLogs = [];
+  let entryRolled = 0;
+  if (entrySeed) {
+    const count = entrySeed.countFrom === 'x'
+      ? Math.max(0, parseInt(cardToInsert.xValue, 10) || 0)
+      : entrySeed.countFrom;
+    const roll = performRoll(state, controller, entrySeed.sides, count);
+    entryRolled = roll.results.length;
+    entryRollLogs.push(...rollLogLines(roll, {
+      controller, sides: entrySeed.sides, label: cardToInsert.name
+    }));
+    const total = roll.kept.reduce((n, v) => n + v, 0);
+    if (total > 0) {
+      const counters = { ...normalizeCounters(cardToInsert) };
+      counters['+1/+1'] = (counters['+1/+1'] || 0) + total;
+      cardToInsert = { ...cardToInsert, counters };
+    }
+    // States what the ROLL produced, not what finally lands: the CR 614.1c
+    // replacement pass a few lines below may double it, and it logs its own
+    // note when it does. A line that can be contradicted by the next one is
+    // worse than no line at all.
+    entryRollLogs.push(`[Dice] "${cardToInsert.name}": the results total ${total} — that many +1/+1 counters as it enters.`);
+  }
+
   // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
   // ENTERS with (and a planeswalker's starting loyalty — the canonical
   // Doubling Season ruling) are counters being PUT on it, but they are
@@ -492,6 +533,12 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
   };
   if (pendingChoice) updated.pendingAsEntersChoice = pendingChoice;
+  // The roll's numbers go in FIRST, before the counters they produced are
+  // reported anywhere: a result the player cannot check is the one thing this
+  // engine's dice rules refuse to allow.
+  if (entryRollLogs.length > 0) {
+    updated.logHistory = [...(updated.logHistory || []), ...entryRollLogs];
+  }
   if (enterReplacementNotes.length > 0) {
     updated.logHistory = [...(updated.logHistory || []), ...enterReplacementNotes];
   }
@@ -625,6 +672,15 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       [tokenCopySpec(copyBase, { controller, amount: squadCount })], controller, ctx);
     updated.logHistory = [...updated.logHistory,
       `[Squad] "${copyBase.name}" enters with ${squadCount} squad payment(s) — ${squadCount} token copy(ies) created.`];
+  }
+
+  // 0.7.19 — the entry roll is a ROLL, and "whenever you roll one or more dice"
+  // watches it (Barbarian Class, Vrondiss). Emitted here rather than beside the
+  // seeding above because the permanent has to be on the battlefield before any
+  // trigger reads the board, which is the same ordering fireLandfall keeps. Zero
+  // dice emit nothing: no roll happened.
+  if (entryRolled > 0) {
+    updated = emitEvent(updated, { type: 'diceRolled', controller }, ctx).state;
   }
 
   updated = fireEtb(updated, cardToInsert, controller, ctx);
@@ -817,7 +873,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             else if (to === 'library') destKey = destController === 'player' ? 'playerLibrary' : 'aiLibrary';
 
             if (destKey) {
-              if (to === 'library' && position !== 'bottom') {
+              // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
+              // cards of that library" (Underdark Rift). Read here rather than
+              // in a second mover so the tuck inherits everything this case
+              // already answers — CR 400.3 ownership, `leavesBattlefield` below,
+              // the token-dissolves branch above. A depth past the end is the
+              // bottom, which is what the card says happens.
+              if (to === 'library' && Number.isFinite(position)) {
+                const lib = updated[destKey] || [];
+                const at = Math.max(0, Math.min(Math.floor(position), lib.length));
+                updated[destKey] = [...lib.slice(0, at), foundCard, ...lib.slice(at)];
+                logs.push(`"${foundCard.name}" is put into ${destController.toUpperCase()}'s library beneath the top ${at} card(s).`);
+              } else if (to === 'library' && position !== 'bottom') {
                 updated[destKey] = [foundCard, ...(updated[destKey] || [])];
                 logs.push(`"${foundCard.name}" moves to top of ${destController.toUpperCase()}'s library.`);
               } else if (to === 'library') {
@@ -1568,6 +1635,81 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           } else {
             logs.push(`"${top.name}" stays on top of the library.`);
           }
+          break;
+        }
+
+        // 0.7.19 — Bag of Tricks: "Reveal cards from the top of your library
+        // until you reveal a creature card with mana value equal to the result.
+        // Put that card onto the battlefield and the rest on the bottom of your
+        // library in a random order."
+        //
+        // Deterministic end to end — no decision, so it is a mutation rather
+        // than a rung request. The MANA VALUE comes off the die and rides here;
+        // nothing in this case knows or cares that a die produced it.
+        //
+        // NO HIT IS A REAL OUTCOME. A d8 that rolls 7 against a library with no
+        // 7-drop reveals the whole library and bottoms it, and the log says so:
+        // a silent nothing here would be indistinguishable from the mutation
+        // never having run.
+        case 'REVEAL_UNTIL_MV': {
+          const side = mut.controller || controller;
+          const libKey = side === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const lib = updated[libKey] || [];
+          if (lib.length === 0) {
+            logs.push(`${side.toUpperCase()} reveals nothing — the library is empty.`);
+            break;
+          }
+          const want = Math.max(0, parseInt(mut.cmc, 10) || 0);
+          const type = String(mut.matchType || 'creature').toLowerCase();
+          const hitIndex = lib.findIndex(c =>
+            String(c.typeLine || '').toLowerCase().includes(type) &&
+            (Number(c.cmc) || 0) === want);
+          const revealed = hitIndex === -1 ? lib : lib.slice(0, hitIndex + 1);
+          logs.push(`${side.toUpperCase()} reveals ${revealed.map(c => `"${c.name}"`).join(', ')}.`);
+          if (hitIndex === -1) {
+            updated[libKey] = shuffle(lib);
+            logs.push(`No ${type} card with mana value ${want} — the whole library is revealed and shuffled back in a random order.`);
+            break;
+          }
+          const hit = lib[hitIndex];
+          // The rest is everything else revealed plus everything still unseen;
+          // only the REVEALED leftovers are randomised (CR: the cards you never
+          // looked at keep their order, and shuffling them would quietly
+          // destroy a scry or an Oracle of Mul Daya set-up).
+          const bottomed = shuffle(lib.slice(0, hitIndex));
+          updated[libKey] = [...lib.slice(hitIndex + 1), ...bottomed];
+          {
+            const currentLogs = logs.splice(0, logs.length);
+            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, hit, side, ctx, { summoningSickness: true });
+            logs.push(...updated.logHistory);
+            updated.logHistory = [];
+          }
+          logs.push(`"${hit.name}" enters the Battlefield under ${side.toUpperCase()}'s control.`);
+          if (bottomed.length > 0) {
+            logs.push(`${bottomed.length} revealed card(s) go to the bottom of ${side.toUpperCase()}'s library in a random order.`);
+          }
+          break;
+        }
+
+        // 0.7.19 — "you rolled one or more dice" as a MUTATION.
+        //
+        // The event itself is old (0.6.2 G3, events.js `diceRolled`); what is
+        // new is that a roll may now happen inside a rung that hands a REQUEST
+        // back to the UI, and the state a request-returning rung computes is
+        // discarded by design — only the request survives. So the emission has
+        // to travel with the request, and the only channel a request has for
+        // "do this to the game" is a mutation list.
+        //
+        // Routed through emitEvent exactly like the etb/landfall/draw arms
+        // above, so Barbarian Class's level-2 trigger and Vrondiss see a
+        // request-served roll and a directly-served roll identically.
+        case 'DICE_ROLLED': {
+          const side = mut.controller || controller;
+          const currentLogs = logs.splice(0, logs.length);
+          updated = emitEvent({ ...updated, logHistory: currentLogs },
+            { type: 'diceRolled', controller: side }, ctx).state;
+          logs.push(...updated.logHistory);
+          updated = { ...updated, logHistory: [] };
           break;
         }
 

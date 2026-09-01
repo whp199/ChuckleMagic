@@ -366,6 +366,10 @@ export const loadEngine = async () => {
     // compiler could see it, so the report scored those clauses dead.
     mutations: await server.ssrLoadModule('/src/engine/mutations.js'),
     abilityCosts: await server.ssrLoadModule('/src/engine/abilityCosts.js'),
+    // 0.7.19 — dice replacements and the entry-time roll are executed by
+    // engine/dice.js and by nothing the compiler can see, so the report has to
+    // ask that module directly (the handSize/equipment precedent).
+    dice: await server.ssrLoadModule('/src/engine/dice.js'),
     combat: await server.ssrLoadModule('/src/services/combat.js'),
     sba: await server.ssrLoadModule('/src/engine/sba.js'),
     targeting: await server.ssrLoadModule('/src/engine/targeting.js'),

@@ -4246,6 +4246,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               forAbility: !!request.forAbility,
               sourceCardName: request.sourceCardName || card.name
             });
+            // 0.7.19 — a rung that has already produced a RANDOM result stamps
+            // it on the retained item and logs it here, before the question is
+            // asked. Reckless Endeavor rolls two dice and then asks which one
+            // to use: re-deriving on re-entry would show the player one pair of
+            // numbers and resolve a different pair, and a result they never saw
+            // logged is indistinguishable from the engine choosing for them.
+            // Both fields are absent on every request written before this
+            // release, so every existing modal takes the untouched path.
+            if (request.forAbility && (request.stampOnItem || (request.logs || []).length > 0)) {
+              return {
+                ...prev,
+                stack: (prev.stack || []).map(s => s.instanceId === itemToResolve.instanceId
+                  ? { ...s, ...(request.stampOnItem || {}) } : s),
+                logHistory: [...prev.logHistory, ...(request.logs || [])]
+              };
+            }
             return prev;
           });
           return;
@@ -4446,7 +4462,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (request.type === 'search' || request.type === 'fetchSearch') {
           setGameState(prev => {
             if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
             // 0.4.3 Z1 — riders that must land BEFORE the question is asked.
             // Path to Exile exiles the creature and only then does its
             // controller go looking for a land, so the player answers against
@@ -4456,6 +4471,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             const base = (request.preMutations && request.preMutations.length > 0)
               ? applyMutations(prev, request.preMutations, itemToResolve.controller, { tokensData })
               : prev;
+            // 0.7.19 — the surviving stack is derived from the board the riders
+            // MADE, not from the one they were handed. `newStack` is restored
+            // verbatim by handleCompleteLibrarySearch, so a snapshot taken
+            // before the riders ran silently DELETES anything they stacked:
+            // Path to Exile's exile fires `leavesBattlefield`, and Wild
+            // Endeavor's riders announce a die roll, both of which can put a
+            // trigger on the stack. Same list either way when they stack
+            // nothing, which is every request written before this release.
+            const newStack = (base.stack || []).filter(s => s.instanceId !== itemToResolve.instanceId);
             // True fetches pay 1 life on activation
             const lifeCost = request.lifeCost || 0;
             const nextLife = Math.max(0, (base.playerLife || 0) - lifeCost);
@@ -4552,12 +4576,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // one-line guard: wrappers are not cards and must not be pushed.
             const wrapper = card.isTrigger || card.isAbility;
             const chooseGraveKey = itemToResolve.controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+            // 0.7.19 — riders that must land BEFORE the question opens, the same
+            // field cardPick / payGate / search already carry and for the same
+            // reason. Ebony Fly's rung has ALREADY ROLLED by the time it asks,
+            // and the number has to be in the log before the player answers —
+            // an outcome they cannot check is the one thing this engine's dice
+            // rules refuse. Absent on every request written before this release.
+            const chooseBase = (request.preMutations && request.preMutations.length > 0)
+              ? applyMutations({ ...prev, stack: newStack }, request.preMutations,
+                itemToResolve.controller, { tokensData })
+              : { ...prev, stack: newStack };
             return {
-              ...prev,
-              stack: newStack,
+              ...chooseBase,
               isBrainstorming: true,
-              ...(wrapper ? {} : { [chooseGraveKey]: [...(prev[chooseGraveKey] || []), card] }),
-              logHistory: [...prev.logHistory,
+              ...(wrapper ? {} : { [chooseGraveKey]: [...(chooseBase[chooseGraveKey] || []), card] }),
+              logHistory: [...chooseBase.logHistory,
                 `[Trigger] "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`,
                 ...(wrapper ? [] : [`[Stack Resolve] "${card.name}" moves to Graveyard.`])]
             };

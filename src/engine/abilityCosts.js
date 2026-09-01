@@ -292,6 +292,15 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         break;
       }
 
+      // 0.7.19 — "Exile this land" (Underdark Rift). Always payable: the source
+      // is on the battlefield or its ability could not have been offered, and
+      // unlike `sacrifice` there is no filter and nothing to choose. Listed
+      // explicitly rather than left to `default:` so the reason is on the
+      // record — a cost that falls through the default is indistinguishable
+      // from one nobody thought about.
+      case 'exileSelf':
+        break;
+
       case 'sacrifice': {
         if (atom.self) break; // the source itself always qualifies
         const available = candidatesFor(state, side, atom, source);
@@ -491,6 +500,20 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         }
         break;
       }
+
+      // 0.7.19 — the source exiles itself to pay. A MUTATION, not an in-place
+      // edit, for the reason stated in this function's header: a permanent
+      // leaving the battlefield must go through applyMutations so
+      // `leavesBattlefield` fires and state-based actions settle. The ability is
+      // already on the stack with its own snapshot of the source by the time it
+      // resolves — the Bosh/`paid.sacrificed` precedent — so resolution reading
+      // a board the source has left is expected, not a race.
+      case 'exileSelf':
+        mutations.push({
+          type: 'MOVE_CARD', cardId: source.instanceId, to: 'exile', controller: side
+        });
+        logs.push(`[Cost] ${who} exiles "${source.name}".`);
+        break;
 
       case 'discard': {
         const hKey = handKey(side);

@@ -137,6 +137,12 @@ export const triggerScopeOf = (condition, card) => {
   // the listener is attached to, never to any creature that fits the noun.
   // Checked first: it is the most specific claim a condition can make.
   if (/\b(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(text)) return 'host';
+  // 0.7.19 — the PLAYER-enchanting sibling (Maddening Hex's Curse). Checked
+  // beside 'host' and ahead of everything else for the same reason: it is the
+  // most specific claim the condition can make, and without it the generic
+  // rules below fall through to 'any' — which fires the Curse for a spell cast
+  // by ANYBODY, including the Aura's own controller.
+  if (/\benchanted\s+player\b/i.test(text)) return 'enchantedPlayer';
   if (/\bopponent\b|\banother player\b/i.test(text)) return 'opponent';
   if (/\byou control\b|\bunder your control\b/i.test(text)) return 'ownSide';
   // 0.7.15 ZH — "when you cast THIS SPELL" names the listener, not a side.
@@ -237,6 +243,14 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // nothing.
   if (scope === 'host') {
     return !!subject && !!card.attachedTo && subject.instanceId === card.attachedTo;
+  }
+  // 0.7.19 — its PLAYER sibling. The event's actor is the enchanted player or
+  // the trigger does not belong to this event; an unattached Aura matches
+  // nothing, exactly as an unattached 'host' listener does. The subject-type
+  // gates below still run, which is what makes "a NONCREATURE spell" bind.
+  if (scope === 'enchantedPlayer' &&
+      (!card?.attachedToPlayer || card.attachedToPlayer !== subjectController)) {
+    return false;
   }
   if (scope === 'ownSide' && subjectController !== controller) return false;
   if (scope === 'opponent' && subjectController === controller) return false;
