@@ -90,8 +90,28 @@ describe('G4 — the compiled shape', () => {
     expect(modalOf(card('Primaris Eliminator', 'Creature — Astartes Warrior', { rulesText: PRIMARIS }))).toBeNull();
   });
 
-  it('refuses Skemfar Shadowsage — both modes need "creature type in common"', () => {
-    expect(modalOf(card('Skemfar Shadowsage', 'Creature — Elf Cleric', { rulesText: SHADOWSAGE }))).toBeNull();
+  // 0.7.19 (count-dependent cluster) — THIS TEST ASSERTED A REFUSAL THAT IS NO
+  // LONGER TRUE, and it was right to until now: "the greatest number of
+  // creatures you control that have a creature type in common" was outside
+  // every count vocabulary, so both modes were unreadable and the whole
+  // ability had to refuse. That phrase is now a named metric ('tribalMax') in
+  // the engine's one count vocabulary, so both modes read and the ability is
+  // claimed. Flipped rather than deleted, and the RULE it was guarding — a
+  // modal ability is all-or-nothing per mode — is re-pinned by the negative
+  // case below, which keeps one mode outside the vocabulary.
+  it('claims Skemfar Shadowsage — both modes are a tribal-max count now', () => {
+    const modal = modalOf(card('Skemfar Shadowsage', 'Creature — Elf Cleric', { rulesText: SHADOWSAGE }));
+    expect(modal).not.toBeNull();
+    expect(modal.modes.map(m => m.effects.map(e => e.kind))).toEqual([['life'], ['life']]);
+  });
+
+  it('still refuses when ONE mode leaves the count vocabulary', () => {
+    // Same card, second mode re-scoped to a count nobody can evaluate from the
+    // phrase alone ("your opponents control"). All-or-nothing per mode.
+    const halfRead = SHADOWSAGE.replace(
+      '• You gain X life, where X is the greatest number of creatures you control that have a creature type in common.',
+      '• You gain X life, where X is the number of Zombies your opponents control.');
+    expect(modalOf(card('Skemfar Shadowsage', 'Creature — Elf Cleric', { rulesText: halfRead }))).toBeNull();
   });
 
   it('refuses Tectonic Giant — its second mode is G1’s shape plus a pick', () => {

@@ -20,7 +20,10 @@
 // rule: there stays exactly one state applier.
 
 import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber } from '../services/rules';
-import { parseCdaStats, effectiveStats, attachClauseServed } from './statics';
+import {
+  parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed,
+  parseCountPhrase, evaluateCount, countMatching
+} from './statics';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
@@ -88,36 +91,26 @@ export const splitXDefinition = (phrase) => {
  * is deliberately not here until a card in the corpus needs it.
  */
 export const parseXCount = (definition) => {
-  const m = /^the number of (tapped |untapped )?([a-z' -]+?) you control$/i
-    .exec(String(definition || '').trim());
-  if (!m) return null;
-  const qualifier = (m[1] || '').trim().toLowerCase() || null;
-  const noun = m[2].trim().toLowerCase();
-  // Singularise the plural the wording always uses ("Dragons", "artifacts").
-  const singular = noun.endsWith('ies') ? noun.slice(0, -3) + 'y'
-    : noun.endsWith('s') ? noun.slice(0, -1)
-    : noun;
-  if (!singular || /\bother\b|\band\b|\bor\b/.test(singular)) return null;
-  return { noun: singular, tapped: qualifier === 'tapped' ? true : qualifier === 'untapped' ? false : null };
+  const c = parseCountPhrase(definition);
+  // The two damage templates that call this can only size themselves off the
+  // CONTROLLER'S BATTLEFIELD — `anyTargetDamageAmount` picks that field before
+  // it asks — so anything wider stays refused here even though the shared
+  // vocabulary can now express it.
+  return c && c.zone === 'battlefield' && c.of === 'you' && !c.attacking ? c : null;
 };
 
 /**
- * 0.6.4 J3b — evaluate a parseXCount descriptor against a battlefield.
+ * 0.6.4 J3b — evaluate a count descriptor against an explicit list of cards.
  *
- * The noun is matched against the TYPE LINE, which covers a card type
- * ("artifacts") and a subtype ("Dragons") with one test, because that is how
- * Scryfall writes both.
+ * 0.7.19 — the body moved to statics.js's `countMatching`, which is THE one
+ * matcher. The local copy singularised the noun at PARSE time with a naive
+ * rule, so "Elves" became "elve" and "Zombies" became "zomby": nouns that
+ * match no type line, a confident FALSE ZERO on any tribe whose plural is not
+ * a bare -s. It also read the PRINTED type line, so a permanent whose type the
+ * statics layer changed was counted as what it used to be.
  */
-export const countXPermanents = (descriptor, battlefield) => {
-  if (!descriptor) return null;
-  const noun = descriptor.noun;
-  return (battlefield || []).filter(c => {
-    if (!new RegExp(`\\b${noun}s?\\b`, 'i').test(String(c?.typeLine || ''))) return false;
-    if (descriptor.tapped === true) return !!c.tapped;
-    if (descriptor.tapped === false) return !c.tapped;
-    return true;
-  }).length;
-};
+export const countXPermanents = (descriptor, battlefield) =>
+  countMatching(battlefield || [], descriptor);
 
 /**
  * 0.7.19 — the closed X-DEFINITION vocabulary: a "where X is <definition>"
@@ -132,17 +125,13 @@ export const countXPermanents = (descriptor, battlefield) => {
  */
 export const parseXDescriptor = (definition) => {
   const t = String(definition || '').trim();
-  const counted = parseXCount(t);
-  if (counted) return { kind: 'permanentCount', ...counted, scope: 'youControl' };
-  const onField = /^the number of ([a-z' -]+?) on the battlefield$/i.exec(t);
-  if (onField) {
-    const noun = onField[1].trim().toLowerCase();
-    const singular = noun.endsWith('ies') ? noun.slice(0, -3) + 'y'
-      : noun.endsWith('s') ? noun.slice(0, -1)
-      : noun;
-    if (!singular || /\bother\b|\band\b|\bor\b/.test(singular)) return null;
-    return { kind: 'permanentCount', noun: singular, tapped: null, scope: 'battlefield' };
-  }
+  // 0.7.19 — the ZONE-COUNT half of this vocabulary is statics.js's
+  // `parseCountPhrase`, which the CDA parser also calls. There is exactly one
+  // list of countable phrases in the engine, and it is that one; the kinds
+  // below are the descriptors that are not counts at all (a mana value, a
+  // counter tally, a power) and stay here.
+  const counted = parseCountPhrase(t);
+  if (counted) return counted;
   if (/^that spell['’]s mana value$/i.test(t)) return { kind: 'subjectMv' };
   const selfCounters = /^the number of ([\w+/-]+) counters on (?:this creature|this permanent|it)$/i.exec(t);
   if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1] };
@@ -152,33 +141,25 @@ export const parseXDescriptor = (definition) => {
 };
 
 /**
- * 0.7.19 — which battlefield(s) a permanentCount descriptor counts over.
- * "you control" is the controller's field; "on the battlefield" is both.
- */
-export const xCountField = (descriptor, state, controller) => {
-  const own = (controller === 'player' ? state?.playerBattlefield : state?.aiBattlefield) || [];
-  if (descriptor?.scope === 'battlefield') {
-    const theirs = (controller === 'player' ? state?.aiBattlefield : state?.playerBattlefield) || [];
-    return [...own, ...theirs];
-  }
-  return own;
-};
-
-/**
  * 0.7.19 — THE one resolver every X-carrying emitter and the toMutations
  * pre-scan read. Returns a finite number, or null meaning "not knowable here".
  * Null is a real answer: the caller must refuse the WHOLE ability (never half
  * of it — the Hoard-Smelter lesson at the unparsed-sibling guard), and a
  * RESOLVED zero is a deliberate nothing, not a refusal.
  */
-export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null } = {}) => {
+export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null } = {}) => {
   switch (xFrom?.kind) {
     case 'spellX': {
       const x = Number(sourceCard?.xValue);
       return Number.isFinite(x) ? Math.max(0, x) : null;
     }
-    case 'permanentCount':
-      return state ? countXPermanents(xFrom, xCountField(xFrom, state, controller)) : null;
+    // 0.7.19 — every zone count, through the one evaluator statics.js's CDA
+    // stamp also calls. `subjectSide` is the player the ATOM addresses, which
+    // only the emitter knows ("for each card in THEIR graveyard"); without one
+    // a subject-scoped count returns null and the whole ability refuses, which
+    // is the narrow direction.
+    case 'count':
+      return evaluateCount(xFrom, state, controller, { subjectSide });
     case 'subjectMv':
       // An {X} spell's printed cmc excludes its chosen X; the cast subject
       // carries xValue when the cast flow stamped one. A subject without it is
@@ -1399,6 +1380,88 @@ const EFFECT_TEMPLATES = [
       // sentence stays unread rather than becoming a filter nothing matches.
       return SELF_REF_FILTER.test(filter) ? { kind: 'unparsed' } : { kind: 'regrowth', filter };
     }
+  },
+
+  // ---- Life sized by a COUNT (0.7.19) ----
+  //
+  // ORDER IS LOAD-BEARING: every one of these sentences begins with a phrase
+  // the plain templates below match. "You gain 1 life for each Elf on the
+  // battlefield" matches `^you gain N life`, the suffix walk then hands
+  // "for each Elf on the battlefield" to a parser that reads nothing, and the
+  // WHOLE sentence refuses — which is exactly what happened to all five of
+  // these cards before this block existed. They must be tried first.
+  //
+  // The magnitude rides the SAME `xFrom` rail every other X-valued atom uses,
+  // so it inherits the guarantee that matters: `toMutations`' pre-scan refuses
+  // the whole ability when the count cannot be evaluated, rather than emitting
+  // a life change of NaN or of an invented zero. `per` is the multiplier the
+  // sentence prints ("gain 1 life FOR EACH"), kept separate from the count so
+  // a printed 2 and a count of 3 cannot be confused for each other.
+  //
+  // None of these atoms carries a `.target` field, deliberately: they resolve
+  // INLINE on the compiled-trigger rail, which has nothing to ask a target
+  // with. "Target opponent" is the only opponent in a two-player game, the
+  // same resolution the plain `loses N life` template below already takes.
+  {
+    // Wellwisher, Dwynen Gilt-Leaf Daen.
+    re: new RegExp(`^you gain ${COUNT_RE} life for each (.+)$`, 'i'),
+    build: (m) => {
+      const per = toCount(m[1]);
+      const count = parseCountPhrase(m[2]);
+      return (typeof per === 'number' && count)
+        ? { kind: 'life', who: 'you', sign: 1, per, xFrom: count }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
+    // Guiltfeeder. "Defending player" is the opponent here for the same reason
+    // "target opponent" is: this engine seats exactly two players.
+    re: new RegExp(`^(?:each opponent|target opponent|target player|defending player) loses ${COUNT_RE} life for each (.+)$`, 'i'),
+    build: (m) => {
+      const per = toCount(m[1]);
+      const count = parseCountPhrase(m[2]);
+      return (typeof per === 'number' && count)
+        ? { kind: 'life', who: 'opponent', sign: -1, per, xFrom: count }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
+    // Shaman of the Pack.
+    re: /^(?:each opponent|target opponent|target player) loses life equal to the number of (.+)$/i,
+    build: (m) => {
+      const count = parseCountPhrase(m[1]);
+      return count
+        ? { kind: 'life', who: 'opponent', sign: -1, per: 1, xFrom: count }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
+    // Skemfar Shadowsage, mode 1. The where-tail is the whole magnitude, so
+    // the sentence is claimed only when the tail is in the vocabulary.
+    re: /^each opponent loses X life, where X is (.+)$/i,
+    build: (m) => {
+      const count = parseCountPhrase(m[1]);
+      return count
+        ? { kind: 'life', who: 'opponent', sign: -1, per: 1, xFrom: count }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
+    // Skemfar Shadowsage, mode 2.
+    re: /^you gain X life, where X is (.+)$/i,
+    build: (m) => {
+      const count = parseCountPhrase(m[1]);
+      return count
+        ? { kind: 'life', who: 'you', sign: 1, per: 1, xFrom: count }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
+    // Marionette Master. `selfPower` reads the LIVE board through
+    // effectiveStats, so the three +1/+1 counters Fabricate put on her are in
+    // the number — and so is the anthem that was not there at compile time.
+    re: /^(?:target opponent|each opponent|target player) loses life equal to this creature's power$/i,
+    build: () => ({ kind: 'life', who: 'opponent', sign: -1, per: 1, xFrom: { kind: 'selfPower' } })
   },
 
   // Life
@@ -4310,7 +4373,12 @@ const classifyClause = (clause, card, index) => {
   // answer to whether its scan can read the sentence — asked rather than
   // re-derived, so architecture rule 9 holds: the compiler claims the clause
   // only where the rung can actually execute it.
-  if ((STATIC_RE.test(clause) || attachClauseServed(clause)) && !/until end of turn/i.test(clause)) {
+  // 0.7.19 — `selfCountBoostServed` joins the pair for the reason rule 9 gives:
+  // the compiler may only file a clause as `static` when the statics scan can
+  // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
+  // STATIC_RE's printed [+-]\d+ cannot see.
+  if ((STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause)) &&
+      !/until end of turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
 
@@ -6335,6 +6403,32 @@ export const toMutations = (ability, ctx = {}) => {
     message: `${sourceCard?.name || 'This ability'}: X=0 — no effect.`
   });
 
+  /**
+   * 0.3.4 V3 — the side an atom's effect applies to.
+   *
+   * `targetController` is the controller of the spell this one is countering,
+   * which only the live stack knows. Without state, or with no identifiable
+   * target, it returns null and the atom emits nothing: creating Swan Song's
+   * Bird for the wrong player is a confident wrong answer that hands an
+   * opponent a blocker.
+   *
+   * 0.4.3 Z1 moved the body to `engine/decisions.js`, because the decision
+   * channel has to answer the identical question ("who does this address?")
+   * and two functions that mean the same thing drift.
+   *
+   * 0.7.19 — hoisted above the X pre-scan, which now needs it: a count scoped
+   * to "their graveyard" is sized by the player the ATOM addresses, so the
+   * pre-scan and the emitter must ask that question the same way or the
+   * pre-scan refuses an ability the emitter could have served.
+   */
+  const sideFor = (e) => audienceFor(e.who, { controller, state, targetId, sourceCard });
+
+  // The X context for ONE atom: the shared fields plus the audience that atom
+  // addresses. Used by both the pre-scan and the emitters, so "can this X be
+  // resolved?" and "what is it?" can never be answered against different
+  // subjects.
+  const xctxFor = (e) => ({ ...xctx, subjectSide: sideFor(e || {}) });
+
   // 0.6.0 E11a review — a RUNG-ONLY decision atom emits nothing here, so a
   // MIXED list containing one must refuse WHOLE: emitting the readable
   // half and logging full success is the E5 half-resolution. Spells and
@@ -6379,7 +6473,7 @@ export const toMutations = (ability, ctx = {}) => {
   // lists are scanned too, so a conditional cannot smuggle one past.
   {
     const unresolvableX = (list) => (list || []).some(e =>
-      (xFromOf(e) && resolveXAmount(xFromOf(e), xctx) === null) ||
+      (xFromOf(e) && resolveXAmount(xFromOf(e), xctxFor(e)) === null) ||
       // A self-shuffle claimed for a card the clause does not name is a claim
       // the emitter cannot keep — refuse whole rather than dropping it.
       (e.kind === 'shuffleSelfIntoLibrary' &&
@@ -6396,21 +6490,6 @@ export const toMutations = (ability, ctx = {}) => {
   if (route) {
     return [{ type: 'REVEAL_TOP_ROUTE', controller, ...route }];
   }
-
-  /**
-   * 0.3.4 V3 — the side an atom's effect applies to.
-   *
-   * `targetController` is the controller of the spell this one is countering,
-   * which only the live stack knows. Without state, or with no identifiable
-   * target, it returns null and the atom emits nothing: creating Swan Song's
-   * Bird for the wrong player is a confident wrong answer that hands an
-   * opponent a blocker.
-   *
-   * 0.4.3 Z1 moved the body to `engine/decisions.js`, because the decision
-   * channel has to answer the identical question ("who does this address?")
-   * and two functions that mean the same thing drift.
-   */
-  const sideFor = (e) => audienceFor(e.who, { controller, state, targetId, sourceCard });
 
   /**
    * 0.4.3 Z7 — the mana value of the atom's referenced permanent, or null.
@@ -6536,8 +6615,26 @@ export const toMutations = (ability, ctx = {}) => {
         // too, so a bad amount does not fail loudly — it silently destroys the
         // life total. Silence is the safe answer; the card falls to the
         // enactor whole.
+        // 0.7.19 — the AUDIENCE is resolved first, because a count scoped to
+        // "their graveyard" is sized by whoever the atom addresses, and there
+        // is no amount to compute until that player is known.
+        const side = e.who === 'opponent' ? opponent : sideFor(e);
+        if (!side) break;
         let amount = e.amount;
-        if (e.amountRef) {
+        if (e.xFrom) {
+          // 0.7.19 — sized by a board count or by the source's power. The
+          // pre-scan above has already refused the whole ability if this is
+          // unresolvable, so a null here would be a contradiction; it is
+          // re-checked anyway because a `break` costs nothing and a NaN life
+          // total costs a game (0.4.2 Y10).
+          const n = resolveXAmount(e.xFrom, xctxFor(e));
+          if (n === null) break;
+          // A resolved ZERO is emitted rather than skipped: it is a real
+          // answer, not a refusal, and the applier ignores a zero amount, so
+          // the mutation is a true no-op. Anyone tempted to "fix" that guard
+          // in mutations.js should know this line leans on it.
+          amount = (e.sign ?? 1) * (e.per ?? 1) * n + 0;
+        } else if (e.amountRef) {
           const mv = mvOfTarget(e);
           if (mv === null) break;
           // `+ 0` normalises -0, which JS produces for -1 * 0 and which reads
@@ -6545,8 +6642,6 @@ export const toMutations = (ability, ctx = {}) => {
           amount = (e.sign ?? 1) * mv + 0;
         }
         if (typeof amount !== 'number' || !Number.isFinite(amount)) break;
-        const side = e.who === 'opponent' ? opponent : sideFor(e);
-        if (!side) break;
         out.push({ type: 'CHANGE_LIFE', target: side, amount });
         break;
       }

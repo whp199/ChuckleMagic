@@ -922,6 +922,28 @@ export const EVENT_CATALOG = {
     fallbackRules: (card, event) =>
       `"${event.subject?.name}" attacks. Triggered ability of ${card.name}: ${card.rulesText}`,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" attacks — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // 0.7.19 — "Whenever this creature attacks and isn't blocked" (Guiltfeeder).
+  //
+  // A SEPARATE event, not a filter on `attack`, because the two fire at
+  // different moments: `attack` is emitted as attackers are declared, and
+  // whether a creature is blocked is not known until blocks are. Routing this
+  // wording to `attack` fired it unconditionally, one step early.
+  //
+  // `observes: () => false` on purpose. No card in the corpus watches ANOTHER
+  // creature's unblocked attack, and a permissive observer here would wake
+  // every card whose text merely mentions blocking. The subject's own trigger
+  // is the whole population.
+  attackUnblocked: {
+    mode: 'observed',
+    checkSubject: true,
+    selfMatches: (card) => hasSelfTrigger(card, "attacks and isn'?t blocked"),
+    observes: () => false,
+    idSuffix: '_attack_unblocked_trigger',
+    stackName: (card) => `${card.name} Unblocked Attack Trigger`,
+    fallbackRules: (card, event) =>
+      `"${event.subject?.name}" attacks and is unblocked. Triggered ability of ${card.name}: ${card.rulesText}`,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" attacks unblocked — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   }
 };
 

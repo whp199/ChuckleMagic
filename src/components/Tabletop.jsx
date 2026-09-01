@@ -5883,6 +5883,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       fireCombatDamageTriggers(playerCombat, 'player', playerField);
       fireCombatDamageTriggers(aiCombat, 'ai', aiField);
 
+      // 0.7.19 — "attacks and isn't blocked" (Guiltfeeder). Fired for every
+      // declared attacker that nobody blocked, ONCE, at the damage step.
+      //
+      // Two things this deliberately does not do. It does not read the damage
+      // map: Guiltfeeder is a 0/4, deals no combat damage, and would never
+      // appear there — the whole point of the card is a drain that happens
+      // instead of damage. And it does not fire at declare-blockers, where CR
+      // puts it, because this engine has no declare-blockers emission point;
+      // the damage step is the earliest moment `blockedBy` is settled for both
+      // sides. The observable difference is ordering against combat damage,
+      // not whether the ability happens.
+      const fireUnblockedTriggers = (controller, attackerField) => {
+        attackerField.filter(c => c.attacking && (c.blockedBy || []).length === 0).forEach(attacker => {
+          const res = emitEvent(next, {
+            type: 'attackUnblocked', controller, subject: attacker
+          }, { tokensData });
+          next = res.state;
+          res.fired.forEach(n => toast(`Unblocked attack: "${n}" trigger resolves.`, 'trigger'));
+        });
+      };
+      fireUnblockedTriggers('player', playerField);
+      fireUnblockedTriggers('ai', aiField);
+
       // 0.6.2 audit — the BATCH trigger: "whenever ONE OR MORE creatures you
       // control deal combat damage to a player" (Grim Hireling, Grazilaxx).
       // Fired once per side that connected, after the per-attacker loop above,

@@ -814,6 +814,28 @@ export const computeStatics = (state) => {
     // 0.6.3 H3 — one STATIC SENTENCE at a time, anchored. See staticClauses.
     field.forEach(source => {
       staticClauses(source).forEach(sentence => {
+        // 0.7.19 — a self-boost sized by a COUNT (Nighthowler). Checked first
+        // because it is neither a lord nor a keyword grant: the subject is the
+        // source itself, and — when bestowed — the host it is attached to. Both
+        // subjects of the sentence are served or neither is, so there is no
+        // half-claim; a count nobody can evaluate grants nothing at all.
+        const boost = selfCountBoostOf(sentence);
+        if (boost) {
+          const n = evaluateCount(boost.count, state, side);
+          if (n === null) return;
+          const rec = ensure(source.instanceId);
+          rec.powerDelta += n;
+          rec.toughnessDelta += n;
+          const bestowHost = boost.alsoHost && source.attachedTo
+            ? allPermanents.find(c => c.instanceId === source.attachedTo) : null;
+          if (bestowHost) {
+            const hostRec = ensure(bestowHost.instanceId);
+            hostRec.powerDelta += n;
+            hostRec.toughnessDelta += n;
+          }
+          return;
+        }
+
         const m = sentence.match(LORD_RE);
         if (m) {
           const otherOnly = !!m[1];
@@ -846,9 +868,21 @@ export const computeStatics = (state) => {
         // No P/T, and the target need not be a creature.
         const g = sentence.match(GRANT_RE);
         if (!g) return;
-        const kws = parseKeywords(g[4]);
-        if (kws.length === 0) return; // not a keyword clause — ignore it
-        if (overclaimsKeyword(g[4], kws)) return;
+        // 0.7.19 — this path now splits the question the way the ATTACH path
+        // has since 0.7.0 P5, and for the same reason. `overclaimsKeyword` is a
+        // WHOLE-CLAUSE veto, so "Other artifacts you control have ward {2}"
+        // (Bronze Guardian) yielded ['ward'], saw the `{`, and granted nothing
+        // at all — while the identical wording on an Equipment granted
+        // `keywordParams.ward = 2`, which `wardCost` charges. One sentence
+        // shape, two answers, decided by which loop reached it first.
+        //
+        // The CONDITIONAL tail stays a whole-clause veto (the condition governs
+        // the sentence); a parameterised or quoted keyword is dropped as one
+        // ITEM and the readable rest survives.
+        if (conditionalTail(g[4])) return;
+        const kws = expressibleKeywords(g[4], parseKeywords(g[4]));
+        const params = keywordParamsFrom(g[4]);
+        if (kws.length === 0 && Object.keys(params).length === 0) return;
         const otherOnly = !!g[1];
         const headNoun = (g[3] || '').toLowerCase();
         const broad = /^(creatures?|permanents?)$/.test(headNoun);
@@ -860,6 +894,7 @@ export const computeStatics = (state) => {
           if (headNoun.startsWith('creature') && !isCreature(target)) return;
           if (!matchesSubtype(target, words)) return;
           const rec = ensure(target.instanceId);
+          mergeKeywordParams(rec, params);
           kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
         });
       });
@@ -973,7 +1008,7 @@ export const computeStatics = (state) => {
     field.forEach(cardOnField => {
       const cda = parseCdaStats(cardOnField);
       if (!cda || !cda.readable) return;
-      const n = countCdaFor(cda.count, state, side);
+      const n = evaluateCount(cda.count, state, side);
       if (n === null) return;
       const rec = ensure(cardOnField.instanceId);
       rec.basePower = n;
@@ -1026,28 +1061,204 @@ export const effectiveWithCounters = (card) => {
 // direction nobody notices — a false zero here is a creature the engine
 // confidently destroys.
 
-// The countable scopes. A phrase that does not END in one of these refuses,
-// which is what keeps Tarmogoyf's "card types among cards in all graveyards"
-// out: its noun tokenizes to four words and single-noun discipline refuses it.
-const CDA_SCOPE_RE = /^([\w' ]+?)\s+(you control|on the battlefield|in your graveyard|in all graveyards|in your hand)$/i;
+// ---------------------------------------------------------------------------
+// THE count vocabulary (0.7.19) — one closed list, two rungs
+// ---------------------------------------------------------------------------
+//
+// Until 0.7.19 there were TWO lists that meant the same thing: this file's
+// CDA_SCOPE_RE/parseCdaCount (which zones a */* creature may count) and
+// abilities.js's parseXCount/parseXDescriptor (which zones a "where X is …"
+// tail may count). They disagreed on both halves of the same question:
+//
+//   scopes   parseXCount knew only "you control" and "on the battlefield";
+//            the CDA list knew three graveyard/hand scopes it did not.
+//   nouns    parseXCount singularised at PARSE time with a naive rule, so
+//            "Elves" became "elve" and "Zombies" became "zomby" — nouns that
+//            match no type line, i.e. a confident FALSE ZERO, which is the one
+//            direction this file's own comments say nobody notices. The CDA
+//            list matched with `singularCandidates` at EVALUATION time and got
+//            both right.
+//
+// So the vocabulary lives HERE, in the lower module, and abilities.js — which
+// already imports this file — consumes it. That is the same resolution, and
+// for the same reason, as `hasKeywordWithStatics` above: one tested copy, two
+// import paths. It cannot live in abilities.js because the import edge runs
+// abilities -> statics, and the CDA parser is on this side of it.
+//
+// Refusal discipline unchanged: a phrase this cannot express returns null, and
+// the caller stamps/emits NOTHING rather than inventing a number from a phrase
+// nobody read. A count that PARSES but cannot be evaluated on this board (a
+// "their graveyard" with no addressed player) returns null from the evaluator
+// for the same reason — an unreadable qualifier narrows, never widens.
+//
+// A descriptor is { kind: 'count', zone, of, filter, tapped, attacking } or one
+// of the two scalar metrics { kind: 'count', metric: 'lifeTotal' | 'tribalMax' }.
+const COUNT_ZONES = {
+  'you control': { zone: 'battlefield', of: 'you' },
+  'on the battlefield': { zone: 'battlefield', of: 'all' },
+  'in your graveyard': { zone: 'graveyard', of: 'you' },
+  'in all graveyards': { zone: 'graveyard', of: 'all' },
+  'in your hand': { zone: 'hand', of: 'you' },
+  // 0.7.19 — TWO-PLAYER engine: "your opponents'" is the one opponent.
+  "in your opponents' graveyards": { zone: 'graveyard', of: 'opponent' },
+  // "their" is whoever the EFFECT addresses (Guiltfeeder drains the defending
+  // player "for each card in THEIR graveyard"). Never knowable from the phrase
+  // alone, so the evaluator refuses it without an explicit subjectSide.
+  'in their graveyard': { zone: 'graveyard', of: 'subject' }
+};
 
-const parseCdaCount = (phrase) => {
-  const m = String(phrase || '').trim().replace(/\.$/, '').match(CDA_SCOPE_RE);
+const COUNT_SCOPE_ALT = Object.keys(COUNT_ZONES).map(escapeRe).join('|');
+
+// A phrase that does not END in one of the scopes refuses, which is what keeps
+// Tarmogoyf's "card types among cards in all graveyards" out: its noun
+// tokenizes to four words and single-noun discipline refuses it.
+const COUNT_PHRASE_RE =
+  new RegExp(`^(attacking |tapped |untapped )?([\\w' ]+?)\\s+(${COUNT_SCOPE_ALT})$`, 'i');
+
+// Skemfar Shadowsage's X. Not a zone count at all — a max over the subtypes of
+// one battlefield — so it is a named metric rather than a scope, and it is
+// matched WHOLE because no part of it generalises.
+const TRIBAL_MAX_RE =
+  /^the greatest number of creatures you control that have a creature type in common$/i;
+
+export const parseCountPhrase = (phrase) => {
+  // Curly apostrophes normalised once, here, so every consumer's literals can
+  // be written with the plain one (architecture rule 12's sibling).
+  let p = String(phrase || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'");
+  if (!p) return null;
+  if (TRIBAL_MAX_RE.test(p)) return { kind: 'count', metric: 'tribalMax' };
+  if (/^your life total$/i.test(p)) return { kind: 'count', metric: 'lifeTotal' };
+  p = p.replace(/^the number of\s+/i, '');
+  const m = p.match(COUNT_PHRASE_RE);
   if (!m) return null;
-  const scope = m[2].toLowerCase();
-  const words = m[1].toLowerCase().trim().split(/\s+/);
+  const z = COUNT_ZONES[m[3].toLowerCase()];
+  if (!z) return null;
+  const qualifier = (m[1] || '').trim().toLowerCase();
+  // "tapped"/"untapped"/"attacking" are facts about a permanent on a
+  // battlefield. On a graveyard or hand scope they describe nothing, and a
+  // qualifier nobody can apply must refuse rather than be silently dropped.
+  if (qualifier && z.zone !== 'battlefield') return null;
+  const words = m[2].toLowerCase().trim().split(/\s+/);
   // ONE noun, with an optional "card(s)" head: "lands", "Swamps", "creature
   // cards", bare "cards". Anything longer is a count this vocabulary cannot
   // express and must refuse. A single unknown noun would count a FALSE zero,
   // but a lone plural in these scopes is a type or subtype word on every
-  // printed CDA; compounds ("card types among cards") are where the lies live.
-  if (words.length === 1) {
-    return { scope, filter: /^cards?$/.test(words[0]) ? null : words[0] };
-  }
-  if (words.length === 2 && /^cards?$/.test(words[1])) {
-    return { scope, filter: words[0] };
-  }
-  return null;
+  // printed count; compounds ("card types among cards") are where the lies live.
+  let filter;
+  if (words.length === 1) filter = /^cards?$/.test(words[0]) ? null : words[0];
+  else if (words.length === 2 && /^cards?$/.test(words[1])) filter = words[0];
+  else return null;
+  // Inherited from parseXCount: a noun carrying a conjunction is two nouns.
+  if (filter && /\bother\b|\band\b|\bor\b/.test(filter)) return null;
+  return {
+    kind: 'count',
+    zone: z.zone,
+    of: z.of,
+    filter,
+    tapped: qualifier === 'tapped' ? true : qualifier === 'untapped' ? false : null,
+    attacking: qualifier === 'attacking' ? true : null
+  };
+};
+
+// 0.7.19 — "This creature and enchanted creature each get +X/+X, where X is
+// the number of creature cards in all graveyards." (Nighthowler). A self-boost
+// whose magnitude is a count, which no other arm in this file expresses:
+// LORD_RE requires a printed [+-]\d+, and the attach scan reads a sentence
+// addressed to "enchanted creature" alone.
+//
+// Anchored on the whole sentence, and BOTH subject forms are spelled out
+// rather than made optional prose, because the difference decides whether the
+// bestow host is boosted too.
+const SELF_COUNT_BOOST_RE =
+  /^this creature (?:and enchanted creature each )?gets? \+X\/\+X, where X is (.+)$/i;
+
+const selfCountBoostOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  const m = s.match(SELF_COUNT_BOOST_RE);
+  if (!m) return null;
+  const count = parseCountPhrase(m[1]);
+  return count ? { count, alsoHost: /and enchanted creature each/i.test(s) } : null;
+};
+
+/**
+ * THE shared answer to "can the statics scan read this self-boost sentence?",
+ * consulted by both this module and the compiler's clause classifier — the same
+ * contract `attachClauseServed` has, for the same reason (architecture rule 9:
+ * the compiler may only CLAIM a clause the scan can actually read).
+ */
+export const selfCountBoostServed = (sentence) => !!selfCountBoostOf(sentence);
+
+/**
+ * Does this card answer the descriptor's noun? Reads the DERIVED type line, so
+ * a Roaming Throne stamped "Elf" counts for an Elf count — the same reason
+ * `matchesSubtype` does. `singularCandidates` at MATCH time, not a singular
+ * baked in at parse time: "Elves" and "Zombies" have no naive singular rule.
+ */
+const countFilterMatches = (card, word) => {
+  if (/^permanents?$/i.test(word)) return true; // typeLines never say "permanent"
+  const tl = effectiveTypeLine(card).toLowerCase();
+  return singularCandidates(String(word).toLowerCase())
+    .some(cand => new RegExp(`\\b${escapeRe(cand)}s?\\b`, 'i').test(tl));
+};
+
+const matchesCount = (card, count) => {
+  if (count.filter && !countFilterMatches(card, count.filter)) return false;
+  if (count.tapped === true && !card.tapped) return false;
+  if (count.tapped === false && card.tapped) return false;
+  if (count.attacking && card.attacking !== true) return false;
+  return true;
+};
+
+/**
+ * How many of `cards` the descriptor counts. Exported for the callers that
+ * already hold the exact list to count over (resolution.js picks the
+ * controller's battlefield before it asks).
+ */
+export const countMatching = (cards, count) =>
+  count ? (cards || []).filter(c => matchesCount(c, count)).length : null;
+
+// The greatest number of creatures on ONE battlefield sharing a creature type.
+// Subtypes are deduplicated per creature, so "Elf Warrior" contributes one to
+// Elf and one to Warrior rather than letting a repeated word inflate a tribe.
+// Reads the raw printed subtypes: a changeling ("is every creature type") is
+// undercounted, which is the safe direction, and none is in the shipped decks.
+const tribalMaxFor = (state, side) => {
+  const byType = new Map();
+  (state?.[fieldKeyFor(side)] || []).filter(isCreature).forEach(c => {
+    const dash = String(effectiveTypeLine(c)).split(/[—-]/)[1] || '';
+    new Set(dash.trim().split(/\s+/)
+      .map(t => t.replace(/[^A-Za-z']/g, '').toLowerCase())
+      .filter(t => t.length > 1))
+      .forEach(t => byType.set(t, (byType.get(t) || 0) + 1));
+  });
+  return byType.size === 0 ? 0 : Math.max(...byType.values());
+};
+
+/**
+ * Evaluate a descriptor against the board, for `side`'s card. Returns a number,
+ * or null meaning "not knowable here" — which every caller must treat as
+ * refuse-whole, never as zero.
+ *
+ *   subjectSide  the side the effect ADDRESSES, for "their graveyard".
+ */
+export const evaluateCount = (count, state, side, { subjectSide = null } = {}) => {
+  if (!count || !state) return null;
+  const own = side === 'player' ? 'player' : 'ai';
+  if (count.metric === 'lifeTotal') return toNumber(own === 'player' ? state.playerLife : state.aiLife);
+  if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
+  const ofSide = {
+    you: own,
+    opponent: own === 'player' ? 'ai' : 'player',
+    all: 'all',
+    subject: subjectSide === 'player' || subjectSide === 'ai' ? subjectSide : null
+  }[count.of];
+  if (!ofSide) return null;
+  const zoneKey = { battlefield: 'Battlefield', graveyard: 'Graveyard', hand: 'Hand' }[count.zone];
+  if (!zoneKey) return null;
+  const zones = ofSide === 'all'
+    ? [state[`player${zoneKey}`], state[`ai${zoneKey}`]]
+    : [state[`${ofSide}${zoneKey}`]];
+  return countMatching(zones.flatMap(z => z || []), count);
 };
 
 // Self-reference: the printed name, the short name legendaries use ("Kagemaro,
@@ -1080,7 +1291,7 @@ export const parseCdaStats = (card, text = null) => {
   const each = source.match(new RegExp(
     `${subject}'s power and toughness are each equal to the number of ([^.\\n]+)`, 'i'));
   if (each) {
-    const count = parseCdaCount(each[1]);
+    const count = parseCountPhrase(each[1]);
     return count ? { readable: true, count, toughnessPlus: 0, powerOnly: false, raw: each[0] }
       : { readable: false, raw: each[0] };
   }
@@ -1089,7 +1300,7 @@ export const parseCdaStats = (card, text = null) => {
   const life = source.match(new RegExp(
     `${subject}'s power and toughness are each equal to your life total`, 'i'));
   if (life) {
-    return { readable: true, count: { scope: 'lifeTotal', filter: null }, toughnessPlus: 0, powerOnly: false, raw: life[0] };
+    return { readable: true, count: parseCountPhrase('your life total'), toughnessPlus: 0, powerOnly: false, raw: life[0] };
   }
 
   // "~'s power is equal to the number of <count> and its toughness is equal to
@@ -1097,7 +1308,7 @@ export const parseCdaStats = (card, text = null) => {
   const split = source.match(new RegExp(
     `${subject}'s power is equal to the number of (.+?),? and its toughness is equal to that number plus (\\d+)`, 'i'));
   if (split) {
-    const count = parseCdaCount(split[1]);
+    const count = parseCountPhrase(split[1]);
     return count ? { readable: true, count, toughnessPlus: toNumber(split[2]), powerOnly: false, raw: split[0] }
       : { readable: false, raw: split[0] };
   }
@@ -1107,7 +1318,7 @@ export const parseCdaStats = (card, text = null) => {
   const powerOnly = source.match(new RegExp(
     `${subject}'s power is equal to the number of ([^.\\n]+)`, 'i'));
   if (powerOnly) {
-    const count = parseCdaCount(powerOnly[1]);
+    const count = parseCountPhrase(powerOnly[1]);
     return count ? { readable: true, count, toughnessPlus: 0, powerOnly: true, raw: powerOnly[0] }
       : { readable: false, raw: powerOnly[0] };
   }
@@ -1120,30 +1331,6 @@ export const parseCdaStats = (card, text = null) => {
   if (other) return { readable: false, raw: other[0] };
 
   return null;
-};
-
-const cdaFilterMatches = (card, word) => {
-  if (/^permanents?$/.test(word)) return true; // typeLines never say "permanent"
-  const tl = effectiveTypeLine(card).toLowerCase();
-  return singularCandidates(word).some(cand => tl.includes(cand));
-};
-
-/** Evaluates a readable CDA count against the state, for `side`'s card. */
-const countCdaFor = (count, state, side) => {
-  if (count.scope === 'lifeTotal') {
-    return toNumber(side === 'player' ? state.playerLife : state.aiLife);
-  }
-  const own = side === 'player' ? 'player' : 'ai';
-  const zones = {
-    'you control': [state[`${own}Battlefield`]],
-    'on the battlefield': [state.playerBattlefield, state.aiBattlefield],
-    'in your graveyard': [state[`${own}Graveyard`]],
-    'in all graveyards': [state.playerGraveyard, state.aiGraveyard],
-    'in your hand': [state[`${own}Hand`]]
-  }[count.scope];
-  if (!zones) return null;
-  const cards = zones.flatMap(z => z || []);
-  return count.filter ? cards.filter(c => cdaFilterMatches(c, count.filter)).length : cards.length;
 };
 
 // ---------------------------------------------------------------------------
@@ -1446,6 +1633,13 @@ export const ownsStaticGrant = (card) => {
   // so ask the patterns directly rather than probing with one bystander whose
   // subtype a lord might not match.
   const grants = staticClauses(card).some(sentence => {
+    // 0.7.19 — the count-sized self boost is asked by PATTERN for the reason
+    // the comment above gives about lords: its magnitude is a board count, and
+    // a probe board with empty graveyards answers ZERO, which `grantsAnything`
+    // cannot tell apart from "granted nothing". The question here is whether
+    // the SENTENCE is expressible, not whether it happens to be nonzero on
+    // some board — the same distinction `probeHost` exists to preserve.
+    if (selfCountBoostServed(sentence)) return true;
     const m = sentence.match(LORD_RE);
     if (m) {
       const headNoun = m[3] || '';
@@ -1454,8 +1648,13 @@ export const ownsStaticGrant = (card) => {
     }
     const g = sentence.match(GRANT_RE);
     if (!g) return false;
-    const kws = parseKeywords(g[4]);
-    if (kws.length === 0 || overclaimsKeyword(g[4], kws)) return false;
+    // 0.7.19 — MIRRORS the scan's keyword-or-params test exactly. This block
+    // re-derives what the GRANT_RE path does, and the two drifting is how the
+    // report ends up refusing a grant the engine makes (or claiming one it
+    // does not). Whoever edits either: edit both, in the same commit.
+    if (conditionalTail(g[4])) return false;
+    const kws = expressibleKeywords(g[4], parseKeywords(g[4]));
+    if (kws.length === 0 && Object.keys(keywordParamsFrom(g[4])).length === 0) return false;
     const headNoun = (g[3] || '').toLowerCase();
     const broad = /^(creatures?|permanents?)$/.test(headNoun);
     const sub = ((g[2] || '') + (broad ? '' : ` ${headNoun}`)).trim();
@@ -1463,12 +1662,47 @@ export const ownsStaticGrant = (card) => {
   });
   if (grants) return true;
 
+  // 0.7.19 — the statics this module stamps on the card ITSELF: a
+  // characteristic-defining base P/T (CR 604.3). It was invisible here, so
+  // Psychosis Crawler, Bronze Guardian, Cultivator Colossus, Master of
+  // Etherium, Lord of Extinction and Mendicant Core — whose CDAs have executed
+  // correctly for releases — were filed "DEAD: statics (not owned)" by the
+  // coverage report. That was a report-truth failure, not an engine gap.
+  //
+  // Asked by PROBE rather than by `parseCdaStats(card).readable`, deliberately.
+  // "The vocabulary can read this phrase" and "computeStatics stamps a base
+  // from it on a real board" are two different questions, and a scope that
+  // parses but cannot be evaluated (a count of somebody the sentence alone
+  // does not identify) would make the first answer yes and the second no. The
+  // probe asks the rung, which is architecture rule 9 and cannot drift.
+  if (selfStaticServed(card)) return true;
+
   // An attach grant only lands once the card is ATTACHED, so give it a host.
   const host = probeHost();
   const attached = { ...card, instanceId: '__probe_source__', attachedTo: host.instanceId };
   const rec = computeStatics({ playerBattlefield: [attached, host], aiBattlefield: [] })
     .get(host.instanceId);
   return grantsAnything(rec);
+};
+
+/**
+ * 0.7.19 — does computeStatics stamp a characteristic-defining base on THIS
+ * card's own record when it is alone on a battlefield? A CDA lands there
+ * rather than on a bystander, so neither the lord/grant pattern block above
+ * nor the attach probe below can see it.
+ *
+ * `basePower` is read directly rather than through `grantsAnything`, which
+ * deliberately excludes it: that predicate answers "did the layer change what
+ * some OTHER permanent is", and a CDA changes what this one is.
+ */
+const selfStaticServed = (card) => {
+  const probe = { ...card, instanceId: '__probe_self__', attachedTo: null };
+  const rec = computeStatics({
+    playerBattlefield: [probe], aiBattlefield: [],
+    playerGraveyard: [], aiGraveyard: [], playerHand: [], aiHand: [],
+    playerLife: 40, aiLife: 40
+  }).get('__probe_self__');
+  return typeof rec?.basePower === 'number' || grantsAnything(rec);
 };
 
 /**

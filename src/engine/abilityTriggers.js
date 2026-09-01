@@ -85,6 +85,13 @@ const EVENT_PATTERNS = [
   // purpose — the bus emits one attack event per declared attacker, so this
   // wording fires per attacker rather than once per combat, a pre-existing
   // bus limit the enactor path shared and this does not widen.
+  // 0.7.19 — BEFORE the two generic attack rows, which would otherwise keep
+  // claiming it. "Attacks and isn't blocked" is not the attack event: the
+  // attack bus fires at DECLARE ATTACKERS, when no block has been declared and
+  // the condition cannot yet be true. Guiltfeeder therefore fired every combat
+  // it attacked, blocked or not, at the wrong step — a trigger that was
+  // reachable, counted, and wrong.
+  [/attacks and isn'?t blocked/i, 'attackUnblocked'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   [/\battacks\b/i, 'attack'],
   [/\benters\b/i, 'etb']

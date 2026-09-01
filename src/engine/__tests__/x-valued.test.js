@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  parseXDescriptor, parseTokenSpec, compileAbilities, compiledSpellEffects,
+  parseXDescriptor, resolveXAmount, parseTokenSpec, compileAbilities, compiledSpellEffects,
   toMutations, soleLookPick, soleDamageScryX, soleAnyTargetDamage,
   soleSelfImpulse, decisionServedTrigger, decisionServedActivated,
   hasVariableCountCost
@@ -118,14 +118,23 @@ const COMMUNE = () => card('Commune with Lava', 'Instant',
 // The vocabulary
 // ---------------------------------------------------------------------------
 
+// 0.7.19 (count-dependent cluster) — the ZONE-COUNT half of this vocabulary
+// now IS statics.js's `parseCountPhrase`, the same closed list the CDA parser
+// reads, so a descriptor carries { zone, of, filter } instead of a `noun`
+// singularised at parse time. That is not cosmetic: the old singulariser was
+// naive (-ies -> -y, else drop -s), so "Elves" became "elve" and "Zombies"
+// became "zomby" — nouns no type line matches, i.e. a silent FALSE ZERO on any
+// tribe whose plural is irregular. The nouns are matched now with
+// `singularCandidates` at evaluation time, against the DERIVED type line.
+// Re-pinned below with the tribes that were wrong, and the refusals kept.
 describe('parseXDescriptor — the closed vocabulary', () => {
-  it('reads exactly the six shapes and refuses everything else', () => {
+  it('reads exactly the shapes it can serve and refuses everything else', () => {
     expect(parseXDescriptor('the number of creatures on the battlefield'))
-      .toEqual({ kind: 'permanentCount', noun: 'creature', tapped: null, scope: 'battlefield' });
+      .toEqual({ kind: 'count', zone: 'battlefield', of: 'all', filter: 'creatures', tapped: null, attacking: null });
     expect(parseXDescriptor('the number of artifacts you control'))
-      .toEqual({ kind: 'permanentCount', noun: 'artifact', tapped: null, scope: 'youControl' });
+      .toEqual({ kind: 'count', zone: 'battlefield', of: 'you', filter: 'artifacts', tapped: null, attacking: null });
     expect(parseXDescriptor('the number of tapped artifacts you control'))
-      .toEqual({ kind: 'permanentCount', noun: 'artifact', tapped: true, scope: 'youControl' });
+      .toEqual({ kind: 'count', zone: 'battlefield', of: 'you', filter: 'artifacts', tapped: true, attacking: null });
     expect(parseXDescriptor("that spell's mana value")).toEqual({ kind: 'subjectMv' });
     expect(parseXDescriptor('the number of +1/+1 counters on this creature'))
       .toEqual({ kind: 'selfCounters', counterType: '+1/+1' });
@@ -134,6 +143,26 @@ describe('parseXDescriptor — the closed vocabulary', () => {
     // Tarmogoyf's definition stays out until a card needs it.
     expect(parseXDescriptor('the number of card types among cards in all graveyards')).toBeNull();
     expect(parseXDescriptor("that creature's toughness")).toBeNull();
+    // Still refused: a subject this engine cannot resolve, and a qualifier
+    // outside the closed list.
+    expect(parseXDescriptor('the number of creatures your opponents control')).toBeNull();
+    expect(parseXDescriptor('the number of blocking Elves you control')).toBeNull();
+  });
+
+  it('counts the irregular plurals the old parse-time singulariser got wrong', () => {
+    const st = {
+      playerBattlefield: [
+        { instanceId: 'p1', name: 'A', typeLine: 'Creature — Elf Druid' },
+        { instanceId: 'p2', name: 'B', typeLine: 'Creature — Zombie Warrior' },
+        { instanceId: 'p3', name: 'C', typeLine: 'Creature — Elf Warrior' }
+      ],
+      aiBattlefield: []
+    };
+    // "elves" -> "elve" and "zombies" -> "zomby" both matched nothing before.
+    expect(resolveXAmount(parseXDescriptor('the number of Elves you control'),
+      { state: st, controller: 'player' })).toBe(2);
+    expect(resolveXAmount(parseXDescriptor('the number of Zombies you control'),
+      { state: st, controller: 'player' })).toBe(1);
   });
 });
 
@@ -321,7 +350,9 @@ describe('the self pump', () => {
     // The enters trigger stays soleAnyTargetDamage with a counted X — NOT
     // damageScryX (no scry in the sentence).
     const etb = compileAbilities(scourge).find(a => a.kind === 'triggered');
-    expect(soleAnyTargetDamage(etb)).toEqual({ xCount: { noun: 'dragon', tapped: null } });
+    expect(soleAnyTargetDamage(etb)).toEqual({
+      xCount: { kind: 'count', zone: 'battlefield', of: 'you', filter: 'dragons', tapped: null, attacking: null }
+    });
     expect(soleDamageScryX(etb)).toBeNull();
   });
 });
@@ -569,7 +600,9 @@ describe('Alibou, Ancient Witness', () => {
   it('compiles to the sole damageScryX and decisionServedTrigger claims it', () => {
     const a = attackAbility();
     expect(a.effects.map(e => e.kind)).toEqual(['damageScryX']);
-    expect(soleDamageScryX(a)).toEqual({ xCount: { noun: 'artifact', tapped: true } });
+    expect(soleDamageScryX(a)).toEqual({
+      xCount: { kind: 'count', zone: 'battlefield', of: 'you', filter: 'artifacts', tapped: true, attacking: null }
+    });
     expect(decisionServedTrigger(a)).toBe(true);
   });
 

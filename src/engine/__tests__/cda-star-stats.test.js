@@ -13,6 +13,16 @@
 // the engine invented.
 //
 // Every fixture below is real oracle text (§6), not paraphrase.
+//
+// 0.7.19 — the `count` DESCRIPTOR SHAPE below changed, and only the shape.
+// parseCdaCount's private `{ scope: 'in your graveyard' }` string was merged
+// into the engine's one count vocabulary (statics.js `parseCountPhrase`),
+// which the "where X is …" resolver in abilities.js calls too, and which
+// separates the ZONE from WHOSE it is so that a scope the CDA never prints
+// ("their graveyard", sized by whoever an effect addresses) is expressible in
+// the same list. Every card below reads the same number it always did; the
+// assertions were re-pinned rather than relaxed, and the refusals they guard
+// (Tarmogoyf's card types) are pinned in the sibling describe block.
 
 import { describe, it, expect } from 'vitest';
 import { computeStatics, staticsFor, parseCdaStats, effectiveStats } from '../statics';
@@ -74,7 +84,7 @@ describe('parseCdaStats — the readable shapes', () => {
     const cda = parseCdaStats(colossus());
     expect(cda).toMatchObject({
       readable: true, powerOnly: false, toughnessPlus: 0,
-      count: { scope: 'you control', filter: 'lands' }
+      count: { zone: 'battlefield', of: 'you', filter: 'lands' }
     });
   });
 
@@ -83,7 +93,7 @@ describe('parseCdaStats — the readable shapes', () => {
       typeLine: 'Creature — Nightmare Horse', power: '*', toughness: '*',
       rulesText: "Flying\nNightmare's power and toughness are each equal to the number of Swamps you control."
     }));
-    expect(cda).toMatchObject({ readable: true, count: { scope: 'you control', filter: 'swamps' } });
+    expect(cda).toMatchObject({ readable: true, count: { zone: 'battlefield', of: 'you', filter: 'swamps' } });
   });
 
   it('reads "<type> cards in your graveyard" (Boneyard Wurm)', () => {
@@ -91,7 +101,7 @@ describe('parseCdaStats — the readable shapes', () => {
       typeLine: 'Creature — Wurm', power: '*', toughness: '*',
       rulesText: "Boneyard Wurm's power and toughness are each equal to the number of creature cards in your graveyard."
     }));
-    expect(cda).toMatchObject({ readable: true, count: { scope: 'in your graveyard', filter: 'creature' } });
+    expect(cda).toMatchObject({ readable: true, count: { zone: 'graveyard', of: 'you', filter: 'creature' } });
   });
 
   it('reads the SHORT self-name legendaries use (Kagemaro, First to Suffer)', () => {
@@ -99,7 +109,7 @@ describe('parseCdaStats — the readable shapes', () => {
       typeLine: 'Legendary Creature — Demon Spirit', power: '*', toughness: '*',
       rulesText: "Kagemaro's power and toughness are each equal to the number of cards in your hand.\n{B}, Sacrifice Kagemaro: All creatures get -X/-X until end of turn, where X is the number of cards in your hand."
     }));
-    expect(cda).toMatchObject({ readable: true, count: { scope: 'in your hand', filter: null } });
+    expect(cda).toMatchObject({ readable: true, count: { zone: 'hand', of: 'you', filter: null } });
   });
 
   it('reads "in all graveyards" (Mortivore)', () => {
@@ -107,7 +117,7 @@ describe('parseCdaStats — the readable shapes', () => {
       typeLine: 'Creature — Lhurgoyf', power: '*', toughness: '*',
       rulesText: "Mortivore's power and toughness are each equal to the number of creature cards in all graveyards.\n{B}: Regenerate Mortivore."
     }));
-    expect(cda).toMatchObject({ readable: true, count: { scope: 'in all graveyards', filter: 'creature' } });
+    expect(cda).toMatchObject({ readable: true, count: { zone: 'graveyard', of: 'all', filter: 'creature' } });
   });
 
   it('reads the split shape with "that number plus 1" (Lhurgoyf)', () => {
@@ -117,7 +127,7 @@ describe('parseCdaStats — the readable shapes', () => {
     }));
     expect(cda).toMatchObject({
       readable: true, toughnessPlus: 1,
-      count: { scope: 'in all graveyards', filter: 'creature' }
+      count: { zone: 'graveyard', of: 'all', filter: 'creature' }
     });
   });
 
@@ -126,7 +136,7 @@ describe('parseCdaStats — the readable shapes', () => {
       typeLine: 'Creature — Avatar', power: '*', toughness: '*',
       rulesText: "Serra Avatar's power and toughness are each equal to your life total.\nWhen Serra Avatar is put into a graveyard from anywhere, shuffle it into its owner's library."
     }));
-    expect(cda).toMatchObject({ readable: true, count: { scope: 'lifeTotal' } });
+    expect(cda).toMatchObject({ readable: true, count: { metric: 'lifeTotal' } });
   });
 
   it('reads a power-only definition, leaving printed toughness alone (Soulsurge Elemental)', () => {
@@ -136,7 +146,7 @@ describe('parseCdaStats — the readable shapes', () => {
     }));
     expect(cda).toMatchObject({
       readable: true, powerOnly: true,
-      count: { scope: 'on the battlefield', filter: 'creatures' }
+      count: { zone: 'battlefield', of: 'all', filter: 'creatures' }
     });
   });
 
@@ -149,7 +159,7 @@ describe('parseCdaStats — the readable shapes', () => {
       power: '*', toughness: '*',
       rulesText: "This creature's power and toughness are each equal to the number of lands you control."
     }));
-    expect(cda).toMatchObject({ readable: true, count: { scope: 'you control', filter: 'lands' } });
+    expect(cda).toMatchObject({ readable: true, count: { zone: 'battlefield', of: 'you', filter: 'lands' } });
   });
 });
 
