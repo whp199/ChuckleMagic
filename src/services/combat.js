@@ -430,6 +430,32 @@ export const withCombatLifeLost = (lifeLostThisTurn, { playerDamage = 0, aiDamag
 };
 
 /**
+ * 0.7.19 — the same numbers into the DAMAGE tracker, which is a different
+ * question from life loss and the one Spinerock Knoll asks: "an opponent was
+ * dealt 7 or more damage this turn".
+ *
+ * Combat damage to a player is always damage, so this takes the identical
+ * `damageToDefender` figures the life-loss writer above does — and it is a
+ * separate function rather than a second field on that one because the two
+ * trackers have different populations. Every combat hit is both; a Necropotence
+ * payment is only a loss; and the mutation applier's arm for THIS tracker is
+ * gated on `isDamage` for exactly that reason.
+ *
+ * Cross-referenced with `mutations.js`'s CHANGE_LIFE arm, the other writer.
+ * Two writers, stated in both places, because routing combat through the
+ * applier would emit a duplicate life line per side on top of the combat ledger
+ * (the 0.7.17 finding this pair inherits).
+ */
+export const withCombatDamageDealt = (damageToPlayersThisTurn, { playerDamage = 0, aiDamage = 0 } = {}) => {
+  const prev = { player: 0, ai: 0, ...(damageToPlayersThisTurn || {}) };
+  return {
+    ...prev,
+    player: (prev.player || 0) + Math.max(0, playerDamage),
+    ai: (prev.ai || 0) + Math.max(0, aiDamage)
+  };
+};
+
+/**
  * 0.7.17 — ONE LEDGER LINE PER SIDE, because two lines cannot both close.
  *
  * The first cut of the lifelink fix pushed the gain as its own line beside the

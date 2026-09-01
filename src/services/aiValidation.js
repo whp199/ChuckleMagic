@@ -631,6 +631,13 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad
       //                      resolution rewrite the turn
+      //   EXILE_UNTIL        added by 0.7.19 for Chaos Wand, and withheld on
+      //                      GRANT_HIDEAWAY_CAST's exact reasoning: it grants
+      //                      permission to CAST an exiled card for free, which
+      //                      is the one thing the prompt already forbids. It
+      //                      also digs an unbounded number of cards out of a
+      //                      library, and the validator has no way to bound
+      //                      "until" against a state it cannot look ahead in.
 
       // 0.7.10 Y1 — ANIMATE_PERMANENT. Bounded the way DAMAGE_CREATURE below
       // is: every id must be a real permanent on a real battlefield, and the

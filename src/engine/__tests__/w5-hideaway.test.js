@@ -52,25 +52,31 @@ describe('W5 — the keyword compiles', () => {
     expect(decisionServedTrigger(hide)).toBe(true);
   });
 
-  it('REFUSES Hideaway 4 on Mosswort Bridge — it could never give the card back', () => {
-    // This assertion inverted during the whole-diff review, and the inversion
-    // is the finding. Exiling is hideaway's COST half; the payoff is a separate
-    // clause with its own condition, and only a payoff the `playHideaway`
-    // template reads can return the card. Cemetery Tampering's condition is
-    // LEADING ("Then if there are twenty or more cards in your graveyard, you
-    // may play the exiled card"), which H1 taught the compiler to read.
-    // Mosswort Bridge's is TRAILING ("play the exiled card without paying its
-    // mana cost IF creatures you control have total power 10 or greater") and
-    // is not read — so the card would be exiled with nothing able to return it.
-    // The enactor cannot substitute either; it is explicitly forbidden from
-    // granting play permissions.
-    //
-    // 0.7.7 H4 made this land's ETB fire for the first time, which is what
-    // turned a keyword that did nothing into a strict one-card loss every
-    // game. Rule 9: refuse the keyword whole and the land behaves as it did at
-    // v0.7.6 — no hideaway, and no card down.
+  // 0.7.19 — WAS "REFUSES Hideaway 4 on Mosswort Bridge". The 0.7.7 refusal was
+  // right for its tree and is obsolete in this one: the rule it enforced is
+  // "only a payoff that can GIVE THE CARD BACK may expand the keyword", and the
+  // impulse cluster taught `playHideaway` to read a trailing condition and the
+  // emitter to gate on it. So this land's payoff now can. The refusal itself is
+  // re-pinned immediately below with a condition that is still unreadable —
+  // which is the assertion that was really load-bearing.
+  it('now expands Hideaway 4 on Mosswort Bridge, whose condition IS readable', () => {
     const bridge = card('Mosswort Bridge', { typeLine: 'Land', rulesText: MOSSWORT });
-    expect(compileAbilities(bridge).find(a => a.keyword === 'hideaway')).toBeUndefined();
+    const hide = compileAbilities(bridge).find(a => a.keyword === 'hideaway');
+    expect(hide).toBeTruthy();
+    expect(soleLookPick(hide)).toMatchObject({ amount: 4, to: 'exile', hideaway: true });
+  });
+
+  it('STILL refuses a hideaway whose trailing condition is unreadable', () => {
+    // The 0.7.7 one-card-loss guard, intact. Exiling is hideaway's COST half,
+    // and a payoff this engine cannot evaluate is a payoff that never fires —
+    // the enactor cannot substitute, it is explicitly forbidden from granting
+    // play permissions. So the keyword refuses WHOLE and the land behaves as it
+    // did before the keyword was ever taught.
+    const unreadable = card('Unreadable Knoll', {
+      typeLine: 'Land',
+      rulesText: 'Hideaway 4\nThis land enters tapped.\n{T}: Add {R}.\n{R}, {T}: You may play the exiled card without paying its mana cost if the moon is gibbous.'
+    });
+    expect(compileAbilities(unreadable).find(a => a.keyword === 'hideaway')).toBeUndefined();
   });
 
   it('still serves Cemetery Tampering, whose payoff IS readable', () => {

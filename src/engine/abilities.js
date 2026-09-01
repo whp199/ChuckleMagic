@@ -604,9 +604,44 @@ const SELF_REF_FILTER = /^(this|it|that|these|those)$/i;
  * are twenty or more cards in your graveyard, you may play …" is a conditional
  * wrapper H1 taught the compiler to read, and its payoff clause is bare.
  */
+/**
+ * 0.7.19 — a hideaway payoff's TRAILING condition, or null.
+ *
+ * A closed vocabulary of exactly the two printed conditions this engine can
+ * evaluate live. Anything else returns null, and null is what keeps the 0.7.7
+ * refusal above intact: a hideaway whose condition cannot be read still refuses
+ * WHOLE rather than exiling a card into a void it can never leave.
+ *
+ * Both arms are answered by `evaluateCondition`, the one place conditions are
+ * decided, so there is no second reading of "was 7 damage dealt" to drift.
+ */
+const parseHideawayCondition = (text) => {
+  const t = String(text || '').trim().replace(/\.$/, '');
+  const dealt = t.match(/^an opponent was dealt (\d+) or more damage this turn$/i);
+  if (dealt) return { kind: 'damageDealt', who: 'opponent', min: parseInt(dealt[1], 10) };
+  const power = t.match(/^creatures you control have total power (\d+) or greater$/i);
+  if (power) return { kind: 'totalPower', min: parseInt(power[1], 10) };
+  return null;
+};
+
+/**
+ * 0.7.19 — the refusal is now CONDITION-AWARE rather than if-phobic.
+ *
+ * The 0.7.7 rule stands unchanged in substance: a hideaway whose payoff cannot
+ * give the card back must not expand, because exiling is the cost half and the
+ * enactor may not grant play permissions. What changed is that two of the
+ * trailing conditions are now readable (`parseHideawayCondition`), and a payoff
+ * this engine CAN evaluate is a payoff that can return the card.
+ *
+ * An unreadable trailing condition still refuses whole — that is the one-card
+ * loss guard, and it is re-pinned by its own test.
+ */
 const hasReclaimablePayoff = (text) => {
   const m = String(text || '').match(/play the exiled cards?[^.]*/i);
-  return !!m && !/\bif\b/i.test(m[0]);
+  if (!m) return false;
+  if (!/\bif\b/i.test(m[0])) return true;
+  const trailing = m[0].match(/\bif\s+(.+)$/i);
+  return !!trailing && !!parseHideawayCondition(trailing[1]);
 };
 
 // 0.7.15 ZJ — hoisted above EFFECT_TEMPLATES so a TEMPLATE can stop its own
@@ -928,6 +963,97 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you may )?cast any number of spells with mana value x or less from among them without paying their mana costs\.?$/i,
     build: () => ({ kind: 'castExiledFreeX' })
   },
+
+  // ── 0.7.19 — the impulse-exile cluster. ───────────────────────────────────
+  // Every atom below is RUNG-ONLY and every one of them is anchored on the
+  // WHOLE printed sentence. Anchoring whole is what keeps a template from
+  // arming a rung on text it only half-read: these all grant a PLAY
+  // PERMISSION, and a permission granted without its qualifier is the one
+  // over-claim this engine can never take back (the card is already exiled).
+
+  // Etali, Primal Storm. One atom, not two: the exile and the free-cast
+  // permission are the same grant, and serving only the exile half would be
+  // the hideaway anti-pattern — a cost with no payoff.
+  {
+    re: /^exile the top card of each player'?s library, then you may cast any number of spells from among those cards without paying their mana costs\.?$/i,
+    build: () => ({ kind: 'impulseEachFree', amount: 1 })
+  },
+  // Brainstealer Dragon's opener. The OPPONENTS' libraries, not each player's
+  // — a distinct sentence from Etali's above, and the difference is whose card
+  // leaves, so they stay separate atoms rather than one with a flag.
+  {
+    re: /^exile the top card of each opponent'?s library\.?$/i,
+    build: () => ({ kind: 'exileTopOpponents', amount: 1 })
+  },
+  // The unbounded permission Brainstealer Dragon and Fiend of the Shadows both
+  // print: no window, it lasts "for as long as it remains exiled". That is
+  // E12a's shape (`permissionLapsed` treats a missing expiry as never lapsing),
+  // and the CARD LEAVING EXILE is what ends it — `castableFromExile` re-checks
+  // the zone at every read, which is the only reason an unbounded stamp is safe.
+  //
+  // The may-handler strips "You may" and recurses, so the anchored form has to
+  // accept both. Gonti, Night Minister prints "THEY may play that card…",
+  // which neither this nor the may-handler matches — it stays unread, because
+  // "they" is the damaged creature's controller and not necessarily this
+  // ability's controller, and guessing that wrong hands a card to the wrong side.
+  {
+    re: /^(?:you may )?play (?:that card|those cards) for as long as (?:it remains|they remain) exiled\.?$/i,
+    build: () => ({ kind: 'playExiledUnbounded', verb: 'play' })
+  },
+  // Brainstealer's third sentence — a payment rider on the permission above,
+  // honoured at the two cast-payment sites via `castCostUnderPermission`.
+  {
+    re: /^if you cast a spell this way, you may spend mana as though it were mana of any color to cast it\.?$/i,
+    build: () => ({ kind: 'anyColorRider' })
+  },
+  // Fiend of the Shadows. "That player" is the one this creature just dealt
+  // combat damage to, which only the trigger payload names — rung-only, and
+  // the pair with the permission above is what `soleThief` checks.
+  {
+    re: /^that player exiles a card from their hand\.?$/i,
+    build: () => ({ kind: 'exileHandOfDamaged' })
+  },
+  // Chaos Wand's dig trio. Three sentences, three atoms, all rung-only: the
+  // walk down the library is a loop no mutation expresses, the free cast rides
+  // a permission, and the leftovers go back at a moment only the rung knows.
+  {
+    re: /^target opponent exiles cards from the top of their library until they exile an instant or sorcery card\.?$/i,
+    build: () => ({ kind: 'digToInstantSorcery' })
+  },
+  {
+    re: /^(?:you may )?cast that card without paying its mana cost\.?$/i,
+    build: () => ({ kind: 'castDugFree' })
+  },
+  {
+    // The leading "Then" is stripped by parseSentence before any template is
+    // consulted, so this is anchored on the remainder.
+    re: /^put the exiled cards that weren'?t cast this way on the bottom of that library in a random order\.?$/i,
+    build: () => ({ kind: 'bottomUncastDug' })
+  },
+  // Captain N'ghathrod's end step, printed as two sentences and split into two
+  // by the sentence walker before any template is consulted — so they are two
+  // atoms that only `soleStealMilled` may pair. "Put there from their library
+  // this turn" is the whole restriction, answered by the `milledTurn` stamp
+  // MILL now writes; without it there is no milled-this-turn memory anywhere.
+  //
+  // The destination atom is deliberately its own kind rather than a generic
+  // "put onto the battlefield": "it" is the pick the sentence before it made,
+  // and nothing but the rung holding that pick can deliver it.
+  {
+    re: /^choose target artifact or creature card in an opponent'?s graveyard that was put there from their library this turn\.?$/i,
+    build: () => ({ kind: 'stealMilled', filter: ['artifact', 'creature'] })
+  },
+  {
+    // MEASURED SIDE-EFFECT, and the reason it is safe: the corpus routing sweep
+    // shows this sentence also appears inside Lorcan, Warlock Collector's
+    // trigger, where it turns one `unparsed` atom into this one and lets the
+    // `ifYouDo` wrapper around it parse. Lorcan's verdict does not move —
+    // the ability still carries two unread clauses, this kind is rung-only, and
+    // `soleStealMilled` demands `stealMilled` in front of it — so the card stays
+    // refused exactly as before. Reclassifying a clause is not arming a rung.
+    re: /^put it onto the battlefield under your control\.?$/i,
+    build: () => ({ kind: 'putChosenUnderYourControl' })
+  },
   // 0.6.2 G3 — the roll itself. "Roll a d20" / "roll a d6" / "roll two dice".
   // Rung-only: the RESULT decides which outcome row runs, and a number that
   // does not exist yet cannot be turned into mutations at compile time.
@@ -982,6 +1108,37 @@ const EFFECT_TEMPLATES = [
     re: /^put the rest on the bottom of your library in a random order\.?$/i,
     build: () => ({ kind: 'bottomRest' })
   },
+  // 0.7.19 — the same three clauses aimed at an OPPONENT's library (Gonti,
+  // Lord of Luxury). They arrive as ONE sentence joined by commas rather than
+  // as three, so they are chained through the template loop's suffix walk: the
+  // first two are ^-anchored only, and the last closes the sentence.
+  //
+  // `whose:'opponent'` is the whole difference and it is a real one — the
+  // library looked at, the bottom the leftovers go to, and the log side all
+  // follow it. Defaulting to the controller (the field's absence) leaves every
+  // G2 call site bit-identical, which is what keeps Harald and Elvish
+  // Rejuvenator out of this change.
+  {
+    re: new RegExp(`^look at the top ${COUNT_RE} cards? of target opponent'?s library`, 'i'),
+    build: (m) => ({ kind: 'lookTopN', amount: toCount(m[1]) ?? 1, whose: 'opponent' })
+  },
+  {
+    // DECLARED LIMIT: exiled FACE UP. There is no face-down representation in
+    // this engine and the enactor prompt names every exiled card, so hiding it
+    // would be a claim the code cannot keep (the 0.7.7 W5 precedent, verbatim).
+    re: /^exile one of them face down/i,
+    build: () => ({ kind: 'takeLooked', filter: { any: true }, to: 'exile', grantCast: true })
+  },
+  {
+    re: /^put the rest on the bottom of that library in a random order\.?$/i,
+    build: () => ({ kind: 'bottomRest', whose: 'opponent' })
+  },
+  // Gonti's payoff sentence. "Mana of any type" ⊇ mana of any colour, and a
+  // colourless pip is already payable by anything, so `anyColor` covers it.
+  {
+    re: /^cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell\.?$/i,
+    build: () => ({ kind: 'grantExiledCast', free: false, anyColor: true })
+  },
   // 0.6.2 G1 — the SELF impulse: exile the top N of YOUR OWN library, then
   // play them inside a WINDOW. Its E12a sibling above exiles a target
   // opponent's library for free casts that never expire; this one is your
@@ -994,6 +1151,15 @@ const EFFECT_TEMPLATES = [
   {
     re: new RegExp(`^exile the top (?:${COUNT_RE} )?cards? of your library\\.?$`, 'i'),
     build: (m) => ({ kind: 'exileTopSelf', amount: toCount(m[1]) ?? 1 })
+  },
+  // 0.7.19 — Dream Pillager's opener. "That many" is the combat damage just
+  // dealt, which lives ONLY on the trigger's payload, so the count is a NAMED
+  // member ('damage') rather than a number: `soleSelfImpulse` splits it out the
+  // way it already splits X, and only a rung that HAS the payload may serve it.
+  // Coercing it to a number would slice zero cards and report success.
+  {
+    re: /^exile that many cards from the top of your library\.?$/i,
+    build: () => ({ kind: 'exileTopSelf', amount: 'damage' })
   },
   {
     // "Until the end of your next turn, you may play those cards."  (Prosper,
@@ -1028,6 +1194,24 @@ const EFFECT_TEMPLATES = [
       free: false
     })
   },
+  // 0.7.19 — Ignite the Future's third sentence. A RIDER on the window right
+  // above it, not an effect of its own: it waives the cost of the cards the
+  // window already granted, and only on the casting that came from a graveyard.
+  // Rung-only, and read only as `soleSelfImpulse`'s optional third member —
+  // whether this spell was cast from a graveyard is a fact about ONE cast, and
+  // only the stack item knows it (the `exileOnResolve` flashback marker).
+  {
+    re: /^if this spell was cast from a graveyard, you may play cards this way without paying their mana costs\.?$/i,
+    build: () => ({ kind: 'windowFreeIfGraveyard' })
+  },
+  // 0.7.19 — Apex of Power's second sentence, on the same terms: cast-from-hand
+  // is a fact about one cast that only the stack item knows, and WHICH colour
+  // is a decision. Rung-only; `soleApexShape` is the one answer that pairs it
+  // with the impulse above it.
+  {
+    re: /^if this spell was cast from your hand, add ten mana of any one color\.?$/i,
+    build: () => ({ kind: 'handCastMana', amount: 10 })
+  },
   // 0.6.0 E11b — Scrap Trawler's inverted recursion: "return to your hand
   // target artifact card in your graveyard with lesser mana value" — the
   // comparison is against the trigger SUBJECT (the artifact that just
@@ -1040,9 +1224,21 @@ const EFFECT_TEMPLATES = [
   // paying its mana cost" refers to the ONE card this permanent hid away, which
   // 0.7.7 W5 tagged `hideawayOf` when it exiled it — so the emitter has a way
   // to find it that does not depend on guessing which exiled card was meant.
+  // 0.7.19 — the TRAILING condition Spinerock Knoll and Mosswort Bridge print
+  // ("…if an opponent was dealt 7 or more damage this turn"). Read here rather
+  // than left to the enactor because the emitter has to GATE on it: a payoff
+  // that grants the free cast unconditionally is strictly better than printed,
+  // which is the over-claim direction nobody notices. An unreadable condition
+  // returns `unparsed` and the whole hideaway keeps refusing (0.7.7's guard).
   {
-    re: /^plays? the exiled cards?(?:\s+without paying (?:its|their) mana costs?)?\.?$/i,
-    build: () => ({ kind: 'playHideaway', free: true })
+    re: /^plays? the exiled cards?(?:\s+without paying (?:its|their) mana costs?)?(?:\s+if\s+(.+?))?\.?$/i,
+    build: (m, raw) => {
+      if (!m[1]) return { kind: 'playHideaway', free: true };
+      const condition = parseHideawayCondition(m[1]);
+      return condition
+        ? { kind: 'playHideaway', free: true, condition }
+        : { kind: 'unparsed', raw };
+    }
   },
 
   // Graveyard recursion (0.3.1 S3). Like `search`, these are UI-driven — the
@@ -2633,8 +2829,67 @@ export const castableFromExile = (card, state, controller) => {
   // reasoning as the zone check below — one answer, so it cannot be forgotten
   // at one of them.
   if (permissionLapsed(card.castPermission, state)) return false;
+  // 0.7.19 — three NARROWING riders, for the permissions that are conditional
+  // rather than merely timed (Theater of Horrors). Each is field-gated, so a
+  // stamp without the field is bit-identical to before; each can only ever say
+  // NO, which is the direction an unread qualifier must always move.
+  //
+  // They live here and nowhere else on purpose. This is the single answer the
+  // ghost hand, both cast paths, the AI's cast and the validator all consult;
+  // a copy at any one of those sites is a copy that will be forgotten at the
+  // others (the 0.6.0 review's "spent Doom Blade offering CAST FREE forever").
+  const p = card.castPermission;
+  // "DURING YOUR TURN, … you may play" — a permission that is only live on its
+  // controller's own turn.
+  if (p.duringTurnOf && state?.activePlayer !== p.duringTurnOf) return false;
+  // "IF AN OPPONENT LOST LIFE THIS TURN". Read off the M3 tracker, which the
+  // one life applier and the combat writer both maintain. No tracker at all is
+  // unknowable, and unknowable narrows to false — the `lifeLost` precedent.
+  if (p.requiresOpponentLostLife) {
+    const opponent = p.by === 'player' ? 'ai' : 'player';
+    if (!((state?.lifeLostThisTurn?.[opponent] || 0) >= 1)) return false;
+  }
+  // "…exiled with THIS ENCHANTMENT" — the permission dies with its source. A
+  // linked permission whose permanent has left the battlefield grants nothing,
+  // and the cards stay exiled, exactly as printed.
+  if (p.whileSourcePresent) {
+    const fieldKey = p.by === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    if (!(state?.[fieldKey] || []).some(c => c.instanceId === p.whileSourcePresent)) return false;
+  }
   return ['playerExile', 'aiExile']
     .some(k => (state?.[k] || []).some(c => c.instanceId === card.instanceId));
+};
+
+/**
+ * 0.7.19 — the mana cost of casting `card` under the permission it is exiled
+ * with: "mana of any type can be spent to cast that spell" (Gonti), "you may
+ * spend mana as though it were mana of any color" (Brainstealer Dragon).
+ *
+ * Folds every PIP into generic — the colourless {C} pip included, because
+ * generic is the only cost this engine has that any mana may pay, and "mana of
+ * any type" says exactly that. Hybrid pips fold the same way; each is one mana
+ * whose colour requirement the permission has just removed.
+ *
+ * GATED ON `castableFromExile`, at both call sites and again here. The whole
+ * hazard is that a cost-folding helper reachable from a normal cast would let
+ * any spell ignore its colour requirements; asking the one permission answer
+ * means it can only ever fire for a card sitting in exile with the field set.
+ * Returns the cost UNCHANGED for every card without it.
+ */
+export const castCostUnderPermission = (card, state, controller, cost) => {
+  if (!cost) return cost;
+  if (!card?.castPermission?.anyColor) return cost;
+  if (!castableFromExile(card, state, controller)) return cost;
+  const pips = cost.pips || {};
+  const colored = MANA_COLORS.reduce((n, c) => n + (pips[c] || 0), 0);
+  const hybrid = (cost.hybrid || []).length;
+  if (colored === 0 && hybrid === 0) return cost;
+  return {
+    ...cost,
+    generic: (cost.generic || 0) + colored + hybrid,
+    pips: { ...pips, ...Object.fromEntries(MANA_COLORS.map(c => [c, 0])) },
+    hybrid: []
+  };
 };
 
 /**
@@ -2787,6 +3042,29 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     if (!lost) return false;
     const opponent = controller === 'player' ? 'ai' : 'player';
     return (lost[condition.who === 'opponent' ? opponent : controller] || 0) >= (condition.min ?? 1);
+  }
+  // 0.7.19 — Spinerock Knoll's "an opponent was dealt 7 or more damage this
+  // turn". DAMAGE, not life loss: paying 7 life to Necropotence must not open
+  // the land, which is why this reads its own tracker instead of reusing
+  // `lifeLostThisTurn`. Absent tracker reads 0 — unknowable narrows to unmet,
+  // the `lifeLost` precedent directly above.
+  if (condition.kind === 'damageDealt') {
+    const dealt = state?.damageToPlayersThisTurn;
+    if (!dealt) return false;
+    const opponent = controller === 'player' ? 'ai' : 'player';
+    return (dealt[condition.who === 'opponent' ? opponent : controller] || 0) >= (condition.min ?? 1);
+  }
+  // 0.7.19 — Mosswort Bridge's "creatures you control have total power 10 or
+  // greater". Summed through `effectiveStats`, the one formulation, so an
+  // anthem, an equipment and a star-P/T creature all count for what they
+  // actually are rather than for what is printed.
+  if (condition.kind === 'totalPower') {
+    if (!state) return false;
+    const key = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const total = (state[key] || [])
+      .filter(c => String(c.typeLine || '').toLowerCase().includes('creature'))
+      .reduce((n, c) => n + (effectiveStats(state, c).power || 0), 0);
+    return total >= (condition.min ?? 1);
   }
   const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
   const want = String(condition.filter || '').toLowerCase();
@@ -3204,6 +3482,27 @@ const ALT_COST_RE = /\brather than pay (?:this spell'?s|its) mana cost\b|\bcast 
 const OVERLOAD_RE = /^overload\s+((?:\{[^}]+\}\s*)+)$/i;
 // 0.7.19 — "Evoke {2}{U}" / "Evoke—{2}{U}". Both printed separators.
 const EVOKE_RE = /^evoke\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+// 0.7.19 — "Spectacle {R}" (Light Up the Stage). Overload's terms exactly, and
+// V2's doctrine verbatim: paying the printed cost is always legal, so an
+// alternative cost this engine never OFFERS narrows and cannot widen. The cost
+// is deliberately NOT recorded — `overloadCost` and `evokeCost` exist because a
+// cast site reads them, and a field nothing reads would read as an offer that
+// is not there. What this line buys is the card: the bare keyword compiled as
+// unparsed spell text and the all-or-nothing gate refused Light Up the Stage's
+// fully-parsed impulse window along with it.
+const SPECTACLE_RE = /^spectacle\s+(?:\{[^}]+\}\s*)+$/i;
+
+// 0.7.19 — Theater of Horrors' standing permission. A clause ANOTHER RUNG owns
+// (abilities.js' "can't be countered" precedent): the permission is delivered by
+// the `castPermission` stamp its upkeep trigger writes and honoured by
+// `castableFromExile`, so there is nothing for this ability to DO at resolution.
+//
+// Classifying it alone would be a widening — it is what lets the compiler stop
+// refusing the card — so the pairing is enforced in `compileAbilities` below:
+// the stamp is only ever appended to an upkeep trigger that is exactly the
+// matching exile. A bare exile trigger without this sentence stays refused.
+const LINKED_EXILE_PERMISSION_RE =
+  /^during your turn, if an opponent lost life this turn, you may play lands and cast spells from among cards exiled with this (?:enchantment|card|permanent)\.?$/i;
 // 0.7.19 — Rout. Anchored to the whole printed sentence rather than a loose
 // "as though it had flash": a card granting flash to something ELSE must not
 // be swallowed by an arm that claims a casting cost and executes nothing.
@@ -3404,6 +3703,25 @@ const classifyClause = (clause, card, index) => {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
       confidence: 'exact', freeCastCondition: null,
       evokeCost: parseManaCost(evoke[1].replace(/\s+/g, ''))
+    };
+  }
+
+  // 0.7.19 — "Spectacle {R}". Same class as overload and evoke above.
+  if (SPECTACLE_RE.test(clause)) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null
+    };
+  }
+
+  // 0.7.19 — Theater of Horrors' standing play permission. Filed as a
+  // `property`: something another rung honours, not something this one does.
+  // `isCastingModifier` already drops properties from `compiledSpellEffects`,
+  // and the permission itself is delivered by the trigger arm below.
+  if (LINKED_EXILE_PERMISSION_RE.test(clause)) {
+    return {
+      ...base, kind: 'property', costs: [], effects: [], timing: null,
+      targetSpec: null, confidence: 'exact', linkedExilePermission: true
     };
   }
 
@@ -4097,11 +4415,50 @@ export const compileAbilities = (card) => {
   // 0.6.5 K1 — the stage is a property of WHERE the clause sits on the card, so
   // it is computed over the whole list before any clause is classified.
   const stages = stagesForClauses(clauses, card);
-  return clauses.map((clause, i) => {
+  const abilities = clauses.map((clause, i) => {
     const ability = (clause && clause.__modal)
       ? classifyModal(clause, card, i)
       : classifyClause(clause, card, i);
     return stages[i] ? { ...ability, stage: stages[i] } : ability;
+  });
+  return linkExilePermission(abilities);
+};
+
+/**
+ * 0.7.19 — Theater of Horrors. A CARD-LEVEL rewrite (the `diceTable` precedent:
+ * some facts are only true of two clauses read together).
+ *
+ * The upkeep trigger exiles; a separate standing sentence says when those cards
+ * may be played. Neither half is worth anything alone — an exile with no payoff
+ * is the hideaway anti-pattern this project already refused once — so the
+ * permission is welded onto the trigger that creates the cards it governs, and
+ * the rung serves the pair or nothing.
+ *
+ * Deliberately narrow in BOTH directions. A bare `exileTopSelf` upkeep trigger
+ * with no such sentence is untouched and stays refused; the sentence with no
+ * matching trigger stays an inert `property`. The qualifiers ride the atom and
+ * are evaluated LIVE by `castableFromExile`, never baked in here — "an opponent
+ * lost life this turn" is true at different moments than it is at compile time.
+ */
+const linkExilePermission = (abilities) => {
+  const hasClause = abilities.some(a => a.kind === 'property' && a.linkedExilePermission);
+  if (!hasClause) return abilities;
+  return abilities.map(a => {
+    if (a.kind !== 'triggered') return a;
+    if (!/^at the beginning of your upkeep/i.test(a.trigger || '')) return a;
+    const effects = a.effects || [];
+    if (effects.length !== 1 || effects[0].kind !== 'exileTopSelf') return a;
+    if (effects[0].amount === 'X' || effects[0].amount === 'damage') return a;
+    return {
+      ...a,
+      effects: [...effects, {
+        kind: 'linkedExilePermission',
+        requiresOpponentLostLife: true,
+        duringControllersTurn: true,
+        includeLands: true,
+        raw: 'during your turn, if an opponent lost life this turn, you may play those cards'
+      }]
+    };
   });
 };
 
@@ -4268,6 +4625,19 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'exileTopSelf', 'playExiledWindow',
   'lookTopN', 'takeLooked', 'bottomRest',
   'rollDice', 'tapXOfYours',
+  // 0.7.19 — the impulse-exile cluster. Every one of these grants or shapes a
+  // PLAY PERMISSION, and a permission is the one thing a half-delivering
+  // emitter can never take back: the card is already in exile by then. So they
+  // are listed here in the same commit as the templates that build them, and
+  // each is paired into a shape (`soleSelfImpulse`, `soleApexShape`,
+  // `soleEachImpulse`, `soleOpponentImpulse`, `soleThief`, `soleChaosDig`,
+  // `soleOpponentLookSteal`, `soleLinkedImpulse`, `soleStealMilled`) that no
+  // generic emitter can reach.
+  'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree',
+  'exileTopOpponents', 'playExiledUnbounded', 'anyColorRider',
+  'exileHandOfDamaged', 'digToInstantSorcery', 'castDugFree', 'bottomUncastDug',
+  'stealMilled', 'putChosenUnderYourControl', 'grantExiledCast',
+  'linkedExilePermission',
   // 0.7.19 — Alibou's damage-and-scry: WHO takes the damage is a decision
   // only the resolution rung can ask, and the scry rides every option.
   'damageScryX',
@@ -4393,7 +4763,16 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.
-  if (abilities.length === 1 && soleSelfImpulse(abilities[0])) return abilities;
+  // 0.7.19 — NARROWED away from the damage member. No printed SPELL sizes an
+  // impulse by combat damage, but the escape must not be the place that finds
+  // out: the spell rung has no payload to read and would exile nothing.
+  if (abilities.length === 1 && soleSelfImpulse(abilities[0]) &&
+    !soleSelfImpulse(abilities[0]).fromDamage) return abilities;
+  // 0.7.19 — Apex of Power. The same escape one clause wider: the impulse plus
+  // the cast-from-hand mana rider, which only the stack item can decide and
+  // which asks the player a colour. Card-level, so it sits with the other
+  // card-level escapes rather than inside the per-ability loop.
+  if (soleApexShape(abilities)) return abilities;
   if (abilities.some(a => (a.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind)))) return [];
 
   // 0.6.0 E9a — putLandFromHand mirrors the pay-gate escape: a spell whose
@@ -4911,7 +5290,13 @@ export const soleLookPick = (ability) => {
  */
 export const soleSelfImpulse = (ability) => {
   const effects = ability?.effects || [];
-  if (effects.length !== 2) return null;
+  // 0.7.19 — an optional THIRD atom, and exactly one kind of it: Ignite the
+  // Future's "if this spell was cast from a graveyard, you may play cards this
+  // way without paying their mana costs". Anything else in the third slot is a
+  // clause nobody serves and refuses the whole shape, as before.
+  if (effects.length === 3) {
+    if (effects[2].kind !== 'windowFreeIfGraveyard') return null;
+  } else if (effects.length !== 2) return null;
   if (effects[0].kind !== 'exileTopSelf') return null;
   if (effects[1].kind !== 'playExiledWindow') return null;
   // `toCount` returns the STRING 'X' for an X count, and Commune with Lava
@@ -4922,14 +5307,179 @@ export const soleSelfImpulse = (ability) => {
   // and only a rung that HAS an X may serve it.
   const raw = effects[0].amount ?? 1;
   const fromX = raw === 'X';
-  const amount = fromX ? null : Math.max(0, parseInt(raw, 10) || 0);
+  // 0.7.19 — the same argument one step further: Dream Pillager's count is the
+  // combat damage just dealt, a number that exists ONLY on a trigger payload.
+  // Its own member, so only a rung holding that payload may serve it.
+  const fromDamage = raw === 'damage';
+  const amount = (fromX || fromDamage) ? null : Math.max(0, parseInt(raw, 10) || 0);
   return {
     amount,
     fromX,
     duration: effects[1].duration === 'endOfNextTurn' ? 'endOfNextTurn' : 'endOfTurn',
     verb: effects[1].verb === 'play' ? 'play' : 'cast',
-    free: Boolean(effects[1].free)
+    free: Boolean(effects[1].free),
+    // 0.7.19 — both new members are present ONLY when true, the `hideaway`
+    // precedent on `soleLookPick` above: a dozen G1 tests pin this object with
+    // toEqual, and an always-present false would break every one of them while
+    // saying nothing. Every consumer narrows on the member it serves.
+    ...(fromDamage ? { fromDamage: true } : {}),
+    ...(effects.length === 3 ? { freeIfGraveyard: true } : {})
   };
+};
+
+/**
+ * 0.7.19 — Apex of Power's CARD shape: the self-impulse, then a rider that adds
+ * ten mana of one colour if the spell was cast from hand.
+ *
+ * Card-level rather than ability-level because the two clauses are two
+ * sentences and therefore two abilities, and neither is worth anything without
+ * the other: the mana alone is a ritual the card does not print, and the
+ * impulse alone silently eats the half of the card that pays for what it exiles.
+ *
+ * One answer for the `compiledSpellEffects` escape, the spell rung and
+ * coverage-report, per the standing rule for multi-consumer shapes.
+ */
+export const soleApexShape = (abilities) => {
+  if (!Array.isArray(abilities) || abilities.length !== 2) return null;
+  const impulse = soleSelfImpulse(abilities[0]);
+  // Narrowed to the FIXED-count member: this rung reads no spell X and no
+  // damage payload, so either of those would exile a number nobody measured.
+  if (!impulse || impulse.fromX !== false || impulse.fromDamage) return null;
+  const rider = abilities[1]?.effects || [];
+  if (rider.length !== 1 || rider[0].kind !== 'handCastMana') return null;
+  const mana = Math.max(0, parseInt(rider[0].amount, 10) || 0);
+  if (mana === 0) return null;
+  return { impulse, mana };
+};
+
+/**
+ * 0.7.19 — Theater of Horrors: a fixed-count self-exile carrying the standing
+ * permission `compileAbilities` welded onto it. The qualifiers are CARRIED, not
+ * evaluated — `castableFromExile` decides them live, at every read, because
+ * "an opponent lost life this turn" is true at different moments than it is
+ * when the trigger resolves.
+ */
+export const soleLinkedImpulse = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  if (effects[0].kind !== 'exileTopSelf') return null;
+  if (effects[1].kind !== 'linkedExilePermission') return null;
+  const raw = effects[0].amount ?? 1;
+  if (raw === 'X' || raw === 'damage') return null;
+  return {
+    amount: Math.max(0, parseInt(raw, 10) || 0),
+    requiresOpponentLostLife: effects[1].requiresOpponentLostLife !== false,
+    duringControllersTurn: effects[1].duringControllersTurn !== false,
+    includeLands: effects[1].includeLands !== false
+  };
+};
+
+/**
+ * 0.7.19 — Etali, Primal Storm: ONE atom, because the exile and the free cast
+ * are one grant. Both libraries lose their top card and the controller may cast
+ * either without paying.
+ */
+export const soleEachImpulse = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'impulseEachFree') return null;
+  return { amount: Math.max(1, parseInt(effects[0].amount, 10) || 1) };
+};
+
+/**
+ * 0.7.19 — Brainstealer Dragon: exile the opponents' top card, play it for as
+ * long as it stays exiled, optionally paying with any colour.
+ *
+ * The rider is OPTIONAL and its absence is meaningful, so it is read as a
+ * member rather than demanded: a printing without it grants the same permission
+ * at full colour requirements.
+ */
+export const soleOpponentImpulse = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length < 2 || effects.length > 3) return null;
+  if (effects[0].kind !== 'exileTopOpponents') return null;
+  if (effects[1].kind !== 'playExiledUnbounded') return null;
+  if (effects.length === 3 && effects[2].kind !== 'anyColorRider') return null;
+  return {
+    amount: Math.max(1, parseInt(effects[0].amount, 10) || 1),
+    anyColor: effects.length === 3
+  };
+};
+
+/**
+ * 0.7.19 — Fiend of the Shadows: the damaged player exiles a card from their
+ * hand, and the controller may play it for as long as it remains exiled.
+ *
+ * NOT free: "you may play that card" grants permission and waives nothing —
+ * the same distinction 0.7.19 had to add to the AI's cast path for the
+ * `playExiledWindow` shapes, where the missing `.free` check was letting the AI
+ * cast for nothing what the player was charged for in full.
+ */
+export const soleThief = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  if (effects[0].kind !== 'exileHandOfDamaged') return null;
+  if (effects[1].kind !== 'playExiledUnbounded') return null;
+  return { includeLands: true };
+};
+
+/**
+ * 0.7.19 — Gonti, Lord of Luxury: the G2 look-pick aimed at an OPPONENT's
+ * library, with the exiled pick carrying a cast permission.
+ *
+ * A separate shape from `soleLookPick` rather than a fourth member on it. That
+ * shape is pinned by toEqual in three suites and read by two rungs; this one
+ * looks at a different library, bottoms to a different library and stamps a
+ * permission, which is three differences, not one flag.
+ */
+export const soleOpponentLookSteal = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 4) return null;
+  if (effects[0].kind !== 'lookTopN' || effects[0].whose !== 'opponent') return null;
+  if (effects[1].kind !== 'takeLooked' || effects[1].to !== 'exile') return null;
+  if (effects[2].kind !== 'bottomRest' || effects[2].whose !== 'opponent') return null;
+  if (effects[3].kind !== 'grantExiledCast') return null;
+  const amount = Math.max(0, parseInt(effects[0].amount, 10) || 0);
+  if (amount === 0) return null;
+  return {
+    amount,
+    filter: effects[1].filter,
+    free: effects[3].free === true,
+    anyColor: effects[3].anyColor === true
+  };
+};
+
+/**
+ * 0.7.19 — Chaos Wand: dig an opponent's library down to the first instant or
+ * sorcery, cast it free, bottom what the dig turned up.
+ *
+ * All three atoms or nothing. The dig is the cost, the cast is the payoff and
+ * the bottoming is what stops the dug cards sitting in exile forever; any two
+ * of them without the third is a different card.
+ */
+export const soleChaosDig = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 3) return null;
+  if (effects[0].kind !== 'digToInstantSorcery') return null;
+  if (effects[1].kind !== 'castDugFree') return null;
+  if (effects[2].kind !== 'bottomUncastDug') return null;
+  return { free: true };
+};
+
+/**
+ * 0.7.19 — Captain N'ghathrod's end step: take an artifact or creature card
+ * that hit an opponent's graveyard FROM THEIR LIBRARY this turn.
+ *
+ * The printed type list is carried rather than re-derived at the rung: reading
+ * a restriction in two places is how it gets dropped in one of them.
+ */
+export const soleStealMilled = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  if (effects[0].kind !== 'stealMilled') return null;
+  if (effects[1].kind !== 'putChosenUnderYourControl') return null;
+  const filter = effects[0].filter;
+  if (!Array.isArray(filter) || filter.length === 0) return null;
+  return { filter };
 };
 
 /**
@@ -4957,6 +5507,10 @@ export const decisionServedActivated = (ability) => {
   // rung and must not be claimed here. Taught in the same commit as the rung,
   // per the standing rule — this is the shared answer coverage-report reads.
   if (soleLookPick(ability)?.amountFromCost === 'tappedCount') return true;
+  // 0.7.19 — Chaos Wand's dig. The rung walks the opponent's library, stamps
+  // the hit and bottoms the rest; nothing is emitted inline. Taught here in the
+  // same commit as that rung, per the standing rule.
+  if (soleChaosDig(ability)) return true;
   // 0.6.4 J3 — Shivan Hellkite's `{1}{R}: deals 1 damage to any target`. The
   // resolution rung asks the player (or answers for the AI) and emits nothing
   // inline, which is exactly the shape this answer exists to record.
@@ -5209,7 +5763,25 @@ export const decisionServedTrigger = (ability) => {
   // must not be claimed here. A multi-member shape is narrowed at every
   // consumer (E12b's lesson, and this shape grew its second member the same
   // way soleImpulseExile did).
-  if (soleSelfImpulse(ability)?.fromX === false) return true;
+  // 0.7.19 — narrowed a second time. The shape grew a `fromDamage` member and a
+  // bare `fromX === false` would claim it for the FIXED-count arm, which reads
+  // `shape.amount` — null for this shape — and exiles nothing while reporting
+  // success. Each member names the rung that serves it.
+  const selfImpulse = soleSelfImpulse(ability);
+  if (selfImpulse && selfImpulse.fromX === false && !selfImpulse.fromDamage) return true;
+  // 0.7.19 — Dream Pillager: the damage-sized self impulse, served by its own
+  // arm off the trigger payload.
+  if (selfImpulse?.fromDamage === true) return true;
+  // 0.7.19 — the impulse-exile cluster. Each of these resolves by stamping a
+  // permission (or by opening a picker) and emits nothing inline, which is
+  // exactly the shape this answer exists to record — and coverage-report reads
+  // it, so a rung taught without a line here measures as zero movement.
+  if (soleLinkedImpulse(ability)) return true;
+  if (soleEachImpulse(ability)) return true;
+  if (soleOpponentImpulse(ability)) return true;
+  if (soleThief(ability)) return true;
+  if (soleOpponentLookSteal(ability)) return true;
+  if (soleStealMilled(ability)) return true;
   // 0.6.2 G2 — Harald and Elvish Rejuvenator: the look-pick rung asks the
   // player (or answers for the AI) and emits nothing inline. 0.7.19 —
   // NARROWED to the finite-amount member: the shape grew an amountFromCost
@@ -6398,6 +6970,25 @@ export const toMutations = (ability, ctx = {}) => {
       // deliberately more generous than printed rather than unbounded.
       case 'playHideaway':
         if (!sourceCard?.instanceId) break;
+        // 0.7.19 — the TRAILING condition (Spinerock Knoll, Mosswort Bridge).
+        // Gated HERE, at the moment of resolution, because that is when the
+        // board is what it is: a payoff that grants the free cast regardless is
+        // strictly better than printed. A KNOWN-FALSE condition logs rather
+        // than falling silent, so "deliberately did nothing" stays
+        // distinguishable from "did not understand" (the `conditional` arm's
+        // rule, applied to the one other atom that carries a condition).
+        if (e.condition) {
+          if (!state) break;
+          if (!evaluateCondition(state, e.condition, controller, sourceCard)) {
+            out.push({
+              type: 'LOG_MESSAGE',
+              message: `"${sourceCard.name}": ${e.condition.kind === 'damageDealt'
+                ? `no opponent has been dealt ${e.condition.min} or more damage this turn`
+                : `creatures you control have less than ${e.condition.min} total power`} — the hidden card stays exiled.`
+            });
+            break;
+          }
+        }
         out.push({
           type: 'GRANT_HIDEAWAY_CAST',
           controller,

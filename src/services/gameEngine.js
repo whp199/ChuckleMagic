@@ -169,6 +169,10 @@ export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, 
     // "every spell" would make Esper Sentinel strictly stronger than printed.
     spellsCastThisTurn: { player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } },
     lifeLostThisTurn: { player: 0, ai: 0 },
+    // 0.7.19 — DAMAGE dealt to each player this turn, the narrower sibling of
+    // the tracker above (Spinerock Knoll). Seeded here so a fresh match has the
+    // field and JSON round-trips it (matchPersistence).
+    damageToPlayersThisTurn: { player: 0, ai: 0 },
     // Commander damage RECEIVED, keyed by defending side then attacking commander id
     commanderDamage: { player: {}, ai: {} },
     playerDeckedOut: false,
@@ -333,15 +337,37 @@ export const progressPhase = (state) => {
     //
     // E12a's unbounded permissions carry no `expiresAfterTurn` and are never
     // touched — `permissionLapsed` is the one answer that decides.
-    const sweepWindows = (pile) => (pile || []).map(card => {
-      if (!permissionLapsed(card.castPermission, { turnNumber: nextTurnNumber, activePlayer: nextActivePlayer })) return card;
+    // 0.7.19 — a lapsing permission may name where the card GOES (Chaos Wand:
+    // "put the exiled cards that weren't cast this way on the bottom of that
+    // library in a random order"). Collected here and applied after the sweep,
+    // to the card's OWNER's library — ownership and `permission.by` are
+    // routinely different, and bottoming a stolen card into the thief's deck
+    // would be a real card swap nobody asked for.
+    const bottomed = [];
+    const sweepWindows = (pile, pileSide) => (pile || []).flatMap(card => {
+      if (!permissionLapsed(card.castPermission, { turnNumber: nextTurnNumber, activePlayer: nextActivePlayer })) return [card];
+      if (card.castPermission.onLapse === 'bottomLibrary') {
+        const stripped = { ...card };
+        delete stripped.castPermission;
+        // Exile is owner-keyed (CR 400.3), so the pile it sat in is the best
+        // hint `ownerOf` can be given when the card carries no owner stamp.
+        bottomed.push({ card: stripped, hint: pileSide });
+        newLogs.push(`[Window] "${card.name}" was not cast — ${card.castPermission.sourceName || 'the effect'} puts it on the bottom of its owner's library.`);
+        return [];
+      }
       const closed = { ...card };
       delete closed.castPermission;
       newLogs.push(`[Window] "${card.name}" can no longer be played from exile — ${card.castPermission.sourceName || 'the effect'}'s window has closed.`);
-      return closed;
+      return [closed];
     });
-    updatedState.playerExile = sweepWindows(updatedState.playerExile ?? state.playerExile);
-    updatedState.aiExile = sweepWindows(updatedState.aiExile ?? state.aiExile);
+    updatedState.playerExile = sweepWindows(updatedState.playerExile ?? state.playerExile, 'player');
+    updatedState.aiExile = sweepWindows(updatedState.aiExile ?? state.aiExile, 'ai');
+    bottomed.forEach(({ card, hint }) => {
+      const owner = ownerOf(card, hint);
+      const libKey = owner === 'player' ? 'playerLibrary' : 'aiLibrary';
+      const lib = updatedState[libKey] ?? state[libKey] ?? [];
+      updatedState[libKey] = [...lib, card];
+    });
 
     // Reset lands played counter
     updatedState.landsPlayedThisTurn = 0;
@@ -352,6 +378,10 @@ export const progressPhase = (state) => {
     // condition Spectacle and Theater of Horrors read. Cleared with the turn,
     // like the two counters above it.
     updatedState.lifeLostThisTurn = { player: 0, ai: 0 };
+    // 0.7.19 — cleared beside it, and for the same reason: "this turn" is the
+    // whole restriction, and a tracker that leaks would open Spinerock Knoll on
+    // a turn nobody was hit.
+    updatedState.damageToPlayersThisTurn = { player: 0, ai: 0 };
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;

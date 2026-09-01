@@ -337,6 +337,18 @@ const classify = (card, engine) => {
     if (impulse.length === 1 && engine.abilities.soleSelfImpulse?.(impulse[0])) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    // 0.7.19 — Apex of Power: the same self-impulse plus a cast-from-hand mana
+    // rider, which is a CARD-level shape (two sentences, two abilities) and so
+    // sits outside the length-1 checks above. `soleApexShape` is the shared
+    // answer the escape in compiledSpellEffects and the spell rung both read.
+    //
+    // Taught here in the SAME commit as that rung, and it is not optional: the
+    // card compiles cleanly and emits NOTHING inline (both atoms are rung-only),
+    // so without this line it scores `spellParsedNoEmit` — measured, and it is
+    // exactly the Q2/Q4 trap where a working milestone reads as zero.
+    if (engine.abilities.soleApexShape?.(impulse)) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
   }
 
   // --- modal ABILITIES (0.6.2 G4) ------------------------------------------

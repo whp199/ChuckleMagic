@@ -26,7 +26,13 @@ import {
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
-  soleTapXPump, soleDamageScryX
+  soleTapXPump, soleDamageScryX,
+  // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
+  // answer `decisionServedTrigger` / `decisionServedActivated` and
+  // coverage-report read, so a rung here and the report there cannot drift.
+  soleEachImpulse, soleOpponentImpulse, soleThief, soleLinkedImpulse,
+  soleStealMilled, soleOpponentLookSteal, soleChaosDig, soleApexShape,
+  decisionServedActivated
 } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
@@ -41,7 +47,7 @@ import { canTarget, wardCost } from './targeting';
 // this correct when 0.4.0 adds cast-from-exile and cast-from-opponent's-deck.
 import { ownerOf } from './ownership';
 import { computeStatics } from './statics';
-import { windowExpiry } from './phases';
+import { windowExpiry, turnOrdinal } from './phases';
 
 /**
  * 0.6.2 G1 — one builder for the self-impulse stamp, shared by the spell rung
@@ -84,11 +90,20 @@ const resolveLookPick = (state, shape, side, sourceName) => {
   const Z = side === 'player'
     ? { lib: 'playerLibrary', hand: 'playerHand', field: 'playerBattlefield', label: 'PLAYER' }
     : { lib: 'aiLibrary', hand: 'aiHand', field: 'aiBattlefield', label: 'AI' };
-  const library = [...(state[Z.lib] || [])];
+  // 0.7.19 — WHOSE library is looked at. Absent (`libraryOwner` undefined) means
+  // the controller's own, which is every request written before this release —
+  // so Harald, Elvish Rejuvenator, Belisarius Cawl and hideaway all take the
+  // identical path they took at 0.7.18. Gonti, Lord of Luxury is the first
+  // shape that looks at somebody else's.
+  const owner = shape.libraryOwner || side;
+  const L = owner === 'player'
+    ? { lib: 'playerLibrary', exile: 'playerExile', label: 'PLAYER' }
+    : { lib: 'aiLibrary', exile: 'aiExile', label: 'AI' };
+  const library = [...(state[L.lib] || [])];
   const looked = library.slice(0, shape.amount);
   const rest = library.slice(looked.length);
   const logs = [...state.logHistory,
-    `${Z.label} looks at the top ${looked.length} card(s) of their library ("${sourceName}").`];
+    `${Z.label} looks at the top ${looked.length} card(s) of ${owner === side ? 'their' : `${L.label}'s`} library ("${sourceName}").`];
 
   const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
   const legal = looked.filter(c => matchesSearchFilter(c, shape.filter));
@@ -103,7 +118,10 @@ const resolveLookPick = (state, shape, side, sourceName) => {
   }
 
   const leftovers = shuffle(looked.filter(c => c.instanceId !== pick?.instanceId));
-  let next = { ...state, [Z.lib]: [...rest, ...leftovers] };
+  // The leftovers go back to the bottom of the library they came from, which is
+  // not always the controller's — reading `Z` here would have moved the
+  // opponent's cards into the caster's deck.
+  let next = { ...state, [L.lib]: [...rest, ...leftovers] };
 
   if (!pick) {
     logs.push(`${Z.label} finds nothing to take; all ${looked.length} go to the bottom in a random order.`);
@@ -125,11 +143,25 @@ const resolveLookPick = (state, shape, side, sourceName) => {
     // the payoff can find exactly this card. NO castPermission is stamped
     // here: the card becomes playable only when the payoff condition is met,
     // and a permission with no expiry would sit in the ghost hand forever.
-    const exKey = side === 'player' ? 'playerExile' : 'aiExile';
-    logs.push(`${Z.label} hides "${pick.name}" away in exile; the rest go to the bottom in a random order.`);
+    //
+    // 0.7.19 — Gonti, Lord of Luxury is the one shape that DOES stamp here,
+    // and it stamps because the card prints the permission in the same
+    // sentence. Exile is OWNER-keyed (CR 400.3), so the card lands in the
+    // library owner's pile while the stamp records who may cast it — routinely
+    // two different people, which is exactly why `castableFromExile` scans both
+    // piles rather than inferring one from the controller.
+    const exKey = shape.grantPermission ? L.exile : (side === 'player' ? 'playerExile' : 'aiExile');
+    logs.push(shape.grantPermission
+      ? `${Z.label} exiles "${pick.name}" from ${L.label}'s library and may cast it for as long as it remains exiled; the rest go to the bottom in a random order.`
+      : `${Z.label} hides "${pick.name}" away in exile; the rest go to the bottom in a random order.`);
     return {
       ...next,
-      [exKey]: [...(next[exKey] || []), { ...pick, hideawayOf: shape.sourceId || null }],
+      [exKey]: [...(next[exKey] || []), shape.grantPermission
+        // A stamped pick carries NO `hideawayOf`: that tag is the hideaway
+        // payoff's key, and a card wearing both would answer a
+        // GRANT_HIDEAWAY_CAST it was never hidden by.
+        ? { ...pick, castPermission: shape.grantPermission }
+        : { ...pick, hideawayOf: shape.sourceId || null }],
       logHistory: logs
     };
   }
@@ -178,6 +210,11 @@ const applyModalAbility = (state, modal, chosen, targetsByMode, original, contro
     { ...popped, logHistory: [...popped.logHistory, `[Modal] "${original.name}": ${chosenText.join(' · ')}`] },
     mutations, controller, { ...ctx, resolvingCard: card });
 };
+
+// 0.7.19 — "ten mana of any one COLOR" (Apex of Power). Colourless is not a
+// colour, so {C} is not an option; MANA_COLORS carries it for cost arithmetic
+// and this list is the five the card actually offers.
+const APEX_COLORS = MANA_COLORS.filter(c => c !== 'C');
 
 /** The player-facing half of the same thing: what the window actually is. */
 const selfImpulseLog = (shape, amount) => {
@@ -2136,6 +2173,238 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
+  // ── 0.7.19 — the impulse-exile cluster's TRIGGER arms. ────────────────────
+  //
+  // One `matchTriggeredAbilities` call, then each shape in turn. They share a
+  // block because they share the same three facts (the original card, the
+  // event, the payload) and because a second copy of that lookup is a second
+  // place for the subject/controller pairing to be got wrong.
+  //
+  // Every one of them ends by STAMPING A PERMISSION, and a permission is the
+  // one thing this engine cannot take back: the card is already in exile by
+  // then. So the stamps are written here, in full, rather than defaulted —
+  // `includeLands`, `free` and the expiry are each the difference between the
+  // printed card and a strictly better one.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const opponent = controller === 'player' ? 'ai' : 'player';
+    const clusterAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: controller, subject: original, state
+    });
+    const served = (fn) => clusterAbilities.find(a => fn(a) && decisionServedTrigger(a));
+
+    // Dream Pillager — the self impulse whose count is the combat damage just
+    // dealt. That number lives only on the payload, which is why the shape
+    // refuses to hand it to the fixed-count arm below.
+    const dpAbility = clusterAbilities.find(a =>
+      soleSelfImpulse(a)?.fromDamage === true && decisionServedTrigger(a));
+    if (dpAbility) {
+      const shape = soleSelfImpulse(dpAbility);
+      const x = Math.max(0, parseInt(item.triggerContext.payload?.damage, 10) || 0);
+      const popped = popStack(state);
+      const next = applyMutations(
+        {
+          ...popped,
+          logHistory: [...popped.logHistory, x === 0
+            ? `[Trigger] "${original.name}": no damage was dealt — nothing is exiled.`
+            : `[Trigger] "${original.name}": ${selfImpulseLog(shape, x)}`]
+        },
+        // The builder's own zero-guard emits the log-only mutation, so the two
+        // branches stay one implementation (the E12b lesson about a stamp with
+        // two authors).
+        [selfImpulseMutation(shape, state, controller, original.name, x)],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
+    // Etali, Primal Storm — EACH player's library, cast free.
+    //
+    // The window is `endOfTurn`. Printed, the permission lasts only while the
+    // trigger resolves; this engine's narrowest window is the turn, so that is
+    // what it gets, and it says so rather than granting the unbounded shape
+    // (the H2 precedent, verbatim). `includeLands:false` because the card says
+    // CAST, and a land cannot be cast.
+    const etAbility = served(soleEachImpulse);
+    if (etAbility) {
+      const shape = soleEachImpulse(etAbility);
+      const permission = {
+        by: controller, maxMv: null, free: true, includeLands: false,
+        sourceName: original.name,
+        expiresAfterTurn: windowExpiry(state, controller, 'endOfTurn')
+      };
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": each player exiles the top card of their library; ${controller.toUpperCase()} may cast them free this turn.`] },
+        [
+          { type: 'EXILE_TOP', from: 'player', amount: shape.amount, castPermission: permission },
+          { type: 'EXILE_TOP', from: 'ai', amount: shape.amount, castPermission: permission }
+        ],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
+    // Brainstealer Dragon — the opponent's top card, playable for as long as it
+    // stays exiled. NOT free (the card grants permission and waives nothing),
+    // `includeLands` because it says PLAY, and NO expiry: this is E12a's
+    // unbounded shape, and `castableFromExile` re-checks the zone at every read
+    // so the stamp dies with the card leaving exile.
+    const bsAbility = served(soleOpponentImpulse);
+    if (bsAbility) {
+      const shape = soleOpponentImpulse(bsAbility);
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${opponent.toUpperCase()} exiles the top card of their library.`] },
+        [{
+          type: 'EXILE_TOP', from: opponent, amount: shape.amount,
+          castPermission: {
+            by: controller, maxMv: null, free: false, includeLands: true,
+            sourceName: original.name,
+            // Present only when printed, so a stamp without the rider is
+            // bit-identical to every stamp that came before this release.
+            ...(shape.anyColor ? { anyColor: true } : {})
+          }
+        }],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
+    // Fiend of the Shadows — the damaged player exiles a card from THEIR HAND.
+    //
+    // Routed through the DISCARD mutation rather than a new one: that applier
+    // already owns both answers to "which card leaves a hand" — the AI's shed
+    // heuristic and the player's picker — and a second implementation of the
+    // choice is the drift this project keeps finding. The destination and the
+    // stamp ride the mutation as fields, so every existing DISCARD is unchanged.
+    const fdAbility = served(soleThief);
+    if (fdAbility) {
+      const shape = soleThief(fdAbility);
+      const damaged = opponent;
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${damaged.toUpperCase()} exiles a card from their hand.`] },
+        [{
+          type: 'DISCARD', controller: damaged, amount: 1,
+          destination: 'exile',
+          castPermission: {
+            by: controller, maxMv: null, free: false,
+            includeLands: shape.includeLands, sourceName: original.name
+          }
+        }],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
+    // Theater of Horrors — the upkeep exile plus its standing permission.
+    //
+    // NO expiry: the permission is unbounded in time and bounded by three live
+    // CONDITIONS instead, all three carried on the stamp and all three answered
+    // by `castableFromExile`. That is what keeps them honest — the conditions
+    // are false at the moment this resolves (it is the upkeep, nobody has lost
+    // life yet) and true later, so baking them in here would grant nothing.
+    const thAbility = served(soleLinkedImpulse);
+    if (thAbility) {
+      const shape = soleLinkedImpulse(thAbility);
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${controller.toUpperCase()} exiles the top card of their library — playable during their turn once an opponent has lost life.`] },
+        [{
+          type: 'EXILE_TOP', from: controller, amount: shape.amount,
+          castPermission: {
+            by: controller, maxMv: null, free: false,
+            includeLands: shape.includeLands, sourceName: original.name,
+            whileSourcePresent: original.instanceId,
+            ...(shape.duringControllersTurn ? { duringTurnOf: controller } : {}),
+            ...(shape.requiresOpponentLostLife ? { requiresOpponentLostLife: true } : {})
+          }
+        }],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
+    // Captain N'ghathrod — take an artifact or creature that hit an opponent's
+    // graveyard FROM THEIR LIBRARY this turn. The restriction is answered by
+    // the `milledTurn` stamp MILL writes, compared against the CURRENT turn
+    // ordinal; a card with no stamp was never milled and never qualifies.
+    const ngAbility = served(soleStealMilled);
+    if (ngAbility) {
+      const shape = soleStealMilled(ngAbility);
+      const gyKey = opponent === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const now = turnOrdinal(state);
+      const candidates = (state[gyKey] || []).filter(c =>
+        c.milledTurn === now &&
+        shape.filter.some(t => String(c.typeLine || '').toLowerCase().includes(t)));
+      const popped = popStack(state);
+      if (candidates.length === 0) {
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": nothing was milled from an opponent's library this turn — nothing is taken.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: gyKey,
+            candidateIds: candidates.map(c => c.instanceId),
+            count: 1, min: 1, action: 'returnToBattlefield',
+            label: `put an artifact or creature card milled from the opponent's library this turn onto the battlefield under your control`,
+            sourceCardName: original.name
+          }]
+        };
+      }
+      const best = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI takes "${best.name}" from ${opponent.toUpperCase()}'s graveyard.`] },
+        // Control differs from ownership here on purpose; MOVE_CARD's
+        // battlefield arm honours the explicit controller while `ownerOf` keeps
+        // the owner stamp, so the card goes home when it dies (T2).
+        [{ type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller }],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
+    // Gonti, Lord of Luxury — the G2 look-pick aimed at the OPPONENT's library,
+    // with the exiled pick carrying an unbounded, any-colour cast permission.
+    const goAbility = served(soleOpponentLookSteal);
+    if (goAbility) {
+      const shape = soleOpponentLookSteal(goAbility);
+      const permission = {
+        by: controller, maxMv: null, free: shape.free, includeLands: false,
+        sourceName: original.name,
+        ...(shape.anyColor ? { anyColor: true } : {})
+      };
+      const popped = popStack(state);
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'lookPick',
+            who: 'player',
+            sourceCardName: original.name,
+            amount: shape.amount,
+            cardFilter: shape.filter,
+            destination: 'exile',
+            tapped: false,
+            optional: false,
+            hideawayOf: null,
+            // 0.7.19 — the two new fields. `libraryOwner` is absent on every
+            // request that came before, and its absence means "the controller's
+            // own library", so every existing lookPick is bit-identical.
+            libraryOwner: opponent,
+            grantPermission: permission
+          }]
+        };
+      }
+      return {
+        handled: true,
+        state: resolveLookPick(popped, {
+          ...shape, to: 'exile', sourceId: original.instanceId,
+          libraryOwner: opponent, grantPermission: permission
+        }, controller, original.name)
+      };
+    }
+  }
+
   // 0.6.2 G2 — look at the top N, take at most one, bottom the rest.
   // Harald, King of Skemfar and Elvish Rejuvenator, both ETB triggers, both
   // silent in the HOUSE Elves deck until now.
@@ -2211,6 +2480,34 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     };
   }
 
+  // 0.7.19 — Chaos Wand's dig. An ACTIVATED ability, so it is served beside its
+  // sibling above rather than in the trigger block.
+  //
+  // "Target opponent" is not asked: the app seats exactly two players, so there
+  // is one legal choice and offering it would be a click for nothing. The
+  // permission is FREE and closes at end of turn — printed, it lasts only for
+  // that resolution, and the turn is the narrowest window this engine has (the
+  // H2 precedent). `onLapse` is what stops the uncast card sitting in exile
+  // forever: the end-of-turn sweep bottoms it instead of merely unstamping it.
+  if (card.isAbility && card.ability && soleChaosDig(card.ability) && decisionServedActivated(card.ability)) {
+    const original = card.originalCard || card;
+    const opponent = controller === 'player' ? 'ai' : 'player';
+    const popped = popStack(state);
+    const next = applyMutations(
+      { ...popped, logHistory: [...popped.logHistory, `[Ability] "${original.name}": ${opponent.toUpperCase()} digs for an instant or sorcery.`] },
+      [{
+        type: 'EXILE_UNTIL', from: opponent, matchTypes: ['instant', 'sorcery'],
+        castPermission: {
+          by: controller, maxMv: null, free: true, includeLands: false,
+          sourceName: original.name,
+          expiresAfterTurn: windowExpiry(state, controller, 'endOfTurn'),
+          onLapse: 'bottomLibrary'
+        }
+      }],
+      controller, { ...ctx, resolvingCard: card });
+    return { handled: true, state: next };
+  }
+
   // 0.6.2 G1 — the SELF impulse with a window (Prosper's Mystic Arcanum,
   // Light Up the Stage). Exile the top N of your OWN library and stamp a
   // permission that CLOSES — the expiry is computed here because only the
@@ -2237,16 +2534,81 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (!card.isAbility && !card.isTrigger) {
     const selfSpells = compiledSpellEffects(card);
     const shape = selfSpells.length === 1 ? soleSelfImpulse(selfSpells[0]) : null;
-    if (shape) {
+    if (shape && !shape.fromDamage) {
       // Commune with Lava: X is the spell's own X, which only the stack item
       // knows — the same read the E12a rung below makes.
       const amount = shape.fromX ? Math.max(0, parseInt(card.xValue, 10) || 0) : shape.amount;
+      // 0.7.19 — Ignite the Future's graveyard rider. `item.exileOnResolve` is
+      // stamped by BOTH cast paths on a flashback cast and on nothing else, so
+      // it IS the "this spell was cast from a graveyard" bit — reading a second
+      // source for the same fact is how the two would drift.
+      //
+      // The free-ness is folded into the SHAPE handed to the one builder rather
+      // than being applied here, so the stamp keeps having a single author.
+      const free = shape.free || (shape.freeIfGraveyard === true && !!item.exileOnResolve);
+      const live = free === shape.free ? shape : { ...shape, free };
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}" resolves — ${selfImpulseLog(shape, amount)}`] },
-        [selfImpulseMutation(shape, state, controller, card.name, amount)],
+        {
+          ...popped,
+          logHistory: [...popped.logHistory,
+            `[Stack Resolve] "${card.name}" resolves — ${selfImpulseLog(live, amount)}`,
+            ...(free && !shape.free
+              ? [`[Flashback] "${card.name}" was cast from a graveyard — those cards may be played without paying their mana costs.`]
+              : [])]
+        },
+        [selfImpulseMutation(live, state, controller, card.name, amount)],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
+    }
+  }
+
+  // 0.7.19 — Apex of Power. The impulse above plus ten mana of ONE COLOUR if
+  // the spell was cast from hand.
+  //
+  // `item.castFrom` is stamped by both cast paths; a stack item without it (a
+  // hand-built fixture, a resumed save from before this release) reads as NOT
+  // from hand, which is the narrowing direction — the impulse still happens and
+  // the ritual does not.
+  //
+  // The colour is a real decision, so the player is ASKED, and the whole bundle
+  // (exile + mana) rides each option so nothing can apply twice: the impulse
+  // must not resolve before the prompt and again after it.
+  if (!card.isAbility && !card.isTrigger) {
+    const apex = soleApexShape(compiledSpellEffects(card));
+    if (apex) {
+      const impulseMut = selfImpulseMutation(apex.impulse, state, controller, card.name, apex.impulse.amount);
+      const fromHand = item.castFrom === 'hand';
+      const popped = popStack(state);
+      const baseLog = `[Stack Resolve] "${card.name}" resolves — ${selfImpulseLog(apex.impulse, apex.impulse.amount)}`;
+      if (!fromHand) {
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, baseLog,
+            `"${card.name}" was not cast from a hand — no mana is added.`] },
+          [impulseMut], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller !== 'player') {
+        const pick = preferredManaColor(state, controller);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, baseLog,
+            `AI adds ${apex.mana} {${pick}} from "${card.name}".`] },
+          [impulseMut, { type: 'ADD_MANA', controller, mana: { [pick]: apex.mana } }],
+          controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      return {
+        handled: true,
+        requests: [{
+          type: 'chooseOne', who: 'player', sourceCardName: card.name,
+          min: 1, max: 1,
+          labels: APEX_COLORS.map(sym => `Add ${apex.mana}×{${sym}}`),
+          optionMutations: APEX_COLORS.map(sym => [
+            impulseMut,
+            { type: 'ADD_MANA', controller, mana: { [sym]: apex.mana } }
+          ])
+        }]
+      };
     }
   }
 

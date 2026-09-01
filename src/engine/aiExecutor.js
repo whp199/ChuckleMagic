@@ -33,7 +33,7 @@ import { afterStackPush } from './priority';
 import { effectiveCost, attackTaxFor, computeStatics } from './statics';
 import { attachEquipment } from './equipment';
 import { canTarget } from './targeting';
-import { activatableAbilities, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, canCastFree, castableFromExile } from './abilities';
+import { activatableAbilities, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { payNonManaCosts, autoCostChoices, manaSourcesFor } from './abilityCosts';
 import { isPlaneswalker, markLoyaltyActivated } from './planeswalkers';
 
@@ -190,9 +190,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // tapping them for real (the model's payMana claim is ignored).
         if (!sandboxMode && !castsFree) {
           const isCmd = fromZone === 'aiCommandZone';
-          let cost = effectiveCost(card, isCmd
+          // 0.7.19 — the any-type/any-colour fold rides on the exile permission
+          // and is applied AFTER the reducers, exactly as on the player's path,
+          // so both sides charge the same number. Inert for every card without
+          // the stamp (it asks `castableFromExile` itself).
+          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, isCmd
             ? getCommanderCost(card, updated.aiCommandZone.taxCount)
-            : parseManaCost(card.manaCost), updated, 'ai');
+            : parseManaCost(card.manaCost), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             opponentBattlefield: updated.playerBattlefield,
@@ -363,6 +367,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
             : (action.targetCardId || null),
           ...modalFields,
           countered: false,
+          // 0.7.19 — the same cast-zone fact the player's path stamps, from the
+          // `fromZone` this branch already tracked. Apex of Power's "if this
+          // spell was cast from your hand" reads it off the stack item, so both
+          // sides answer that question the same way or the AI silently gets a
+          // different card.
+          castFrom: fromZone === 'aiCommandZone' ? 'command'
+            : (fromZone === 'aiExile' || fromZone === 'playerExile') ? 'exile'
+              : 'hand',
           isCommander: fromZone === 'aiCommandZone'
         };
 

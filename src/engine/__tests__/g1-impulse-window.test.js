@@ -11,7 +11,7 @@
 // Every oracle string below is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
-import { compileAbilities, compiledSpellEffects, soleSelfImpulse, castableFromExile, decisionServedTrigger } from '../abilities';
+import { compileAbilities, compiledSpellEffects, soleSelfImpulse, soleApexShape, castableFromExile, decisionServedTrigger } from '../abilities';
 import { turnOrdinal, windowExpiry, permissionLapsed } from '../phases';
 import { resolveScriptedItem } from '../resolution';
 import { progressPhase } from '../../services/gameEngine';
@@ -62,20 +62,42 @@ describe('G1 — the compiled shape', () => {
     expect(soleSelfImpulse(apex[0])).toEqual({ amount: 7, fromX: false, duration: 'endOfTurn', verb: 'cast', free: false });
   });
 
-  // DEFERRED BY NAME, and pinned so it stays deferred rather than quietly
-  // half-resolving later. Both of these carry a conditional the compiler
-  // cannot read — Ignite the Future's "if this spell was cast from a
-  // graveyard" is an `unparsed` atom in the SAME ability, and the printed
-  // Apex of Power has a second ability ("add ten mana of any one color")
-  // that nothing serves. Taking either would drop a clause silently, which
-  // is the half-resolution trap. They refuse WHOLE and read as silent.
-  it('refuses Ignite the Future and the full Apex of Power, clause intact', () => {
+  // 0.7.19 — WAS "refuses Ignite the Future and the full Apex of Power".
+  // Both refusals were correct at 0.6.2 and are obsolete now: the impulse
+  // cluster taught the compiler both riders, so neither card has an unread
+  // clause left. Updated rather than deleted, because what the old test was
+  // really guarding — a readable clause must not buy an unreadable one — is
+  // still the rule and is re-pinned by the negative case below it.
+  it('reads Ignite the Future’s graveyard rider as the third member', () => {
     const ignite = compiledSpellEffects(card('Ignite the Future', 'Sorcery', { rulesText: IGNITE }));
-    expect(ignite, 'a readable clause does not buy an unreadable one').toEqual([]);
+    expect(ignite).toHaveLength(1);
+    expect(ignite[0].effects.map(e => e.kind))
+      .toEqual(['exileTopSelf', 'playExiledWindow', 'windowFreeIfGraveyard']);
+    expect(soleSelfImpulse(ignite[0])).toEqual({
+      amount: 3, fromX: false, duration: 'endOfNextTurn', verb: 'play',
+      free: false, freeIfGraveyard: true
+    });
+  });
+
+  it('reads the full Apex of Power as impulse + cast-from-hand ritual', () => {
     const apexFull = compiledSpellEffects(card('Apex of Power', 'Sorcery', {
       rulesText: `${APEX}\nIf this spell was cast from your hand, add ten mana of any one color.`
     }));
-    expect(apexFull).toEqual([]);
+    expect(apexFull).toHaveLength(2);
+    expect(soleApexShape(apexFull)).toEqual({
+      impulse: { amount: 7, fromX: false, duration: 'endOfTurn', verb: 'cast', free: false },
+      mana: 10
+    });
+  });
+
+  // THE RULE THE TWO ABOVE USED TO PIN, kept: a readable clause does not buy
+  // an unreadable one. An impulse followed by a rider nothing serves still
+  // refuses the whole card.
+  it('still refuses an impulse whose second clause is unreadable', () => {
+    const made_up = compiledSpellEffects(card('Not A Real Card', 'Sorcery', {
+      rulesText: `${APEX}\nIf this spell was cast from your hand, ransack the vaults of eternity.`
+    }));
+    expect(made_up).toEqual([]);
   });
 
   it('reads Prosper’s Mystic Arcanum as a decision-served trigger', () => {

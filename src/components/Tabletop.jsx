@@ -16,7 +16,7 @@ import GameOverScreen from './GameOverScreen';
 import CommanderZoneModal from './CommanderZoneModal';
 import TokenCreatorModal from './TokenCreatorModal';
 import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
-import { resolveCombatSide, combatLifeLine, withCombatLifeLost, multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
+import { resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamageDealt, multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
@@ -26,7 +26,7 @@ import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS } from '../engine/cardPick';
 import { isEquipment, attachEquipment } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
 import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
@@ -2330,6 +2330,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // and Worldly Tutor. The handler knew only battlefield and hand.
       const topCards = assignments.top || [];
       const graveyardCards = assignments.graveyard || [];
+      // 0.7.19 — whose library this look-pick read. Only a `lookPick` request
+      // can set it, and only Gonti, Lord of Luxury sets it to 'ai'; every tutor
+      // and every earlier look-pick leaves it 'player' and takes the identical
+      // path it took at 0.7.18.
+      const lookLibraryOwner = librarySearch.lookLibraryOwner === 'ai' ? 'ai' : 'player';
 
       // Find if battlefield slot is configured as tapped (default to true for basic ramp spells)
       const battlefieldSlot = librarySearch.slotConfig?.find(s => s.id === 'battlefield');
@@ -2378,10 +2383,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // card. Deliberately NO castPermission: the card becomes playable only
       // when the payoff condition is met, and a permission with no expiry
       // would sit in the ghost hand from the moment it was hidden.
+      //
+      // 0.7.19 — Gonti, Lord of Luxury DOES stamp here, because the card prints
+      // the permission in the same sentence. Exile is owner-keyed (CR 400.3),
+      // so the pick goes to the LIBRARY OWNER's pile while the stamp records
+      // who may cast it — routinely two different people, which is why
+      // `castableFromExile` scans both piles.
       (assignments.exile || []).forEach(c => {
-        updated.playerExile = [...(updated.playerExile || []),
-          { ...c, hideawayOf: librarySearch.hideawayOf || null }];
-        logs.push(`PLAYER hides "${c.name}" away in exile.`);
+        const exKey = librarySearch.grantPermission && lookLibraryOwner === 'ai'
+          ? 'aiExile' : 'playerExile';
+        updated[exKey] = [...(updated[exKey] || []),
+          librarySearch.grantPermission
+            // A stamped pick carries NO `hideawayOf`: that tag is the hideaway
+            // payoff's key, and a card wearing both would answer a
+            // GRANT_HIDEAWAY_CAST it was never hidden by.
+            ? { ...c, castPermission: librarySearch.grantPermission }
+            : { ...c, hideawayOf: librarySearch.hideawayOf || null }];
+        logs.push(librarySearch.grantPermission
+          ? `PLAYER exiles "${c.name}" and may cast it for as long as it remains exiled.`
+          : `PLAYER hides "${c.name}" away in exile.`);
       });
 
       // 0.6.0 E8c-3 — the split search's 'reveal' slot (Burning-Rune
@@ -2409,11 +2429,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // player would have no way to tell it had happened.
       if (librarySearch.mode === 'lookPick') {
         const lookedIds = new Set(librarySearch.lookedIds || []);
-        const untouched = (prev.playerLibrary || []).filter(c => !lookedIds.has(c.instanceId));
-        updated.playerLibrary = [...untouched, ...newLibrary];
+        // 0.7.19 — the leftovers go back to the library they came FROM, which
+        // is not always the player's; reading `playerLibrary` here would have
+        // moved the opponent's cards into the caster's deck.
+        const lookLibKey = lookLibraryOwner === 'ai' ? 'aiLibrary' : 'playerLibrary';
+        const untouched = (prev[lookLibKey] || []).filter(c => !lookedIds.has(c.instanceId));
+        updated[lookLibKey] = [...untouched, ...newLibrary];
         logs.push(newLibrary.length > 0
-          ? `PLAYER puts ${newLibrary.length} card(s) on the bottom of their library in a random order.`
-          : `PLAYER keeps nothing back — nothing goes to the bottom.`);
+          ? `${lookLibraryOwner.toUpperCase()} puts ${newLibrary.length} card(s) on the bottom of their library in a random order.`
+          : `${lookLibraryOwner.toUpperCase()} keeps nothing back — nothing goes to the bottom.`);
       } else {
         // Cards going ON TOP are placed AFTER the shuffle — that is the whole
         // point of Vampiric Tutor, and shuffling them in would silently turn
@@ -2506,22 +2530,40 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         playerHand: hand.filter(c => !chosen.has(c.instanceId)),
         pendingDiscardRequest: null
       };
-      // To the OWNER's graveyard (0.3.2 T2), not simply the player's.
+      // 0.7.19 — Fiend of the Shadows: the same request, sent to EXILE with a
+      // cast permission instead of to the graveyard. Both fields are absent on
+      // every request written before this release, so the default path below is
+      // byte-for-byte what it was.
+      const toExilePile = req?.destination === 'exile';
+      // To the OWNER's graveyard (0.3.2 T2), not simply the player's — and to
+      // the owner's EXILE for the same reason (CR 400.3), while the stamp
+      // records who may play it, which is the other player.
       discarded.forEach(c => {
-        const gKey = ownerOf(c, 'player') === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+        const owner = ownerOf(c, 'player');
+        if (toExilePile) {
+          const eKey = owner === 'player' ? 'playerExile' : 'aiExile';
+          updated[eKey] = [...(updated[eKey] || []),
+            req.castPermission ? { ...c, castPermission: req.castPermission } : c];
+          return;
+        }
+        const gKey = owner === 'player' ? 'playerGraveyard' : 'aiGraveyard';
         updated[gKey] = [...(updated[gKey] || []), c];
       });
       updated = {
         ...updated,
         logHistory: [...prev.logHistory,
-          `PLAYER discards ${discarded.length} card(s): ${discarded.map(c => `"${c.name}"`).join(', ')}.`]
+          `PLAYER ${toExilePile ? 'exiles' : 'discards'} ${discarded.length} card(s): ${discarded.map(c => `"${c.name}"`).join(', ')}.`]
       };
       // 0.6.2 audit — the player's half of the discard event. The AI's is
       // emitted inside the DISCARD mutation; this path never goes through it,
       // because the player's discard is a request answered here. One event per
       // CARD, carrying the card, so "whenever you discard a CREATURE card"
       // has something to check.
-      discarded.forEach(c => {
+      //
+      // 0.7.19 — NOT emitted for an exile destination. Exiling a card from a
+      // hand is not discarding it (CR 701.8a), and the same gate sits on the
+      // AI's half in the DISCARD applier.
+      if (!toExilePile) discarded.forEach(c => {
         updated = emitEvent(updated, { type: 'discard', controller: 'player', subject: c }, { tokensData }).state;
       });
       // 0.6.0 E8 — a pay-gate's payoff, waiting on this discard (Thrilling
@@ -3184,6 +3226,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // the entry site in resolution.js.
     const wasEvoked = !!card.evoked;
     delete castCard.evoked;
+    // 0.7.19 — WHERE this cast came from, as a fact about ONE cast, riding the
+    // STACK ITEM beside `exileOnResolve` and `evoked` rather than the card.
+    // Apex of Power's "if this spell was cast from your hand" is the only
+    // reader today; a stamp on the card would survive into the graveyard and
+    // answer for a later cast that came from somewhere else.
+    //
+    // Derived rather than passed in: the four zones are already distinguishable
+    // here, and `castableFromExile` is asked rather than `card.castPermission`
+    // because that is the ONE answer to "is this really an exile cast" — a
+    // stale stamp on a card that has since reached a hand must not read as one.
+    const castFrom = isCommander ? 'command'
+      : exileOnResolve ? 'graveyard'
+        : castableFromExile(card, gameStateRef.current, 'player') ? 'exile'
+          : 'hand';
     const stackItem = {
       instanceId: generateInstanceId('stack'),
       // `isOverloaded` rides on the card the way `isKicked` does, so
@@ -3204,6 +3260,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // is consumed by disposal and dies with the item.
       ...(exileOnResolve ? { exileOnResolve: true } : {}),
       ...(wasEvoked ? { evoked: true } : {}),
+      castFrom,
       ...(isCommander ? { isCommander: true } : {})
     };
 
@@ -3690,6 +3747,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Cost reducers / taxers on either board (0.3.1 S4). Applied after the
     // kicker so "cost {1} less" discounts the whole cost, as printed.
     cost = effectiveCost(card, cost, state, 'player');
+    // 0.7.19 — "mana of any type can be spent to cast that spell" (Gonti),
+    // "you may spend mana as though it were mana of any color" (Brainstealer
+    // Dragon). LAST, so the discounts above are applied to the printed pips
+    // first and the fold cannot change what a reducer sees. Gated inside on
+    // `castableFromExile`, so it is inert for every card without the stamp.
+    cost = castCostUnderPermission(card, state, 'player', cost);
 
     // X spells always route through the manual payment modal (player picks X)
     if (cost.x > 0) {
@@ -4324,12 +4387,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           setGameState(prev => {
             if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
             const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
-            const looked = (prev.playerLibrary || []).slice(0, request.amount);
+            // 0.7.19 — WHOSE library. Absent on every request written before
+            // this release, and absent means the player's own, so Harald,
+            // Elvish Rejuvenator, Belisarius Cawl and hideaway take the exact
+            // path they took at 0.7.18. Gonti, Lord of Luxury is the first
+            // request that looks at the opponent's.
+            const lookOwner = request.libraryOwner === 'ai' ? 'ai' : 'player';
+            const lookLibKey = lookOwner === 'ai' ? 'aiLibrary' : 'playerLibrary';
+            const looked = (prev[lookLibKey] || []).slice(0, request.amount);
             if (looked.length === 0) {
               return {
                 ...prev, stack: newStack,
                 logHistory: [...prev.logHistory,
-                  `[Trigger] "${request.sourceCardName}": PLAYER's library is empty — nothing to look at.`]
+                  `[Trigger] "${request.sourceCardName}": ${lookOwner.toUpperCase()}'s library is empty — nothing to look at.`]
               };
             }
             setLibrarySearch({
@@ -4349,12 +4419,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 label: request.destination === 'battlefield'
                   ? `Onto the Battlefield${request.tapped ? ' (Tapped)' : ''}`
                   : request.destination === 'exile'
-                    ? 'Hide Away (Exile)'   // 0.7.7 W5
+                    ? (request.grantPermission ? 'Exile (you may cast it)' : 'Hide Away (Exile)')
                     : 'To Hand',
                 count: 1,
                 tapped: request.tapped
               }],
               hideawayOf: request.hideawayOf || null,   // 0.7.7 W5
+              // 0.7.19 — Gonti, Lord of Luxury. Both fields absent on every
+              // existing request; the completion handler falls through to the
+              // player's own library and an unstamped exile without them.
+              lookLibraryOwner: lookOwner,
+              grantPermission: request.grantPermission || null,
               resolveItem: itemToResolve,
               newStack
             });
@@ -4363,7 +4438,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               stack: newStack,
               isSearchingLibrary: true,
               logHistory: [...prev.logHistory,
-                `[Trigger] "${request.sourceCardName}": PLAYER looks at the top ${looked.length} card(s) of their library...`]
+                `[Trigger] "${request.sourceCardName}": PLAYER looks at the top ${looked.length} card(s) of ${lookOwner === 'player' ? 'their' : "the AI's"} library...`]
             };
           });
           return;
@@ -4469,12 +4544,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // `isBrainstorming` is the flag the loop, the resolver and the AI
             // decision already bail on; reusing it beats a seventh one that
             // would have to be added to all three.
+            // 0.7.19 — a REAL SPELL asking this question finishes in the
+            // graveyard. Until Apex of Power only trigger and ability WRAPPERS
+            // reached this handler, so popping the item was the whole disposal
+            // and a real card would simply have vanished off the stack. Same
+            // rule the neighbouring intakes state (0.7.4 T1) and the same
+            // one-line guard: wrappers are not cards and must not be pushed.
+            const wrapper = card.isTrigger || card.isAbility;
+            const chooseGraveKey = itemToResolve.controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
             return {
               ...prev,
               stack: newStack,
               isBrainstorming: true,
+              ...(wrapper ? {} : { [chooseGraveKey]: [...(prev[chooseGraveKey] || []), card] }),
               logHistory: [...prev.logHistory,
-                `[Trigger] "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`]
+                `[Trigger] "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`,
+                ...(wrapper ? [] : [`[Stack Resolve] "${card.name}" moves to Graveyard.`])]
             };
           });
         } else if (request.type === 'reorderTop') {
@@ -5696,6 +5781,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 3/3. `aiCombat` is the AI ATTACKING, so its damage is the player's
         // loss, and vice versa.
         lifeLostThisTurn: withCombatLifeLost(prev.lifeLostThisTurn, {
+          playerDamage: aiCombat.damageToDefender,
+          aiDamage: playerCombat.damageToDefender
+        }),
+        // 0.7.19 — and the DAMAGE tracker, from the identical figures. Combat
+        // damage to a player is always damage; a life payment never is, which is
+        // the whole reason this is a second tracker and not a second read of the
+        // one above (Spinerock Knoll opens on damage, not on life loss).
+        damageToPlayersThisTurn: withCombatDamageDealt(prev.damageToPlayersThisTurn, {
           playerDamage: aiCombat.damageToDefender,
           aiDamage: playerCombat.damageToDefender
         }),
@@ -8530,7 +8623,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
              so: it is not a search, it never shuffles, and the decline path
              bottoms the cards rather than failing to find them. */
           library={librarySearch.mode === 'lookPick' ? (librarySearch.lookedCards || []) : playerLibrary}
-          title={librarySearch.mode === 'lookPick' ? 'Looking at the Top of Your Library' : 'Searching Library'}
+          /* 0.7.19 — WHOSE library. Gonti, Lord of Luxury looks at the
+             opponent's, and the fixed title was then a lie about the board.
+             Found driving the real app; the suite cannot load this file. */
+          title={librarySearch.mode === 'lookPick'
+            ? (librarySearch.lookLibraryOwner === 'ai'
+              ? "Looking at the Top of the Opponent's Library"
+              : 'Looking at the Top of Your Library')
+            : 'Searching Library'}
           declineLabel={librarySearch.mode === 'lookPick'
             ? 'Take Nothing (All to the Bottom)'
             : 'Fail to Find (Shuffle Only)'}

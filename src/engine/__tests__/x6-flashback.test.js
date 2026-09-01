@@ -77,13 +77,24 @@ describe('X6 — THE LOOP GUARD: which cards are deliberately refused, and why',
     expect(graveyardCastOption(mk('momentary blink', 'mb'))).toBeNull();
   });
 
-  it('refuses Ignite the Future — it falls to the LLM enactor', () => {
-    expect(graveyardCastOption(mk('ignite the future', 'itf'))).toBeNull();
+  // 0.7.19 — WAS "refuses Ignite the Future — it falls to the LLM enactor".
+  // The refusal was never about this card; it was the X6 gate stated exactly
+  // once — the option is offered only for a card whose disposal PROVABLY goes
+  // through the compiled-spell path, `compiledSpellEffects(card).length > 0`.
+  // Ignite the Future failed that gate because its graveyard rider was
+  // unreadable. The impulse cluster taught the compiler that rider, so the card
+  // now passes the SAME gate, unchanged, and the offer follows automatically.
+  //
+  // That is the shape this milestone wanted: the flashback option is a
+  // consequence of the card compiling, not a second decision to get wrong.
+  it('now OFFERS Ignite the Future, whose disposal goes through the compiled path', () => {
+    const option = graveyardCastOption(mk('ignite the future', 'itf'));
+    expect(option).toMatchObject({ keyword: 'flashback', exileOnResolve: true });
   });
 
-  it('and none of the three reaches the ghost hand', () => {
+  it('and the two registry-owned cards still do not reach the ghost hand', () => {
     const s = state({
-      playerGraveyard: [mk('unburial rites', 'ur'), mk('momentary blink', 'mb'), mk('ignite the future', 'itf')]
+      playerGraveyard: [mk('unburial rites', 'ur'), mk('momentary blink', 'mb')]
     });
     expect(ghostHandEntries(s, 'player')).toEqual([]);
   });

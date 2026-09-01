@@ -22,6 +22,9 @@ import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIO
 import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sagas';
 import { collectReplacements, replaceMutation, replaceCounterAmount } from './replacements';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS } from './asEnters';
+// 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
+// engine has of "put there from their library this turn" (Captain N'ghathrod).
+import { turnOrdinal } from './phases';
 
 export const isPermanentCard = (card) => {
   const typeLower = (card?.typeLine || '').toLowerCase();
@@ -342,7 +345,13 @@ const freshOnEntry = (card) => {
     // itself again the moment it arrived, forever, and the body it was
     // reanimated FOR would never exist. Consumed by enterBattlefield, which
     // reads it off the card before this scrub runs.
-    'evoked'
+    'evoked',
+    // 0.7.19 — `milledTurn` records a LIBRARY→GRAVEYARD move. A permanent that
+    // reaches the battlefield is a new object (CR 400.7) and was not put
+    // anywhere from a library, so the stamp must not ride along: without this a
+    // creature Captain N'ghathrod stole, then lost, would be stealable again
+    // out of the graveyard it died into.
+    'milledTurn'
   ].forEach(f => { delete clean[f]; });
   return clean;
 };
@@ -1005,6 +1014,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const lost = { ...(updated.lifeLostThisTurn || { player: 0, ai: 0 }) };
             lost[side] = (lost[side] || 0) + Math.abs(amount);
             updated.lifeLostThisTurn = lost;
+            // 0.7.19 — DAMAGE is a narrower question than life loss, and
+            // Spinerock Knoll asks it: "an opponent was dealt 7 or more damage
+            // this turn". Paying 7 life to Necropotence, or losing it to a
+            // drain, must NOT open that land. `isDamage` is the flag the CR
+            // 614.6 replacement layer already keys on — one tag, two readers,
+            // so a mutation the damage layer treats as damage and this one does
+            // not cannot exist. An untagged loss counts as life loss only.
+            if (mut.isDamage === true) {
+              const dealt = { ...(updated.damageToPlayersThisTurn || { player: 0, ai: 0 }) };
+              dealt[side] = (dealt[side] || 0) + Math.abs(amount);
+              updated.damageToPlayersThisTurn = dealt;
+            }
           }
           logs.push(`${isAi ? 'AI' : 'PLAYER'} life total changes by ${amount > 0 ? '+' : ''}${amount} (New: ${updated[lifeKey]} HP).`);
           break;
@@ -1097,6 +1118,32 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           const n = Math.min(count, hand.length);
 
+          // 0.7.19 — Fiend of the Shadows: "that player EXILES a card from their
+          // hand. You may play that card for as long as it remains exiled."
+          //
+          // Routed through this applier rather than through a new one because
+          // the question "which card leaves the hand" already has exactly two
+          // answers here — the AI's shed heuristic and the player's picker — and
+          // a third implementation of a choice is the drift this project keeps
+          // finding. Both fields are ABSENT on every existing DISCARD, and their
+          // absence means "to the graveyard, unstamped", so nothing changes for
+          // any caller that came before.
+          const toExilePile = mut.destination === 'exile';
+          const shedPermission = toExilePile ? (mut.castPermission || null) : null;
+          const shedVerb = toExilePile ? 'exiles' : 'discards';
+          const placeShed = (c, owner) => {
+            if (!toExilePile) {
+              const gKey = graveKeyFor(owner);
+              updated[gKey] = [...(updated[gKey] || []), c];
+              return;
+            }
+            // Exile is owner-keyed (CR 400.3) exactly like the graveyard; the
+            // stamp records who may play it, which is the OTHER player.
+            const eKey = owner === 'player' ? 'playerExile' : 'aiExile';
+            updated[eKey] = [...(updated[eKey] || []),
+              shedPermission ? { ...c, castPermission: shedPermission } : c];
+          };
+
           if (side === 'ai') {
             // Heuristic: shed the least useful first — surplus lands once it
             // has enough, then the most expensive spells (least likely to be
@@ -1139,25 +1186,28 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             updated[handKey] = hand.filter(c => !chosenIds.has(c.instanceId));
             // To the OWNER's graveyard (0.3.2 T2) — the AI may be holding a
             // card it does not own once cards change hands.
-            chosen.forEach(c => {
-              const gKey = graveKeyFor(ownerOf(c, side));
-              updated[gKey] = [...(updated[gKey] || []), c];
-            });
-            logs.push(`AI discards ${n} card(s): ${chosen.map(c => `"${c.name}"`).join(', ')}.`);
+            chosen.forEach(c => placeShed(c, ownerOf(c, side)));
+            logs.push(`AI ${shedVerb} ${n} card(s): ${chosen.map(c => `"${c.name}"`).join(', ')}.`);
             // 0.6.2 audit — one discard event per CARD, carrying the card as
             // subject: "whenever you discard a CREATURE card" (Wharf
             // Infiltrator) is a real restriction and needs something to check.
             // 'observed', so Nath of the Gilt-Leaf on the other battlefield
             // sees an opponent's discard too.
-            const discardLogs = logs.splice(0, logs.length);
-            let discardState = { ...updated, logHistory: discardLogs };
-            chosen.forEach(c => {
-              discardState = emitEvent(discardState,
-                { type: 'discard', controller: side, subject: c }, ctx).state;
-            });
-            updated = discardState;
-            logs.push(...updated.logHistory);
-            updated = { ...updated, logHistory: [] };
+            //
+            // 0.7.19 — NOT emitted when the destination is exile. Exiling a card
+            // from a hand is not discarding it (CR 701.8a), and "whenever you
+            // discard a card" must not fire off Fiend of the Shadows.
+            if (!toExilePile) {
+              const discardLogs = logs.splice(0, logs.length);
+              let discardState = { ...updated, logHistory: discardLogs };
+              chosen.forEach(c => {
+                discardState = emitEvent(discardState,
+                  { type: 'discard', controller: side, subject: c }, ctx).state;
+              });
+              updated = discardState;
+              logs.push(...updated.logHistory);
+              updated = { ...updated, logHistory: [] };
+            }
           } else if (n >= hand.length) {
             // 0.4.2 Y6 — no choice to make, so don't ask. Windfall discards
             // the WHOLE hand; prompting the player to "choose" every card
@@ -1166,21 +1216,25 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             // Found driving Windfall: the player's hand ended one card too
             // large because the request was still open.
             updated[handKey] = [];
-            hand.forEach(c => {
-              const gKey = graveKeyFor(ownerOf(c, side));
-              updated[gKey] = [...(updated[gKey] || []), c];
-            });
-            logs.push(`PLAYER discards their hand (${hand.length} card${hand.length === 1 ? '' : 's'}).`);
+            hand.forEach(c => placeShed(c, ownerOf(c, side)));
+            logs.push(`PLAYER ${shedVerb} their hand (${hand.length} card${hand.length === 1 ? '' : 's'}).`);
           } else {
             updated.pendingDiscardRequest = {
               side, count: n,
               sourceName: resolvingCard?.name || ctx.resolvingCard?.name || null,
+              // 0.7.19 — Fiend of the Shadows. Both fields absent on every
+              // request written before this release; the completion handler
+              // reads `destination` and falls through to the graveyard without
+              // it, so no existing prompt changes.
+              ...(toExilePile ? { destination: 'exile', castPermission: shedPermission } : {}),
               // 0.6.0 E8 — a pay-gate's payoff waits for the discard to
               // complete; the atoms ride the request and the completion
               // handler applies them (Thrilling Discovery's draw three).
               ...(mut.thenEffects ? { thenEffects: mut.thenEffects, thenSubject: mut.thenSubject || null, thenSourceCard: mut.thenSourceCard || null } : {})
             };
-            logs.push(`PLAYER must discard ${n} card(s).`);
+            logs.push(toExilePile
+              ? `PLAYER must exile ${n} card(s) from their hand.`
+              : `PLAYER must discard ${n} card(s).`);
           }
           break;
         }
@@ -1296,10 +1350,23 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             break;
           }
           updated[libKey] = lib.slice(milled.length);
+          // 0.7.19 — the turn this card was put into a graveyard FROM A LIBRARY.
+          // Captain N'ghathrod's end step asks exactly that question and nothing
+          // in this engine could answer it; stamped at the one applier every
+          // mill goes through, so combat mill (`millDamagedPlayer`, which emits
+          // this same mutation) is covered without a second writer.
+          //
+          // DECLARED LIMIT: a milled card that LEAVES the graveyard and returns
+          // to it by another route inside the same turn still wears the stamp.
+          // The turn ordinal bounds that to one turn, and the direction is a
+          // slightly over-generous target list rather than a wrong zone move.
+          // `freshOnEntry` scrubs it on the way to the battlefield, which is the
+          // path that would otherwise make it permanent.
+          const ord = turnOrdinal(updated);
           // To each card's OWNER's graveyard (CR 400.3), like every other move.
           milled.forEach(c => {
             const gKey = graveKeyFor(ownerOf(c, side));
-            updated[gKey] = [...(updated[gKey] || []), c];
+            updated[gKey] = [...(updated[gKey] || []), { ...c, milledTurn: ord }];
           });
           logs.push(`${side.toUpperCase()} mills ${milled.length} card(s): ${milled.map(c => `"${c.name}"`).join(', ')}.`);
           break;
@@ -1347,6 +1414,55 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               ? `${(permission.by || '').toUpperCase()} may cast ${castable.map(n2 => `"${n2}"`).join(', ')} from exile${permission.free ? ' without paying mana costs' : ''}.`
               : `Nothing exiled this way may be cast.`);
           }
+          break;
+        }
+
+        // 0.7.19 — Chaos Wand: dig down a library until a card of the named
+        // types turns up, exile THAT one with a cast permission, and put
+        // everything the dig passed over on the bottom in a random order.
+        //
+        // A mutation rather than a rung-internal walk because applyMutations is
+        // the one state applier, and this moves cards between three zones.
+        //
+        // VISIBLE SIMPLIFICATION, logged: printed, every dug card is exiled and
+        // the uncast ones go back afterwards. Here the passed-over cards go
+        // straight to the bottom. The end state is identical unless something
+        // watches cards being exiled from a library mid-resolution, and the
+        // `exiledFromLibrary` event is emitted for the dig either way.
+        case 'EXILE_UNTIL': {
+          const from = mut.from || controller;
+          const libKey = from === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const exKey = from === 'player' ? 'playerExile' : 'aiExile';
+          const lib = updated[libKey] || [];
+          const wanted = (mut.matchTypes || []).map(t => String(t).toLowerCase());
+          const isHit = (c) => wanted.some(t => String(c.typeLine || '').toLowerCase().includes(t));
+          if (lib.length === 0) {
+            logs.push(`${from.toUpperCase()} has no library to dig through — nothing is exiled.`);
+            break;
+          }
+          let hitIndex = lib.findIndex(isHit);
+          // No hit anywhere: the whole library is turned over and goes back to
+          // the bottom in a random order. Printed, and it matters — a deck with
+          // no instants or sorceries left is shuffled, not destroyed.
+          const dug = hitIndex === -1 ? lib.slice() : lib.slice(0, hitIndex + 1);
+          const rest = hitIndex === -1 ? [] : lib.slice(hitIndex + 1);
+          const hit = hitIndex === -1 ? null : dug[dug.length - 1];
+          const passed = hitIndex === -1 ? dug : dug.slice(0, -1);
+          updated[libKey] = [...rest, ...shuffle(passed)];
+          if (hit) {
+            const permission = mut.castPermission
+              ? { ...mut.castPermission, maxMv: mut.castPermission.maxMv ?? null }
+              : null;
+            updated[exKey] = [...(updated[exKey] || []),
+              permission ? { ...hit, castPermission: permission } : hit];
+            logs.push(`${from.toUpperCase()} exiles ${dug.length} card(s) from the top of their library and stops on "${hit.name}"; the other ${passed.length} go to the bottom in a random order.`);
+            if (permission) {
+              logs.push(`${(permission.by || '').toUpperCase()} may cast "${hit.name}" from exile${permission.free ? ' without paying its mana cost' : ''}.`);
+            }
+          } else {
+            logs.push(`${from.toUpperCase()} turns over their whole library (${dug.length} card(s)) and finds nothing matching; all go back on the bottom in a random order.`);
+          }
+          exiledFromZones.push(from);   // 0.7.6 V1 — batched, fired below
           break;
         }
 
