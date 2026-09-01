@@ -72,6 +72,14 @@ const EVENT_PATTERNS = [
   // leave clause has no "dies" in it, but the etb rule below matches the bare
   // word "battlefield" in some wordings, so order still matters.
   [/\bleaves the battlefield\b/i, 'leavesBattlefield'],
+  // 0.7.20 ZE — the PLURAL batch wording: "Whenever one or more other
+  // creatures die" (Morbid Opportunist). This engine emits `dies` per
+  // creature, so a listener printing this WITHOUT "triggers only once each
+  // turn" would fire per death rather than once per batch; measured over the
+  // 762-card cache there is no such card, and the rider makes the per-event
+  // firing exact by construction. Ahead of the singular rule, which cannot
+  // see "die".
+  [/\bwhenever one or more[^,]*\bdie\b/i, 'dies'],
   [/\bdies\b|is put into a graveyard from the battlefield/i, 'dies'],
   [/\bcasts?\b[^,]*\bspell\b/i, 'cast'],
   // 0.6.5 K4 — a Saga chapter. The compiler writes this exact phrase as the
@@ -280,8 +288,47 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 };
 
 /** Every compiled triggered ability on `card` that fires for this event. */
+/**
+ * 0.7.20 ZE — "This ability triggers only once each turn." The turn is keyed
+ * by number AND active player (a turn number alone would let Morbid
+ * Opportunist draw once on each player's turn of the same number). A state
+ * with no turn is a probe, not a game, and never suppresses.
+ */
+export const turnKeyOf = (state) =>
+  (state && state.turnNumber != null) ? `${state.turnNumber}:${state.activePlayer || ''}` : null;
+
+const oncePerTurnSpent = (card, ability, state) => {
+  if (!ability?.oncePerTurn) return false;
+  const key = turnKeyOf(state);
+  return !!key && card?.oncePerTurnFired?.[ability.id] === key;
+};
+
+/**
+ * Stamp `listener`'s once-per-turn abilities among `abilities` as fired this
+ * turn, on the copy of the permanent that sits on `side`'s battlefield.
+ * Returns the same state when there is nothing to stamp. The stamp is
+ * battlefield residue: freshOnEntry scrubs it when the object changes zones
+ * (CR 400.7), and the turn key makes it expire on its own.
+ */
+export const stampOncePerTurn = (state, listener, side, abilities) => {
+  const key = turnKeyOf(state);
+  const once = (abilities || []).filter(a => a?.oncePerTurn);
+  if (!key || once.length === 0 || !listener) return state;
+  const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  const field = state[fieldKey] || [];
+  if (!field.some(c => c.instanceId === listener.instanceId)) return state;
+  return {
+    ...state,
+    [fieldKey]: field.map(c => c.instanceId === listener.instanceId
+      ? { ...c, oncePerTurnFired: { ...(c.oncePerTurnFired || {}), ...Object.fromEntries(once.map(a => [a.id, key])) } }
+      : c)
+  };
+};
+
 export const matchTriggeredAbilities = (card, eventType, ctx = {}) =>
   compileAbilities(card)
+    // 0.7.20 ZE — already fired this turn: not this event's.
+    .filter(a => !oncePerTurnSpent(card, a, ctx.state))
     // 0.6.5 K1 — a permanent does not have an ability it has not reached yet.
     // Measured before this line existed: Barbarian Class's LEVEL 3 trigger
     // ("Whenever a creature you control attacks alone…") matched here on the

@@ -9,6 +9,7 @@
 
 import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
+import { extraLandsPerTurnOf } from '../services/triggers';
 
 const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
 
@@ -1128,6 +1129,12 @@ export const parseCountPhrase = (phrase) => {
   if (!p) return null;
   if (TRIBAL_MAX_RE.test(p)) return { kind: 'count', metric: 'tribalMax' };
   if (/^your life total$/i.test(p)) return { kind: 'count', metric: 'lifeTotal' };
+  // 0.7.20 ZF — "your devotion to black" (Gray Merchant of Asphodel; CR
+  // 700.5: the number of mana symbols of that colour among the mana costs of
+  // permanents you control). A named metric like the two above: not a zone
+  // count of permanents but a sum over their costs.
+  const devotion = /^your devotion to (white|blue|black|red|green)$/i.exec(p);
+  if (devotion) return { kind: 'count', metric: 'devotion', color: COLOR_LETTER[devotion[1].toLowerCase()] };
   p = p.replace(/^the number of\s+/i, '');
   const m = p.match(COUNT_PHRASE_RE);
   if (!m) return null;
@@ -1241,11 +1248,27 @@ const tribalMaxFor = (state, side) => {
  *
  *   subjectSide  the side the effect ADDRESSES, for "their graveyard".
  */
+const COLOR_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+
+/**
+ * 0.7.20 ZF — CR 700.5 devotion: every mana symbol containing the colour
+ * counts once — {B}, the hybrid {B/G}, the Phyrexian {B/P}, the twobrid
+ * {2/B} — and the generic and X symbols never do. Read off the printed cost
+ * string rather than parseManaCost's tally, whose hybrid entries would need
+ * unpacking and whose Phyrexian handling is not this function's to depend on.
+ */
+export const devotionOf = (cards, colorLetter) => {
+  const re = new RegExp(`\\{[^}]*${colorLetter}[^}]*\\}`, 'g');
+  return (cards || []).reduce((n, c) =>
+    n + (String(c?.manaCost || '').match(re) || []).filter(s => !/\{[XYZ]\}/i.test(s)).length, 0);
+};
+
 export const evaluateCount = (count, state, side, { subjectSide = null } = {}) => {
   if (!count || !state) return null;
   const own = side === 'player' ? 'player' : 'ai';
   if (count.metric === 'lifeTotal') return toNumber(own === 'player' ? state.playerLife : state.aiLife);
   if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
+  if (count.metric === 'devotion') return devotionOf(state[`${own}Battlefield`], count.color);
   const ofSide = {
     you: own,
     opponent: own === 'player' ? 'ai' : 'player',
@@ -1628,6 +1651,9 @@ export const ownsStaticGrant = (card) => {
   // shows up in computeStatics' per-card deltas.
   if (hasCostModifier(card)) return true;
   if (attackTaxFor({ playerBattlefield: [card], aiBattlefield: [] }, 'player') > 0) return true;
+  // 0.7.20 ZD — the extra land drop is a static with its own hook too: the
+  // land-play gates on both sides read getExtraLandAllowance, never a delta.
+  if (extraLandsPerTurnOf(card) > 0) return true;
 
   // Anthem / lord / keyword grants read a SENTENCE, and match any creature,
   // so ask the patterns directly rather than probing with one bystander whose

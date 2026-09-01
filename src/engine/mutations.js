@@ -331,6 +331,9 @@ const freshOnEntry = (card) => {
     // problem: a blinked walker may tick again, and a blinked permanent is no
     // longer locked.
     'skipNextUntap', 'loyaltyActivatedThisTurn',
+    // 0.7.20 ZE — "triggers only once each turn" is a fact about THIS object;
+    // a blinked Morbid Opportunist is a new one and may trigger again.
+    'oncePerTurnFired',
     // 0.7.19 — `timesKicked` is CONSUMED by this entry and must not outlive
     // it. enterBattlefield reads it off the card before this scrub runs and
     // hands it to seedEnterCounters explicitly, which is the only reader.
@@ -1350,6 +1353,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // rides on game state and must survive a save. The controller is
         // stamped explicitly so an AI-controlled Kefka waiting on the player's
         // discard still draws for the AI when the request completes.
+        // 0.7.20 ZD — "You may play an additional land this turn." Raises the
+        // active side's allowance for the rest of the turn; both land-play
+        // gates (Tabletop's handlePlayerPlayLand, the executor's PLAY_LAND)
+        // add it to 1 + getExtraLandAllowance. Cleared with the turn.
+        case 'EXTRA_LAND_DROP': {
+          const who = mut.controller || controller;
+          const amount = Math.max(0, Number(mut.amount) || 0);
+          if (amount === 0) break;
+          updated.extraLandDrops = { ...(updated.extraLandDrops || {}), [who]: (updated.extraLandDrops?.[who] || 0) + amount };
+          logs.push(`${who.toUpperCase()} may play ${amount === 1 ? 'an additional land' : `${amount} additional lands`} this turn.`);
+          break;
+        }
+
         case 'DRAW_PER_DISCARDED_TYPES': {
           const who = mut.controller || controller;
           const name = mut.sourceName || resolvingCard?.name || 'This ability';

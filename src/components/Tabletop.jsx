@@ -3041,7 +3041,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const label = (idx === undefined) ? 'nothing' : (req.labels[idx] || `option ${idx + 1}`);
       const next = applyMutations(
         { ...prev, isBrainstorming: false,
-          logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER chooses ${label === 'nothing' ? 'nothing' : `“${label}”`}.`] },
+          logHistory: [...prev.logHistory, `${req.isSpell ? '[Spell]' : '[Trigger]'} "${req.sourceCardName}": PLAYER chooses ${label === 'nothing' ? 'nothing' : `“${label}”`}.`] },
         mutations, 'player', { tokensData, resolvingCard: null });
       return resumeAiQueueIfIdle(next);
     });
@@ -3180,7 +3180,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // trusts — the landfall read eight lines below has used it since 0.6.2.
     // The gate was the one part still reading the closure.
     const live = gameStateRef.current || gameState;
-    const maxLands = 1 + getExtraLandAllowance(live.playerBattlefield || playerBattlefield);
+    // 0.7.20 ZD — plus this turn's one-shot allowance (Explore's EXTRA_LAND_DROP).
+    const maxLands = 1 + getExtraLandAllowance(live.playerBattlefield || playerBattlefield) + (live.extraLandDrops?.player || 0);
     const currentPlayed = live.landsPlayedThisTurn || (live.hasPlayedLandThisTurn ? 1 : 0);
     const liveActive = live.activePlayer ?? activePlayer;
 
@@ -4659,6 +4660,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               optionMutations: request.optionMutations || [],
               min: request.min ?? 1,
               max: request.max ?? 1,
+              // 0.7.20 ZG — a SPELL reaches this channel now (Lightning Bolt);
+              // its completion log line should not call it a trigger.
+              isSpell: !(card.isTrigger || card.isAbility),
               newStack
             });
             // Pop the trigger and raise the "a picker is open" flag in the same
@@ -4691,7 +4695,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               isBrainstorming: true,
               ...(wrapper ? {} : { [chooseGraveKey]: [...(chooseBase[chooseGraveKey] || []), card] }),
               logHistory: [...chooseBase.logHistory,
-                `[Trigger] "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`,
+                `${wrapper ? '[Trigger]' : '[Spell]'} "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`,
                 ...(wrapper ? [] : [`[Stack Resolve] "${card.name}" moves to Graveyard.`])]
             };
           });

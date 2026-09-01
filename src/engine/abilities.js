@@ -27,6 +27,7 @@ import {
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
+import { extraLandStaticServed } from '../services/triggers';
 
 const text = (card) => String(card?.rulesText || '');
 const name = (card) => String(card?.name || '');
@@ -838,6 +839,24 @@ const EFFECT_TEMPLATES = [
   // game is one per other player who HELD one, so it is a board read rather
   // than a fixed number: an opponent with an empty hand discards nothing and
   // the caster draws nothing.
+  // 0.7.20 ZD — "You may play an additional land this turn." (Explore) and
+  // "up to two/three additional lands this turn" (Summer Bloom). A one-shot
+  // that raises THIS turn's land allowance; the per-turn static form is a
+  // static (services/triggers.js extraLandsPerTurnOf) and never reaches here.
+  // "May" is not a decision to ask about: the allowance is permission, and
+  // permission unused costs nothing.
+  {
+    re: /^(?:you may )?play (?:an additional land|up to (two|three) additional lands) this turn\.?$/i,
+    build: (m) => ({ kind: 'extraLandDrop', amount: m[1] ? ({ two: 2, three: 3 })[m[1].toLowerCase()] : 1 })
+  },
+  // 0.7.20 ZF — "You gain life equal to the life lost this way." (Gray
+  // Merchant of Asphodel, Exsanguinate, Debt to the Deathless). Sized by the
+  // loss the SAME ability emitted just before it, which the emitter can read
+  // off its own output — never a number of its own.
+  {
+    re: /^you gain life equal to the life lost this way\.?$/i,
+    build: () => ({ kind: 'gainLifeLostThisWay' })
+  },
   {
     re: /^you draw a card for each card discarded this way\.?$/i,
     build: () => ({ kind: 'drawPerDiscarded' })
@@ -872,8 +891,11 @@ const EFFECT_TEMPLATES = [
   // life." Must sit ABOVE the unanchored target-player-draws template, which
   // would otherwise claim the prefix and split the card into two atoms the
   // decision rung cannot recognise as one player-target choice.
+  // 0.7.20 ZG — the count is COUNT_RE, not (a|an|one|\d+): Sign in Blood
+  // prints "draws two cards", and the most-played card on this shape scored
+  // refused over a number word the vocabulary already knew.
   {
-    re: /^target player draws (a|an|one|\d+) cards? and loses (\d+) life\.?$/i,
+    re: new RegExp(`^target player draws ${COUNT_RE} cards? and loses (\\d+) life\\.?$`, 'i'),
     build: (m) => ({ kind: 'targetPlayerDrawLose', draw: toCount(m[1]) ?? 1, lose: parseInt(m[2], 10) })
   },
   // 0.6.0 E8c — the punisher's opening clause (Combustible Gearhulk): the
@@ -1483,12 +1505,22 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'life', amount: toCount(m[1]) ?? 1, who: 'you' })
   },
   {
+    // 0.7.20 ZF — an X here is the SPELL's own X (Exsanguinate, Torment of
+    // Hailfire's cousins): carried as 'X' with the sign beside it, resolved by
+    // the emitter off the stack item, refused by the pre-scan when there is
+    // none. Before this `-(toCount('X'))` was NaN, which the emitter dropped
+    // in silence — a loss that never happened while the rest of the card
+    // resolved, exactly the half-resolution rule 9 forbids.
     re: new RegExp(`^you lose ${COUNT_RE} life`, 'i'),
-    build: (m) => ({ kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'you' })
+    build: (m) => (toCount(m[1]) === 'X'
+      ? { kind: 'life', amount: 'X', sign: -1, who: 'you' }
+      : { kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'you' })
   },
   {
     re: new RegExp(`^(?:each opponent|target player|target opponent) loses ${COUNT_RE} life`, 'i'),
-    build: (m) => ({ kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'opponent' })
+    build: (m) => (toCount(m[1]) === 'X'
+      ? { kind: 'life', amount: 'X', sign: -1, who: 'opponent' }
+      : { kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'opponent' })
   },
 
   // 0.7.13 — "Target player gains N life" (Titan of Industry mode 1).
@@ -2397,6 +2429,16 @@ const EFFECT_TEMPLATES = [
   {
     re: /^activate only as a sorcery\.?$/i,
     build: () => ({ kind: 'activationTiming', timing: 'sorcery' })
+  },
+  // 0.7.20 ZE — "This ability triggers only once each turn." (Morbid
+  // Opportunist, Elvish Warmaster, Losheel). A fact about the ABILITY, not an
+  // effect: the triggered branch hoists it onto `oncePerTurn` and drops the
+  // atom, and engine/abilityTriggers.js enforces it with a per-turn stamp on
+  // the permanent. Rung-only, so a copy that leaks past the fold refuses the
+  // whole list rather than being silently dropped — the ifYouDo lesson.
+  {
+    re: /^this ability triggers only once each turn\.?$/i,
+    build: () => ({ kind: 'oncePerTurn' })
   }
 ];
 
@@ -3497,7 +3539,11 @@ const parseSentence = (sentence, depth = 0) => {
     if (inner.some(a => a.kind === 'unparsed' || isSelfCost(a))) {
       return [{ kind: 'unparsed', raw: sentence }];
     }
-    return inner.map(a => ({ ...a, optional: true }));
+    // 0.7.20 ZD — "you MAY play an additional land" is permission, not a
+    // decision: an allowance unused costs nothing, and asking "do you want to
+    // be allowed?" is a question with one answer. It stays mandatory so the
+    // decision rungs never hold a Explore for a yes.
+    return inner.map(a => (a.kind === 'extraLandDrop' ? a : { ...a, optional: true }));
   }
 
   for (const { re, build, whole } of EFFECT_TEMPLATES) {
@@ -4039,11 +4085,19 @@ const classifyClause = (clause, card, index) => {
         targetSpec: null, confidence: 'unparsed'
       };
     }
+    // 0.7.20 ZE — "This ability triggers only once each turn" is a fact about
+    // the ability (the activationTiming folding precedent): hoisted onto
+    // `oncePerTurn` and dropped from the list, so the readable effects beside
+    // it are not refused over a rider engine/abilityTriggers.js enforces.
+    let triggeredEffects = parseEffectAtoms(effectText);
+    const oncePerTurn = triggeredEffects.some(e => e.kind === 'oncePerTurn');
+    if (oncePerTurn) triggeredEffects = triggeredEffects.filter(e => e.kind !== 'oncePerTurn');
     return {
       ...base, kind: 'triggered', costs: [], timing: 'triggered',
       trigger: split ? split.trigger : triggerText,
       effectText,
-      effects: parseEffectAtoms(effectText),
+      effects: triggeredEffects,
+      ...(oncePerTurn ? { oncePerTurn: true } : {}),
       targetSpec: null,
       confidence: split ? 'parsed' : 'unparsed'
     };
@@ -4392,6 +4446,14 @@ const classifyClause = (clause, card, index) => {
   // STATIC_RE's printed [+-]\d+ cannot see.
   if ((STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause)) &&
       !/until end of turn/i.test(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+
+  // 0.7.20 ZD — "You may play an additional land on each of your turns." A
+  // static owned by services/triggers.js's extraLandsPerTurnOf, which both
+  // land-play gates read. Claimed here only where that reader reads it —
+  // architecture rule 9, the attachClauseServed contract.
+  if (extraLandStaticServed(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
 
@@ -4888,6 +4950,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // ability.timing and drops. One reaching an emitter means the fold never
   // ran — refuse whole rather than silently counting a restriction as done.
   'activationTiming',
+  // 0.7.20 ZE — the once-per-turn rider, on the same terms.
+  'oncePerTurn',
   // 0.7.7 O3 — the graveyard recursions, which have said so in prose since
   // 0.3.1 S3 and were never on the list: "toMutations deliberately emits
   // nothing and the registry entry in effects.js services the choice". Stated
@@ -5022,6 +5086,17 @@ export const compiledSpellEffects = (card) => {
   // carry. Reckless Endeavor and Wild Endeavor were the first spells in the
   // corpus to reach the dice rung at all — before this line no spell item could.
   if (abilities.length === 1 && soleRollTwoChoose(abilities[0])) return abilities;
+  // 0.7.20 ZG — two decisions the trigger and activated rungs have served
+  // since 0.6.x and no SPELL could reach: "target player draws N and loses N"
+  // (Sign in Blood) and flat damage to "any target" (Lightning Bolt — rank
+  // 154, the most-played card that parsed and did nothing). Both are a choice
+  // between a face and something else, which is the decision channel's
+  // shape; resolution.js's spell block raises the same request the activated
+  // block does. The any-target escape takes only a FINITE printed amount —
+  // the J3b rule — so a counted or cost-sized X keeps refusing here.
+  if (abilities.length === 1 && soleTargetPlayerDrawLose(abilities[0])) return abilities;
+  if (abilities.length === 1 && soleAnyTargetDamage(abilities[0]) &&
+      Number.isFinite(soleAnyTargetDamage(abilities[0]).amount)) return abilities;
   if (abilities.some(a => (a.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind)))) return [];
 
   // 0.6.0 E9a — putLandFromHand mirrors the pay-gate escape: a spell whose
@@ -6036,6 +6111,18 @@ export const soleDamageScryX = (ability) => {
   return { xCount: effects[0].xCount };
 };
 
+/**
+ * 0.7.20 ZG — a SPELL that is nothing but "target player draws N cards and
+ * loses N life" (Sign in Blood). The trigger rung has served this shape since
+ * 0.6.0 E7b (Bloodgift Demon); the spell escape and the spell-side rung in
+ * resolution.js read this one answer, and so does coverage-report.
+ */
+export const soleTargetPlayerDrawLose = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'targetPlayerDrawLose') return null;
+  return effects[0];
+};
+
 export const soleAnyTargetDamage = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1) return null;
@@ -6410,7 +6497,8 @@ export const toMutations = (ability, ctx = {}) => {
   // The where-tail an atom's X came from, or the implicit spell-{X} for a
   // draw whose amount is the bare 'X' (Blue Sun's Zenith — the stack card is
   // the only thing that knows the chosen X).
-  const xFromOf = (e) => e.xFrom || (e.kind === 'draw' && e.amount === 'X' ? { kind: 'spellX' } : null);
+  // 0.7.20 ZF — and a LIFE amount of 'X' is the spell's X the same way.
+  const xFromOf = (e) => e.xFrom || ((e.kind === 'draw' || e.kind === 'life') && e.amount === 'X' ? { kind: 'spellX' } : null);
   const logX0 = () => out.push({
     type: 'LOG_MESSAGE',
     message: `${sourceCard?.name || 'This ability'}: X=0 — no effect.`
@@ -6634,7 +6722,14 @@ export const toMutations = (ability, ctx = {}) => {
         const side = e.who === 'opponent' ? opponent : sideFor(e);
         if (!side) break;
         let amount = e.amount;
-        if (e.xFrom) {
+        if (amount === 'X') {
+          // 0.7.20 ZF — the spell's own X, off the stack item (the draw case's
+          // 0.7.19 rule, one atom over). The pre-scan refused the list if it
+          // is not there; re-checked because a NaN life total costs a game.
+          const n = resolveXAmount({ kind: 'spellX' }, xctxFor(e));
+          if (n === null) break;
+          amount = (e.sign ?? 1) * n + 0;
+        } else if (e.xFrom) {
           // 0.7.19 — sized by a board count or by the source's power. The
           // pre-scan above has already refused the whole ability if this is
           // unresolvable, so a null here would be a contradiction; it is
@@ -6694,6 +6789,23 @@ export const toMutations = (ability, ctx = {}) => {
       case 'drawPerDiscardedType':
         out.push({ type: 'DRAW_PER_DISCARDED_TYPES', controller, sourceName: sourceCard?.name || null });
         break;
+
+      // 0.7.20 ZD — this turn's land allowance goes up; the gates read it.
+      case 'extraLandDrop':
+        out.push({ type: 'EXTRA_LAND_DROP', controller, amount: e.amount || 1 });
+        break;
+
+      // 0.7.20 ZF — sized by the life THIS list has already taken from the
+      // other side: the CHANGE_LIFE mutations emitted before this atom, for
+      // the opponent, with a negative amount. Nothing lost means nothing
+      // gained, and that is emitted as a zero (a real answer, like `life`).
+      case 'gainLifeLostThisWay': {
+        const lost = out
+          .filter(m => m.type === 'CHANGE_LIFE' && String(m.target || '').toLowerCase() === opponent && m.amount < 0)
+          .reduce((n, m) => n - m.amount, 0);
+        out.push({ type: 'CHANGE_LIFE', target: controller, amount: lost });
+        break;
+      }
 
       case 'shuffle':
         out.push({ type: 'SHUFFLE_LIBRARY', controller });

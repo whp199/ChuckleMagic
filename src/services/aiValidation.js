@@ -651,6 +651,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      discard request. Handed to a model it would be a
       //                      draw of unknowable size, and the compiled rung
       //                      already serves every printing of the clause.
+      //   EXTRA_LAND_DROP    added by 0.7.20 ZD for Explore. A land allowance
+      //                      is permission the RULES grant; a model minting
+      //                      one for itself would be the cheapest cheat on the
+      //                      list, and the compiled rung serves every printing.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine
       //                      is the one source of randomness, engine/dice the one
       //                      place replacements are applied). This verb only

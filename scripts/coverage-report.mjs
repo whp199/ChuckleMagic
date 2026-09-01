@@ -431,6 +431,13 @@ const classify = (card, engine) => {
     if (compiled.length === 1 && engine.abilities.soleRollTwoChoose?.(compiled[0])) {
       return { bucket: 'abilityExecutes', executable: true };
     }
+    // 0.7.20 ZG — the two spell decisions resolution.js's spell block raises
+    // (any-target damage, target-player draw-and-lose). Taught in the same
+    // commit as the rung, asked of the shared shape answers it reads.
+    if (compiled.length === 1 && (engine.abilities.soleTargetPlayerDrawLose?.(compiled[0]) ||
+        Number.isFinite(engine.abilities.soleAnyTargetDamage?.(compiled[0])?.amount))) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -916,6 +923,14 @@ const classifyPerAbility = (card, engine) => {
     // 0.7.19 — the roll-two-choose SPELL is one ability wearing three
     // sentences, and it is served by the dice rung rather than by an emitter.
     if (A.soleRollTwoChoose?.(a)) return { text, served: true, by: 'dice' };
+    // 0.7.20 ZG — the two SPELL decisions (any-target damage, target-player
+    // draw-and-lose), the same shapes the card-level arm asks and the
+    // resolution.js spell block serves. Only a SPELL clause: the trigger and
+    // activated forms are `decision` rows above.
+    if (a.kind === 'spell' && (A.soleTargetPlayerDrawLose?.(a) ||
+        Number.isFinite(A.soleAnyTargetDamage?.(a)?.amount))) {
+      return { text, served: true, by: 'decision' };
+    }
     if (A.soleModalClause?.(card) && a.kind === 'modal') return { text, served: true, by: 'modal' };
     // 0.7.19 — a HAND-activated ability whose effect is a tutor (typecycling:
     // "Basic landcycling {1}", "Plainscycling {2}"). It resolves by opening the

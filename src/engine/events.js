@@ -23,7 +23,7 @@
 import { generateInstanceId } from '../services/gameEngine';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers } from './abilityTriggers';
+import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn } from './abilityTriggers';
 import { stripReminder } from './abilities';
 import { extraTriggerTimes } from './replacements';
 import { normalizeCounters } from '../services/rules';
@@ -196,7 +196,10 @@ const observesDies = (listener, listenerController, event) => {
   // Chest) is a one-shot: the anchor demanded "whenever" and refused them
   // outright, so they never reached the gates at all. Same widening 0.7.4 T4
   // made one clause over.
-  const m = text.match(/\bwhen(?:ever)?\s+([^\n.]{0,60}?)\s+(?:dies|is put into a graveyard from the battlefield)\b/i);
+  // 0.7.20 ZE — "die" is the plural verb of the batch wording ("whenever one
+  // or more other creatures die"); see abilityTriggers.js for why per-event
+  // firing is exact for the one card in the corpus that prints it.
+  const m = text.match(/\bwhen(?:ever)?\s+([^\n.]{0,60}?)\s+(?:dies|die|is put into a graveyard from the battlefield)\b/i);
   if (!m) return false;
   const clause = m[1].toLowerCase();
   // 0.6.0 E11b review — the side words can live in a LATER clause of a
@@ -215,7 +218,7 @@ const observesDies = (listener, listenerController, event) => {
   // return it to its owner's hand") bounced themselves whenever ANY permanent
   // died — the type gate could not save them either, since "this aura" names
   // no gated type — plus the two Wellsprings.
-  const line = (text.split('\n').find(l => /\bwhen(?:ever)?\b[^\n.]{0,60}?(?:\bdies\b|is put into a graveyard from the battlefield)/i.test(l)) || '');
+  const line = (text.split('\n').find(l => /\bwhen(?:ever)?\b[^\n.]{0,60}?(?:\bdies?\b|is put into a graveyard from the battlefield)/i.test(l)) || '');
   // …and the CONDITION starts at the TRIGGER WORD, not at the start of the
   // line. An ABILITY WORD sits in front of it — "Battle Cannon — When this
   // creature enters or dies" (Chaos Defiler), "Martyrdom — When this creature
@@ -1114,12 +1117,14 @@ const stackTriggerCopies = (state, entry, listener, side, event) => {
   const ability = matched.length === 1 ? matched[0] : null;
   return {
     items: Array.from({ length: copies }, () => buildStackItem(entry, listener, side, event, ability)),
-    extraLog: copies > 1 ? [`[Replacement] "${listener.name}" triggers an additional time.`] : []
+    extraLog: copies > 1 ? [`[Replacement] "${listener.name}" triggers an additional time.`] : [],
+    // 0.7.20 ZE — for the once-per-turn stamp at the call sites.
+    matched
   };
 };
 
 const applyCompiledTriggers = (state, listener, side, event, ctx) => {
-  const mutations = compiledTriggerMutations(listener, event.type, {
+  const matchCtx = {
     controller: side,
     subjectController: event.controller,
     subject: event.subject,
@@ -1129,9 +1134,14 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
     // happened. "That player mills that many cards" reads the damage from
     // here; it is nowhere in the card's text.
     damage: event.payload?.damage
-  });
+  };
+  const mutations = compiledTriggerMutations(listener, event.type, matchCtx);
   if (mutations.length === 0) return null;
-  return applyTriggerTimes(state, listener, side, mutations, ctx);
+  // 0.7.20 ZE — stamp BEFORE applying, so an event the mutations themselves
+  // raise (a token entering, a creature dying) cannot re-fire a once-per-turn
+  // ability in the same resolution.
+  const stamped = stampOncePerTurn(state, listener, side, matchTriggeredAbilities(listener, event.type, matchCtx));
+  return applyTriggerTimes(stamped, listener, side, mutations, ctx);
 };
 
 export const emitEvent = (state, event, ctx = {}) => {
@@ -1162,9 +1172,9 @@ export const emitEvent = (state, event, ctx = {}) => {
       } else {
         // An ability that triggers an additional time goes on the stack an
         // additional time.
-        const { items, extraLog } = stackTriggerCopies(updated, entry, card, controller, event);
+        const { items, extraLog, matched } = stackTriggerCopies(updated, entry, card, controller, event);
         updated = {
-          ...updated,
+          ...stampOncePerTurn(updated, card, controller, matched),
           stack: [...(updated.stack || []), ...items],
           logHistory: [...updated.logHistory, entry.stackLog([card.name], event), ...extraLog]
         };
@@ -1210,9 +1220,9 @@ export const emitEvent = (state, event, ctx = {}) => {
           updated = compiled;
           fired.push(subject.name);
         } else {
-          const { items, extraLog } = stackTriggerCopies(updated, entry, subject, controller, event);
+          const { items, extraLog, matched } = stackTriggerCopies(updated, entry, subject, controller, event);
           updated = {
-            ...updated,
+            ...stampOncePerTurn(updated, subject, controller, matched),
             stack: [...(updated.stack || []), ...items],
             logHistory: extraLog.length > 0 ? [...updated.logHistory, ...extraLog] : updated.logHistory
           };
@@ -1334,8 +1344,9 @@ export const emitEvent = (state, event, ctx = {}) => {
             updated = compiled;
             fired.push(listener.name);
           } else {
-            const { items, extraLog } = stackTriggerCopies(updated, entry, listener, side, event);
+            const { items, extraLog, matched } = stackTriggerCopies(updated, entry, listener, side, event);
             newItems.push(...items);
+            updated = stampOncePerTurn(updated, listener, side, matched);
             if (extraLog.length > 0) {
               updated = { ...updated, logHistory: [...updated.logHistory, ...extraLog] };
             }

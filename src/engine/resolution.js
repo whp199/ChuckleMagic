@@ -24,7 +24,7 @@ import {
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
-  soleAnyTargetDamage, countXPermanents, sacrificePool, sacrificeCountFor,
+  soleAnyTargetDamage, soleTargetPlayerDrawLose, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
@@ -692,6 +692,65 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: true, state: next };
       }
       return { handled: false };
+    }
+  }
+
+  // 0.7.20 ZG — two SPELL shapes the decision channel already served for
+  // triggers and activated abilities, and no spell could reach:
+  //   · flat damage to "any target" (Lightning Bolt) — the activated block
+  //     below (0.6.4 J3) raised exactly this request for Shivan Hellkite;
+  //   · "target player draws N cards and loses N life" (Sign in Blood) —
+  //     the trigger block (0.6.0 E7b) for Bloodgift Demon.
+  // Same request, same AI policy (the face; itself for the draw), same
+  // disposal: the chooseOne request path pops the item and bins the spell.
+  if (!card.isAbility && !card.isTrigger && (state.stack || []).some(s => s.instanceId === item.instanceId)) {
+    const spells = compiledSpellEffects(card);
+    const spell = spells.length === 1 ? spells[0] : null;
+    const anyShape = spell ? soleAnyTargetDamage(spell) : null;
+    const anyAmount = anyShape ? anyTargetDamageAmount(anyShape, state, controller, item) : null;
+    if (anyShape && anyAmount > 0) {
+      const options = anyTargetDamageOptions(state, { source: card, controller, amount: anyAmount });
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne', who: 'player', sourceCardName: card.name,
+            labels: options.map(o => o.label), min: 1, max: 1,
+            optionMutations: options.map(o => o.muts)
+          }]
+        };
+      }
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}": AI deals ${anyAmount} to the player.`] },
+        options[0].muts, controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+    const drawLose = spell ? soleTargetPlayerDrawLose(spell) : null;
+    if (drawLose) {
+      const drawLoseFor = (side) => [
+        { type: 'DRAW_CARDS', controller: side, amount: drawLose.draw },
+        { type: 'CHANGE_LIFE', target: side === 'player' ? 'Player' : 'AI', amount: -drawLose.lose }
+      ];
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne', who: 'player', sourceCardName: card.name,
+            labels: [
+              `You draw ${drawLose.draw} and lose ${drawLose.lose} life`,
+              `The AI draws ${drawLose.draw} and loses ${drawLose.lose} life`
+            ],
+            min: 1, max: 1,
+            optionMutations: [drawLoseFor('player'), drawLoseFor('ai')]
+          }]
+        };
+      }
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}": AI targets itself.`] },
+        drawLoseFor('ai'), controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
     }
   }
 

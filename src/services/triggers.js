@@ -248,8 +248,28 @@ export const fireTriggers = (event, { battlefield, controller, card, damage, sub
 export const getExtraLandAllowance = (battlefield) =>
   (battlefield || []).reduce((extra, card) => {
     const entry = TRIGGER_REGISTRY.find(t => t.statics?.extraLands && matchesCard(t, card));
-    return extra + (entry ? entry.statics.extraLands : 0);
+    // A registry entry is an exact override; the printed sentence is read only
+    // where there is none, so Aesi is never counted twice.
+    return extra + (entry ? entry.statics.extraLands : extraLandsPerTurnOf(card));
   }, 0);
+
+/**
+ * 0.7.20 ZD — "You may play an additional land on each of your turns."
+ * (Icetill Explorer, The Gitrog Monster, Oracle of Mul Daya, Exploration),
+ * "two additional lands" (Azusa). Read off the printed text so the static
+ * needs no registry entry — the five most-played cards blocked on this
+ * sentence had none. Lives in this leaf module (no imports) so statics.js,
+ * the compiler's classifier and the coverage report can all ask it without a
+ * cycle. Returns the number of EXTRA drops per turn, 0 when unreadable.
+ */
+const EXTRA_LANDS_RE = /\byou may play (an|two|three) additional lands? (?:on|during) each of your turns\b/i;
+const LAND_WORDS = { an: 1, two: 2, three: 3 };
+export const extraLandsPerTurnOf = (card) => {
+  const m = EXTRA_LANDS_RE.exec(String(card?.rulesText || ''));
+  return m ? (LAND_WORDS[m[1].toLowerCase()] || 0) : 0;
+};
+/** The shared answer to "is this sentence the extra-land static?" */
+export const extraLandStaticServed = (sentence) => EXTRA_LANDS_RE.test(String(sentence || ''));
 
 /** Whether a card has a registry-known trigger for the given event. */
 export const hasRegisteredTrigger = (event, card) =>

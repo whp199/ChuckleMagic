@@ -371,6 +371,8 @@ export const progressPhase = (state) => {
 
     // Reset lands played counter
     updatedState.landsPlayedThisTurn = 0;
+    // 0.7.20 ZD — and this turn's extra drops (Explore), which are the turn's.
+    updatedState.extraLandDrops = {};
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).
     // Counted per side and cleared with the turn, exactly like the land drop.
     updatedState.spellsCastThisTurn = { player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } };
