@@ -21,7 +21,7 @@ import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName } fr
 import { applyMutations, applyTapPlanSacrifices, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
 import { computeStatics, effectiveCost, attackTaxFor, attackTaxSources } from '../engine/statics';
-import { effectiveTypeLine } from '../engine/replacements';
+import { effectiveTypeLine, collectReplacements } from '../engine/replacements';
 import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS } from '../engine/cardPick';
@@ -5384,10 +5384,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // lifelink, indestructible) via the pure combat service. Statics (lords,
       // anthems, equipment) computed once per combat and shared both ways.
       const combatStatics = computeStatics(prev);
+      // CR 614.6 — damage replacements (Gisela, Gratuitous Violence, Losheel)
+      // collected once and passed BOTH ways, which is what makes either
+      // side's Gisela symmetric. Combat damage never reaches applyMutations,
+      // so this is combat's own ask of the replacement layer.
+      const damageReplacements = collectReplacements(prev).filter(r => r.event === 'damage');
       const playerCombat = resolveCombatSide({
         attackers: playerField.filter(c => c.attacking),
         defenders: aiField,
         statics: combatStatics,
+        attackerSide: 'player', defenderSide: 'ai', damageReplacements,
         // The player's CR 510.1c answer. Null on every combat with no
         // multi-blocked attacker, which is nearly all of them.
         damageOrder
@@ -5395,7 +5401,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const aiCombat = resolveCombatSide({
         attackers: aiField.filter(c => c.attacking),
         defenders: playerField,
-        statics: combatStatics
+        statics: combatStatics,
+        attackerSide: 'ai', defenderSide: 'player', damageReplacements
       });
 
       playerCombat.events.forEach(e => logs.push(`Combat: ${e}`));

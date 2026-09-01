@@ -433,20 +433,28 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
     if (!type.includes('creature') && !type.includes('planeswalker')) return false;
     return canTarget(source, controller, c, sideOf(c), statics);
   });
+  // All three options are DAMAGE (the clause says "deals N damage"), so each
+  // is tagged for the CR 614.6 damage-replacement layer.
+  const srcSnap = source
+    ? { name: source.name, typeLine: source.typeLine || '', instanceId: source.instanceId }
+    : null;
   return [
     {
       label: `Deal ${amount} to the ${opponent === 'ai' ? 'AI' : 'player'}`,
-      muts: [{ type: 'CHANGE_LIFE', target: opponent === 'player' ? 'Player' : 'AI', amount: -amount }]
+      muts: [{ type: 'CHANGE_LIFE', target: opponent === 'player' ? 'Player' : 'AI', amount: -amount,
+        isDamage: true, sourceCard: srcSnap, sourceSide: controller }]
     },
     // ONE mutation for both permanent types: DAMAGE_CREATURE dispatches on the
     // victim's type and takes loyalty off a walker per CR 306.8 (0.6.4 J2).
     ...permanents.map(c => ({
       label: `Deal ${amount} to "${c.name}"`,
-      muts: [{ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount, sourceName: source?.name }]
+      muts: [{ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount, sourceName: source?.name,
+        sourceCard: srcSnap, sourceSide: controller }]
     })),
     {
       label: `Deal ${amount} to yourself`,
-      muts: [{ type: 'CHANGE_LIFE', target: controller === 'player' ? 'Player' : 'AI', amount: -amount }]
+      muts: [{ type: 'CHANGE_LIFE', target: controller === 'player' ? 'Player' : 'AI', amount: -amount,
+        isDamage: true, sourceCard: srcSnap, sourceSide: controller }]
     }
   ];
 };

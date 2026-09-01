@@ -62,6 +62,36 @@ const FACTORS = { twice: 2, 'three times': 3 };
 const WORDS = { one: 1, two: 2, three: 3 };
 const toN = (w) => WORDS[String(w).toLowerCase()] ?? Number(w);
 
+// ---------------------------------------------------------------------------
+// Damage replacements (CR 614.6) — the family Gisela, Blade of Goldnight
+// needed and never had (reported live: her doubling and halving both did
+// nothing for an entire game; the one halving in the capture was the LLM
+// enactor doing the math itself).
+//
+// Anchored to exact oracle templating, so an unreadable variant matches
+// nothing and the card stays silent — an unreadable qualifier narrows, never
+// widens.
+// ---------------------------------------------------------------------------
+
+// Gisela clause 1 — keyed on the AFFECTED side being an opponent of the
+// controller. Any source.
+const DAMAGE_DOUBLE_TO_OPP =
+  /if a source would deal damage to an opponent or a permanent an opponent controls, that source deals double that damage to that player or permanent instead/i;
+
+// Gisela clause 2 — the AFFECTED side is the controller.
+const DAMAGE_PREVENT_HALF =
+  /if a source would deal damage to you or a permanent you control, prevent half that damage, rounded up/i;
+
+// Gratuitous Violence — keyed on the SOURCE being a creature the controller
+// controls.
+const DAMAGE_DOUBLE_FROM_OWN =
+  /if a creature you control would deal damage to a permanent or player, it deals double that damage instead/i;
+
+// Losheel, Clockwork Scholar — combat-only, and only ATTACKING artifact
+// creatures on the controller's own side.
+const COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS =
+  /prevent all combat damage that would be dealt to attacking artifact creatures you control/i;
+
 /**
  * Every replacement effect in play, from both battlefields.
  *
@@ -102,6 +132,35 @@ export const collectReplacements = (state) => {
             counterType: plusM[1], filter: plusM[2].toLowerCase()
           });
         }
+      }
+
+      // Damage family (CR 614.6). Records ride the same collection so the
+      // applyMutations seam — which only calls replaceMutation when this
+      // list is non-empty — sees them; the counter/token paths already
+      // filter on r.event and never touch these.
+      if (DAMAGE_DOUBLE_TO_OPP.test(text)) {
+        out.push({
+          id: `${source.instanceId}:dmgDoubleOpp`, source: source.name, side,
+          event: 'damage', mode: 'multiply', factor: 2, scope: 'toOpponents'
+        });
+      }
+      if (DAMAGE_PREVENT_HALF.test(text)) {
+        out.push({
+          id: `${source.instanceId}:dmgPreventHalf`, source: source.name, side,
+          event: 'damage', mode: 'preventHalf', scope: 'toYou'
+        });
+      }
+      if (DAMAGE_DOUBLE_FROM_OWN.test(text)) {
+        out.push({
+          id: `${source.instanceId}:dmgDoubleOwn`, source: source.name, side,
+          event: 'damage', mode: 'multiply', factor: 2, scope: 'fromOwnCreatures'
+        });
+      }
+      if (COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text)) {
+        out.push({
+          id: `${source.instanceId}:dmgPreventLosheel`, source: source.name, side,
+          event: 'damage', mode: 'preventAll', scope: 'toOwnAttackingArtifacts', combatOnly: true
+        });
       }
     });
   });
@@ -185,7 +244,112 @@ export const replaceCounterAmount = (state, affected, targetCard, counterType, b
   };
 };
 
+/**
+ * The damage-arithmetic core (CR 614.6), shared by the applyMutations seam
+ * (DAMAGE_CREATURE, damage-tagged CHANGE_LIFE) and resolveCombatSide — combat
+ * damage never passes through applyMutations, so combat asks directly with
+ * the sides given explicitly.
+ *
+ * event: { amount, sourceCard, sourceSide, targetKind: 'player'|'permanent',
+ *          targetSide, targetCard, targetAttacking, isCombat }
+ * Unknown facts NARROW: a record whose scope needs a fact the caller could
+ * not supply (no sourceCard for a source-scoped doubling, no targetCard for
+ * Losheel) does not apply.
+ *
+ * CR 616.1 — the AFFECTED player orders simultaneous replacements; prevention
+ * before multiplication is the order that favours them (5 damage: prevent
+ * ceil(5/2)=3 then double 2 → 4; double-first → 5), the same precedent the
+ * counter family set with additive-before-multiplicative.
+ */
+export const replaceDamageAmount = (state, event, replacements = null) => {
+  const before = event?.amount || 0;
+  // Zero or negative damage is not an event — a prevention has nothing to
+  // prevent and a doubling nothing to double.
+  if (!(before > 0)) return { amount: before, notes: [] };
+  const all = replacements || (state ? collectReplacements(state) : []);
+  if (all.length === 0) return { amount: before, notes: [] };
+
+  const applies = (r) => {
+    if (r.event !== 'damage') return false;
+    if (r.combatOnly && !event.isCombat) return false;
+    switch (r.scope) {
+      case 'toOpponents':
+        return !!event.targetSide && event.targetSide !== r.side;
+      case 'toYou':
+        return event.targetSide === r.side;
+      case 'fromOwnCreatures':
+        return event.sourceSide === r.side && !!event.sourceCard &&
+          /creature/i.test(effectiveTypeLine(event.sourceCard));
+      case 'toOwnAttackingArtifacts':
+        return event.targetSide === r.side && event.targetKind === 'permanent' &&
+          !!event.targetAttacking && !!event.targetCard &&
+          /artifact/i.test(effectiveTypeLine(event.targetCard)) &&
+          /creature/i.test(effectiveTypeLine(event.targetCard));
+      default:
+        return false;
+    }
+  };
+  const applicable = all.filter(applies);
+  if (applicable.length === 0) return { amount: before, notes: [] };
+
+  const ordered = [
+    ...applicable.filter(r => r.mode === 'preventAll'),
+    ...applicable.filter(r => r.mode === 'preventHalf'),
+    ...applicable.filter(r => r.mode === 'multiply')
+  ];
+  let amount = before;
+  const notes = [];
+  ordered.forEach(r => {
+    if (amount <= 0) return;                 // fully prevented — nothing left
+    const was = amount;
+    if (r.mode === 'preventAll') amount = 0;
+    else if (r.mode === 'preventHalf') amount = Math.floor(amount / 2);
+    else amount = amount * (r.factor || 2);
+    if (amount !== was) {
+      notes.push(`[Replacement] "${r.source}": ${was} damage becomes ${amount}${
+        r.mode === 'preventHalf' ? ` (${was - amount} prevented)` :
+        r.mode === 'preventAll' ? ' (all prevented)' : ''}.`);
+    }
+  });
+  if (amount === before) return { amount: before, notes: [] };
+  return { amount, notes };
+};
+
 export const replaceMutation = (state, mut, controller, replacements = null) => {
+  // Damage-typed mutations (CR 614.6). DAMAGE_CREATURE carries its target on
+  // the battlefield; a CHANGE_LIFE is damage ONLY when its emitter tagged it
+  // so (`isDamage`) — an untagged life change may be life loss, which no
+  // damage replacement may touch (the narrowing direction).
+  if (mut && mut.type === 'DAMAGE_CREATURE') {
+    const targetSide = sideOfCard(state, mut.cardId);
+    const res = replaceDamageAmount(state, {
+      amount: mut.amount,
+      sourceCard: mut.sourceCard || null,
+      sourceSide: mut.sourceSide || controller || null,
+      targetKind: 'permanent', targetSide,
+      targetCard: cardById(state, mut.cardId),
+      targetAttacking: false, isCombat: false
+    }, replacements);
+    return res.amount === mut.amount
+      ? { mutation: mut, notes: [] }
+      : { mutation: { ...mut, amount: res.amount }, notes: res.notes };
+  }
+  if (mut && mut.type === 'CHANGE_LIFE' && mut.isDamage === true && (mut.amount || 0) < 0) {
+    const res = replaceDamageAmount(state, {
+      amount: -mut.amount,
+      sourceCard: mut.sourceCard || null,
+      sourceSide: mut.sourceSide || controller || null,
+      // The applier reads target case-insensitively ('AI'/'ai', anything
+      // else = player); normalize the same way.
+      targetKind: 'player',
+      targetSide: String(mut.target || '').toLowerCase() === 'ai' ? 'ai' : 'player',
+      targetCard: null, targetAttacking: false, isCombat: false
+    }, replacements);
+    return res.amount === -mut.amount
+      ? { mutation: mut, notes: [] }
+      : { mutation: { ...mut, amount: -res.amount }, notes: res.notes };
+  }
+
   if (!mut || (mut.type !== 'CREATE_TOKEN' && mut.type !== 'ADD_COUNTER')) {
     return { mutation: mut, notes: [] };
   }
@@ -321,5 +485,7 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
   return TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
-    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text);
+    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) ||
+    DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
+    DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text);
 };

@@ -4981,6 +4981,13 @@ export const describeCost = (ability) =>
  * Atoms with no clean mutation mapping are omitted; the caller falls back to
  * the enactor with ability.raw.
  */
+// The slim source a damage mutation carries for the CR 614.6 layer: enough to
+// answer "is the source a creature, and whose" (Gratuitous Violence's scope)
+// without embedding a whole card object in a mutation.
+const damageSourceSnapshot = (sourceCard) => sourceCard
+  ? { name: sourceCard.name, typeLine: sourceCard.typeLine || '', instanceId: sourceCard.instanceId }
+  : null;
+
 export const toMutations = (ability, ctx = {}) => {
   const { controller = 'player', sourceCard = null, targetId = null, state = null } = ctx;
   const opponent = controller === 'player' ? 'ai' : 'player';
@@ -5353,7 +5360,8 @@ export const toMutations = (ability, ctx = {}) => {
         // made the trigger fire at all.
         if (/^(itself|himself|herself|themselves)$/i.test(String(e.target || '').trim())) {
           if (sourceCard?.instanceId) {
-            out.push({ type: 'DAMAGE_CREATURE', cardId: sourceCard.instanceId, amount: e.amount });
+            out.push({ type: 'DAMAGE_CREATURE', cardId: sourceCard.instanceId, amount: e.amount,
+              sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
           }
           break;
         }
@@ -5385,7 +5393,11 @@ export const toMutations = (ability, ctx = {}) => {
             /^(you|each opponent|each player|that player|its controller|target opponent|target player)( or planeswalker)?$/i;
           if (FACE_PHRASE.test(phrase)) {
             const ownFace = /^you$/i.test(phrase) || /its controller/i.test(phrase);
-            out.push({ type: 'CHANGE_LIFE', target: ownFace ? controller : opponent, amount: -e.amount });
+            // `isDamage` is what lets the CR 614.6 damage-replacement layer
+            // tell this apart from plain life loss (abilities.js's "loses N
+            // life" emission stays untagged and untouchable).
+            out.push({ type: 'CHANGE_LIFE', target: ownFace ? controller : opponent, amount: -e.amount,
+              isDamage: true, sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
             break;
           }
           // Everything else needs a permanent to point at — and only a phrase
@@ -5400,7 +5412,8 @@ export const toMutations = (ability, ctx = {}) => {
           // which is how Shivan Hellkite stops burning its own controller, and
           // how Blasphemous Act stops dealing 13 to the player who cast it.
           if (!targetId) break;
-          out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: e.amount, sourceName: sourceCard?.name });
+          out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: e.amount, sourceName: sourceCard?.name,
+            sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
         }
         break;
       case 'counter':

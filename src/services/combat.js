@@ -4,6 +4,7 @@
 import { getStats, hasKeyword, toNumber } from './rules';
 import { hasKeywordWithStatics } from '../engine/statics';
 import { protectionFrom } from '../engine/targeting';
+import { replaceDamageAmount } from '../engine/replacements';
 
 /**
  * Resolves combat for one attacking side.
@@ -468,8 +469,24 @@ export const combatLifeLine = ({ label, damage = 0, gain = 0, sources = [], newL
   return `Combat: ${label} ${clauses.join(' and ')} (${label} life: ${newLife}).`;
 };
 
-export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder = null }) => {
+export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder = null,
+  attackerSide = null, defenderSide = null, damageReplacements = null }) => {
   const events = [];
+  // CR 614.6 (0.7.19) — damage replacements (Gisela's doubling/halving,
+  // Gratuitous Violence, Losheel) apply AT DEALING TIME: assignment (the
+  // lethal-requirement loop below) stays on printed power per CR 510.1c-d,
+  // and the replaced amount is what lands — so lifelink, commander damage,
+  // marked damage and the combat triggers all read the replaced numbers for
+  // free. Passing no replacements (or no sides) keeps today's behaviour
+  // exactly; the function stays pure.
+  const replaceAmt = (event) => {
+    if (!damageReplacements || damageReplacements.length === 0 || !attackerSide || !defenderSide) {
+      return { amount: event.amount, notes: [] };
+    }
+    const res = replaceDamageAmount(null, { ...event, isCombat: true }, damageReplacements);
+    res.notes.forEach(n => events.push(n));
+    return res;
+  };
   let damageToDefender = 0;
   let attackerLifeGain = 0;
   let defenderLifeGain = 0;
@@ -521,8 +538,21 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   const marked = new Map();
   const dead = new Set();
 
+  // Both dealers return the FINAL dealt amount (post-replacement), so the
+  // caller's log lines state the number that actually landed.
   const markDamage = (target, amount, source, sourceIsAttacker) => {
-    if (amount <= 0) return;
+    if (amount <= 0) return 0;
+    // The blocker being damaged belongs to the defender; a striking-back
+    // blocker's target is the ATTACKER (which is what Losheel's
+    // "attacking … you control" scope needs to know).
+    amount = replaceAmt({
+      amount, sourceCard: source,
+      sourceSide: sourceIsAttacker ? attackerSide : defenderSide,
+      targetKind: 'permanent',
+      targetSide: sourceIsAttacker ? defenderSide : attackerSide,
+      targetCard: target, targetAttacking: !sourceIsAttacker
+    }).amount;
+    if (amount <= 0) return 0;
     const entry = marked.get(target.instanceId) || { total: 0, deathtouch: false };
     entry.total += amount;
     if (kwOf(source, 'deathtouch')) entry.deathtouch = true;
@@ -532,24 +562,37 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
       else defenderLifeGain += amount;
       creditLifelink(source, amount, sourceIsAttacker);
     }
+    return amount;
   };
 
   const dealToDefendingPlayer = (attacker, amount) => {
-    if (amount <= 0) return;
+    if (amount <= 0) return 0;
 
     // 0.3.0 R5: an attacker that declared a planeswalker hits it instead of
     // the player. Lifelink still applies; commander damage and "deals combat
     // damage to a PLAYER" triggers do not, because no player was damaged.
     if (attacker.attackingWalkerId) {
+      amount = replaceAmt({
+        amount, sourceCard: attacker, sourceSide: attackerSide,
+        targetKind: 'permanent', targetSide: defenderSide,
+        targetCard: null, targetAttacking: false
+      }).amount;
+      if (amount <= 0) return 0;
       walkerDamage.set(attacker.attackingWalkerId,
         (walkerDamage.get(attacker.attackingWalkerId) || 0) + amount);
       if (kwOf(attacker, 'lifelink')) {
         attackerLifeGain += amount;
         creditLifelink(attacker, amount, true);
       }
-      return;
+      return amount;
     }
 
+    amount = replaceAmt({
+      amount, sourceCard: attacker, sourceSide: attackerSide,
+      targetKind: 'player', targetSide: defenderSide,
+      targetCard: null, targetAttacking: false
+    }).amount;
+    if (amount <= 0) return 0;
     damageToDefender += amount;
     playerDamageHits.push({ instanceId: attacker.instanceId, name: attacker.name, amount });
     if (kwOf(attacker, 'lifelink')) {
@@ -559,6 +602,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     if (attacker.isCommander) {
       commanderDamage.push({ instanceId: attacker.instanceId, name: attacker.name, amount });
     }
+    return amount;
   };
 
   const isLethallyMarked = (card) => {
@@ -607,8 +651,10 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
 
         if (blockers.length === 0) {
           if (remaining > 0) {
-            dealToDefendingPlayer(attacker, remaining);
-            events.push(`Unblocked "${attacker.name}" deals ${remaining} damage to the defending player.`);
+            const dealt = dealToDefendingPlayer(attacker, remaining);
+            if (dealt > 0) {
+              events.push(`Unblocked "${attacker.name}" deals ${dealt} damage to the defending player.`);
+            }
           }
         } else {
           // CR 510.1c gives the ATTACKING player the damage assignment order.
@@ -639,17 +685,23 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
           for (let i = 0; i < ordered.length && remaining > 0; i++) {
             const blocker = ordered[i];
             const isLast = i === ordered.length - 1;
-            let dealt = Math.min(remaining, lethalPer(blocker));
-            if (isLast && !hasTrample) dealt = remaining;
-            if (dealt > 0) {
-              markDamage(blocker, dealt, attacker, true);
-              events.push(`"${attacker.name}" deals ${dealt} damage to blocker "${blocker.name}".`);
-              remaining -= dealt;
+            let assigned = Math.min(remaining, lethalPer(blocker));
+            if (isLast && !hasTrample) assigned = remaining;
+            if (assigned > 0) {
+              // Assignment consumes printed power; the DEALT amount may be
+              // replaced (doubled/halved) on the way in.
+              const dealt = markDamage(blocker, assigned, attacker, true);
+              if (dealt > 0) {
+                events.push(`"${attacker.name}" deals ${dealt} damage to blocker "${blocker.name}".`);
+              }
+              remaining -= assigned;
             }
           }
           if (remaining > 0 && hasTrample) {
-            dealToDefendingPlayer(attacker, remaining);
-            events.push(`"${attacker.name}" tramples ${remaining} damage through to the defending player.`);
+            const dealt = dealToDefendingPlayer(attacker, remaining);
+            if (dealt > 0) {
+              events.push(`"${attacker.name}" tramples ${dealt} damage through to the defending player.`);
+            }
           }
         }
       }
@@ -659,8 +711,10 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
         if (strikesInStep(blocker, step)) {
           const power = statsOf(blocker).power;
           if (power > 0) {
-            markDamage(attacker, power, blocker, false);
-            events.push(`Blocker "${blocker.name}" deals ${power} damage to "${attacker.name}".`);
+            const dealt = markDamage(attacker, power, blocker, false);
+            if (dealt > 0) {
+              events.push(`Blocker "${blocker.name}" deals ${dealt} damage to "${attacker.name}".`);
+            }
           }
         }
       }
