@@ -1,6 +1,7 @@
 # ChuckleMagic — Project State
 
-**As of 2026-08-31 · shipped version 0.7.18 "What It Covers"**
+**As of 2026-09-01 · shipped version 0.7.18 "What It Covers" · 0.7.19 in
+progress on `gitgud-main` (§2ae)**
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -29,10 +30,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **2752 passed** + 1 expected-fail, 196 files (2737 + 15 skipped without `.scryfall-cache`, which is what CI runs) |
+| `npm test` | **2871 passed** + 1 expected-fail, 203 files (measured 2026-09-01 on the 0.7.19 tree, not recalled) |
 | `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects) |
 | `npm run build` | clean |
-| `coverage-report` (merged playtest decks) | **253/310 cards (81.6%) · 440/580 abilities (75.9%)** |
+| `coverage-report` (merged playtest decks) | **253/310 cards (81.6%) · 442/580 abilities (76.2%)** |
+| `coverage-report --presets` (the seven shipping decks) | **387/553 cards** — Golgari 67/78, Simic 66/78, Planar Portal 43/75, Draconic Rage 46/75, Lorehold 56/82, Mind Flayarrrs 50/82, Forces 59/83 |
+| `coverage-report --top 2000` (play-rate corpus) | **682/1000 cards (68.2%) · 1197/1792 abilities (66.8%)** at 0.7.18. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -1892,6 +1895,115 @@ Presets: Planar Portal 79 → **78**, the same card; every other preset
 identical. **Deliberately not done:** impending (a milestone; every proper
 subset is worse than today) and Mesmeric Orb (specced, deferred on a real
 untap-step hang risk).
+
+---
+
+## 2ae. 0.7.19 — "What It Deals" — IN PROGRESS
+
+Scoped from one live bug report carrying five distinct rules failures, then
+from the preset decks' own coverage gaps. Every fix adversarially reviewed by
+probe before it landed.
+
+**The five reported bugs, and what each one really was:**
+
+- **Gisela, Blade of Goldnight did nothing all game.** Not a card gap — a
+  missing FAMILY. The CR 614 layer had no damage arm at all, and combat damage
+  never reaches `applyMutations` anyway (`resolveCombatSide` is pure and
+  Tabletop writes life directly). So the family lives in `replacements.js` with
+  one arithmetic core (`replaceDamageAmount`), combat asks it explicitly at
+  DEALING time — assignment stays on printed power per CR 510.1c, so lifelink,
+  commander damage, marked damage and the combat triggers inherit the replaced
+  numbers for free — and the compiled damage atoms tag their emissions
+  (`isDamage`) so the applyMutations seam serves non-combat damage too. An
+  untagged `CHANGE_LIFE` is life loss and stays untouchable.
+- **Golbez never saw an artifact enter.** `observesEtb`'s article alternation
+  matched only the "a" of "an", so the captured noun was `n artifact` and the
+  word check refused every type line ever printed. One character. Two more
+  causes behind it: `parseTokenSpec` strips "artifact" as subtype noise and
+  nothing carried it into the type line, so Myr Battlesphere's four tokens were
+  invisible to every artifact gate; and the recursion registry entries resolved
+  a trigger wrapper without ever reading its intervening-if (CR 603.4).
+- **Mind's Eye asked nobody.** The pay-gate rung re-matched the stacked trigger
+  with the trigger's own controller as `subjectController`, so an
+  "opponent draws" scope could never match — and the LLM enactor then paid the
+  {1} and drew on the player's behalf. The drawer had been stamped on the item
+  since E11b and one rung already read it.
+- **Myr Battlesphere tapped the player's Myr for them.** Its attack trigger
+  compiled to `[unparsed, ifYouDo]`, which no decision rung claimed, so the
+  enactor — whose prompt tells it to decide optional payments on the
+  controller's behalf — decided. Now a `tapXOfYours` atom and a rung on the
+  existing cardPick channel.
+- **Y'shtola Rhul blinked nothing and granted no extra step.** The blink
+  registry entry claimed the wrapper and resolved it with a null target,
+  because the scripted rung sits ABOVE the Tabletop ask-flow; and no
+  additional-end-step machinery existed anywhere.
+
+**The additional end step is the one piece of new turn structure.**
+`ADD_END_STEP` → `extraEndSteps` on state, consumed by `progressPhase` INSTEAD
+of the turn wrap (so until-end-of-turn effects, control reversion and the
+window sweeps stay live through the extra step), stamping `endStepOrdinal`,
+which re-keys the once-per-step trigger latch. The first instance keeps the
+legacy key shape so a save latched mid-end-step cannot double-fire on resume.
+Roaming Throne composes for free: two Eggman triggers per end step, four in the
+turn.
+
+### What the adversarial review found, and the lesson in it
+
+**Thirteen confirmed findings, zero refuted** — and NINE of them were one
+shape: the blink family reading WHOLE-CARD text. `blinkClauseFor` now finds the
+blink sentence inside `registryTextOf` (a stamped wrapper reads its own clause,
+never a sibling's) and reads types, "you control", "another" and any
+intervening-if from that sentence alone, returning null — served as the old
+no-op — for anything unreadable.
+
+**The lesson, and it is the sharpest one this project has had about its own
+rules: ARMING A RUNG IS A WIDENING.** Every one of those nine was a case where
+the pre-fix behaviour was a silent no-op and the fix turned it into an active
+wrong action — Teleportation Circle blinking the opponent's creature,
+Soulherder deterministically self-blinking, Airbender Ascension walking past its
+own quest-counter gate and then paying that gate with the unearned blink. The
+governing principle says an unreadable qualifier must narrow; what it did not
+say until now is that **giving an existing entry the ability to ACT is exactly
+when its unread qualifiers start mattering.** A rung that could never resolve
+was hiding every gap in the text it matched on.
+
+Also confirmed and fixed: a damage-replacement source killed in the
+first-strike step kept replacing in the normal step (records carry
+`sourceInstanceId`; `replaceAmt` filters by the `dead` set the function already
+maintains); Battlesphere's walker damage rerouted to the face when the attacker
+left the battlefield (now reads the attack-time snapshot, CR 608.2h); the
+"tap up to N" pick was all-or-nothing because `min` never reached
+`CostChoiceModal`; the additional end step did not empty mana pools (CR 500.4);
+and the enactor prompt never said the engine now owns replacement arithmetic,
+so a model that pre-halved its own damage got replaced a SECOND time.
+
+### Coverage: the X cluster
+
+`parseXDescriptor` is one closed six-shape vocabulary (board counts,
+target/subject mana value, self power, the cast's own X, a paid cost's size)
+with refusal for everything else, and `resolveXAmount` is the one resolver.
+`toMutations` pre-scans for an unresolvable X and refuses the WHOLE list before
+anything emits — a half-resolved X is the partial-claim bug class — while a
+resolved X=0 logs its deliberate nothing.
+
+**Presets 376 → 387 cards** (Simic 63→66, Draconic Rage 44→46, Lorehold 53→56,
+Forces 56→59), +18 abilities, no deck moved down. Verified against a clean
+worktree at the parent commit rather than self-reported.
+
+Deferred by design: Steel Hellkite's {X} sweep (needs per-source combat-damage
+turn memory), Crucible of the Spirit Dragon (restricted X mana is a solver
+feature), Shark Typhoon's cycling half.
+
+### The top-1000 instrument, run for the first time
+
+`coverage-report --top 2000` caps at Scryfall's 1000-card page limit, so the
+play-rate corpus is now **682/1000 cards (68.2%), 1197/1792 abilities (66.8%)**
+at 0.7.18. Its blocking list is the roadmap, and it immediately paid: the
+cluster at rank 15 — "if a source you control would deal damage" (Twinflame
+Tyrant, Fiery Emancipation, City on Fire) — was three cards the brand-new
+damage family already had the seam for. Two scopes, not one: Twinflame's clause
+is opponent-side only, and reading it as the wider form would multiply a
+player's damage to their own board.
 
 ---
 
