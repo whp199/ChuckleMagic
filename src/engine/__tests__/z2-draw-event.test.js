@@ -123,9 +123,69 @@ describe('Z2 gate 1 — an opponent\'s permanent watches YOUR draw', () => {
     });
     const after = applyMutations(state,
       [{ type: 'DRAW_CARDS', controller: 'player', amount: 3 }], 'player', {});
-    // Three draws, three triggers on the stack (the effect itself is unreadable
-    // by the compiler, so each goes to the enactor rung — see below).
+    // Three draws, three triggers on the stack (payGate never resolves
+    // inline; the pay-gate resolution rung asks — see below).
     expect((after.stack || []).length).toBe(3);
+  });
+});
+
+// ------------------------------------- the pay-gate rung reads the stamp
+
+describe("Mind's Eye asks its controller instead of the enactor deciding", () => {
+  // Reported live (debug-2026-09-01T02-55-31-251Z): the trigger stacked, fell
+  // off the pay-gate rung because the re-match passed the trigger's own
+  // controller as subjectController — an 'opponent draws' scope can never
+  // match itself — and the LLM enactor then paid the {1} and drew on the
+  // player's behalf. The drawer is stamped on the item (E11b); the rung must
+  // read it.
+  const eyeFor = (side) => card("Mind's Eye", 'Artifact', MINDS_EYE_TEXT,
+    { instanceId: `z2_eye_${side}`, owner: side, power: null, toughness: null });
+
+  const stackedTrigger = (side, drawer) => {
+    const res = emitEvent(
+      baseState({ [`${side}Battlefield`]: [eyeFor(side)] }),
+      { type: 'draw', controller: drawer }
+    );
+    expect(res.stacked).toContain("Mind's Eye");
+    return res.state;
+  };
+
+  it('player-controlled: resolves to a payGate REQUEST, not enactor fall-through', async () => {
+    const { resolveScriptedItem } = await import('../resolution');
+    const state = stackedTrigger('player', 'ai');
+    const item = state.stack[state.stack.length - 1];
+    const out = resolveScriptedItem(state, item);
+    expect(out.handled).toBe(true);
+    expect(out.requests?.[0]?.type).toBe('payGate');
+    expect(out.requests[0].manaCost).toBe('{1}');
+  });
+
+  it('AI-controlled: pays {1} from an untapped source and draws', async () => {
+    const { resolveScriptedItem } = await import('../resolution');
+    let state = stackedTrigger('ai', 'player');
+    state = {
+      ...state,
+      aiBattlefield: [...state.aiBattlefield,
+        card('Island', 'Basic Land — Island', '({T}: Add {U}.)',
+          { instanceId: 'z2_isl', owner: 'ai', power: null, toughness: null })],
+      aiLibrary: library(3, 'ai')
+    };
+    const item = state.stack[state.stack.length - 1];
+    const out = resolveScriptedItem(state, item);
+    expect(out.handled).toBe(true);
+    expect(out.requests).toBeUndefined();
+    expect((out.state.aiHand || []).length).toBe(1);
+    expect(out.state.logHistory.join('\n')).toMatch(/AI pays \{1\}/);
+  });
+
+  it('AI-controlled with no mana: declines with a log line, no draw', async () => {
+    const { resolveScriptedItem } = await import('../resolution');
+    const state = stackedTrigger('ai', 'player');
+    const item = state.stack[state.stack.length - 1];
+    const out = resolveScriptedItem(state, item);
+    expect(out.handled).toBe(true);
+    expect((out.state.aiHand || []).length).toBe(0);
+    expect(out.state.logHistory.join('\n')).toMatch(/AI declines/);
   });
 });
 

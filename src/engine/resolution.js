@@ -605,8 +605,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const pseudoSubject = subject
         ? { ...subject, instanceId: '__pay_gate_subject__' }
         : card.originalCard;
+      // The stamped subjectController, not the trigger's own controller: an
+      // "opponent draws" trigger (Mind's Eye) matches only when the re-match
+      // knows the drawer was the opponent — passing `controller` for both
+      // starved this rung and dropped the whole decision to the enactor,
+      // which then paid the {1} on the player's behalf. Same class as the
+      // E11b Scrap Trawler fix; the gyToHandLesser rung already reads the
+      // stamp.
       const abilities = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
-        controller, subjectController: controller, subject: pseudoSubject, state
+        controller,
+        subjectController: item.triggerContext.subjectController || controller,
+        subject: pseudoSubject, state
       });
       gateAbility = abilities.find(a => solePayGateShape(a)) || null;
     }
@@ -706,7 +715,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     let mgAbility = null;
     for (const subj of [original, pseudoSubject]) {
       const matched = matchTriggeredAbilities(original, item.triggerContext.eventType, {
-        controller, subjectController: controller, subject: subj, state
+        controller,
+        // Stamped drawer/actor, same reason as the pay-gate rung above: an
+        // opponent-scoped free may would otherwise never match here and the
+        // enactor would decide it.
+        subjectController: item.triggerContext.subjectController || controller,
+        subject: subj, state
       });
       mgAbility = matched.find(a => soleMayGateShape(a)) || null;
       if (mgAbility) break;
