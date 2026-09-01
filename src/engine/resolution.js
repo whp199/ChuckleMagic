@@ -1308,8 +1308,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
+      // LKI (CR 608.2h): the attacker may have left the battlefield while
+      // the trigger waited on the stack — the wrapper's originalCard is the
+      // attack-time snapshot and still knows which planeswalker was being
+      // attacked. Without it, walker-directed damage was rerouted to the
+      // defender's FACE exactly when the attacker vanished (0.7.19 review).
       const liveAttacker = (state[fieldKey] || []).find(c => c.instanceId === original.instanceId);
-      const walkerId = liveAttacker?.attackingWalkerId || null;
+      const walkerId = (liveAttacker || original).attackingWalkerId || null;
       if (controller === 'player') {
         return {
           handled: true,

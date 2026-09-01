@@ -141,24 +141,28 @@ export const collectReplacements = (state) => {
       if (DAMAGE_DOUBLE_TO_OPP.test(text)) {
         out.push({
           id: `${source.instanceId}:dmgDoubleOpp`, source: source.name, side,
+          sourceInstanceId: source.instanceId,
           event: 'damage', mode: 'multiply', factor: 2, scope: 'toOpponents'
         });
       }
       if (DAMAGE_PREVENT_HALF.test(text)) {
         out.push({
           id: `${source.instanceId}:dmgPreventHalf`, source: source.name, side,
+          sourceInstanceId: source.instanceId,
           event: 'damage', mode: 'preventHalf', scope: 'toYou'
         });
       }
       if (DAMAGE_DOUBLE_FROM_OWN.test(text)) {
         out.push({
           id: `${source.instanceId}:dmgDoubleOwn`, source: source.name, side,
+          sourceInstanceId: source.instanceId,
           event: 'damage', mode: 'multiply', factor: 2, scope: 'fromOwnCreatures'
         });
       }
       if (COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text)) {
         out.push({
           id: `${source.instanceId}:dmgPreventLosheel`, source: source.name, side,
+          sourceInstanceId: source.instanceId,
           event: 'damage', mode: 'preventAll', scope: 'toOwnAttackingArtifacts', combatOnly: true
         });
       }

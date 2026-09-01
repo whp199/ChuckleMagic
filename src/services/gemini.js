@@ -1117,7 +1117,8 @@ SUPPORTED MUTATION ACTIONS:
 - CREATE_TOKEN: Generate a standard MTG token.
   Schema: {"type": "CREATE_TOKEN", "controller": "player|ai", "name": "Beast", "typeLine": "Token Creature - Beast", "power": 3, "toughness": 3, "color": "G", "amount": 1, "rulesText": "optional rules"}
 - CHANGE_LIFE: Modify life total.
-  Schema: {"type": "CHANGE_LIFE", "target": "player|ai", "amount": -3} // negative for damage/loss, positive for gain
+  Schema: {"type": "CHANGE_LIFE", "target": "player|ai", "amount": -3, "isDamage": true} // negative for damage/loss, positive for gain
+  *Set "isDamage": true ONLY when the negative amount is DAMAGE dealt by a source ("deals N damage to..."). Leave it out for life loss, life payments and costs ("loses N life", "pay N life") — those are not damage and no damage modifier may touch them.*
 - ADD_COUNTER: Add counters to a card on the battlefield.
   Schema: {"type": "ADD_COUNTER", "cardId": "card_id", "counterType": "+1/+1", "amount": 1}
   *"counterType" is ANY counter name the card prints — "+1/+1", "-1/-1", "charge", "time", "fade", "influence", "stun", "lore", "oil", or anything else. Use the card's own word for it verbatim; it is not a fixed list.*
@@ -1131,6 +1132,7 @@ SUPPORTED MUTATION ACTIONS:
   *"Mill N cards" ALWAYS means this mutation. Never describe milling in a LOG_MESSAGE without emitting it.*
 - DAMAGE_CREATURE: Deal damage to one creature or planeswalker on a battlefield.
   Schema: {"type": "DAMAGE_CREATURE", "cardId": "card_id", "amount": 3}
+  *For ALL damage (this and CHANGE_LIFE with isDamage): emit the PRINTED amount. The ENGINE applies every replacement effect (doubling, prevention, "would deal damage ... instead" — Gisela, Doubling Season, and the like) after your mutations. NEVER pre-apply that arithmetic yourself — a pre-halved or pre-doubled number gets replaced a second time and lands wrong.*
 - EXILE_TOP: Exile cards from the top of a library, face up, into that player's exile.
   Schema: {"type": "EXILE_TOP", "from": "player|ai", "amount": 2}
   *This does NOT grant permission to play the exiled cards; a card that lets them be played is not something you can grant.*

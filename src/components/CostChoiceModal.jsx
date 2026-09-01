@@ -43,7 +43,15 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
       : (threshold === null && prev.length >= required) ? prev : [...prev, instanceId]);
   };
 
-  const ready = threshold === null ? picked.length === required : total >= threshold;
+  // 0.7.19 review — an "up to N" pick (need.min present and below count)
+  // accepts any subset from min to N; every exact-count caller sends no min
+  // and keeps the strict equality. Without this, Myr Battlesphere's "tap up
+  // to 4" offered only 0-or-4 — the intermediate X the rules give the
+  // controller was unreachable.
+  const ready = threshold !== null ? total >= threshold
+    : need.min != null && need.min < required
+      ? picked.length >= need.min && picked.length <= required
+      : picked.length === required;
 
   return (
     <div style={{

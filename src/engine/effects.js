@@ -366,20 +366,66 @@ const conditionNotMetLine = (source, cond) => ({
 });
 
 /**
- * Per-card narrowing for the blink family: "exile target creature YOU
- * CONTROL" (Y'shtola Rhul) must not offer the whole board. An unreadable
- * qualifier tail narrows to the controller's own side rather than widening.
- * `side: 'own'` is enforced by the callers that know sides (the trigger
- * resolution rung and the click validation).
+ * The blink family's clause reader (the 0.7.19 review folded NINE confirmed
+ * findings into this one shape). It finds THE blink sentence inside the text
+ * the entry serves — `registryTextOf`, so a stamped wrapper reads its own
+ * clause, never a sibling's — and reads everything from that sentence:
+ * which types are legal, whether the target is controller-only, whether the
+ * source itself is excluded ("another"), and whether an intervening-if
+ * guards the clause.
+ *
+ * Returns NULL when the clause cannot be read faithfully:
+ *   - an intervening-if between the trigger prelude and the exile verb
+ *     (Airbender Ascension's quest-counter gate — CR 603.4);
+ *   - a target noun phrase outside the closed vocabulary;
+ *   - an UNSTAMPED trigger wrapper whose card text carries several trigger
+ *     clauses (the wrapper cannot say which fired, and serving the blink to
+ *     the wrong one resolved Airbender's any-creature airbend as an
+ *     own-only self-blink).
+ * A null clause makes resolve() a logged no-op — the pre-0.7.19 behaviour —
+ * rather than declining match(), because a declined match would fall to
+ * generic-removal, which happily exiles without the return.
  */
-const blinkSpecFor = (card) => {
-  const source = card?.originalCard || card;
-  const text = String(source?.rulesText || '');
-  const own = /target (?:[\w-]+ )?(?:creature|permanent)[^.]{0,40}?you control/i.test(text);
-  const wantCreature = /target (?:[\w-]+ )?creature\b/i.test(text);
+const blinkClauseFor = (card) => {
+  const clauseText = registryTextOf(card);
+  if (!clauseText || MULTI_BLINK_RE.test(clauseText)) return null;
+  const idx = clauseText.search(BLINK_RE);
+  if (idx === -1) return null;
+  if (card?.isTrigger && !card.ability) {
+    const heads = (clauseText.match(/(?:^|\.\s+|\n)\s*(?:whenever|when|at the beginning of)\b/gi) || []).length;
+    if (heads > 1) return null;
+  }
+  // The sentence prefix ahead of the exile verb, with the trigger prelude
+  // stripped: what remains must not be a condition.
+  const sentencePrefix = (clauseText.slice(0, idx).split(/(?<=\.["']?)\s+|\n/).pop() || '')
+    .replace(/^at the beginning of [^,]{0,40},\s*/i, '')
+    .replace(/^(?:whenever|when) [^,]{0,60},\s*/i, '')
+    .replace(/^you may\s*/i, '');
+  if (/^(?:then\s+)?if\b/i.test(sentencePrefix)) return null;
+  const region = clauseText.slice(idx);
+  const m = region.match(/^exile\s+(up to one\s+)?(another\s+|other\s+)?target\s+([a-z' -]+?)(?=[,.]|\s+then\b)/i);
+  if (!m) return null;
+  const optional = !!m[1];
+  const excludeSelf = !!m[2];
+  const phrase = (m[3] || '').trim();
+  const own = /\byou control\b/i.test(phrase);
+  const noun = phrase.replace(/\s*you control\s*$/i, '').trim().toLowerCase();
+  // Closed noun vocabulary. Anything else is a clause this family cannot
+  // aim, and null NARROWS (resolve no-ops) instead of widening.
+  const nounPred = {
+    'creature': (tl) => tl.includes('creature'),
+    'permanent': () => true,
+    'nonland permanent': (tl) => !tl.includes('land'),
+    'artifact': (tl) => tl.includes('artifact'),
+    'artifact or creature': (tl) => tl.includes('artifact') || tl.includes('creature'),
+  }[noun];
+  if (!nounPred) return null;
+  const sourceId = (card?.originalCard || card)?.instanceId;
   return {
-    legal: (c) => !!c && (!wantCreature || /creature/i.test(String(c.typeLine || ''))),
-    hint: `${wantCreature ? 'a creature' : 'a permanent'}${own ? ' you control' : ''}`,
+    legal: (c) => !!c && nounPred(String(c.typeLine || '').toLowerCase()) &&
+      !(excludeSelf && c.instanceId === sourceId),
+    hint: `${noun === 'permanent' ? 'a permanent' : `${excludeSelf ? 'another ' : 'a '}${noun}`}${own ? ' you control' : ''}`,
+    optional,
     ...(own ? { side: 'own' } : {})
   };
 };
@@ -1376,7 +1422,7 @@ export const EFFECT_REGISTRY = [
       const text = String(source?.rulesText || '');
       return /there is an additional end step after this step/i.test(text) && BLINK_RE.test(text);
     },
-    targetSpecFor: (card) => blinkSpecFor(card),
+    targetSpecFor: (card) => blinkClauseFor(card),
     resolve: ({ state, item }) => {
       const source = item.card?.originalCard || item.card;
       const targetId = item.targetCardIds?.[0] || item.targetCardId;
@@ -1385,7 +1431,12 @@ export const EFFECT_REGISTRY = [
       if (!target) {
         return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no target to blink.` }] };
       }
-      const owner = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+      // "under its OWNER's control" — the review drove a stolen creature
+      // being returned to the thief permanently. Battlefield side survives
+      // only as the fallback hint for unstamped fixtures (the chaos-warp
+      // pattern).
+      const currentSide = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+      const owner = ownerOf(target, currentSide);
       const firstEndStep = (state.endStepOrdinal || 1) === 1;
       return {
         mutations: [
@@ -1416,11 +1467,14 @@ export const EFFECT_REGISTRY = [
       // and resolve as a blink. The wrapper stays matchable — there the
       // ability really is what is resolving.
       if (!scriptedSpellShapeOk(card)) return false;
-      const source = card?.originalCard || card;
-      const text = source?.rulesText || '';
+      // registryTextOf, NOT the whole original card: a STAMPED wrapper must
+      // match on the clause that actually fired (0.7.19 review — a card's
+      // other trigger was being served this entry's template). Routing for
+      // unstamped wrappers and spells is unchanged (whole-card fallback).
+      const text = registryTextOf(card);
       return BLINK_RE.test(text) && !MULTI_BLINK_RE.test(text);
     },
-    // The per-card narrowing lives in targetSpecFor (blinkSpecFor); this
+    // The per-card narrowing lives in targetSpecFor (blinkClauseFor); this
     // static spec survives as the fallback for callers that never pass the
     // card.
     targetSpec: {
@@ -1430,7 +1484,7 @@ export const EFFECT_REGISTRY = [
       legal: (c) => !!c,
       hint: 'a permanent'
     },
-    targetSpecFor: (card) => blinkSpecFor(card),
+    targetSpecFor: (card) => blinkClauseFor(card),
     // The blinked permanent returns under ITS OWN owner's control, not the
     // spell controller's, so `controller` is deliberately unused here.
     resolve: ({ state, item }) => {
@@ -1441,7 +1495,11 @@ export const EFFECT_REGISTRY = [
       if (!target) {
         return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no target to blink.` }] };
       }
-      const owner = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+      // "under its OWNER's control" — battlefield side is the CONTROLLER,
+      // and returning a stolen creature to the thief made a temporary steal
+      // permanent (0.7.19 review). Side survives only as the owner hint.
+      const currentSide = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+      const owner = ownerOf(target, currentSide);
       return {
         mutations: [
           { type: 'LOG_MESSAGE', message: `"${source.name}" blinks "${target.name}" — it leaves and returns.` },

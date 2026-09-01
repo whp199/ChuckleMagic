@@ -134,6 +134,11 @@ export const legalTargets = ({ spec, source, sourceController, playerField, aiFi
   const wardBy = new Map();
   const consider = (card, controller) => {
     if (spec && !spec.legal(card)) return;
+    // 0.7.19 review — a spec that says its target is controller-only
+    // ("exile target creature YOU CONTROL") narrows here too, so target
+    // highlighting and the AI's response reasoning agree with the click
+    // validation instead of drifting from it.
+    if (spec?.side === 'own' && controller !== sourceController) return;
     if (!canTarget(source, sourceController, card, controller, staticsMap)) return;
     legalIds.add(card.instanceId);
     wardBy.set(card.instanceId, wardCost(card, staticsMap));

@@ -123,6 +123,25 @@ describe('the rung', () => {
     expect(after.logHistory.join('\n')).toMatch(/AI taps 3 Myr/);
   });
 
+  it('an attacker gone by resolution still damages the walker it was attacking (LKI)', () => {
+    const walker = card('Test Walker', 'Legendary Planeswalker — Tester', '',
+      { instanceId: 'tx_walker2', owner: 'player', power: null, toughness: null, loyalty: 5 });
+    const { state, item } = stackedFor('ai', [
+      sphere('ai', { attackingWalkerId: 'tx_walker2' }), myr(1, 'ai'), myr(2, 'ai')
+    ]);
+    // The sphere leaves the battlefield while the trigger waits on the stack.
+    const gone = {
+      ...state,
+      aiBattlefield: state.aiBattlefield.filter(c => c.instanceId !== 'tx_sphere_ai'),
+      playerBattlefield: [walker]
+    };
+    const out = resolveScriptedItem(gone, item, {});
+    expect(out.handled).toBe(true);
+    // The face is untouched — the snapshot still knows the walker was the
+    // attack target (CR 608.2h).
+    expect(out.state.playerLife).toBe(40);
+  });
+
   it("AI attacking a planeswalker: the damage lands on the walker, not the face", () => {
     const walker = card('Test Walker', 'Legendary Planeswalker — Tester', '',
       { instanceId: 'tx_walker', owner: 'player', power: null, toughness: null, counters: { loyalty: 5 }, loyalty: 5 });

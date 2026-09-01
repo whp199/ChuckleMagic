@@ -245,6 +245,10 @@ export const progressPhase = (state) => {
   // once-per-step trigger latch (so beginning-of-end-step triggers fire
   // again) and answers "is it the first end step of the turn".
   if (nextIndex >= phaseOrder.length && (state.extraEndSteps || 0) > 0) {
+    // CR 500.4 — pools empty at the end of each step, this transition
+    // included; the pre-float tags die with the mana they described.
+    const stripFloat = (field) => (field || []).map(c =>
+      c.floatingFrom !== undefined ? { ...c, floatingFrom: undefined } : c);
     return {
       ...state,
       currentPhase: 'end',
@@ -252,6 +256,10 @@ export const progressPhase = (state) => {
       endStepOrdinal: (state.endStepOrdinal || 1) + 1,
       priorityPlayer: stepGrantsPriority('end') ? state.activePlayer : null,
       passedInSuccession: 0,
+      playerManaPool: createEmptyManaPool(),
+      aiManaPool: createEmptyManaPool(),
+      playerBattlefield: stripFloat(state.playerBattlefield),
+      aiBattlefield: stripFloat(state.aiBattlefield),
       logHistory: [...state.logHistory,
         '--- Additional end step ---',
         `${state.activePlayer.toUpperCase()} entering END Phase (additional).`]

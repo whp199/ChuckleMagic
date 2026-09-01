@@ -483,7 +483,14 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     if (!damageReplacements || damageReplacements.length === 0 || !attackerSide || !defenderSide) {
       return { amount: event.amount, notes: [] };
     }
-    const res = replaceDamageAmount(null, { ...event, isCombat: true }, damageReplacements);
+    // A source killed in the first-strike step stops replacing in the
+    // normal step (SBAs run between the CR 510 damage steps, and this
+    // function's own `dead` set already models that for striking). A
+    // non-creature source (Gratuitous Violence) is never in `dead` and
+    // correctly keeps applying.
+    const live = damageReplacements.filter(r => !dead.has(r.sourceInstanceId));
+    if (live.length === 0) return { amount: event.amount, notes: [] };
+    const res = replaceDamageAmount(null, { ...event, isCombat: true }, live);
     res.notes.forEach(n => events.push(n));
     return res;
   };

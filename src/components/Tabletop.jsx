@@ -1643,6 +1643,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         notifyRule(`"${targetCard.name}" isn't a legal target — ${targeting.card.name} targets ${spec.hint}.`);
         return;
       }
+      // 0.7.19 review — the spec's own-side narrowing ("exile target
+      // creature YOU CONTROL") is enforced at cast time too, same guard as
+      // the resolveItem branch below.
+      if (spec?.side === 'own' && targetSide !== 'player') {
+        notifyRule(`${targeting.card.name} targets ${spec.hint} — choose one of your own.`);
+        return;
+      }
     }
 
     // Q4: Ward {N} — the targeting player pays or the spell/ability is
@@ -8488,7 +8495,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return (
           <CostChoiceModal
             key={cpReq.pickId || cpReq.label || 'cardPick'}
-            need={{ atom: { kind: 'cardPick' }, count: cpCount }}
+            need={{ atom: { kind: 'cardPick' }, count: cpCount, min: cpReq.min }}
             candidates={cpCandidates}
             sourceName={`${cpReq.sourceCardName} — ${cpReq.label || `choose ${cpCount} card(s) from the AI's hand`}`}
             onConfirm={handleCompleteCardPick}
