@@ -284,7 +284,9 @@ describe('DECLARE_ATTACK', () => {
       { type: 'DECLARE_ATTACK', cardId: 'ai_bear_1', target: 'player_pw_1' }, {});
 
     expect(res.state.aiBattlefield[0].attackingWalkerId).toBe('player_pw_1');
-    expect(res.state.logHistory.some(l => /attacks "Teferi"/.test(l))).toBe(true);
+    // 0.7.20 ZC — the declaration line comes from engine/attackers.js now,
+    // shared with the player's path, and names the walker the same way there.
+    expect(res.state.logHistory.some(l => /declares attackers: "Grizzly Bears" → attacking "Teferi"/.test(l))).toBe(true);
   });
 
   it('ignores a target that is not a planeswalker', () => {

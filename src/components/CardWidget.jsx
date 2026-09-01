@@ -241,13 +241,15 @@ export default function CardWidget({
         )}
 
         {/* Attacking Swords Badge Overlay */}
-        {card?.attacking && (
+        {(card?.attacking || card?.proposedAttack) && (
           <div style={{
             position: 'absolute',
             top: '4px',
             left: '4px',
-            backgroundColor: 'rgba(239, 68, 68, 0.95)',
-            border: '1.5px solid #ef4444',
+            // 0.7.20 ZC — a MARKED attacker (not yet declared) wears the badge
+            // hollow: it has not tapped and nothing has triggered.
+            backgroundColor: card?.attacking ? 'rgba(239, 68, 68, 0.95)' : 'rgba(239, 68, 68, 0.25)',
+            border: card?.attacking ? '1.5px solid #ef4444' : '1.5px dashed #fca5a5',
             borderRadius: '50%',
             width: '20px',
             height: '20px',
@@ -255,9 +257,9 @@ export default function CardWidget({
             alignItems: 'center',
             justifyContent: 'center',
             color: 'white',
-            boxShadow: '0 0 8px #ef4444',
+            boxShadow: card?.attacking ? '0 0 8px #ef4444' : 'none',
             zIndex: 10
-          }} title="Attacking">
+          }} title={card?.attacking ? 'Attacking' : 'Marked to attack — confirm attackers to declare'}>
             <Swords size={11} />
           </div>
         )}
@@ -487,12 +489,12 @@ export default function CardWidget({
               {(typeLine || '').toLowerCase().includes('creature') && (
                 <button 
                   onClick={(e) => handleAction(e, 'attack')} 
-                  title={card?.attacking ? "Cancel Attack" : "Declare Attack"}
+                  title={card?.attacking ? "Attacking (declared)" : card?.proposedAttack ? "Unmark attack" : "Mark to attack"}
                   id={`btn-attack-${instanceId}`}
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: card?.attacking ? '#ef4444' : '#f43f5e',
+                    color: card?.attacking ? '#ef4444' : card?.proposedAttack ? '#fbbf24' : '#f43f5e',
                     padding: '2px',
                     cursor: 'pointer',
                     display: 'flex',

@@ -20,7 +20,7 @@
 
 import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '../services/gameEngine';
 import {
-  getStats, hasKeywordWithStatics, parseManaCost, formatManaCost, solveManaPayment,
+  getStats, parseManaCost, formatManaCost, solveManaPayment,
   getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
   getManaProduction
 } from '../services/rules';
@@ -30,12 +30,13 @@ import { modalTargetSpecs } from './abilities';
 import { replaceMutation } from './replacements';
 import { emitEvent, pushSpellToStack } from './events';
 import { afterStackPush } from './priority';
-import { effectiveCost, attackTaxFor, computeStatics } from './statics';
+import { effectiveCost, computeStatics } from './statics';
 import { attachEquipment } from './equipment';
 import { canTarget } from './targeting';
 import { activatableAbilities, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { payNonManaCosts, autoCostChoices, manaSourcesFor } from './abilityCosts';
-import { isPlaneswalker, markLoyaltyActivated } from './planeswalkers';
+import { markLoyaltyActivated } from './planeswalkers';
+import { declareAttackers } from './attackers';
 
 /**
  * Applies one validated AI action to the game state.
@@ -439,66 +440,25 @@ export const applyAiAction = (state, action, ctx = {}) => {
       break;
     }
 
-    case 'DECLARE_ATTACK': {
-      const cardId = action.cardId;
-      const attacker = updated.aiBattlefield.find(c => c.instanceId === cardId);
-      if (attacker) {
-        // 0.4.2 Y4 — pay the attack tax before declaring. The validator
-        // already refused the action if it were unaffordable, but the CHARGE
-        // has to happen here or the AI attacks through a Propaganda for free
-        // — mana is conserved (architecture rule 6a) and the solver's two
-        // halves, what can pay and what it costs, are both applied.
-        const tax = attackTaxFor(updated, 'player');
-        if (tax > 0) {
-          const sources = (updated.aiBattlefield || []).filter(c => c.instanceId !== cardId);
-          const cost = parseManaCost(`{${tax}}`);
-          const solveCtx = { battlefield: updated.aiBattlefield || [], staticsMap: computeStatics(updated) };
-          // Non-creature sources first, so paying the tax doesn't tap away a
-          // creature that could have attacked. Falls back to everything.
-          const nonCreature = sources.filter(c => !/creature/i.test(c.typeLine || ''));
-          let pay = solveManaPayment(cost, updated.aiManaPool, nonCreature, 0, solveCtx);
-          if (!pay.ok) pay = solveManaPayment(cost, updated.aiManaPool, sources, 0, solveCtx);
-          if (pay.ok) {
-            const tappedIds = new Set((pay.tapPlan || []).map(t => t.instanceId));
-            updated.aiBattlefield = updated.aiBattlefield.map(c =>
-              tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-            const pool = { ...updated.aiManaPool };
-            MANA_COLORS.forEach(color => {
-              pool[color] = Math.max(0, (pool[color] || 0) - (pay.poolSpend?.[color] || 0)) + (pay.leftover?.[color] || 0);
-            });
-            updated.aiManaPool = pool;
-            logs.push(`[Attack tax] AI pays {${tax}} to attack with "${attacker.name}".`);
-          }
-        }
-        // 0.3.0 R5: `target` may name one of the PLAYER's planeswalkers;
-        // the validator already confirmed it exists and is a walker.
-        const walker = (updated.playerBattlefield || [])
-          .find(c => c.instanceId === action.target && isPlaneswalker(c));
-        // Mark as a real attacker so combat resolution actually deals damage
-        updated.aiBattlefield = updated.aiBattlefield.map(c =>
-          c.instanceId === cardId
-            ? {
-              ...c, attacking: true, attackingWalkerId: walker ? walker.instanceId : undefined,
-              // 0.6.3 — granted vigilance counts (statics), same as the player's side
-              tapped: hasKeywordWithStatics(c, 'vigilance', computeStatics(updated)) ? c.tapped : true, blocking: null, blockedBy: c.blockedBy || []
-            }
-            : c
-        );
-        logs.push(walker
-          ? `AI attacks "${walker.name}" with: "${attacker.name}"! Declare blockers, then resolve combat damage.`
-          : `AI attacks with: "${attacker.name}"! Declare blockers, then resolve combat damage.`);
-        // 'attack' event for the declared attacker
-        {
-          const declared = updated.aiBattlefield.find(c => c.instanceId === cardId);
-          const currentLogs = logs.splice(0, logs.length);
-          const res = emitEvent({ ...updated, logHistory: currentLogs },
-            { type: 'attack', controller: 'ai', subject: declared }, { tokensData });
-          updated = res.state;
-          logs.push(...updated.logHistory);
-          updated.logHistory = [];
-          res.fired.forEach(n => toasts.push({ kind: 'trigger', message: `Attack trigger: "${n}" resolves.` }));
-        }
-      }
+    // 0.7.20 ZC — one declaration, one or many attackers (CR 508.1). The
+    // per-creature path used to carry its own copy of the attack-tax solve and
+    // fired each attacker's trigger as it went, so the player's response
+    // window opened between the AI's own attackers. Both halves now live in
+    // engine/attackers.js, shared with the player's handlers. `DECLARE_ATTACK`
+    // stays the model's verb; Tabletop's queue folds consecutive ones into a
+    // `DECLARE_ATTACKERS` batch before it reaches here.
+    case 'DECLARE_ATTACK':
+    case 'DECLARE_ATTACKERS': {
+      const entries = action.type === 'DECLARE_ATTACKERS'
+        ? (action.attackers || []).map(a => ({ cardId: a.cardId, walkerId: a.target }))
+        : [{ cardId: action.cardId, walkerId: action.target }];
+      const currentLogs = logs.splice(0, logs.length);
+      const res = declareAttackers({ ...updated, logHistory: currentLogs }, 'ai', entries, { tokensData });
+      updated = res.state;
+      logs.push(...updated.logHistory);
+      updated.logHistory = [];
+      if (res.declared.length > 0) logs.push('AI attacks! Declare blockers, then resolve combat damage.');
+      res.fired.forEach(n => toasts.push({ kind: 'trigger', message: `Attack trigger: "${n}" resolves.` }));
       break;
     }
 

@@ -20,7 +20,7 @@ import { resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamage
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
-import { computeStatics, effectiveCost, attackTaxFor, attackTaxSources } from '../engine/statics';
+import { computeStatics, effectiveCost } from '../engine/statics';
 import { effectiveTypeLine, collectReplacements } from '../engine/replacements';
 import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
@@ -34,7 +34,8 @@ import AttackTargetModal from './AttackTargetModal';
 import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '../engine/targeting';
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
-import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn } from '../engine/phases';
+import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
+import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
 import { passPriority, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
 import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES } from '../engine/stops';
@@ -1132,20 +1133,32 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     (state?.playerBattlefield || []).some(c => c.attacking) ||
     (state?.aiBattlefield || []).some(c => c.attacking);
 
+  // 0.7.20 ZC — a step the player is STOPPED in is not empty ceremony. The
+  // beginning of combat stop (a Vehicle to crew, a land to animate, or the
+  // setting itself) was announced by the priority loop and then walked over
+  // by this timer 350ms later, in a driven game: the trace read «player
+  // stops: "Demonic Junker" can be crewed» followed by «entering
+  // DECLAREATTACKERS». Same answer the loop reads, asked here too, and
+  // re-asked against live state inside the timer.
+  const playerStoppedIn = (s) =>
+    s?.priorityPlayer === 'player' && !passUntilEmpty && shouldStop(s, 'player', stopSettings).stop;
+
   useEffect(() => {
     if (!gameState || gameState.gameOver || gameState.mulliganPhase) return;
     if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState)) return;
     if ((gameState.stack || []).length > 0) return;
     if (!isAutoAdvanceStep(gameState.currentPhase, { hasAttackers: anyAttackers(gameState) })) return;
+    if (playerStoppedIn(gameState)) return;
     const timer = setTimeout(() => {
       if (isAiThinkingRef.current || isAiExecutingRef.current) return;
       const live = gameStateRef.current || gameState;
       if ((live?.stack || []).length > 0) return;
       if (!isAutoAdvanceStep(live?.currentPhase, { hasAttackers: anyAttackers(live) })) return;
+      if (playerStoppedIn(live)) return;
       setGameState(advanceStepFrom(live));
     }, 350);
     return () => clearTimeout(timer);
-  }, [gameState?.currentPhase, gameState?.stack, gameState?.gameOver, gameState?.mulliganPhase, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.currentPhase, gameState?.stack, gameState?.gameOver, gameState?.mulliganPhase, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.priorityPlayer, gameState?.holdingPriority, stopSettings, passUntilEmpty]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // AI Mulligan automation
   useEffect(() => {
@@ -1310,6 +1323,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const delay = (gameState.stack || []).length > 0 ? 700 : 260;
 
     if (holder === 'player') {
+      // 0.7.20 ZC — a declare attackers step with nothing able to attack owes
+      // its turn-based action all the same (CR 508.1); make it "no attackers"
+      // rather than stopping on a button the player can only press one way.
+      // Re-checked inside the updater against committed state (rule 11).
+      if (!sandboxMode && declarationPending(gameState, 'player') &&
+          viableAttackers(gameState, 'player').length === 0 &&
+          proposedAttackers(gameState, 'player').length === 0) {
+        trace('declare attackers: nothing can attack — declaring none');
+        const timer = setTimeout(() => setGameState(prev =>
+          declarationPending(prev, 'player') && viableAttackers(prev, 'player').length === 0
+            ? declareAttackers(prev, 'player', [], { tokensData }).state
+            : prev), delay);
+        return () => clearTimeout(timer);
+      }
       // "Pass until resolved" overrides stops until the stack drains.
       if (!passUntilEmpty) {
         const s = shouldStop(gameState, 'player', stopSettings);
@@ -1346,7 +1373,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     trace('ai auto-pass armed');
     const timer = setTimeout(() => passPriorityFor('ai'), delay);
     return () => clearTimeout(timer);
-  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, stopSettings, passUntilEmpty, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, stopSettings, passUntilEmpty, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // "Pass until resolved" is a one-shot: it lapses the moment the stack is
   // empty, so it can never silently disarm the player's stops next turn.
@@ -1999,6 +2026,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setGameState(progressPhase(live));
       return;
     }
+    // 0.7.20 ZC — "Next Step" in your own undeclared declare attackers step
+    // IS the declaration: whatever is marked attacks, and nothing marked is
+    // "no attackers". If the declaration stacked triggers the step holds for
+    // them (the funnel refuses to leave with a non-empty stack) and the loop
+    // takes over; otherwise the pass goes through as it always did.
+    if (!sandboxMode && live.priorityPlayer === 'player' && declarationPending(live, 'player')) {
+      const result = commitAttackers('player', proposedAttackers(live, 'player')
+        .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId })));
+      if ((result?.state?.stack || []).length > 0) return;
+    }
     passPriorityFor('player', { manual: true });
   };
 
@@ -2081,7 +2118,39 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         runNext(index + 1, currentQueue);
         return;
       }
-      const action = validation.action;
+      let action = validation.action;
+      // How many queue entries this step consumes. 1 for everything except
+      // the attack batch below.
+      let consumed = 1;
+
+      // 0.7.20 ZC / CR 508.1 — consecutive DECLARE_ATTACKs are ONE
+      // declaration. Gather them, validate each against the same committed
+      // state, and apply the batch through the shared declaration so every
+      // attack trigger stacks together and the player's response window opens
+      // once, after all of them — not between each pair, as the per-action
+      // path did (the queue paused on `stackGrew` after every attacker).
+      if (action.type === 'DECLARE_ATTACK') {
+        const batch = [action];
+        let look = index + 1;
+        while (look < currentQueue.length && currentQueue[look]?.type === 'DECLARE_ATTACK') {
+          const v = validateAiAction(gameStateRef.current, currentQueue[look]);
+          if (v.ok) {
+            batch.push(v.action);
+          } else {
+            const reason = v.reason;
+            setGameState(prev => ({
+              ...prev,
+              logHistory: [...prev.logHistory, `[Validator] Rejected AI action: ${reason}`]
+            }));
+          }
+          look += 1;
+        }
+        consumed = look - index;
+        action = {
+          type: 'DECLARE_ATTACKERS',
+          attackers: batch.map(a => ({ cardId: a.cardId, target: a.target }))
+        };
+      }
 
       // Decouple PASS_PHASE control flow to progress phase and reset flags simultaneously
       if (action.type === 'PASS_PHASE') {
@@ -2207,11 +2276,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       res?.toasts.forEach(t => toast(t.message, t.kind));
 
       if (res?.shouldPause) {
-        setAiActionQueue(currentQueue.slice(index + 1));
+        setAiActionQueue(currentQueue.slice(index + consumed));
         return;
       }
 
-      runNext(index + 1, currentQueue);
+      runNext(index + consumed, currentQueue);
     };
 
     runNext(0, actionsList);
@@ -3690,6 +3759,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     const state = gameStateRef.current || gameState;
+    // 0.7.20 ZC / CR 508.1 — no priority in your own declare attackers step
+    // until the declaration is made; instants included.
+    if (!sandboxMode && declarationPending(state, 'player')) {
+      notifyRule(DECLARE_FIRST_RULE);
+      return;
+    }
     const timing = canCastNow(card, state, 'player');
     if (!timing.ok) {
       notifyRule(timing.reason);
@@ -3822,6 +3897,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     const state = gameStateRef.current || gameState;
+    if (!sandboxMode && declarationPending(state, 'player')) {
+      notifyRule(DECLARE_FIRST_RULE);
+      return;
+    }
     const timing = canCastNow(cmd, state, 'player');
     if (!timing.ok) {
       notifyRule(timing.reason);
@@ -3907,6 +3986,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const beginAbilityActivation = (card, ability, chosen = {}, needIndex = 0, manualPayment = null, targetCardId = null) => {
     setAbilityPicker(null);
     const state = gameStateRef.current || gameState;
+
+    // 0.7.20 ZC / CR 508.1 — crew, animate, pump: none of it in the declare
+    // attackers step before the declaration. The beginning of combat step is
+    // the window, and stops.js pauses there when a Vehicle or a manland could
+    // use it. Mana abilities never reach here (activatableAbilities excludes
+    // them), so tapping a land is unaffected.
+    if (!sandboxMode && declarationPending(state, 'player')) {
+      notifyRule(DECLARE_FIRST_RULE);
+      return;
+    }
 
     // Loyalty: one per walker per turn, on top of the sorcery-speed rule
     if (!sandboxMode && ability.kind === 'loyalty') {
@@ -5212,166 +5301,125 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // --- PREMIUM MTG COMBAT CORE HANDLERS ---
 
+  // 0.7.20 ZC / CR 508.1 — attackers are declared as ONE turn-based action.
+  //
+  // The Swords button now MARKS a creature (`proposedAttack`) and nothing
+  // else: no tap, no attack tax, no trigger. "Confirm Attackers" (or Next
+  // Step, or Attack with Everything) turns the marked set into the
+  // declaration through engine/attackers.js — legality, tax, tapping, the
+  // attack events in order — and stamps `attackersDeclared`, after which the
+  // step is an ordinary priority window and the marks can no longer change.
+  //
+  // Before this a three-creature attack was three declarations, each firing
+  // its trigger and opening a priority window before the next was made.
+  // Reported live (debug-2026-09-01T14-17-56, entries 1423–1439): Kefka's
+  // attack trigger resolved, and the player discarded to it, before the
+  // Thopter beside it had even been declared.
+  const declareSolveCtxFor = (side) => side === 'player' ? (st) => playerSolveCtx(st) : null;
+
+  /**
+   * Declare `entries` for `side` now, through the shared engine function.
+   * flushSync so the result (refusals, fired triggers, the new stack) is
+   * readable by the caller in the same tick — the 0.6.8 N3 reason; toasts
+   * fire outside the updater because StrictMode double-invokes it.
+   */
+  const commitAttackers = (side, entries) => {
+    recordHistory();
+    let result = null;
+    flushSync(() => {
+      setGameState(prev => {
+        result = declareAttackers(prev, side, entries, {
+          tokensData, solveCtxFor: declareSolveCtxFor(side), sandbox: sandboxMode
+        });
+        return result.state;
+      });
+    });
+    result?.refused.forEach(r => toast(r.reason, 'warn'));
+    result?.fired.forEach(n => toast(`Attack trigger: "${n}" resolves.`, 'trigger'));
+    return result;
+  };
+
+  /** The step and the once-per-combat rule, shared by every declaring surface. */
+  const declarationRefusal = (live, side) => {
+    if (sandboxMode) return null;
+    if (!canDeclareAttackersIn(live, side)) {
+      return `Attackers are declared in the declare attackers step — this is ${labelOf(live?.currentPhase)}.`;
+    }
+    if (live?.attackersDeclared) return 'Attackers have already been declared for this combat.';
+    return null;
+  };
+
   const handleDeclareAttacker = (cardId, side, walkerId = undefined) => {
     const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const live = gameStateRef.current || gameState;
+    const currentCard = live?.[fieldKey]?.find(c => c.instanceId === cardId);
+    if (!currentCard) return;
 
-    // Legality gate only when declaring (cancelling an attack is always allowed).
-    // Checked before the reducer so the refusal can raise a toast.
-    const currentCard = (gameStateRef.current || gameState)?.[fieldKey]?.find(c => c.instanceId === cardId);
-    if (currentCard && !currentCard.attacking && !sandboxMode) {
-      // 0.7.15 ZK / CR 508.1 — the STEP, before the creature. Checked first
-      // because declaring early TAPS the creature and beginCombat then discards
-      // the declaration without untapping it: the refusal has to come before
-      // any state is touched. Cancelling stays unguarded — it is inside the
-      // `!attacking` branch — so a player can always back out.
-      const live = gameStateRef.current || gameState;
-      if (!canDeclareAttackersIn(live, side)) {
-        notifyRule(`Attackers are declared in the declare attackers step — this is ${labelOf(live.currentPhase)}.`);
+    // A creature already DECLARED cannot be taken back — the declaration was
+    // one action (CR 508.1) and its tax and triggers have happened. Sandbox
+    // keeps the old untap-and-clear so a misclick there stays recoverable.
+    if (currentCard.attacking) {
+      if (!sandboxMode) {
+        notifyRule(`"${currentCard.name}" is already attacking — attackers were declared for this combat.`);
         return;
       }
-      // 0.6.3 — with the statics map, so an Equipment's granted haste counts.
-      const legality = canDeclareAttacker(currentCard, computeStatics(gameStateRef.current || gameState));
-      if (!legality.ok) {
-        notifyRule(legality.reason);
-        return;
-      }
+      recordHistory();
+      setGameState(prev => {
+        const st = computeStatics(prev);
+        return {
+          ...prev,
+          [fieldKey]: prev[fieldKey].map(c => c.instanceId === cardId
+            ? { ...c, attacking: false, attackingWalkerId: undefined, tapped: hasKeywordWithStatics(c, 'vigilance', st) ? c.tapped : false, blocking: null, blockedBy: [] }
+            : c),
+          logHistory: [...prev.logHistory, `Combat: ${side.toUpperCase()} cancels attack of "${currentCard.name}" (sandbox).`]
+        };
+      });
+      return;
     }
 
-    // 0.4.2 Y4 — attack taxes (Propaganda, Ghostly Prison). Charged per
-    // creature as it is declared, which is exactly what "for each creature
-    // they control that's attacking you" means, and is a natural fit for a UI
-    // that declares attackers one at a time. Cancelling an attack refunds
-    // nothing, because in the real rules the cost was already paid.
-    let taxPayment = null;
-    if (currentCard && !currentCard.attacking && !sandboxMode) {
-      const st = gameStateRef.current || gameState;
-      const tax = attackTaxFor(st, side === 'player' ? 'ai' : 'player');
-      if (tax > 0) {
-        const poolKey = side === 'player' ? 'playerManaPool' : 'aiManaPool';
-        const fieldK = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-        // The attacker itself is about to tap; it can't also pay for its own
-        // attack, the same reasoning `manaSourcesFor` applies to abilities.
-        const sources = (st[fieldK] || []).filter(c => c.instanceId !== cardId);
-        const cost = parseManaCost(`{${tax}}`);
-        const solveCtx = side === 'player'
-          ? playerSolveCtx(st)
-          : { battlefield: st[fieldK] || [], staticsMap: computeStatics(st) };
-        // Prefer NON-CREATURE sources. The solver is indifferent between a
-        // Forest and a Llanowar Elves, but tapping the Elves to attack with
-        // the Bears silently disables a second attacker — legal, and a
-        // terrible choice nobody would make by hand. Falls back to the full
-        // list, so this only ever changes WHICH sources pay, never whether
-        // the attack is possible.
-        const nonCreature = sources.filter(c => !/creature/i.test(c.typeLine || ''));
-        taxPayment = solveManaPayment(cost, st[poolKey], nonCreature, 0, solveCtx);
-        if (!taxPayment.ok) {
-          taxPayment = solveManaPayment(cost, st[poolKey], sources, 0, solveCtx);
+    // Marking a proposal: the step, the once-per-combat rule, then the
+    // creature. Unmarking is always allowed.
+    if (!currentCard.proposedAttack) {
+      const refusal = declarationRefusal(live, side);
+      if (refusal) {
+        notifyRule(refusal);
+        return;
+      }
+      if (!sandboxMode) {
+        // 0.6.3 — with the statics map, so an Equipment's granted haste counts.
+        const legality = canDeclareAttacker(currentCard, computeStatics(live));
+        if (!legality.ok) {
+          notifyRule(legality.reason);
+          return;
         }
-        if (!taxPayment.ok) {
-          const names = attackTaxSources(st, side === 'player' ? 'ai' : 'player')
-            .map(c => `"${c.name}"`).join(', ');
-          notifyRule(`${currentCard.name} can't attack — ${names} taxes each attacker {${tax}}, and you can't pay it.`);
+      }
+      // 0.3.0 R5: when the defender controls planeswalkers, the attacker has
+      // to say what it is attacking. Only asked when a walker is actually
+      // there, so ordinary games play exactly as before.
+      if (walkerId === undefined) {
+        const defenderField = side === 'player' ? live.aiBattlefield : live.playerBattlefield;
+        const walkers = planeswalkersOn(defenderField);
+        if (walkers.length > 0) {
+          setAttackTarget({ cardId, side, attackerName: currentCard.name, walkers });
           return;
         }
       }
     }
 
-    // 0.3.0 R5: when the defender controls planeswalkers, the attacker has to
-    // say what it is attacking. Only asked when a walker is actually there, so
-    // ordinary games play exactly as before.
-    if (walkerId === undefined && currentCard && !currentCard.attacking) {
-      const st = gameStateRef.current || gameState;
-      const defenderField = side === 'player' ? st.aiBattlefield : st.playerBattlefield;
-      const walkers = planeswalkersOn(defenderField);
-      if (walkers.length > 0) {
-        setAttackTarget({ cardId, side, attackerName: currentCard.name, walkers });
-        return;
-      }
-    }
-
     recordHistory();
-    setGameState(prev => {
-      const card = prev[fieldKey].find(c => c.instanceId === cardId);
-      if (!card) return prev;
+    setGameState(prev => toggleProposedAttacker(prev, side, cardId, walkerId));
+  };
 
-      const isNowAttacking = !card.attacking;
-      // 0.6.3 — granted vigilance counts too, or the creature an Equipment
-      // just gave vigilance to still taps when it attacks.
-      const hasVigilance = hasKeywordWithStatics(card, 'vigilance', computeStatics(prev));
-      
-      const updatedField = prev[fieldKey].map(c => {
-        if (c.instanceId === cardId) {
-          let nextTapped = c.tapped;
-          if (isNowAttacking && !hasVigilance) {
-            nextTapped = true;
-          } else if (!isNowAttacking && !hasVigilance) {
-            // Restore tap state if cancelling attack in sandbox
-            nextTapped = false;
-          }
-          return {
-            ...c,
-            attacking: isNowAttacking,
-            attackingWalkerId: isNowAttacking ? (walkerId || undefined) : undefined,
-            tapped: nextTapped,
-            blocking: null,
-            blockedBy: []
-          };
-        }
-        return c;
-      });
-
-      const actionStr = isNowAttacking ? 'declares attacking' : 'cancels attack of';
-      const defenderField = side === 'player' ? prev.aiBattlefield : prev.playerBattlefield;
-      const walkerName = walkerId
-        ? (defenderField || []).find(c => c.instanceId === walkerId)?.name
-        : null;
-
-      const taxLogs = [];
-      let taxedField = updatedField;
-      let taxedPool = prev[side === 'player' ? 'playerManaPool' : 'aiManaPool'];
-      // 0.4.2 Y4 — spend the attack tax. Mana is conserved (rule 6a): the
-      // solver told us what CAN pay and what that COSTS, and both halves are
-      // applied here — sources tapped, pool debited by poolSpend, leftover
-      // returned.
-      if (taxPayment?.ok) {
-        const tappedIds = new Set((taxPayment.tapPlan || []).map(t => t.instanceId));
-        taxedField = updatedField.map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-        const pool = { ...taxedPool };
-        MANA_COLORS.forEach(color => {
-          pool[color] = Math.max(0, (pool[color] || 0) - (taxPayment.poolSpend?.[color] || 0)) + (taxPayment.leftover?.[color] || 0);
-        });
-        taxedPool = pool;
-        if ((taxPayment.tapPlan || []).length > 0) {
-          taxLogs.push(`[Attack tax] ${side.toUpperCase()} taps ${taxPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to attack with "${card.name}".`);
-        } else {
-          taxLogs.push(`[Attack tax] ${side.toUpperCase()} pays the attack tax for "${card.name}".`);
-        }
-      }
-
-      let next = {
-        ...prev,
-        [fieldKey]: taxedField,
-        [side === 'player' ? 'playerManaPool' : 'aiManaPool']: taxedPool,
-        logHistory: [...prev.logHistory,
-          `Combat: ${side.toUpperCase()} ${actionStr} "${card.name}"${walkerName ? ` → attacking "${walkerName}"` : ''}`,
-          ...taxLogs]
-      };
-      // 0.7.3 review — the 11th applier site. The player-side tax solve goes
-      // through playerSolveCtx, whose second pass can stamp a Treasure; a
-      // stamped entry left un-consumed here was FREE tax mana every combat.
-      if (taxPayment?.ok) {
-        next = applyTapPlanSacrifices(next, taxPayment.tapPlan, side, { tokensData });
-      }
-      // 'attack' event on a fresh declaration (not on cancel)
-      if (isNowAttacking) {
-        const attacker = updatedField.find(c => c.instanceId === cardId);
-        const res = emitEvent(next, { type: 'attack', controller: side, subject: attacker }, { tokensData });
-        next = res.state;
-        res.fired.forEach(n => toast(`Attack trigger: "${n}" resolves.`, 'trigger'));
-      }
-      return next;
-    });
+  /** The marked set becomes the declaration — with nothing marked, "no attackers". */
+  const handleConfirmAttackers = (side) => {
+    const live = gameStateRef.current || gameState;
+    const refusal = declarationRefusal(live, side);
+    if (refusal) {
+      notifyRule(refusal);
+      return;
+    }
+    commitAttackers(side, proposedAttackers(live, side)
+      .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId })));
   };
 
   const handleBlockAttacker = (blockerId, attackerId) => {
@@ -5975,88 +6023,53 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setActiveBlockingCreatureId(null);
   };
 
+  // "Attack with everything": every creature that could legally attack,
+  // declared in one action. A walker on the other side is not aimed at from
+  // here — mark creatures individually to attack a planeswalker.
   const handleDeclareAllAttackers = (side) => {
-    // 0.7.15 ZK / CR 508.1 — the same rule the per-card path gets. This panel is
-    // wrapped only in `isCombatStep`, so beginCombat, declareBlockers,
-    // combatDamage and endCombat all reached it — four steps in which a mass
-    // declaration taps the whole board and is then discarded.
     const live = gameStateRef.current || gameState;
-    if (!sandboxMode && !canDeclareAttackersIn(live, side)) {
-      notifyRule(`Attackers are declared in the declare attackers step — this is ${labelOf(live.currentPhase)}.`);
+    const refusal = declarationRefusal(live, side);
+    if (refusal) {
+      notifyRule(refusal);
       return;
     }
-    recordHistory();
-    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-    setGameState(prev => {
-      // 0.6.3 — one statics map for the whole sweep: granted haste decides who
-      // is viable, granted vigilance decides who stays untapped.
-      const declareStatics = computeStatics(prev);
-      const newlyDeclared = [];
-      const updatedField = prev[fieldKey].map(c => {
-        if (!c.attacking && canDeclareAttacker(c, declareStatics).ok) {
-          const declared = {
-            ...c,
-            attacking: true,
-            tapped: hasKeywordWithStatics(c, 'vigilance', declareStatics) ? c.tapped : true,
-            blocking: null,
-            blockedBy: []
-          };
-          newlyDeclared.push(declared);
-          return declared;
-        }
-        return c;
-      });
-
-      // 0.6.3 — say what actually happened. "Declares ALL viable creatures as
-      // attackers" was logged unconditionally, so a board with nothing able to
-      // swing printed a confident line and changed nothing: the debug log for
-      // the Lightning Greaves bug shows it three times in a row with no
-      // attacker ever declared, which is what made the bug look like a UI
-      // freeze instead of a refused declaration.
-      const logs = [...prev.logHistory, newlyDeclared.length > 0
-        ? `Combat: ${side.toUpperCase()} declares ALL viable creatures as attackers: ${newlyDeclared.map(c => `"${c.name}"`).join(', ')}.`
-        : `Combat: ${side.toUpperCase()} has no creature able to attack right now.`];
-
-      let next = {
-        ...prev,
-        [fieldKey]: updatedField,
-        logHistory: logs
-      };
-      newlyDeclared.forEach(attacker => {
-        const res = emitEvent(next, { type: 'attack', controller: side, subject: attacker }, { tokensData });
-        next = res.state;
-        res.fired.forEach(n => toast(`Attack trigger: "${n}" resolves.`, 'trigger'));
-      });
-      return next;
-    });
+    // 0.6.3 — say what actually happened rather than declaring nothing with
+    // a confident line: a board with nothing able to swing is a refusal, not
+    // a declaration of no attackers.
+    const entries = viableAttackers(live, side).map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId }));
+    if (entries.length === 0) {
+      notifyRule(`${side === 'player' ? 'You have' : 'The AI has'} no creature able to attack right now.`);
+      return;
+    }
+    commitAttackers(side, entries);
   };
 
   const handleClearAttackers = (side) => {
-    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const live = gameStateRef.current || gameState;
+    if (live?.attackersDeclared && !sandboxMode) {
+      notifyRule('Attackers have already been declared for this combat — a declaration cannot be withdrawn.');
+      return;
+    }
+    recordHistory();
     setGameState(prev => {
-      const logs = [...prev.logHistory, `Combat: ${side.toUpperCase()} clears all declared attackers.`];
-      const clearStatics = computeStatics(prev);
-      const updatedField = prev[fieldKey].map(c => {
-        if (c.attacking) {
-          // 0.6.3 — the same answer the DECLARE path uses. This was a raw
-          // substring on the rules text, so it fired on any card that merely
-          // mentions the word and missed every granted vigilance.
-          const hasVigilance = hasKeywordWithStatics(c, 'vigilance', clearStatics);
-          return {
-            ...c,
-            attacking: false,
-            tapped: hasVigilance ? c.tapped : false,
-            blocking: null,
-            blockedBy: []
-          };
-        }
-        return c;
-      });
-
+      const next = clearProposedAttackers(prev, side);
+      if (!sandboxMode) return next;
+      // Sandbox: declared attackers come back too, untapping the non-vigilant
+      // (0.6.3 — vigilance through statics, the same answer the declare path
+      // uses).
+      const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      if (!(next[fieldKey] || []).some(c => c.attacking)) return next;
+      const clearStatics = computeStatics(next);
       return {
-        ...prev,
-        [fieldKey]: updatedField,
-        logHistory: logs
+        ...next,
+        [fieldKey]: next[fieldKey].map(c => c.attacking
+          ? {
+            ...c, attacking: false, attackingWalkerId: undefined,
+            tapped: hasKeywordWithStatics(c, 'vigilance', clearStatics) ? c.tapped : false,
+            blocking: null, blockedBy: []
+          }
+          : c),
+        logHistory: [...next.logHistory, `Combat: ${side.toUpperCase()} clears all declared attackers (sandbox).`]
       };
     });
   };
@@ -6187,8 +6200,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // — the board —
       activate: (name) => handlePlayerActivateAbility(find(name, 'playerBattlefield')),
       tap: (name) => handleCardTapToggle(find(name, 'playerBattlefield').instanceId, 'player'),
-      attack: (...names) => names.forEach(n =>
-        handleDeclareAttacker(find(n, 'playerBattlefield').instanceId, 'player')),
+      // 0.7.20 ZC — `attack` declares the named creatures as ONE declaration
+      // (what a driver means by it); `mark` is the Swords button, and
+      // `confirmAttackers` the panel's confirm.
+      attack: (...names) => {
+        const live = gameStateRef.current || gameState;
+        const refusal = declarationRefusal(live, 'player');
+        if (refusal) { notifyRule(refusal); return; }
+        commitAttackers('player', names.map(n => ({ cardId: find(n, 'playerBattlefield').instanceId })));
+      },
+      mark: (name) => handleDeclareAttacker(find(name, 'playerBattlefield').instanceId, 'player'),
+      confirmAttackers: () => handleConfirmAttackers('player'),
       block: (blocker, attacker) => handleBlockAttacker(
         find(blocker, 'playerBattlefield').instanceId,
         find(attacker, 'aiBattlefield').instanceId),
@@ -7333,52 +7355,99 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   </span>
                 </div>
                 <p style={{ fontSize: '0.72rem', color: '#cbd5e1', margin: 0, lineHeight: '1.4' }}>
-                  {activePlayer === 'player' 
-                    ? "Declare your attackers! Click a creature's Swords button to toggle attack. Once attackers are set, let the AI block or resolve damage."
+                  {activePlayer === 'player'
+                    ? (gameState?.attackersDeclared && !sandboxMode
+                      ? "Attackers are declared. Cast an instant now if you want to, then let the AI block and resolve damage."
+                      : normalizeStep(currentPhase) === 'beginCombat' && !sandboxMode
+                        ? "Beginning of combat — the last moment to crew a Vehicle or animate a land before attackers are declared. Next Step opens the declaration."
+                        : "Choose your attackers: click a creature's Swords button to mark it, then Confirm. Nothing taps and no attack trigger fires until you confirm (CR 508.1).")
                     : "The AI is attacking! Click the Shield buttons on your creatures to declare blocker assignments."}
                 </p>
                 
                 {/* Action buttons list */}
                 <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
                   {activePlayer === 'player' ? (
-                    <>
-                      <button
-                        onClick={() => handleDeclareAllAttackers('player')}
-                        style={{
-                          background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-                          border: 'none',
-                          color: 'white',
-                          borderRadius: '8px',
-                          padding: '6px 12px',
-                          fontSize: '0.7rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          boxShadow: '0 0 10px rgba(239, 68, 68, 0.3)'
-                        }}
-                      >
-                        <Swords size={12} />
-                        Declare All Attackers
-                      </button>
-                      
-                      <button
-                        onClick={() => handleClearAttackers('player')}
-                        style={{
-                          background: 'rgba(255, 255, 255, 0.05)',
-                          border: '1px solid rgba(255, 255, 255, 0.1)',
-                          color: '#e2e8f0',
-                          borderRadius: '8px',
-                          padding: '6px 12px',
-                          fontSize: '0.7rem',
-                          fontWeight: 700,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Clear Attackers
-                      </button>
-                    </>
+                    gameState?.attackersDeclared && !sandboxMode ? (
+                      <span style={{
+                        fontSize: '0.68rem', fontWeight: 700, color: '#fca5a5',
+                        border: '1px solid rgba(239, 68, 68, 0.35)', borderRadius: '8px', padding: '5px 10px'
+                      }}>
+                        Attackers declared — {(gameState?.playerBattlefield || []).filter(c => c.attacking).length} attacking
+                      </span>
+                    ) : normalizeStep(currentPhase) !== 'declareAttackers' && !sandboxMode ? (
+                      // beginCombat: the buttons would only be refused here
+                      // (0.7.15 ZK's step gate); say what the step is for instead.
+                      <span style={{ fontSize: '0.68rem', fontWeight: 700, color: '#94a3b8', padding: '5px 0' }}>
+                        Attackers are declared in the next step.
+                      </span>
+                    ) : (
+                      <>
+                        {/* 0.7.20 ZC — the declaration is one action: the marked
+                            set, confirmed. With nothing marked this is "no
+                            attackers", which is also a declaration (CR 508.1). */}
+                        <button
+                          onClick={() => handleConfirmAttackers('player')}
+                          id="btn-confirm-attackers"
+                          style={{
+                            background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+                            border: 'none',
+                            color: 'white',
+                            borderRadius: '8px',
+                            padding: '6px 12px',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            boxShadow: '0 0 10px rgba(239, 68, 68, 0.3)'
+                          }}
+                        >
+                          <Swords size={12} />
+                          {(() => {
+                            const n = (gameState?.playerBattlefield || []).filter(c => c.proposedAttack && !c.attacking).length;
+                            return n > 0 ? `Confirm Attackers (${n})` : 'No Attackers';
+                          })()}
+                        </button>
+
+                        <button
+                          onClick={() => handleDeclareAllAttackers('player')}
+                          id="btn-attack-all"
+                          style={{
+                            background: 'rgba(239, 68, 68, 0.12)',
+                            border: '1px solid rgba(239, 68, 68, 0.4)',
+                            color: '#fca5a5',
+                            borderRadius: '8px',
+                            padding: '6px 12px',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <Swords size={12} />
+                          Attack with Everything
+                        </button>
+
+                        <button
+                          onClick={() => handleClearAttackers('player')}
+                          style={{
+                            background: 'rgba(255, 255, 255, 0.05)',
+                            border: '1px solid rgba(255, 255, 255, 0.1)',
+                            color: '#e2e8f0',
+                            borderRadius: '8px',
+                            padding: '6px 12px',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Clear Marks
+                        </button>
+                      </>
+                    )
                   ) : (
                     <>
                       <button
@@ -8525,7 +8594,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   Stop at step
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                  {['main1', 'declareAttackers', 'declareBlockers', 'combatDamage', 'main2', 'end'].map(step => (
+                  {['main1', 'beginCombat', 'declareAttackers', 'declareBlockers', 'combatDamage', 'main2', 'end'].map(step => (
                     <button
                       key={step}
                       onClick={() => toggleStepStop(step)}
@@ -9265,6 +9334,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             canCast: (c) => {
               const live = gameStateRef.current || gameState;
               if (!castableFromExile(c, live, 'player')) return false;
+              if (!sandboxMode && declarationPending(live, 'player')) return false;
               // 0.6.2 G1 — a land is PLAYED, never cast, so canCastNow is the
               // wrong question for it. The land-drop limit and the whose-turn
               // rule are handlePlayerPlayLand's to enforce, and it refuses out

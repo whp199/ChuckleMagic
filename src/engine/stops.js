@@ -11,7 +11,7 @@
 // as opinionated as we like without ever making an illegal game state.
 
 import { normalizeStep } from './phases';
-import { canRespond } from './priority';
+import { canRespond, respondableOptions } from './priority';
 
 /**
  * Does `side` have a decision here that is NOT a spell?
@@ -48,7 +48,16 @@ export const hasTurnBasedAction = (state, side) => {
   if ((state?.stack || []).length > 0) return false;
 
   if (isActive && (step === 'main1' || step === 'main2')) return true;
-  if (isActive && step === 'declareAttackers') return true;
+  // 0.7.20 ZC / CR 508.1 — the PLAYER's declare-attackers window is a
+  // turn-based one only until the declaration is made; after it the step is
+  // an ordinary priority window (instants after attackers are declared, the
+  // classic combat-trick moment), stopped by the step's own setting and
+  // `canRespond` like any other. The AI's side keeps the old answer on
+  // purpose: its action queue owns the whole step — it declares through
+  // DECLARE_ATTACK actions and closes with PASS_PHASE — and flipping this
+  // mid-queue would let the loop pass for the AI while it is still deciding
+  // (architecture rule 10a).
+  if (isActive && step === 'declareAttackers') return side === 'ai' || !state?.attackersDeclared;
   if (!isActive && step === 'declareBlockers') {
     const attackers = state?.activePlayer === 'player' ? state?.playerBattlefield : state?.aiBattlefield;
     return (attackers || []).some(c => c.attacking);
@@ -177,7 +186,40 @@ export const shouldStop = (state, side, settings) => {
     return { stop: false, reason: `${step} on the opponent's turn — nothing to respond to` };
   }
 
+  // 0.7.20 ZC — the one step whose default stop is off and whose window
+  // matters most often: beginning of combat is the LAST moment to crew a
+  // Vehicle or animate a land that is going to attack (CR 508.1 — nobody has
+  // priority in the declare attackers step until the declaration is made).
+  // Arena stops here for exactly these two cases; so do we, without the
+  // player having to know to set it. `canRespond` above already proved the
+  // ability is affordable, so this never produces an empty prompt.
+  if (step === 'beginCombat' && state.activePlayer === side && !stops.steps[step]) {
+    const prep = combatPrepOptions(state, side);
+    if (prep.length > 0) {
+      const { card, ability } = prep[0];
+      return { stop: true, reason: `"${card.name}" can be ${ability.keyword === 'crew' ? 'crewed' : 'animated'} before attackers are declared` };
+    }
+  }
+
   return stops.steps[step]
     ? { stop: true, reason: `stop set for ${step}` }
     : { stop: false, reason: `no stop set for ${step}` };
+};
+
+/**
+ * 0.7.20 ZC — the affordable abilities on `side`'s board that turn a
+ * non-creature into an attacker: a Vehicle's crew, a land's (or other
+ * permanent's) "becomes a creature" activation. Read off `respondableOptions`
+ * so affordability, targets and timing are the priority module's answer and
+ * not a second copy here. A permanent that is ALREADY a creature (a Vehicle
+ * crewed in main phase 1, a land animated there) is left out: its window has
+ * been used.
+ */
+export const combatPrepOptions = (state, side) => {
+  const { abilities } = respondableOptions(state, side);
+  return abilities.filter(({ card, ability }) => {
+    if (/creature/i.test(card?.typeLine || '')) return false;
+    if (ability?.keyword === 'crew') return true;
+    return (ability?.effects || []).some(e => e.kind === 'animateSelf');
+  });
 };

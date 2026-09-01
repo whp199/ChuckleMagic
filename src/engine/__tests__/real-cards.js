@@ -760,6 +760,20 @@ export const REAL_CARDS = {
       "Cycling"
     ],
     "cmc": 0
+  },
+  // 0.7.20 — not in .scryfall-cache (the deck loader resolves this printing
+  // by its flavor name). Copied from the card data the app itself fetched,
+  // as captured in the debug log of the game that reported the bug; not
+  // typed from memory.
+  "kefka, court mage // kefka, ruler of ruin": {
+    "name": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+    "type_line": "Legendary Creature — Human Wizard",
+    "oracle_text": "Whenever Kefka enters or attacks, each player discards a card. Then you draw a card for each card type among cards discarded this way.\n{8}: Each opponent sacrifices a permanent of their choice. Transform Kefka. Activate only as a sorcery.",
+    "mana_cost": "{2}{U}{B}{R}",
+    "keywords": [],
+    "cmc": 5,
+    "power": "4",
+    "toughness": "5"
   }
 };
 

@@ -93,6 +93,20 @@ export const canDeclareAttackersIn = (state, side) =>
   state?.activePlayer === side;
 
 /**
+ * 0.7.20 ZC / CR 508.1 — is `side`'s declaration of attackers still owed?
+ *
+ * The declare attackers step opens with a turn-based action, and nobody
+ * receives priority until it has happened. `attackersDeclared` is stamped by
+ * engine/attackers.js when the declaration is made (with attackers or with
+ * none) and cleared by `progressPhase` on entering the next combat. While
+ * this answers true the active player's casts and activations are refused
+ * (engine/attackers.js DECLARE_FIRST_RULE) and the priority loop holds the
+ * window as a turn-based one (engine/stops.js).
+ */
+export const declarationPending = (state, side) =>
+  canDeclareAttackersIn(state, side) && !state?.attackersDeclared;
+
+/**
  * Whether a step can tick past on its own, because nobody has a decision to
  * make in it.
  *

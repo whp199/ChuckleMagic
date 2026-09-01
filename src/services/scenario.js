@@ -167,6 +167,13 @@ export const loadScenario = async (spec) => {
     stack: [],
     currentPhase: phase,
     activePlayer,
+    // 0.7.20 ZC — a scenario that places attackers on the active side has,
+    // by construction, already made the declaration (CR 508.1); without the
+    // stamp the step would still owe its turn-based action and refuse every
+    // instant the scenario was built to test.
+    attackersDeclared: (spec[activePlayer]?.battlefield || []).some(entry =>
+      entry && typeof entry === 'object' && entry.attacking === true),
+    ...(spec.attackersDeclared !== undefined ? { attackersDeclared: !!spec.attackersDeclared } : {}),
     // `priority: null` is legal and meaningful (untap grants none, CR 117.5),
     // so only an ABSENT key defaults to the active player.
     priorityPlayer: 'priority' in spec ? spec.priority : activePlayer,

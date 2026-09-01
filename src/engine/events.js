@@ -472,6 +472,13 @@ const observesAttack = (listener, listenerController, event) => {
     const m = c.match(/^whenever\s+(?:one or more\s+)?(?:another\s+|a\s+)?[\w' -]{0,25}?creatures?\s+(you control\s+)?attacks?\b/i);
     if (!m) return false;
     if (m[1] && event.controller !== listenerController) return false;
+    // 0.7.20 ZC — "one or more creatures attack" is ONE trigger per
+    // declaration (CR 508.2, and the reminder text on every such card). The
+    // declaration now arrives as a batch of attack events stamped with their
+    // position; the batch wording listens to the first only. Before this,
+    // attackers were declared one click at a time and the question could not
+    // even be asked.
+    if (/^whenever\s+one or more/i.test(c) && (event.batchIndex || 0) > 0) return false;
     return true;
   });
 };

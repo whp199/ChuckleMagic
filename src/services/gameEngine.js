@@ -407,18 +407,26 @@ export const progressPhase = (state) => {
   // then this block restored the incoming active player's from the pre-cleanup
   // copy. Found by 0.3.2 T3, whose control reversion was being reverted.
   if (nextPhaseName === 'beginCombat') {
+    // 0.7.20 ZC — a proposal that never became a declaration dies with the
+    // combat it was made for, and the declaration flag resets so the NEXT
+    // declare attackers step owes its turn-based action again (CR 508.1).
     updatedState.playerBattlefield = (updatedState.playerBattlefield || []).map(card => ({
       ...card,
       attacking: false,
+      proposedAttack: false,
+      proposedWalkerId: undefined,
       blocking: null,
       blockedBy: []
     }));
     updatedState.aiBattlefield = (updatedState.aiBattlefield || []).map(card => ({
       ...card,
       attacking: false,
+      proposedAttack: false,
+      proposedWalkerId: undefined,
       blocking: null,
       blockedBy: []
     }));
+    updatedState.attackersDeclared = false;
     newLogs.push("System: Initialized combat field. Declare attackers and blockers.");
   }
 
