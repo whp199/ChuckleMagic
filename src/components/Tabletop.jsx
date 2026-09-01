@@ -2726,6 +2726,32 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           ...(req.tapped ? { tapped: true } : {})
         }));
         if (backIds.length) notes.push(`${backIds.length} chosen card(s) return${req.tapped ? ' tapped' : ''}`);
+      } else if (req.action === 'tapForPump') {
+        // 0.7.19 — Myr Battlesphere: tap the chosen Myr, pump the attacker
+        // +N/+0, deal N to whatever it is attacking. Damage goes through the
+        // compiled emitter's own vocabulary (damage-tagged CHANGE_LIFE /
+        // DAMAGE_CREATURE at the walker) so the CR 614.6 layer applies.
+        picked.forEach(c => muts.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: true }));
+        const n = picked.length;
+        const pump = n * (req.rider?.pumpPer ?? 1);
+        const dmg = n * (req.rider?.damagePer ?? 1);
+        const attackerAlive = req.rider?.attackerId &&
+          [...(prev.playerBattlefield || []), ...(prev.aiBattlefield || [])]
+            .some(c => c.instanceId === req.rider.attackerId);
+        if (attackerAlive && pump > 0) {
+          muts.push({ type: 'GRANT_TEMP', cardIds: [req.rider.attackerId], tempPower: pump, tempToughness: 0 });
+        }
+        if (dmg > 0) {
+          const liveAttacker = [...(prev.playerBattlefield || []), ...(prev.aiBattlefield || [])]
+            .find(c => c.instanceId === req.rider?.attackerId);
+          const srcSnap = { name: req.sourceCardName, typeLine: liveAttacker?.typeLine || '', instanceId: req.rider?.attackerId };
+          muts.push(req.rider?.walkerId
+            ? { type: 'DAMAGE_CREATURE', cardId: req.rider.walkerId, amount: dmg, sourceName: req.sourceCardName,
+                sourceCard: srcSnap, sourceSide: 'player' }
+            : { type: 'CHANGE_LIFE', target: 'ai', amount: -dmg, isDamage: true,
+                sourceCard: srcSnap, sourceSide: 'player' });
+        }
+        notes.push(`tapped — "${req.sourceCardName}" gets +${pump}/+0 and deals ${dmg} damage`);
       } else if (req.action === 'destroy') {
         picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' }));
         notes.push('destroyed');

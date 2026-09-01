@@ -25,7 +25,8 @@ import {
   soleGraveyardGate, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, countXPermanents, sacrificePool, sacrificeCountFor,
-  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition
+  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
+  soleTapXPump
 } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
@@ -1230,6 +1231,77 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI chooses your "${pick.name}" — destroyed.`] },
         [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' }],
         controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.7.19 — the tap-X pump (Myr Battlesphere): "you may tap X untapped Myr
+  // you control. If you do, this creature gets +X/+0 until end of turn and
+  // deals X damage to the player or planeswalker it's attacking." Reported
+  // live: the enactor tapped all four Myr on the player's behalf. The player
+  // now picks 0..N on the cardPick channel; the AI taps everything (the
+  // payoff is why the card attacks). Damage goes through the SAME vocabulary
+  // as the compiled damage emitter — a damage-tagged CHANGE_LIFE or
+  // DAMAGE_CREATURE at the walker — so the CR 614.6 layer sees it.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const txAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: item.triggerContext.subjectController || controller,
+      subject: original, state
+    });
+    const txAbility = txAbilities.find(a => soleTapXPump(a) && decisionServedTrigger(a));
+    if (txAbility) {
+      const shape = soleTapXPump(txAbility);
+      const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      const want = String(shape.filter || '').toLowerCase();
+      // The filter word narrows by type line ("Myr"); a word matching nothing
+      // yields an empty pool and an honest nothing-to-tap resolution.
+      const pool = (state[fieldKey] || []).filter(c => !c.tapped &&
+        String(c.typeLine || '').toLowerCase().includes(want));
+      if (pool.length === 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no untapped ${shape.filter} to tap — the ability does nothing.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      const liveAttacker = (state[fieldKey] || []).find(c => c.instanceId === original.instanceId);
+      const walkerId = liveAttacker?.attackingWalkerId || null;
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: 'playerBattlefield',
+            candidateIds: pool.map(c => c.instanceId),
+            count: pool.length, min: 0, action: 'tapForPump',
+            rider: {
+              attackerId: original.instanceId, sourceId: original.instanceId,
+              pumpPer: shape.pumpPer, damagePer: shape.damagePer,
+              ...(walkerId ? { walkerId } : {})
+            },
+            label: `tap up to ${pool.length} untapped ${shape.filter} — "${original.name}" gets +1/+0 and deals 1 damage to the defender per ${shape.filter} tapped (0 is a fine answer)`,
+            sourceCardName: original.name
+          }]
+        };
+      }
+      // AI: tap the whole pool.
+      const n = pool.length;
+      const opponentSide = controller === 'player' ? 'ai' : 'player';
+      const muts = [
+        ...pool.map(c => ({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: true })),
+        { type: 'GRANT_TEMP', cardIds: [original.instanceId], tempPower: n * shape.pumpPer, tempToughness: 0 },
+        walkerId
+          ? { type: 'DAMAGE_CREATURE', cardId: walkerId, amount: n * shape.damagePer, sourceName: original.name,
+              sourceCard: { name: original.name, typeLine: original.typeLine || '', instanceId: original.instanceId },
+              sourceSide: controller }
+          : { type: 'CHANGE_LIFE', target: opponentSide, amount: -(n * shape.damagePer), isDamage: true,
+              sourceCard: { name: original.name, typeLine: original.typeLine || '', instanceId: original.instanceId },
+              sourceSide: controller }
+      ];
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI taps ${n} ${shape.filter} — +${n * shape.pumpPer}/+0 and ${n * shape.damagePer} damage to the defender.`] },
+        muts, controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }

@@ -2726,6 +2726,15 @@ const parseSentence = (sentence, depth = 0) => {
   if (payGateDiscard) {
     return [{ kind: 'payGate', discard: toCount(payGateDiscard[1]) ?? 1, raw: sentence }];
   }
+  // 0.7.19 — "you may tap X untapped Myr you control" (Myr Battlesphere).
+  // A tap-your-own-permanents COST whose X the CONTROLLER chooses; rung-only
+  // (the resolution rung opens a picker for the player, taps everything for
+  // the AI), so every generic emitter still refuses it. Checked before the
+  // may-handler, which would otherwise eat the sentence as unparsed.
+  const tapXOfYours = sentence.match(/^(?:you\s+)?may\s+tap\s+(x)\s+untapped\s+([a-z][\w' -]*?)s?\s+you\s+control\.?$/i);
+  if (tapXOfYours) {
+    return [{ kind: 'tapXOfYours', amount: 'X', filter: tapXOfYours[2].trim(), optional: true, raw: sentence }];
+  }
   const ifYouDo = sentence.match(/^if you do,\s*(.+)$/i);
   if (ifYouDo) {
     const then = parseSentence(deconjugate(ifYouDo[1].trim()), depth + 1);
@@ -3872,7 +3881,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'exileTopTargetX', 'exileTopDamageX', 'castExiledFreeX',
   'exileTopSelf', 'playExiledWindow',
   'lookTopN', 'takeLooked', 'bottomRest',
-  'rollDice',
+  'rollDice', 'tapXOfYours',
   // 0.7.7 O3 — the graveyard recursions, which have said so in prose since
   // 0.3.1 S3 and were never on the list: "toMutations deliberately emits
   // nothing and the registry entry in effects.js services the choice". Stated
@@ -4171,6 +4180,28 @@ export const solePayGateShape = (ability) => {
   if (pre.some(undeliverable)) return null;
   if ((rest[0].then || []).some(undeliverable)) return null;
   return { pre, gate: effects[gi], then: rest[0].then || [] };
+};
+
+/**
+ * 0.7.19 — Myr Battlesphere's attack shape: exactly [tapXOfYours (amount X),
+ * ifYouDo] where the payoff raw is the printed "+X/+0 … deals X damage to the
+ * player or planeswalker it's attacking" pump-and-burn. The pump half is
+ * swallowed into the damage atom's raw by the template (verified on the real
+ * oracle text), so the shape authenticates against the RAW and the serving
+ * rung supplies pumpPer/damagePer = 1 itself. Anything else — a different
+ * payoff, an extra atom — is null and the enactor keeps the card.
+ */
+export const soleTapXPump = (ability) => {
+  if (ability?.kind !== 'triggered') return null;
+  const effects = ability?.effects || [];
+  if (effects.length !== 2) return null;
+  const [tap, gate] = effects;
+  if (tap.kind !== 'tapXOfYours' || String(tap.amount).toUpperCase() !== 'X') return null;
+  if (gate.kind !== 'ifYouDo') return null;
+  if (!/gets \+x\/\+0 until end of turn and deals x damage to the player or planeswalker (?:it's|it is) attacking/i
+    .test(String(gate.raw || ''))) return null;
+  if (!tap.filter) return null;
+  return { filter: tap.filter, pumpPer: 1, damagePer: 1 };
 };
 
 /**
@@ -4724,6 +4755,10 @@ export const decisionServedTrigger = (ability) => {
   if (soleVillainous(ability)) return true;
   if (soleGraveyardGate(ability)) return true;
   if (soleGyToHandLesser(ability)) return true;
+  // 0.7.19 — the tap-X pump (Myr Battlesphere): the rung opens a picker for
+  // the player, taps everything for the AI. Taught here in the same commit
+  // as the rung — this is the shared answer coverage-report consumes.
+  if (soleTapXPump(ability)) return true;
   // E12b review — narrowed to the member a TRIGGER rung actually serves.
   // soleImpulseExile grew a second member (the spell's own X), and a bare
   // truthy check here claimed it as decision-served while nothing served
