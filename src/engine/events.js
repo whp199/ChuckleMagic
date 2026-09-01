@@ -1086,8 +1086,8 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
 // registry batch passes `extraCopies` into fireTriggers. The interventions
 // rung is the one deliberate exception — a pay/decline choice is not a
 // re-applicable mutation list — and says so at its site.
-const applyTriggerTimes = (state, listener, side, mutations, ctx) => {
-  const times = 1 + extraTriggerTimes(state, listener, side);
+const applyTriggerTimes = (state, listener, side, mutations, ctx, event = null) => {
+  const times = 1 + extraTriggerTimes(state, listener, side, event);
   let out = state;
   for (let i = 0; i < times; i++) {
     // resolvingCard must be absent: the listener already sits where it belongs
@@ -1102,7 +1102,7 @@ const applyTriggerTimes = (state, listener, side, mutations, ctx) => {
 // Each copy is its own object with its own instanceId, or React keys collide
 // and the second one is invisible.
 const stackTriggerCopies = (state, entry, listener, side, event) => {
-  const copies = 1 + extraTriggerTimes(state, listener, side);
+  const copies = 1 + extraTriggerTimes(state, listener, side, event);
   // 0.7.6 V3 — name the ability that fired, when the answer is unambiguous.
   // This funnel already holds everything matchTriggeredAbilities needs,
   // including the live counters that make abilityIsLive pick exactly one
@@ -1142,7 +1142,7 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
   // raise (a token entering, a creature dying) cannot re-fire a once-per-turn
   // ability in the same resolution.
   const stamped = stampOncePerTurn(state, listener, side, matchTriggeredAbilities(listener, event.type, matchCtx));
-  return applyTriggerTimes(stamped, listener, side, mutations, ctx);
+  return applyTriggerTimes(stamped, listener, side, mutations, ctx, event);
 };
 
 export const emitEvent = (state, event, ctx = {}) => {
@@ -1172,7 +1172,7 @@ export const emitEvent = (state, event, ctx = {}) => {
       const mutations = fireTriggers(event.type, {
         battlefield: field, controller, card, damage: event.payload?.damage
       });
-      updated = applyTriggerTimes(updated, card, controller, mutations, ctx);
+      updated = applyTriggerTimes(updated, card, controller, mutations, ctx, event);
       fired.push(card.name);
     } else if (matchesPatterns(entry, card)) {
       const compiled = applyCompiledTriggers(updated, card, controller, event, ctx);
@@ -1214,7 +1214,7 @@ export const emitEvent = (state, event, ctx = {}) => {
         // A registry entry's `when` filter may decline this event; only a
         // non-empty mutation list counts as the trigger actually firing
         if (mutations.length > 0) {
-          updated = applyTriggerTimes(updated, subject, controller, mutations, ctx);
+          updated = applyTriggerTimes(updated, subject, controller, mutations, ctx, event);
           fired.push(subject.name);
         }
       } else if (entry.selfMatches && entry.selfMatches(subject) &&
@@ -1346,7 +1346,7 @@ export const emitEvent = (state, event, ctx = {}) => {
             damage: event.payload?.damage
           });
           if (mutations.length > 0) {
-            updated = applyTriggerTimes(updated, listener, side, mutations, ctx);
+            updated = applyTriggerTimes(updated, listener, side, mutations, ctx, event);
             fired.push(listener.name);
           }
         } else if (entry.observes(listener, side, event)) {
@@ -1385,14 +1385,14 @@ export const emitEvent = (state, event, ctx = {}) => {
   // replaced listener contributes 1 + extra to its entry's copies.
   const mutations = fireTriggers(event.type, {
     battlefield: scanField, controller,
-    extraCopies: (c) => extraTriggerTimes(updated, c, controller)
+    extraCopies: (c) => extraTriggerTimes(updated, c, controller, event)
   });
   const scanRegistered = scanField.filter(c => hasRegisteredTrigger(event.type, c));
   fired.push(...new Set(scanRegistered.map(c => c.name)));
   if (mutations.length > 0) {
     updated = applyMutations(updated, mutations, controller, { ...ctx, resolvingCard: null });
     scanRegistered
-      .filter(c => extraTriggerTimes(updated, c, controller) > 0)
+      .filter(c => extraTriggerTimes(updated, c, controller, event) > 0)
       .forEach(c => {
         updated = { ...updated, logHistory: [...updated.logHistory, `[Replacement] "${c.name}" triggers an additional time.`] };
       });

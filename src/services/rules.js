@@ -343,6 +343,10 @@ export const getManaProduction = (card, ctx = {}) => {
     return { options: [{ bundle: { ...emptyBundle(), [transformed.manaGrant]: 1 }, cost: 0 }], usableWhileSick: true };
   }
   const typeLine = (card.typeLine || '').toLowerCase();
+  // 0.7.21 ZL — Chromatic Lantern: "Lands you control have '{T}: Add one mana
+  // of any color.'" Stamped on each land by the statics scan; read here so the
+  // solver on both sides sees the option, and the land's printed taps stay.
+  const grantsAnyColor = !!transformed?.manaGrantAny && typeLine.includes('land');
   const usableWhileSick = !typeLine.includes('creature');
   const options = [];
 
@@ -358,6 +362,7 @@ export const getManaProduction = (card, ctx = {}) => {
   SUBTYPES.forEach(([subtype, color]) => {
     if (typeLine.includes(subtype)) pushOption({ ...emptyBundle(), [color]: 1 });
   });
+  if (grantsAnyColor) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }));
 
   // Oracle-text mana abilities: one per line, "cost part : Add ..."
   const lines = (card.rulesText || '').split('\n');
@@ -432,6 +437,16 @@ export const getManaProduction = (card, ctx = {}) => {
     }
 
     // Dynamic amounts: "for each <word> ..." / "equal to ~'s power"
+    // 0.7.21 ZL — "{T}: Add {C} for each charge counter on this artifact"
+    // (Everflowing Chalice). Counted off the permanent's own counters, ahead
+    // of the permanent-counting form below, which would have counted
+    // permanents whose name contains "charge" — zero, silently.
+    const counterMatch = clauseLower.match(/\{([wubrgc])\}\s+for each ([\w+/-]+) counter on (?:this|it)\b/);
+    if (counterMatch) {
+      const n = normalizeCounters(card)[counterMatch[2]] || 0;
+      pushOption({ ...emptyBundle(), [counterMatch[1].toUpperCase()]: n }, cost, restriction);
+      continue;
+    }
     const forEachMatch = clauseLower.match(/\{([wubrgc])\}\s+for each (\w+)/);
     const equalPowerMatch = clauseLower.match(/of \{([wubrgc])\} equal to .*power/);
     if (forEachMatch) {

@@ -455,8 +455,52 @@ const TRIGGER_AGAIN =
  * controls it. Zero on any board without such an effect, which is nearly all
  * of them.
  */
-export const extraTriggerTimes = (state, listener, side) => {
+// 0.7.21 ZK — the CAUSE-keyed family: Panharmonicon ("If an artifact or
+// creature entering the battlefield causes a triggered ability of a permanent
+// you control to trigger, that ability triggers an additional time"), Teysa
+// Karlov (a creature dying), Wulfgar of Icewind Dale (a creature attacking),
+// Felix Five-Boots (a creature you control dealing combat damage to a
+// player), Yarok (a permanent entering). Unlike the Throne these double their
+// OWN triggers and non-creatures' too; what they key on is the EVENT — its
+// type and its subject — which is why `extraTriggerTimes` takes the event now.
+const CAUSE_TRIGGER_AGAIN =
+  /if (?:an? |one or more )?([\w ,]+?) (entering the battlefield|dying|attacking|dealing combat damage to a player) causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/i;
+const CAUSE_EVENTS = {
+  'entering the battlefield': 'etb', dying: 'dies', attacking: 'attack',
+  'dealing combat damage to a player': 'combatDamageToPlayer'
+};
+
+/** The cause a doubler keys on, or null. `{ event, types, yours }`. */
+export const causeDoublerOf = (card) => {
+  const m = CAUSE_TRIGGER_AGAIN.exec(String(card?.rulesText || ''));
+  if (!m) return null;
+  const yours = /\byou control\b/i.test(m[1]);
+  const types = m[1].replace(/\byou control\b/i, '').split(/\s*(?:,|\bor\b)\s*/)
+    .map(w => w.trim().toLowerCase()).filter(Boolean);
+  return { event: CAUSE_EVENTS[m[2].toLowerCase()], types, yours };
+};
+
+const causeApplies = (doubler, event, doublerSide) => {
+  if (!doubler || !event || event.type !== doubler.event) return false;
+  const subject = event.subject;
+  if (!subject) return false;
+  if (doubler.yours && event.controller !== doublerSide) return false;
+  const line = effectiveTypeLine(subject).toLowerCase();
+  return doubler.types.some(t => t === 'permanent' || line.includes(t));
+};
+
+export const extraTriggerTimes = (state, listener, side, event = null) => {
   if (!listener) return 0;
+  // The cause family first: it has no creature-listener requirement.
+  let causeExtra = 0;
+  (state?.[fieldKeyFor(side)] || []).forEach(source => {
+    const doubler = causeDoublerOf(source);
+    if (doubler && causeApplies(doubler, event, side)) causeExtra += 1;
+  });
+  return causeExtra + throneExtraTimes(state, listener, side);
+};
+
+const throneExtraTimes = (state, listener, side) => {
   // 0.5.1: read the DERIVED line, so a type granted by the Throne's own
   // "chosen type in addition to its other types" clause counts here too.
   if (!/creature/i.test(effectiveTypeLine(listener))) return 0;
@@ -530,7 +574,7 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
   return TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
-    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) ||
+    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text);

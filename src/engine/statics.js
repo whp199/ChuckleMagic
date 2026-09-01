@@ -526,7 +526,12 @@ export const staticClauses = (card) => {
     // effect together on one sentence) and any sentence that STARTS after it.
     // Offsets are tracked as we split rather than looked up, because a card
     // can repeat a sentence and indexOf would find the wrong copy.
-    const colon = body.indexOf(':');
+    // 0.7.21 ZL — a colon INSIDE a quoted grant ("{T}: Add one mana of any
+    // color", Chromatic Lantern) is not an activation cost. The colon test
+    // runs over a same-length copy with the quoted text blanked, so the
+    // offsets below still line up with `body`.
+    const masked = body.replace(/"[^"]*"/g, (q) => `"${' '.repeat(q.length - 2)}"`);
+    const colon = masked.indexOf(':');
     let offset = 0;
 
     body.split(/\.\s*/).forEach(raw => {
@@ -534,7 +539,7 @@ export const staticClauses = (card) => {
       offset = start + raw.length;
       const sentence = raw.trim();
       if (!sentence) return;
-      if (sentence.includes(':')) return;
+      if (masked.slice(start, start + raw.length).includes(':')) return;
       if (colon !== -1 && start > colon) return;
       if (NOT_A_STATIC.test(sentence)) return;
       // Every "for each" but the one this file can compute (see the constant).
@@ -729,8 +734,15 @@ const EMPTY_STATICS = () => ({
   // line whole (`typeLineOverride`, read by effectiveTypeLine ahead of the
   // add/remove lists), and may tap for one colour the Aura grants
   // (`manaGrant`). Base P/T rides the CDA fields already here.
-  losesAbilities: false, typeLineOverride: null, manaGrant: null
+  losesAbilities: false, typeLineOverride: null, manaGrant: null,
+  // 0.7.21 ZL — Chromatic Lantern's board-wide grant, stamped on each land.
+  manaGrantAny: false
 });
+
+// 0.7.21 ZL — "Lands you control have '{T}: Add one mana of any color.'"
+// (Chromatic Lantern, rank 80 in the play-rate corpus and scored dead).
+const LANDS_ANY_COLOR_RE = /^lands you control have "\{T\}: Add one mana of any color\.?"?$/i;
+export const landsManaGrantServed = (sentence) => LANDS_ANY_COLOR_RE.test(String(sentence || '').trim());
 
 // ---------------------------------------------------------------------------
 // 0.7.21 ZH — transform Auras (CR 613 layers 4, 6 and 7b)
@@ -990,6 +1002,13 @@ export const computeStatics = (state) => {
         });
       });
     });
+
+    // ---- 0.7.21 ZL — a board-wide mana grant to this side's lands ----
+    if (field.some(card => staticClauses(card).some(landsManaGrantServed))) {
+      field.forEach(land => {
+        if (/\bland\b/i.test(String(land.typeLine || ''))) ensure(land.instanceId).manaGrantAny = true;
+      });
+    }
 
     // ---- 0.7.21 ZH — transform Auras on this side, host on either side ----
     field.forEach(source => {
@@ -1774,6 +1793,8 @@ export const ownsStaticGrant = (card) => {
   if (extraLandsPerTurnOf(card) > 0) return true;
   // 0.7.21 ZH — a transform Aura's sentence is served by the record above.
   if (attachClauses(card).some(s => attachedTransformOf(s))) return true;
+  // 0.7.21 ZL — the board-wide land mana grant, stamped by the scan above.
+  if (staticClauses(card).some(landsManaGrantServed)) return true;
 
   // Anthem / lord / keyword grants read a SENTENCE, and match any creature,
   // so ask the patterns directly rather than probing with one bystander whose
