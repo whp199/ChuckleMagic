@@ -24,7 +24,12 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // failure exactly. `need.metric` is absent on every other cost, so every
   // other cost behaves as it always has.
   const threshold = need.metric === 'power' ? need.threshold : null;
-  const required = need.count === 'hand' ? candidates.length : need.count;
+  // 0.7.19 — a VARIABLE need ("Sacrifice X Treasures", "Tap X untapped
+  // creatures") has no printed count: the controller sizes X, so the ceiling
+  // is everything legal and the floor is need.min. The old `count` for these
+  // was the string 'X', whose `picked.length === 'X'` ready check could never
+  // be true — a modal with no legal Confirm (the 0.7.4-review warning).
+  const required = need.variable || need.count === 'hand' ? candidates.length : need.count;
   const verb = VERB[need.atom.kind] || 'Choose';
 
   const powerOf = (c) => {
@@ -49,9 +54,11 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // to 4" offered only 0-or-4 — the intermediate X the rules give the
   // controller was unreachable.
   const ready = threshold !== null ? total >= threshold
-    : need.min != null && need.min < required
-      ? picked.length >= need.min && picked.length <= required
-      : picked.length === required;
+    : need.variable
+      ? picked.length >= (need.min ?? 1)
+      : need.min != null && need.min < required
+        ? picked.length >= need.min && picked.length <= required
+        : picked.length === required;
 
   return (
     <div style={{
@@ -72,7 +79,9 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
           }}>
             {threshold !== null
               ? `${verb} — total power ${threshold}`
-              : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`}
+              : need.variable
+                ? `${verb} any number (X)`
+                : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`}
           </span>
           <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
             to pay {sourceName}&apos;s cost · {threshold !== null

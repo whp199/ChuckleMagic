@@ -26,7 +26,7 @@ import {
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
-  soleTapXPump
+  soleTapXPump, soleDamageScryX
 } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
@@ -621,7 +621,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: false };
       }
       if (targetId || spec.optional) {
-        const muts = toMutations(targetedAbility, { controller, sourceCard: original, targetId, state });
+        // 0.7.19 — costPaid rides along for symmetry with the compiled-ability
+        // rung below; a trigger item carries none today (harmless null).
+        const muts = toMutations(targetedAbility,
+          { controller, sourceCard: original, targetId, state, costPaid: item.costPaid || null });
         const popped = popStack(state);
         const line = targetId
           ? `[Trigger] "${original.name}": ${targetedAbility.effectText || targetedAbility.raw}`
@@ -1090,6 +1093,52 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI targets itself.`] },
         drawLoseFor('ai'), controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+  }
+
+  // 0.7.19 — Alibou's damage-and-scry: "deals X damage to any target and you
+  // scry X, where X is the number of tapped artifacts you control". One X,
+  // two halves, so the scry is appended to EVERY damage option (and to the AI
+  // answer) — the choice cannot resolve the damage and drop the scry. X is
+  // counted at resolution against the controller's board, the J3b rule; X=0
+  // is a deliberate nothing and says so. The AI takes the face, the E7b
+  // policy.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const original = card.originalCard;
+    const dsAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+      controller, subjectController: item.triggerContext.subjectController || controller,
+      subject: original, state
+    });
+    const dsAbility = dsAbilities.find(a => soleDamageScryX(a) && decisionServedTrigger(a));
+    if (dsAbility) {
+      const shape = soleDamageScryX(dsAbility);
+      const ctlField = controller === 'player' ? state.playerBattlefield : state.aiBattlefield;
+      const x = countXPermanents(shape.xCount, ctlField || []);
+      if (!(x > 0)) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": X=0 — no damage, no scry.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      const scryMut = { type: 'LOOK_TOP', mode: 'scry', controller, amount: x, sourceName: original.name };
+      const options = anyTargetDamageOptions(state, { source: original, controller, amount: x })
+        .map(o => ({ label: `${o.label} and scry ${x}`, muts: [...o.muts, scryMut] }));
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne', who: 'player', sourceCardName: original.name,
+            labels: options.map(o => o.label), min: 1, max: 1,
+            optionMutations: options.map(o => o.muts)
+          }]
+        };
+      }
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI deals ${x} to the player and scries ${x}.`] },
+        options[0].muts, controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }
@@ -2095,7 +2144,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const abilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
       controller, subjectController: controller, subject: original, state
     });
-    const ability = abilities.find(a => soleLookPick(a) && decisionServedTrigger(a));
+    // 0.7.19 — NARROWED to the finite-amount member: the cost-sized member
+    // (amountFromCost) belongs to the activated rung below, and a trigger has
+    // no payment to read an X from.
+    const ability = abilities.find(a => Number.isFinite(soleLookPick(a)?.amount) && decisionServedTrigger(a));
     const shape = ability ? soleLookPick(ability) : null;
     if (shape) {
       const popped = popStack(state);
@@ -2117,6 +2169,46 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       return { handled: true, state: resolveLookPick(popped, { ...shape, sourceId: original.instanceId }, controller, original.name) };
     }
+  }
+
+  // 0.7.19 — the ACTIVATED look-pick whose X is what the cost tapped
+  // (Belisarius Cawl: "Tap X untapped creatures you control: Look at the top
+  // X cards"). NARROWED to the amountFromCost member — the trigger rung above
+  // keeps the finite-amount member, per the E12b rule for multi-member
+  // shapes. X is read off the stack item's costPaid, recorded by
+  // payNonManaCosts at the only moment it exists; an item with no record is
+  // an X nobody measured, and the shape refuses upstream anyway.
+  if (card.isAbility && card.ability && soleLookPick(card.ability)?.amountFromCost === 'tappedCount') {
+    const original = card.originalCard || card;
+    const shape = soleLookPick(card.ability);
+    const x = (item.costPaid?.tapped || []).length;
+    const popped = popStack(state);
+    if (x === 0) {
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${original.name}": X=0 — nothing to look at.`] },
+        [], controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+    if (controller === 'player') {
+      return {
+        handled: true,
+        requests: [{
+          type: 'lookPick',
+          who: 'player',
+          sourceCardName: original.name,
+          amount: x,
+          cardFilter: shape.filter,
+          destination: shape.to,
+          tapped: shape.tapped,
+          optional: shape.optional,
+          hideawayOf: null
+        }]
+      };
+    }
+    return {
+      handled: true,
+      state: resolveLookPick(popped, { ...shape, amount: x, sourceId: original.instanceId }, controller, original.name)
+    };
   }
 
   // 0.6.2 G1 — the SELF impulse with a window (Prosper's Mystic Arcanum,
@@ -2482,7 +2574,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       targetId: item.targetCardIds?.[0] || item.targetCardId || null,
       // 0.3.3 U4: board conditionals are evaluated against the board as it
       // stands at resolution, so the state has to travel with the context.
-      state
+      state,
+      // 0.7.19 — what the activation consumed (Tabletop and aiExecutor both
+      // stamp it), for an effect sized by its own cost: Grim Hireling's -X/-X
+      // is the number of Treasures the payment actually took.
+      costPaid: item.costPaid || null
     });
     if (mutations.length > 0) {
       const popped = popStack(state);

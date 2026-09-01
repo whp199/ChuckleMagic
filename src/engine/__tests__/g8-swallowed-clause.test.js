@@ -26,7 +26,8 @@ describe('sentences that swallowed a second clause', () => {
   // Every one of these compiled to a single working atom before, with the rest
   // of the sentence sitting unread inside its target string.
   const SWALLOWED = [
-    ['Alibou, Ancient Witness', 'Alibou deals X damage to any target and you scry X, where X is the number of tapped artifacts you control'],
+    // 0.7.19 — Alibou moved OUT of this table: its sentence now compiles to
+    // the sole damageScryX atom (rung-only), read whole. See the pin below.
     ['Karazikar, the Eye Tyrant', 'tap target creature that player controls and goad it'],
     ['Out of the Tombs', 'Put an eon counter on this enchantment, then mill cards equal to the number of eon counters on it'],
     ['Y\'shtola Rhul', 'Exile target creature you control, then return it to the battlefield under its owner\'s control']
@@ -60,6 +61,22 @@ describe('a swallowed clause that CAN be read is served, not refused', () => {
   it('Palantír of Orthanc reads both halves', () => {
     expect(kinds('Put an influence counter on Palantír of Orthanc and scry 2'))
       .toEqual(['counter', 'scry']);
+  });
+
+  // 0.7.19 — Alibou, formerly in the SWALLOWED table: the whole sentence is
+  // now ONE rung-only atom (both halves share one X, so they cannot come
+  // apart), served by the damage-and-scry resolution rung. The refusal rule
+  // is satisfied better by reading the sentence whole than by dropping it.
+  it('Alibou reads as the sole damageScryX atom, not a half', () => {
+    expect(kinds('Alibou deals X damage to any target and you scry X, where X is the number of tapped artifacts you control'))
+      .toEqual(['damageScryX']);
+  });
+
+  // …and the same wording with a definition OUTSIDE the closed count
+  // vocabulary still refuses whole.
+  it('a damage-and-scry whose X nothing can count still refuses', () => {
+    expect(kinds('Alibou deals X damage to any target and you scry X, where X is the number of cards in your hand'))
+      .toEqual(['unparsed']);
   });
 
   it('the counter atom keeps the card, not the swallowed clause, as its target', () => {

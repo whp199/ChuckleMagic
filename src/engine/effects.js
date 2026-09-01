@@ -964,6 +964,102 @@ export const EFFECT_REGISTRY = [
   },
 
   {
+    // 0.7.19 — Martial Coup: "Create X 1/1 white Soldier creature tokens. If
+    // X is 5 or more, destroy all other creatures." Registry rather than
+    // compiled ON PURPOSE: "other" means other than the new Soldiers, so the
+    // wipe must land BEFORE the mint — an ordering the compiled path cannot
+    // express (its atoms emit in printed order). X is the cast's own X, the
+    // toxic-deluge read.
+    id: 'martial-coup',
+    match: nameIncludes('martial coup'),
+    resolve: ({ item, controller }) => {
+      const x = Math.max(0, parseInt(item.card.xValue, 10) || 0);
+      const mutations = [{
+        type: 'LOG_MESSAGE',
+        message: x === 0
+          ? `"${item.card.name}" resolves with X=0 — no tokens, no wipe.`
+          : `"${item.card.name}" resolves with X=${x}: ${x} Soldier token(s)${x >= 5 ? ' — and every other creature is destroyed first' : ''}.`
+      }];
+      if (x >= 5) {
+        mutations.push({ type: 'DESTROY_ALL', filter: { types: ['creature'], excludeIndestructible: true } });
+      }
+      if (x > 0) {
+        mutations.push({
+          type: 'CREATE_TOKEN', controller,
+          name: 'Soldier Token', typeLine: 'Token Creature — Soldier',
+          power: 1, toughness: 1, color: 'white', amount: x,
+          rulesText: '1/1 white Soldier creature token.', custom: true
+        });
+      }
+      return { mutations };
+    }
+  },
+
+  {
+    // 0.7.19 — Entrapment Maneuver: "Target player sacrifices an attacking
+    // creature of their choice. You create X 1/1 white Soldier creature
+    // tokens, where X is that creature's toughness." The target degenerates
+    // to the OPPONENT (the FACE_PHRASE convention — the only aim worth
+    // offering in heads-up), and the sacrifice is THEIR choice: an AI victim
+    // gives up its lowest effective toughness (least value lost AND fewest
+    // tokens handed over); a player victim picks on the cardPick channel,
+    // each candidate's toughness precomputed here so the completion handler
+    // reads a number rather than re-deriving stats. No attackers is an
+    // honest nothing.
+    id: 'entrapment-maneuver',
+    match: nameIncludes('entrapment maneuver'),
+    resolve: ({ state, item, controller }) => {
+      const victim = controller === 'player' ? 'ai' : 'player';
+      const fieldKey = victim === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      const attackers = (state[fieldKey] || []).filter(c => c.attacking);
+      if (attackers.length === 0) {
+        return {
+          mutations: [{
+            type: 'LOG_MESSAGE',
+            message: `"${item.card.name}": the ${victim === 'ai' ? 'AI' : 'player'} controls no attacking creature — nothing is sacrificed.`
+          }]
+        };
+      }
+      const toughnessOf = (c) => {
+        const t = effectiveStats(state, c).toughness;
+        return Number.isFinite(t) ? Math.max(0, t) : 0;
+      };
+      const soldierMint = (n, forSide) => ({
+        type: 'CREATE_TOKEN', controller: forSide,
+        name: 'Soldier Token', typeLine: 'Token Creature — Soldier',
+        power: 1, toughness: 1, color: 'white', amount: n,
+        rulesText: '1/1 white Soldier creature token.', custom: true
+      });
+      if (victim === 'ai') {
+        const pick = [...attackers].sort((a, b) => toughnessOf(a) - toughnessOf(b))[0];
+        const x = toughnessOf(pick);
+        return {
+          mutations: [
+            { type: 'LOG_MESSAGE', message: `"${item.card.name}": AI sacrifices "${pick.name}" (toughness ${x}) — ${x} Soldier token(s) for the caster.` },
+            { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: 'ai' },
+            ...(x > 0 ? [soldierMint(x, controller)] : [])
+          ]
+        };
+      }
+      return {
+        requests: [{
+          type: 'cardPick', zone: 'playerBattlefield',
+          candidateIds: attackers.map(c => c.instanceId),
+          count: 1, min: 1, action: 'sacrificeForTokens',
+          // Cancel gives up the LEAST — this pick costs its own controller.
+          autoPick: 'smallest',
+          rider: {
+            tokensFor: controller,
+            toughnessOf: Object.fromEntries(attackers.map(c => [c.instanceId, toughnessOf(c)]))
+          },
+          label: `sacrifice an attacking creature — the AI gets Soldier tokens equal to its toughness`,
+          sourceCardName: item.card.name
+        }]
+      };
+    }
+  },
+
+  {
     // 0.6.0 E11b — Victimize: choose two creature cards in your graveyard,
     // sacrifice a creature, the chosen return tapped. A chained graveyard
     // pick: the first pick STASHES its ids on the follow-up (no mutations

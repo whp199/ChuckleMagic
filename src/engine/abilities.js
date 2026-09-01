@@ -119,6 +119,108 @@ export const countXPermanents = (descriptor, battlefield) => {
   }).length;
 };
 
+/**
+ * 0.7.19 — the closed X-DEFINITION vocabulary: a "where X is <definition>"
+ * tail -> a tagged descriptor, or null (refuse).
+ *
+ * A superset of parseXCount, which stays untouched for its existing damage-atom
+ * consumers. Same contract as AFFINITY_COUNTERS and parseCdaStats: a definition
+ * this cannot express returns null and the atom refuses, rather than being
+ * served with a number invented from a phrase nobody read. A bare X with no
+ * definition and no spell-{X} context has NO default — 0.6.2 already paid for
+ * a NaN amount the applier's own guard swallowed.
+ */
+export const parseXDescriptor = (definition) => {
+  const t = String(definition || '').trim();
+  const counted = parseXCount(t);
+  if (counted) return { kind: 'permanentCount', ...counted, scope: 'youControl' };
+  const onField = /^the number of ([a-z' -]+?) on the battlefield$/i.exec(t);
+  if (onField) {
+    const noun = onField[1].trim().toLowerCase();
+    const singular = noun.endsWith('ies') ? noun.slice(0, -3) + 'y'
+      : noun.endsWith('s') ? noun.slice(0, -1)
+      : noun;
+    if (!singular || /\bother\b|\band\b|\bor\b/.test(singular)) return null;
+    return { kind: 'permanentCount', noun: singular, tapped: null, scope: 'battlefield' };
+  }
+  if (/^that spell['’]s mana value$/i.test(t)) return { kind: 'subjectMv' };
+  const selfCounters = /^the number of ([\w+/-]+) counters on (?:this creature|this permanent|it)$/i.exec(t);
+  if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1] };
+  if (/^its power$/i.test(t)) return { kind: 'selfPower' };
+  if (/^that (?:artifact|creature|permanent)['’]s mana value$/i.test(t)) return { kind: 'targetMv' };
+  return null;
+};
+
+/**
+ * 0.7.19 — which battlefield(s) a permanentCount descriptor counts over.
+ * "you control" is the controller's field; "on the battlefield" is both.
+ */
+export const xCountField = (descriptor, state, controller) => {
+  const own = (controller === 'player' ? state?.playerBattlefield : state?.aiBattlefield) || [];
+  if (descriptor?.scope === 'battlefield') {
+    const theirs = (controller === 'player' ? state?.aiBattlefield : state?.playerBattlefield) || [];
+    return [...own, ...theirs];
+  }
+  return own;
+};
+
+/**
+ * 0.7.19 — THE one resolver every X-carrying emitter and the toMutations
+ * pre-scan read. Returns a finite number, or null meaning "not knowable here".
+ * Null is a real answer: the caller must refuse the WHOLE ability (never half
+ * of it — the Hoard-Smelter lesson at the unparsed-sibling guard), and a
+ * RESOLVED zero is a deliberate nothing, not a refusal.
+ */
+export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null } = {}) => {
+  switch (xFrom?.kind) {
+    case 'spellX': {
+      const x = Number(sourceCard?.xValue);
+      return Number.isFinite(x) ? Math.max(0, x) : null;
+    }
+    case 'permanentCount':
+      return state ? countXPermanents(xFrom, xCountField(xFrom, state, controller)) : null;
+    case 'subjectMv':
+      // An {X} spell's printed cmc excludes its chosen X; the cast subject
+      // carries xValue when the cast flow stamped one. A subject without it is
+      // the accepted approximation, documented in the 0.7.19 plan.
+      return subject ? (Number(subject.cmc) || 0) + (Number(subject.xValue) || 0) : null;
+    case 'selfCounters':
+      // The departing copy keeps its counters by design (the freshOnEntry
+      // comment in mutations.js): Chasm Skulker counts what it died with.
+      return sourceCard ? (normalizeCounters(sourceCard)[xFrom.counterType] || 0) : null;
+    case 'selfPower': {
+      if (!state || !sourceCard) return null;
+      const live = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+        .find(c => c.instanceId === sourceCard.instanceId) || sourceCard;
+      const p = effectiveStats(state, live).power;
+      return Number.isFinite(p) ? Math.max(0, p) : null;
+    }
+    case 'targetMv': {
+      if (!state || !targetId) return null;
+      const found = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+        .find(c => c.instanceId === targetId);
+      if (!found) return null;
+      const mv = found.cmc ?? found.manaValue ?? found.convertedManaCost;
+      return typeof mv === 'number' && Number.isFinite(mv) ? mv : null;
+    }
+    case 'costPaid.sacrificed':
+      return costPaid ? (costPaid.sacrificed || []).length : null;
+    case 'costPaid.tapped':
+      return costPaid ? (costPaid.tapped || []).length : null;
+    default:
+      return null;
+  }
+};
+
+/**
+ * 0.7.19 — does this ability's COST list carry a count the controller sizes
+ * ("Sacrifice X Treasures", "Tap X untapped creatures you control")? One
+ * answer shared by the engine and coverage-report's probe, so the report can
+ * supply a costPaid exactly where the game would, and nowhere else.
+ */
+export const hasVariableCountCost = (ability) =>
+  (ability?.costs || []).some(c => c.count === 'X' || c.amount === 'X');
+
 
 /**
  * Strip parenthetical reminder text.
@@ -265,13 +367,14 @@ const parseCostSegment = (segment, card) => {
   m = seg.match(new RegExp(`^tap ${COUNT_RE} untapped (.+?) you control$`, 'i'));
   if (m) {
     const n = toCount(m[1]);
-    // 0.7.4 review — toCount returns the STRING 'X' for an X count, and no
-    // cost consumer can handle one: the player modal's ready check
-    // (picked.length === 'X') can never be true and the AI's slice(0,'X')
-    // taps nothing while paying the rest. Latent until T7 revived
-    // Belisarius Cawl's "Tap X untapped creatures" — refusing here sends
-    // the clause back to honest unparsed instead of an unusable button.
-    return (n === null || n === 'X') ? null : [{ kind: 'tapOther', amount: n, filter: m[2].trim() }];
+    // 0.7.4 review refused the 'X' count because no consumer could handle
+    // one; 0.7.19 taught all three — validateCosts requires at least one
+    // candidate explicitly, costNeeds marks the need `variable` so the
+    // modal's ready check accepts any count from `min` up, and
+    // autoCostChoices pays with everything (Belisarius Cawl's "Tap X
+    // untapped creatures you control"). payNonManaCosts records the tapped
+    // ids so an effect sized by the payment can read X back.
+    return n === null ? null : [{ kind: 'tapOther', amount: n, filter: m[2].trim() }];
   }
 
   // Return <filter> you control to its owner's hand
@@ -352,6 +455,21 @@ export const PREDEFINED_TOKENS = {
  */
 export const parseTokenSpec = (sentence) => {
   let text = String(sentence || '');
+  // 0.7.19 — a ", where X is <definition>" tail is a fact about the AMOUNT
+  // (or the P/T), not part of the token phrase — the same split the damage
+  // template made in 0.6.4 J3b. Peeled BEFORE the rider guard so "that
+  // spell's mana value" cannot trip the that-rider refusal. An X with no
+  // tail, or a tail outside the closed vocabulary, refuses the whole spec:
+  // an unreadable qualifier narrows, never widens.
+  let xDesc = null;
+  {
+    const { target: mainText, xDefinition } = splitXDefinition(text);
+    if (xDefinition) {
+      xDesc = parseXDescriptor(xDefinition);
+      if (!xDesc) return null;
+      text = mainText;
+    }
+  }
   // 0.6.0 E7 — "a TAPPED Powerstone token" is an adjective the applier can
   // honour (CREATE_TOKEN takes `tapped`), unlike the "that are tapped and
   // attacking" rider TOKEN_RIDERS exists to refuse. Strip it before the
@@ -371,8 +489,15 @@ export const parseTokenSpec = (sentence) => {
   const m = text.match(new RegExp(`^create ${COUNT_RE}\\s+(.+?)\\s+tokens?(?:\\s+named\\s+(.+?))?(?:\\s+with\\s+([^.]+))?$`, 'i'));
   if (!m) return null;
 
+  // 0.7.19 — an amount of 'X' is accepted ONLY with a readable where-tail
+  // (Deploy to the Front, Chasm Skulker). Martial Coup's bare "Create X …
+  // tokens" — no tail, X defined by the spell's cost — is deliberately NOT
+  // claimed here: its second clause needs the wipe emitted BEFORE the tokens,
+  // an ordering the compiled path cannot express, so the named registry owns
+  // that card whole.
   const amount = toCount(m[1]);
-  if (amount === null || amount === 'X') return null;
+  if (amount === null) return null;
+  if (amount === 'X' && !xDesc) return null;
 
   const body = m[2];
   const name = (m[3] || '').trim() || null;
@@ -388,13 +513,27 @@ export const parseTokenSpec = (sentence) => {
   // fixed by the game, not by the card that makes them, so it is safe to
   // supply here; the mana ability is real text that getManaProduction reads.
   const predefined = PREDEFINED_TOKENS[body.trim().toLowerCase()];
-  if (predefined) return { kind: 'token', amount, ...predefined, ...(entersTapped ? { tapped: true } : {}) };
+  if (predefined) {
+    return {
+      kind: 'token', amount, ...predefined,
+      ...(amount === 'X' ? { xFrom: xDesc } : {}),
+      ...(entersTapped ? { tapped: true } : {})
+    };
+  }
 
-  const pt = body.match(/(\d+)\s*\/\s*(\d+)/);
+  // 0.7.19 — an X/X body (Shark Typhoon) is legal only as the DOUBLED form
+  // with a readable where-tail, and only when the amount is not itself 'X':
+  // one definition cannot claim two different Xes.
+  const pt = body.match(/(X|\d+)\s*\/\s*(X|\d+)/i);
   if (!pt) return null;
+  const ptX = /^x$/i.test(pt[1]) || /^x$/i.test(pt[2]);
+  if (ptX && (!xDesc || amount === 'X' || !/^x$/i.test(pt[1]) || !/^x$/i.test(pt[2]))) return null;
+  // A tail that defined an X no field carries was read and used by nothing —
+  // refuse rather than silently dropping it.
+  if (xDesc && amount !== 'X' && !ptX) return null;
 
   const subtype = body
-    .replace(/\d+\s*\/\s*\d+/, '')
+    .replace(/(?:X|\d+)\s*\/\s*(?:X|\d+)/i, '')
     .trim()
     .split(/\s+/)
     .filter(w => w && !COLOR_WORDS.includes(w.toLowerCase()) && !TOKEN_NOISE.includes(w.toLowerCase()))
@@ -415,9 +554,10 @@ export const parseTokenSpec = (sentence) => {
 
   return {
     kind: 'token', amount, subtype, color,
-    power: parseInt(pt[1], 10),
-    toughness: parseInt(pt[2], 10),
+    power: ptX ? 'X' : parseInt(pt[1], 10),
+    toughness: ptX ? 'X' : parseInt(pt[2], 10),
     keywords: (m[4] || '').trim(),
+    ...(xDesc && (amount === 'X' || ptX) ? { xFrom: xDesc } : {}),
     ...(extraTypes.length ? { typeLine: `Token ${extraTypes.join(' ')} Creature — ${subtype}` } : {}),
     ...(name ? { name } : {}),
     ...(entersTapped ? { tapped: true } : {})
@@ -1035,6 +1175,21 @@ const EFFECT_TEMPLATES = [
     }
   },
   // Damage
+  // 0.7.19 — "deals X damage to any target AND YOU SCRY X" (Alibou), one atom
+  // because the two halves share ONE X and one trigger. Sits ABOVE the generic
+  // damage template, whose greedy capture swallows the scry into the target
+  // phrase — the swallowed-clause guard then refuses the whole sentence, and
+  // Alibou is that guard's own worked example. Rung-only: WHO takes the damage
+  // is a decision only the resolution rung can ask, and the scry rides every
+  // one of its options. The definition goes through parseXCount (the existing
+  // permanent-count vocabulary) — anything wider refuses.
+  {
+    re: /^(?:[\w' ,-]+ )?deals x damage to any target and you scry x, where x is (.+?)\.?$/i, whole: true,
+    build: (m) => {
+      const d = parseXCount(m[1]);
+      return d ? { kind: 'damageScryX', xCount: d } : { kind: 'unparsed' };
+    }
+  },
   // 0.6.4 J3b — an amount that comes from the COST, not from the board.
   // Bosh, Iron Golem: "{3}{R}, Sacrifice an artifact: … deals damage equal to
   // the sacrificed artifact's mana value to any target." Nothing on the
@@ -1751,14 +1906,83 @@ const EFFECT_TEMPLATES = [
       return { kind: 'draw', who: 'you', variable: 'greatestPower', filter: raw || null };
     }
   },
+  // 0.7.19 — "draw cards equal to ITS power" (Prime Speaker Zegana's ETB):
+  // the SOURCE's own live power, read off the battlefield copy at emission so
+  // the counters entry itself just seeded are counted.
+  {
+    re: /^draw cards equal to its power\.?$/i,
+    build: () => ({ kind: 'draw', who: 'you', variable: 'selfPower' })
+  },
+  // 0.7.19 — "Shuffle <this card's own name> into its owner's library"
+  // (Blue Sun's Zenith's second sentence). The name half rides the atom and
+  // toMutations' pre-scan refuses the WHOLE list unless it names the
+  // resolving card — a shuffle claimed for some OTHER card is a clause this
+  // emitter cannot keep. MOVE_CARD finds the resolving spell by id and a
+  // self-moved spell skips the graveyard fallback, so the card really does
+  // end up shuffled away instead of in a graveyard.
+  {
+    re: /^shuffle (this card|[\w' ,-]+?) into its owner['’]s library\.?$/i,
+    build: (m) => ({ kind: 'shuffleSelfIntoLibrary', nameRef: m[1].trim() })
+  },
 
   // Pump
+  // 0.7.19 — the SELF pump: "This creature gets +X/+0 until end of turn,
+  // where X is <definition>", and the fixed-digit form ("{2}: This creature
+  // gets +1/+0 until end of turn", Steel Hellkite) which no template read at
+  // all. The grant lands on the resolving SOURCE — the S7 self-reference /
+  // target distinction, applied to pumps. An X half needs a where-tail the
+  // closed vocabulary can read, or the sentence refuses whole; a where-tail
+  // beside all-digit halves is a tail nobody read and refuses too. A
+  // `targetMv` definition (Hoard-Smelter) resolves only when a SIBLING atom
+  // supplied the target — with none, the X pre-scan in toMutations refuses
+  // the whole ability, never half of it.
+  {
+    re: /^this creature gets \+(x|\d+)\/\+(x|\d+) until end of turn(?:, where x is (.+?))?\.?$/i,
+    build: (m) => {
+      const hasX = /^x$/i.test(m[1]) || /^x$/i.test(m[2]);
+      if (!hasX) {
+        if (m[3]) return { kind: 'unparsed' };
+        return { kind: 'selfPump', power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) };
+      }
+      const desc = m[3] ? parseXDescriptor(m[3]) : null;
+      if (!desc) return { kind: 'unparsed' };
+      return {
+        kind: 'selfPump',
+        power: /^x$/i.test(m[1]) ? 'X' : parseInt(m[1], 10),
+        toughness: /^x$/i.test(m[2]) ? 'X' : parseInt(m[2], 10),
+        xFrom: desc
+      };
+    }
+  },
+  // 0.7.19 — the sacrifice-sized shrink: "Target creature gets -X/-X until
+  // end of turn" (Grim Hireling, whose cost is "Sacrifice X Treasures").
+  // Deliberately this narrow — the sign, the doubled X and the bare target —
+  // so the corpus routing does not shift. X is what the payment consumed,
+  // recorded by payNonManaCosts at the only moment it exists; the
+  // compileAbilities-side gate re-tags the atom unparsed on any ability whose
+  // cost list carries no count-'X' atom, so a pumpX can never claim a clause
+  // whose X nothing records.
+  {
+    re: /^target creature gets -x\/-x until end of turn\.?$/i,
+    build: () => ({ kind: 'pumpX', target: 'creature', sign: -1, xFrom: { kind: 'costPaid.sacrificed' } })
+  },
   {
     re: /^target (.+?) gets ([+-]\d+)\s*\/\s*([+-]\d+)(?: until end of turn)?/i,
     build: (m) => ({
       kind: 'pump', target: m[1].trim(),
       power: parseInt(m[2], 10), toughness: parseInt(m[3], 10), duration: 'endOfTurn'
     })
+  },
+
+  // 0.7.19 — an activation-timing rider, not an effect: classifyClause's
+  // activated branch hoists it onto ability.timing and drops the atom (the
+  // kickedInstead folding precedent). Enforcement already exists on both
+  // sides (Tabletop's sorcery-speed gate, priority.js's canRespond skip).
+  // "Activate only once each turn" stays unparsed on purpose — nothing
+  // enforces it yet, and a claimed restriction nobody enforces is a cheat.
+  {
+    re: /^activate only as a sorcery\.?$/i,
+    build: () => ({ kind: 'activationTiming', timing: 'sorcery' })
   }
 ];
 
@@ -3405,7 +3629,20 @@ const classifyClause = (clause, card, index) => {
     }
     if (costs) {
       const effectText = clause.slice(colon + 1).trim();
-      const effects = parseEffectAtoms(effectText);
+      let effects = parseEffectAtoms(effectText);
+      // 0.7.19 — "Activate only as a sorcery" is a fact about the ABILITY,
+      // not an effect: hoisted onto `timing` and dropped from the list (the
+      // kickedInstead folding precedent), so the readable effects beside it
+      // are not refused over a rider another layer already enforces.
+      const timingAtom = effects.find(e => e.kind === 'activationTiming');
+      if (timingAtom) effects = effects.filter(e => e.kind !== 'activationTiming');
+      // 0.7.19 — a pumpX's X is the count the COST consumed; on an ability
+      // whose cost list records no 'X' count there is nothing to read, so the
+      // atom re-tags unparsed and the ability refuses whole downstream.
+      if (effects.some(e => e.kind === 'pumpX') &&
+          !costs.some(c => c.count === 'X' || c.amount === 'X')) {
+        effects = effects.map(e => e.kind === 'pumpX' ? { kind: 'unparsed', raw: e.raw } : e);
+      }
       const mana = isMana(effects);
       return {
         ...base,
@@ -3421,7 +3658,7 @@ const classifyClause = (clause, card, index) => {
         // card states it once in reminder text at the top ("Gain the next level
         // as a sorcery to add its ability") rather than on each level line, so
         // the rider test below can never see it.
-        timing: effects.some(e => e.kind === 'levelUp') ? 'sorcery'
+        timing: (timingAtom || effects.some(e => e.kind === 'levelUp')) ? 'sorcery'
           : /activate (?:this ability )?only (?:any time you could cast a sorcery|during your turn)/i.test(clause)
             ? 'sorcery' : 'instant',
         targetSpec: effects.some(e => /^target/i.test(e.raw || '')) ? { scope: 'any' } : null,
@@ -3882,6 +4119,13 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'exileTopSelf', 'playExiledWindow',
   'lookTopN', 'takeLooked', 'bottomRest',
   'rollDice', 'tapXOfYours',
+  // 0.7.19 — Alibou's damage-and-scry: WHO takes the damage is a decision
+  // only the resolution rung can ask, and the scry rides every option.
+  'damageScryX',
+  // 0.7.19 — an activation-timing rider the activated branch folds onto
+  // ability.timing and drops. One reaching an emitter means the fold never
+  // ran — refuse whole rather than silently counting a restriction as done.
+  'activationTiming',
   // 0.7.7 O3 — the graveyard recursions, which have said so in prose since
   // 0.3.1 S3 and were never on the list: "toMutations deliberately emits
   // nothing and the registry entry in effects.js services the choice". Stated
@@ -4065,6 +4309,11 @@ const TARGETING_KINDS = {
   bounce: specFor,
   tapTarget: specFor,
   pump: specFor,
+  // 0.7.19 — the cost-sized shrink exists ONLY for its "Target creature"
+  // printing, and its emitter (unlike generic `pump`, which has none) serves
+  // a supplied targetId — so activation asks for the target through the same
+  // flow every other kind here uses.
+  pumpX: specFor,
   // 0.7.0 P4 — two atoms whose emitters have worked all along and which were
   // never in this table, so nothing ever aimed them.
   //
@@ -4467,6 +4716,25 @@ export const soleLookPick = (ability) => {
   if (effects[1].kind !== 'takeLooked') return null;
   if (effects[2].kind !== 'bottomRest') return null;
   const amount = effects[0].amount;
+  // 0.7.19 — the SECOND member: an amount of 'X' whose X is the number of
+  // permanents the COST tapped (Belisarius Cawl's "Tap X untapped creatures
+  // you control: Look at the top X cards"). Only an ability whose cost list
+  // records a tapOther-'X' atom carries a number anyone can read back, so
+  // anything else with an 'X' amount still refuses. Per the E12b rule a
+  // multi-member shape is NARROWED at every consumer: the trigger rung and
+  // decisionServedTrigger take only the finite `amount` member, the new
+  // activated rung and decisionServedActivated take only `amountFromCost`.
+  if (amount === 'X') {
+    const fromTap = (ability?.costs || []).some(c => c.kind === 'tapOther' && c.amount === 'X');
+    if (!fromTap) return null;
+    return {
+      amountFromCost: 'tappedCount',
+      filter: effects[1].filter,
+      to: effects[1].to,
+      tapped: Boolean(effects[1].tapped),
+      optional: Boolean(effects[1].optional)
+    };
+  }
   if (typeof amount !== 'number' || amount <= 0) return null;
   return {
     amount,
@@ -4535,6 +4803,11 @@ export const soleGyToHandLesser = (ability) => {
 export const decisionServedActivated = (ability) => {
   if (ability?.kind !== 'activated') return false;
   if (soleGyToTop(ability)) return true;
+  // 0.7.19 — the cost-sized look-pick (Belisarius Cawl), NARROWED to the
+  // amountFromCost member: the numeric member on an activated ability has no
+  // rung and must not be claimed here. Taught in the same commit as the rung,
+  // per the standing rule — this is the shared answer coverage-report reads.
+  if (soleLookPick(ability)?.amountFromCost === 'tappedCount') return true;
   // 0.6.4 J3 — Shivan Hellkite's `{1}{R}: deals 1 damage to any target`. The
   // resolution rung asks the player (or answers for the AI) and emits nothing
   // inline, which is exactly the shape this answer exists to record.
@@ -4713,6 +4986,21 @@ export const solePunisher = (ability) => {
  * ability that reports success and does nothing. Refusing drops them to the
  * enactor, which is honest. Recorded as follow-up J3b.
  */
+/**
+ * 0.7.19 — Alibou's shape: ONE atom, damage to any target AND a scry, both
+ * sized by the same counted X. Sole on purpose (the swallowed-remainder rule);
+ * the resolution rung appends the scry to every damage option so the two
+ * halves cannot come apart. One answer for the rung, decisionServedTrigger and
+ * coverage-report.
+ */
+export const soleDamageScryX = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1) return null;
+  if (effects[0].kind !== 'damageScryX') return null;
+  if (!effects[0].xCount) return null;
+  return { xCount: effects[0].xCount };
+};
+
 export const soleAnyTargetDamage = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1) return null;
@@ -4774,8 +5062,15 @@ export const decisionServedTrigger = (ability) => {
   // way soleImpulseExile did).
   if (soleSelfImpulse(ability)?.fromX === false) return true;
   // 0.6.2 G2 — Harald and Elvish Rejuvenator: the look-pick rung asks the
-  // player (or answers for the AI) and emits nothing inline.
-  if (soleLookPick(ability)) return true;
+  // player (or answers for the AI) and emits nothing inline. 0.7.19 —
+  // NARROWED to the finite-amount member: the shape grew an amountFromCost
+  // member for activated abilities, and a trigger has no cost payment to read
+  // an X from, so claiming it here would count a card no trigger rung serves.
+  if (Number.isFinite(soleLookPick(ability)?.amount)) return true;
+  // 0.7.19 — Alibou's damage-and-scry: the rung asks who takes the damage and
+  // scries on every option. This claim IS the coverage answer (the task rule:
+  // a rung that asks the UI is taught to the report in the same commit).
+  if (soleDamageScryX(ability)) return true;
   // 0.6.4 J3 — flat "any target" damage, NARROWED to the served member. `damage`
   // is a multi-member kind: "to each creature", "to itself", "to target
   // opponent" and X-amount forms all parse to it, and none of those is served
@@ -5027,6 +5322,20 @@ export const toMutations = (ability, ctx = {}) => {
   const { controller = 'player', sourceCard = null, targetId = null, state = null } = ctx;
   const opponent = controller === 'player' ? 'ai' : 'player';
   const out = [];
+  // 0.7.19 — everything resolveXAmount may need, in one place, so every
+  // X-carrying emitter and the pre-scan below read the same answer.
+  const xctx = {
+    state, controller, sourceCard, targetId,
+    subject: ctx.subject || null, costPaid: ctx.costPaid || null
+  };
+  // The where-tail an atom's X came from, or the implicit spell-{X} for a
+  // draw whose amount is the bare 'X' (Blue Sun's Zenith — the stack card is
+  // the only thing that knows the chosen X).
+  const xFromOf = (e) => e.xFrom || (e.kind === 'draw' && e.amount === 'X' ? { kind: 'spellX' } : null);
+  const logX0 = () => out.push({
+    type: 'LOG_MESSAGE',
+    message: `${sourceCard?.name || 'This ability'}: X=0 — no effect.`
+  });
 
   // 0.6.0 E11a review — a RUNG-ONLY decision atom emits nothing here, so a
   // MIXED list containing one must refuse WHOLE: emitting the readable
@@ -5061,6 +5370,25 @@ export const toMutations = (ability, ctx = {}) => {
   // supplied the target and turned a clean hand-off into a half-effect.
   if ((ability?.effects || []).some(e => e.kind === 'unparsed')) {
     return [];
+  }
+
+  // 0.7.19 — an UNRESOLVABLE X refuses the WHOLE list, before anything emits.
+  // The same rule the unparsed-sibling guard above states, one field deeper:
+  // Hoard-Smelter's destroy must not land while its +X/+0 is dropped, and a
+  // draw amount of 'X' must never reach DRAW_CARDS as NaN. A resolvable X of
+  // ZERO passes — the emitters log the deliberate nothing themselves, so
+  // "did nothing on purpose" never reads as "unread". The nested `then`
+  // lists are scanned too, so a conditional cannot smuggle one past.
+  {
+    const unresolvableX = (list) => (list || []).some(e =>
+      (xFromOf(e) && resolveXAmount(xFromOf(e), xctx) === null) ||
+      // A self-shuffle claimed for a card the clause does not name is a claim
+      // the emitter cannot keep — refuse whole rather than dropping it.
+      (e.kind === 'shuffleSelfIntoLibrary' &&
+        !(/^this card$/i.test(e.nameRef || '') ||
+          (sourceCard?.name && String(e.nameRef || '').toLowerCase() === String(sourceCard.name).toLowerCase()))) ||
+      unresolvableX(e.then));
+    if (unresolvableX(ability?.effects)) return [];
   }
 
   // 0.6.0 E9b — the reveal-top-and-route trio is ONE deterministic action
@@ -5147,6 +5475,17 @@ export const toMutations = (ability, ctx = {}) => {
           if (best > 0) out.push({ type: 'DRAW_CARDS', controller, amount: best });
           break;
         }
+        // 0.7.19 — "draw cards equal to ITS power" (Prime Speaker Zegana):
+        // the SOURCE's live power, read off the battlefield copy so counters
+        // just seeded on entry are counted. Power 0 is a deliberate nothing,
+        // logged so it cannot read as unread text.
+        if (e.variable === 'selfPower') {
+          const n = resolveXAmount({ kind: 'selfPower' }, xctx);
+          if (n === null) break;
+          if (n === 0) { logX0(); break; }
+          out.push({ type: 'DRAW_CARDS', controller, amount: n });
+          break;
+        }
         // 0.3.4 V5: "cards equal to the greatest power among X you control" is
         // a board read, so it needs state and emits nothing without it.
         if (e.variable === 'greatestPower') {
@@ -5163,17 +5502,29 @@ export const toMutations = (ability, ctx = {}) => {
           if (best > 0) out.push({ type: 'DRAW_CARDS', controller, amount: best });
           break;
         }
+        // 0.7.19 — a bare amount of 'X' is the SPELL's own X, read off the
+        // stack card (Blue Sun's Zenith). Resolved to a NUMBER before any
+        // mutation exists — the pre-scan already refused an unknowable X, and
+        // the finite guard below is the same one the damage case has had
+        // since 0.6.2: 'X' must never reach DRAW_CARDS.
+        let amount = e.amount;
+        if (amount === 'X') {
+          amount = resolveXAmount(xFromOf(e), xctx);
+          if (amount === null) break;
+          if (amount === 0) { logX0(); break; }
+        }
+        if (!Number.isFinite(Number(amount))) break;
         // The applier reads `controller` here, not `target` (mutations.js:398)
         if (e.who === 'each') {
-          out.push({ type: 'DRAW_CARDS', controller, amount: e.amount });
-          out.push({ type: 'DRAW_CARDS', controller: opponent, amount: e.amount });
+          out.push({ type: 'DRAW_CARDS', controller, amount });
+          out.push({ type: 'DRAW_CARDS', controller: opponent, amount });
         } else if (e.who === 'target') {
           // No targeting UI for players yet — default to the opponent, which
           // is what a "target player draws" ability is nearly always aimed at
           // when its controller chose to activate it for value.
-          out.push({ type: 'DRAW_CARDS', controller, amount: e.amount });
+          out.push({ type: 'DRAW_CARDS', controller, amount });
         } else {
-          out.push({ type: 'DRAW_CARDS', controller: e.who === 'opponent' ? opponent : controller, amount: e.amount });
+          out.push({ type: 'DRAW_CARDS', controller: e.who === 'opponent' ? opponent : controller, amount });
         }
         break;
       }
@@ -5318,6 +5669,51 @@ export const toMutations = (ability, ctx = {}) => {
           out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], flags: e.keywords, protection: e.protection });
         }
         break;
+
+      // 0.7.19 — the self pump ("This creature gets +X/+0 until end of turn").
+      // An X half resolves at emission, against the PRE-mutation state — for
+      // Hoard-Smelter the target artifact is still on the battlefield here,
+      // which is what makes `targetMv` answerable at all. The pre-scan already
+      // refused any list whose X cannot resolve, so the null checks below are
+      // belt-and-braces, never a silent half.
+      case 'selfPump': {
+        if (!ctx.sourceCard?.instanceId) break;
+        const p = e.power === 'X' ? resolveXAmount(e.xFrom, xctx) : e.power;
+        const t = e.toughness === 'X' ? resolveXAmount(e.xFrom, xctx) : e.toughness;
+        if (!Number.isFinite(p) || !Number.isFinite(t)) break;
+        if (p === 0 && t === 0) { logX0(); break; }
+        out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], tempPower: p, tempToughness: t });
+        break;
+      }
+
+      // 0.7.19 — the cost-sized shrink ("Target creature gets -X/-X", Grim
+      // Hireling). X is what the payment consumed, carried on the stack item;
+      // no record means the pre-scan refused the whole list already. An
+      // unaimed atom emits nothing and the ability drops to the enactor, the
+      // same seam every targeted emitter here uses.
+      case 'pumpX': {
+        if (!targetId) break;
+        const x = resolveXAmount(e.xFrom, xctx);
+        if (x === null) break;
+        if (x === 0) { logX0(); break; }
+        const sign = e.sign ?? 1;
+        out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: sign * x, tempToughness: sign * x });
+        break;
+      }
+
+      // 0.7.19 — "Shuffle <its own name> into its owner's library" (Blue
+      // Sun's Zenith). MOVE_CARD finds the resolving spell by id, marks it
+      // moved so the graveyard fallback skips it, and the shuffle lands on the
+      // OWNER's library. The pre-scan already refused a clause naming any
+      // other card.
+      case 'shuffleSelfIntoLibrary': {
+        if (!sourceCard?.instanceId) break;
+        const ownerSide = sourceCard.owner === 'player' || sourceCard.owner === 'ai'
+          ? sourceCard.owner : controller;
+        out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library' });
+        out.push({ type: 'SHUFFLE_LIBRARY', controller: ownerSide });
+        break;
+      }
 
       // 0.7.12 Z8 — "It can't be blocked this turn.", on the target if the
       // sentence before it named one, otherwise on the source.
@@ -5504,6 +5900,21 @@ export const toMutations = (ability, ctx = {}) => {
         // spell's controller, not at whoever cast this one.
         const tokenSide = sideFor(e);
         if (!tokenSide) break;
+        // 0.7.19 — an X amount or an X/X body resolves against the live board
+        // (the pre-scan already guaranteed resolvability). X=0 is a deliberate
+        // nothing and says so: a 0/0 or a zero-count mint would read as
+        // executable while changing nothing.
+        let amount = e.amount;
+        let power = e.power;
+        let toughness = e.toughness;
+        if (amount === 'X' || power === 'X' || toughness === 'X') {
+          const x = resolveXAmount(e.xFrom, xctx);
+          if (x === null) break;
+          if (x === 0) { logX0(); break; }
+          if (amount === 'X') amount = x;
+          if (power === 'X') power = x;
+          if (toughness === 'X') toughness = x;
+        }
         out.push({
           type: 'CREATE_TOKEN', controller: tokenSide,
           ...(e.tapped ? { tapped: true } : {}),
@@ -5514,12 +5925,12 @@ export const toMutations = (ability, ctx = {}) => {
           // type line and real rules text — that text is what makes a Treasure
           // actually tap for mana, since getManaProduction reads it.
           typeLine: e.typeLine || `Token Creature — ${e.subtype}`,
-          power: e.power, toughness: e.toughness, color: e.color,
-          amount: e.amount,
+          power, toughness, color: e.color,
+          amount,
           // Keywords ride in the rules text: hasKeyword reads it by regex, so
           // a Drake "with flying" actually flies in combat.
           rulesText: e.rulesText ||
-            `${e.power}/${e.toughness} ${e.color || ''} ${e.subtype} creature token${e.keywords ? ` with ${e.keywords}` : ''}.`.replace(/\s+/g, ' '),
+            `${power}/${toughness} ${e.color || ''} ${e.subtype} creature token${e.keywords ? ` with ${e.keywords}` : ''}.`.replace(/\s+/g, ' '),
           custom: true
         });
         break;

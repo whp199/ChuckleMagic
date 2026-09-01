@@ -95,6 +95,22 @@ const probeTargetFor = (card, ability, engine) => {
   return null;
 };
 
+// 0.7.19 — a spell whose mana cost contains {X} resolves with the cast's
+// chosen X stamped on the stack card; the probe stamps one for the same
+// reason PROBE_STATE holds turn trackers — the question is "would this emit
+// once the GAME hands it what it needs".
+const probeSourceFor = (card) =>
+  /\{X\}/i.test(String(card.manaCost || card.mana_cost || '')) ? { ...card, xValue: 3 } : card;
+
+// 0.7.19 — a payment record, supplied ONLY where the game would record one:
+// an ability whose cost list carries a controller-sized 'X' count. The
+// answer is the engine's own hasVariableCountCost, so the report cannot
+// hand a costPaid to an ability whose activation never records one.
+const probeCostPaidFor = (ability, engine) =>
+  engine.abilities.hasVariableCountCost?.(ability)
+    ? { sacrificed: [{ name: 'Probe', cmc: 2 }, { name: 'Probe', cmc: 2 }], tapped: ['probe_c1', 'probe_t1'] }
+    : null;
+
 // Some atoms read the BOARD rather than the text — Windfall's redraw count is
 // the largest hand pitched, "untap up to three lands" needs lands that are
 // actually tapped. Probing them against no state at all makes them emit
@@ -125,7 +141,11 @@ const PROBE_STATE = {
     // characteristics) found nothing on the board and emitted nothing. Handing
     // an atom a target that does not exist is the H7a mistake wearing different
     // clothes: a probe measuring a board the game cannot present.
-    { instanceId: PROBE_TARGET, name: 'Probe Target', typeLine: 'Creature — Ogre', tapped: false, power: '3', toughness: '3' }
+    // 0.7.19 — `cmc` so a targetMv-sized X (Hoard-Smelter's +X/+0) resolves
+    // in the probe: the question is "would this emit once aimed", and an
+    // aimable target with no mana value scores the card dead for a field the
+    // game always supplies.
+    { instanceId: PROBE_TARGET, name: 'Probe Target', typeLine: 'Creature — Ogre', tapped: false, power: '3', toughness: '3', cmc: 3 }
   ],
   playerGraveyard: [], aiGraveyard: [],
   playerLibrary: [], aiLibrary: [],
@@ -220,9 +240,19 @@ const classify = (card, engine) => {
   const emits = (ability) => {
     try {
       return toMutations(ability, {
-        controller: 'player', sourceCard: card, targetId: probeTargetFor(card, ability, engine), state: probeStateFor(ability, PROBE_STATE),
+        controller: 'player',
+        // 0.7.19 — an {X}-cost spell's X exists only on the cast stack item
+        // (the Q7b 'damage: 3' pattern, applied to spell-X): probe with one
+        // stamped, or Blue Sun's Zenith scores refused over a value the game
+        // always supplies.
+        sourceCard: probeSourceFor(card),
+        targetId: probeTargetFor(card, ability, engine), state: probeStateFor(ability, PROBE_STATE),
         // 0.7.1 Q7b — see the sibling probe in classifyPerAbility.
-        damage: 3, subject: card
+        damage: 3, subject: card,
+        // 0.7.19 — a payment record, ONLY for an ability whose cost list
+        // carries a controller-sized 'X' (the shared hasVariableCountCost
+        // answer): the game always records one before such an effect resolves.
+        costPaid: probeCostPaidFor(ability, engine)
       }).length > 0;
     } catch {
       return false;
@@ -647,14 +677,16 @@ const classifyPerAbility = (card, engine) => {
   const emits = (ability) => {
     try {
       return A.toMutations(ability, {
-        controller: 'player', sourceCard: card, targetId: probeTargetFor(card, ability, engine), state: probeStateFor(ability, PROBE_STATE),
+        controller: 'player', sourceCard: probeSourceFor(card), targetId: probeTargetFor(card, ability, engine), state: probeStateFor(ability, PROBE_STATE),
         // 0.7.1 Q7b — the EVENT facts a clause may be sized by, supplied for
         // the same reason `lifeLostThisTurn` is in PROBE_STATE (0.6.7 M3): the
         // question is "would this emit once the GAME hands it what it needs",
         // and an amount nobody can compute correctly refuses. Probing at zero
         // scores every such card dead and the rung that serves them measures as
         // having done nothing.
-        damage: 3, subject: card
+        damage: 3, subject: card,
+        // 0.7.19 — see the card-level probe: only where the game records one.
+        costPaid: probeCostPaidFor(ability, engine)
       }).length > 0;
     } catch {
       return false;
@@ -700,9 +732,13 @@ const classifyPerAbility = (card, engine) => {
     }
     // 0.7.0 P1 — an enters-with-counters clause is run by seedEnterCounters on
     // the single battlefield-entry path. Asked by MUTATING the probe, because
-    // the rung's answer is a card and not a boolean.
+    // the rung's answer is a card and not a boolean. 0.7.19 — its state-aware
+    // sibling seedEnterCountersX (Zegana's greatest-power X) is asked the
+    // same way, against the probe board so an X another creature defines has
+    // one to read.
     if (/\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
-        engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0 })?.counters) {
+        (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0 })?.counters ||
+         engine.mutations?.seedEnterCountersX?.({ ...clauseCard(a), counters: 0 }, PROBE_STATE, 'player')?.counters)) {
       return { text, served: true, by: 'entersWith' };
     }
     // 0.7.0 P1 — a cost-modifier clause ("Affinity for artifacts", "this spell

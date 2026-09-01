@@ -73,11 +73,15 @@ describe('G2 — the compiled shape', () => {
     expect(decisionServedTrigger(abilities.find(a => soleLookPick(a)))).toBe(true);
   });
 
-  // DEFERRED BY NAME. X comes from the number of creatures tapped to pay the
-  // cost; the rung does not see the payment, and G1 already paid for learning
-  // that an unread count resolves to a silent zero while reporting success.
-  it('refuses Belisarius Cawl, whose count is an X the rung cannot read', () => {
-    expect(shapeOf(CAWL, 'Legendary Artifact Creature — Human')).toBeNull();
+  // 0.7.19 — the deferral above is paid off: payNonManaCosts now records the
+  // tapped ids, so the X HAS a reader. The shape returns a NARROWED second
+  // member (amountFromCost), taken only by the activated rung and
+  // decisionServedActivated — the numeric member and its trigger rung are
+  // untouched, which is what this pin now asserts.
+  it('reads Belisarius Cawl as the cost-sized member, never a numeric amount', () => {
+    const shape = shapeOf(CAWL, 'Legendary Artifact Creature — Human');
+    expect(shape).toMatchObject({ amountFromCost: 'tappedCount', to: 'hand' });
+    expect(shape.amount).toBeUndefined();
   });
 });
 

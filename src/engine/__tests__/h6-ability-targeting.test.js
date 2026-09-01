@@ -160,8 +160,6 @@ describe('0.6.3 H6b — an unparsed sibling refuses the whole ability', () => {
   // triggers already refuse whole (the rule-9 guard); the compiled-ABILITY
   // rung was the one that did not.
   const HALF = [
-    ['Hoard-Smelter Dragon', 'Creature — Dragon',
-      '{3}{R}: Destroy target artifact. This creature gets +X/+0 until end of turn, where X is that artifact\'s mana value.'],
     ['Deathrite Shaman', 'Creature — Elf Shaman',
       '{B}, {T}: Exile target instant or sorcery card from a graveyard. Each opponent loses 2 life.'],
     ['Deathrite Shaman', 'Creature — Elf Shaman',
@@ -177,6 +175,24 @@ describe('0.6.3 H6b — an unparsed sibling refuses the whole ability', () => {
         controller: 'player', sourceCard: source, targetId: 'anything'
       })).toEqual([]);
     });
+  });
+
+  // 0.7.19 — Hoard-Smelter moved OUT of the table above: its pump sentence
+  // now compiles (selfPump, X = the target's mana value), so it no longer has
+  // an unparsed sibling. THE INVARIANT THIS DESCRIBE PINS IS UNCHANGED — never
+  // half of itself — only its enforcement moved one field deeper: with no
+  // state (or a target with no mana value) the X pre-scan refuses the WHOLE
+  // list, destroy included. The whole-emission positive lives in
+  // x-valued.test.js.
+  it('Hoard-Smelter Dragon still never emits half of itself', () => {
+    const source = card('Hoard-Smelter Dragon', 'Creature — Dragon',
+      '{3}{R}: Destroy target artifact. This creature gets +X/+0 until end of turn, where X is that artifact\'s mana value.',
+      { power: 2, toughness: 2 });
+    const ability = activatableAbilities(source)[0];
+    expect((ability.effects || []).some(e => e.kind === 'unparsed')).toBe(false);
+    expect(toMutations(ability, {
+      controller: 'player', sourceCard: source, targetId: 'anything'
+    })).toEqual([]);
   });
 
   it('a fully readable ability still emits', () => {

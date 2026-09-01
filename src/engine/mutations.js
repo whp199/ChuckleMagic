@@ -194,6 +194,39 @@ export const seedEnterCounters = (card) => {
 };
 
 /**
+ * 0.7.19 — the STATE-AWARE sibling of seedEnterCounters, for an X the board
+ * defines: "enters with X <type> counters on it, where X is the greatest power
+ * among other creatures you control" (Prime Speaker Zegana). seedEnterCounters
+ * cannot serve it — 'x' is not in its NUMS table, and an X seeded without the
+ * definition would be an invented number. CLOSED to exactly this phrasing;
+ * anything else seeds nothing and the clause stays honestly unread.
+ *
+ * Runs in the entry chain BEFORE the CR 614.1c replacement pass (a Doubling
+ * Season must see these counters) and before ETB triggers fire, so "draw cards
+ * equal to its power" reads the seeded copy. Power is the LIVE effectiveStats
+ * read — counters and anthems on the other creatures count, as printed. An
+ * empty board is X=0, a real answer, not a refusal.
+ */
+export const seedEnterCountersX = (card, state, side) => {
+  const m = String(card.rulesText || '').match(
+    /enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it,\s+where\s+x\s+is\s+the\s+greatest\s+power\s+among\s+other\s+creatures\s+you\s+control/i);
+  if (!m) return card;
+  const type = m[1];
+  const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  const x = ((state || {})[fieldKey] || [])
+    .filter(c => c.instanceId !== card.instanceId &&
+      /\bcreature\b/i.test(String(c.typeLine || '')))
+    .reduce((best, c) => {
+      const p = effectiveStats(state, c).power;
+      return Number.isFinite(p) ? Math.max(best, p) : best;
+    }, 0);
+  if (x <= 0) return card;
+  const counters = { ...normalizeCounters(card) };
+  counters[type] = (counters[type] || 0) + x;
+  return { ...card, counters };
+};
+
+/**
  * THE single battlefield-entry path (hand plays, AI plays, MOVE_CARD,
  * search results, resolution fallbacks). Inserts the card and fires
  * landfall + ETB triggers. Land special-behaviors (tapped/shock/karoo/...)
@@ -286,12 +319,15 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // entering itself puts on it (starting loyalty, a Saga's first lore
   // counter, an as-enters seed) — never the ones its previous life left.
   const arriving = freshOnEntry(card);
-  let cardToInsert = withFirstLoreCounter(withStartingLoyalty(seedEnterCounters({
+  // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
+  // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
+  // replacement pass below still sees what it seeded.
+  let cardToInsert = withFirstLoreCounter(withStartingLoyalty(seedEnterCountersX(seedEnterCounters({
     ...arriving,
     counters: normalizeCounters(arriving),
     tapped: overrides.tapped !== undefined ? overrides.tapped : false,
     summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
-  })));
+  }), state, controller)));
 
   // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
   // ENTERS with (and a planeswalker's starting loyalty — the canonical

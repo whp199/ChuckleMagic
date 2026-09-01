@@ -157,9 +157,18 @@ export const costNeeds = (ability, source) =>
     // greater". Every consumer reads `metric` and falls back to `count`, so a
     // cost that does not carry one behaves exactly as it always did.
     ...(atom.kind === 'crew' ? { metric: 'power', threshold: atom.power } : {}),
-    count: atom.kind === 'discard'
-      ? (atom.amount === 'hand' ? 'hand' : atom.amount)
-      : (atom.count ?? atom.amount ?? 1),
+    // 0.7.19 — a count of 'X' is the CONTROLLER's to size ("Sacrifice X
+    // Treasures", "Tap X untapped creatures you control"). `variable` is what
+    // the modal's ready check and autoCostChoices read; `count: null` so no
+    // consumer ever compares against the string 'X' — the 0.7.4-review NaN
+    // trap this replaces. min 1 on purpose: an X of 0 pays nothing for
+    // nothing, and offering it is noise.
+    ...(atom.count === 'X' || atom.amount === 'X' ? { variable: true, min: 1 } : {}),
+    count: atom.count === 'X' || atom.amount === 'X'
+      ? null
+      : atom.kind === 'discard'
+        ? (atom.amount === 'hand' ? 'hand' : atom.amount)
+        : (atom.count ?? atom.amount ?? 1),
     source
   }));
 
@@ -216,10 +225,18 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
       return;
     }
 
-    const want = need.count === 'hand' ? candidates.length : need.count;
-
     const legal = (claimed[index] || [])
       .filter(id => candidates.some(c => c.instanceId === id));
+
+    // 0.7.19 — a VARIABLE need: the model's claimed picks set X, and with no
+    // claim the AI pays with everything — the tapXPump policy (the payoff is
+    // why the ability was activated at all).
+    if (need.variable) {
+      chosen[index] = legal.length > 0 ? legal : candidates.map(c => c.instanceId);
+      return;
+    }
+
+    const want = need.count === 'hand' ? candidates.length : need.count;
 
     // Order the remainder by what a competent opponent would give up first:
     // the least valuable permanent, or the most expensive card in hand.
@@ -273,6 +290,15 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       case 'sacrifice': {
         if (atom.self) break; // the source itself always qualifies
         const available = candidatesFor(state, side, atom, source);
+        // 0.7.19 — an 'X' count needs at least ONE candidate, stated
+        // explicitly: `available.length < 'X'` is always false, which offered
+        // an unpayable button on an empty board (the 0.7.12 Z8 report class).
+        if (atom.count === 'X') {
+          if (available.length < 1) {
+            return { ok: false, reason: `You control no ${atom.filter} to sacrifice.` };
+          }
+          break;
+        }
         const need = atom.count ?? 1;
         if (available.length < need) {
           return { ok: false, reason: `You need ${need} ${atom.filter} to sacrifice (you control ${available.length}).` };
@@ -291,6 +317,13 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
 
       case 'tapOther': {
         const available = candidatesFor(state, side, atom, source);
+        // 0.7.19 — same explicit 'X' branch as sacrifice above.
+        if (atom.amount === 'X') {
+          if (available.length < 1) {
+            return { ok: false, reason: `You control no untapped ${atom.filter} to tap.` };
+          }
+          break;
+        }
         if (available.length < atom.amount) {
           return { ok: false, reason: `You need ${atom.amount} untapped ${atom.filter} (you have ${available.length}).` };
         }
@@ -366,7 +399,10 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
   let next = { ...state };
   const logs = [];
   const mutations = [];
-  const paid = { sacrificed: [] };   // 0.6.4 J3b — what the payment consumed
+  // 0.6.4 J3b — what the payment consumed. 0.7.19 adds `tapped`: an effect
+  // sized by a tap-X cost (Belisarius Cawl's look) reads its X back from the
+  // ids recorded here, at the only moment the answer exists.
+  const paid = { sacrificed: [], tapped: [] };
   const who = label(side);
   const fKey = fieldKey(side);
   let needIndex = 0;
@@ -453,6 +489,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       case 'tapOther': {
         const ids = takeChoice(atom).picked;
         next[fKey] = (next[fKey] || []).map(c => ids.has(c.instanceId) ? { ...c, tapped: true } : c);
+        ids.forEach(id => paid.tapped.push(id));
         logs.push(`[Cost] ${who} taps ${ids.size} other permanent(s).`);
         break;
       }

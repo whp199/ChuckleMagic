@@ -70,6 +70,14 @@ const EVENT_PATTERNS = [
   // chapter's trigger; it is not printed on any card, so no oracle text can
   // collide with it. Ahead of the generic rules only for order-consistency.
   [/a lore counter is put on this saga/i, 'sagaChapter'],
+  // 0.7.19 — the PLURAL subject ("Whenever one or more artifact creatures you
+  // control attack", Alibou): the verb is "attack", which the singular rule
+  // below cannot see, so the trigger classified as no event at all and could
+  // never be matched at resolution. Narrowed to the "one or more" wording on
+  // purpose — the bus emits one attack event per declared attacker, so this
+  // wording fires per attacker rather than once per combat, a pre-existing
+  // bus limit the enactor path shared and this does not widen.
+  [/whenever one or more[^,]*\battack\b/i, 'attack'],
   [/\battacks\b/i, 'attack'],
   [/\benters\b/i, 'etb']
 ];
@@ -229,6 +237,15 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
   const wantType = subjectTypeOf(ability.trigger);
   if (wantType && subject && !typeOf(subject).includes(wantType)) return false;
+
+  // 0.7.19 — a NEGATED subject type ("whenever you cast a NONCREATURE
+  // spell", Shark Typhoon). subjectTypeOf cannot see it — \bcreature\b has no
+  // boundary inside "noncreature" — so without this the compiled match fired
+  // for every spell and the token template's arrival would have turned a
+  // harmlessly-unread trigger into a deterministic over-mint. Narrowing only:
+  // a subject OF the negated type is refused, everything else is unchanged.
+  const neg = String(ability.trigger || '').match(/\bnon-?(creature|artifact|enchantment|land|planeswalker)\b/i);
+  if (neg && subject && typeOf(subject).includes(neg[1].toLowerCase())) return false;
 
   return true;
 };

@@ -281,6 +281,7 @@ To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your 
    - You MUST pass the exact \`abilityId\` from that list. You cannot invent an ability, a cost, or an effect — the engine re-reads the ability from the card's own oracle text and will reject anything that doesn't match.
    - The listed cost is paid automatically when the ability resolves; do not add separate TAP_CARD actions to pay it.
    - For a cost that requires choosing cards ("Sacrifice a creature", "Discard two cards"), you may name your picks in \`costChoices\` as \`{"0": ["instance_id", ...]}\`, keyed by the order the choices appear in the cost. Illegal picks are dropped and replaced automatically, so omitting it is safe.
+   - A cost whose count is X ("Sacrifice X Treasures", "Tap X untapped creatures") is sized by your picks: name any number of legal cards in \`costChoices\` and X is how many you named; omit it and everything legal is paid.
    - Like spells, an activated ability goes on the Stack and pauses your action queue — plan only one per decision cycle.
 6. **Passing**: When you have completed all actions for the current phase, you must include a 'PASS_PHASE' action as your final action.
 

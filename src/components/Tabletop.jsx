@@ -2758,6 +2758,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           ...(req.tapped ? { tapped: true } : {})
         }));
         if (backIds.length) notes.push(`${backIds.length} chosen card(s) return${req.tapped ? ' tapped' : ''}`);
+      } else if (req.action === 'sacrificeForTokens') {
+        // 0.7.19 — Entrapment Maneuver: the picked attacker is sacrificed and
+        // its TOUGHNESS sizes the caster's Soldier mint. The number was
+        // precomputed by the registry entry at resolution (the board cannot
+        // change while the funnel holds this pick), so this leaf reads it off
+        // the rider instead of re-deriving stats.
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player' }));
+        const tough = Math.max(0, Number(req.rider?.toughnessOf?.[picked[0]?.instanceId]) || 0);
+        if (tough > 0) {
+          muts.push({
+            type: 'CREATE_TOKEN', controller: req.rider?.tokensFor || 'ai',
+            name: 'Soldier Token', typeLine: 'Token Creature — Soldier',
+            power: 1, toughness: 1, color: 'white', amount: tough,
+            rulesText: '1/1 white Soldier creature token.', custom: true
+          });
+        }
+        notes.push(`sacrificed — ${tough} Soldier token(s) for the ${req.rider?.tokensFor === 'player' ? 'player' : 'AI'}`);
       } else if (req.action === 'tapForPump') {
         // 0.7.19 — Myr Battlesphere: tap the chosen Myr, pump the attacker
         // +N/+0, deal N to whatever it is attacking. Damage goes through the
