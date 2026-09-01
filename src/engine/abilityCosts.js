@@ -30,6 +30,18 @@ const statPower = (card, state) => {
   return Number.isFinite(p) ? p : 0;
 };
 
+/**
+ * 0.7.20 — the SAME power the crew validator counts, for the picker to show.
+ *
+ * Reported live: Scrapyard Recombiner could not be chosen to crew Demonic
+ * Junker. It is a printed 0/0 with modular 2, so it sits on the battlefield as
+ * a 2/2 — `validateCosts` above counted it (through `effectiveStats`) while
+ * CostChoiceModal summed the PRINTED `power` field and showed 0/2 with the
+ * creature ticked. Two answers to "how much does this creature crew for", and
+ * the one the player saw was wrong. Exported so the modal reads this one.
+ */
+export const crewPowerOf = (state, card) => statPower(card, state);
+
 const fieldKey = (side) => side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
 const handKey = (side) => side === 'player' ? 'playerHand' : 'aiHand';
 const lifeKey = (side) => side === 'player' ? 'playerLife' : 'aiLife';

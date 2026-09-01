@@ -27,7 +27,7 @@ import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS } from '../engine/cardPick';
 import { isEquipment, attachEquipment } from '../engine/equipment';
 import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
-import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter } from '../engine/abilityCosts';
+import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
 import AttackTargetModal from './AttackTargetModal';
@@ -9209,6 +9209,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           need={abilityCostChoice.need}
           candidates={abilityCostChoice.candidates}
           sourceName={abilityCostChoice.card.name}
+          powerOf={(c) => crewPowerOf(gameState, c)}
           onConfirm={handleAbilityCostChosen}
           onCancel={() => setAbilityCostChoice(null)}
         />

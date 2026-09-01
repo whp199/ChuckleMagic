@@ -13,7 +13,7 @@ const VERB = {
 // Pick the cards that pay a cost atom (0.3.0 R2) — "Sacrifice a creature",
 // "Discard three cards", "Tap ten untapped Elves you control". One modal per
 // atom that needs a choice; Tabletop walks the list in order.
-export default function CostChoiceModal({ need, candidates = [], sourceName, onConfirm, onCancel }) {
+export default function CostChoiceModal({ need, candidates = [], sourceName, onConfirm, onCancel, powerOf: powerOfProp = null }) {
   const [picked, setPicked] = useState([]);
   if (!need) return null;
 
@@ -32,8 +32,14 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   const required = need.variable || need.count === 'hand' ? candidates.length : need.count;
   const verb = VERB[need.atom.kind] || 'Choose';
 
+  // 0.7.20 — the caller supplies the power a creature crews FOR, read through
+  // the statics layer (`crewPowerOf`): counters, anthems and Equipment count,
+  // exactly as `validateCosts` counts them. The printed field is only the
+  // fallback for callers that pass nothing, and none of those are thresholds.
+  // Reported live: Scrapyard Recombiner (a printed 0/0 carrying two +1/+1
+  // counters) read as 0 here and could never reach Crew 2.
   const powerOf = (c) => {
-    const n = Number(c?.power);
+    const n = Number(powerOfProp ? powerOfProp(c) : c?.power);
     return Number.isFinite(n) ? n : 0;
   };
   const total = candidates
