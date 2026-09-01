@@ -4,7 +4,7 @@
 
 import { canDeclareAttacker, getManaProduction, hasKeyword, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment } from './rules';
 import { attackTaxFor, computeStatics } from '../engine/statics';
-import { activatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS } from '../engine/abilities';
+import { activatableAbilities, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS } from '../engine/abilities';
 import { canTarget } from '../engine/targeting';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { validateCosts } from '../engine/abilityCosts';
@@ -407,6 +407,35 @@ export const validateAiAction = (state, action) => {
         return { ok: false, reason: `MOVE_ZONE: card ${action.cardId} is not in the AI's ${from}.`, action };
       }
       return { ok: true, action: { ...action, from, to } };
+    }
+
+    // 0.7.19 — cycling / typecycling, activated from HAND.
+    //
+    // The anti-cheat property is the one ACTIVATE_ABILITY states: the ability is
+    // re-derived from the card's own oracle text, so the model names a CARD and
+    // never a cost or an effect of its own invention. `handActivatableAbilities`
+    // is the same list the prompt was built from and the same one the executor
+    // will re-derive, so the three cannot drift.
+    //
+    // Hand membership is re-checked HERE, at validation, and again in the
+    // executor when it looks the card up — a proposal made against a stale
+    // board is the known LLM failure, and this action moves a card out of the
+    // hand outside CAST_SPELL for the first time.
+    //
+    // Mana affordability is deliberately NOT checked, mirroring CAST_SPELL and
+    // ACTIVATE_ABILITY: the applier enforces it with the real solver.
+    case 'CYCLE_CARD': {
+      const card = (state.aiHand || []).find(c => c.instanceId === action.cardId);
+      if (!card) {
+        return { ok: false, reason: `CYCLE_CARD: card ${action.cardId} is not in the AI's hand.`, action };
+      }
+      const abilities = handActivatableAbilities(card);
+      if (abilities.length === 0) {
+        return { ok: false, reason: `CYCLE_CARD: "${card.name}" has no cycling ability this engine can read.`, action };
+      }
+      const check = validateCosts(abilities[0], card, state, 'ai', { manaSolvable: true });
+      if (!check.ok) return { ok: false, reason: `CYCLE_CARD: ${check.reason}`, action };
+      return { ok: true, action: { ...action, abilityId: abilities[0].id } };
     }
 
     default:

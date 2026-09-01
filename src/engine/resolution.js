@@ -2631,7 +2631,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // chosen at cast time, or to the opposing player for Curses)
   if (isPermanentCard(card) && !card.isTrigger && !card.isAbility) {
     const popped = popStack(state);
-    const toEnter = attachAuraOnResolve(card, item, popped);
+    // 0.7.19 — Evoke's sacrifice rider is stamped onto the entering card HERE,
+    // off the STACK ITEM, never carried on the card object from cast time. Same
+    // reasoning as `exileOnResolve` above and as the `delete castCard.castPermission`
+    // it was learned from: a spell that is COUNTERED never enters, so a flag
+    // riding the card would follow it to the graveyard and make the Mulldrifter
+    // someone later reanimated sacrifice itself on arrival. Consumed by this
+    // resolution and dies with the item.
+    const toEnter = item.evoked
+      ? { ...attachAuraOnResolve(card, item, popped), evoked: true }
+      : attachAuraOnResolve(card, item, popped);
     const entered = enterBattlefield(popped, toEnter, controller, ctx);
     return {
       handled: true,

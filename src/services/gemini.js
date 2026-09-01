@@ -4,7 +4,7 @@ import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, norma
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
-import { activatableAbilities, describeCost } from '../engine/abilities';
+import { activatableAbilities, handActivatableAbilities, describeCost } from '../engine/abilities';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics } from '../engine/statics';
@@ -214,6 +214,23 @@ Casting your commander is often a strong play — do it when you can afford the 
 -- YOUR PRIVATE HAND (AI) --
 ${formatZone(aiHand, false)}
 ${(() => {
+  // 0.7.19 — cycling and typecycling. The ability list above walks the
+  // BATTLEFIELD, so a hand-activated ability had no listing rung at all and the
+  // model could not name a play the engine can serve. Same anti-cheat shape as
+  // that list: the ability is re-derived from the card's own oracle text, so
+  // the model picks from what is printed and can never invent a cost.
+  const rows = [];
+  (aiHand || []).forEach(card => {
+    handActivatableAbilities(card).forEach(ability => {
+      rows.push(`[ID: ${card.instanceId}] "${card.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
+    });
+  });
+  if (rows.length === 0) return '';
+  return `\n-- CARDS YOU CAN CYCLE (AI) --\n${rows.join('\n')}
+Use CYCLE_CARD with the card's ID. Cycling DISCARDS that card and pays its cycling cost — it does not cast it.
+It is instant-speed, and it is a good use of a card you cannot cast or do not need. Mana is still checked against your untapped sources.`;
+})()}
+${(() => {
   // 0.6.0 E12a — cards an impulse exile left castable from where they sit.
   // Listed separately because they are NOT in hand: the model must name
   // their ids to cast them, and the validator re-derives the permission.
@@ -283,7 +300,9 @@ To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your 
    - For a cost that requires choosing cards ("Sacrifice a creature", "Discard two cards"), you may name your picks in \`costChoices\` as \`{"0": ["instance_id", ...]}\`, keyed by the order the choices appear in the cost. Illegal picks are dropped and replaced automatically, so omitting it is safe.
    - A cost whose count is X ("Sacrifice X Treasures", "Tap X untapped creatures") is sized by your picks: name any number of legal cards in \`costChoices\` and X is how many you named; omit it and everything legal is paid.
    - Like spells, an activated ability goes on the Stack and pauses your action queue — plan only one per decision cycle.
-6. **Passing**: When you have completed all actions for the current phase, you must include a 'PASS_PHASE' action as your final action.
+6. **Cycling**: Some cards in your hand have a cycling or typecycling cost. The section "CARDS YOU CAN CYCLE" above lists every one. Use \`CYCLE_CARD\` with that card's \`cardId\`: it pays the cycling cost, DISCARDS the card, and draws you a card (or, for typecycling, searches your library for a land of that type). It does NOT cast the card, so its own spell text never happens. It is instant-speed, and it is the right play for a card you cannot cast or no longer need.
+   - Like an activated ability, cycling goes on the Stack and pauses your action queue — plan only one per decision cycle.
+7. **Passing**: When you have completed all actions for the current phase, you must include a 'PASS_PHASE' action as your final action.
 
 =========================
 OUTPUT FORMAT (STRICT JSON)
@@ -318,6 +337,10 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
       "abilityId": "exact_abilityId_from_the_ACTIVATABLE_ABILITIES_list",
       "costChoices": { "0": ["instance_id_to_sacrifice_or_discard"] }, // optional; omit when the cost needs no choice
       "targetCardId": "optional_target_instance_id"
+    },
+    {
+      "type": "CYCLE_CARD",
+      "cardId": "instance_id_of_a_card_in_your_hand_from_the_CYCLE_list"
     },
     {
       "type": "DECLARE_ATTACK",
@@ -642,7 +665,9 @@ const getFallbackActionList = (error, failure) => {
  */
 export const KNOWN_ACTION_TYPES = new Set([
   'TAP_CARD', 'CAST_SPELL', 'PLAY_LAND', 'DECLARE_ATTACK',
-  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'MOVE_ZONE', 'PASS_PHASE'
+  // 0.7.19 — CYCLE_CARD. Added here in the same commit as its executor case
+  // and its validator case, which is exactly what the note above is about.
+  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'MOVE_ZONE', 'PASS_PHASE'
 ]);
 
 /**
@@ -652,7 +677,9 @@ export const KNOWN_ACTION_TYPES = new Set([
  * PASS_PHASE is meaningless because it is not the responder's phase to end.
  */
 export const RESPONSE_ACTION_TYPES = new Set([
-  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY'
+  // 0.7.19 — cycling is an instant-speed activated ability (CR 702.29a), so it
+  // belongs in a priority window on exactly the same terms as ACTIVATE_ABILITY.
+  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD'
 ]);
 
 /**

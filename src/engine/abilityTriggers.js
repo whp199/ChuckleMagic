@@ -45,6 +45,14 @@ const EVENT_PATTERNS = [
   [/whenever one or more cards? (?:are|is) put into exile/i, 'cardsExiled'],
   [/whenever one or more tokens[^,]*\benters?\b/i, 'tokenEnters'],
   [/whenever you (?:play|cast) a card from exile/i, 'playFromExile'],
+  // 0.7.19 — "When you cycle this card". ABOVE the generic rules for the same
+  // reason as its neighbours: the sentence carries no other trigger word, so
+  // nothing below would claim it and it classified as NO event at all —
+  // Decree of Savagery and Fractured Sanity both compiled their cycle trigger
+  // perfectly and had nothing on the bus to fire it. Checked against the two
+  // corpus wordings: neither contains "discard" or "draws a card", so the
+  // discard/draw rules below cannot claim this ahead of it either way.
+  [/when(?:ever)? you cycle this card/i, 'cycle'],
   [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) a card/i, 'draw'],
   [/\bdiscards?\b[^.]*\bcard\b/i, 'discard'],
   // 0.6.2 G3 — "Whenever you roll one or more dice" (Vrondiss, Barbarian

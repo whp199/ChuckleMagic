@@ -8,7 +8,7 @@ import { initializeGame, progressPhase, moveCardBetweenZones, createEmptyManaPoo
 import {
   hasKeywordWithStatics, canDeclareAttacker,
   parseManaCost, formatManaCost, formatBundle, solveManaPayment, getManaProduction,
-  getCommanderCost, getKickerCost, getSquadCost, repeatCost, addCosts, canCastNow, canActivateSorcerySpeed,
+  getCommanderCost, getKickerCost, getMultikickerCost, getSquadCost, repeatCost, addCosts, canCastNow, canActivateSorcerySpeed,
   checkGameEnd, MANA_COLORS, normalizeCounters
 } from '../services/rules';
 import ManaPaymentModal from './ManaPaymentModal';
@@ -26,7 +26,7 @@ import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS } from '../engine/cardPick';
 import { isEquipment, attachEquipment } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, ghostHandEntries, graveyardCastOption, needsVariableTargets, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
 import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
@@ -200,6 +200,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 0.6.2 G5 — Squad: "you may pay {N} any number of times". A count, not a
   // yes/no, so it gets its own prompt rather than riding the kicker's.
   const [squadPrompt, setSquadPrompt] = useState(null);
+  // 0.7.19 — how many times to pay Multikicker. Same shape as squadPrompt.
+  const [multikickerPrompt, setMultikickerPrompt] = useState(null);
   const [kickerPrompt, setKickerPrompt] = useState({
     isOpen: false,
     card: null,
@@ -517,6 +519,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 0.4.2 Y7 — Overload (Cyclonic Rift). Offered only when the overloaded
   // form is executable AND affordable; declining casts it normally.
   const [overloadChoice, setOverloadChoice] = useState(null);
+  // 0.7.19 — evoke vs the full cost. A real decision: evoking buys the ETB and
+  // throws the body away.
+  const [evokeChoice, setEvokeChoice] = useState(null);
 
   // 0.4.2 — "pay X life" as an additional cast cost (Toxic Deluge).
   const [xLifeChoice, setXLifeChoice] = useState(null);
@@ -1017,10 +1022,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // AI's queue draining) doesn't write on every single one.
   const isSafeToSave = Boolean(gameState) && !gameState.gameOver
     && !isAiThinking && !isAiExecuting && aiActionQueue.length === 0
-    && !targeting && !manaPayment && !kickerPrompt.isOpen && !squadPrompt && !commanderChoice
+    && !targeting && !manaPayment && !kickerPrompt.isOpen && !squadPrompt && !multikickerPrompt && !commanderChoice
     && !abilityPicker && !abilityCostChoice && !attackTarget
     && !librarySearch.isOpen && !brainstormState.isOpen && !reanimatePick
-    && !modalChoice && !castModalChoice && !payGatePrompt && !mayGatePrompt && !castCostChoice && !manaColorChoice && !overloadChoice && !xLifeChoice && !isJudgeModalOpen
+    && !modalChoice && !castModalChoice && !payGatePrompt && !mayGatePrompt && !castCostChoice && !manaColorChoice && !overloadChoice && !evokeChoice && !xLifeChoice && !isJudgeModalOpen
     // 0.4.3 — the three prompts this release added. 0.4.1's rule: never
     // autosave while a picker is open, because only `gameState` is serialised
     // and a half-answered prompt would be dropped on resume.
@@ -3174,6 +3179,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // card from carrying a free-cast stamp into the graveyard, where the
     // review drove an unlimited re-cast loop off exactly that.
     delete castCard.castPermission;
+    // 0.7.19 — and the same for evoke: the decision belongs to THIS cast, so it
+    // travels on the stack item below and never on the card. See the note at
+    // the entry site in resolution.js.
+    const wasEvoked = !!card.evoked;
+    delete castCard.evoked;
     const stackItem = {
       instanceId: generateInstanceId('stack'),
       // `isOverloaded` rides on the card the way `isKicked` does, so
@@ -3193,6 +3203,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // stamp that outlives its zone drove an unlimited re-cast loop. This one
       // is consumed by disposal and dies with the item.
       ...(exileOnResolve ? { exileOnResolve: true } : {}),
+      ...(wasEvoked ? { evoked: true } : {}),
       ...(isCommander ? { isCommander: true } : {})
     };
 
@@ -3415,6 +3426,31 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
+    // 0.7.19 — Evoke, asked alongside overload and for the same reasons: it
+    // replaces the printed cost outright, and it is a REAL decision rather than
+    // an automatic upside — evoking buys the ETB and throws the body away, so
+    // taking it silently would be strictly worse than printed for a player who
+    // wanted the 2/2 flier. Offered only when the evoke payment actually
+    // solves, so the prompt never offers a cost that then fails to pay.
+    //
+    // The answer rides the CARD as `evoked` (true or false), never as a call
+    // option: the rest of the walk — targeting, modes, X — re-enters
+    // executeCastSpell without forwarding its options, so an option-shaped
+    // "already asked" would be dropped and the prompt would re-open on every
+    // pass. `squadCount` rides the card for exactly this reason.
+    {
+      const evCost = evokeCostOf(card);
+      if (evCost && card.evoked === undefined && !isOverloaded) {
+        const live = gameStateRef.current || gameState;
+        const evPayment = solveManaPayment(effectiveCost(card, evCost, live, 'player'),
+          live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
+        if (evPayment.ok) {
+          setEvokeChoice({ card, isKicked, explicitTargetId, addlChoice, cost: evCost });
+          return;
+        }
+      }
+    }
+
     // 0.6.2 G5 — Squad, asked before the modal/target walk for the same reason
     // overload is: it changes what the spell COSTS, and a player who cannot
     // afford the squad payments should find that out before picking targets.
@@ -3445,6 +3481,38 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         setSquadPrompt({
           card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, max,
           costLabel: formatManaCost(squad)
+        });
+        return;
+      }
+    }
+
+    // 0.7.19 — Multikicker, asked here for the reason squad above is: it
+    // changes what the spell COSTS. `timesKicked` rides the card through the
+    // rest of the walk exactly as `squadCount` does, so re-entry never re-asks
+    // and the overload -> squad -> multikicker -> modal -> target -> X walk
+    // cannot loop.
+    if (!isOverloaded && card.timesKicked === undefined) {
+      const mk = getMultikickerCost(card);
+      if (mk) {
+        const live = gameStateRef.current || gameState;
+        const base = effectiveCost(card, parseManaCost(card.manaCost), live, 'player');
+        // Probed one payment at a time against the real solver, the same
+        // question the payment step will ask, so the prompt cannot offer a
+        // count that then fails to pay.
+        let max = 0;
+        while (max < 12) {
+          const probe = solveManaPayment(addCosts(base, repeatCost(mk, max + 1)),
+            live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
+          if (!probe.ok) break;
+          max += 1;
+        }
+        if (max === 0) {
+          executeCastSpell({ ...card, timesKicked: 0 }, isKicked, explicitTargetId, addlChoice, { isOverloaded, skipOverload });
+          return;
+        }
+        setMultikickerPrompt({
+          card, isKicked, explicitTargetId, addlChoice, isOverloaded, skipOverload, max,
+          costLabel: formatManaCost(mk)
         });
         return;
       }
@@ -3594,9 +3662,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     // Overload replaces the printed cost outright — it is an alternative
     // cost, not an addition, so the kicker branch below is skipped with it.
+    // 0.7.19 — evoke REPLACES the printed cost, like overload, so the kicker
+    // and multikicker additions below are skipped with it for the same reason.
     let cost = isOverloaded ? overloadCost(card)
-      : graveOption ? graveOption.cost
-        : parseManaCost(card.manaCost);
+      : card.evoked ? (evokeCostOf(card) || parseManaCost(card.manaCost))
+        : graveOption ? graveOption.cost
+          : parseManaCost(card.manaCost);
     if (graveOption) {
       toast(`${card.name} is cast from your graveyard for its flashback cost.`, 'info');
     }
@@ -3606,6 +3677,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     // 0.6.2 G5 — squad payments are ADDITIONAL, like kicker, so they are added
     // before the cost reducers below discount the whole thing.
+    // 0.7.19 — multikicker payments are additional in exactly the same way,
+    // and are added in the same place for the same reason.
+    if (!isOverloaded && card.timesKicked > 0) {
+      const mk = getMultikickerCost(card);
+      if (mk) cost = addCosts(cost, repeatCost(mk, card.timesKicked));
+    }
     if (!isOverloaded && card.squadCount > 0) {
       const squad = getSquadCost(card);
       if (squad) cost = addCosts(cost, repeatCost(squad, card.squadCount));
@@ -3718,6 +3795,30 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule(`"${card.name}" has no activated ability we can read.`);
       return;
     }
+    if (abilities.length > 1) {
+      setAbilityPicker({ card, abilities });
+      return;
+    }
+    beginAbilityActivation(card, abilities[0]);
+  };
+
+  /**
+   * 0.7.19 — cycling and typecycling, activated FROM HAND.
+   *
+   * Routed through `beginAbilityActivation` rather than a second cast path:
+   * the whole cost/validate/pay/stack walk already works for this shape
+   * (verified line by line — no tap cost, no loyalty, no equip, targetSpec
+   * null; the mana solve and the manual-payment fallback both apply, and the
+   * ManaPaymentModal resume path re-enters with the same ability).
+   *
+   * NOT gated on `canActivateSorcerySpeed`: cycling is an instant-speed
+   * activated ability, and adding a sorcery-speed stop would refuse a play the
+   * rules allow. `beginAbilityActivation` reads `ability.timing` for that, and
+   * the compile arm sets it to 'instant'.
+   */
+  const handlePlayerCycle = (card) => {
+    const abilities = handActivatableAbilities(card);
+    if (abilities.length === 0) return;
     if (abilities.length > 1) {
       setAbilityPicker({ card, abilities });
       return;
@@ -3999,6 +4100,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // left behind, so the rule bound one of three call sites.
       if (paid.mutations.length > 0) {
         updated = applyMutations(updated, paid.mutations, 'player', { tokensData });
+      }
+
+      // 0.7.19 — the CYCLE event. Emitted here, after the discard-self cost has
+      // been applied through the one applier, so the cycled card is already in
+      // the graveyard when its own trigger reads it — which is what the
+      // 'subject' catalog row expects and what CR says happened.
+      //
+      // ONE emission point serves both entry paths, because the direct click
+      // and the ManaPaymentModal resume both re-enter through this function.
+      // Fractured Sanity's mill applies inline; Decree of Savagery's targeted
+      // trigger cannot emit without a target, so it stacks a wrapper and the
+      // existing stacked-trigger target request asks for the creature.
+      if (ability.keyword === 'cycling' || ability.keyword === 'landcycling') {
+        updated = emitEvent(updated, {
+          type: 'cycle', controller: 'player', subject: card
+        }, { tokensData }).state;
       }
       return updated;
     });
@@ -5903,6 +6020,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         handleReorderBattlefield(dragged.instanceId, beforeId);
       },
       castCommander: () => handlePlayerCastCommander(),
+      // 0.7.19 — cycling/typecycling, by name, through the same handler the
+      // hand card's Cycle button calls. The 0.7.2 R1 note above applies: a
+      // harness that cannot reach a new surface cannot test it.
+      cycle: (name) => handlePlayerCycle(find(name, 'playerHand')),
       // — the board —
       activate: (name) => handlePlayerActivateAbility(find(name, 'playerBattlefield')),
       tap: (name) => handleCardTapToggle(find(name, 'playerBattlefield').instanceId, 'player'),
@@ -7933,6 +8054,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             }
                           }}
                           onMoveToZone={ghostZone ? undefined : ((id, from, to) => handleMoveToZone(id, from, to, 'player'))}
+                          // 0.7.19 — a GHOST (a graveyard/exile card shown in
+                          // the fan under a cast permission) is not in hand, so
+                          // it cannot pay a discard-this-card cost. No handler,
+                          // no button — the zone check that costs nothing.
+                          onCycle={ghostZone ? undefined : handlePlayerCycle}
                           zone="hand"
                         />
                       </div>
@@ -8755,6 +8881,52 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         </div>
       )}
 
+      {/* Evoke (0.7.19). A real decision like overload above, and in the same
+          direction: cheaper, but the permanent is sacrificed the moment it
+          enters, so all you keep is the enters-the-battlefield ability. */}
+      {evokeChoice && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 2500,
+          background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
+        }}>
+          <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '420px', border: '1px solid rgba(56,189,248,0.3)' }}>
+            <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
+              {evokeChoice.card.name}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px', lineHeight: 1.5 }}>
+              Cast it normally for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))},
+              or <strong style={{ color: '#38bdf8' }}>evoke</strong> it for {formatManaCost(evokeChoice.cost)} —
+              its enters ability still happens, then it is sacrificed.
+            </div>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              <button
+                className="btn-primary"
+                style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => {
+                  const c = evokeChoice;
+                  setEvokeChoice(null);
+                  executeCastSpell({ ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                }}
+              >
+                Evoke {formatManaCost(evokeChoice.cost)}
+              </button>
+              <button
+                className="btn-secondary"
+                style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => {
+                  const c = evokeChoice;
+                  setEvokeChoice(null);
+                  executeCastSpell({ ...c.card, evoked: false }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                }}
+              >
+                Cast normally
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* "Add one mana of any color" (0.4.2 Y1c). Chosen before the cost is
           charged, so cancelling is free. */}
       {manaColorChoice && (
@@ -9146,6 +9318,54 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </div>
             <button
               onClick={() => setSquadPrompt(null)}
+              className="btn-secondary"
+              style={{ marginTop: '18px', padding: '8px 16px', fontSize: '0.75rem' }}
+            >
+              Cancel the cast
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 0.7.19 — how many times to pay Multikicker. Same count-not-yes/no
+          shape as Squad above; 0 is always legal and is what "No kicks" means. */}
+      {multikickerPrompt && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 470,
+          background: 'rgba(6, 4, 11, 0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px'
+        }}>
+          <div className="glass-panel" style={{
+            width: 'min(520px, 94vw)', padding: '26px', borderRadius: '16px',
+            border: '1px solid rgba(139, 92, 246, 0.35)', textAlign: 'center'
+          }}>
+            <h2 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', fontWeight: 800, color: '#f8fafc' }}>
+              Multikicker {multikickerPrompt.costLabel}
+            </h2>
+            <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
+              Casting <strong style={{ color: '#e2e8f0' }}>{multikickerPrompt.card?.name}</strong>. Pay{' '}
+              {multikickerPrompt.costLabel} any number of times — it enters with one counter
+              for each time it was kicked.
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center' }}>
+              {Array.from({ length: multikickerPrompt.max + 1 }, (_, n) => (
+                <button
+                  key={n}
+                  onClick={() => {
+                    const p = multikickerPrompt;
+                    setMultikickerPrompt(null);
+                    executeCastSpell({ ...p.card, timesKicked: n }, p.isKicked, p.explicitTargetId,
+                      p.addlChoice, { isOverloaded: p.isOverloaded, skipOverload: p.skipOverload });
+                  }}
+                  className={n === 0 ? 'btn-secondary' : 'btn-premium'}
+                  style={{ padding: '10px 16px', fontSize: '0.85rem', fontWeight: 800, minWidth: '86px', justifyContent: 'center' }}
+                >
+                  {n === 0 ? 'No kicks' : `×${n}`}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setMultikickerPrompt(null)}
               className="btn-secondary"
               style={{ marginTop: '18px', padding: '8px 16px', fontSize: '0.75rem' }}
             >

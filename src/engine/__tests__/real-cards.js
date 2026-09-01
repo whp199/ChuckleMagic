@@ -515,6 +515,251 @@ export const REAL_CARDS = {
     "cmc": 4,
     "power": "2",
     "toughness": "4"
+  },
+
+  // 0.7.19 — the alternative-cost / recast keyword cluster: cycling and
+  // typecycling, multikicker, evoke, flashback, plus the DEFERRED keywords
+  // whose refusal fences are pinned by the same tests.
+  "reconnaissance mission": {
+    "name": "Reconnaissance Mission",
+    "type_line": "Enchantment",
+    "oracle_text": "Whenever a creature you control deals combat damage to a player, you may draw a card.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+    "mana_cost": "{2}{U}{U}",
+    "keywords": [
+      "Cycling"
+    ],
+    "cmc": 4
+  },
+  "everflowing chalice": {
+    "name": "Everflowing Chalice",
+    "type_line": "Artifact",
+    "oracle_text": "Multikicker {2} (You may pay an additional {2} any number of times as you cast this spell.)\nThis artifact enters with a charge counter on it for each time it was kicked.\n{T}: Add {C} for each charge counter on this artifact.",
+    "mana_cost": "{0}",
+    "keywords": [
+      "Multikicker"
+    ],
+    "cmc": 0
+  },
+  "rout": {
+    "name": "Rout",
+    "type_line": "Sorcery",
+    "oracle_text": "You may cast this spell as though it had flash if you pay {2} more to cast it. (You may cast it any time you could cast an instant.)\nDestroy all creatures. They can't be regenerated.",
+    "mana_cost": "{3}{W}{W}",
+    "keywords": [],
+    "cmc": 5
+  },
+  "throes of chaos": {
+    "name": "Throes of Chaos",
+    "type_line": "Sorcery",
+    "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)",
+    "mana_cost": "{3}{R}",
+    "keywords": [
+      "Retrace",
+      "Cascade"
+    ],
+    "cmc": 4
+  },
+  "decree of savagery": {
+    "name": "Decree of Savagery",
+    "type_line": "Instant",
+    "oracle_text": "Put four +1/+1 counters on each creature you control.\nCycling {4}{G}{G} ({4}{G}{G}, Discard this card: Draw a card.)\nWhen you cycle this card, you may put four +1/+1 counters on target creature.",
+    "mana_cost": "{7}{G}{G}",
+    "keywords": [
+      "Cycling"
+    ],
+    "cmc": 9
+  },
+  "ash barrens": {
+    "name": "Ash Barrens",
+    "type_line": "Land",
+    "oracle_text": "{T}: Add {C}.\nBasic landcycling {1} ({1}, Discard this card: Search your library for a basic land card, reveal it, put it into your hand, then shuffle.)",
+    "mana_cost": "",
+    "keywords": [
+      "Landcycling",
+      "Basic landcycling",
+      "Typecycling",
+      "Cycling"
+    ],
+    "cmc": 0
+  },
+  "fractured sanity": {
+    "name": "Fractured Sanity",
+    "type_line": "Sorcery",
+    "oracle_text": "Each opponent mills fourteen cards.\nCycling {1}{U} ({1}{U}, Discard this card: Draw a card.)\nWhen you cycle this card, each opponent mills four cards.",
+    "mana_cost": "{U}{U}{U}",
+    "keywords": [
+      "Mill",
+      "Cycling"
+    ],
+    "cmc": 3
+  },
+  "ruin grinder": {
+    "name": "Ruin Grinder",
+    "type_line": "Artifact Creature — Construct",
+    "oracle_text": "Menace\nWhen this creature dies, each player may discard their hand and draw seven cards.\nMountaincycling {2} ({2}, Discard this card: Search your library for a Mountain card, reveal it, put it into your hand, then shuffle.)",
+    "mana_cost": "{5}{R}",
+    "keywords": [
+      "Mountaincycling",
+      "Landcycling",
+      "Menace",
+      "Typecycling",
+      "Cycling"
+    ],
+    "cmc": 6,
+    "power": "7",
+    "toughness": "4"
+  },
+  "shark typhoon": {
+    "name": "Shark Typhoon",
+    "type_line": "Enchantment",
+    "oracle_text": "Whenever you cast a noncreature spell, create an X/X blue Shark creature token with flying, where X is that spell's mana value.\nCycling {X}{1}{U} ({X}{1}{U}, Discard this card: Draw a card.)\nWhen you cycle this card, create an X/X blue Shark creature token with flying.",
+    "mana_cost": "{5}{U}",
+    "keywords": [
+      "Cycling"
+    ],
+    "cmc": 6
+  },
+  "secluded steppe": {
+    "name": "Secluded Steppe",
+    "type_line": "Land",
+    "oracle_text": "This land enters tapped.\n{T}: Add {W}.\nCycling {W} ({W}, Discard this card: Draw a card.)",
+    "mana_cost": "",
+    "keywords": [
+      "Cycling"
+    ],
+    "cmc": 0
+  },
+  "triumph of saint katherine": {
+    "name": "Triumph of Saint Katherine",
+    "type_line": "Creature — Human Warrior",
+    "oracle_text": "Lifelink\nPraesidium Protectiva — When this creature is put into your graveyard from the battlefield, exile it and the top six cards of your library in a face-down pile. If you do, shuffle that pile and put it back on top of your library.\nMiracle {1}{W} (You may cast this card for its miracle cost when you draw it if it's the first card you drew this turn.)",
+    "mana_cost": "{4}{W}",
+    "keywords": [
+      "Lifelink",
+      "Miracle",
+      "Praesidium Protectiva"
+    ],
+    "cmc": 5,
+    "power": "5",
+    "toughness": "5"
+  },
+  "excavation technique": {
+    "name": "Excavation Technique",
+    "type_line": "Sorcery",
+    "oracle_text": "Demonstrate (When you cast this spell, you may copy it. If you do, choose an opponent to also copy it. Players may choose new targets for their copies.)\nDestroy target nonland permanent. Its controller creates two Treasure tokens.",
+    "mana_cost": "{3}{W}",
+    "keywords": [
+      "Treasure",
+      "Demonstrate"
+    ],
+    "cmc": 4
+  },
+  "nihilith": {
+    "name": "Nihilith",
+    "type_line": "Creature — Horror",
+    "oracle_text": "Fear (This creature can't be blocked except by artifact creatures and/or black creatures.)\nSuspend 7—{1}{B} (Rather than cast this card from your hand, you may pay {1}{B} and exile it with seven time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost. It has haste.)\nWhenever a card is put into an opponent's graveyard from anywhere, if this card is suspended, you may remove a time counter from this card.",
+    "mana_cost": "{4}{B}{B}",
+    "keywords": [
+      "Suspend",
+      "Fear"
+    ],
+    "cmc": 6,
+    "power": "4",
+    "toughness": "4"
+  },
+  "angel of the ruins": {
+    "name": "Angel of the Ruins",
+    "type_line": "Artifact Creature — Angel",
+    "oracle_text": "Flying\nWhen this creature enters, exile up to two target artifacts and/or enchantments.\nPlainscycling {2} ({2}, Discard this card: Search your library for a Plains card, reveal it, put it into your hand, then shuffle.)",
+    "mana_cost": "{5}{W}{W}",
+    "keywords": [
+      "Flying",
+      "Plainscycling",
+      "Landcycling",
+      "Typecycling",
+      "Cycling"
+    ],
+    "cmc": 7,
+    "power": "5",
+    "toughness": "7"
+  },
+  "mulldrifter": {
+    "name": "Mulldrifter",
+    "type_line": "Creature — Elemental",
+    "oracle_text": "Flying\nWhen this creature enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)",
+    "mana_cost": "{4}{U}",
+    "keywords": [
+      "Flying",
+      "Evoke"
+    ],
+    "cmc": 5,
+    "power": "2",
+    "toughness": "2"
+  },
+  "joraga warcaller": {
+    "name": "Joraga Warcaller",
+    "type_line": "Creature — Elf Warrior",
+    "oracle_text": "Multikicker {1}{G} (You may pay an additional {1}{G} any number of times as you cast this spell.)\nThis creature enters with a +1/+1 counter on it for each time it was kicked.\nOther Elf creatures you control get +1/+1 for each +1/+1 counter on this creature.",
+    "mana_cost": "{G}",
+    "keywords": [
+      "Multikicker"
+    ],
+    "cmc": 1,
+    "power": "1",
+    "toughness": "1"
+  },
+  "woe strider": {
+    "name": "Woe Strider",
+    "type_line": "Creature — Horror",
+    "oracle_text": "When this creature enters, create a 0/1 white Goat creature token.\nSacrifice another creature: Scry 1.\nEscape—{3}{B}{B}, Exile four other cards from your graveyard. (You may cast this card from your graveyard for its escape cost.)\nThis creature escapes with two +1/+1 counters on it.",
+    "mana_cost": "{2}{B}",
+    "keywords": [
+      "Escape",
+      "Scry"
+    ],
+    "cmc": 3,
+    "power": "3",
+    "toughness": "2"
+  },
+  "grow from the ashes": {
+    "name": "Grow from the Ashes",
+    "type_line": "Sorcery",
+    "oracle_text": "Kicker {2} (You may pay an additional {2} as you cast this spell.)\nSearch your library for a basic land card, put it onto the battlefield, then shuffle. If this spell was kicked, instead search your library for two basic land cards, put them onto the battlefield, then shuffle.",
+    "mana_cost": "{2}{G}",
+    "keywords": [
+      "Kicker"
+    ],
+    "cmc": 3
+  },
+  "consuming vapors": {
+    "name": "Consuming Vapors",
+    "type_line": "Sorcery",
+    "oracle_text": "Target player sacrifices a creature of their choice. You gain life equal to that creature's toughness.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)",
+    "mana_cost": "{3}{B}",
+    "keywords": [
+      "Rebound"
+    ],
+    "cmc": 4
+  },
+  "llanowar elves": {
+    "name": "Llanowar Elves",
+    "type_line": "Creature — Elf Druid",
+    "oracle_text": "{T}: Add {G}.",
+    "mana_cost": "{G}",
+    "keywords": [],
+    "cmc": 1,
+    "power": "1",
+    "toughness": "1"
+  },
+  "forgotten cave": {
+    "name": "Forgotten Cave",
+    "type_line": "Land",
+    "oracle_text": "This land enters tapped.\n{T}: Add {R}.\nCycling {R} ({R}, Discard this card: Draw a card.)",
+    "mana_cost": "",
+    "keywords": [
+      "Cycling"
+    ],
+    "cmc": 0
   }
 };
 

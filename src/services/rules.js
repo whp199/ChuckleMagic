@@ -839,9 +839,34 @@ export const getCommanderCost = (commanderCard, taxCount) => {
   return cost;
 };
 
-/** Parses "Kicker {2}{G}" style additional costs from oracle text. */
+/**
+ * Parses "Kicker {2}{G}" style additional costs from oracle text.
+ *
+ * 0.7.19 — anchored to the START OF A LINE. The unanchored regex matched the
+ * substring inside "MULTIkicker {2}", so Everflowing Chalice and Joraga
+ * Warcaller were charged a one-shot kicker for a keyword that means "any number
+ * of times" — measured live, and the wrong direction twice over: the cost was
+ * wrong AND `seedEnterCounters` then seeded a single counter for it. Both
+ * printed Kicker lines in the corpus (Grow from the Ashes, Rite of Replication)
+ * are line-initial, which is how Wizards templates the keyword.
+ */
 export const getKickerCost = (card) => {
-  const match = (card?.rulesText || '').match(/Kicker ((?:\{[^}]+\})+)/i);
+  const match = (card?.rulesText || '').match(/(?:^|\n)Kicker ((?:\{[^}]+\})+)/i);
+  return match ? parseManaCost(match[1]) : null;
+};
+
+/**
+ * 0.7.19 — Multikicker {N}. "You may pay an additional {N} any number of times
+ * as you cast this spell."
+ *
+ * Read off the rules text like kicker and squad above, and for the same reason:
+ * the keyword's meaning lives entirely in reminder text the ability compiler
+ * strips, so there is no clause to compile — only the keyword and its cost.
+ * The count it was paid rides the card as `timesKicked`, which is what the
+ * "for each time it was kicked" entry clause reads.
+ */
+export const getMultikickerCost = (card) => {
+  const match = (card?.rulesText || '').match(/\bMultikicker ((?:\{[^}]+\})+)/i);
   return match ? parseManaCost(match[1]) : null;
 };
 

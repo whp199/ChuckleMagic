@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
-import { RotateCw, RefreshCw, Plus, Minus, Trash2, Play, Shield, CornerUpLeft, Swords } from 'lucide-react';
+import { RotateCw, RefreshCw, Plus, Minus, Trash2, Play, Shield, CornerUpLeft, Swords, Recycle } from 'lucide-react';
 import { normalizeCounters, counterTypeMeta } from '../services/rules';
-import { activatableAbilities, orphanedManaAbilities } from '../engine/abilities';
+import { activatableAbilities, orphanedManaAbilities, handActivatableAbilities, describeCost } from '../engine/abilities';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 
 export default function CardWidget({ 
@@ -15,6 +15,7 @@ export default function CardWidget({
   onRemoveCounter,
   onMoveToZone, // callback: (cardId, from, to)
   onActivateAbility, // callback: (card)
+  onCycle, // callback: (card) — hand-activated abilities (cycling, typecycling)
   zone = 'battlefield'
 }) {
   const { name = 'Unknown Card', imageUrl = '', backImageUrl = '', rulesText = '', backRulesText = '', typeLine = 'Unknown', manaCost = '', power = null, toughness = null, tapped = false, instanceId } = card || {};
@@ -34,6 +35,12 @@ export default function CardWidget({
   const hasActivatedAbility = zone === 'battlefield' &&
                               (activatableAbilities(card).length > 0 ||
                                orphanedManaAbilities(card).length > 0);
+  // 0.7.19 — the HAND surface, the exact mirror of the battlefield question
+  // above. `handActivatableAbilities` is its own list on purpose: it never
+  // widens `activatableAbilities`, which `canRespond` reads. A ghost card (a
+  // graveyard/exile entry rendered in the fan) gets no button because the
+  // handler is not passed — it is not in hand to discard.
+  const handAbilities = zone === 'hand' ? handActivatableAbilities(card) : [];
   const [flipped, setFlipped] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   // 0.7.5 U2 — when the menu OPENED, so its buttons can refuse the second
@@ -403,6 +410,32 @@ export default function CardWidget({
                   }}
                 >
                   <RefreshCw size={14} />
+                </button>
+              )}
+
+              {/* 0.7.19 — Cycle / typecycle. The card's own printed cost is on
+                  the tooltip (describeCost reads the compiled atoms), so the
+                  player is never asked to pay a number this button invented. */}
+              {onCycle && handAbilities.length > 0 && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowMenu(false);
+                    onCycle(card);
+                  }}
+                  title={`${handAbilities[0].keyword === 'landcycling' ? 'Landcycle' : 'Cycle'} — ${describeCost(handAbilities[0]) || 'no cost'}`}
+                  id={`btn-cycle-${instanceId}`}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#c084fc',
+                    padding: '2px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <Recycle size={14} />
                 </button>
               )}
 

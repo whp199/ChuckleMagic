@@ -725,6 +725,23 @@ export const EVENT_CATALOG = {
   // "Whenever one or more tokens you control enter" (Marneus Calgar). Tokens
   // do not go through enterBattlefield — CREATE_TOKEN inserts them directly —
   // so no etb event has ever fired for one. This is the first.
+  // 0.7.19 — the card was CYCLED (its cycling/typecycling ability was
+  // activated and its discard-self cost paid). One catalog row plus one
+  // emission point, the contract this file states at the top.
+  //
+  // 'subject': only the cycled card listens. No printed cycle trigger watches
+  // anyone ELSE cycle, and by the time this fires the card is already in the
+  // graveyard — so a battlefield scan would find nothing and an 'observed' row
+  // would walk two battlefields to reach a card on neither. The subject path
+  // works off the event's card rather than a field, exactly as `dies` does.
+  cycle: {
+    mode: 'subject',
+    patterns: [/when(?:ever)? you cycle this card/i],
+    idSuffix: '_cycle_trigger',
+    stackName: (card) => `${card.name} Cycle Trigger`,
+    fallbackRules: (card) => card.rulesText || `Cycle trigger of ${card.name}.`,
+    stackLog: (names) => `[Cycle] ${names.map(n => `"${n}"`).join(', ')} trigger(s) pushed onto the Stack.`
+  },
   tokenEnters: {
     mode: 'scan',
     patterns: [/whenever one or more tokens[^,]*\benters?\b/i],

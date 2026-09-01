@@ -2558,6 +2558,17 @@ export const overloadCost = (card) =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.overloadCost)?.overloadCost || null;
 
 /**
+ * 0.7.19 — the evoke cost, or null. Same shape as `overloadCost` above.
+ *
+ * Unlike overload there is no `evokeEffects` counterpart to check: evoking does
+ * not change what the spell DOES, only what it costs and how long the permanent
+ * stays. The rider lives on the entry path (mutations.js), so the only question
+ * a caller has is whether the card carries the keyword at all.
+ */
+export const evokeCostOf = (card) =>
+  compileAbilities(card).find(a => a.kind === 'altCast' && a.evokeCost)?.evokeCost || null;
+
+/**
  * The compiled spell effects of `card` as they resolve when OVERLOADED: every
  * single-target atom becomes its mass equivalent.
  *
@@ -3191,6 +3202,13 @@ const ALT_COST_RE = /\brather than pay (?:this spell'?s|its) mana cost\b|\bcast 
 // The overload MODE itself — "replace all instances of target with each" —
 // rides on this as a cast-time choice; see `overloadCost` below.
 const OVERLOAD_RE = /^overload\s+((?:\{[^}]+\}\s*)+)$/i;
+// 0.7.19 — "Evoke {2}{U}" / "Evoke—{2}{U}". Both printed separators.
+const EVOKE_RE = /^evoke\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+// 0.7.19 — Rout. Anchored to the whole printed sentence rather than a loose
+// "as though it had flash": a card granting flash to something ELSE must not
+// be swallowed by an arm that claims a casting cost and executes nothing.
+const FLASH_FOR_MORE_RE =
+  /^you may cast this spell as though it had flash if you pay (?:\{[^}]+\})+ more to cast it\.?$/i;
 
 // The free-cast half we CAN model: no cost at all, gated on a board condition.
 // "If you control a commander, you may cast this spell without paying its mana
@@ -3255,9 +3273,21 @@ const KEYWORD_ZONE = {
   embalm: 'graveyard',
   eternalize: 'graveyard'
 };
+// 0.7.19 — typecycling. A CLOSED list of the printed land types plus "basic
+// land": an open `(\w+)cycling` would claim wordings whose filter phrase
+// parseSearchFilter cannot express (Slivercycling, Wizardcycling) and offer a
+// tutor for a card pool the search modal would show empty.
+const LANDCYCLING_RE =
+  /^((?:basic land|plains|island|swamp|mountain|forest)cycling)\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 const CREW_RE = /^crew (\d+)$/i;
 // 0.7.1 Q4 — the printed keyword line only; `getKickerCost` still owns the cost.
 const KICKER_LINE_RE = /^kicker\s*(?:\{[^}]+\}\s*)+$/i;
+// 0.7.19 — and its "any number of times" sibling, on the same terms:
+// `getMultikickerCost` owns the cost, this only stops the line refusing the
+// card. Its own regex rather than an alternation in KICKER_LINE_RE, because
+// the two keywords are charged by DIFFERENT functions and sharing a pattern is
+// how "Multikicker" came to be read as "Kicker" in the first place.
+const MULTIKICKER_LINE_RE = /^multikicker\s*(?:\{[^}]+\}\s*)+$/i;
 
 const isMana = (effects) => effects.length > 0 && effects.every(e => e.kind === 'mana');
 
@@ -3361,6 +3391,35 @@ const classifyClause = (clause, card, index) => {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
       confidence: 'exact', freeCastCondition: null,
       overloadCost: parseManaCost(overload[1].trim())
+    };
+  }
+
+  // 0.7.19 — "Evoke {2}{U}". An alternative cost like overload above, filed the
+  // same way. What it adds over overload is a rider the ENTRY path owns: the
+  // permanent is sacrificed when it enters, which mutations.js does after the
+  // ETB has fired, so an evoked Mulldrifter still draws its two cards.
+  const evoke = clause.match(EVOKE_RE);
+  if (evoke) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null,
+      evokeCost: parseManaCost(evoke[1].replace(/\s+/g, ''))
+    };
+  }
+
+  // 0.7.19 — Rout's "You may cast this spell as though it had flash if you pay
+  // {2} more to cast it."
+  //
+  // Classified as an alternative cost that is never OFFERED, which is a pure
+  // narrowing and the 0.3.4 V2 doctrine verbatim: the printed sorcery-speed
+  // cast is always legal, so declining the flash option can never make an
+  // illegal play — it only declines a legal one. What it buys is the card:
+  // until now this line compiled as unparsed spell text and rule 9 refused
+  // Rout's fully-parsed board wipe along with it.
+  if (FLASH_FOR_MORE_RE.test(clause)) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null
     };
   }
 
@@ -3473,9 +3532,52 @@ const classifyClause = (clause, card, index) => {
   // Keyword costs (Equip {2}, Cycling {1}, Crew 3)
   const keyword = clause.match(KEYWORD_COST_RE);
   if (keyword) {
+    const kw = keyword[1].toLowerCase();
+    const kwCost = parseManaCost(keyword[2].replace(/\s+/g, ''));
+    // 0.7.19 — CYCLING is a real activated ability, written without a colon:
+    // "{cost}, Discard this card: Draw a card." Until now it compiled to an
+    // inert {kind:'cycling'} atom that no emitter had a case for, so the
+    // ability was exact, charged mana, and did nothing. The reminder text is
+    // the only place the rules meaning is printed and stripReminder deletes
+    // it, so the cost and the draw are both written out here — the Fabricate
+    // and Hideaway precedent for a keyword whose meaning lives in reminder text.
+    //
+    // The {kind:'cycling'} atom is retired: it had no consumer anywhere
+    // (grepped) and keeping a kind no rung serves is how an ability looks
+    // served while emitting nothing.
+    if (kw === 'cycling') {
+      // REFUSED: an X in the cycling cost. Nothing on the activation path asks
+      // the player for X — beginAbilityActivation solves with xValue 0 — so
+      // offering it would charge {1}{U} for a cost printed {X}{1}{U} and,
+      // on Shark Typhoon, hand its "create an X/X Shark" cycle trigger an X
+      // that was never chosen. Silence is the safe answer: the clause stays
+      // unparsed, `handActivatableAbilities` drops it, and no button appears.
+      if (kwCost.x > 0) {
+        return {
+          ...base, kind: 'activated', keyword: kw, activationZone: 'hand',
+          costs: [{ kind: 'mana', cost: kwCost }],
+          effects: [{ kind: 'unparsed', raw: clause }],
+          timing: 'instant', targetSpec: null, confidence: 'unparsed'
+        };
+      }
+      return {
+        ...base, kind: 'activated', keyword: kw, activationZone: 'hand',
+        costs: [
+          { kind: 'mana', cost: kwCost },
+          // `self` names the card itself — cycling discards THIS card, so no
+          // picker opens and no other card in hand can pay for it.
+          { kind: 'discard', self: true, amount: 1 }
+        ],
+        effects: [{ kind: 'draw', amount: 1, who: 'you', raw: 'Draw a card.' }],
+        // finalizeAbilityActivation puts effectText on the stack item's
+        // rulesText; without it the log and the enactor read "Cycling {2}".
+        effectText: 'Draw a card.',
+        timing: 'instant', targetSpec: null, confidence: 'exact'
+      };
+    }
     return {
       ...base, kind: 'activated',
-      keyword: keyword[1].toLowerCase(),
+      keyword: kw,
       // 0.7.9 — WHERE it is activated from. Every one of these is written the
       // same way, without a colon, but they do not all live in the same zone:
       // equip/fortify/reconfigure act on the battlefield, cycling is activated
@@ -3490,6 +3592,43 @@ const classifyClause = (clause, card, index) => {
       confidence: 'exact'
     };
   }
+
+  // 0.7.19 — TYPECYCLING ("Basic landcycling {1}", "Plainscycling {2}",
+  // "Mountaincycling {2}"). KEYWORD_COST_RE lists the literal word `cycling`
+  // and is anchored, so every one of these compiled as unparsed SPELL text and
+  // nothing downstream could see it. Same shape as cycling above — a hand
+  // activated ability whose cost is mana plus discarding itself — but the
+  // effect is the tutor the reminder text describes rather than a draw.
+  //
+  // The filter goes through parseSearchSpec, the SAME function every printed
+  // "Search your library for …" sentence uses, so the vocabulary cannot drift
+  // into a second copy. The sentence is synthesized from the printed reminder
+  // wording because stripReminder has already deleted the real one.
+  // parseSearchSpec returning null (a filter phrase the closed vocabulary
+  // cannot express) falls through to silence rather than guessing a filter.
+  const landcycling = clause.match(LANDCYCLING_RE);
+  if (landcycling) {
+    const lcCost = parseManaCost(landcycling[2].replace(/\s+/g, ''));
+    const typeWord = landcycling[1].replace(/cycling$/i, '');
+    const filterPhrase = /^basic land$/i.test(typeWord)
+      ? 'a basic land card'
+      : `a ${typeWord} card`;
+    const spec = parseSearchSpec(filterPhrase,
+      `Search your library for ${filterPhrase}, reveal it, put it into your hand, then shuffle.`);
+    if (spec && lcCost.x === 0) {
+      return {
+        ...base, kind: 'activated', keyword: 'landcycling', activationZone: 'hand',
+        costs: [
+          { kind: 'mana', cost: lcCost },
+          { kind: 'discard', self: true, amount: 1 }
+        ],
+        effects: [{ ...spec, raw: clause }],
+        effectText: `Search your library for ${filterPhrase}, reveal it, put it into your hand, then shuffle.`,
+        timing: 'instant', targetSpec: null, confidence: 'exact'
+      };
+    }
+  }
+
   // 0.7.1 Q4 — a bare "Kicker {N}" LINE. The cost is already charged: the cast
   // flow reads it straight off the rules text through `getKickerCost`, exactly
   // as Squad's is. What the line did was compile as unparsed SPELL text, and
@@ -3498,7 +3637,12 @@ const classifyClause = (clause, card, index) => {
   // carrying NO cost atoms: it charges nothing (additionalCastCosts flatMaps
   // `a.costs || []`) and leaves the ability denominator, mirroring the 0.6.2
   // Squad audit fix rather than inventing a new shape.
-  if (KICKER_LINE_RE.test(clause)) {
+  // 0.7.19 — Multikicker, filed exactly as Kicker above and for the same
+  // reason: the line compiled as unparsed SPELL text and rule 9 refused the
+  // whole card for it. Carries NO cost atoms — the cast flow charges it from
+  // `getMultikickerCost` — so it charges nothing here and drops out of the
+  // ability denominator.
+  if (KICKER_LINE_RE.test(clause) || MULTIKICKER_LINE_RE.test(clause)) {
     return {
       ...base, kind: 'additionalCost', costs: [], effects: [], timing: null,
       targetSpec: null, confidence: 'exact'
@@ -4044,7 +4188,12 @@ const isSpellClause = (a) => a.kind === 'spell';
 // clause ("Each opponent mills fourteen cards") compiled perfectly and the card
 // still went to the enactor, refused whole for a line that has nothing to do
 // with what the spell does.
-const CASTING_MODIFIER_KEYWORDS = new Set(['flashback', 'retrace', 'jump-start', 'cycling']);
+// 0.7.19 — `landcycling` joins on exactly cycling's argument above: it discards
+// the card and tutors, so the spell is never cast and this rung can get nothing
+// wrong. Without it, a typecycling line on a future SPELL would refuse the whole
+// card the way "Basic landcycling {1}" refused everything around it before the
+// compile arm existed.
+const CASTING_MODIFIER_KEYWORDS = new Set(['flashback', 'retrace', 'jump-start', 'cycling', 'landcycling']);
 const isCastingModifier = (a) =>
   (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||
   // 0.7.1 Q8 — the TRIGGER that belongs to one of those keywords. "When you
@@ -5165,6 +5314,28 @@ export const activatableAbilities = (card) =>
     // emit nothing here. The zone is the honest question.
     .filter(a => (a.activationZone || 'battlefield') === 'battlefield')
     .filter(a => a.kind === 'activated' || a.kind === 'loyalty');
+
+/**
+ * 0.7.19 — the HAND surface: abilities activated from hand (cycling,
+ * typecycling). CardWidget's hand button row reads this list.
+ *
+ * Deliberately NOT merged into `activatableAbilities`, and not a widening of
+ * it: `canRespond` reads that list to decide whether the player has a play
+ * worth stopping for, and the battlefield filter directly above is what keeps
+ * a hand ability off a permanent in play. Two zones, two questions, two lists.
+ *
+ * Unlike the battlefield list this one IS gated on readable effects, and the
+ * reason is the opposite of that list's: everything here is offered as a NEW
+ * button on a card in hand, so an ability whose effect no rung can execute
+ * would charge real mana, discard the card and do nothing. That is exactly
+ * what "Cycling {X}{1}{U}" compiles to (the X is never asked for), and it is
+ * the only shape this filter drops today.
+ */
+export const handActivatableAbilities = (card) =>
+  compileAbilities(card)
+    .filter(a => a.kind === 'activated' && a.activationZone === 'hand')
+    .filter(a => (a.effects || []).length > 0 &&
+      !(a.effects || []).some(e => e.kind === 'unparsed'));
 
 /** Mana abilities, which resolve immediately and never use the stack. */
 export const manaAbilities = (card) =>

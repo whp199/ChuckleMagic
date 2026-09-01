@@ -21,7 +21,7 @@
 import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '../services/gameEngine';
 import {
   getStats, hasKeywordWithStatics, parseManaCost, formatManaCost, solveManaPayment,
-  getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, repeatCost, addCosts,
+  getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
   getManaProduction
 } from '../services/rules';
 import { getExtraLandAllowance } from '../services/triggers';
@@ -33,7 +33,7 @@ import { afterStackPush } from './priority';
 import { effectiveCost, attackTaxFor, computeStatics } from './statics';
 import { attachEquipment } from './equipment';
 import { canTarget } from './targeting';
-import { activatableAbilities, manaCostOf, describeCost, additionalCastCosts, canCastFree, castableFromExile } from './abilities';
+import { activatableAbilities, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, canCastFree, castableFromExile } from './abilities';
 import { payNonManaCosts, autoCostChoices, manaSourcesFor } from './abilityCosts';
 import { isPlaneswalker, markLoyaltyActivated } from './planeswalkers';
 
@@ -163,6 +163,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // 0.6.2 G5 — how many times squad was paid, decided during the
         // payment solve below and spent by enterBattlefield.
         let squadCount = 0;
+      // 0.7.19 — how many times Multikicker was paid, stamped on the cast card
+      // below so `seedEnterCounters` can read it on entry.
+      let timesKicked = 0;
         const castsFree = canCastFree(card, updated, 'ai') ||
           // A permission that says "without paying their mana costs" is an
           // alternative cost like any other — and it must still be live:
@@ -219,6 +222,26 @@ export const applyAiAction = (state, action, ctx = {}) => {
             if (squadCount > 0) {
               cost = addCosts(cost, repeatCost(squad, squadCount));
               logs.push(`[Squad] AI pays ${formatManaCost(squad)} ${squadCount} extra time(s) for "${card.name}".`);
+            }
+          }
+
+          // 0.7.19 — Multikicker, on squad's terms exactly. Both corpus cards
+          // (Everflowing Chalice, Joraga Warcaller) convert each payment into a
+          // counter that is pure upside, so greedy-max is the right policy and
+          // there is nothing for the model to decide. `cost.x === 0` for the
+          // same reason squad carries it: the X clamp below would fight a
+          // greedy loop that had already spent the pool.
+          const multikicker = getMultikickerCost(card);
+          if (multikicker && cost.x === 0) {
+            while (timesKicked < 12) {
+              const probe = solveManaPayment(addCosts(cost, repeatCost(multikicker, timesKicked + 1)),
+                updated.aiManaPool, updated.aiBattlefield, 0, solveCtx);
+              if (!probe.ok) break;
+              timesKicked += 1;
+            }
+            if (timesKicked > 0) {
+              cost = addCosts(cost, repeatCost(multikicker, timesKicked));
+              logs.push(`[Multikicker] AI pays ${formatManaCost(multikicker)} ${timesKicked} extra time(s) for "${card.name}".`);
             }
           }
 
@@ -325,7 +348,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // 0.6.0 E12a — X rides the stack item the way the player's does
         // (resolution reads `card.xValue`), and the exile permission is
         // SPENT by this cast, so it does not travel on to the graveyard.
-        const castCard = { ...card, ...(xValue > 0 ? { xValue } : {}), ...(squadCount > 0 ? { squadCount } : {}) };
+        const castCard = { ...card, ...(xValue > 0 ? { xValue } : {}), ...(squadCount > 0 ? { squadCount } : {}), ...(timesKicked > 0 ? { timesKicked } : {}) };
         delete castCard.castPermission;
         const stackItem = {
           instanceId: generateInstanceId('stack'),
@@ -617,6 +640,106 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
           abilityPaid.mutations, 'ai', { tokensData });
+        logs.push(...updated.logHistory);
+        updated.logHistory = [];
+      }
+      break;
+    }
+
+    // 0.7.19 — cycling / typecycling from HAND. Mirrors ACTIVATE_ABILITY above
+    // step for step; the only differences are the zone the source is looked up
+    // in and the cycle event emitted at the end.
+    case 'CYCLE_CARD': {
+      // Re-read from the LIVE hand, not the state the proposal was made
+      // against: this is the first action that moves a card out of aiHand
+      // outside CAST_SPELL, and a stale-state proposal is the known LLM
+      // failure. The validator asked the same question; this asks it again at
+      // the moment of payment, which is where it actually binds.
+      const source = (updated.aiHand || []).find(c => c.instanceId === action.cardId);
+      if (!source) break;
+      const abilities = handActivatableAbilities(source);
+      const ability = abilities.find(a => a.id === action.abilityId) ||
+        (abilities.length === 1 ? abilities[0] : null);
+      if (!ability) break;
+
+      // Mana, solved for real against untapped sources, exactly as
+      // ACTIVATE_ABILITY does. The model's claim is ignored.
+      const cycleCost = manaCostOf(ability);
+      if (cycleCost && !sandboxMode) {
+        const cyclePayment = solveManaPayment(cycleCost, updated.aiManaPool,
+          manaSourcesFor(updated.aiBattlefield, ability, source), 0, {
+            battlefield: updated.aiBattlefield,
+            opponentBattlefield: updated.playerBattlefield,
+            commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
+            staticsMap: computeStatics(updated),
+            allowTokenSelfSac: true
+          });
+        if (!cyclePayment.ok) {
+          logs.push(`[Validator] Blocked AI cycling "${source.name}": ${cyclePayment.reason}`);
+          break;
+        }
+        const tappedIds = new Set(cyclePayment.tapPlan.map(t => t.instanceId));
+        updated.aiBattlefield = updated.aiBattlefield.map(c =>
+          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        const newPool = { ...updated.aiManaPool };
+        MANA_COLORS.forEach(color => {
+          newPool[color] = Math.max(0, (newPool[color] || 0) - (cyclePayment.poolSpend[color] || 0)) + (cyclePayment.leftover[color] || 0);
+        });
+        updated.aiManaPool = newPool;
+        if (cyclePayment.tapPlan.length > 0) {
+          logs.push(`[Mana] AI taps ${cyclePayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cycleCost)}.`);
+        }
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, cyclePayment.tapPlan, 'ai', { tokensData });
+        logs.push(...updated.logHistory);
+        updated.logHistory = state.logHistory;
+      }
+
+      // The discard-self cost. `payNonManaCosts` returns it as a MOVE_CARD, so
+      // the card reaches the graveyard through the one applier and a discard
+      // watcher (Nath, Wharf Infiltrator) actually sees it.
+      const cyclePaid = payNonManaCosts(updated, ability, source, 'ai',
+        autoCostChoices(updated, ability, source, 'ai', {}));
+      updated = cyclePaid.state;
+      cyclePaid.logs.forEach(l => logs.push(l));
+
+      updated.stack = [...(updated.stack || []), {
+        instanceId: generateInstanceId('ability'),
+        card: {
+          name: `${source.name} Ability`,
+          typeLine: 'Activated Ability',
+          manaCost: '',
+          cmc: 0,
+          rulesText: ability.effectText || ability.raw,
+          instanceId: `${source.instanceId}_ability_${ability.id}`,
+          isAbility: true,
+          originalCard: source,
+          ability
+        },
+        controller: 'ai',
+        costPaid: cyclePaid.paid,
+        targetCardId: null,
+        countered: false,
+        isAbility: true
+      }];
+      updated = afterStackPush(updated, 'ai');
+      logs.push(`AI cycles "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
+
+      if (cyclePaid.mutations.length > 0) {
+        // 0.6.4 J3b2 — NO `resolvingCard`; a cost is being PAID, nothing is
+        // resolving. See the note on ACTIVATE_ABILITY above.
+        updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+          cyclePaid.mutations, 'ai', { tokensData });
+        logs.push(...updated.logHistory);
+        updated.logHistory = [];
+      }
+
+      // The cycle event, AFTER the discard has been applied — the card is in
+      // the graveyard when its own trigger reads it, exactly as on the player's
+      // path in Tabletop.
+      {
+        const ev = emitEvent({ ...updated, logHistory: [] },
+          { type: 'cycle', controller: 'ai', subject: source }, { tokensData });
+        updated = ev.state;
         logs.push(...updated.logHistory);
         updated.logHistory = [];
       }

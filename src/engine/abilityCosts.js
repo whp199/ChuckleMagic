@@ -146,7 +146,12 @@ export const candidatesFor = (state, side, atom, source) => {
 export const costNeeds = (ability, source) =>
   (ability?.costs || []).filter(atom =>
     (atom.kind === 'sacrifice' && !atom.self) ||
-    atom.kind === 'discard' ||
+    // 0.7.19 — a SELF discard names its own card, exactly as `sacrifice.self`
+    // does: cycling's cost is "discard THIS card", so there is nothing to pick
+    // and opening a picker would let the player pay it with a different card.
+    // The exclusion is guarded on `self` so every ordinary discard cost still
+    // walks the CostChoiceModal it always has.
+    (atom.kind === 'discard' && !atom.self) ||
     atom.kind === 'tapOther' ||
     atom.kind === 'returnToHand' ||
     atom.kind === 'crew'
@@ -308,6 +313,20 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
 
       case 'discard': {
         const hand = state[handKey(side)] || [];
+        // 0.7.19 — a SELF discard is payable only from the zone the card is
+        // actually in. A hand-SIZE check cannot answer that: cycling is
+        // activated from hand, and a Forgotten Cave already in the graveyard
+        // (or on the battlefield) would pass `hand.length >= 1` on the strength
+        // of some OTHER card and then discard nothing while charging the mana.
+        // The zone is re-read here, at the moment of payment, rather than
+        // trusted from whatever surface offered the button — the castableFromExile
+        // precedent: a permission that rides on a card is re-checked at every site.
+        if (atom.self) {
+          if (!hand.some(c => c.instanceId === source?.instanceId)) {
+            return { ok: false, reason: `"${source?.name}" isn't in your hand to discard.` };
+          }
+          break;
+        }
         const need = atom.amount === 'hand' ? 0 : atom.amount;
         if (hand.length < need) {
           return { ok: false, reason: `You need ${need} card(s) in hand to discard (you have ${hand.length}).` };
@@ -475,9 +494,16 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
 
       case 'discard': {
         const hKey = handKey(side);
-        const ids = atom.amount === 'hand'
-          ? new Set((next[hKey] || []).map(c => c.instanceId))
-          : takeChoice(atom).picked;
+        // 0.7.19 — `self` names the source and consumes NO choice slot, which
+        // is why it must not call takeChoice: `needIndex` is what maps every
+        // later atom to its picks, and advancing it for an atom costNeeds
+        // never listed would shift them all by one (the 0.7.0 P7 crew
+        // invariant, in the opposite direction).
+        const ids = atom.self
+          ? new Set([source?.instanceId])
+          : atom.amount === 'hand'
+            ? new Set((next[hKey] || []).map(c => c.instanceId))
+            : takeChoice(atom).picked;
         const going = (next[hKey] || []).filter(c => ids.has(c.instanceId));
         going.forEach(c => mutations.push({
           type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side

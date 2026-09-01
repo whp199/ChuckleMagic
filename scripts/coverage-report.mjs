@@ -185,7 +185,7 @@ const isKeywordLine = (text) => {
 };
 
 const classify = (card, engine) => {
-  const { compileAbilities, toMutations, compiledSpellEffects, activatableAbilities, soleSearchSpec, soleModalClause, soleReorderSpec, soleChoiceAtom, soleLookPick } = engine.abilities;
+  const { compileAbilities, toMutations, compiledSpellEffects, activatableAbilities, handActivatableAbilities, soleSearchSpec, soleModalClause, soleReorderSpec, soleChoiceAtom, soleLookPick } = engine.abilities;
   const { matchEffect } = engine.effects;
   const { hasRegisteredTrigger, getInterventionByName } = engine.triggers;
   const LE = engine.landEntry;
@@ -273,7 +273,16 @@ const classify = (card, engine) => {
   // This is the sixth time the recurring trap has bitten, and the first time
   // it bit THIS script — the one written to be honest about exactly this. A
   // rung that resolves by asking the UI is still a rung.
-  if (soleSearchSpec(isSpellCard(card) ? compiledSpellEffects(card) : activatableAbilities(card))) {
+  // 0.7.19 — and the HAND surface alongside the battlefield one. Typecycling
+  // ("Plainscycling {2}") is a tutor activated from hand, so asking only
+  // `activatableAbilities` — which is the battlefield list by construction —
+  // could not see it, and Angel of the Ruins and Ruin Grinder scored "nothing
+  // at all" while the search modal opened for them in a real game. The eighth
+  // instance of this file's recurring lesson, and the same fix as the other
+  // seven: ask the rung, in the commit that adds it.
+  if (soleSearchSpec(isSpellCard(card)
+    ? compiledSpellEffects(card)
+    : [...activatableAbilities(card), ...(handActivatableAbilities?.(card) || [])])) {
     return { bucket: 'searchExecutes', executable: true };
   }
 
@@ -736,8 +745,15 @@ const classifyPerAbility = (card, engine) => {
     // sibling seedEnterCountersX (Zegana's greatest-power X) is asked the
     // same way, against the probe board so an X another creature defines has
     // one to read.
+    // 0.7.19 — the probe hands the card ONE kick. "Enters with a +1/+1 counter
+    // for each time it was kicked" seeds nothing when it was never kicked, and
+    // that is now the correct answer — so a probe that does not kick would
+    // score Joraga Warcaller and Everflowing Chalice DEAD the moment the
+    // seeder stopped over-claiming. The question this measure asks is "would
+    // this run once the GAME hands it what it needs", exactly as probeTargetFor
+    // supplies a target and probeStateFor supplies a board.
     if (/\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
-        (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0 })?.counters ||
+        (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0, timesKicked: 1 })?.counters ||
          engine.mutations?.seedEnterCountersX?.({ ...clauseCard(a), counters: 0 }, PROBE_STATE, 'player')?.counters)) {
       return { text, served: true, by: 'entersWith' };
     }
@@ -853,6 +869,28 @@ const classifyPerAbility = (card, engine) => {
     if (table && (a.effects || []).some(e => e.kind === 'rollDice')) return { text, served: true, by: 'dice' };
     if (table && /^\d+(\s*[—–-]\s*\d+)?\s*\|/.test(a.raw || '')) return { text, served: true, by: 'dice' };
     if (A.soleModalClause?.(card) && a.kind === 'modal') return { text, served: true, by: 'modal' };
+    // 0.7.19 — a HAND-activated ability whose effect is a tutor (typecycling:
+    // "Basic landcycling {1}", "Plainscycling {2}"). It resolves by opening the
+    // library-search request, so `emits` is false for it by construction and
+    // the row would score dead while the mechanic works end to end.
+    //
+    // The predicate is literally the one resolution.js consults to decide the
+    // same thing (`card.isAbility && card.ability` -> soleSearchSpec([ability])),
+    // asked of the engine rather than re-derived here — the no-drift contract
+    // this file's header is about.
+    if (a.kind === 'activated' && a.activationZone === 'hand' && A.soleSearchSpec?.([a])) {
+      return { text, served: true, by: 'search' };
+    }
+    // 0.7.19 — Flashback. The ENGINE has served this since 0.7.9 X6
+    // (graveyardCastOption -> ghostHandEntries -> the fan's ghost card ->
+    // exileOnResolve); only this report had no arm asking, so every flashback
+    // row scored dead. Report-truth fix, no engine change — and asked of the
+    // owning rung, so widening or narrowing graveyardCastOption moves the score
+    // with it instead of against it.
+    if (a.kind === 'activated' && String(a.keyword).toLowerCase() === 'flashback' &&
+        A.graveyardCastOption?.(card)) {
+      return { text, served: true, by: 'flashback' };
+    }
     if (isSpellCard(card) && a.kind === 'spell') {
       const compiled = A.compiledSpellEffects(card);
       if (compiled.length === 1 && (A.soleImpulseExile?.(compiled[0]) || A.soleSelfImpulse?.(compiled[0]))) {

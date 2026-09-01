@@ -154,6 +154,28 @@ export const seedEnterCounters = (card) => {
   // counters a permanent never earned — the same failure 0.7.7 I1's `if` guard
   // below exists to prevent.
   const ENTERS = String.raw`enters(?:\s+the\s+battlefield)?(?:\s+tapped(?:\s+and\s+attacking)?)?`;
+
+  // 0.7.19 — "enters with a +1/+1 counter on it FOR EACH TIME IT WAS KICKED".
+  // Tested BEFORE the generic forms below, which read the leading article "a"
+  // as the number one and silently dropped the qualifier: measured live,
+  // Joraga Warcaller and Everflowing Chalice both arrived with one counter
+  // having never been kicked at all — a widening, and the direction the 0.7.7 I1
+  // `if` guard right below exists to prevent for the conditional sibling.
+  //
+  // `timesKicked` is a cast-time fact stamped on the card by the cast flow, the
+  // same shape squad's count rides on, and freshOnEntry keeps it for exactly
+  // this read. Absent or zero means the spell was never kicked, which is a real
+  // answer (no counters) rather than a refusal.
+  const kicked = text.match(new RegExp(
+    `${ENTERS}\\s+with\\s+an?\\s+([\\w+/\\-']+?)\\s+counter\\s+on\\s+(?:it|~|this)\\s+for\\s+each\\s+time\\s+it\\s+was\\s+kicked`, 'i'));
+  if (kicked) {
+    const n = Math.max(0, parseInt(card.timesKicked, 10) || 0);
+    if (n === 0) return card;
+    const counters = { ...normalizeCounters(card) };
+    counters[kicked[1]] = (counters[kicked[1]] || 0) + n;
+    return { ...card, counters };
+  }
+
   const m = text.match(new RegExp(`${ENTERS}\\s+with\\s+(\\w+)\\s+([\\w+/\\-']+?)\\s+counters?\\s+on\\s+(?:it|~|this)`, 'i')) ||
     // The same clause in the post-2024 templating, "As ~ enters, put five
     // slumber counters on it". Both are live on Scryfall depending on printing,
@@ -301,7 +323,26 @@ const freshOnEntry = (card) => {
     // can live in the shared list. CR 400.7 still makes them a new object's
     // problem: a blinked walker may tick again, and a blinked permanent is no
     // longer locked.
-    'skipNextUntap', 'loyaltyActivatedThisTurn'
+    'skipNextUntap', 'loyaltyActivatedThisTurn',
+    // 0.7.19 — `timesKicked` is CONSUMED by this entry and must not outlive
+    // it. enterBattlefield reads it off the card before this scrub runs and
+    // hands it to seedEnterCounters explicitly, which is the only reader.
+    //
+    // It is scrubbed rather than exempted like `squadCount` because CR 400.7 is
+    // the rule this list exists to enforce and a blink is the case that proves
+    // it: measured, an Everflowing Chalice kicked three times and then blinked
+    // came back with three MORE charge counters, having been cast once. "For
+    // each time it was kicked" is a fact about a CAST, and a permanent that
+    // re-enters was not cast at all.
+    'timesKicked',
+    // 0.7.19 — `evoked` is a CAST-time fact like squadCount above, but unlike
+    // squadCount it must NOT survive the entry that consumes it. Evoke
+    // sacrifices the permanent when it enters; if the flag rode along, the
+    // Mulldrifter someone later reanimated out of the graveyard would sacrifice
+    // itself again the moment it arrived, forever, and the body it was
+    // reanimated FOR would never exist. Consumed by enterBattlefield, which
+    // reads it off the card before this scrub runs.
+    'evoked'
   ].forEach(f => { delete clean[f]; });
   return clean;
 };
@@ -318,16 +359,29 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // 0.7.7 W2 — the entering object starts clean, THEN takes the counters
   // entering itself puts on it (starting loyalty, a Saga's first lore
   // counter, an as-enters seed) — never the ones its previous life left.
+  // 0.7.19 — read BEFORE freshOnEntry scrubs them (see that function's notes).
+  // Both are facts about the CAST that is entering right now, and neither may
+  // survive to a later entry of the same object.
+  const evoked = !!card.evoked;
+  const timesKicked = card.timesKicked;
   const arriving = freshOnEntry(card);
   // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
   // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
   // replacement pass below still sees what it seeded.
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(seedEnterCountersX(seedEnterCounters({
     ...arriving,
+    // 0.7.19 — handed to the seeder for this entry only, then dropped below.
+    ...(timesKicked !== undefined ? { timesKicked } : {}),
     counters: normalizeCounters(arriving),
     tapped: overrides.tapped !== undefined ? overrides.tapped : false,
     summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
   }), state, controller)));
+  // The seeder has spent it; the permanent that stays on the battlefield must
+  // not carry it, or the next entry would seed a second helping.
+  if (cardToInsert.timesKicked !== undefined) {
+    cardToInsert = { ...cardToInsert };
+    delete cardToInsert.timesKicked;
+  }
 
   // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
   // ENTERS with (and a planeswalker's starting loyalty — the canonical
@@ -571,6 +625,24 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // different triggers and the chapter is the later of the two.
   if (isSaga(cardToInsert)) {
     updated = fireSagaChapter(updated, cardToInsert, controller, ctx);
+  }
+
+  // 0.7.19 — Evoke: "If you do, it's sacrificed when it enters."
+  //
+  // AFTER fireEtb, which is both CR-correct and the ordering every player
+  // chooses: the ETB is why the spell was evoked at all, and Mulldrifter drawn
+  // for {2}{U} that draws nothing would be a strictly worse card than printed.
+  //
+  // Routed through applyMutations rather than splicing the battlefield here, so
+  // the sacrifice fires `dies` and settles state-based actions like every other
+  // permanent leaving play — an evoked creature is a real death that Blood
+  // Artist must see.
+  if (evoked) {
+    updated = applyMutations(updated, [{
+      type: 'MOVE_CARD', cardId: cardToInsert.instanceId, to: 'graveyard', controller
+    }], controller, ctx);
+    updated.logHistory = [...updated.logHistory,
+      `[Evoke] "${cardToInsert.name}" is sacrificed as it enters.`];
   }
   return updated;
 };
