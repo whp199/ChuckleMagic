@@ -27,7 +27,7 @@ import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggere
 import { stripReminder } from './abilities';
 import { extraTriggerTimes } from './replacements';
 import { computeStatics, hasLostAllAbilities } from './statics';
-import { normalizeCounters } from '../services/rules';
+import { normalizeCounters, getStats, hasKeyword } from '../services/rules';
 // 0.6.6 L1 — from the LEAF, not from priority.js: priority.js now imports
 // sba.js, and sba.js imports this file. See priorityCore.js's header.
 import { afterStackPush } from './priorityCore';
@@ -108,7 +108,36 @@ const observesEtb = (listener, listenerController, event) => {
     // the captured noun became "n artifact", whose word-check ("n") no type
     // line passes. Golbez, Crystal Collector never surveiled off an entering
     // artifact because of that one character (reported live).
-    const nounM = c.match(/^whenever\s+(?:another\s+)?(?:an?\b|one or more)?\s*([\w' -]{0,28}?)\s*(?:you control\s+)?enters\b/i);
+    // 0.7.23 ZP — the QUALIFIER after the noun. "Whenever a creature you
+    // control with power 3 or greater enters" (Elemental Bond) has a
+    // 43-character noun phrase; the capture below was capped at 28, so the
+    // phrase never matched, `noun` was empty, the type gate was skipped and the
+    // listener fired for EVERY entering permanent — reported live as a draw per
+    // Squirrel token. The qualifier is read first, from the whole clause, with
+    // a closed vocabulary: power/toughness/mana-value comparisons and a keyword.
+    // Anything else after "with" is a qualifier nobody can check, and a
+    // qualifier that cannot be checked must refuse (the 0.5.0 rule).
+    const withM = c.match(/\bwith\s+([^,]+?)\s+(?:you control\s+)?enters\b/i);
+    if (withM) {
+      const q = withM[1].trim();
+      const subject = event.subject;
+      const stats = getStats(subject);
+      const cmp = q.match(/^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i);
+      if (cmp) {
+        const have = cmp[1].toLowerCase() === 'power' ? stats.power
+          : cmp[1].toLowerCase() === 'toughness' ? stats.toughness
+            : (subject?.cmc ?? subject?.manaValue ?? 0);
+        const n = parseInt(cmp[2], 10);
+        if (!(cmp[3].toLowerCase() === 'greater' ? have >= n : have <= n)) return false;
+      } else if (/^[a-z]+$/i.test(q)) {
+        if (!hasKeyword(subject, q.toLowerCase())) return false;
+      } else {
+        return false;
+      }
+    }
+    // "you control" sits on either side of the qualifier ("a creature you
+    // control with power 3 or greater", "a creature with flying you control").
+    const nounM = c.match(/^whenever\s+(?:another\s+)?(?:an?\b|one or more)?\s*([\w' -]{0,28}?)\s*(?:you control\s+)?(?:with\s+[^,]+?\s+)?(?:you control\s+)?enters\b/i);
     const noun = (nounM?.[1] || '').trim();
     if (noun && !/^(?:creature|permanent|card|token|nontoken|other)s?$/i.test(noun)) {
       const words = noun.split(/\s+/).filter(w => !/^(?:another|other|nontoken|token)$/i.test(w));
@@ -958,8 +987,17 @@ export const EVENT_CATALOG = {
   }
 };
 
+// 0.7.23 ZQ — patterns are matched against the text with REMINDER TEXT
+// removed (CR 207.2: reminder text has no rules meaning). Vanishing's own
+// reminder — "At the beginning of your upkeep, remove a time counter from it"
+// — matched the upkeep scan, so Deep Forest Hermit's counter was removed once
+// by the registry's preScan and once more by a stacked trigger the enactor
+// resolved: "1 remaining" after one upkeep. The dies observer has stripped
+// reminders since 0.7.6; this is the same rule at the catalog's front door.
+const withoutReminder = (card) =>
+  String(card?.rulesText || '').split('\n').map(stripReminder).join('\n');
 const matchesPatterns = (entry, card) =>
-  entry.matches ? entry.matches(card) : (entry.patterns || []).some(re => re.test(card.rulesText || ''));
+  entry.matches ? entry.matches(card) : (entry.patterns || []).some(re => re.test(withoutReminder(card)));
 
 /**
  * 0.6.2 audit — can ANY event on this bus reach this card at all?
