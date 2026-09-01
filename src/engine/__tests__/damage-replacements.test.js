@@ -294,6 +294,75 @@ describe('the applyMutations seam', () => {
   });
 });
 
+describe('"a source you control" — the top-1000 multiplier cluster', () => {
+  const TWINFLAME = 'Flying, haste\nIf a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead.';
+  const FIERY_EMANCIPATION = 'If a source you control would deal damage to a permanent or player, it deals triple that damage to that permanent or player instead.';
+  const CITY_ON_FIRE = 'If a source you control would deal damage to a permanent or player, it deals triple that damage instead.';
+
+  it('Twinflame Tyrant doubles ANY of its controller\'s sources, opponent-side only', () => {
+    const state = baseState({
+      aiBattlefield: [card('Twinflame Tyrant', 'Legendary Creature — Dragon', TWINFLAME, { owner: 'ai' })]
+    });
+    const reps = collectReplacements(state);
+    // A noncreature source counts — Gratuitous Violence's narrower clause
+    // would not have.
+    const bolt = card('Lightning Bolt', 'Instant', '', { power: null, toughness: null });
+    expect(replaceDamageAmount(state, {
+      amount: 3, sourceCard: bolt, sourceSide: 'ai',
+      targetKind: 'player', targetSide: 'player', isCombat: false
+    }, reps).amount).toBe(6);
+    // ...but not damage aimed at its controller's own permanent.
+    expect(replaceDamageAmount(state, {
+      amount: 3, sourceCard: bolt, sourceSide: 'ai',
+      targetKind: 'permanent', targetSide: 'ai',
+      targetCard: card('Golem', 'Artifact Creature — Golem', '', { owner: 'ai' }), isCombat: false
+    }, reps).amount).toBe(3);
+  });
+
+  it.each([
+    ['Fiery Emancipation', FIERY_EMANCIPATION],
+    ['City on Fire', CITY_ON_FIRE]
+  ])('%s triples, including damage to its controller\'s own permanents', (name, text) => {
+    const state = baseState({
+      playerBattlefield: [card(name, 'Enchantment', text, { power: null, toughness: null })]
+    });
+    const reps = collectReplacements(state);
+    expect(replaceDamageAmount(state, {
+      amount: 3, sourceCard: null, sourceSide: 'player',
+      targetKind: 'player', targetSide: 'ai', isCombat: true
+    }, reps).amount).toBe(9);
+    // The printed clause says "a permanent or player" with no side limit.
+    expect(replaceDamageAmount(state, {
+      amount: 2, sourceCard: null, sourceSide: 'player',
+      targetKind: 'permanent', targetSide: 'player',
+      targetCard: card('Bear', 'Creature — Bear', ''), isCombat: false
+    }, reps).amount).toBe(6);
+    // An OPPONENT's source is not theirs to multiply.
+    expect(replaceDamageAmount(state, {
+      amount: 3, sourceCard: null, sourceSide: 'ai',
+      targetKind: 'player', targetSide: 'player', isCombat: true
+    }, reps).amount).toBe(3);
+  });
+
+  it('a triple and a double stack multiplicatively, both logged', () => {
+    const state = baseState({
+      playerBattlefield: [
+        card('Fiery Emancipation', 'Enchantment', FIERY_EMANCIPATION, { power: null, toughness: null }),
+        card('Gratuitous Violence', 'Enchantment', GRATUITOUS_TEXT,
+          { instanceId: 'dr_gv2', power: null, toughness: null })
+      ]
+    });
+    const reps = collectReplacements(state);
+    const bear = card('Grizzly Bears', 'Creature — Bear', '', { power: '2', toughness: '2' });
+    const res = replaceDamageAmount(state, {
+      amount: 2, sourceCard: bear, sourceSide: 'player',
+      targetKind: 'player', targetSide: 'ai', isCombat: true
+    }, reps);
+    expect(res.amount).toBe(12);
+    expect(res.notes.length).toBe(2);
+  });
+});
+
 describe('hasReplacementEffect knows the damage family', () => {
   it.each([
     ['Gisela, Blade of Goldnight', GISELA_TEXT],

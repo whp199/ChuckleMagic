@@ -58,7 +58,7 @@ const COUNTER_MULTIPLY =
 const COUNTER_PLUS =
   /if one or more ([\w+/-]+) counters would be put on an? ([a-z]+) you control, that many plus (one|two|\d+)/i;
 
-const FACTORS = { twice: 2, 'three times': 3 };
+const FACTORS = { twice: 2, 'three times': 3, double: 2, triple: 3 };
 const WORDS = { one: 1, two: 2, three: 3 };
 const toN = (w) => WORDS[String(w).toLowerCase()] ?? Number(w);
 
@@ -86,6 +86,16 @@ const DAMAGE_PREVENT_HALF =
 // controls.
 const DAMAGE_DOUBLE_FROM_OWN =
   /if a creature you control would deal damage to a permanent or player, it deals double that damage instead/i;
+
+// 0.7.19 — "a SOURCE you control", the top-1000's own damage-multiplier
+// cluster (Twinflame Tyrant, Fiery Emancipation, City on Fire). One capture
+// for the factor word, and the two printed target scopes are distinguished
+// because Twinflame's is opponent-only: reading its narrower scope as the
+// wider one would double a player's damage to their OWN permanents.
+const DAMAGE_MULTIPLY_FROM_OWN_TO_OPP =
+  /if a source you control would deal damage to an opponent or a permanent an opponent controls, it deals (double|triple) that damage instead/i;
+const DAMAGE_MULTIPLY_FROM_OWN_ANY =
+  /if a source you control would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead/i;
 
 // Losheel, Clockwork Scholar — combat-only, and only ATTACKING artifact
 // creatures on the controller's own side.
@@ -150,6 +160,24 @@ export const collectReplacements = (state) => {
           id: `${source.instanceId}:dmgPreventHalf`, source: source.name, side,
           sourceInstanceId: source.instanceId,
           event: 'damage', mode: 'preventHalf', scope: 'toYou'
+        });
+      }
+      const ownToOppM = text.match(DAMAGE_MULTIPLY_FROM_OWN_TO_OPP);
+      if (ownToOppM) {
+        out.push({
+          id: `${source.instanceId}:dmgOwnSrcOpp`, source: source.name, side,
+          sourceInstanceId: source.instanceId,
+          event: 'damage', mode: 'multiply',
+          factor: FACTORS[ownToOppM[1].toLowerCase()] || 2, scope: 'fromOwnSourcesToOpponents'
+        });
+      }
+      const ownAnyM = text.match(DAMAGE_MULTIPLY_FROM_OWN_ANY);
+      if (ownAnyM) {
+        out.push({
+          id: `${source.instanceId}:dmgOwnSrcAny`, source: source.name, side,
+          sourceInstanceId: source.instanceId,
+          event: 'damage', mode: 'multiply',
+          factor: FACTORS[ownAnyM[1].toLowerCase()] || 2, scope: 'fromOwnSources'
         });
       }
       if (DAMAGE_DOUBLE_FROM_OWN.test(text)) {
@@ -284,6 +312,12 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
       case 'fromOwnCreatures':
         return event.sourceSide === r.side && !!event.sourceCard &&
           /creature/i.test(effectiveTypeLine(event.sourceCard));
+      // "a SOURCE you control" — any source, so unlike fromOwnCreatures this
+      // needs no sourceCard, only the side that controls it.
+      case 'fromOwnSources':
+        return event.sourceSide === r.side;
+      case 'fromOwnSourcesToOpponents':
+        return event.sourceSide === r.side && !!event.targetSide && event.targetSide !== r.side;
       case 'toOwnAttackingArtifacts':
         return event.targetSide === r.side && event.targetKind === 'permanent' &&
           !!event.targetAttacking && !!event.targetCard &&
@@ -491,5 +525,6 @@ export const hasReplacementEffect = (card) => {
   return TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
-    DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text);
+    DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||
+    DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text);
 };
