@@ -103,7 +103,11 @@ const observesEtb = (listener, listenerController, event) => {
     const wantType = subjectTypeOf(c);
     const subjectTypes = (event.subject?.typeLine || '').toLowerCase();
     if (wantType && !subjectTypes.includes(wantType)) return false;
-    const nounM = c.match(/^whenever\s+(?:another\s+)?(?:a|an|one or more)?\s*([\w' -]{0,28}?)\s*(?:you control\s+)?enters\b/i);
+    // `an?\b` — without the boundary, "an artifact" matched only the "a" and
+    // the captured noun became "n artifact", whose word-check ("n") no type
+    // line passes. Golbez, Crystal Collector never surveiled off an entering
+    // artifact because of that one character (reported live).
+    const nounM = c.match(/^whenever\s+(?:another\s+)?(?:an?\b|one or more)?\s*([\w' -]{0,28}?)\s*(?:you control\s+)?enters\b/i);
     const noun = (nounM?.[1] || '').trim();
     if (noun && !/^(?:creature|permanent|card|token|nontoken|other)s?$/i.test(noun)) {
       const words = noun.split(/\s+/).filter(w => !/^(?:another|other|nontoken|token)$/i.test(w));

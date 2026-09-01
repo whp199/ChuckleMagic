@@ -403,11 +403,22 @@ export const parseTokenSpec = (sentence) => {
 
   const color = COLOR_WORDS.find(c => new RegExp(`\\b${c}\\b`, 'i').test(body)) || null;
 
+  // "artifact"/"enchantment" are stripped from the SUBTYPE as noise, but they
+  // are card types the battlefield must keep: a Myr Battlesphere token minted
+  // as plain "Token Creature — Myr" is invisible to every artifact gate —
+  // Golbez's enters-surveil, his four/eight-artifact counts, affinity
+  // (reported live). Synthesize the full type line here; the toMutations
+  // token case already prefers an explicit e.typeLine.
+  const extraTypes = ['artifact', 'enchantment']
+    .filter(t => new RegExp(`\\b${t}\\b`, 'i').test(body))
+    .map(t => t[0].toUpperCase() + t.slice(1));
+
   return {
     kind: 'token', amount, subtype, color,
     power: parseInt(pt[1], 10),
     toughness: parseInt(pt[2], 10),
     keywords: (m[4] || '').trim(),
+    ...(extraTypes.length ? { typeLine: `Token ${extraTypes.join(' ')} Creature — ${subtype}` } : {}),
     ...(name ? { name } : {}),
     ...(entersTapped ? { tapped: true } : {})
   };

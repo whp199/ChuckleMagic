@@ -12,7 +12,7 @@
 import { getStats } from '../services/rules';
 import { effectiveStats } from './statics';
 import { isFetchLand, isTrueFetch, fetchTargets } from './landEntry';
-import { soleModalClause, triggerTargetSpec, recursionFilterOf, compileAbilities, toMutations, toCount } from './abilities';
+import { soleModalClause, triggerTargetSpec, recursionFilterOf, compileAbilities, toMutations, toCount, evaluateCondition } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { ownerOf } from './ownership';
 import { canTarget } from './targeting';
@@ -307,6 +307,63 @@ const dropsAnEmittingSibling = (card, ownKinds, recursionRe) => {
         .some(m => m.type !== 'LOG_MESSAGE'));
   });
 };
+
+/**
+ * The intervening-if a recursion entry is about to walk past (reported live:
+ * Golbez, Crystal Collector's "At the beginning of your end step, IF YOU
+ * CONTROL FOUR OR MORE ARTIFACTS, return target creature card …" resolved
+ * here every end step without the condition ever being read — CR 603.4's
+ * resolution-time re-check simply did not exist on this rung, which sits
+ * ABOVE the compiled rung that knows how).
+ *
+ * Recompile the text the entry serves and find the conditional wrapping our
+ * own atom. Three answers:
+ *   - {}                      — no condition; serve unconditionally.
+ *   - { condition }           — readable; resolve() evaluates it live.
+ *   - { unreadable: true }    — an "if …" leads the recursion clause but the
+ *     compiler could not wrap it (the whole sentence fell to `unparsed`), or
+ *     the condition's shape is one evaluateCondition cannot answer. match()
+ *     must DECLINE the card so the enactor owns it whole — an unreadable
+ *     qualifier narrows, never widens.
+ */
+const interveningIfFor = (card, ownKinds, recursionRe) => {
+  const text = registryTextOf(card);
+  if (!text) return {};
+  const source = card?.originalCard || card;
+  const holdsOwn = (e) => ownKinds.includes(e.kind) ||
+    (e.then || []).some(holdsOwn) || (e.effects || []).some(holdsOwn);
+  const evaluable = (cond) => !!cond && (
+    cond.kind === 'graveyardCount' || cond.kind === 'lifeLost' || !!cond.filter);
+  for (const a of compileAbilities({ ...source, rulesText: text })) {
+    for (const e of a.effects || []) {
+      if (e.kind === 'conditional' && (e.then || []).some(holdsOwn)) {
+        return evaluable(e.condition) ? { condition: e.condition } : { unreadable: true };
+      }
+      // Unreadable only when the "if" and the recursion share a SENTENCE
+      // ("if you control four or more artifacts, return target creature
+      // card …"). Necromancy's "if it's on the battlefield" sanity clause
+      // sits in a different sentence from its reanimation and must not
+      // push the card off its rung.
+      // (The split also breaks after a period INSIDE a closing quote —
+      // Necromancy's granted-Aura text ends `…with Necromancy."` — or the
+      // whole blob reads as one sentence and the sanity-if swallows it.)
+      if (e.kind === 'unparsed' && String(e.raw || '').split(/(?<=\.["']?)\s+|\n/)
+          .some(s => /^\s*(?:then\s+)?if\b/i.test(s) && recursionRe.test(s))) {
+        return { unreadable: true };
+      }
+    }
+  }
+  return {};
+};
+
+// The compiled conditional emitter's "deliberately did nothing" line, kept in
+// its exact shape so a declined condition never reads as fall-through.
+const conditionNotMetLine = (source, cond) => ({
+  type: 'LOG_MESSAGE',
+  message: `${source?.name || 'This ability'}: condition not met (${cond?.kind === 'graveyardCount'
+    ? `${cond.min}+ cards in ${cond.who === 'opponent' ? "an opponent's" : 'your'} graveyard`
+    : `${cond?.min ?? 1}+ ${cond?.filter}${cond?.another ? ', another' : ''}`}) — no effect.`
+});
 
 /**
  * 0.7.0 P2 — the non-wrapper type gate 0.6.0 E2 gave `reanimate`, extracted so
@@ -1086,10 +1143,17 @@ export const EFFECT_REGISTRY = [
       // Darkness is the second. Both now fall to a rung that serves the whole
       // clause. Same narrow predicate: only a sibling an emitter would
       // actually produce mutations for counts.
+      // Same intervening-if posture as recursion-to-hand (the Golbez fix).
+      if (interveningIfFor(card, ['reanimate'], RECURSION_TO_FIELD).unreadable) return false;
       return !dropsAnEmittingSibling(card, ['reanimate'], RECURSION_TO_FIELD);
     },
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
+      // CR 603.4 — the intervening-if is re-checked as the trigger resolves.
+      const reGate = interveningIfFor(item.card, ['reanimate'], RECURSION_TO_FIELD);
+      if (reGate.condition && !evaluateCondition(state, reGate.condition, controller, source)) {
+        return { mutations: [conditionNotMetLine(source, reGate.condition)] };
+      }
       const text = (source.rulesText || '').toLowerCase();
       // 0.7.9 X3 — WHOSE graveyard. `RECURSION_TO_FIELD` has accepted "from A
       // graveyard" since 0.3.1, but this resolve hardcoded the controller's
@@ -1346,10 +1410,18 @@ export const EFFECT_REGISTRY = [
       if (!RECURSION_TO_HAND.test(text) || RECURSION_TO_FIELD.test(text)) return false;
       // "Return THIS card…" names one specific card this entry cannot express.
       if (isSelfRecursion(recursionHandFilter(text))) return false;
+      // An "if" the compiler could not read must send the whole card to the
+      // enactor, not resolve unconditionally here (see interveningIfFor).
+      if (interveningIfFor(card, ['regrowth'], RECURSION_TO_HAND).unreadable) return false;
       return !dropsAnEmittingSibling(card, ['regrowth'], RECURSION_TO_HAND);
     },
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
+      // CR 603.4 — the intervening-if is re-checked as the trigger resolves.
+      const gate = interveningIfFor(item.card, ['regrowth'], RECURSION_TO_HAND);
+      if (gate.condition && !evaluateCondition(state, gate.condition, controller, source)) {
+        return { mutations: [conditionNotMetLine(source, gate.condition)] };
+      }
       const filter = recursionHandFilter(source.rulesText || '');
       const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
       // 0.7.7 O1 — `matchesFilter`, not a substring test: the filter can now be
