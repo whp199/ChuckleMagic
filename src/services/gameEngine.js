@@ -64,6 +64,14 @@ export const createEmptyManaPool = () => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 }
 /**
  * Initializes a standard game state
  */
+/** The seat record for a new game — see engine/seats.js for the shape. */
+const normalizeSeats = (seats, opponentId) => ({
+  player: seats?.player?.kind === 'ai'
+    ? { kind: 'ai', personaId: seats.player.personaId || null }
+    : { kind: 'human', personaId: null },
+  ai: { kind: 'ai', personaId: seats?.ai?.personaId || opponentId || null }
+});
+
 export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, aiCommanderCard, options = {}) => {
   const playerStartLife = Math.max(1, parseInt(options.startingLife?.player, 10) || 40);
   const aiStartLife = Math.max(1, parseInt(options.startingLife?.ai, 10) || 40);
@@ -182,6 +190,11 @@ export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, 
     // a resumed match faces the same opponent it was started against — the
     // save slot is the whole state, and nothing else survives a reload.
     opponentId: options.opponentId || 'jace',
+    // 0.8.0 S2 — who sits where. A human at `player` and an AI at `ai` unless
+    // the setup says otherwise (an AI in the player's seat is the AI-vs-AI
+    // harness). Lives in gameState for the same reason `opponentId` does: a
+    // resumed match must be played by the same agents it was started with.
+    seats: normalizeSeats(options.seats, options.opponentId),
     mulliganPhase: true,
     playerMulliganCount: 0,
     aiMulliganCount: 0,
@@ -429,6 +442,8 @@ export const progressPhase = (state) => {
       blockedBy: []
     }));
     updatedState.attackersDeclared = false;
+    // 0.8.0 S2 — the defending AI seat's blocks are asked for once per combat.
+    updatedState.blocksDeclared = false;
     newLogs.push("System: Initialized combat field. Declare attackers and blockers.");
   }
 

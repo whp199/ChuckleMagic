@@ -13,5 +13,8 @@ contextBridge.exposeInMainWorld('chuckleNative', {
   deleteSave: () => ipcRenderer.invoke('delete-save'),
   // Deck library (0.5.1): saved decklists, separate from the match slot.
   writeDecks: (contents) => ipcRenderer.invoke('write-decks', contents),
-  readDecks: () => ipcRenderer.invoke('read-decks')
+  readDecks: () => ipcRenderer.invoke('read-decks'),
+  // Persona library (0.8.0 S3): character cards the user added.
+  writePersonas: (contents) => ipcRenderer.invoke('write-personas', contents),
+  readPersonas: () => ipcRenderer.invoke('read-personas')
 });

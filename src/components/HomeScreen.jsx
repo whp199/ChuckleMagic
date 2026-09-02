@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Play, Library, RotateCcw, Crown, AlertTriangle, RefreshCw,
-  Settings2, FlaskConical, Sparkles
+  Settings2, FlaskConical, Sparkles, Bot, UserPlus, Pencil
 } from 'lucide-react';
 import DeckBoxModal from './DeckBoxModal';
 import FixNamesModal from './FixNamesModal';
 import OpponentPortrait from './OpponentPortrait';
-import { OPPONENTS, DEFAULT_OPPONENT_ID, getOpponent } from '../services/opponents';
+import { DEFAULT_OPPONENT_ID, getOpponent, allOpponents } from '../services/opponents';
+import { loadPersonaLibrary, savePersona, deletePersona } from '../services/personas';
+import PersonaEditor from './PersonaEditor';
 import { resolveDecklist, applyFixes, deckColorIdentity } from '../services/deckImport';
 import { rememberDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
@@ -171,8 +173,20 @@ export default function HomeScreen({
   }));
   const [deckBoxSide, setDeckBoxSide] = useState(null);
   const [fix, setFix] = useState(null); // { side, names, unresolved }
+  // 0.8.0 S3 — the roster is the built-ins plus the persona library, which
+  // loads once here (and again after every save/delete in the editor).
+  const [roster, setRoster] = useState(() => allOpponents());
+  const [editing, setEditing] = useState(null);   // null closed, {} new, a persona to edit
+  useEffect(() => {
+    loadPersonaLibrary().then(() => setRoster(allOpponents())).catch(() => {});
+  }, []);
+  // 0.8.0 S2 — an AI in YOUR seat: the two-AI table. Remembered like the
+  // opponent, so a playtesting session can be restarted with one click.
+  const [seatAi, setSeatAi] = useState(() => remembered('player_seat_ai', '0') === '1');
+  const [seatPersonaId, setSeatPersonaId] = useState(() => remembered('player_seat_persona', 'chandra'));
 
   const opponent = getOpponent(opponentId);
+  const seatPersona = getOpponent(seatPersonaId);
   const patch = (side, next) => setSides(prev => ({ ...prev, [side]: { ...prev[side], ...next } }));
 
   // Resolve a decklist into a playable deck, reporting progress into the slot.
@@ -255,6 +269,8 @@ export default function HomeScreen({
       localStorage.setItem('last_player_deck_name_v2', sides.player.name);
       localStorage.setItem('last_ai_deck_name_v2', sides.ai.name);
       localStorage.setItem('last_opponent_id', opponentId);
+      localStorage.setItem('player_seat_ai', seatAi ? '1' : '0');
+      localStorage.setItem('player_seat_persona', seatPersonaId);
       localStorage.setItem('starting_life_player', String(life.player));
       localStorage.setItem('starting_life_ai', String(life.ai));
     } catch { /* storage full */ }
@@ -271,8 +287,23 @@ export default function HomeScreen({
       playerCommander: pick('player'),
       aiCommander: pick('ai'),
       startingLife: life,
-      opponentId
+      opponentId,
+      seats: {
+        player: seatAi ? { kind: 'ai', personaId: seatPersonaId } : { kind: 'human', personaId: null },
+        ai: { kind: 'ai', personaId: opponentId }
+      }
     });
+  };
+
+  const handleSavePersona = async (persona) => {
+    await savePersona(persona);
+    setRoster(allOpponents());
+  };
+  const handleDeletePersona = async (id) => {
+    await deletePersona(id);
+    setRoster(allOpponents());
+    if (opponentId === id) setOpponentId(DEFAULT_OPPONENT_ID);
+    if (seatPersonaId === id) setSeatPersonaId('chandra');
   };
 
   const lifeInput = (side) => (
@@ -434,6 +465,57 @@ export default function HomeScreen({
             />
 
             <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {/* 0.8.0 S2 — hand your seat to an AI: the two-AI table, for
+                  watching a deck play itself and for testing without playing. */}
+              <div style={{
+                display: 'flex', flexDirection: 'column', gap: '8px',
+                padding: '9px 12px', borderRadius: '10px',
+                border: `1px solid ${seatAi ? `${seatPersona.accent}66` : 'rgba(255,255,255,0.06)'}`,
+                background: seatAi ? `${seatPersona.accent}12` : 'rgba(255,255,255,0.02)'
+              }}>
+                <button
+                  onClick={() => setSeatAi(v => !v)}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer', textAlign: 'left',
+                    background: 'none', border: 'none', padding: 0, color: seatAi ? seatPersona.accent : '#94a3b8'
+                  }}
+                >
+                  <Bot size={14} style={{ flexShrink: 0 }} />
+                  <span style={{ flex: 1 }}>
+                    <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800 }}>Let an AI play my seat</span>
+                    <span style={{ display: 'block', fontSize: '0.63rem', color: '#64748b', marginTop: '1px' }}>
+                      Two AIs play the match — watch your deck pilot itself
+                    </span>
+                  </span>
+                  <span style={{
+                    width: '30px', height: '17px', borderRadius: '50px', flexShrink: 0, position: 'relative',
+                    background: seatAi ? `${seatPersona.accent}59` : 'rgba(255,255,255,0.08)'
+                  }}>
+                    <span style={{
+                      position: 'absolute', top: '2px', left: seatAi ? '15px' : '2px',
+                      width: '13px', height: '13px', borderRadius: '50%',
+                      background: seatAi ? seatPersona.accent : '#64748b', transition: 'left 0.18s ease'
+                    }} />
+                  </span>
+                </button>
+                {seatAi && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <OpponentPortrait opponent={seatPersona} size={26} shape="circle" />
+                    <select
+                      value={seatPersonaId}
+                      onChange={e => setSeatPersonaId(e.target.value)}
+                      style={{
+                        flex: 1, minWidth: 0, background: 'rgba(4, 2, 8, 0.9)',
+                        border: `1px solid ${seatPersona.accent}3d`, borderRadius: '7px',
+                        color: '#e2e8f0', fontSize: '0.74rem', fontWeight: 600,
+                        padding: '5px 8px', outline: 'none', cursor: 'pointer', fontFamily: 'Outfit'
+                      }}
+                    >
+                      {roster.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
               <button
                 onClick={onToggleSandbox}
                 style={{
@@ -497,7 +579,7 @@ export default function HomeScreen({
               gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))',
               gap: '10px', flexShrink: 0
             }}>
-              {OPPONENTS.map(o => {
+              {roster.map(o => {
                 const active = o.id === opponentId;
                 return (
                   <button
@@ -506,7 +588,7 @@ export default function HomeScreen({
                     title={`${o.name} — ${o.tagline}`}
                     style={{
                       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px',
-                      padding: '6px 4px', borderRadius: '12px', cursor: 'pointer',
+                      padding: '6px 4px', borderRadius: '12px', cursor: 'pointer', position: 'relative',
                       border: `1px solid ${active ? `${o.accent}99` : 'rgba(255,255,255,0.055)'}`,
                       background: active ? `${o.accent}1a` : 'rgba(255,255,255,0.018)',
                       boxShadow: active ? `0 0 18px ${o.accent}2e` : 'none',
@@ -520,9 +602,36 @@ export default function HomeScreen({
                     }}>
                       {o.short}
                     </span>
+                    {o.custom && (
+                      <span
+                        role="button"
+                        title="Edit this persona"
+                        onClick={(e) => { e.stopPropagation(); setEditing(o); }}
+                        style={{
+                          position: 'absolute', top: '4px', right: '4px', width: '18px', height: '18px',
+                          borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: '#cbd5e1',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center'
+                        }}
+                      >
+                        <Pencil size={10} />
+                      </span>
+                    )}
                   </button>
                 );
               })}
+              {/* 0.8.0 S3 — add a planeswalker: a character card of your own. */}
+              <button
+                onClick={() => setEditing({})}
+                title="Add a persona — write one, or import a SillyTavern character card"
+                style={{
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                  padding: '6px 4px', borderRadius: '12px', cursor: 'pointer', minHeight: '96px',
+                  border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: '#64748b'
+                }}
+              >
+                <UserPlus size={18} />
+                <span style={{ fontSize: '0.63rem', fontWeight: 800, fontFamily: 'Outfit' }}>New</span>
+              </button>
             </div>
 
             {/* selected opponent */}
@@ -567,7 +676,7 @@ export default function HomeScreen({
       }}>
         <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
           {ready
-            ? <>You lead <strong style={{ color: '#38bdf8' }}>{sides.player.commanderName || sides.player.name}</strong>
+            ? <>{seatAi ? `${seatPersona.short} plays your seat and leads ` : 'You lead '}<strong style={{ color: '#38bdf8' }}>{sides.player.commanderName || sides.player.name}</strong>
               {' · '}{opponent.short} leads <strong style={{ color: opponent.accent }}>{sides.ai.commanderName || sides.ai.name}</strong></>
             : 'Preparing decks…'}
         </span>
@@ -587,6 +696,14 @@ export default function HomeScreen({
 
       {deckBoxSide && (
         <DeckBoxModal side={deckBoxSide} onClose={() => setDeckBoxSide(null)} onPick={handlePick} />
+      )}
+      {editing && (
+        <PersonaEditor
+          initial={editing.id ? editing : null}
+          onSave={handleSavePersona}
+          onDelete={handleDeletePersona}
+          onClose={() => setEditing(null)}
+        />
       )}
       {fix && (
         <FixNamesModal

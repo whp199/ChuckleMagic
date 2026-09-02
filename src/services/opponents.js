@@ -179,8 +179,71 @@ export const DEFAULT_OPPONENT_ID = 'jace';
 
 const BY_ID = Object.fromEntries(OPPONENTS.map(o => [o.id, o]));
 
+// 0.8.0 S3 — personas the USER added: character cards (a SillyTavern PNG or
+// JSON, or one written in the editor), kept in the persona library
+// (`services/personas.js`) and registered here at startup so every existing
+// reader — the prompt builder, the practice banter, the HUD — resolves them
+// through the same `getOpponent` the built-in roster uses. This module stays
+// DATA ONLY: the library does the reading and hands the list in.
+const CUSTOM = new Map();
+
+const DEFAULT_ACCENT = '#c084fc';
+
+/**
+ * A persona with every field the roster promises, from whatever a card or
+ * the editor supplied. Missing flavour falls back to neutral text rather than
+ * to another persona's lines; a missing prompt is built from the name so the
+ * model is at least told who it is.
+ */
+export const normalizePersona = (raw = {}) => {
+  const name = String(raw.name || 'Unnamed planeswalker').trim();
+  const short = String(raw.short || name.split(/[,\s]+/)[0] || name).trim();
+  const id = String(raw.id || `custom-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'persona'}`);
+  const banter = (Array.isArray(raw.banter) ? raw.banter : String(raw.banter || '').split('\n'))
+    .map(l => String(l).trim()).filter(Boolean);
+  const description = String(raw.description || '').trim();
+  const sampleDialogue = String(raw.sampleDialogue || '').trim();
+  const prompt = String(raw.prompt || '').trim() ||
+    [`You are playing as ${name}.`, description].filter(Boolean).join(' ');
+  return {
+    id, name, short,
+    title: String(raw.title || '').trim(),
+    colors: Array.isArray(raw.colors) ? raw.colors : [],
+    accent: /^#[0-9a-f]{6}$/i.test(String(raw.accent || '')) ? raw.accent : DEFAULT_ACCENT,
+    tagline: String(raw.tagline || description.split(/(?<=[.!?])\s/)[0] || '').slice(0, 120),
+    greeting: String(raw.greeting || `${short} takes a seat across from you.`).trim(),
+    style: String(raw.style || 'Custom persona').trim(),
+    prompt,
+    description,
+    sampleDialogue,
+    banter: banter.length > 0 ? banter : [`${short} says nothing, and lets the board speak.`],
+    taunts: {
+      boardWipe: raw.taunts?.boardWipe || '',
+      commanderCast: raw.taunts?.commanderCast || '',
+      lowLife: raw.taunts?.lowLife || ''
+    },
+    portrait: typeof raw.portrait === 'string' && raw.portrait.startsWith('data:image/') ? raw.portrait : null,
+    custom: true
+  };
+};
+
+/** Replace the registered custom personas with this list (the library's). */
+export const registerCustomOpponents = (list = []) => {
+  CUSTOM.clear();
+  list.forEach(raw => {
+    const p = normalizePersona(raw);
+    if (!BY_ID[p.id]) CUSTOM.set(p.id, p);
+  });
+};
+
+/** A registered custom persona, or null — never a built-in, never a default. */
+export const customOpponent = (id) => CUSTOM.get(id) || null;
+
+/** The whole roster the home screen offers: built-ins first, then custom. */
+export const allOpponents = () => [...OPPONENTS, ...CUSTOM.values()];
+
 /** The persona for an id, always resolving to a real opponent. */
-export const getOpponent = (id) => BY_ID[id] || BY_ID[DEFAULT_OPPONENT_ID];
+export const getOpponent = (id) => BY_ID[id] || CUSTOM.get(id) || BY_ID[DEFAULT_OPPONENT_ID];
 
 /** Display name used in chat bubbles, nameplates and the log. */
 export const opponentName = (id) => getOpponent(id).short;

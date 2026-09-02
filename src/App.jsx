@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import SetupWizard from './components/SetupWizard';
 import HomeScreen from './components/HomeScreen';
+import { loadPersonaLibrary } from './services/personas';
 import Tabletop from './components/Tabletop';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getAiConfig } from './services/aiConfig';
@@ -27,6 +28,9 @@ export default function App() {
 
   useEffect(() => {
     loadMatch().then(setSavedMatch);
+    // 0.8.0 S3 — custom personas must be registered before a resumed match
+    // renders, because the tabletop resolves its opponent synchronously.
+    loadPersonaLibrary().catch(() => {});
   }, []);
 
   // Dev-only scenario boot (0.4.2 Y2b). `__chuckle.do.load` lives inside

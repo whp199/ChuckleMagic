@@ -8,6 +8,8 @@
 // and rewrites the URL, so this works from Electron's file:// origin too,
 // which a `/public` path would not.
 
+import { customOpponent } from './opponents';
+
 const FILES = import.meta.glob('../assets/planeswalkers/*.{png,jpg,jpeg,webp}', {
   eager: true,
   import: 'default'
@@ -20,5 +22,10 @@ const BY_ID = Object.fromEntries(
   ])
 );
 
-/** The portrait URL for an opponent id, or null when none has been added. */
-export const portraitFor = (id) => BY_ID[String(id || '').toLowerCase()] || null;
+/**
+ * The portrait URL for an opponent id, or null when none has been added.
+ * 0.8.0 S3 — a custom persona carries its portrait as a data URL on the
+ * persona itself (a character card's PNG, or an upload in the editor).
+ */
+export const portraitFor = (id) =>
+  BY_ID[String(id || '').toLowerCase()] || customOpponent(id)?.portrait || null;

@@ -10,9 +10,12 @@ import OpponentPortrait from './OpponentPortrait';
 // `isThinking` is the opponent composing a MESSAGE; `isPlaying` is the
 // opponent taking their TURN. They read very differently to the player, so
 // they show differently: one is a typing line, the other a quiet status.
+// 0.8.0 S4 — `playerPersona` is the AI in the player's seat, when there is
+// one: its lines post on the player's side under its own name, and the header
+// says who is sitting there. A line's `speaker` wins over the role label.
 export default function AiChatPanel({
   history = [], onSend, isThinking = false, isPlaying = false,
-  opponent, tauntsEnabled = true, onToggleTaunts
+  opponent, playerPersona = null, tauntsEnabled = true, onToggleTaunts
 }) {
   const [draft, setDraft] = useState('');
   const scrollRef = useRef(null);
@@ -51,7 +54,7 @@ export default function AiChatPanel({
             {opponent.name}
           </div>
           <div style={{ fontSize: '0.57rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-            {isPlaying ? 'taking their turn…' : 'Table Talk · flavor only'}
+            {isPlaying ? 'taking their turn…' : (playerPersona ? `vs ${playerPersona.short}, who plays your seat` : 'Table Talk · flavor only')}
           </div>
         </div>
         {onToggleTaunts && (
@@ -91,7 +94,7 @@ export default function AiChatPanel({
               color: m.role === 'player' ? '#22d3ee' : accent,
               textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px'
             }}>
-              {m.role === 'player' ? 'You' : opponent.short}
+              {m.speaker || (m.role === 'player' ? (playerPersona ? playerPersona.short : 'You') : opponent.short)}
             </span>
             {m.text}
           </div>

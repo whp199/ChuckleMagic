@@ -11,6 +11,7 @@ import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics } from '../engine/statics';
 import { record } from './debugLog';
 import { getOpponent } from './opponents';
+import { personaPromptOf } from './personas';
 
 // 0.7.12 Z4 — what the three LLM rungs can SEE about a permanent's counters and
 // its real power and toughness. Both were wrong, at all three prompt builders.
@@ -396,7 +397,9 @@ IMPORTANT: A rules validator checks every action you output. Illegal actions (un
  * the roster (names, prompts, banter) lives in services/opponents.js so the
  * home screen and the tabletop HUD describe the same character the prompt does.
  */
-const getPersonalityPrompt = (personality) => getOpponent(personality).prompt;
+// 0.8.0 S3 — a custom persona (a character card) plays from its description
+// and sample dialogue; a built-in carries a finished prompt.
+const getPersonalityPrompt = (personality) => personaPromptOf(getOpponent(personality));
 
 /**
  * Extracts the balanced JSON object/array starting at `start`, string-escape aware.
@@ -1271,10 +1274,14 @@ const practiceChat = (personality, playerMessage) => {
 export const practiceTaunt = (personality, eventKind) =>
   getOpponent(personality).taunts[eventKind] || null;
 
-const compileChatPrompt = (gameState, history, playerMessage, personality) => {
+const compileChatPrompt = (gameState, history, playerMessage, personality, { speaker = null } = {}) => {
   const personalityPrompt = getPersonalityPrompt(personality);
+  // 0.8.0 S4 — table talk between two AIs: the other voice is another
+  // planeswalker, named, not "the player". Its lines still arrive in the
+  // `player` role of THIS persona's history (each seat keeps its own).
+  const other = speaker ? speaker.toUpperCase() : 'PLAYER';
   const recent = (history || []).slice(-8).map(m =>
-    `${m.role === 'player' ? 'PLAYER' : 'YOU'}: ${m.text}`).join('\n');
+    `${m.role === 'player' ? other : 'YOU'}: ${m.text}`).join('\n');
   const board = [
     `AI life: ${gameState.aiLife}, Player life: ${gameState.playerLife}`,
     `AI battlefield: ${(gameState.aiBattlefield || []).map(c => c.name).join(', ') || 'empty'}`,
@@ -1283,7 +1290,7 @@ const compileChatPrompt = (gameState, history, playerMessage, personality) => {
   ].join('\n');
   return `${personalityPrompt}
 
-You are in the middle of a Magic: The Gathering Commander game against the player. You are chatting — smack talk, table politics, reacting to plays. Keep replies SHORT (1-3 sentences), in character, and punchy.
+You are in the middle of a Magic: The Gathering Commander game against ${speaker ? `${speaker}, another planeswalker who is playing the other seat` : 'the player'}. You are chatting — smack talk, table politics, reacting to plays. Keep replies SHORT (1-3 sentences), in character, and punchy.
 
 HARD RULES — zero rules authority:
 - You CANNOT change the game state, make deals with mechanical effect, or enforce rules.
@@ -1296,7 +1303,7 @@ ${board}
 Recent conversation:
 ${recent || '(none yet)'}
 
-PLAYER: ${playerMessage}
+${other}: ${playerMessage}
 
 Respond with strict JSON: {"reply": "<your in-character reply>"}`;
 };
@@ -1305,11 +1312,11 @@ Respond with strict JSON: {"reply": "<your in-character reply>"}`;
  * Chat with the AI opponent. Returns { reply } — text only, never mutations.
  * Practice Mode returns a canned line keyed by personality.
  */
-export const queryAiChat = async (apiKey, gameState, history, playerMessage, personality = 'default') => {
+export const queryAiChat = async (apiKey, gameState, history, playerMessage, personality = 'default', options = {}) => {
   if (getAiConfig()?.provider === 'practice') {
     return { reply: practiceChat(personality, playerMessage) };
   }
-  const prompt = compileChatPrompt(gameState, history, playerMessage, personality);
+  const prompt = compileChatPrompt(gameState, history, playerMessage, personality, options);
   try {
     const parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are a Magic: The Gathering opponent engaged in playful table banter. Return strictly valid JSON with a "reply" string. You have ZERO authority over the game state.',

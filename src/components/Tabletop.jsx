@@ -24,7 +24,7 @@ import { computeStatics, effectiveCost, hasLostAllAbilities } from '../engine/st
 import { effectiveTypeLine, collectReplacements } from '../engine/replacements';
 import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
-import { poolFor, pickActionMutations, CHOICE_ACTIONS } from '../engine/cardPick';
+import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, attachEquipment } from '../engine/equipment';
 import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
 import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf } from '../engine/abilityCosts';
@@ -37,6 +37,8 @@ import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '..
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
 import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
+import { seatIsAi, seatPersonaId } from '../engine/seats';
+import { mirrorState, mirrorLogLine } from '../engine/mirror';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
 import { passPriority, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
@@ -141,6 +143,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const opponent = getOpponent(opponentId);
   const opponentPortraitUrl = portraitFor(opponentId);
   const aiPersonality = opponentId;
+  // 0.8.0 S2 — who plays the PLAYER's seat: null for a human, the persona
+  // record when an AI has the chair (the AI-vs-AI harness).
+  const playerSeatAi = seatIsAi(gameState, 'player');
+  const playerPersona = playerSeatAi ? getOpponent(seatPersonaId(gameState, 'player') || opponentId) : null;
   const [isAiThinking, setIsAiThinking] = useState(false);
   // 0.7.16 — { title, detail } while the AI backend is unreachable, else null.
   // React state rather than a read of the module-level health, because the
@@ -986,6 +992,38 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     isAiExecutingRef.current = isAiExecuting;
   }, [isAiExecuting]);
 
+  // ─── 0.8.0 S2 — the AI in the player's seat ──────────────────────────────
+  // Everything that decides FOR an AI (the practice actor, the prompt, the
+  // validator, the executor, the resolution's inline answers) reads the `ai*`
+  // half of the state and writes `ai` into controllers and stamps. An AI in
+  // the PLAYER's seat is served by the mirror (engine/mirror.js): read the
+  // state swapped, let the machinery act as "ai", swap the result back. The
+  // log lines it appends are re-labelled on the way back, so the game log —
+  // and the prompt the OTHER seat reads — say PLAYER did what PLAYER did.
+  const aiQueueSeatRef = useRef('ai');          // which seat parked the AI queue
+  const autoAnswerRef = useRef(null);            // answers a prompt open on an AI seat (set below)
+  const seatChatRef = useRef({ player: [], ai: [] });   // 0.8.0 S4 — one transcript per AI seat
+  const lastTableTalkTurnRef = useRef({ player: -1, ai: -1 });
+  const seatView = (s, seat) => (seat === 'player' && s ? mirrorState(s) : s);
+  const liveFor = (seat) => seatView(gameStateRef.current || gameState, seat);
+  const seatLabel = (seat) => (seat === 'player' ? 'PLAYER' : 'AI');
+  const promptViewOf = (view, seat) => (seat === 'player'
+    ? { ...view, logHistory: (view?.logHistory || []).map(mirrorLogLine) }
+    : view);
+  const personaFor = (seat) => seatPersonaId(gameStateRef.current || gameState, seat) || aiPersonality;
+  const setSeatState = (seat, updater) => {
+    if (seat !== 'player') return setGameState(updater);
+    setGameState(prev => {
+      const before = mirrorState(prev);
+      const after = updater(before);
+      if (!after || after === before) return prev;
+      const n = (before.logHistory || []).length;
+      const logs = after.logHistory || [];
+      const fixed = logs.length > n ? [...logs.slice(0, n), ...logs.slice(n).map(mirrorLogLine)] : logs;
+      return mirrorState(fixed === logs ? after : { ...after, logHistory: fixed });
+    });
+  };
+
   // Initialize game on mount — either fresh from setupData, or resumed from
   // a saved match (0.4.1 X2). App.jsx passes exactly one of the two.
   useEffect(() => {
@@ -1006,7 +1044,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         setupData.aiDeck,
         setupData.playerCommander,
         setupData.aiCommander,
-        { startingLife: setupData.startingLife, opponentId: setupData.opponentId }
+        { startingLife: setupData.startingLife, opponentId: setupData.opponentId, seats: setupData.seats }
       );
       setGameState(initial);
       // Decks recorded once at game start; `summarizeState` never carries the
@@ -1015,7 +1053,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       // The opponent opens the table talk in character — the only place
       // anything they say appears now that the strategist panel is gone.
-      if (tauntsEnabledRef.current) setChatHistory([{ role: 'ai', text: getOpponent(setupData.opponentId).greeting }]);
+      if (tauntsEnabledRef.current) {
+        const lines = [{ role: 'ai', text: getOpponent(setupData.opponentId).greeting }];
+        // 0.8.0 S4 — an AI in the player's seat greets too, in its own voice.
+        if (setupData.seats?.player?.kind === 'ai') {
+          const p = getOpponent(setupData.seats.player.personaId || setupData.opponentId);
+          lines.push({ role: 'player', speaker: p.short, text: p.greeting });
+        }
+        setChatHistory(lines);
+      }
     }
   }, [setupData, initialGameState]);
 
@@ -1093,14 +1139,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return () => clearTimeout(timer);
     }
     
-    if (activePlayer === 'ai') {
+    // 0.8.0 S2 — which AI, if any, owns this turn's playable windows: the
+    // opponent on its own turn, or the AI in the player's seat on the
+    // player's. The conditions below are read through that seat's VIEW
+    // (engine/mirror.js), so the queue, the model and the validator all keep
+    // thinking as "ai" whichever chair they are deciding for.
+    const turnSeat = activePlayer === 'ai' ? 'ai' : (seatIsAi(gameState, 'player') ? 'player' : null);
+    const seatState = turnSeat === 'player' ? mirrorState(gameState) : gameState;
+    if (turnSeat) {
       // Trigger AI decision for active playable phases. While AI attackers
       // are pending (waiting for the player to block + resolve), hold off.
       // 0.4.0 W1: the AI's combat decision belongs to the declare-attackers
       // step. `combat` normalizes to it, so a legacy state still lands here.
       const playablePhases = ['main1', 'declareAttackers', 'main2'];
       const awaitingBlockers = isCombatStep(currentPhase) &&
-        (gameState.aiBattlefield || []).some(c => c.attacking);
+        (seatState.aiBattlefield || []).some(c => c.attacking);
       // 0.4.0: and only in a window the AI actually holds — priority ITS, and
       // nothing on the stack. This is the same condition the priority loop
       // defers on (engine/stops.js `hasTurnBasedAction`), which is the point:
@@ -1114,15 +1167,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // A decision is stale by the time it lands, so don't ask for one in a
       // window where the answer could not be legal anyway.
       if (playablePhases.includes(normalizeStep(currentPhase)) && !awaitingBlockers &&
-          gameState.priorityPlayer === 'ai' && (gameState.stack || []).length === 0 &&
+          seatState.priorityPlayer === 'ai' && (seatState.stack || []).length === 0 &&
           !isAiThinkingRef.current && !isAiExecutingRef.current && aiActionQueueRef.current?.length === 0) {
         // 0.3.0 R3: equipping is no longer a free side-effect here. Equip is
         // an ordinary ACTIVATE_ABILITY the AI must choose and pay for, so it
         // goes through the decision loop with every other ability.
-        triggerAiDecision(gameState);
+        triggerAiDecision(seatState, { seat: turnSeat });
       }
     }
-  }, [gameState?.currentPhase, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick]);
+  }, [gameState?.currentPhase, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.playerBattlefield, gameState?.seats, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick]);
 
   // 0.4.0 W1: combat steps with no decision in them tick past on their own —
   // begin-combat and end-of-combat always, declare-blockers and combat-damage
@@ -1148,7 +1201,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // DECLAREATTACKERS». Same answer the loop reads, asked here too, and
   // re-asked against live state inside the timer.
   const playerStoppedIn = (s) =>
-    s?.priorityPlayer === 'player' && !passUntilEmpty && shouldStop(s, 'player', stopSettings).stop;
+    s?.priorityPlayer === 'player' && !passUntilEmpty && !seatIsAi(s, 'player') && shouldStop(s, 'player', stopSettings).stop;
 
   useEffect(() => {
     if (!gameState || gameState.gameOver || gameState.mulliganPhase) return;
@@ -1167,94 +1220,156 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return () => clearTimeout(timer);
   }, [gameState?.currentPhase, gameState?.stack, gameState?.gameOver, gameState?.mulliganPhase, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.priorityPlayer, gameState?.holdingPriority, stopSettings, passUntilEmpty]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // AI Mulligan automation
-  useEffect(() => {
-    if (!gameState || !gameState.mulliganPhase || gameState.aiMulliganState !== 'deciding') return;
+  // AI Mulligan automation. 0.8.0 S2 — the decision is a pure step over the
+  // `ai*` half of the state (keep on 2–5 lands or after three mulligans;
+  // bottom the highest-cost spells first), so the AI in the player's seat
+  // takes the SAME step on the mirror. `label` is who the log says decided.
+  const aiMulliganStep = (prev, label) => {
+    const updated = { ...prev };
+    const logs = [...updated.logHistory];
 
-    const timer = setTimeout(() => {
-      setGameState(prev => {
-        const updated = { ...prev };
-        const logs = [...updated.logHistory];
+    const aiHand = updated.aiHand || [];
+    const aiLib = updated.aiLibrary || [];
+    const mullCount = updated.aiMulliganCount || 0;
 
-        const aiHand = updated.aiHand || [];
-        const aiLib = updated.aiLibrary || [];
-        const mullCount = updated.aiMulliganCount || 0;
+    // Score starting hand
+    const landCount = aiHand.filter(c => c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land')).length;
+    
+    // Decide whether to keep or mulligan
+    const wantKeep = (landCount >= 2 && landCount <= 5) || mullCount >= 3;
 
-        // Score starting hand
-        const landCount = aiHand.filter(c => c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land')).length;
+    if (wantKeep) {
+      updated.aiMulliganState = 'kept';
+      logs.push(`${label} keeps its starting hand after ${mullCount} mulligans (Lands: ${landCount}).`);
+      
+      // Put cards on the bottom if needed
+      if (mullCount >= 2) {
+        const numToBottom = mullCount - 1;
+        // Strategy: sort cards to decide what to put on bottom
+        // We want to keep: Lands, and lowest CMC spells.
+        const lands = aiHand.filter(c => c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land'));
+        const spells = aiHand.filter(c => !(c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land')));
         
-        // Decide whether to keep or mulligan
-        const wantKeep = (landCount >= 2 && landCount <= 5) || mullCount >= 3;
+        // Sort spells by CMC descending
+        const sortedSpells = [...spells].sort((a, b) => {
+          const cmcA = a.cmc || a.manaValue || 0;
+          const cmcB = b.cmc || b.manaValue || 0;
+          return cmcB - cmcA;
+        });
+        
+        const sortedLands = [...lands];
 
-        if (wantKeep) {
-          updated.aiMulliganState = 'kept';
-          logs.push(`AI keeps its starting hand after ${mullCount} mulligans (Lands: ${landCount}).`);
-          
-          // Put cards on the bottom if needed
-          if (mullCount >= 2) {
-            const numToBottom = mullCount - 1;
-            // Strategy: sort cards to decide what to put on bottom
-            // We want to keep: Lands, and lowest CMC spells.
-            const lands = aiHand.filter(c => c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land'));
-            const spells = aiHand.filter(c => !(c.typeLine?.toLowerCase().includes('land') || c.type?.toLowerCase().includes('land')));
-            
-            // Sort spells by CMC descending
-            const sortedSpells = [...spells].sort((a, b) => {
-              const cmcA = a.cmc || a.manaValue || 0;
-              const cmcB = b.cmc || b.manaValue || 0;
-              return cmcB - cmcA;
-            });
-            
-            const sortedLands = [...lands];
+        const cardsToBottom = [];
+        let spellIdx = 0;
+        let landIdx = 0;
 
-            const cardsToBottom = [];
-            let spellIdx = 0;
-            let landIdx = 0;
-
-            for (let i = 0; i < numToBottom; i++) {
-              if (lands.length - landIdx > 4 && landIdx < sortedLands.length) {
-                cardsToBottom.push(sortedLands[landIdx]);
-                landIdx++;
-              } else if (spellIdx < sortedSpells.length) {
-                cardsToBottom.push(sortedSpells[spellIdx]);
-                spellIdx++;
-              } else if (landIdx < sortedLands.length) {
-                cardsToBottom.push(sortedLands[landIdx]);
-                landIdx++;
-              }
-            }
-
-            const toBottomIds = cardsToBottom.map(c => c.instanceId);
-            updated.aiHand = aiHand.filter(c => !toBottomIds.includes(c.instanceId));
-            updated.aiLibrary = [...updated.aiLibrary, ...cardsToBottom];
-            logs.push(`AI puts ${numToBottom} card(s) on the bottom of its library.`);
+        for (let i = 0; i < numToBottom; i++) {
+          if (lands.length - landIdx > 4 && landIdx < sortedLands.length) {
+            cardsToBottom.push(sortedLands[landIdx]);
+            landIdx++;
+          } else if (spellIdx < sortedSpells.length) {
+            cardsToBottom.push(sortedSpells[spellIdx]);
+            spellIdx++;
+          } else if (landIdx < sortedLands.length) {
+            cardsToBottom.push(sortedLands[landIdx]);
+            landIdx++;
           }
-
-          // If player has also kept, end mulligan phase!
-          if (updated.playerMulliganState === 'kept') {
-            updated.mulliganPhase = null;
-            logs.push(`Mulligan phase complete! Turn 1 begins.`);
-          }
-        } else {
-          // Mulligan!
-          const nextMullCount = mullCount + 1;
-          const fullDeck = [...aiHand, ...aiLib];
-          const shuffledDeck = shuffle(fullDeck);
-          
-          updated.aiMulliganCount = nextMullCount;
-          updated.aiHand = shuffledDeck.slice(0, 7);
-          updated.aiLibrary = shuffledDeck.slice(7);
-          
-          logs.push(`AI decides to MULLIGAN (Lands: ${landCount}). Shuffling and drawing a new hand of 7 cards.`);
         }
 
-        updated.logHistory = logs;
-        return updated;
-      });
-    }, 1500); // Small delay to feel natural
+        const toBottomIds = cardsToBottom.map(c => c.instanceId);
+        updated.aiHand = aiHand.filter(c => !toBottomIds.includes(c.instanceId));
+        updated.aiLibrary = [...updated.aiLibrary, ...cardsToBottom];
+        logs.push(`${label} puts ${numToBottom} card(s) on the bottom of its library.`);
+      }
 
+      // If player has also kept, end mulligan phase!
+      if (updated.playerMulliganState === 'kept') {
+        updated.mulliganPhase = null;
+        logs.push(`Mulligan phase complete! Turn 1 begins.`);
+      }
+    } else {
+      // Mulligan!
+      const nextMullCount = mullCount + 1;
+      const fullDeck = [...aiHand, ...aiLib];
+      const shuffledDeck = shuffle(fullDeck);
+      
+      updated.aiMulliganCount = nextMullCount;
+      updated.aiHand = shuffledDeck.slice(0, 7);
+      updated.aiLibrary = shuffledDeck.slice(7);
+      
+      logs.push(`${label} decides to MULLIGAN (Lands: ${landCount}). Shuffling and drawing a new hand of 7 cards.`);
+    }
+
+    updated.logHistory = logs;
+    return updated;
+  };
+
+  useEffect(() => {
+    if (!gameState || !gameState.mulliganPhase || gameState.aiMulliganState !== 'deciding') return;
+    const timer = setTimeout(() => {
+      setGameState(prev => (prev.aiMulliganState === 'deciding' ? aiMulliganStep(prev, 'AI') : prev));
+    }, 1500); // Small delay to feel natural
     return () => clearTimeout(timer);
   }, [gameState?.mulliganPhase, gameState?.aiMulliganState, gameState?.aiMulliganCount]);
+
+  useEffect(() => {
+    if (!gameState || !gameState.mulliganPhase || !seatIsAi(gameState, 'player') || gameState.playerMulliganState !== 'deciding') return;
+    const timer = setTimeout(() => {
+      setGameState(prev => (prev.playerMulliganState === 'deciding' && seatIsAi(prev, 'player')
+        ? mirrorState(aiMulliganStep(mirrorState(prev), 'PLAYER'))
+        : prev));
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [gameState?.mulliganPhase, gameState?.playerMulliganState, gameState?.playerMulliganCount, gameState?.seats]);
+
+  // 0.8.0 S2 — combat for a chair with no human in it. The human's combat is
+  // two buttons: "AI Declare Blockers" when they attack, "Resolve Damage &
+  // Clash" in both directions. This presses them for an AI seat: when it
+  // DEFENDS it assigns blocks (the opponent's assignment, on the mirror when
+  // the seat is the player's — so the human attacking the opponent no longer
+  // has to ask it to block), and when nobody human is left to press the
+  // button the damage resolves on a timer. `blocksDeclared` is the flag that
+  // stops a defender with nothing to block with being asked every render.
+  useEffect(() => {
+    if (!gameState || gameState.gameOver || gameState.mulliganPhase || sandboxMode) return;
+    if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState)) return;
+    if ((gameState.stack || []).length > 0) return;
+    if (normalizeStep(gameState.currentPhase) !== 'declareBlockers') return;
+    const attackerSide = gameState.activePlayer;
+    const defenderSide = attackerSide === 'player' ? 'ai' : 'player';
+    const attackers = (attackerSide === 'player' ? gameState.playerBattlefield : gameState.aiBattlefield) || [];
+    if (!attackers.some(c => c.attacking)) return;
+    if (!seatIsAi(gameState, defenderSide)) return;
+    const blocksDeclared = !!gameState.blocksDeclared;
+    const bothAutomated = seatIsAi(gameState, attackerSide);
+    if (blocksDeclared && !bothAutomated) return;
+    const timer = setTimeout(() => {
+      if (isAiThinkingRef.current || isAiExecutingRef.current) return;
+      const live = gameStateRef.current;
+      if (!live || normalizeStep(live.currentPhase) !== 'declareBlockers' || (live.stack || []).length > 0) return;
+      if (!live.blocksDeclared) { handleAiDeclareBlockers({ seat: defenderSide }); return; }
+      if (bothAutomated) handleResolveCombatDamage({});
+    }, blocksDeclared ? 900 : 600);
+    return () => clearTimeout(timer);
+  }, [gameState?.currentPhase, gameState?.stack, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.blocksDeclared, gameState?.priorityPlayer, gameState?.seats, gameState?.pendingDiscardRequest, gameState?.pendingCardPick, isAiThinking, isAiExecuting]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 0.8.0 S2 — an AI in the player's seat answers the prompts the resolver
+  // still opens for that side (an opponent's choice on the AI's own spell,
+  // a look, a tutor, a gate) through the very handlers the buttons call, so
+  // there is never a second way to answer a question. The policy is the
+  // opponent's: rankForAi, keep the biggest, pay when affordable, first mode.
+  useEffect(() => {
+    if (!gameState || !seatIsAi(gameState, 'player') || !autoAnswerRef.current) return;
+    const timer = setTimeout(() => {
+      try {
+        const answered = autoAnswerRef.current?.();
+        if (answered) record('seat', { note: `player-seat AI answered ${answered}` });
+      } catch (e) {
+        console.error('player-seat auto-answer failed', e);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, damageOrderPrompt, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Event taunts (0.2.2 Q6): watch for big moments — a board wipe (total
   // creature count drops sharply), the AI commander entering, or the
@@ -1329,6 +1444,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // the 1400ms the old auto-resolve gave it.
     const delay = (gameState.stack || []).length > 0 ? 700 : 260;
 
+    // 0.8.0 S2 — the player's seat, played by an AI: the opponent's branch
+    // below, on the mirrored state, with the pass and the response routed to
+    // this seat. The human's stops do not apply to a chair nobody sits in.
+    if (holder === 'player' && seatIsAi(gameState, 'player')) {
+      const view = mirrorState(gameState);
+      if (hasTurnBasedAction(view, 'ai')) return trace('player-seat AI turn-based window — queue owns it');
+      if (!aiRespondingRef.current && aiHasResponseWindow(view) && canRespond(view, 'ai')) {
+        const timer = setTimeout(() => runAiResponse({ seat: 'player' }), 500);
+        return () => clearTimeout(timer);
+      }
+      trace('player-seat AI auto-pass armed');
+      const timer = setTimeout(() => passPriorityFor('player'), delay);
+      return () => clearTimeout(timer);
+    }
+
     if (holder === 'player') {
       // 0.7.20 ZC — a declare attackers step with nothing able to attack owes
       // its turn-based action all the same (CR 508.1); make it "no attackers"
@@ -1380,7 +1510,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     trace('ai auto-pass armed');
     const timer = setTimeout(() => passPriorityFor('ai'), delay);
     return () => clearTimeout(timer);
-  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, stopSettings, passUntilEmpty, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, gameState?.seats, stopSettings, passUntilEmpty, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // "Pass until resolved" is a one-shot: it lapses the moment the stack is
   // empty, so it can never silently disarm the player's stops next turn.
@@ -1986,30 +2116,32 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // The AI holds priority and could act. Replaces the "Ask AI to Respond"
   // button: the AI is asked because it holds priority, not because the human
   // volunteered to be blown out.
-  const runAiResponse = async () => {
-    const live = gameStateRef.current || gameState;
+  const runAiResponse = async ({ seat = 'ai' } = {}) => {
+    // 0.8.0 S2 — `live` is this seat's VIEW: the real state for the opponent,
+    // the mirror for an AI in the player's seat, in which it is "ai".
+    const live = liveFor(seat);
     if (live?.priorityPlayer !== 'ai') return;
     aiRespondingRef.current = true;
     setIsAiThinking(true);
     try {
-      const res = await queryAiResponse(apiKey, live, aiPersonality);
+      const res = await queryAiResponse(apiKey, promptViewOf(live, seat), personaFor(seat));
       const actions = (res.actions || []).filter(Boolean);
       announceAiHealth(res.failure);
-      sayInChat(res.dialogue);
+      sayInChat(res.dialogue, seat);
       if (actions.length > 0) {
-        addLog('AI responds!');
+        addLog(`${seatLabel(seat)} responds!`);
         aiRespondingRef.current = false;
-        executeAiActionList(actions, { isResponse: true });   // clears isAiThinking itself
+        executeAiActionList(actions, { isResponse: true, seat });   // clears isAiThinking itself
         return;
       }
-      addLog('AI passes priority.');
+      addLog(`${seatLabel(seat)} passes priority.`);
       setIsAiThinking(false);
-      passPriorityFor('ai');
+      passPriorityFor(seat);
     } catch (e) {
       console.error(e);
-      addLog('System: the AI could not decide a response — passing priority.');
+      addLog(`System: the ${seat === 'player' ? 'AI in your seat' : 'AI'} could not decide a response — passing priority.`);
       setIsAiThinking(false);
-      passPriorityFor('ai');
+      passPriorityFor(seat);
     } finally {
       aiRespondingRef.current = false;
     }
@@ -2092,7 +2224,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // because there is something on the stack. Found by driving a game — the
   // AI logged "AI responds!" and then parked its queue forever, because the
   // player's spell it was answering was the thing blocking it.
-  const executeAiActionList = async (actionsList, { isResponse = false } = {}) => {
+  const executeAiActionList = async (actionsList, { isResponse = false, seat = 'ai' } = {}) => {
+    // 0.8.0 S2 — `seat` is whose chair this queue plays. Reads go through
+    // `liveFor(seat)` and writes through `setSeatState(seat, …)`; between
+    // them the action vocabulary is the opponent's, whichever seat it is.
+    aiQueueSeatRef.current = seat;
     // One undo snapshot covers the whole AI action segment
     beginUndoGroup();
     setIsAiThinking(false);
@@ -2116,7 +2252,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       // Validate (and possibly normalize) the raw model action before applying
       const rawAction = currentQueue[index];
-      const validation = validateAiAction(gameStateRef.current, rawAction);
+      const validation = validateAiAction(liveFor(seat), rawAction);
       if (!validation.ok) {
         setGameState(prev => ({
           ...prev,
@@ -2140,7 +2276,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const batch = [action];
         let look = index + 1;
         while (look < currentQueue.length && currentQueue[look]?.type === 'DECLARE_ATTACK') {
-          const v = validateAiAction(gameStateRef.current, currentQueue[look]);
+          const v = validateAiAction(liveFor(seat), currentQueue[look]);
           if (v.ok) {
             batch.push(v.action);
           } else {
@@ -2168,12 +2304,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // rather than parking in a single `combat` phase. That is where the
         // player's decision actually belongs, and it is the step W2 will hang
         // the combat-trick priority window off.
-        const liveState = gameStateRef.current;
+        const liveState = liveFor(seat);
         if (isCombatStep(liveState?.currentPhase) &&
             (liveState?.aiBattlefield || []).some(c => c.attacking)) {
+          // 0.8.0 S2 — who blocks. A human defender is told; an AI defender
+          // (the opponent, or the AI in the player's seat) is handled by the
+          // combat effect, which also resolves the damage when both chairs
+          // are automated.
+          const defenderIsAi = seat === 'player' || seatIsAi(gameStateRef.current, 'player');
+          const note = defenderIsAi
+            ? `System: ${seatLabel(seat)} attackers are declared! The defending AI declares blockers.`
+            : 'System: AI attackers are declared! Declare your blockers (Shield buttons), then press "Resolve Damage & Clash".';
           setGameState(prev => ({
             ...(normalizeStep(prev.currentPhase) === 'declareAttackers' ? progressPhase(prev) : prev),
-            logHistory: [...prev.logHistory, 'System: AI attackers are declared! Declare your blockers (Shield buttons), then press "Resolve Damage & Clash".']
+            logHistory: [...prev.logHistory, note]
           }));
           setIsAiExecuting(false);
           setAiActionQueue([]);
@@ -2212,18 +2356,26 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // The stack is empty here (guard above), so passPriority can only
           // hand over or end the step, never resolve. That is what keeps this
           // free of the async resolution the shouldPause race would break.
-          if (prev.priorityPlayer !== 'ai') return prev;
-          const { state, action } = passPriority(prev);
+          if (prev.priorityPlayer !== seat) return prev;
+          // 0.8.0 S2 — the player's declare-attackers step is turn-based
+          // until the declaration is made (0.7.20 ZC); a queue that ends the
+          // step without one has declared "no attackers".
+          let base = prev;
+          if (seat === 'player' && !sandboxMode && declarationPending(prev, 'player')) {
+            base = declareAttackers(prev, 'player', [], { tokensData }).state;
+            if ((base.stack || []).length > 0) return base;
+          }
+          const { state, action } = passPriority(base);
           if (action === PASS_RESULT.ADVANCE_STEP) {
             const nextState = progressPhase(state);
             return {
               ...nextState,
-              logHistory: [...nextState.logHistory, 'AI passes priority / phase.']
+              logHistory: [...nextState.logHistory, `${seatLabel(seat)} passes priority / phase.`]
             };
           }
           return {
             ...state,
-            logHistory: [...state.logHistory, 'AI passes priority.']
+            logHistory: [...state.logHistory, `${seatLabel(seat)} passes priority.`]
           };
         });
         // When the stack guard above fires, the pass IS dropped — the queue
@@ -2275,12 +2427,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the flag unreadable.
       let res = null;
       flushSync(() => {
-        setGameState(prev => {
+        setSeatState(seat, prev => {
           res = applyAiAction(prev, action, { tokensData, sandboxMode });
           return res.state;
         });
       });
-      res?.toasts.forEach(t => toast(t.message, t.kind));
+      res?.toasts.forEach(t => toast(seat === 'player' ? mirrorLogLine(t.message) : t.message, t.kind));
 
       if (res?.shouldPause) {
         setAiActionQueue(currentQueue.slice(index + consumed));
@@ -2298,7 +2450,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // no separate strategist panel any more, so this is the one place the player
   // has to look. Repeats of the last line are dropped: a model that returns
   // the same flourish for three actions in a row should not spam the window.
-  const sayInChat = (text) => {
+  const sayInChat = (text, seat = 'ai') => {
     // 0.7.4 T5 — the mute button's actual jurisdiction. It used to gate only
     // the rare event-taunt tributary (maybeTaunt) while every per-play line
     // arrived here ungated — the icon flipped and nothing changed, which is
@@ -2307,7 +2459,50 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!tauntsEnabledRef.current) return;
     const line = String(text || '').trim();
     if (!line) return;
-    setChatHistory(prev => (prev[prev.length - 1]?.text === line ? prev : [...prev, { role: 'ai', text: line }]));
+    // 0.8.0 S4 — a line from the AI in the player's seat is posted under its
+    // own name on the player's side of the panel.
+    const entry = seat === 'player'
+      ? { role: 'player', speaker: getOpponent(personaFor('player')).short, text: line }
+      : { role: 'ai', text: line };
+    setChatHistory(prev => (prev[prev.length - 1]?.text === line ? prev : [...prev, entry]));
+    rememberTableTalk(seat, line);
+    replyAcrossTable(seat === 'player' ? 'ai' : 'player', line);
+  };
+
+  // 0.8.0 S4 — each AI seat keeps its OWN transcript: its lines as `ai`, the
+  // other voice as `player`. Two contexts, so neither persona is ever shown
+  // the other's instructions or told it said something it did not.
+  const rememberTableTalk = (seat, line) => {
+    const ctx = seatChatRef.current;
+    const other = seat === 'player' ? 'ai' : 'player';
+    ctx[seat] = [...(ctx[seat] || []), { role: 'ai', text: line }].slice(-16);
+    ctx[other] = [...(ctx[other] || []), { role: 'player', text: line }].slice(-16);
+  };
+
+  // Table talk between two AIs: when one seat speaks, the other (if an AI)
+  // answers in its own persona from its own transcript — at most once per
+  // turn, so a chatty model cannot turn a game into a transcript. Flavor
+  // only, like every other line in the panel.
+  const replyAcrossTable = (seat, heard) => {
+    const st = gameStateRef.current || gameState;
+    if (!st || !seatIsAi(st, seat) || !tauntsEnabledRef.current) return;
+    const turn = st.turnNumber ?? 0;
+    if (lastTableTalkTurnRef.current[seat] === turn) return;
+    lastTableTalkTurnRef.current[seat] = turn;
+    const persona = personaFor(seat);
+    const speaker = getOpponent(personaFor(seat === 'player' ? 'ai' : 'player')).short;
+    setIsChatThinking(true);
+    queryAiChat(apiKey, promptViewOf(liveFor(seat), seat), seatChatRef.current[seat] || [], heard, persona, { speaker })
+      .then(res => {
+        const line = String(res?.reply || '').trim();
+        if (!line) return;
+        rememberTableTalk(seat, line);
+        setChatHistory(prev => [...prev, seat === 'player'
+          ? { role: 'player', speaker: getOpponent(persona).short, text: line }
+          : { role: 'ai', text: line }]);
+      })
+      .catch(() => {})
+      .finally(() => setIsChatThinking(false));
   };
 
   // AI Connection trigger
@@ -2351,14 +2546,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       .finally(() => setIsChatThinking(false));
   };
 
-  const triggerAiDecision = async (currentState = gameState) => {
+  const triggerAiDecision = async (currentState = gameState, { seat = 'ai' } = {}) => {
     setIsAiThinking(true);
     
     // Stagger brief visual wait to make AI feel thoughtful
     await new Promise(resolve => setTimeout(resolve, 800));
 
     try {
-      const response = await queryGeminiAi(apiKey, currentState, aiPersonality);
+      // 0.8.0 S2 — `currentState` is already this seat's view; the prompt
+      // gets the log re-labelled for it and the persona that sits there.
+      const response = await queryGeminiAi(apiKey, promptViewOf(currentState, seat), personaFor(seat));
       // 0.7.16 — the outage reaches the GAME LOG, which is the surface a player
       // scrolls back through. The toast raised in gemini.js is gone in 4.2s and
       // is `pointerEvents: none`; on its own it is missable, and this failure
@@ -2366,10 +2563,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // only — `announce` is null for the second and later failures of one
       // outage, so nine failed calls put ONE line in the log, not nine.
       announceAiHealth(response.failure);
-      sayInChat(response.dialogue);
+      sayInChat(response.dialogue, seat);
 
       // Execute response list sequentially
-      executeAiActionList(response.actions || [{ "type": "PASS_PHASE" }]);
+      executeAiActionList(response.actions || [{ "type": "PASS_PHASE" }], { seat });
     } catch (e) {
       console.error(e);
       setIsAiThinking(false);
@@ -4347,7 +4544,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         !pendingDecisionOf(nextState) &&
         (nextState.stack || []).length === 0 && isAiExecutingRef.current) {
       if (aiActionQueueRef.current?.length > 0) {
-        setTimeout(() => executeAiActionList(aiActionQueueRef.current), 800);
+        setTimeout(() => executeAiActionList(aiActionQueueRef.current, { seat: aiQueueSeatRef.current }), 800);
       } else {
         setIsAiExecuting(false);
       }
@@ -4364,6 +4561,31 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     const itemToResolve = currentStack[currentStack.length - 1];
     const card = itemToResolve.card;
+
+    // 0.8.0 S2 — an item controlled by the AI in the PLAYER's seat resolves
+    // on the mirror, where its controller is "ai" and every choose/may/pay/
+    // pick rung answers inline the way it does for the opponent — no prompt
+    // opens for a chair nobody sits in. Only when the mirrored resolution is
+    // clean: a rung that still asks (an opponent's choice, a look) falls
+    // through to the ordinary path, where the seat's auto-answer takes it.
+    const seatAuto = !sandboxMode && seatIsAi(gameStateRef.current, 'player') && itemToResolve.controller === 'player';
+    if (seatAuto && (!alwaysUseAiEnactor || itemToResolve.countered)) {
+      const view = mirrorState(gameStateRef.current);
+      const mirroredItem = (view.stack || [])[view.stack.length - 1];
+      const probe = resolveScriptedItem(view, mirroredItem, { tokensData, skipTargeting: true });
+      if (probe.handled && !probe.requests) {
+        recordHistory();
+        setSeatState('player', prev => {
+          if (prev.isSearchingLibrary || prev.isBrainstorming) return prev;
+          const top = (prev.stack || [])[(prev.stack || []).length - 1];
+          if (!top || top.instanceId !== mirroredItem.instanceId) return prev;
+          const result = resolveScriptedItem(prev, top, { tokensData, skipTargeting: true });
+          if (!result.handled || !result.state) return prev;
+          return resumeAiQueueIfIdle(result.state);
+        });
+        return;
+      }
+    }
 
     // Scripted engine handles countered items, registry effects, and plain
     // permanents. The always-use-enactor toggle routes everything except
@@ -4806,7 +5028,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // creature…", Hostage Taker-class) let the PLAYER pick the target through
     // the click-to-target flow before the enactor resolves — the chosen
     // targetCardId rides on the stack item into the enactor prompt.
-    if (!skipTargeting && itemToResolve.isTrigger && itemToResolve.controller === 'player' && !itemToResolve.targetCardId &&
+    if (!skipTargeting && !seatAuto && itemToResolve.isTrigger && itemToResolve.controller === 'player' && !itemToResolve.targetCardId &&
         // 0.6.2 G4 — a modal ability whose chosen mode targets. The engine
         // already decided that by returning `handled: false`; the text scan
         // below cannot see it, because the mode lives in a bullet and may
@@ -5623,9 +5845,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setActiveBlockingCreatureId(null);
   };
 
-  const handleAiDeclareBlockers = () => {
+  const handleAiDeclareBlockers = ({ seat = 'ai' } = {}) => {
     recordHistory();
-    setGameState(prev => {
+    // 0.8.0 S2 — on the mirror when the defending AI sits in the player's
+    // seat; the assignment below then reads its creatures as the "ai" side.
+    // Every exit stamps `blocksDeclared`, so the combat effect asks once.
+    setSeatState(seat, prev => {
       let updatedAiBattlefield = prev.aiBattlefield.map(c => ({ ...c }));
       let updatedPlayerBattlefield = prev.playerBattlefield.map(c => ({ ...c, blockedBy: c.blockedBy || [] }));
       const logs = [...prev.logHistory, "AI is declaring blockers..."];
@@ -5648,12 +5873,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       if (playerAttackers.length === 0) {
         logs.push("AI: No attackers declared by player to block.");
-        return prev;
+        return { ...prev, blocksDeclared: true, logHistory: logs };
       }
 
       if (potentialBlockers.length === 0) {
         logs.push("AI: No untapped creatures available to block.");
-        return prev;
+        return { ...prev, blocksDeclared: true, logHistory: logs };
       }
 
       // 0.6.3 H5 — the assignment lives in services/combat.js now, behind the
@@ -5695,6 +5920,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       return {
         ...prev,
+        blocksDeclared: true,
         aiBattlefield: updatedAiBattlefield,
         playerBattlefield: updatedPlayerBattlefield,
         logHistory: logs
@@ -5752,7 +5978,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           'Combat: damage not resolved. Correct the blocks and try again.']
       }));
       toast(blockErrors[0], 'error');
-      alert(`Illegal Blocks Declared:\n\n${blockErrors.join('\n')}\n\nPlease correct the blocks before resolving combat damage.`);
+      // 0.8.0 S2 — a modal alert would freeze an automated table; the log
+      // and the toast already carry the reason.
+      if (!seatIsAi(gameState, 'player')) {
+        alert(`Illegal Blocks Declared:\n\n${blockErrors.join('\n')}\n\nPlease correct the blocks before resolving combat damage.`);
+      }
       return;
     }
 
@@ -5761,7 +5991,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // modal calls back in with an order, which is what breaks the recursion).
     // The AI keeps the ascending-lethal heuristic: it is the attacking player
     // for its own creatures and needs an answer without a prompt.
-    if (!damageOrder) {
+    if (!damageOrder && !seatIsAi(gameState, 'player')) {
       const needOrder = multiBlockedAttackers(allPlayerAttackers, gameState.aiBattlefield);
       if (needOrder.length > 0) {
         setDamageOrderPrompt({ assignments: needOrder, statics: computeStatics(gameState) });
@@ -6207,6 +6437,117 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // it to `window` lives above this component's early return (see devApiRef),
   // and this is the standard latest-ref pattern the rest of this file already
   // leans on for the same reason.
+  // 0.8.0 S2 — the answers an AI in the player's seat gives to prompts the
+  // resolver still opens for that side. Assigned during render like the dev
+  // API below, for the same reason: it closes over every handler, and the
+  // effect that calls it lives above this component's early return.
+  autoAnswerRef.current = () => {
+    const s = gameStateRef.current || gameState;
+    if (!s || !seatIsAi(s, 'player')) return null;
+    const best = (pool, n) => rankForAi(pool || []).slice(0, Math.max(0, n)).map(c => c.instanceId);
+    const worst = (pool, n) => (n > 0 ? rankForAi(pool || []).slice(-n) : []).map(c => c.instanceId);
+    if (castCostChoice) {
+      handleCompleteCastCost({ selectedInstanceIds: worst(castCostChoice.candidates, castCostChoice.need ?? castCostChoice.count ?? 1) });
+      return 'castCost';
+    }
+    if (abilityCostChoice) {
+      handleAbilityCostChosen(worst(abilityCostChoice.candidates, abilityCostChoice.need ?? abilityCostChoice.count ?? 1));
+      return 'abilityCost';
+    }
+    if (targeting) {
+      const wasResolveItem = !!targeting.resolveItem;
+      setTargeting(null);
+      if (wasResolveItem) setTimeout(() => resolveTopStackItemRef.current?.({ skipTargeting: true }), 80);
+      return 'targeting';
+    }
+    if (manaPayment) { setManaPayment(null); return 'manaPayment'; }
+    if (modalChoice) {
+      const n = Math.max(1, modalChoice.min ?? 1);
+      handleCompleteModalChoice({ selectedIndices: Array.from({ length: n }, (_, i) => i) });
+      return 'modal';
+    }
+    if (castModalChoice) { handleCompleteCastModal({ selectedIndices: [0] }); return 'castModal'; }
+    if (payGatePrompt) { handleCompletePayGate({ selectedIndices: [0] }); return 'payGate'; }
+    if (mayGatePrompt) { handleCompleteMayGate({ selectedIndices: [0] }); return 'mayGate'; }
+    if (choicePrompt) { handleCompleteChoicePrompt({ selectedIndices: [0] }); return 'chooseOne'; }
+    if (damageOrderPrompt) { setDamageOrderPrompt(null); handleResolveCombatDamage({}); return 'damageOrder'; }
+    if (reorderTop) {
+      handleCompleteReorderTop({ selectedInstanceIds: (reorderTop.cards || []).map(c => c.instanceId), shuffleInstead: false });
+      return 'reorderTop';
+    }
+    if (brainstormState?.isOpen) {
+      handleCompleteBrainstorm({ selectedInstanceIds: worst(s.playerHand, brainstormState.count ?? brainstormState.putBack ?? 2) });
+      return 'brainstorm';
+    }
+    if (commanderChoice) { handleCommanderChoiceReturn(); return 'commanderChoice'; }
+    if (manaColorChoice) {
+      const c = manaColorChoice;
+      setManaColorChoice(null);
+      finalizeAbilityActivation(c.card, c.ability, { payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: 'G' });
+      return 'manaColor';
+    }
+    if (xLifeChoice) {
+      const c = xLifeChoice;
+      setXLifeChoice(null);
+      executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { xLife: 0 });
+      return 'xLife';
+    }
+    if (abilityPicker) {
+      const ab = (abilityPicker.abilities || [])[0];
+      setAbilityPicker(null);
+      if (ab) beginAbilityActivation(abilityPicker.card, ab);
+      return 'abilityPicker';
+    }
+    if (s.pendingKeepSacrifice) {
+      const req = s.pendingKeepSacrifice;
+      const pool = sacrificePool(s.playerBattlefield, req.filter || 'creature');
+      const sacrificing = Number.isFinite(req.sacrifice);
+      const n = Math.min(sacrificing ? req.sacrifice : req.keep, pool.length);
+      handleCompleteKeepSacrifice(sacrificing ? worst(pool, n) : best(pool, n));
+      return 'keepSacrifice';
+    }
+    if (s.pendingCardPick) {
+      const cp = s.pendingCardPick;
+      const pool = cardPickPool(s, cp);
+      const n = Math.min(cp.count ?? 1, pool.length);
+      handleCompleteCardPick(cp.autoPick === 'smallest' ? worst(pool, n) : best(pool, n));
+      return 'cardPick';
+    }
+    if (s.pendingLookRequest) { handleCompiledLookChoice('keep'); return 'look'; }
+    if (s.pendingDiscardRequest) {
+      const hand = s.playerHand || [];
+      handleCompleteDiscard({ selectedInstanceIds: worst(hand, Math.min(s.pendingDiscardRequest.count ?? 1, hand.length)) });
+      return 'discard';
+    }
+    if (s.isSearchingLibrary && librarySearch?.isOpen) {
+      // A look-pick bottoms what it looked at; a search fails to find. Both
+      // are the modal's own decline paths — nothing the opponent would not do.
+      const looked = librarySearch.lookedCards || [];
+      const lookedIds = new Set(looked.map(c => c.instanceId));
+      const lib = s.playerLibrary || [];
+      const newLibrary = librarySearch.mode === 'lookPick'
+        ? [...lib.filter(c => !lookedIds.has(c.instanceId)), ...looked]
+        : shuffle(lib);
+      handleCompleteLibrarySearch({ assignments: {}, newLibrary });
+      return 'librarySearch';
+    }
+    if ((s.pendingLandRequests || []).length > 0) {
+      const req = s.pendingLandRequests[0];
+      if (req.type === 'karooBounce') {
+        const other = (s.playerBattlefield || []).find(c => c.instanceId !== req.instanceId && /\bland\b/i.test(c.typeLine || ''));
+        handleLandChoice(other ? other.instanceId : req.instanceId);
+      } else if (req.type === 'shockChoice') {
+        handleLandChoice((s.playerLife ?? 40) > 6 ? 'pay' : 'tapped');
+      } else {
+        handleLandChoice('keep');
+      }
+      return 'landChoice';
+    }
+    if ((s.pendingTaxRequests || []).length > 0) { handleTaxChoice('pay'); return 'taxChoice'; }
+    if ((s.pendingWardRequests || []).length > 0) { handleWardChoice('pay'); return 'wardChoice'; }
+    return null;
+  };
+
   if (import.meta.env.DEV) {
     const live = () => gameStateRef.current || gameState;
     const find = (name, zone) => {
@@ -7151,7 +7492,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       }}>
                         <img
                           src={isPlayer ? playerAvatar : (opponentPortraitUrl || playerAvatar)}
-                          alt={isPlayer ? 'You' : opponent.short}
+                          alt={isPlayer ? (playerPersona?.short || 'You') : opponent.short}
                           style={{
                             width: '11px', height: '11px', borderRadius: '50%', flexShrink: 0,
                             objectFit: 'cover', border: '1px solid rgba(255,255,255,0.35)',
@@ -7169,7 +7510,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           fontSize: '0.48rem', fontWeight: 800,
                           textTransform: 'uppercase', letterSpacing: '0.05em'
                         }}>
-                          {isPlayer ? 'You' : opponent.short}
+                          {isPlayer ? (playerPersona?.short || 'You') : opponent.short}
                         </span>
                       </div>
 
@@ -8751,7 +9092,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           backgroundColor: 'rgba(12, 8, 18, 0.85)'
         }}>
           {[
-            { key: 'player', label: 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player' },
+            { key: 'player', label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player' },
             { key: 'ai', label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai' }
           ].map((row, i) => {
             // Curses targeting THIS player sit on the opponent's battlefield
@@ -8804,6 +9145,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           <AiChatPanel
             history={chatHistory}
             opponent={opponent}
+            playerPersona={playerPersona}
             isThinking={isChatThinking}
             isPlaying={isAiThinking}
             onSend={handleChatSend}
