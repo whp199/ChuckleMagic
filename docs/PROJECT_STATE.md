@@ -29,12 +29,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3239 passed** + 1 expected-fail, 227 files (measured 2026-09-01 on the 0.7.23 tree, not recalled) |
-| `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects) |
+| `npm test` | **3283 passed** + 1 expected-fail, 235 files (measured 2026-09-02 on the 0.8.0 tree, not recalled) |
+| `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
 | `npm run build` | clean |
-| `coverage-report` (merged playtest decks) | **261/310 cards (84.2%) · 456/579 abilities (78.8%)** |
-| `coverage-report --presets` (the seven shipping decks) | **419/553 cards** — Golgari 71/78, Simic 70/78, Planar Portal 52/75, Draconic Rage 52/75, Lorehold 61/82, Mind Flayarrrs 54/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **707/1000 cards (70.7%) · 1256/1790 abilities (70.2%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report` (merged playtest decks) | **264/310 cards (85.2%) · 464/579 abilities (80.1%)** |
+| `coverage-report --presets` (the seven shipping decks) | **423/553 cards · 757/1017 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 63/82, Mind Flayarrrs 54/82, Forces 59/83 |
+| `coverage-report --top 2000` (play-rate corpus) | **714/1000 cards (71.4%) · 1282/1790 abilities (71.6%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -2133,6 +2133,36 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2aj. 0.8.0 — "Seats" — SHIPPED 2026-09-02 (v0.8.0)
+
+Record in `docs/milestones/seats-0800.md`, prefixes S1–S11. The first
+long-term goal (§5a) and seven coverage clusters in ONE release, because
+one to four cards a release was not a rate worth tagging for. **S1** seats
+and the state mirror (`engine/seats.js`, `engine/mirror.js`: swap a state
+to the other chair; its own inverse); **S2** the driver — an AI in the
+player's seat is served by mirroring, acting as "ai", mirroring back with
+the log re-labelled; combat and the seat's prompts automated; **S3**
+persona character cards with SillyTavern PNG/JSON import; **S4** table talk
+between two AIs, one transcript per seat; **S5** count-scaled statics on the
+shared count vocabulary (Storm-Kiln Artist, Blackblade Reforged, All That
+Glitters, Ancestral Mask, Conqueror's Flail); **S6** lands from the top of
+the library (Oracle of Mul Daya, Courser); **S7** the Monoliths and Mana
+Vault (untap-step statics, untap-self, the draw-step event, a tapped
+intervening-if); **S8** cost less by a board metric (Great Henge, Ghalta,
+Excalibur); **S9** the one opponent (Loran, Sheoldred) and basic landwalk
+counted; **S10** The One Ring's burden counters; **S11** attacks-each-combat,
+"another target", "you create".
+
+### The rules this release adds
+
+- A seat is a kind of agent, not a side. Ask `seatIsAi`, never `=== 'player'`.
+- What decides for an AI decides as "ai"; the mirror brings the other chair to it.
+- A count that parses but cannot be evaluated grants nothing; one that can be evaluated IS the grant.
+- Read a tally off the live permanent; count at apply time when the same ability changed it.
+- Never burst Scryfall: ten requests a second, and the ban is real.
+
+---
+
 ## 2ai. 0.7.23 — "Fractal" — SHIPPED 2026-09-01 (v0.7.23)
 
 Record in `docs/milestones/fractal-0723.md`, prefixes ZO–ZR. One live report
@@ -2348,6 +2378,26 @@ time to find.
    through a permission the author does not hold.
 
 ## 5. Roadmap
+
+**0.8.0 "Seats" — SHIPPED 2026-09-02. Record in `docs/milestones/seats-0800.md`,
+prefixes S1–S11.** The AI-in-the-human-seat harness (§5a goal 2) plus seven
+coverage clusters. Top-1000 707 → 714 cards (1256 → 1282 abilities); merged
+261 → 264 (456 → 464); presets 419 → 423 (750 → 757).
+
+**Next clusters, from the top-1000 blocking list after this release:**
+chosen-colour devotion mana (Nykthos, Three Tree City), proliferate (Karn's
+Bastion, Cankerbloom, Thrummingbird, Yawgmoth), "becomes tapped" / "tapped
+for mana" triggers (City of Brass, Wild Growth, Utopia Sprawl, Forbidden
+Orchard), Phyrexian mana as a real payment option, equipment with
+protection riders (the Swords, Commander's Plate), Auras granting quoted
+triggers (Bear Umbra, Combat Research, Security Bypass), token copies of a
+target or the enchanted creature (Helm of the Host, Mechanized Production,
+Fire Crystal), enter-as-a-copy (Cursed Mirror, Mockingbird), the Enduring
+cycle, Faeburrow Elder's colour mana. Still-dead most-played: Deflecting
+Swat, Teferi's Protection, Mana Drain, Black Market Connections, Chrome Mox,
+Rhythm of the Wild, Sensei's Divining Top, The One Ring's protection line.
+Then the seat model and four-player pods (§5a goal 1), which the harness
+now exists to test.
 
 **0.7.23 "Fractal" — SHIPPED 2026-09-01. Record in
 `docs/milestones/fractal-0723.md`, prefixes ZO–ZR.** Esix, Fractal Bloom
@@ -3287,9 +3337,14 @@ it would run one per AI seat. The UI needs three opponent lanes and a table
 layout. This is the largest change since 0.4.0's priority machine and should
 be planned as its own series, not a milestone.
 
-**2. An AI in the human seat — AI-vs-AI games.** For the owner it is the "test
-a deck without playing it" mode; for this project it is the automated
-playtester that finds engine bugs no suite can. The engine already has both
+**2. An AI in the human seat — AI-vs-AI games. SHIPPED in 0.8.0 (S1–S4).**
+The home screen's "Let an AI play my seat" starts a two-AI match; a headless
+driver (`drive-aivai.mjs` in the session notes, §6) plays one to a result in
+practice mode in under five minutes. Built on a state MIRROR rather than a
+side parameter — see §2aj. What remains of the original sizing below is the
+history of why. For the owner it is the "test a deck without playing it"
+mode; for this project it is the automated playtester that finds engine
+bugs no suite can. The engine already has both
 halves of every decision: `resolution.js` forks 65 times on `controller ===
 'player'` — request for the human, policy for the AI — and the practice
 opponent (`dummyAi.js`) and the LLM actor both produce action lists from a

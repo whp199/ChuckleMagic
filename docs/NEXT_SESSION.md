@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-01 at v0.7.23 "Fractal".**
+**Written 2026-09-02 at v0.8.0 "Seats".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -12,16 +12,42 @@ snapshot and §5 the roadmap. Delete or rewrite this at the next release.
 ```bash
 # deck-playtest.txt is gitignored and MISSING on a clean checkout. Recreate it
 # as four decklist text exports separated by blank lines, commander first.
-npm run coverage-report -- deck-playtest.txt --merge
-npm run coverage-report -- --presets
-npm run coverage-report -- --top 2000
+node scripts/coverage-report.mjs deck-playtest.txt --merge --json /tmp/merged.json
+node scripts/coverage-report.mjs --presets --json /tmp/presets.json
+node scripts/coverage-report.mjs --top 1000 --json /tmp/top.json
 npm test && npm run lint && npm run build
 ```
 
-**Baseline to beat:** merged **261**/310 cards (84.2%) · **456**/579 abilities
-(78.8%); presets **419**/553; top-1000 **707**/1000 cards · **1256**/1790
-abilities. Suite: **3239 + 1 expected fail, 227 files**. Lint: 0 errors, 2
-standing warnings. Measured after ZR, not recalled.
+**Baseline to beat:** merged **264**/310 cards (85.2%) · **464**/579 abilities
+(80.1%); presets **423**/553 cards · **757**/1017 abilities; top-1000
+**714**/1000 cards · **1282**/1790 abilities. Suite: **3283 + 1 expected
+fail, 235 files**. Lint: 0 errors, 3 standing warnings. Measured after S11,
+not recalled. **Diff per card** against the JSON you saved before touching
+anything — the headline numbers hide a regression behind a gain.
+
+**What 0.8.0 shipped:** the AI-in-the-human-seat harness (S1–S4: seats, the
+state mirror, the driver, persona character cards with SillyTavern import,
+table talk between two AIs) and seven coverage clusters (S5–S11). Read
+`docs/milestones/seats-0800.md` first; §2aj of PROJECT_STATE is the short
+form.
+
+**How to drive a two-AI game headless** (the automated playtester): start the
+dev server on 5173 and `google-chrome-stable --headless=new
+--remote-debugging-port=9222 --user-data-dir=<scratch>`; set
+`localStorage.ai_config = {"provider":"practice","apiKey":""}` and
+`player_seat_ai = "1"` on the app origin, reload, click the Start button, then
+poll `window.__chuckle.state` — turn, phase, life, the last log lines — and
+dump `window.__chuckleTrace` and `window.__chuckle.do.prompt()` on a stall. A
+practice game finishes in about five minutes. Never `pkill -f` a pattern your
+own shell carries; kill by pid from `ss -ltnp`.
+
+**Next, in order (PROJECT_STATE §5):** the coverage clusters named there —
+chosen-colour devotion mana (Nykthos, Three Tree City), proliferate, "becomes
+tapped" / "tapped for mana" triggers (City of Brass, Wild Growth), Phyrexian
+mana as a payment option, equipment protection riders, quoted-trigger Auras,
+token copies of a target, enter-as-a-copy, the Enduring cycle — then the seat
+model and four-player pods (§5a goal 1), which the harness now exists to
+test. Cram several clusters into each release; measure each one.
 
 ---
 
