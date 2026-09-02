@@ -74,7 +74,10 @@ describe('parseManaCost', () => {
     const cost = parseManaCost('{X}{G/U}{B/P}');
     expect(cost.x).toBe(1);
     expect(cost.hybrid).toEqual([['G', 'U']]);
-    expect(cost.pips.B).toBe(1);
+    // 0.8.2 S14 — a Phyrexian pip is its own choice (the colour or 2 life),
+    // no longer folded into the coloured pips.
+    expect(cost.pips.B).toBe(0);
+    expect(cost.phyrexian).toEqual(['B']);
   });
 
   it('round-trips through formatManaCost', () => {

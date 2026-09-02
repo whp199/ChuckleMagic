@@ -2705,8 +2705,12 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
       });
     }
   }));
-  if (sacs.length === 0 && pains.length === 0 && riderMuts.length === 0) return state;
+  // 0.8.2 S14 — life paid for Phyrexian mana rides the payment, not the tap
+  // plan; the caller hands it over on the context. Life PAID, not damage.
+  const lifePaid = Number(ctx.lifePaid) || 0;
+  if (sacs.length === 0 && pains.length === 0 && riderMuts.length === 0 && lifePaid === 0) return state;
   const logs = [...(state.logHistory || [])];
+  if (lifePaid > 0) logs.push(`[Mana] ${side.toUpperCase()} pays ${lifePaid} life for Phyrexian mana.`);
   if (sacs.length > 0) logs.push(`[Mana] ${side.toUpperCase()} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);
   pains.forEach(t => logs.push(`[Mana] "${t.name}" deals ${t.pain} damage to ${side.toUpperCase()}.`));
   riderMuts.forEach(m => logs.push(`[Mana] "${m.riderSource}": ${side === 'player' ? 'AI' : 'PLAYER'} creates a ${m.name}.`));
@@ -2714,7 +2718,8 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
     ...sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side })),
     ...pains.map(t => ({ type: 'CHANGE_LIFE', target: side, amount: -t.pain, isDamage: true,
       sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: side })),
-    ...riderMuts
+    ...riderMuts,
+    ...(lifePaid > 0 ? [{ type: 'CHANGE_LIFE', target: side, amount: -lifePaid }] : [])
   ], side, ctx);
 };
 

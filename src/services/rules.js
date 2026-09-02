@@ -170,6 +170,8 @@ export const parseManaCost = (manaCostStr) => {
     generic: 0,
     pips: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
     hybrid: [],
+    // 0.8.2 S14 — Phyrexian pips, by colour: each is the colour OR 2 life.
+    phyrexian: [],
     x: 0
   };
   const symbols = String(manaCostStr || '').match(/\{[^}]+\}/g) || [];
@@ -190,8 +192,11 @@ export const parseManaCost = (manaCostStr) => {
       } else if (colorParts.length === 1 && numericParts.length > 0) {
         // Mono-hybrid like {2/W}: simplify to the colored half
         cost.pips[colorParts[0]] += 1;
+      } else if (colorParts.length === 1 && inner.includes('P')) {
+        // 0.8.2 S14 — Phyrexian like {G/P}: the colour or 2 life; the solver
+        // decides, mana first.
+        cost.phyrexian.push(colorParts[0]);
       } else if (colorParts.length === 1) {
-        // Phyrexian like {G/P}: pay with the colored half
         cost.pips[colorParts[0]] += 1;
       }
       // Anything else (e.g. snow) is ignored rather than blocking the cast
@@ -202,7 +207,7 @@ export const parseManaCost = (manaCostStr) => {
 
 /** Total number of mana a parsed cost demands (X counted at the value given). */
 export const totalManaCost = (cost, xValue = 0) =>
-  cost.generic + cost.hybrid.length + cost.x * xValue +
+  cost.generic + cost.hybrid.length + (cost.phyrexian || []).length + cost.x * xValue +
   MANA_COLORS.reduce((sum, c) => sum + cost.pips[c], 0);
 
 /** Renders a parsed cost back to "{2}{G}{G}" style text for logs/UI. */
@@ -212,6 +217,7 @@ export const formatManaCost = (cost) => {
   if (cost.generic > 0) out += `{${cost.generic}}`;
   ['W', 'U', 'B', 'R', 'G', 'C'].forEach(c => { out += `{${c}}`.repeat(cost.pips[c]); });
   cost.hybrid.forEach(group => { out += `{${group.join('/')}}`; });
+  (cost.phyrexian || []).forEach(c => { out += `{${c}/P}`; });
   return out || '{0}';
 };
 
@@ -675,10 +681,17 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   });
 
   // Hybrid pips: enumerate concrete color choices up front (rare; cap 4 groups)
-  if (cost.hybrid.length > 4) {
+  // 0.8.2 S14 — a Phyrexian pip is a two-way choice like a hybrid one: the
+  // colour, or 2 life (`LIFE:<colour>`), enumerated colour FIRST so mana pays
+  // whenever it can and life only when it must. Life is offered only while
+  // the payer has more than it costs — a payment that kills is not a payment
+  // this solver makes on anyone's behalf.
+  const phyrexianGroups = (cost.phyrexian || []).map(color => [color, `LIFE:${color}`]);
+  const choiceGroups = [...cost.hybrid, ...phyrexianGroups];
+  if (choiceGroups.length > 4) {
     return fail('Too many hybrid symbols to solve automatically — pay manually.');
   }
-  const hybridChoices = cost.hybrid.reduce((acc, group) => {
+  const hybridChoices = choiceGroups.reduce((acc, group) => {
     const next = [];
     acc.forEach(chosenColors => group.forEach(color => next.push([...chosenColors, color])));
     return next;
@@ -737,7 +750,14 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
 
   const attempt = (hybridColors) => {
     const pipsLeft = { ...cost.pips };
-    hybridColors.forEach(color => { pipsLeft[color] += 1; });
+    let lifeToPay = 0;
+    hybridColors.forEach(color => {
+      if (String(color).startsWith('LIFE:')) lifeToPay += 2;
+      else pipsLeft[color] += 1;
+    });
+    if (lifeToPay > 0 && ctx.life !== undefined && ctx.life !== null && !(ctx.life > lifeToPay)) {
+      return { ok: false, reason: `Paying ${lifeToPay} life for Phyrexian mana would cost the game.`, tapPlan: [], poolSpend: null, leftover: null };
+    }
     let genericLeft = cost.generic + cost.x * xValue;
     const chosen = new Array(sources.length).fill(null);
 
@@ -762,7 +782,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       sources.forEach((s, i) => { if (chosen[i] !== null) picked.push(s.options[chosen[i]]); });
       const ordered = [...picked].sort((a, b) => a.cost - b.cost);
       const pipNeed = { ...cost.pips };
-      hybridColors.forEach(color => { pipNeed[color] += 1; });
+      hybridColors.forEach(color => { if (!String(color).startsWith('LIFE:')) pipNeed[color] += 1; });
       const sim = emptyBundle();
       let simTotal = 0;
       for (const option of ordered) {
@@ -924,7 +944,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       }
     });
 
-    return { ok: true, reason: null, tapPlan, poolSpend, leftover };
+    return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay };
   };
 
   for (const hybridColors of hybridChoices) {
@@ -1014,6 +1034,7 @@ export const addCosts = (a, b) => {
     generic: a.generic + b.generic,
     pips: { ...a.pips },
     hybrid: [...a.hybrid, ...b.hybrid],
+    phyrexian: [...(a.phyrexian || []), ...(b.phyrexian || [])],
     x: a.x + b.x
   };
   MANA_COLORS.forEach(c => { sum.pips[c] = a.pips[c] + b.pips[c]; });

@@ -3647,6 +3647,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           sacrificeMutations.push({ type: 'CHANGE_LIFE', target: 'player', amount: -t.pain, isDamage: true,
             sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: 'player' });
         });
+        // 0.8.2 S14 — life paid for Phyrexian mana (paid, not damage).
+        if (payment.lifePaid > 0) {
+          logs.push(`[Mana] PLAYER pays ${payment.lifePaid} life for Phyrexian mana.`);
+          sacrificeMutations.push({ type: 'CHANGE_LIFE', target: 'player', amount: -payment.lifePaid });
+        }
       }
 
       if (isCommander) {
@@ -4142,6 +4147,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null) => ({
     battlefield: state?.playerBattlefield || [],
     opponentBattlefield: state?.aiBattlefield || [],
+    // 0.8.2 S14 — Phyrexian mana may be paid with life, never the last of it.
+    life: state?.playerLife,
     commanderIdentity: state?.playerCommandZone?.commander?.colorIdentity,
     // 0.6.3 — isUsableManaSource consults this for GRANTED haste, so a dork
     // wearing Lightning Greaves is a source the solver may tap.
@@ -4454,7 +4461,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if ((payment.tapPlan || []).length > 0) {
           logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData, lifePaid: payment.lifePaid });
         logs.push(...updated.logHistory);
         updated.logHistory = prev.logHistory;
       }
@@ -4517,7 +4524,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if ((payment.tapPlan || []).length > 0) {
           logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData, lifePaid: payment.lifePaid });
         logs.push(...updated.logHistory);
         updated.logHistory = prev.logHistory;
       }

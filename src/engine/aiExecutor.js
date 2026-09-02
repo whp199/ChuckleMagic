@@ -212,6 +212,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             opponentBattlefield: updated.playerBattlefield,
+            // 0.8.2 S14 — so a Phyrexian pip may be paid with life, and never
+            // with the last of it.
+            life: updated.aiLife,
             commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
             staticsMap: computeStatics(updated),
             // 0.7.3 S5 — the AI eats a Treasure exactly when the player's
@@ -285,6 +288,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
           updated.aiManaPool = newPool;
           if (payment.tapPlan.length > 0) {
             logs.push(`[Mana] AI taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cost)}.`);
+          }
+          // 0.8.2 S14 — life paid for Phyrexian mana, applied with the taps.
+          if (payment.lifePaid > 0) {
+            const currentLogs = logs.splice(0, logs.length);
+            updated = applyMutations({ ...updated, logHistory: [...currentLogs, `[Mana] AI pays ${payment.lifePaid} life for Phyrexian mana.`] },
+              [{ type: 'CHANGE_LIFE', target: 'ai', amount: -payment.lifePaid }], 'ai', { tokensData });
+            logs.push(...updated.logHistory);
+            updated.logHistory = [];
           }
           // 0.7.3 review — consumed sources are NOT sacrificed here: they
           // wait for the stack push below, so their dies triggers sit ABOVE
@@ -569,7 +580,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (abilityPayment.tapPlan.length > 0) {
           logs.push(`[Mana] AI taps ${abilityPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(abilityCost)}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, abilityPayment.tapPlan, 'ai', { tokensData });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, abilityPayment.tapPlan, 'ai', { tokensData, lifePaid: abilityPayment.lifePaid });
         logs.push(...updated.logHistory);
         updated.logHistory = state.logHistory;
       }
@@ -690,7 +701,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (cyclePayment.tapPlan.length > 0) {
           logs.push(`[Mana] AI taps ${cyclePayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cycleCost)}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, cyclePayment.tapPlan, 'ai', { tokensData });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, cyclePayment.tapPlan, 'ai', { tokensData, lifePaid: cyclePayment.lifePaid });
         logs.push(...updated.logHistory);
         updated.logHistory = state.logHistory;
       }

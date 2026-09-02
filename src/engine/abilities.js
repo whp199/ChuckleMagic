@@ -3264,7 +3264,7 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
   if (!castableFromExile(card, state, controller)) return cost;
   const pips = cost.pips || {};
   const colored = MANA_COLORS.reduce((n, c) => n + (pips[c] || 0), 0);
-  const hybrid = (cost.hybrid || []).length;
+  const hybrid = (cost.hybrid || []).length + (cost.phyrexian || []).length;
   if (colored === 0 && hybrid === 0) return cost;
   return {
     ...cost,
@@ -4136,6 +4136,12 @@ const classifyClause = (clause, card, index) => {
   // Dovin's Veto compiled its counter perfectly and still fell to the enactor
   // because of the line above it.
   // An alternative casting cost is not something the spell DOES.
+  // 0.8.2 S14 — the Phyrexian reminder printed as rules text ("{U/P} can be
+  // paid with either {U} or 2 life", Gitaxian Probe): a fact about paying
+  // the cost, served by the solver, not an effect of the spell.
+  if (/^\{[WUBRG]\/P\} can be paid with either \{[WUBRG]\} or 2 life\.?$/i.test(clause)) {
+    return { ...base, kind: 'property', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
   if (ALT_COST_RE.test(clause)) {
     const free = clause.match(FREE_CAST_RE);
     return {
