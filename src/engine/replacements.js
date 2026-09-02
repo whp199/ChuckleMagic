@@ -1,4 +1,5 @@
 import { turnOrdinal } from './phases';
+import { protectionReplacements } from './playerProtection';
 // Replacement effects (CR 614). 0.5.0 B1.
 //
 // Deferred from 0.4.0, 0.4.2 and 0.4.3, each time as "structural work that
@@ -110,7 +111,11 @@ const COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS =
  * text means that side and nothing else.
  */
 export const collectReplacements = (state) => {
-  const out = [];
+  // 0.8.4 S18 — a player's protection from everything prevents all damage to
+  // that player: one synthetic preventAll entry per protected side, so
+  // combat and every CHANGE_LIFE tagged isDamage meet it here, where the
+  // printed preventions already live.
+  const out = [...protectionReplacements(state)];
   SIDES.forEach(side => {
     (state?.[fieldKeyFor(side)] || []).forEach(source => {
       const text = String(source?.rulesText || '');

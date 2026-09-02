@@ -10,6 +10,7 @@
 //                      battlefield, per the real rule.
 
 import { ownerOf } from './ownership';
+import { isPlayerProtected } from './playerProtection';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 const type = (card) => (card?.typeLine || '').toLowerCase();
@@ -44,6 +45,12 @@ export const attachAuraOnResolve = (card, item, state) => {
   if (scope === 'player') {
     const enchanted = item.attachedToPlayer ||
       (item.controller === 'player' ? 'ai' : 'player');
+    // 0.8.4 S18 — a player with protection from everything can't be
+    // enchanted (CR 702.16h): the Curse enters attached to nothing, and the
+    // CR 704.5m sweep bins it — the same end an Aura whose target vanished
+    // meets, which is what the rules say happens to a spell whose only
+    // target became illegal.
+    if (isPlayerProtected(state, enchanted)) return { ...card, attachRefused: 'protection' };
     return { ...card, attachedToPlayer: enchanted, attachedToName: enchanted === 'ai' ? 'AI' : 'Player' };
   }
   if (item.targetCardId) {
@@ -84,6 +91,10 @@ export const sweepOrphanedAuras = (state) => {
   [['playerBattlefield', 'player'], ['aiBattlefield', 'ai']].forEach(([fKey, side]) => {
     const orphans = (updated[fKey] || []).filter(c => {
       if (!isAura(c)) return false;
+      // 0.8.4 S18 — a Curse whose player had protection from everything
+      // when it resolved never attached (attachAuraOnResolve says so on the
+      // card): it is attached to nothing, and goes.
+      if (c.attachRefused) return true;
       // An "Enchant player" aura is attached to a player and never orphans.
       if (c.attachedToPlayer) return false;
       if (enchantScope(c) === 'player') return false;
@@ -106,13 +117,16 @@ export const sweepOrphanedAuras = (state) => {
         const clean = { ...o };
         delete clean.attachedTo;
         delete clean.attachedToName;
+        delete clean.attachRefused;
         const gKey = ownerOf(o, side) === 'player' ? 'playerGraveyard' : 'aiGraveyard';
         updated[gKey] = [...(updated[gKey] || []), clean];
       });
       updated.logHistory = [
         ...updated.logHistory,
         ...orphans.map(o => {
-          const why = o.attachedTo ? 'the permanent it enchanted left the battlefield' : 'it is not attached to anything';
+          const why = o.attachRefused === 'protection'
+            ? 'the player it would enchant has protection from everything'
+            : o.attachedTo ? 'the permanent it enchanted left the battlefield' : 'it is not attached to anything';
           return o.isToken
             ? `[Aura] Token "${o.name}" ceases to exist — ${why}.`
             : `[Aura] "${o.name}" is put into the graveyard — ${why}.`;

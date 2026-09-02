@@ -1574,7 +1574,11 @@ export const emitEvent = (state, event, ctx = {}) => {
   if (event.type === 'upkeep' || event.type === 'endStep') {
     const other = controller === 'player' ? 'ai' : 'player';
     const stepWord = event.type === 'upkeep' ? 'upkeep' : 'end step';
-    const eachRe = new RegExp(`at the beginning of each (?!of your\\b)[^.]*?${stepWord}`, 'i');
+    // 0.8.4 S18 — and the bare "the upkeep" / "the end step" (Biovisionary:
+    // "At the beginning of the end step, if you control four or more
+    // creatures named Biovisionary"): every player's step, like "each" —
+    // and not "the NEXT end step", which is a delayed trigger's wording.
+    const eachRe = new RegExp(`at the beginning of (?:each (?!of your\\b)|the (?!next\\b))[^.]*?${stepWord}`, 'i');
     const crossUnknown = [];
     (updated[fieldKeyFor(other)] || [])
       .filter(c => !c.attachedToPlayer &&

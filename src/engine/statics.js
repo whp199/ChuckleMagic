@@ -1320,7 +1320,25 @@ export const parseCountPhrase = (phrase) => {
   // Faeburrow Elder): how many of the five colours the permanents you control
   // span, read off each card's printed colours. A named metric, like devotion.
   if (/^colou?rs? among permanents you control$/i.test(p)) return { kind: 'count', metric: 'colorsAmong' };
+  // 0.8.4 S18 — "artifacts you control with the same name as one another"
+  // (Mechanized Production's "if you control eight or more artifacts with
+  // the same name as one another"): the greatest number of permanents you
+  // control sharing a NAME, the tribalMax of names. A named metric, matched
+  // whole like tribalMax, carrying the one type noun it counts over.
+  const sameName = p.match(/^([\w']+) you control with the same name as one another$/i);
+  if (sameName) return { kind: 'count', metric: 'sameNameMax', filter: sameName[1].toLowerCase() };
   p = p.replace(/^the number of\s+/i, '');
+  // 0.8.4 S18 — "creatures named Biovisionary you control" (Biovisionary's
+  // "if you control four or more creatures named Biovisionary"): a NAME
+  // qualifier on an ordinary battlefield count. Peeled off here, so the
+  // single-noun discipline below still applies to what is left; the name is
+  // matched whole against the card's name at count time.
+  let named = null;
+  const namedM = p.match(/^([\w']+) named (.+?)\s+(you control|on the battlefield)$/i);
+  if (namedM) {
+    named = namedM[2].trim();
+    p = `${namedM[1]} ${namedM[3]}`;
+  }
   const m = p.match(COUNT_PHRASE_RE);
   if (!m) return null;
   const z = COUNT_ZONES[m[3].toLowerCase()];
@@ -1363,6 +1381,7 @@ export const parseCountPhrase = (phrase) => {
     of: z.of,
     filter,
     excludeSelf: excludeSelf || undefined,
+    ...(named ? { name: named } : {}),
     tapped: qualifier === 'tapped' ? true : qualifier === 'untapped' ? false : null,
     attacking: qualifier === 'attacking' ? true : null
   };
@@ -1439,10 +1458,15 @@ const countFilterMatches = (card, word) => {
     .some(cand => new RegExp(`\\b${escapeRe(cand)}s?\\b`, 'i').test(tl));
 };
 
+const sameText = (a, b) => String(a || '').toLowerCase().replace(/[‘’]/g, "'").trim() ===
+  String(b || '').toLowerCase().replace(/[‘’]/g, "'").trim();
+
 const matchesCount = (card, count) => {
   if (Array.isArray(count.filter)) {
     if (!count.filter.some(w => countFilterMatches(card, w))) return false;
   } else if (count.filter && !countFilterMatches(card, count.filter)) return false;
+  // 0.8.4 S18 — "creatures named Biovisionary": the whole name, as printed.
+  if (count.name && !sameText(card?.name, count.name)) return false;
   if (count.tapped === true && !card.tapped) return false;
   if (count.tapped === false && card.tapped) return false;
   if (count.attacking && card.attacking !== true) return false;
@@ -1507,11 +1531,27 @@ export const colorsAmong = (cards) => {
   return seen.size;
 };
 
+// 0.8.4 S18 — the greatest number of `side`'s permanents answering the noun
+// that share one name (Mechanized Production). Tokens count: a copy has the
+// copied name, which is the whole point of the card.
+export const sameNameMaxFor = (state, side, filter) => {
+  const byName = new Map();
+  (state?.[fieldKeyFor(side)] || [])
+    .filter(c => !filter || countFilterMatches(c, filter))
+    .forEach(c => {
+      const key = String(c?.name || '').toLowerCase().replace(/[‘’]/g, "'").trim();
+      if (!key) return;
+      byName.set(key, (byName.get(key) || 0) + 1);
+    });
+  return byName.size === 0 ? 0 : Math.max(...byName.values());
+};
+
 export const evaluateCount = (count, state, side, { subjectSide = null, selfId = null } = {}) => {
   if (!count || !state) return null;
   const own = side === 'player' ? 'player' : 'ai';
   if (count.metric === 'lifeTotal') return toNumber(own === 'player' ? state.playerLife : state.aiLife);
   if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
+  if (count.metric === 'sameNameMax') return sameNameMaxFor(state, own, count.filter);
   if (count.metric === 'devotion') return devotionOf(state[`${own}Battlefield`], count.color);
   if (count.metric === 'colorsAmong') return colorsAmong(state[`${own}Battlefield`]);
   // "other <noun>" needs to know who is asking; without that it is not knowable.

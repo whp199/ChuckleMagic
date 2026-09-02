@@ -55,6 +55,7 @@ import { shuffle } from '../services/gameEngine';
 import { performRoll, rollLogLines } from './dice';
 import { attachAuraOnResolve, isAura, enchantScope, canEnchant } from './auras';
 import { canTarget, wardCost } from './targeting';
+import { isPlayerProtected } from './playerProtection';
 // 0.3.2 T2 / CR 400.3. A cast spell's controller IS its owner today — you
 // cannot yet cast another player's card — but routing through ownerOf keeps
 // this correct when 0.4.0 adds cast-from-exile and cast-from-opponent's-deck.
@@ -474,6 +475,12 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
 const anyTargetDamageOptions = (state, { source, controller, amount }) => {
   const opponent = controller === 'player' ? 'ai' : 'player';
   const statics = computeStatics(state);
+  // 0.8.4 S18 — a player with protection from everything can't be targeted
+  // (CR 702.16h): that face is not on the menu, for the human's chooser
+  // and the AI's policy alike. Each option is tagged with what it is so
+  // `aiAnyTargetPick` can prefer the face, then a permanent, and only then
+  // the AI's own face — never "itself" merely because it came first.
+  const faceOk = (side) => !isPlayerProtected(state, side);
   const sideOf = (c) =>
     (state.playerBattlefield || []).some(x => x.instanceId === c.instanceId) ? 'player' : 'ai';
   const permanents = [
@@ -490,25 +497,41 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
     ? { name: source.name, typeLine: source.typeLine || '', instanceId: source.instanceId }
     : null;
   return [
-    {
+    ...(faceOk(opponent) ? [{
       label: `Deal ${amount} to the ${opponent === 'ai' ? 'AI' : 'player'}`,
+      face: 'opponent', who: 'the player',
       muts: [{ type: 'CHANGE_LIFE', target: opponent === 'player' ? 'Player' : 'AI', amount: -amount,
         isDamage: true, sourceCard: srcSnap, sourceSide: controller }]
-    },
+    }] : []),
     // ONE mutation for both permanent types: DAMAGE_CREATURE dispatches on the
     // victim's type and takes loyalty off a walker per CR 306.8 (0.6.4 J2).
     ...permanents.map(c => ({
       label: `Deal ${amount} to "${c.name}"`,
+      permanent: true, own: sideOf(c) === controller, who: `"${c.name}"`,
       muts: [{ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount, sourceName: source?.name,
         sourceCard: srcSnap, sourceSide: controller }]
     })),
-    {
+    ...(faceOk(controller) ? [{
       label: `Deal ${amount} to yourself`,
+      face: 'self', who: 'itself',
       muts: [{ type: 'CHANGE_LIFE', target: controller === 'player' ? 'Player' : 'AI', amount: -amount,
         isDamage: true, sourceCard: srcSnap, sourceSide: controller }]
-    }
+    }] : [])
   ];
 };
+
+/**
+ * 0.8.4 S18 — the AI's any-target policy, stated once: the opponent's face
+ * when it may be targeted, otherwise one of the OPPONENT's permanents (the
+ * menu lists the AI's own first, which never mattered while the face led
+ * it), otherwise its own, otherwise its own face (the one legal target left). With NO option at all the ability has no
+ * legal target and resolves doing nothing — `null`, which every site logs.
+ */
+const aiAnyTargetPick = (options) =>
+  options.find(o => o.face === 'opponent') ||
+  options.find(o => o.permanent && !o.own) ||
+  options.find(o => o.permanent) ||
+  options[options.length - 1] || null;
 
 /**
  * 0.8.4 S16 — copying a spell on the stack: Dualcaster Mage's trigger,
@@ -910,8 +933,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}": AI deals ${anyAmount} to the player.`] },
-        options[0].muts, controller, { ...ctx, resolvingCard: card });
+        { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
+          ? `[Stack Resolve] "${card.name}": AI deals ${anyAmount} to ${aiAnyTargetPick(options).who}.`
+          : `[Stack Resolve] "${card.name}": no legal target — no damage is dealt.`] },
+        aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
     const drawLose = spell ? soleTargetPlayerDrawLose(spell) : null;
@@ -1338,8 +1363,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         }
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI deals ${anyAmount} to the player.`] },
-          options[0].muts, controller, { ...ctx, resolvingCard: card });
+          { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
+            ? `[Trigger] "${original.name}": AI deals ${anyAmount} to ${aiAnyTargetPick(options).who}.`
+            : `[Trigger] "${original.name}": no legal target — no damage is dealt.`] },
+          aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
 
@@ -1369,8 +1396,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         }
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI deals ${amount} to the player.`] },
-          options[0].muts, controller, { ...ctx, resolvingCard: card });
+          { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
+            ? `[Trigger] "${original.name}": AI deals ${amount} to ${aiAnyTargetPick(options).who}.`
+            : `[Trigger] "${original.name}": no legal target — no damage is dealt.`] },
+          aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
 
@@ -1379,24 +1408,35 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { type: 'DRAW_CARDS', controller: side, amount: atom.draw },
         { type: 'CHANGE_LIFE', target: side === 'player' ? 'Player' : 'AI', amount: -atom.lose }
       ];
+      // 0.8.4 S18 — a protected player is not a legal target (CR 702.16h).
+      const legal = ['player', 'ai'].filter(side => !isPlayerProtected(state, side));
+      if (legal.length === 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no legal target — both players have protection from everything.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
       if (controller === 'player') {
         return {
           handled: true,
           requests: [{
             type: 'chooseOne', who: 'player', sourceCardName: original.name,
-            labels: [
-              `You draw ${atom.draw} and lose ${atom.lose} life`,
-              `The AI draws ${atom.draw} and loses ${atom.lose} life`
-            ],
+            labels: legal.map(side => side === 'player'
+              ? `You draw ${atom.draw} and lose ${atom.lose} life`
+              : `The AI draws ${atom.draw} and loses ${atom.lose} life`),
             min: 1, max: 1,
-            optionMutations: [drawLoseFor('player'), drawLoseFor('ai')]
+            optionMutations: legal.map(side => drawLoseFor(side))
           }]
         };
       }
+      const aiPick = legal.includes('ai') ? 'ai' : 'player';
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI targets itself.`] },
-        drawLoseFor('ai'), controller, { ...ctx, resolvingCard: card });
+        { ...popped, logHistory: [...popped.logHistory, aiPick === 'ai'
+          ? `[Trigger] "${original.name}": AI targets itself.`
+          : `[Trigger] "${original.name}": AI has protection from everything and targets the player.`] },
+        drawLoseFor(aiPick), controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }
@@ -1428,7 +1468,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       const scryMut = { type: 'LOOK_TOP', mode: 'scry', controller, amount: x, sourceName: original.name };
       const options = anyTargetDamageOptions(state, { source: original, controller, amount: x })
-        .map(o => ({ label: `${o.label} and scry ${x}`, muts: [...o.muts, scryMut] }));
+        .map(o => ({ ...o, label: `${o.label} and scry ${x}`, muts: [...o.muts, scryMut] }));
       if (controller === 'player') {
         return {
           handled: true,
@@ -1441,8 +1481,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI deals ${x} to the player and scries ${x}.`] },
-        options[0].muts, controller, { ...ctx, resolvingCard: card });
+        { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
+          ? `[Trigger] "${original.name}": AI deals ${x} to ${aiAnyTargetPick(options).who} and scries ${x}.`
+          : `[Trigger] "${original.name}": no legal target — no damage; AI scries ${x}.`] },
+        aiAnyTargetPick(options)?.muts || [scryMut], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }
@@ -2217,8 +2259,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": AI deals ${activatedAmount} to the player.`] },
-        options[0].muts, controller, { ...ctx, resolvingCard: card });
+        { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
+          ? `[Ability] "${source.name}": AI deals ${activatedAmount} to ${aiAnyTargetPick(options).who}.`
+          : `[Ability] "${source.name}": no legal target — no damage is dealt.`] },
+        aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
 
@@ -3750,7 +3794,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const toEnter = item.evoked
       ? { ...attachAuraOnResolve(card, item, popped), evoked: true }
       : attachAuraOnResolve(card, item, popped);
-    const entered = enterBattlefield(popped, toEnter, controller, ctx);
+    // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
+    const entered = enterBattlefield(popped, toEnter, controller, { ...ctx, castEntry: true });
     return {
       handled: true,
       state: {
@@ -3808,7 +3853,8 @@ export const resolveWithFallback = (state, item, ctx = {}) => {
   }
   if (isPermanentCard(card)) {
     const toEnter = attachAuraOnResolve(card, item, popped);
-    const entered = enterBattlefield(popped, toEnter, controller, ctx);
+    // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
+    const entered = enterBattlefield(popped, toEnter, controller, { ...ctx, castEntry: true });
     return {
       ...entered,
       logHistory: [...entered.logHistory, `[Stack Resolve] "${card.name}" resolves and enters the Battlefield.`]

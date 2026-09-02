@@ -8,7 +8,10 @@ const REASON_TEXT = {
   life: 'life total reduced to 0',
   commander: '21+ combat damage from a single commander',
   decking: 'tried to draw from an empty library',
-  concede: 'scooped the game'
+  concede: 'scooped the game',
+  // 0.8.4 S18 — a card said so (Mechanized Production, Hellkite Tyrant,
+  // Biovisionary); the detail names it.
+  effect: 'a card decided the game'
 };
 
 export default function GameOverScreen({ gameOver, turnNumber, playerLife, aiLife, opponent, onNewGame, onDismiss }) {
@@ -59,7 +62,9 @@ export default function GameOverScreen({ gameOver, turnNumber, playerLife, aiLif
         <p style={{ color: '#cbd5e1', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 6px 0' }}>
           {isDraw
             ? gameOver.detail || 'Both players lost simultaneously.'
-            : `${gameOver.winner === 'player' ? (opponent?.short || 'The AI') : 'You'} lost: ${REASON_TEXT[gameOver.reason] || gameOver.reason}.`}
+            : gameOver.reason === 'effect' && gameOver.detail
+              ? gameOver.detail
+              : `${gameOver.winner === 'player' ? (opponent?.short || 'The AI') : 'You'} lost: ${REASON_TEXT[gameOver.reason] || gameOver.reason}.`}
         </p>
         <p style={{ color: '#64748b', fontSize: '0.8rem', margin: '0 0 28px 0' }}>
           Turn {turnNumber} · Final life — You: {playerLife}, {opponent?.short || 'AI'}: {aiLife}

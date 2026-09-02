@@ -37,6 +37,7 @@ import { activatableAbilities, handActivatableAbilities, manaCostOf, describeCos
 import { payNonManaCosts, autoCostChoices, manaSourcesFor } from './abilityCosts';
 import { markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
+import { isLifeLocked } from './playerProtection';
 
 /**
  * Applies one validated AI action to the game state.
@@ -215,6 +216,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             // 0.8.2 S14 — so a Phyrexian pip may be paid with life, and never
             // with the last of it.
             life: updated.aiLife,
+            // 0.8.4 S18 — and never while the AI's life total can't change.
+            lifeLocked: isLifeLocked(updated, 'ai'),
             commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
             staticsMap: computeStatics(updated),
             // 0.7.3 S5 — the AI eats a Treasure exactly when the player's

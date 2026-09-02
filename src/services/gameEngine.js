@@ -12,6 +12,8 @@ import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed } from '../e
 // module rather than an export on mutations.js, since mutations.js already
 // imports THIS file.
 import { stripUntilEndOfTurn } from '../engine/temporary';
+import { clearPlayerProtection } from '../engine/playerProtection';
+import { phaseInFor } from '../engine/phasing';
 import { computeStatics, hasLostAllAbilities } from '../engine/statics';
 import { staysTappedInUntap, untapsDuringOthersUntap } from './triggers';
 
@@ -162,7 +164,15 @@ export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, 
     },
     aiLife: aiStartLife,
     aiManaPool: createEmptyManaPool(),
-    
+    // 0.8.4 S18 — phasing's holding zones (engine/phasing.js): a phased-out
+    // permanent waits here, treated as though it does not exist, until its
+    // controller's next untap step.
+    playerPhasedOut: [],
+    aiPhasedOut: [],
+    // 0.8.4 S18 — a player's protection from everything / locked life
+    // total, keyed by side (engine/playerProtection.js).
+    playerProtection: {},
+
     stack: [],
     currentPhase: 'untap', // See engine/phases.js — STEPS is the whole turn
     activePlayer: 'player', // 'player' or 'ai'
@@ -323,8 +333,12 @@ export const progressPhase = (state) => {
     // than chasing the N battlefield-exit sites — the W8 drift lesson.
     // Residue is therefore visible off-battlefield only within the turn it
     // was granted, which is also exactly how long it was ever real.
+    // 0.8.4 S18 — and the phasing holding zones, which are neither
+    // battlefield nor at rest: an until-end-of-turn pump on a creature that
+    // phased out must not come back with it.
     ['playerGraveyard', 'aiGraveyard', 'playerExile', 'aiExile',
-      'playerHand', 'aiHand', 'playerLibrary', 'aiLibrary'].forEach(zone => {
+      'playerHand', 'aiHand', 'playerLibrary', 'aiLibrary',
+      'playerPhasedOut', 'aiPhasedOut'].forEach(zone => {
       updatedState[zone] = (state[zone] || []).map(stripUntilEndOfTurn);
     });
 
@@ -451,6 +465,24 @@ export const progressPhase = (state) => {
 
   // Automate certain phases
   if (nextPhaseName === 'untap') {
+    // 0.8.4 S18 — "until your next turn" ends here, for the player whose
+    // turn is beginning: protection from everything and a locked life total
+    // lapse (engine/playerProtection.js), and everything that player holds
+    // phased out phases in BEFORE the untap below, so it untaps normally
+    // (CR 702.26b). Both are read off `updatedState`, which the turn-wrap
+    // block above has already filled for every zone it touched.
+    if (updatedState.playerProtection?.[nextActivePlayer]) {
+      updatedState = clearPlayerProtection(updatedState, nextActivePlayer);
+      newLogs.push(`[Protection] ${nextActivePlayer.toUpperCase()}'s protection from everything ends — a new turn has begun.`);
+    }
+    {
+      const before = { ...updatedState, logHistory: [] };
+      const phasedIn = phaseInFor(before, nextActivePlayer);
+      if (phasedIn !== before) {
+        newLogs.push(...phasedIn.logHistory);
+        updatedState = { ...phasedIn, logHistory: updatedState.logHistory };
+      }
+    }
     // Untap active player's permanents
     const fieldKey = nextActivePlayer === 'player' ? 'playerBattlefield' : 'aiBattlefield';
     const untapStatics = computeStatics(updatedState);

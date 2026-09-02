@@ -732,6 +732,30 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      emitting it would be claiming an event with no die
       //                      behind it — and "whenever you roll one or more
       //                      dice" payoffs would fire for free.
+      //   WIN_GAME           added by 0.8.4 S18 for Mechanized Production,
+      //   LOSE_GAME          Hellkite Tyrant and Biovisionary. The game's end
+      //                      is the one verb no model may speak: the compiled
+      //                      rung serves every printing, and a narrated win
+      //                      would end a match on a hallucination.
+      //   GRANT_PLAYER_PROTECTION  added by 0.8.4 S18 for The One Ring and
+      //                      Teferi's Protection. A shield against every
+      //                      target and all damage, until the player's next
+      //                      turn — a model granting it to itself would be
+      //                      the cheapest defence on the list.
+      //   PHASE_OUT          added by 0.8.4 S18 (Teferi's Protection, Slip
+      //                      Out the Back, Talon Gates of Madara). Removal
+      //                      from every scan with a guaranteed return; the
+      //                      compiled rung serves the corpus's printings.
+      //   EXILE_RESOLVING_SPELL  added by 0.8.4 S18 for "Exile Teferi's
+      //                      Protection": a disposal instruction to the
+      //                      applier about the spell it is resolving, which
+      //                      only the compiled spell rung is resolving.
+      //   CONDITIONAL        added by 0.8.4 S18: the emitter's hand-off of a
+      //                      same-ability conditional printed after a token
+      //                      mint, carrying pre-built consequence mutations.
+      //                      The layer emits it, nobody else may — a model
+      //                      naming it would be smuggling any mutation list
+      //                      past this validator inside `then`.
 
       // 0.7.10 Y1 — ANIMATE_PERMANENT. Bounded the way DAMAGE_CREATURE below
       // is: every id must be a real permanent on a real battlefield, and the

@@ -15,7 +15,7 @@ import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } fr
 import { ownerOf } from './ownership';
 import { isAura } from './auras';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf } from './abilities';
+import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 import { distinctCardTypes } from './cardTypes';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
@@ -23,6 +23,10 @@ import { distinctCardTypes } from './cardTypes';
 import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIONS } from './cardPick';
 import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sagas';
 import { collectReplacements, replaceMutation, replaceCounterAmount } from './replacements';
+// 0.8.4 S18 — a player's protection from everything / a locked life total,
+// and phasing's holding zones.
+import { isLifeLocked, stampPlayerProtection, protectionLogLine, sideOf } from './playerProtection';
+import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS, CARD_TYPES } from './asEnters';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
@@ -407,7 +411,11 @@ const freshOnEntry = (card) => {
     // 0.8.4 S16 — "sacrifice it at the beginning of the next end step" is a
     // delayed trigger about THIS object (CR 400.7 again): a permanent that
     // leaves and returns is a new one the trigger does not know.
-    'atNextEndStep'
+    'atNextEndStep',
+    // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
+    // entry, re-stamped by enterBattlefield from the entry's own context; a
+    // reanimated Ring was not cast (CR 400.7).
+    'wasCast'
   ].forEach(f => { delete clean[f]; });
   return clean;
 };
@@ -596,9 +604,15 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // SCRUBBED card, so its original* stamps are this entry's own and the
   // entering object is the copy from here down: its enters-with seeds and its
   // ETB are the copied creature's (CR 707.4).
-  const arriving = overrides.copyUntilEndOfTurn
+  const scrubbed = overrides.copyUntilEndOfTurn
     ? applyCloneOnto(freshOnEntry(card), overrides.copyUntilEndOfTurn.source, overrides.copyUntilEndOfTurn.shape)
     : freshOnEntry(card);
+  // 0.8.4 S18 — did this permanent enter by RESOLVING AS A SPELL? The three
+  // stack-resolution entry sites pass `castEntry: true`; every other route
+  // (reanimation, "put onto the battlefield", a search, a token mint) does
+  // not, and the stamp is written fresh on every entry so nothing earlier
+  // can leak through. "When The One Ring enters, if you cast it" reads it.
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry };
   // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
   // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
   // replacement pass below still sees what it seeded.
@@ -972,6 +986,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   let updated = { ...state };
   const logs = [...updated.logHistory];
   const movedCardIds = new Set();
+  // 0.8.4 S18 — "Exile Teferi's Protection": the resolving spell asked to be
+  // exiled instead of binned; read by the disposal fallback below.
+  let exileResolvingSpell = false;
   // 0.7.20 ZB — the cards actually discarded by THIS batch (the AI's
   // heuristic picks and the player's whole-hand fast path). A later
   // DRAW_PER_DISCARDED_TYPES in the same list counts types among them; the
@@ -1344,6 +1361,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (!target || !amount) break;
           const isAi = target.toLowerCase() === 'ai';
           const lifeKey = isAi ? 'aiLife' : 'playerLife';
+          // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
+          // gain, loss, damage and payment alike land as nothing. Damage was
+          // already prevented by the protection half in the replacement layer;
+          // this is the rest. Said out loud so a drain that did nothing does
+          // not read as a drain that was not understood.
+          if (isLifeLocked(updated, isAi ? 'ai' : 'player')) {
+            logs.push(`${isAi ? 'AI' : 'PLAYER'}'s life total can't change — ${amount > 0 ? '+' : ''}${amount} life does not happen.`);
+            break;
+          }
           updated[lifeKey] = (updated[lifeKey] || 0) + amount;
           // 0.6.7 M3 — how much life each side has LOST this turn.
           //
@@ -1385,6 +1411,91 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(`${isAi ? 'AI' : 'PLAYER'} life total changes by ${amount > 0 ? '+' : ''}${amount} (New: ${updated[lifeKey]} HP).`);
           break;
         }
+
+        // 0.8.4 S18 — a conditional the emitter deferred to this applier
+        // because it follows a token mint in the same ability (Mechanized
+        // Production's "Then if you control eight or more…"): evaluated
+        // against the board AS IT STANDS NOW, mint included, and the
+        // consequence applied through this same applier. The source is
+        // re-read live where it still sits, so a self-condition reads the
+        // permanent, not a snapshot.
+        case 'CONDITIONAL': {
+          const who = mut.controller || controller;
+          const live = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
+            .find(c => c.instanceId === mut.sourceCardId) ||
+            { instanceId: mut.sourceCardId, name: mut.sourceName };
+          if (!evaluateCondition(updated, mut.condition, who, live)) {
+            logs.push(`${mut.sourceName || 'This ability'}: condition not met (${conditionDescription(mut.condition)}) — no effect.`);
+            break;
+          }
+          const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+          updated = applyMutations(withLogs, mut.then || [], who, { ...ctx, resolvingCard: null });
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
+
+        // 0.8.4 S18 — "you win the game" / "you lose the game" (Mechanized
+        // Production, Hellkite Tyrant, Biovisionary). The same record
+        // checkGameEnd produces for life, decking and commander damage, so the
+        // GameOverScreen, the save guard, the AI loops and the stop machinery
+        // all read it without a second shape; `reason: 'effect'` and the
+        // detail name the card. A game already over stays as it ended.
+        case 'WIN_GAME':
+        case 'LOSE_GAME': {
+          if (updated.gameOver) break;
+          const winner = mut.type === 'WIN_GAME'
+            ? sideOf(mut.winner || controller)
+            : (sideOf(mut.loser || controller) === 'player' ? 'ai' : 'player');
+          const loser = winner === 'player' ? 'ai' : 'player';
+          const source = mut.sourceName ? `"${mut.sourceName}"` : 'an effect';
+          const detail = mut.type === 'WIN_GAME'
+            ? `${source}: ${winner.toUpperCase()} wins the game.`
+            : `${source}: ${loser.toUpperCase()} loses the game.`;
+          updated.gameOver = { over: true, winner, reason: 'effect', detail };
+          logs.push(`[Game] ${detail}`);
+          logs.push(`=== GAME OVER: ${winner === 'player' ? 'PLAYER wins' : 'AI wins'} (effect) ===`);
+          break;
+        }
+
+        // 0.8.4 S18 — "you gain protection from everything until your next
+        // turn" (The One Ring), with Teferi's Protection's "your life total
+        // can't change" riding the same stamp. Cleared by the turn advance
+        // when that player's next turn begins.
+        case 'GRANT_PLAYER_PROTECTION': {
+          const side = sideOf(mut.side || controller);
+          updated = stampPlayerProtection(updated, side, {
+            everything: mut.everything !== false,
+            lifeLock: !!mut.lifeLock,
+            source: mut.sourceName || null
+          });
+          logs.push(protectionLogLine(side, updated.playerProtection[side]));
+          break;
+        }
+
+        // 0.8.4 S18 — phasing. `all` names the side whose every permanent
+        // phases out (Teferi's Protection); `cardIds` names the permanents
+        // (Slip Out the Back's "It phases out", Talon Gates' target). A
+        // permanent that is not on a battlefield phases nothing, logged.
+        case 'PHASE_OUT': {
+          const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+          const res = mut.all
+            ? phaseOutAllOf(withLogs, sideOf(mut.all))
+            : phaseOutPermanents(withLogs, mut.cardIds || (mut.cardId ? [mut.cardId] : []));
+          updated = res.state;
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          if (res.phased.length === 0) {
+            logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'Phasing'}: nothing to phase out.`);
+          }
+          break;
+        }
+
+        // 0.8.4 S18 — "Exile Teferi's Protection": the resolving spell goes
+        // to exile rather than the graveyard when the fallback disposes of it.
+        case 'EXILE_RESOLVING_SPELL':
+          exileResolvingSpell = true;
+          break;
 
         case 'ADD_COUNTER': {
           const { cardId, counterType, amount } = mut;
@@ -3100,11 +3211,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId)) {
     if (isPermanentCard(resolvingCard)) {
       const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
-      updated = enterBattlefield(withLogs, resolvingCard, controller, ctx);
+      // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
+      updated = enterBattlefield(withLogs, resolvingCard, controller, { ...ctx, castEntry: true });
       logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
       logs.push(`"${resolvingCard.name}" resolves and enters the Battlefield.`);
-    } else if (ctx.exileOnResolve) {
+    } else if (ctx.exileOnResolve || exileResolvingSpell) {
       // 0.7.9 X6 — CR 702.34a: a spell cast for its flashback cost is EXILED
       // instead of going to the graveyard. This is the LOOP GUARD, not a
       // flourish — without it the card lands back in the graveyard castable
@@ -3118,7 +3230,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       const owner = ownerOf(resolvingCard, controller);
       const exKey = owner === 'player' ? 'playerExile' : 'aiExile';
       updated[exKey] = [...(updated[exKey] || []), resolvingCard];
-      logs.push(`"${resolvingCard.name}" resolves and is exiled (flashback).`);
+      logs.push(`"${resolvingCard.name}" resolves and is exiled${ctx.exileOnResolve ? ' (flashback)' : ' — its own text says so'}.`);
       // 0.7.6 V1 — something did just leave for exile, and the listeners for
       // that are on the bus, not in this branch.
       updated = fireCardsExiled({ ...updated, logHistory: [] }, owner, ctx);

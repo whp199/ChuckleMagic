@@ -758,6 +758,10 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     if (lifeToPay > 0 && ctx.life !== undefined && ctx.life !== null && !(ctx.life > lifeToPay)) {
       return { ok: false, reason: `Paying ${lifeToPay} life for Phyrexian mana would cost the game.`, tapPlan: [], poolSpend: null, leftover: null };
     }
+    // 0.8.4 S18 — a locked life total (Teferi's Protection) can't pay life.
+    if (lifeToPay > 0 && ctx.lifeLocked) {
+      return { ok: false, reason: `Your life total can't change this turn, so Phyrexian mana can't be paid with life.`, tapPlan: [], poolSpend: null, leftover: null };
+    }
     let genericLeft = cost.generic + cost.x * xValue;
     const chosen = new Array(sources.length).fill(null);
 

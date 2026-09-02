@@ -18,7 +18,9 @@
 const SIDE_PREFIXES = [
   'Battlefield', 'Hand', 'Graveyard', 'Exile', 'Library', 'Life', 'ManaPool',
   'CommandZone', 'MulliganState', 'MulliganCount', 'DeckedOut', 'StartLife',
-  'DeckList', 'CmdInstance', 'CommanderCard', 'Lib'
+  'DeckList', 'CmdInstance', 'CommanderCard', 'Lib',
+  // 0.8.4 S18 — phasing's holding zones.
+  'PhasedOut'
 ];
 const TOP_KEY_MAP = (() => {
   const m = {};
@@ -29,14 +31,18 @@ const TOP_KEY_MAP = (() => {
 // Top-level maps keyed by side: { player: …, ai: … }.
 const SIDE_KEYED_MAPS = new Set([
   'commanderDamage', 'lifeLostThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
-  'extraLandDrops', 'seats', 'startingLife'
+  'extraLandDrops', 'seats', 'startingLife',
+  // 0.8.4 S18 — a player's protection from everything / locked life total.
+  'playerProtection'
 ]);
 
 // Fields whose VALUE names a side, anywhere in the tree.
 const SIDE_VALUE_KEYS = new Set([
   'owner', 'controller', 'side', 'by', 'subjectController', 'attachedToPlayer', 'sourceSide',
   'activePlayer', 'priorityPlayer', 'target', 'tokensFor', 'from', 'duringTurnOf', 'who',
-  'thenController', 'affected', 'castBy', 'enchantedPlayer', 'defender', 'attacker'
+  'thenController', 'affected', 'castBy', 'enchantedPlayer', 'defender', 'attacker',
+  // 0.8.4 S18 — which battlefield a phased-out permanent returns to; who won.
+  'phasedOutFrom', 'winner', 'loser', 'all'
 ]);
 
 const SWAP_VALUE = { player: 'ai', ai: 'player', Player: 'AI', AI: 'Player', PLAYER: 'AI' };

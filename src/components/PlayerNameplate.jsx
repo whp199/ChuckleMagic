@@ -37,7 +37,15 @@ export default function PlayerNameplate({
   // 0.7.16 — true while this match is running on the built-in opponent because
   // the configured backend was unreachable. The one thing worse than a silent
   // outage is a silent SUBSTITUTION, so this says so for as long as it lasts.
-  fallbackOpponent = false
+  fallbackOpponent = false,
+  // 0.8.4 S18 — { everything, lifeLocked, source } while this player has
+  // protection from everything / a locked life total (The One Ring,
+  // Teferi's Protection), else null; and how many permanents they hold
+  // phased out. Both are "until this player's next turn" facts the
+  // battlefield itself cannot show — the phased-out permanents are gone
+  // from it by design.
+  protection = null,
+  phasedOut = 0
 }) {
   const [hover, setHover] = useState(null);   // the mouseenter position, or null
   const isAI = side === 'ai';
@@ -135,6 +143,19 @@ export default function PlayerNameplate({
               }}
             >
               ⚠ AI OFFLINE
+            </span>
+          )}
+          {protection && (protection.everything || protection.lifeLocked) && (
+            <span className="nameplate-chip"
+              title={`${protection.everything ? "Protection from everything: can't be targeted, all damage prevented, can't be enchanted. " : ''}${protection.lifeLocked ? "Life total can't change. " : ''}Until this player's next turn${protection.source ? ` (${protection.source})` : ''}.`}
+              style={{ color: '#fde68a', border: '1px solid rgba(253, 230, 138, 0.45)', fontWeight: 800 }}>
+              {protection.everything ? 'PROTECTED' : 'LIFE LOCKED'}
+            </span>
+          )}
+          {phasedOut > 0 && (
+            <span className="nameplate-chip" title="Permanents phased out — treated as though they don't exist until this player's next untap step"
+              style={{ color: '#c4b5fd', border: '1px solid rgba(196, 181, 253, 0.4)' }}>
+              {phasedOut} phased out
             </span>
           )}
           {tax > 0 && (

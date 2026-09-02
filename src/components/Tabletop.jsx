@@ -22,6 +22,7 @@ import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeep
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities } from '../engine/statics';
 import { effectiveTypeLine, collectReplacements } from '../engine/replacements';
+import { isLifeLocked } from '../engine/playerProtection';
 import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
@@ -4256,6 +4257,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     opponentBattlefield: state?.aiBattlefield || [],
     // 0.8.2 S14 — Phyrexian mana may be paid with life, never the last of it.
     life: state?.playerLife,
+    // 0.8.4 S18 — and never while the life total can't change.
+    lifeLocked: isLifeLocked(state, 'player'),
     commanderIdentity: state?.playerCommandZone?.commander?.colorIdentity,
     // 0.6.3 — isUsableManaSource consults this for GRANTED haste, so a dork
     // wearing Lightning Greaves is a source the solver may tap.
@@ -6331,6 +6334,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       updatedAiLife = Math.max(0, prev.aiLife + aiCombat.attackerLifeGain + playerCombat.defenderLifeGain - playerCombat.damageToDefender);
       updatedPlayerLife = Math.max(0, prev.playerLife + playerCombat.attackerLifeGain + aiCombat.defenderLifeGain - aiCombat.damageToDefender);
+      // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
+      // the damage half was already prevented by the replacement layer
+      // (protection from everything rides the same stamp); lifelink gain is
+      // the other half, and it lands as nothing too.
+      if (isLifeLocked(prev, 'ai') && updatedAiLife !== prev.aiLife) {
+        logs.push(`Combat: the AI's life total can't change — it stays at ${prev.aiLife}.`);
+        updatedAiLife = prev.aiLife;
+      }
+      if (isLifeLocked(prev, 'player') && updatedPlayerLife !== prev.playerLife) {
+        logs.push(`Combat: your life total can't change — it stays at ${prev.playerLife}.`);
+        updatedPlayerLife = prev.playerLife;
+      }
       // 0.7.17 — ONE ledger line per side: damage taken AND life gained, with
       // the single life total they add up to. Two separate lines each printed
       // the final total while naming one component, so neither closed.
@@ -7264,6 +7279,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 fallbackOpponent={isSessionPracticeMode()}
                 life={aiLife}
                 isActive={activePlayer === 'ai'}
+                protection={gameState.playerProtection?.ai || null}
+                phasedOut={(gameState.aiPhasedOut || []).length}
                 tax={aiCommandZone.taxCount}
                 cmdDamage={Math.max(0, ...Object.values(gameState.commanderDamage?.ai || {}), 0)}
                 floating={MANA_COLORS.filter(c => (aiManaPool?.[c] || 0) > 0).map(c => ({ color: c, count: aiManaPool[c] }))}
@@ -8321,6 +8338,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 avatarUrl={playerAvatar}
                 life={playerLife}
                 isActive={activePlayer === 'player'}
+                protection={gameState.playerProtection?.player || null}
+                phasedOut={(gameState.playerPhasedOut || []).length}
                 tax={playerCommandZone.taxCount}
                 cmdDamage={Math.max(0, ...Object.values(gameState.commanderDamage?.player || {}), 0)}
                 floating={MANA_COLORS.filter(c => (playerManaPool?.[c] || 0) > 0).map(c => ({ color: c, count: playerManaPool[c] }))}

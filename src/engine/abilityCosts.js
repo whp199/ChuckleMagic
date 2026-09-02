@@ -13,6 +13,7 @@
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats } from './statics';
 import { distinctCardTypes } from './cardTypes';
+import { isLifeLocked } from './playerProtection';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -331,6 +332,11 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         const life = state[lifeKey(side)] || 0;
         if (life <= atom.amount) {
           return { ok: false, reason: `Paying ${atom.amount} life would be lethal (you have ${life}).` };
+        }
+        // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
+        // a life payment is a change, so it can't be made (ruling).
+        if (atom.amount > 0 && isLifeLocked(state, side)) {
+          return { ok: false, reason: `Your life total can't change this turn, so ${atom.amount} life can't be paid.` };
         }
         break;
       }

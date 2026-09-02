@@ -25,6 +25,7 @@ import {
   parseCountPhrase, evaluateCount, countMatching
 } from './statics';
 import { tokenCopySpec, addTypesToLine } from './tokens';
+import { isPlayerProtected } from './playerProtection';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
@@ -1689,6 +1690,32 @@ const EFFECT_TEMPLATES = [
       : { kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'opponent' })
   },
 
+  // 0.8.4 S18 — winning and losing the game. "You win the game" sits at
+  // the end of a conditional on every printing in the corpus (Mechanized
+  // Production, Hellkite Tyrant, Biovisionary); the atom itself is the
+  // whole sentence, and the applier's WIN_GAME / LOSE_GAME write the same
+  // record checkGameEnd does.
+  { re: /^you win the game\.?$/i, build: () => ({ kind: 'winGame' }) },
+  { re: /^you lose the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'you' }) },
+  { re: /^each opponent loses the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'opponent' }) },
+  // 0.8.4 S18 — a PLAYER's protection from everything (The One Ring). The
+  // duration is part of the match: "until your next turn" is the only one
+  // the stamp knows how to end.
+  {
+    re: /^you (?:gain|have) protection from everything until your next turn\.?$/i,
+    build: () => ({ kind: 'playerProtection', who: 'you' })
+  },
+  // 0.8.4 S18 — phasing. "All permanents you control phase out" (Teferi's
+  // Protection), "up to one target creature phases out" (Talon Gates of
+  // Madara), and "It phases out" (Slip Out the Back) — the last aims at the
+  // sentence before it, the way "it gains haste" does.
+  { re: /^all permanents you control phase out\.?$/i, build: () => ({ kind: 'phaseOut', all: 'you' }) },
+  {
+    re: /^(up to one )?target ((?:nonland |another )?(?:creature|artifact|enchantment|permanent|land)(?: you control| you don'?t control| an opponent controls)?) phases out\.?$/i,
+    build: (m) => ({ kind: 'phaseOut', target: `target ${m[2]}`, ...(m[1] ? { upTo: 1 } : {}) })
+  },
+  { re: /^it phases out\.?$/i, build: () => ({ kind: 'phaseOutIt' }) },
+
   // 0.7.13 — "Target player gains N life" (Titan of Industry mode 1).
   //
   // TWO things here are load-bearing and neither is obvious.
@@ -3279,6 +3306,25 @@ const parseControlCondition = (text) => {
     const n = toCount(m[1]);
     return n === null || n === 'X' ? null : { filter: m[2], min: n, another: false };
   }
+  // 0.8.4 S18 — two counts the shared vocabulary (statics.js
+  // parseCountPhrase) expresses and the plain arm above cannot:
+  //   "eight or more artifacts with the same name as one another"   (Mechanized Production)
+  //   "four or more creatures named Biovisionary"                   (Biovisionary)
+  // Each becomes a threshold over a count descriptor, evaluated by the one
+  // evaluator every other count goes through. Ahead of the compound guard:
+  // a card NAME may carry "and" or "or".
+  const sameName = t.match(new RegExp(`^${COUNT_RE} or more ([\\w']+) with the same name as one another$`, 'i'));
+  if (sameName) {
+    const n = toCount(sameName[1]);
+    const count = parseCountPhrase(`${sameName[2]} you control with the same name as one another`);
+    return n === null || n === 'X' || !count ? null : { kind: 'countAtLeast', count, min: n, phrase: t };
+  }
+  const named = t.match(new RegExp(`^${COUNT_RE} or more ([\\w']+) named (.+)$`, 'i'));
+  if (named) {
+    const n = toCount(named[1]);
+    const count = parseCountPhrase(`${named[2]} named ${named[3]} you control`);
+    return n === null || n === 'X' || !count ? null : { kind: 'countAtLeast', count, min: n, phrase: t };
+  }
 
   // A genuine compound ("a Swamp or a Forest", "an artifact and a creature")
   // is beyond this, and a half-read condition fires an effect that should not
@@ -3633,6 +3679,28 @@ export const canCastFree = (card, state, controller) => {
  * battlefield whose type line mentions the filter word, which covers both card
  * types ("artifact") and creature subtypes ("Elf").
  */
+/**
+ * 0.8.4 S18 — the words for a condition that did not hold, shared by the
+ * emit-time log and the applier's live CONDITIONAL so the two cannot drift.
+ */
+export const conditionDescription = (condition) => {
+  if (!condition) return 'condition';
+  if (condition.kind === 'graveyardCount') {
+    return `${condition.min}+ cards in ${condition.who === 'opponent' ? "an opponent's" : 'your'} graveyard`;
+  }
+  if (condition.kind === 'castSelf') return 'it was not cast';
+  if (condition.kind === 'countAtLeast') return condition.phrase;
+  if (condition.kind === 'selfTapped') return 'it is tapped';
+  if (condition.kind === 'lifeLost') return `an opponent lost ${condition.min}+ life this turn`;
+  if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
+  if (condition.kind === 'totalPower') return `total power ${condition.min}+`;
+  return `${condition.min ?? 1}+ ${condition.filter}${condition.another ? ', another' : ''}`;
+};
+
+// The atoms that put a token on the battlefield — the one thing a
+// same-ability conditional printed after them counts (Mechanized Production).
+const MINT_ATOM_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken'];
+
 export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
   // 0.8.0 S7 — the source's own tapped state, read off the LIVE permanent
@@ -3692,6 +3760,24 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
       .filter(c => String(c.typeLine || '').toLowerCase().includes('creature'))
       .reduce((n, c) => n + (effectiveStats(state, c).power || 0), 0);
     return total >= (condition.min ?? 1);
+  }
+  // 0.8.4 S18 — "if you cast it" (The One Ring): the `wasCast` stamp the
+  // entry funnel writes, read off the LIVE permanent when the board is here
+  // (the trigger's subject is the entering object and carries it too). A
+  // permanent with no stamp at all was not cast — narrowing.
+  if (condition.kind === 'castSelf') {
+    const live = state
+      ? [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+        .find(c => c.instanceId === sourceCard?.instanceId)
+      : null;
+    return !!(live || sourceCard)?.wasCast;
+  }
+  // 0.8.4 S18 — a threshold over a shared-vocabulary count (Mechanized
+  // Production's same-name artifacts, Biovisionary's named creatures). An
+  // unknowable count (null) is unmet, never met.
+  if (condition.kind === 'countAtLeast') {
+    const n = evaluateCount(condition.count, state, controller, { selfId: sourceCard?.instanceId || null });
+    return n !== null && n >= (condition.min ?? 1);
   }
   const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
   const want = String(condition.filter || '').toLowerCase();
@@ -3795,6 +3881,30 @@ const parseSentence = (sentence, depth = 0) => {
   // 0.8.0 S7 — "if this artifact is tapped, it deals 1 damage to you" (Mana
   // Vault): an intervening-if on the source's own tapped state, read LIVE at
   // resolution like every other condition here.
+  // 0.8.4 S18 — "if you cast it, …" (The One Ring's "When The One Ring
+  // enters, if you cast it, you gain protection from everything until your
+  // next turn"): an intervening-if on how the permanent ENTERED, read off
+  // the `wasCast` stamp enterBattlefield writes from the stack-resolution
+  // entry sites and nowhere else.
+  const castSelf = sentence.match(/^if you cast it,\s*(.+)$/i);
+  if (castSelf) {
+    const then = parseSentence(deconjugate(castSelf[1].trim()), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'castSelf' }, then, raw: sentence }];
+  }
+  // 0.8.4 S18 — Teferi's Protection's first sentence, in both its Oracle
+  // wordings. Read WHOLE: the life lock and the protection share one stamp,
+  // and the phase-out of the older wording is its own atom. A sentence that
+  // says less than either form is not this sentence.
+  if (/^until your next turn, your life total can'?t change and you (?:gain|have) protection from everything\.?$/i.test(sentence)) {
+    return [{ kind: 'playerProtection', who: 'you', lifeLock: true, raw: sentence }];
+  }
+  if (/^until your next turn, you (?:gain|have) protection from everything and all permanents you control phase out\.?$/i.test(sentence)) {
+    return [
+      { kind: 'playerProtection', who: 'you', raw: sentence },
+      { kind: 'phaseOut', all: 'you', raw: sentence }
+    ];
+  }
   const selfTapped = sentence.match(/^if (?:this (?:artifact|creature|permanent|land)|it) is tapped,\s*(.+)$/i);
   if (selfTapped) {
     const then = parseSentence(deconjugate(selfTapped[1].trim()), depth + 1);
@@ -4946,6 +5056,22 @@ const classifyClause = (clause, card, index) => {
   }
 
   // Everything else is spell text / an unreadable clause.
+  // 0.8.4 S18 — "Exile Teferi's Protection." on an instant or sorcery: the
+  // spell's own disposal, by name or as "this spell". Only a non-permanent
+  // card can say it of itself as an EFFECT; on a permanent the same words
+  // are a cost (parseCostAtoms's exileSelf) or an effect on the permanent.
+  {
+    const tl = String(card?.typeLine || '').toLowerCase();
+    const selfExile = clause.trim().replace(/\.$/, '').match(/^exile (this spell|~|.+)$/i);
+    const said = String(selfExile?.[1] || '').toLowerCase().replace(/[‘’]/g, "'");
+    if (/\binstant\b|\bsorcery\b/.test(tl) && selfExile &&
+        (/^(this spell|~)$/.test(said) || (name(card) && said === name(card).toLowerCase().replace(/[‘’]/g, "'")))) {
+      return {
+        ...base, kind: 'spell', costs: [], effects: [{ kind: 'exileSelfSpell', raw: clause }],
+        timing: null, targetSpec: null, confidence: 'parsed'
+      };
+    }
+  }
   const effects = parseEffectAtoms(clause);
   return {
     ...base, kind: 'spell', costs: [], effects, timing: null, targetSpec: null,
@@ -5755,6 +5881,9 @@ const TARGETING_KINDS = {
   // the two are separate questions, and the activation ask-flow must gather the
   // target before a cost is paid (CR 601.2c) whoever ends up executing it.
   resultTuckTarget: specFor,
+  // 0.8.4 S18 — "up to one target creature phases out" (Talon Gates of
+  // Madara). The emitter refuses an unaimed atom, so this is the P4 case.
+  phaseOut: specFor,
   // 0.6.3 H7a — `damage` was ADDED here and then TAKEN BACK OUT. Measured over
   // the 710-card corpus, adding it delivered exactly ONE new working effect and
   // that effect was a bug: Rip Apart's "target creature or planeswalker" became
@@ -7245,7 +7374,28 @@ export const toMutations = (ability, ctx = {}) => {
     return typeof mv === 'number' && Number.isFinite(mv) ? mv : null;
   };
 
+  // 0.8.4 S18 — a player with protection from everything can't be targeted
+  // (CR 702.16h). Two players: "target opponent" is the one opponent, and
+  // an atom printed with that phrase aims at nobody while they are
+  // protected — refused out loud, so a drain that did nothing is not
+  // mistaken for a drain nobody understood. "Target player" atoms this
+  // engine aims at the opponent by default are treated the same; the
+  // caster re-aiming at themself is a session this engine does not hold.
+  const refusedByProtection = (e) => {
+    if (!state || !e || e.kind === 'conditional') return false;
+    const raw = String(e.raw || '');
+    const aimsOpponent = /\btarget opponent\b/i.test(raw) ||
+      (/\btarget player\b/i.test(raw) && e.who === 'opponent');
+    if (!aimsOpponent || !isPlayerProtected(state, opponent)) return false;
+    out.push({
+      type: 'LOG_MESSAGE',
+      message: `${sourceCard?.name || 'This ability'}: ${opponent.toUpperCase()} has protection from everything and can't be targeted — no effect.`
+    });
+    return true;
+  };
+
   const emit = (atoms) => atoms.forEach((e, idx, effects) => {
+    if (refusedByProtection(e)) return;
     switch (e.kind) {
       // 0.3.3 U4 — board conditionals. Evaluated HERE because this is the
       // moment of resolution and `state` is the board as it stands; a
@@ -7257,6 +7407,26 @@ export const toMutations = (ability, ctx = {}) => {
       // other Elf in play.
       case 'conditional':
         if (!state) break; // condition unknowable — say nothing
+        // 0.8.4 S18 — "create a token that's a copy of enchanted artifact.
+        // THEN if you control eight or more artifacts with the same name as
+        // one another, you win the game" (Mechanized Production): a
+        // conditional printed AFTER a mint in the same ability counts the
+        // token the mint just made. `state` here is the board before any
+        // of this ability's mutations apply, so the check is handed to the
+        // applier as a CONDITIONAL it evaluates live, with the consequence
+        // computed now (the consequence itself reads nothing the mint
+        // changes). Every other conditional stays as it was — read here.
+        if (idx > 0 && effects.slice(0, idx).some(a => MINT_ATOM_KINDS.includes(a.kind))) {
+          const thenMuts = toMutations({ effects: e.then || [] }, ctx);
+          if (thenMuts.length > 0) {
+            out.push({
+              type: 'CONDITIONAL', condition: e.condition, controller,
+              sourceCardId: sourceCard?.instanceId ?? null, sourceName: sourceCard?.name ?? null,
+              then: thenMuts
+            });
+          }
+          break;
+        }
         if (evaluateCondition(state, e.condition, controller, sourceCard)) {
           emit(e.then || []);
         } else {
@@ -7269,9 +7439,7 @@ export const toMutations = (ability, ctx = {}) => {
           // understand".
           out.push({
             type: 'LOG_MESSAGE',
-            message: `${sourceCard?.name || 'This ability'}: condition not met (${e.condition?.kind === 'graveyardCount'
-              ? `${e.condition.min}+ cards in ${e.condition.who === 'opponent' ? "an opponent's" : 'your'} graveyard`
-              : `${e.condition?.min ?? 1}+ ${e.condition?.filter}${e.condition?.another ? ', another' : ''}`}) — no effect.`
+            message: `${sourceCard?.name || 'This ability'}: condition not met (${conditionDescription(e.condition)}) — no effect.`
           });
         }
         break;
@@ -8284,6 +8452,39 @@ export const toMutations = (ability, ctx = {}) => {
       }
       // Consumed by the atom above; on its own it names no permanents.
       case 'skipNextUntap':
+        break;
+
+      // 0.8.4 S18 — winning and losing (Mechanized Production, Hellkite
+      // Tyrant, Biovisionary). Emitted even with no state: the applier is
+      // where the game ends, and the probe only asks whether this emits.
+      case 'winGame':
+        out.push({ type: 'WIN_GAME', winner: controller, sourceName: sourceCard?.name });
+        break;
+      case 'loseGame':
+        out.push({ type: 'LOSE_GAME', loser: e.who === 'opponent' ? opponent : controller, sourceName: sourceCard?.name });
+        break;
+      // 0.8.4 S18 — a player's protection from everything until their next
+      // turn (The One Ring), with Teferi's Protection's life lock riding it.
+      case 'playerProtection':
+        out.push({
+          type: 'GRANT_PLAYER_PROTECTION', side: controller, everything: true,
+          ...(e.lifeLock ? { lifeLock: true } : {}), sourceName: sourceCard?.name
+        });
+        break;
+      // 0.8.4 S18 — phasing. "All permanents you control" names the side;
+      // a targeted form needs its target (an unaimed one emits nothing, the
+      // ADD_COUNTER rule); "It phases out" is the sentence before it's target.
+      case 'phaseOut':
+        if (e.all) out.push({ type: 'PHASE_OUT', all: controller, sourceName: sourceCard?.name });
+        else if (targetId) out.push({ type: 'PHASE_OUT', cardIds: targetIds.length > 0 ? targetIds : [targetId], sourceName: sourceCard?.name });
+        break;
+      case 'phaseOutIt':
+        if (targetId) out.push({ type: 'PHASE_OUT', cardIds: [targetId], sourceName: sourceCard?.name });
+        break;
+      // 0.8.4 S18 — "Exile Teferi's Protection": the spell exiles itself as
+      // it finishes resolving; the applier's disposal fallback reads it.
+      case 'exileSelfSpell':
+        out.push({ type: 'EXILE_RESOLVING_SPELL' });
         break;
 
       // 0.6.7 M3 — the amount comes from the turn tracker, not from the card.
