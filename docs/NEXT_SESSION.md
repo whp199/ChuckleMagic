@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-02 at v0.8.2 "Riders".**
+**Written 2026-09-02 at v0.8.3 "Copies".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -19,11 +19,16 @@ npm test && npm run lint && npm run build
 ```
 
 **Baseline to beat:** merged **267**/310 cards (86.1%) · **466**/577 abilities
-(80.8%); presets **423**/553 cards · **758**/1015 abilities; top-1000
-**723**/1000 cards · **1295**/1781 abilities. Suite: **3311 + 1 expected
-fail, 238 files**. Lint: 0 errors, 3 standing warnings. Measured after S14,
+(80.8%); presets **424**/553 cards · **759**/1015 abilities; top-1000
+**729**/1000 cards · **1303**/1781 abilities. Suite: **3318 + 1 expected
+fail, 239 files**. Lint: 0 errors, 3 standing warnings. Measured after S15,
 not recalled. **Diff per card** against the JSON you saved before touching
 anything — the headline numbers hide a regression behind a gain.
+
+**What 0.8.3 shipped:** clones that enter as a copy (through the entry funnel,
+the player asked before the card arrives), the Enduring cycle, the beginning
+of combat as a phase event — `docs/milestones/copies-0803.md`. A reported
+Esix/ward interaction was a ruling: a choice is not a target.
 
 **What 0.8.2 shipped:** board-sized mana (Nykthos, Three Tree City, Faeburrow),
 tap riders (City of Brass, Forbidden Orchard), the Wild Growth bonus, the

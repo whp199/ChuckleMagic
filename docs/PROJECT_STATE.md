@@ -29,12 +29,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3311 passed** + 1 expected-fail, 238 files (measured 2026-09-02 on the 0.8.2 tree, not recalled) |
+| `npm test` | **3318 passed** + 1 expected-fail, 239 files (measured 2026-09-02 on the 0.8.3 tree, not recalled) |
 | `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **267/310 cards (86.1%) · 466/577 abilities (80.8%)** |
-| `coverage-report --presets` (the seven shipping decks) | **423/553 cards · 758/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 63/82, Mind Flayarrrs 54/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **723/1000 cards (72.3%) · 1295/1781 abilities (72.7%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report --presets` (the seven shipping decks) | **424/553 cards · 759/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 64/82, Mind Flayarrrs 54/82, Forces 59/83 |
+| `coverage-report --top 2000` (play-rate corpus) | **729/1000 cards (72.9%) · 1303/1781 abilities (73.2%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -2133,6 +2133,23 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2am. 0.8.3 — "Copies" — SHIPPED 2026-09-02 (v0.8.3)
+
+Record in `docs/milestones/copies-0803.md`, prefix S15. A reported Esix/ward
+interaction that was a ruling (a choice is not a target); clones that enter
+as a copy through the entry funnel (Phyrexian Metamorph, Spark Double,
+Mockingbird, Sculpting Steel, Callidus Assassin); the Enduring cycle's
+return as an enchantment; the beginning of combat as a phase event (Helm
+of the Host, Innkeeper's Talent, Loyal Apprentice).
+
+### The rules this release adds
+
+- A choice is not a target; ward is owed only to a target.
+- A clone decides before it arrives; the entering card waits in the request.
+- A returned permanent's type line is what it returns as.
+
+---
+
 ## 2al. 0.8.2 — "Riders" — SHIPPED 2026-09-02 (v0.8.2)
 
 Record in `docs/milestones/riders-0802.md`, prefixes S13–S14. **S13** mana
@@ -2419,6 +2436,14 @@ time to find.
    through a permission the author does not hold.
 
 ## 5. Roadmap
+
+**0.8.3 "Copies" — SHIPPED 2026-09-02. Record in `docs/milestones/copies-0803.md`,
+prefix S15.** Clones, the Enduring cycle, the beginning of combat. Top-1000
+723 → 729 cards. Next clusters: token copies of a target (The Fire Crystal,
+with its delayed sacrifice), Mechanized Production's win condition,
+"becomes a copy" lands (Thespian's Stage), copy-that-spell (Dualcaster
+Mage, Reflections of Littjara), The One Ring's protection line, Cursed
+Mirror's until-end-of-turn copy; then the seat model.
 
 **0.8.2 "Riders" — SHIPPED 2026-09-02. Record in `docs/milestones/riders-0802.md`,
 prefixes S13–S14.** Board-sized mana, tap riders, the Wild Growth bonus,

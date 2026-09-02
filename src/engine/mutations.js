@@ -1523,7 +1523,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             type: 'cardPick', zone: 'playerBattlefield', zones: ['playerBattlefield', 'aiBattlefield'],
             candidateIds: candidates.map(c => c.instanceId), count: 1, min: 0,
             action: 'esixCopy', pickId: generateInstanceId('esix'),
-            label: `choose a creature to copy — ${count} token ${plural} of it instead of ${count} "${original.name || 'Token'}" (Cancel keeps the printed tokens)`,
+            // 0.8.3 — said in the prompt because it was asked: this is a
+            // CHOICE, not a target (CR 702.21a), so ward is never owed here.
+            label: `choose a creature to copy — ${count} token ${plural} of it instead of ${count} "${original.name || 'Token'}" (a choice, not a target: ward does not apply; Cancel keeps the printed tokens)`,
             sourceCardName: esix.name,
             rider: { original }
           };
