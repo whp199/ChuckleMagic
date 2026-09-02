@@ -68,6 +68,10 @@ describe('S16 — The Fire Crystal: a copy of your own creature, sacrificed at t
     expect(end.state.logHistory.some(l => /\[Delayed\] "Bear" is sacrificed at the beginning of the end step/.test(l))).toBe(true);
     // a token: it dissolves rather than reaching a graveyard
     expect(end.state.playerGraveyard).toEqual([]);
+    // S16 fix — served ONCE: the rider is not a triggered ability of the
+    // crystal, so no phantom "End Step Trigger" is pushed for the enactor
+    expect(end.state.stack).toEqual([]);
+    expect(end.stacked).toEqual([]);
   });
 
   it('minted during an end step, the token lives until the FOLLOWING end step, on either side\'s turn', () => {
@@ -216,5 +220,84 @@ describe('S16 — the activation end to end: the stack item, the rung, the valid
     expect(wrong.reason).toMatch(/wrong side/);
     const own = validateAiAction(s, { type: 'ACTIVATE_ABILITY', cardId: 'ai_crystal', abilityId: act.id, targetCardId: 'ai_ogre' });
     expect(own.ok).toBe(true);
+  });
+});
+
+describe('S16 fix — the rider is not a trigger of the crystal; the token\'s own trigger; the copy at rest', () => {
+  it('The Fire Crystal owns no end-step trigger: nothing is pushed at its controller\'s end step, token or no token', () => {
+    const s = base({ currentPhase: 'end', playerBattlefield: [crystal(), bear()], aiBattlefield: [ogre()] });
+    const end = fireUpkeepEndTriggers(s, 'endStep', 'player', ctx);
+    expect(end.state.stack).toEqual([]);
+    expect(end.stacked).toEqual([]);
+    expect(end.fired).toEqual([]);
+    expect(end.state.logHistory.filter(l => /end-step trigger/.test(l))).toEqual([]);
+    // the same wording inside an unreadable ability is a delayed trigger too,
+    // never the permanent's own — Nezahal's return, Flickerwisp's
+    const nezahal = card('p_nez', 'Nezahal, Primal Tide', 'Legendary Creature — Elder Dinosaur',
+      "This spell can't be countered.\nYou have no maximum hand size.\nWhenever an opponent casts a noncreature spell, draw a card.\nDiscard three cards: Exile Nezahal. Return it to the battlefield tapped under its owner's control at the beginning of the next end step.",
+      { power: '7', toughness: '7' });
+    const wisp = card('p_wisp', 'Flickerwisp', 'Creature — Elemental',
+      "Flying\nWhen this creature enters, exile another target permanent. Return that card to the battlefield under its owner's control at the beginning of the next end step.",
+      { power: '3', toughness: '1' });
+    const quiet = fireUpkeepEndTriggers(base({ currentPhase: 'end', playerBattlefield: [nezahal, wisp] }), 'endStep', 'player', ctx);
+    expect(quiet.state.stack).toEqual([]);
+    expect(quiet.stacked).toEqual([]);
+    // "the end step" WITHOUT "next" is still a printed trigger (Ball Lightning)
+    const bolt = card('p_bl', 'Ball Lightning', 'Creature — Elemental', 'Trample\nHaste\nAt the beginning of the end step, sacrifice Ball Lightning.', { power: '6', toughness: '1' });
+    const loud = fireUpkeepEndTriggers(base({ currentPhase: 'end', playerBattlefield: [bolt] }), 'endStep', 'player', ctx);
+    expect([...loud.fired, ...loud.stacked]).toContain('Ball Lightning');
+  });
+
+  it('a token copy of a creature with its own end-step trigger: the trigger fires, THEN the delayed sacrifice takes the token', () => {
+    const sage = card('p_sage', 'Sage', 'Creature — Human Wizard', 'At the beginning of your end step, draw a card.', { power: '1', toughness: '1', cmc: 2 });
+    const lib = ['l1', 'l2', 'l3'].map(id => card(id, `Card ${id}`, 'Instant', ''));
+    const s = base({ playerBattlefield: [crystal(), sage], playerLibrary: lib });
+    const muts = toMutations(activated(crystal()), { controller: 'player', sourceCard: crystal(), targetId: 'p_sage', state: s });
+    const after = applyMutations(s, muts, 'player', ctx);
+    const token = after.playerBattlefield.find(c => c.isToken);
+    expect(token).toMatchObject({ name: 'Sage', atNextEndStep: { action: 'sacrifice', after: null } });
+    const end = fireUpkeepEndTriggers({ ...after, currentPhase: 'end' }, 'endStep', 'player', ctx);
+    // both the Sage and its copy drew — the copy was on the battlefield when
+    // the step began (CR 603.3b) — and only then was it sacrificed
+    expect(end.state.playerHand.length).toBe(2);
+    expect(end.state.playerLibrary.length).toBe(1);
+    expect(end.state.playerBattlefield.some(c => c.isToken)).toBe(false);
+    expect(end.state.playerBattlefield.find(c => c.instanceId === 'p_sage')).toBeTruthy();
+    expect(end.state.stack).toEqual([]);
+    const drawAt = end.state.logHistory.findIndex(l => /draw/i.test(l) && !/\[Delayed\]/.test(l));
+    const sweepAt = end.state.logHistory.findIndex(l => /\[Delayed\] "Sage" is sacrificed/.test(l));
+    expect(drawAt).toBeGreaterThanOrEqual(0);
+    expect(sweepAt).toBeGreaterThan(drawAt);
+  });
+
+  it('a Cursed Mirror that is a copy leaves the battlefield as the mirror, at once, while the death is a creature\'s', () => {
+    const mirror = card('ai_mirror', 'Cursed Mirror', 'Artifact', CURSED_MIRROR,
+      { manaCost: '{3}', cmc: 3, color: '', colors: [], keywords: [], imageUrl: 'mirror.jpg' });
+    const titan = card('p_titan', 'Grave Titan', 'Creature — Giant', 'Deathtouch\nWhenever Grave Titan enters or attacks, create two 2/2 black Zombie creature tokens.',
+      { power: '6', toughness: '6', cmc: 6, manaCost: '{4}{B}{B}', color: 'B', colors: ['B'], keywords: ['Deathtouch'], imageUrl: 'titan.jpg' });
+    const artist = card('ai_artist', 'Mourner', 'Creature — Human', 'Whenever a creature you control dies, you gain 1 life.', { power: '1', toughness: '1' });
+    const s = base({ playerBattlefield: [titan], aiBattlefield: [artist] });
+    const entered = enterBattlefield(s, mirror, 'ai', ctx);
+    expect(entered.aiBattlefield.find(c => c.instanceId === 'ai_mirror')).toMatchObject({ name: 'Grave Titan', temporaryCopy: true });
+    // destroyed mid-turn: the graveyard holds Cursed Mirror, not a Grave Titan
+    const died = applyMutations(entered, [{ type: 'MOVE_CARD', cardId: 'ai_mirror', to: 'graveyard' }], 'ai', ctx);
+    expect(died.aiGraveyard.length).toBe(1);
+    const atRest = died.aiGraveyard[0];
+    expect(atRest).toMatchObject({ instanceId: 'ai_mirror', name: 'Cursed Mirror', typeLine: 'Artifact', rulesText: CURSED_MIRROR, manaCost: '{3}', cmc: 3, color: '', imageUrl: 'mirror.jpg', keywords: [] });
+    expect(atRest.power).toBeUndefined();
+    expect(Object.keys(atRest).filter(k => /^original|^temporaryCopy$|^cloneOf$/.test(k))).toEqual([]);
+    expect(died.playerGraveyard).toEqual([]);
+    expect(died.logHistory.some(l => /\[Copy\] "Grave Titan" leaves the battlefield and is "Cursed Mirror" again/.test(l))).toBe(true);
+    // ... but what died was a creature (CR 603.10a): the dies listener saw a Titan
+    expect(died.aiLife).toBe(41);
+    // bounced instead: a Cursed Mirror in hand
+    const bounced = applyMutations(entered, [{ type: 'MOVE_CARD', cardId: 'ai_mirror', to: 'hand' }], 'ai', ctx);
+    expect(bounced.aiHand.map(c => [c.name, c.typeLine, c.temporaryCopy])).toEqual([['Cursed Mirror', 'Artifact', undefined]]);
+    // exiled: the same
+    const exiled = applyMutations(entered, [{ type: 'MOVE_CARD', cardId: 'ai_mirror', to: 'exile' }], 'ai', ctx);
+    expect(exiled.aiExile.map(c => [c.name, c.typeLine])).toEqual([['Cursed Mirror', 'Artifact']]);
+    // a permanent still ON the battlefield is untouched by a neighbour's death
+    const other = applyMutations(entered, [{ type: 'MOVE_CARD', cardId: 'ai_artist', to: 'graveyard' }], 'ai', ctx);
+    expect(other.aiBattlefield.find(c => c.instanceId === 'ai_mirror')).toMatchObject({ name: 'Grave Titan', temporaryCopy: true });
   });
 });

@@ -32,6 +32,8 @@ import { normalizeCounters, getStats, hasKeyword } from '../services/rules';
 // sba.js, and sba.js imports this file. See priorityCore.js's header.
 import { afterStackPush } from './priorityCore';
 import { applyMutations, sweepAtNextEndStep } from './mutations';
+// 0.8.4 S16 fix — the leaf that owns until-end-of-turn residue; imports nothing.
+import { restoreDepartedCopy } from './temporary';
 import {
   isLand, isShockLand, isCheckLand, isRevealLand, isKarooLand,
   isScryLand, isSurveilLand, isFetchLand
@@ -175,7 +177,16 @@ const observesEtb = (listener, listenerController, event) => {
  * One funnel, one invariant: if a permanent left, both questions were asked.
  */
 export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveyard = true } = {}) => {
-  let updated = state;
+  // 0.8.4 S16 fix — an until-end-of-turn copy (Cursed Mirror) is the printed
+  // card again in the zone it just landed in (CR 400.7; temporary.js
+  // restoreDepartedCopy has the reasoning). Here because this IS the one
+  // departure funnel, the six sites that place a card and call it included;
+  // the events below still name the copy that left (CR 603.10a).
+  const departed = restoreDepartedCopy(state, card);
+  let updated = departed.restored
+    ? { ...departed.state, logHistory: [...(departed.state.logHistory || []),
+      `[Copy] "${card.name}" leaves the battlefield and is "${departed.restored.name}" again.`] }
+    : state;
   const fired = [];
   const stacked = [];
   if (toGraveyard) {
@@ -625,7 +636,19 @@ const removeVanishCounters = (state, controller) => {
   return updated;
 };
 
-const END_STEP_RE = /at the beginning of (your|each|the|enchanted player's)[^.]*?end step/i;
+// 0.8.4 S16 fix — "at the beginning of the NEXT end step" is never a
+// triggered ability of the permanent that prints it: it is the wording of a
+// DELAYED trigger (CR 603.7), created when the spell or ability carrying it
+// resolves, about the object that ability named ("Sacrifice it at the
+// beginning of the next end step", The Fire Crystal; "Return that card …",
+// Flickerwisp; Nezahal's own return). Reading it as the permanent's trigger
+// pushed a "The Fire Crystal End Step Trigger" carrying the WHOLE card text
+// at every one of its controller's end steps, token or no token — and once
+// the engine served the sentence itself (mutations.js sweepAtNextEndStep)
+// that phantom asked the enactor to serve it a second time. "The end step"
+// with no "next" stays: Ball Lightning's "At the beginning of the end step,
+// sacrifice ~" is a printed trigger.
+const END_STEP_RE = /at the beginning of (?!the next\b)(your|each|the|enchanted player's)[^.]*?end step/i;
 
 /**
  * 0.7.7 I2 — the end-step scan, with reminder text held at arm's length.
@@ -1433,17 +1456,6 @@ export const emitEvent = (state, event, ctx = {}) => {
     return { state: updated, fired, stacked };
   }
 
-  // 0.8.4 S16 — the delayed triggers due at the beginning of this end step
-  // ("Sacrifice it at the beginning of the next end step", The Fire Crystal's
-  // token) are consumed on the SAME path that fires the printed end-step
-  // triggers, before the scan reads the board: a token sacrificed here is
-  // not on it. Both battlefields; the sweep decides what is due.
-  if (event.type === 'endStep') {
-    const swept = sweepAtNextEndStep(updated, ctx);
-    updated = swept.state;
-    fired.push(...swept.names);
-  }
-
   // 'scan': registry entries fire once with copies=n; each oracle-matched
   // unknown permanent gets its own stack trigger. `field` here reads from
   // `updated` so a preScan (vanishing) that already removed a permanent
@@ -1591,6 +1603,30 @@ export const emitEvent = (state, event, ctx = {}) => {
       };
       stacked.push(...names);
     }
+  }
+
+  // 0.8.4 S16 — the delayed triggers due at the beginning of this end step
+  // ("Sacrifice it at the beginning of the next end step", The Fire Crystal's
+  // token) are consumed on the SAME path that fires the printed end-step
+  // triggers, so they run on every path that begins the step — the funnel, a
+  // scenario, a test — and never twice. Both battlefields; the sweep decides
+  // what is due.
+  //
+  // S16 fix — AFTER the printed triggers, not before. A token copy of a
+  // creature with its own beginning-of-end-step trigger triggers at the same
+  // moment its delayed sacrifice does (CR 603.3b: both go on the stack, and
+  // the controller orders them). This engine resolves compiled triggers as
+  // it finds them rather than through the stack, so the order it picks is
+  // the one the controller would: the token's own trigger first, while the
+  // token is still there to have it, the sacrifice last. Sweeping first
+  // removed the token before the scan ever saw it, and its trigger never
+  // fired at all. The one thing the choice cannot give: an unreadable
+  // trigger of the token is handed to the enactor as a stack item, and the
+  // token is gone by the time that item resolves.
+  if (event.type === 'endStep') {
+    const swept = sweepAtNextEndStep(updated, ctx);
+    updated = swept.state;
+    fired.push(...swept.names);
   }
 
   return { state: updated, fired, stacked };

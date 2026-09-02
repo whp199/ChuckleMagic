@@ -141,3 +141,44 @@ export const stripUntilEndOfTurn = (card) => {
   UNTIL_EOT_FLAGS.forEach(f => { delete clean[f]; });
   return clean;
 };
+
+/**
+ * 0.8.4 S16 fix — an until-end-of-turn copy that LEAVES the battlefield is
+ * the printed card again in its new zone, at once.
+ *
+ * CR 400.7: the object in the new zone is a new object, and the copy effect
+ * ended with the old one — the Cursed Mirror ruling says as much: in a
+ * graveyard, in a hand, in exile, it is just Cursed Mirror. The 0.7.10 sweep
+ * (services/gameEngine.js) restores every zone at end of turn and was the
+ * deliberate ONE answer for P/T and type residue, whose cost off the
+ * battlefield is a wrong number for the rest of the turn. A copy is a whole
+ * different CARD: left to the sweep, a Mirror-as-Grave-Titan that died
+ * mid-turn sat in the graveyard as a Grave Titan — a creature card every
+ * "return target creature card from your graveyard" offered, a Titan in the
+ * hand if bounced — until cleanup. So the copy alone is torn down at the
+ * departure funnel (events.js emitPermanentLeft), through the SAME shared
+ * teardown, by the card's instanceId in whichever zone it landed. The `dies`
+ * and `leavesBattlefield` events still name the copy: a leaves-the-battlefield
+ * trigger looks back at the object as it last was (CR 603.10a), and a Titan
+ * died.
+ *
+ * Returns { state, restored } — `restored` is the card at rest, or null when
+ * nothing was a temporary copy. The battlefields are not searched: a copy
+ * still ON the battlefield is still a copy.
+ */
+export const restoreDepartedCopy = (state, card) => {
+  if (!card?.temporaryCopy || !card.instanceId) return { state, restored: null };
+  const zones = ['playerHand', 'aiHand', 'playerGraveyard', 'aiGraveyard',
+    'playerExile', 'aiExile', 'playerLibrary', 'aiLibrary'];
+  for (const zone of zones) {
+    const list = state?.[zone];
+    if (!Array.isArray(list)) continue;
+    const at = list.findIndex(c => c?.instanceId === card.instanceId && c.temporaryCopy);
+    if (at === -1) continue;
+    const restored = stripUntilEndOfTurn(list[at]);
+    const next = [...list];
+    next[at] = restored;
+    return { state: { ...state, [zone]: next }, restored };
+  }
+  return { state, restored: null };
+};

@@ -144,11 +144,14 @@ export const fireUpkeepEndTriggers = (state, event, controller, ctx = {}) =>
  * one. Both battlefields, whoever's turn it is: the trigger belongs to the
  * permanent, not to the active player.
  *
- * Called by the end-step event (events.js emitEvent) BEFORE the printed
- * end-step triggers are scanned, so it runs on every path that fires them
- * — the step funnel, a scenario, a test — and never twice per step (the
- * funnel latches the event). Through the one applier so a sacrificed token
- * dissolves, `dies` fires and state-based actions settle.
+ * Called by the end-step event (events.js emitEvent) AFTER the printed
+ * end-step triggers have fired — the token's own trigger, if the creature
+ * it copies has one, is resolved while the token is still there to have it
+ * (CR 603.3b, the controller's ordering; the note at the call site) — so it
+ * runs on every path that fires them — the step funnel, a scenario, a test
+ * — and never twice per step (the funnel latches the event). Through the
+ * one applier so a sacrificed token dissolves, `dies` fires and state-based
+ * actions settle.
  * Returns { state, names }.
  */
 export const sweepAtNextEndStep = (state, ctx = {}) => {
