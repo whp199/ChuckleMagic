@@ -1030,6 +1030,10 @@ const analyseCards = (label, rawCards, engine, { ordered = false, cardCount = nu
     stats.abilityServed += per.served;
     stats.perCard.push({
       name: card.name,
+      // 0.9.0 W0 0C — the card-level verdict beside the per-ability one, so
+      // coverage-diff.mjs can name a per-CARD regression: the JSON otherwise
+      // carries bucket COUNTS only, and a count cannot say which card moved.
+      bucket,
       served: per.served,
       total: per.total,
       by: per.rows.map(r => r.served ? (r.by || 'served') : `DEAD:${r.by || '-'}`)

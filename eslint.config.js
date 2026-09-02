@@ -26,4 +26,13 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
+  // scripts/ are node ESM (.mjs). Without a block naming them `eslint .`
+  // parsed them with NO rules at all — "lint covers the scripts" was
+  // vacuous — and the browser globals above would flag `process` in every
+  // one. Node globals, the recommended rules, nothing React.
+  {
+    files: ['scripts/**/*.mjs'],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: { ...globals.node } },
+  },
 ])

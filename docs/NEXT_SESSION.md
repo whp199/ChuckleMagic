@@ -56,15 +56,33 @@ table talk between two AIs) and seven coverage clusters (S5–S11). Read
 `docs/milestones/seats-0800.md` first; §2aj of PROJECT_STATE is the short
 form.
 
-**How to drive a two-AI game headless** (the automated playtester): start the
-dev server on 5173 and `google-chrome-stable --headless=new
---remote-debugging-port=9222 --user-data-dir=<scratch>`; set
-`localStorage.ai_config = {"provider":"practice","apiKey":""}` and
-`player_seat_ai = "1"` on the app origin, reload, click the Start button, then
-poll `window.__chuckle.state` — turn, phase, life, the last log lines — and
-dump `window.__chuckleTrace` and `window.__chuckle.do.prompt()` on a stall. A
-practice game finishes in about five minutes. Never `pkill -f` a pattern your
-own shell carries; kill by pid from `ss -ltnp`.
+**How to drive** (the automated playtester — three scripts under `scripts/`,
+committed in 0.9.0 W0 0C; each prints a one-line `RESULT` and exits non-zero
+on failure). Start the dev server (`npm run dev -- --port 5173 --strictPort`)
+and `google-chrome-stable --headless=new --remote-debugging-port=9222
+--user-data-dir=<a fresh scratch dir> --no-first-run --disable-gpu about:blank`
+(`CDP_PORT`/`APP_URL` override the defaults), then:
+
+- `MAX_MS=600000 node scripts/drive-aivai.mjs [--capture] [--dom <file>]` —
+  the two-AI practice game through the real home screen to GAME OVER, one
+  line per state change, the trace and the blocking prompt on a stall;
+  `--capture` writes `window.__chuckle.debug.snapshot()` to
+  `tmp/drives/<stamp>/latest.json` (git-ignored). About five minutes.
+- `node scripts/drive-scenario.mjs --all --out <dir> [--dom]` — the six
+  scenarios in `scripts/drive-scenario.list`, both seats practice AIs, each run
+  until the turn advanced by 2 (or the game ended, 300 loop decisions, 120 s),
+  written as `<scenario>.log` (game log, then `--- trace ---`). Two runs
+  `diff -r` EMPTY; a step's diff against the wave baseline must be empty or
+  exactly the lines its record enumerates — an unexplained line is a misroute.
+- `node scripts/coverage-diff.mjs before.json after.json` — per-card and
+  per-ability regressions and gains between two `coverage-report --json`
+  files; exits 1 on any regression.
+
+**The drivers verify the DEV build**: `window.__chuckle`, `__chuckleTrace` and
+`__chuckleFlags` exist only under `import.meta.env.DEV`. The owner's tagged
+AppImage is verified by the release recipe's CDP checks, never by these
+scripts. Never `pkill -f` a pattern your own shell carries; kill the dev server
+and Chrome by pid from `ss -ltnp`.
 
 **Next, in order (PROJECT_STATE §5):** the seat model. The four-seat
 migration is planned in waves, each wave a set of disjoint work packages

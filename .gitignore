@@ -42,6 +42,10 @@ __pycache__/
 # Scryfall response cache for the diagnostic scripts (scripts/lib/deck-source.mjs)
 /.scryfall-cache/
 
+# What the headless drivers write (scripts/drive-*.mjs): the debug capture at
+# GAME OVER, the deterministic scenario logs, DOM dumps. Per run, never committed.
+/tmp/
+
 # Throwaway analysis scripts. Six of these reached main in 0.7.7 — one-off
 # readers for a user's saved debug log, hardcoding a path into their
 # ~/.config — swept in by `git add -A` and reviewed by nobody. Named so they
