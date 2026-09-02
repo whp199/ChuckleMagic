@@ -44,7 +44,7 @@ import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viabl
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
 import { passPriority, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
 import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES } from '../engine/stops';
-import { record, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog } from '../services/debugLog';
+import { record, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog, snapshot as debugSnapshot } from '../services/debugLog';
 import { saveMatch, clearMatch } from '../services/matchPersistence';
 import { loadScenario, toScenario } from '../services/scenario';
 import { reorderBattlefield, reorderStack } from '../services/reorderBattlefield';
@@ -983,7 +983,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       ownKeys: () => Reflect.ownKeys(devApiRef.current || {}),
       getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true })
     });
-    window.__chuckle = { ...(window.__chuckle || {}), do: delegate };
+    // 0.9.0 W0 0C — the debug capture, reachable headless. `save` DOWNLOADS
+    // in a browser (debugLog.js), which a driver cannot receive; this hands
+    // the same snapshot back as an object, and the drivers write it to
+    // tmp/drives/<run>/latest.json at GAME OVER (`--capture`). Recording is
+    // still gated on the capture toggle (localStorage `debug_capture`), so a
+    // driver that wants entries sets that before the app boots.
+    const debug = {
+      snapshot: (extra = {}) => debugSnapshot({ finalState: summarizeState(gameStateRef.current), ...extra })
+    };
+    window.__chuckle = { ...(window.__chuckle || {}), do: delegate, debug };
   }, []);
 
   const aiActionQueueRef = React.useRef(aiActionQueue);
@@ -7097,7 +7106,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // a targeting session left over from the previous scenario would attach
       // itself to a card that no longer exists.
       load: async (spec) => {
-        const { state, warnings } = await loadScenario(spec);
+        const { state: loaded, warnings } = await loadScenario(spec);
+        // 0.9.0 W0 0C — who sits at the table belongs to the SESSION (the
+        // home screen's "Let an AI play my seat"), not to the board a
+        // scenario describes: a spec with no seat records keeps the running
+        // game's. Without this the scenario driver's AI-played player seat
+        // turned back into a human the moment a board loaded, and the loop
+        // parked on that human's first stop.
+        const seated = live()?.seats;
+        const state = (!loaded.seats && seated) ? { ...loaded, seats: seated } : loaded;
         setTargeting(null); setManaPayment(null); setCastCostChoice(null);
         setModalChoice(null); setCastModalChoice(null); setAbilityPicker(null); setAbilityCostChoice(null);
         setCommanderChoice(null); setAttackTarget(null); setReanimatePick(null);
