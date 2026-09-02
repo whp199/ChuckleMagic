@@ -29,12 +29,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3283 passed** + 1 expected-fail, 235 files (measured 2026-09-02 on the 0.8.0 tree, not recalled) |
+| `npm test` | **3294 passed** + 1 expected-fail, 236 files (measured 2026-09-02 on the 0.8.1 tree, not recalled) |
 | `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
 | `npm run build` | clean |
-| `coverage-report` (merged playtest decks) | **264/310 cards (85.2%) · 464/579 abilities (80.1%)** |
-| `coverage-report --presets` (the seven shipping decks) | **423/553 cards · 757/1017 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 63/82, Mind Flayarrrs 54/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **714/1000 cards (71.4%) · 1282/1790 abilities (71.6%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report` (merged playtest decks) | **265/310 cards (85.5%) · 466/577 abilities (80.8%)** |
+| `coverage-report --presets` (the seven shipping decks) | **423/553 cards · 758/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 63/82, Mind Flayarrrs 54/82, Forces 59/83 |
+| `coverage-report --top 2000` (play-rate corpus) | **717/1000 cards (71.7%) · 1287/1787 abilities (72.0%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -2133,6 +2133,29 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2ak. 0.8.1 — "Pain" — SHIPPED 2026-09-02 (v0.8.1)
+
+Record in `docs/milestones/pain-0801.md`, prefix S12. Three live reports from
+one game: **the pain rider** ("{T}: Add {G} or {U}. This artifact deals 1
+damage to you" — the Talismans and every pain land — stamped on the mana
+options, carried on the tap plan, dealt at every payment and float site);
+**Koma, Cosmos Serpent** (a modal ACTIVATED ability: the colon head, the
+resolution rung asking the player, an `activationLocked` flag for "its
+activated abilities can't be activated this turn", the name form of the
+self grant); **Curse of the Swine** (an X-long target session opened once
+X is paid; every target rides the stack item; each exiled creature's
+controller gets its Boar). Plus **proliferate** as a compiled atom with a
+player pick and an AI policy (Karn's Bastion, Cankerbloom, Thrummingbird,
+Yawgmoth). Scrap Trawler, also reported, was correct.
+
+### The rules this release adds
+
+- A mana line's riders belong to its options, and the tap plan carries them.
+- A modal ability is one ability, whoever heads it; its modes are all or nothing.
+- A count the caster chooses is asked when it is known, and the whole cast waits.
+
+---
+
 ## 2aj. 0.8.0 — "Seats" — SHIPPED 2026-09-02 (v0.8.0)
 
 Record in `docs/milestones/seats-0800.md`, prefixes S1–S11. The first
@@ -2379,14 +2402,19 @@ time to find.
 
 ## 5. Roadmap
 
+**0.8.1 "Pain" — SHIPPED 2026-09-02. Record in `docs/milestones/pain-0801.md`,
+prefix S12.** The three reports from the owner's first 0.8-era game (pain
+mana, Koma's modal ability, Curse of the Swine's X targets) plus proliferate.
+Top-1000 714 → 717 cards; merged 264 → 265. Next: unchanged — the clusters
+below, then the seat model.
+
 **0.8.0 "Seats" — SHIPPED 2026-09-02. Record in `docs/milestones/seats-0800.md`,
 prefixes S1–S11.** The AI-in-the-human-seat harness (§5a goal 2) plus seven
 coverage clusters. Top-1000 707 → 714 cards (1256 → 1282 abilities); merged
 261 → 264 (456 → 464); presets 419 → 423 (750 → 757).
 
 **Next clusters, from the top-1000 blocking list after this release:**
-chosen-colour devotion mana (Nykthos, Three Tree City), proliferate (Karn's
-Bastion, Cankerbloom, Thrummingbird, Yawgmoth), "becomes tapped" / "tapped
+chosen-colour devotion mana (Nykthos, Three Tree City), "becomes tapped" / "tapped
 for mana" triggers (City of Brass, Wild Growth, Utopia Sprawl, Forbidden
 Orchard), Phyrexian mana as a real payment option, equipment with
 protection riders (the Swords, Commander's Plate), Auras granting quoted

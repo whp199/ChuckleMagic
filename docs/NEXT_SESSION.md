@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-02 at v0.8.0 "Seats".**
+**Written 2026-09-02 at v0.8.1 "Pain".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -18,12 +18,14 @@ node scripts/coverage-report.mjs --top 1000 --json /tmp/top.json
 npm test && npm run lint && npm run build
 ```
 
-**Baseline to beat:** merged **264**/310 cards (85.2%) · **464**/579 abilities
-(80.1%); presets **423**/553 cards · **757**/1017 abilities; top-1000
-**714**/1000 cards · **1282**/1790 abilities. Suite: **3283 + 1 expected
-fail, 235 files**. Lint: 0 errors, 3 standing warnings. Measured after S11,
+**Baseline to beat:** merged **265**/310 cards (85.5%) · **466**/577 abilities
+(80.8%); presets **423**/553 cards · **758**/1015 abilities; top-1000
+**717**/1000 cards · **1287**/1787 abilities. Suite: **3294 + 1 expected
+fail, 236 files**. Lint: 0 errors, 3 standing warnings. Measured after S12,
 not recalled. **Diff per card** against the JSON you saved before touching
 anything — the headline numbers hide a regression behind a gain.
+
+**What 0.8.1 shipped:** the three reports from the first 0.8-era game (pain mana on Talismans and pain lands, Koma's modal activated ability, Curse of the Swine's X-target session) and proliferate — `docs/milestones/pain-0801.md`.
 
 **What 0.8.0 shipped:** the AI-in-the-human-seat harness (S1–S4: seats, the
 state mirror, the driver, persona character cards with SillyTavern import,
