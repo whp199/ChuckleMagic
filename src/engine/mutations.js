@@ -1452,6 +1452,26 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // 0.8.0 S10 — "draw a card for each burden counter on The One Ring":
+        // the tally is read HERE, after the ADD_COUNTER the same ability
+        // emitted just before it has been applied.
+        case 'DRAW_PER_COUNTER': {
+          const who = mut.controller || controller;
+          const name = mut.sourceName || resolvingCard?.name || 'This ability';
+          const live = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
+            .find(c => c.instanceId === mut.cardId);
+          const tally = live ? (normalizeCounters(live)[mut.counterType || '+1/+1'] || 0) : 0;
+          const n = tally * (mut.per ?? 1);
+          logs.push(n > 0
+            ? `"${name}": ${tally} ${mut.counterType} counter(s) — ${who.toUpperCase()} draws ${n}.`
+            : `"${name}": no ${mut.counterType} counters, so ${who.toUpperCase()} draws nothing.`);
+          if (n === 0) break;
+          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, who, n);
+          logs.push(...(drawnState.logHistory || []));
+          updated = { ...drawnState, logHistory: [] };
+          break;
+        }
+
         case 'DRAW_PER_DISCARDED_TYPES': {
           const who = mut.controller || controller;
           const name = mut.sourceName || resolvingCard?.name || 'This ability';

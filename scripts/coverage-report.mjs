@@ -175,7 +175,10 @@ const KEYWORDS = new Set([
   'defender', 'flash', 'infect', 'wither', 'skulk', 'intimidate', 'fear',
   'protection', 'ward', 'prowess', 'convoke', 'delve', 'cascade', 'storm',
   'annihilator', 'persist', 'undying', 'exalted', 'battle cry', 'melee',
-  'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid'
+  'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',
+  // 0.8.0 S9 — basic landwalk: enforced at block time by services/combat.js
+  // (blockPairError reads the defending field), off Scryfall's keyword list.
+  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk'
 ]);
 
 const isKeywordLine = (text) => {

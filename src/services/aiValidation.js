@@ -668,6 +668,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      discard request. Handed to a model it would be a
       //                      draw of unknowable size, and the compiled rung
       //                      already serves every printing of the clause.
+      //   DRAW_PER_COUNTER   added by 0.8.0 S10 for The One Ring, on
+      //                      DRAW_PER_DISCARDED_TYPES' reasoning: its count is
+      //                      a tally the applier reads off the live permanent,
+      //                      never a number a model supplies.
       //   ESIX_REPLACE       added by 0.7.23 ZO. The replacement layer's own
       //                      hand-off for Esix's choice; the layer emits it,
       //                      nobody else may — a model naming it would be

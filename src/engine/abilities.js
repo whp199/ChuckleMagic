@@ -135,8 +135,12 @@ export const parseXDescriptor = (definition) => {
   const counted = parseCountPhrase(t);
   if (counted) return counted;
   if (/^that spell['’]s mana value$/i.test(t)) return { kind: 'subjectMv' };
-  const selfCounters = /^the number of ([\w+/-]+) counters on (?:this creature|this permanent|it)$/i.exec(t);
-  if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1] };
+  // 0.8.0 S10 — "on The One Ring": older templating names the card itself.
+  // The name is carried on the descriptor and checked against the SOURCE at
+  // resolution; a name that is not the source's refuses (it would be some
+  // other permanent's tally, which this descriptor cannot read).
+  const selfCounters = /^the number of ([\w+/-]+) counters on (?:(this creature|this permanent|this artifact|it)|([A-Z][\w' ,-]*?))$/.exec(t);
+  if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1], ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}) };
   if (/^its power$/i.test(t)) return { kind: 'selfPower' };
   if (/^that (?:artifact|creature|permanent)['’]s mana value$/i.test(t)) return { kind: 'targetMv' };
   return null;
@@ -149,6 +153,20 @@ export const parseXDescriptor = (definition) => {
  * of it — the Hoard-Smelter lesson at the unparsed-sibling guard), and a
  * RESOLVED zero is a deliberate nothing, not a refusal.
  */
+/**
+ * 0.8.0 S10 — does a phrase name the source card? Its printed name, the
+ * short name a legendary is referred to by ("Kagemaro" for "Kagemaro, First
+ * to Suffer"), or the self words newer templating uses.
+ */
+export const namesCard = (phrase, card) => {
+  const p = String(phrase || '').trim().toLowerCase().replace(/[‘’]/g, "'");
+  if (!p) return false;
+  if (/^(?:this (?:creature|permanent|artifact|enchantment|land)|it)$/.test(p)) return true;
+  const name = String(card?.name || '').toLowerCase().replace(/[‘’]/g, "'");
+  if (!name) return false;
+  return p === name || p === name.split(',')[0].trim();
+};
+
 export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null } = {}) => {
   switch (xFrom?.kind) {
     case 'spellX': {
@@ -167,10 +185,18 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       // carries xValue when the cast flow stamped one. A subject without it is
       // the accepted approximation, documented in the 0.7.19 plan.
       return subject ? (Number(subject.cmc) || 0) + (Number(subject.xValue) || 0) : null;
-    case 'selfCounters':
+    case 'selfCounters': {
+      if (xFrom.on && !namesCard(xFrom.on, sourceCard)) return null;
+      // Read LIVE when the board is here: the compiled source is a snapshot
+      // from cast or trigger time, and counters move between the two.
+      const live = state
+        ? [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])].find(c => c.instanceId === sourceCard?.instanceId)
+        : null;
+      if (live) return normalizeCounters(live)[xFrom.counterType] || 0;
       // The departing copy keeps its counters by design (the freshOnEntry
       // comment in mutations.js): Chasm Skulker counts what it died with.
       return sourceCard ? (normalizeCounters(sourceCard)[xFrom.counterType] || 0) : null;
+    }
     case 'selfPower': {
       if (!state || !sourceCard) return null;
       const live = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
@@ -876,6 +902,13 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'drawPerDiscardedType' })
   },
   {
+    // 0.8.0 S10 — The One Ring: "draw a card for each burden counter on The
+    // One Ring". Counted at APPLY time (DRAW_PER_COUNTER), because the same
+    // ability has just put a counter there and a snapshot would be one short.
+    re: new RegExp(`^draw ${COUNT_RE} cards? for each ([\\w+/-]+) counters? on (.+?)\\.?$`, 'i'),
+    build: (m) => ({ kind: 'drawPerSelfCounter', per: toCount(m[1]) ?? 1, counterType: m[2], on: m[3].trim() })
+  },
+  {
     re: new RegExp(`^(?:you )?draw ${COUNT_RE} cards?`, 'i'),
     build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'you' })
   },
@@ -886,6 +919,12 @@ const EFFECT_TEMPLATES = [
   {
     // Symmetrical draw (Jace Beleren's +2, Howling Mine-style abilities)
     re: new RegExp(`^each player draws ${COUNT_RE} cards?`, 'i'),
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'each' })
+  },
+  {
+    // 0.8.0 S9 — Loran of the Third Path: "You and target opponent each draw
+    // a card." Two players: you and the one opponent is each player.
+    re: new RegExp(`^you and (?:target opponent|each opponent) each draw ${COUNT_RE} cards?\\.?$`, 'i'),
     build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'each' })
   },
   // 0.6.0 E7b — Bloodgift Demon: "target player draws a card and loses 1
@@ -1465,6 +1504,19 @@ const EFFECT_TEMPLATES = [
   {
     // Guiltfeeder. "Defending player" is the opponent here for the same reason
     // "target opponent" is: this engine seats exactly two players.
+    // 0.8.0 S10 — The One Ring's upkeep: "you lose 1 life for each burden
+    // counter on The One Ring". The descriptor names the card; resolution
+    // checks it is the source and reads the live tally.
+    re: new RegExp(`^you lose ${COUNT_RE} life for each ([\\w+/-]+) counters? on (.+?)\\.?$`, 'i'),
+    build: (m) => {
+      const per = toCount(m[1]);
+      const xFrom = parseXDescriptor(`the number of ${m[2]} counters on ${m[3].trim()}`);
+      return (typeof per === 'number' && xFrom?.kind === 'selfCounters')
+        ? { kind: 'life', sign: -1, per, xFrom }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
     re: new RegExp(`^(?:each opponent|target opponent|target player|defending player) loses ${COUNT_RE} life for each (.+)$`, 'i'),
     build: (m) => {
       const per = toCount(m[1]);
@@ -1753,7 +1805,9 @@ const EFFECT_TEMPLATES = [
     // for it was written and then removed: machinery whose only consumer cannot
     // reach it reads as coverage that does not exist, which is the class 0.5.1
     // named and 0.6.4 already reverted a scry rider over.
-    re: /^each opponent sacrifices (a|an|one|two|three|\d+) (creature|permanent|artifact|enchantment|land)s? of their choice\.?$/i,
+    // 0.8.0 S9 — "that player" is the opponent whose step it is (Sheoldred,
+    // Whispering One's "each opponent's upkeep"); two players, one opponent.
+    re: /^(?:each opponent|that player|target opponent) sacrifices (a|an|one|two|three|\d+) (creature|permanent|artifact|enchantment|land)s? of their choice\.?$/i,
     build: (m) => ({
       kind: 'keepSacrifice',
       sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1),
@@ -7436,6 +7490,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'untapSelf':
         if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
+        break;
+      case 'drawPerSelfCounter':
+        if (!sourceCard?.instanceId || !namesCard(e.on, sourceCard)) break;
+        out.push({ type: 'DRAW_PER_COUNTER', controller, cardId: sourceCard.instanceId, counterType: e.counterType, per: e.per ?? 1, sourceName: sourceCard.name });
         break;
 
       // 0.4.2 Y6 — untap up to N of your own tapped lands.

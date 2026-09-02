@@ -1634,7 +1634,9 @@ export const hasCostModifier = (card) => {
   // and claiming it here would over-count.
   const noun = (text.match(AFFINITY_RE)?.[1] ||
     text.match(SELF_REDUCTION_RE)?.[2] || '').toLowerCase();
-  return noun ? !!(AFFINITY_COUNTERS[noun] || AFFINITY_COUNTERS[`${noun}s`]) : false;
+  if (noun && (AFFINITY_COUNTERS[noun] || AFFINITY_COUNTERS[`${noun}s`])) return true;
+  // 0.8.0 S8 — the X-metric form, claimed only for a metric the table has.
+  return !!xReductionMetricOf(text);
 };
 
 /**
@@ -1787,8 +1789,30 @@ const typeOf = (c) => String(c?.typeLine || '').toLowerCase();
  * scope that says so, "for each <noun> on the battlefield". 0.7.13; see the
  * regex above for why the widening is anchored on the literal words.
  */
+// 0.8.0 S8 — "This spell costs {X} less to cast, where X is <metric>."
+// (The Great Henge, Ghalta, Excalibur). The metric is matched WHOLE from a
+// closed table, for AFFINITY_COUNTERS' reason: a discount the engine invents
+// lets a spell be cast that could not legally be paid for. Powers are read
+// through `effectiveStats`, so an anthem counts for what it grants.
+const SELF_X_REDUCTION_RE = /\bthis spell costs \{x\} less to cast, where x is ([^.(]+?)\.?(?:\s*\(|\s*$)/im;
+const isHistoric = (c) => /\b(?:artifact|legendary|saga)\b/i.test(String(c?.typeLine || ''));
+const X_METRICS = {
+  'the greatest power among creatures you control': (field, state) =>
+    field.filter(isCreature).reduce((best, c) => Math.max(best, effectiveStats(state, c).power || 0), 0),
+  'the total power of creatures you control': (field, state) =>
+    field.filter(isCreature).reduce((n, c) => n + Math.max(0, effectiveStats(state, c).power || 0), 0),
+  'the total mana value of historic permanents you control': (field) =>
+    field.filter(isHistoric).reduce((n, c) => n + (toNumber(c.cmc ?? c.manaValue) || 0), 0)
+};
+const xReductionMetricOf = (text) => {
+  const m = String(text || '').match(SELF_X_REDUCTION_RE);
+  return m ? (X_METRICS[m[1].trim().toLowerCase()] || null) : null;
+};
+
 export const selfCostReductionFor = (spell, state, side) => {
   const text = String(spell?.rulesText || '');
+  const xMetric = xReductionMetricOf(text);
+  if (xMetric) return -xMetric(state?.[fieldKeyFor(side)] || [], state) + 0;
   const affinity = text.match(AFFINITY_RE);
   const explicit = text.match(SELF_REDUCTION_RE);
   if (!affinity && !explicit) return 0;
