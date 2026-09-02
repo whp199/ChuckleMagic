@@ -649,7 +649,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // resolution path all along; these two branches never got it, and 0.6.3 H4
   // made the fizzle branch newly reachable — an AI ability aimed at a creature
   // that has since put on Lightning Greaves now fizzles rather than resolving.
-  // 0.8.4 S16 — and a COPY of a spell is not a card either (CR 707.10c): a
+  // 0.8.4 S16 — and a COPY of a spell is not a card either (CR 707.10a): a
   // countered or fizzled copy ceases to exist rather than reaching a pile.
   const isRealCard = !!card && !card.isAbility && !card.isTrigger && !card.isCopy &&
     card.typeLine !== 'Activated Ability' && card.typeLine !== 'Triggered Ability';
@@ -3721,11 +3721,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   // 0.8.4 S16 — a COPY of a permanent spell (Reflections of Littjara copying
-  // a creature spell) becomes a TOKEN as it resolves (CR 707.10a), never a
+  // a creature spell) becomes a TOKEN as it resolves (CR 111.13), never a
   // nontoken permanent. The applier's disposal fallback mints it, so there
   // is one place that reads `isCopy` for a resolving card.
   // An AURA copy has the original's target (or the new one chosen for it)
-  // and becomes a token ATTACHED to it (CR 707.10, 303.4): the same stamp
+  // and becomes a token ATTACHED to it (CR 111.13, 303.4): the same stamp
   // the nontoken rung below makes, carried by the applier onto the mint.
   // Without it the token enchanted nothing and the CR 704.5m sweep binned it
   // in the same apply — every copied Aura under the served "Enchantment"

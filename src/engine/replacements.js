@@ -382,6 +382,16 @@ export const tokenCopyReplacerOf = (state, side) => {
 };
 
 export const replaceMutation = (state, mut, controller, replacements = null) => {
+  // 0.8.4 S16 (verifier) — CR 111.13: a copy of a permanent spell BECOMES a
+  // token as it resolves, and that token "is not created for the purposes of
+  // any replacement effects or triggered abilities that refer to creating a
+  // token". The applier's copy fallback stamps its mint `notCreated`, and
+  // both token arms here — Esix's first-time-each-turn choice and the
+  // Doubling Season / Parallel Lives multipliers — step aside for it: a
+  // copied Bear under Doubling Season was arriving as two tokens, and Esix's
+  // once-per-turn was being spent offering to replace the copy. Nothing else
+  // sets the flag; the token still ENTERS (tokenEnters, etb — the applier's).
+  if (mut && mut.type === 'CREATE_TOKEN' && mut.notCreated) return { mutation: mut, notes: [] };
   if (mut && mut.type === 'CREATE_TOKEN' && !mut.esixResolved && (mut.amount === undefined || mut.amount > 0)) {
     const affectedSide = mut.controller || controller;
     const esix = tokenCopyReplacerOf(state, affectedSide);

@@ -2800,7 +2800,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
 
       // 3. Move the search spell card to the player's graveyard if it's not a virtual ability/trigger
-      // 0.8.4 S16 — nor a COPY of a spell, which ceases to exist (CR 707.10c).
+      // 0.8.4 S16 — nor a COPY of a spell, which ceases to exist (CR 707.10a).
       if (card && !card.isTrigger && !card.isAbility && !card.isCopy && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
         const graveKey = 'playerGraveyard';
         updated[graveKey] = [...(updated[graveKey] || []), card];
@@ -3447,7 +3447,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       });
 
       // Move Brainstorm to graveyard — 0.8.4 S16: unless it is a COPY, which
-      // ceases to exist (CR 707.10c).
+      // ceases to exist (CR 707.10a).
       if (card.isCopy) {
         logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
       } else {
@@ -5136,7 +5136,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // in the graveyard). Same guard handleCompleteLibrarySearch has
             // carried since it met the same class.
             // 0.8.4 S16 — and a COPY of a spell is no more a card than a
-            // wrapper is: it ceases to exist (CR 707.10c).
+            // wrapper is: it ceases to exist (CR 707.10a).
             const wrapper = card.isTrigger || card.isAbility;
             return {
               ...prev,
@@ -5180,7 +5180,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // rule the neighbouring intakes state (0.7.4 T1) and the same
             // one-line guard: wrappers are not cards and must not be pushed.
             // 0.8.4 S16 (verifier) — and a COPY of a spell is no more a card
-            // than a wrapper is: it ceases to exist (CR 707.10c). A copied
+            // than a wrapper is: it ceases to exist (CR 707.10a). A copied
             // Lightning Bolt reaches THIS channel (the 0.7.20 ZG any-target
             // question) and its completion applies the option with no
             // resolving card, so this intake was the copy's only disposal —

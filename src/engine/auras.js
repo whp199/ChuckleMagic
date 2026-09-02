@@ -94,7 +94,15 @@ export const sweepOrphanedAuras = (state) => {
       changed = true;
       updated[fKey] = updated[fKey].filter(c => !orphans.includes(c));
       // 0.3.2 T2 / CR 400.3: an orphaned aura goes to ITS OWNER's graveyard.
+      // 0.8.4 S16 (verifier) — unless it is a TOKEN: a token in any zone but
+      // the battlefield ceases to exist (CR 704.5d), so it reaches no pile.
+      // A copied Aura spell resolves as a token attached to its host, and
+      // the host leaving is the normal end of every Aura — this sweep was
+      // pushing a phantom token card into the graveyard, countable,
+      // previewable and reanimatable. Same rule the SBA death sweep and the
+      // vanishing sweep apply to their tokens.
       orphans.forEach(o => {
+        if (o.isToken) return;
         const clean = { ...o };
         delete clean.attachedTo;
         delete clean.attachedToName;
@@ -103,7 +111,12 @@ export const sweepOrphanedAuras = (state) => {
       });
       updated.logHistory = [
         ...updated.logHistory,
-        ...orphans.map(o => `[Aura] "${o.name}" is put into the graveyard — ${o.attachedTo ? 'the permanent it enchanted left the battlefield' : 'it is not attached to anything'}.`)
+        ...orphans.map(o => {
+          const why = o.attachedTo ? 'the permanent it enchanted left the battlefield' : 'it is not attached to anything';
+          return o.isToken
+            ? `[Aura] Token "${o.name}" ceases to exist — ${why}.`
+            : `[Aura] "${o.name}" is put into the graveyard — ${why}.`;
+        })
       ];
     }
   });

@@ -1095,7 +1095,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`"${foundCard.name}" enters the Battlefield under ${destController.toUpperCase()}'s control.`);
           } else if (foundCard.isCopy) {
             // 0.8.4 S16 — a COPY of a spell leaving the stack ceases to exist
-            // (CR 707.10c): it is not a card and reaches no hand, library,
+            // (CR 707.10a): it is not a card and reaches no hand, library,
             // graveyard or exile. The enactor's MOVE_CARD and Narset's
             // "return it to its owner's hand" both land here.
             logs.push(`The copy of "${foundCard.name}" leaves the Stack and ceases to exist.`);
@@ -1246,10 +1246,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // seeded in place so every later read of `newTokens` sees it.
           newTokens.forEach((tok, i) => { newTokens[i] = seedEnterCounters(tok); });
           // 0.8.4 S16 — a token AURA enters attached: a copy of an Aura spell
-          // resolving (CR 707.10) names its host or its player on the mint.
-          // Honoured only for an Aura, and only for a host on a battlefield
-          // NOW — anything else enters unattached and the CR 704.5m sweep
-          // says so, which is the honest outcome; never a stamp on nothing.
+          // resolving (CR 111.13, 303.4) names its host or its player on the
+          // mint. Honoured only for an Aura, and only for a host on a
+          // battlefield NOW — anything else enters unattached, the CR 704.5m
+          // sweep says so, and the token ceases to exist there (CR 704.5d)
+          // rather than reaching a graveyard; never a stamp on nothing.
           // Stamped before the enters events so the token's own ETB reads
           // what it is attached to.
           if (mut.attachedTo || mut.attachedToPlayer) {
@@ -1275,9 +1276,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, atNextEndStep: { action: mut.atNextEndStep, after } }; });
           }
           updated[fieldKey] = [...(updated[fieldKey] || []), ...newTokens];
-          logs.push(`${destController.toUpperCase()} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.${
-            mut.atNextEndStep === 'sacrifice' ? ' Sacrificed at the beginning of the next end step.'
-              : mut.atNextEndStep === 'exile' ? ' Exiled at the beginning of the next end step.' : ''}`);
+          // 0.8.4 S16 (verifier) — a mint stamped `notCreated` (CR 111.13: a
+          // copy of a permanent spell becoming a token) was not created, so
+          // "creates N token(s)" would misreport it; the fallback that stamps
+          // it has already said what the copy became.
+          if (!mut.notCreated) {
+            logs.push(`${destController.toUpperCase()} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.${
+              mut.atNextEndStep === 'sacrifice' ? ' Sacrificed at the beginning of the next end step.'
+                : mut.atNextEndStep === 'exile' ? ' Exiled at the beginning of the next end step.' : ''}`);
+          }
           // 0.6.2 audit — "whenever one or more TOKENS you control enter"
           // (Marneus Calgar). Tokens never went through enterBattlefield, so
           // no etb event has ever fired for one; this is the first. Once per
@@ -3053,8 +3060,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     logs.push(`[Ability/Trigger] "${resolvingCard.name}" resolves and is removed from the Stack.`);
   } else if (resolvingCard && resolvingCard.isCopy && !movedCardIds.has(resolvingCard.instanceId)) {
     // 0.8.4 S16 — a COPY of a spell is not a card: an instant or sorcery
-    // copy ceases to exist as it finishes resolving (CR 707.10c), and a
-    // permanent-spell copy becomes a TOKEN as it resolves (CR 707.10a) —
+    // copy ceases to exist as it finishes resolving (CR 707.10a), and a
+    // permanent-spell copy becomes a TOKEN as it resolves (CR 111.13) —
     // Reflections of Littjara copying a creature spell. Checked ahead of the
     // permanent branch, which would enter the copy as a nontoken card, and
     // ahead of the graveyard branch, which would bin a phantom. This is one
@@ -3064,7 +3071,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       ? tokenCopySpec(resolvingCard, { controller, amount: 1 }) : null;
     if (asToken) {
       // An AURA copy's attachment — stamped by attachAuraOnResolve in the
-      // rung, off the copy's own stack target — rides the mint (CR 707.10,
+      // rung, off the copy's own stack target — rides the mint (CR 111.13,
       // 303.4): the token enters attached to its host, or to its player for
       // "Enchant player". tokenCopySpec drops it on purpose (a copy of a
       // PERMANENT is unattached); this is a copy of a SPELL resolving.
@@ -3073,12 +3080,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         : resolvingCard.attachedToPlayer
           ? { attachedToPlayer: resolvingCard.attachedToPlayer, attachedToName: resolvingCard.attachedToName }
           : null;
-      const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
-      updated = applyMutations(withLogs, [attach ? { ...asToken, ...attach } : asToken], controller, { ...ctx, resolvingCard: null });
-      logs.push(...updated.logHistory);
-      updated = { ...updated, logHistory: [] };
+      // Said BEFORE the mint, so the token's own enters-triggers read below
+      // what they belong to.
       logs.push(`The copy of "${resolvingCard.name}" resolves and becomes a token${
         attach ? ` attached to "${resolvingCard.attachedToName}"` : ''}.`);
+      // (verifier) CR 111.13 — the token is NOT "created": `notCreated`
+      // carries the mint past replaceMutation's token arms (Doubling Season
+      // was doubling the copy; Esix's once-per-turn was being spent on it)
+      // and past the applier's "creates N token(s)" line. It still ENTERS —
+      // the tokenEnters and etb events below are the token's own (a "whenever
+      // one or more tokens enter" trigger sees it; "would create" does not).
+      const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+      updated = applyMutations(withLogs, [{ ...asToken, ...(attach || {}), notCreated: true }], controller, { ...ctx, resolvingCard: null });
+      logs.push(...updated.logHistory);
+      updated = { ...updated, logHistory: [] };
     } else {
       logs.push(`The copy of "${resolvingCard.name}" resolves and ceases to exist.`);
     }

@@ -18,6 +18,8 @@ import {
 } from '../abilities';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, CARD_TYPES } from '../asEnters';
 import { applyMutations, enterBattlefield } from '../mutations';
+import { replaceMutation } from '../replacements';
+import { tokenCopySpec } from '../tokens';
 import { resolveScriptedItem, resolveWithFallback } from '../resolution';
 import { pushSpellToStack } from '../events';
 import { matchTriggeredAbilities, compiledTriggerMutations } from '../abilityTriggers';
@@ -461,20 +463,105 @@ describe('S16 — a copied Aura becomes a token attached to its host', () => {
     expect(tok).toMatchObject({ attachedToPlayer: 'ai', attachedToName: 'AI' });
     expect(graveyardNames(afterCopy)).toEqual([]);
   });
+  it('(verifier) the host leaves: the token Aura ceases to exist and the nontoken original is binned — one card in the graveyard, no phantom', () => {
+    const s = setup();
+    const withCopy = resolveScriptedItem(s, top(s), { ...ctx, skipTargeting: true }).state;
+    const afterCopy = resolveScriptedItem(withCopy, top(withCopy), ctx).state;
+    const afterAll = resolveScriptedItem(afterCopy, top(afterCopy), ctx).state;
+    expect(afterAll.playerBattlefield.filter(c => c.name === 'Test Pacifism').map(c => !!c.isToken).sort()).toEqual([false, true]);
+    // the host is gone: the CR 704.5m sweep runs inside the next apply
+    const gone = applyMutations({ ...afterAll, aiBattlefield: [] }, [], 'player', ctx);
+    expect([...gone.playerBattlefield, ...gone.aiBattlefield].filter(c => c.name === 'Test Pacifism')).toEqual([]);
+    expect(gone.playerGraveyard.map(c => [c.name, !!c.isToken])).toEqual([['Test Pacifism', false]]);
+    expect(gone.aiGraveyard).toEqual([]);
+    const log = gone.logHistory.join('\n');
+    expect(log).toMatch(/\[Aura\] Token "Test Pacifism" ceases to exist — the permanent it enchanted left the battlefield/);
+    expect(log).toMatch(/\[Aura\] "Test Pacifism" is put into the graveyard — the permanent it enchanted left the battlefield/);
+    // and the direct shape the sweep is asked in a live game: a lone token Aura
+    const lone = applyMutations({ ...afterCopy, aiBattlefield: [] }, [], 'player', ctx);
+    expect(graveyardNames(lone)).toEqual([]);
+    expect(lone.playerBattlefield.some(c => c.isToken)).toBe(false);
+  });
   it('CREATE_TOKEN honours an attachment only for an Aura whose host is on the battlefield', () => {
     const s = base({ aiBattlefield: [bear('ai_b')] });
     const spec = { type: 'CREATE_TOKEN', controller: 'player', name: 'Test Pacifism', typeLine: 'Token Enchantment — Aura',
       rulesText: PACIFISM, amount: 1, custom: true };
     const attached = applyMutations(s, [{ ...spec, attachedTo: 'ai_b' }], 'player', ctx);
     expect(attached.playerBattlefield.find(c => c.isToken)).toMatchObject({ attachedTo: 'ai_b', attachedToName: 'Bear ai_b' });
-    // a host that is not there: the token enters unattached and the sweep says so
+    // a host that is not there: the token enters unattached and the sweep says
+    // so. (verifier) Changed to pin WHERE the swept token goes: nowhere. The
+    // first version only checked the battlefield, and the sweep was pushing a
+    // phantom token card into the graveyard (CR 704.5d says it ceases to exist).
     const orphan = applyMutations(s, [{ ...spec, attachedTo: 'nope' }], 'player', ctx);
     expect(orphan.playerBattlefield.filter(c => c.isToken)).toEqual([]);
-    expect(orphan.logHistory.join('\n')).toMatch(/not attached to anything/);
+    expect(graveyardNames(orphan)).toEqual([]);
+    expect(orphan.logHistory.join('\n')).toMatch(/\[Aura\] Token "Test Pacifism" ceases to exist — it is not attached to anything/);
+    expect(orphan.logHistory.join('\n')).not.toMatch(/is put into the graveyard/);
     // a creature token never takes a stamp
     const creature = applyMutations(s, [{ type: 'CREATE_TOKEN', controller: 'player', name: 'Soldier', typeLine: 'Token Creature — Soldier',
       power: '1', toughness: '1', amount: 1, custom: true, attachedTo: 'ai_b' }], 'player', ctx);
     expect(creature.playerBattlefield.find(c => c.isToken).attachedTo).toBeUndefined();
+  });
+});
+
+describe('S16 (verifier) — the token a copy becomes is not "created" (CR 111.13), but it does enter', () => {
+  const DOUBLING = 'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.';
+  const ESIX = 'Flying\nThe first time you would create one or more tokens during each of your turns, you may instead choose a creature other than Esix and create that many tokens that are copies of that creature.';
+  const MARNEUS = 'Double strike\nMaster Tactician — Whenever one or more tokens you control enter, draw a card.\nChapter Master — {6}: Create two 2/2 white Astartes Warrior creature tokens with vigilance.';
+  const doubling = () => card('p_ds', 'Doubling Season', 'Enchantment', DOUBLING, { cmc: 5 });
+  const esix = () => card('p_esix', 'Esix, Fractal Bloom', 'Legendary Creature — Fractal', ESIX, { power: '4', toughness: '4', cmc: 6 });
+  const big = () => card('p_big', 'Big', 'Creature — Giant', '', { power: '5', toughness: '5', cmc: 5 });
+  const marneus = () => card('p_marn', 'Marneus Calgar', 'Legendary Creature — Astartes Warrior', MARNEUS, { power: '3', toughness: '5', cmc: 6 });
+  const plainBear = { type: 'CREATE_TOKEN', controller: 'player', name: 'Bear', typeLine: 'Token Creature — Bear', power: '2', toughness: '2', amount: 1, custom: true };
+  // Reflections (Creature) on a board with `extra`, a Bear cast, the trigger
+  // resolved into a copy, and the copy resolved — the token it becomes.
+  const copyABear = (extra) => {
+    const s = base({ playerBattlefield: [reflections('p_refl', { chosenType: 'Creature' }), ...extra], playerLibrary: lib('p', 3) });
+    const cast = pushSpellToStack(s, spellItem(bear('p_bear', 2), 'player'), ctx);
+    expect(cast.stacked).toEqual(['Reflections of Littjara']);
+    const withCopy = resolveScriptedItem(cast.state, top(cast.state), ctx).state;
+    expect(top(withCopy)).toMatchObject({ isCopy: true });
+    return { before: withCopy, after: resolveScriptedItem(withCopy, top(withCopy), ctx).state };
+  };
+  const bearTokens = (s) => s.playerBattlefield.filter(c => c.isToken && /^Bear/.test(c.name));
+
+  it('Doubling Season does not double it; the same board doubles a token that IS created', () => {
+    const { before, after } = copyABear([doubling()]);
+    expect(bearTokens(after)).toHaveLength(1);
+    expect(after.logHistory.join('\n')).not.toMatch(/\[Replacement\] "Doubling Season"/);
+    // the control: a real mint on the very same board is doubled
+    const control = applyMutations(before, [plainBear], 'player', ctx);
+    expect(bearTokens(control)).toHaveLength(2);
+    expect(control.logHistory.join('\n')).toMatch(/\[Replacement\] "Doubling Season": 1 token becomes 2/);
+  });
+  it('Esix is not offered the copy and keeps its once-per-turn; the same board offers a token that IS created', () => {
+    const { before, after } = copyABear([esix(), big()]);
+    expect(bearTokens(after)).toHaveLength(1);
+    expect(after.pendingCardPick).toBeFalsy();
+    expect(after.playerBattlefield.find(c => c.name === 'Esix, Fractal Bloom').esixUsedTurn).toBeUndefined();
+    expect(after.logHistory.join('\n')).not.toMatch(/\[Replacement\] "Esix/);
+    // the control: a real mint on the very same board is Esix's first time
+    const control = applyMutations(before, [plainBear], 'player', ctx);
+    expect(control.pendingCardPick).toMatchObject({ type: 'cardPick', action: 'esixCopy', sourceCardName: 'Esix, Fractal Bloom', candidateIds: ['p_big'] });
+    expect(control.playerBattlefield.find(c => c.name === 'Esix, Fractal Bloom').esixUsedTurn).toBeDefined();
+  });
+  it('it still ENTERS: "whenever one or more tokens you control enter" draws for it, as for any token', () => {
+    const { after } = copyABear([marneus()]);
+    expect(bearTokens(after)).toHaveLength(1);
+    expect(after.playerHand).toHaveLength(1);
+  });
+  it('the log says what the copy became, never that it was created; the mint carries the flag and nothing else does', () => {
+    const { after } = copyABear([]);
+    const log = after.logHistory.join('\n');
+    expect(log).toMatch(/The copy of "Bear p_bear" resolves and becomes a token\./);
+    expect(log).not.toMatch(/creates 1 "Bear/);
+    // the layer itself: a `notCreated` mint passes both token arms untouched
+    const s = base({ playerBattlefield: [doubling(), esix(), big()] });
+    expect(replaceMutation(s, { ...plainBear, notCreated: true }, 'player')).toEqual({ mutation: { ...plainBear, notCreated: true }, notes: [] });
+    expect(replaceMutation(s, plainBear, 'player').mutation.type).toBe('ESIX_REPLACE');
+    expect(replaceMutation({ ...s, playerBattlefield: [doubling()] }, plainBear, 'player').mutation.amount).toBe(2);
+    // a token copy of a PERMANENT (Esix's own copies, a Cursed Mirror) IS created: tokenCopySpec never sets the flag
+    expect(tokenCopySpec(big(), { controller: 'player' }).notCreated).toBeUndefined();
   });
 });
 
