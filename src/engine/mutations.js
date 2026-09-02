@@ -14,7 +14,7 @@ import { runStateBasedActions } from './sba';
 import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
 import { ownerOf } from './ownership';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { PREDEFINED_TOKENS, parseTokenSpec } from './abilities';
+import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf } from './abilities';
 import { stripUntilEndOfTurn } from './temporary';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
 // component's player half share ONE definition of what a pick does.
@@ -365,8 +365,110 @@ const freshOnEntry = (card) => {
   return clean;
 };
 
+/**
+ * 0.8.3 S15 — the permanents a clone may enter as a copy of, by its shape.
+ * Both battlefields unless the card says "you control"; never itself.
+ */
+export const cloneCandidates = (state, card, controller, shape) => {
+  const own = state?.[fieldKeyFor(controller)] || [];
+  const pool = shape.scope === 'own' ? own : [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])];
+  const typeOk = (c) => {
+    const tl = String(c.typeLine || '').toLowerCase();
+    if (shape.filter.includes('artifact or creature')) return /\bartifact\b|\bcreature\b/.test(tl);
+    if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b/.test(tl);
+    if (/^artifact$/.test(shape.filter)) return /\bartifact\b/.test(tl);
+    if (shape.filter.includes('nontoken') && c.isToken) return false;
+    if (/legendary/.test(shape.filter) && /\blegendary\b/.test(tl)) return false;
+    return /\bcreature\b/.test(tl);
+  };
+  return pool.filter(c => c.instanceId !== card.instanceId && typeOk(c) &&
+    (!shape.flyingOnly || /\bflying\b/i.test(String(c.rulesText || ''))));
+};
+
+/** The clone's copiable values taken from `source` (CR 707.2), riders applied. */
+export const applyCloneOnto = (card, source, shape) => {
+  const printedType = String(source.originalTypeLine ?? source.typeLine ?? '').replace(/^token\s+/i, '');
+  let typeLine = printedType;
+  if (shape?.nonLegendary) typeLine = typeLine.replace(/\bLegendary\s+/i, '');
+  const CARD_TYPES = /^(artifact|creature|enchantment|land|planeswalker|battle)$/i;
+  (shape?.addTypes || []).forEach(t => {
+    if (new RegExp(`\\b${t}\\b`, 'i').test(typeLine)) return;
+    const dash = typeLine.indexOf('—');
+    if (CARD_TYPES.test(t)) {
+      // a card type joins the head, before "Creature" ("Artifact Creature")
+      const head = (dash === -1 ? typeLine : typeLine.slice(0, dash)).trim().split(/\s+/).filter(Boolean);
+      const at = head.findIndex(w => /^creature$/i.test(w));
+      head.splice(at === -1 ? head.length : at, 0, t);
+      typeLine = `${head.join(' ')}${dash === -1 ? '' : ` ${typeLine.slice(dash)}`}`.trim();
+    } else {
+      // a subtype ("an Assassin", "a Bird") joins the tail
+      typeLine = dash === -1 ? `${typeLine} — ${t}` : `${typeLine} ${t}`;
+    }
+  });
+  return {
+    ...card,
+    name: source.name,
+    typeLine,
+    power: source.originalPower !== undefined ? source.originalPower : source.power,
+    toughness: source.originalToughness !== undefined ? source.originalToughness : source.toughness,
+    color: source.color || card.color, colors: source.colors || card.colors,
+    manaCost: source.manaCost, cmc: source.cmc,
+    rulesText: source.rulesText || '',
+    imageUrl: source.imageUrl || card.imageUrl || '',
+    keywords: source.keywords || [],
+    cloneOf: source.name,
+    printedName: card.printedName || card.name
+  };
+};
+
+/** One counter of a kind on the card that just entered (Spark Double). */
+const addCounterToLast = (state, controller, instanceId, kind) => {
+  const key = fieldKeyFor(controller);
+  return {
+    ...state,
+    [key]: (state[key] || []).map(c => c.instanceId === instanceId
+      ? { ...c, counters: { ...normalizeCounters(c), [kind]: (normalizeCounters(c)[kind] || 0) + 1 } } : c)
+  };
+};
+
+const bestCloneTarget = (candidates) => [...candidates].sort((a, b) =>
+  ((Number(b.power) || 0) + (b.cmc || 0)) - ((Number(a.power) || 0) + (a.cmc || 0)))[0];
+
 export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
   const fieldKey = fieldKeyFor(controller);
+  // 0.8.3 S15 — a clone decides what it is BEFORE it arrives. The AI takes
+  // the best candidate; the player is asked through the card-pick channel,
+  // the entering card riding the request until the answer comes back
+  // (ENTER_AS_COPY). A pick already open falls back to the AI's policy,
+  // the Esix rule; no candidate at all enters as itself.
+  if (!overrides.copyResolved) {
+    const shape = cloneShapeOf(card);
+    if (shape) {
+      const candidates = cloneCandidates(state, card, controller, shape);
+      if (candidates.length > 0) {
+        if (controller === 'ai' || state.pendingCardPick || ctx.autoClone) {
+          const best = bestCloneTarget(candidates);
+          const entered = enterBattlefield(
+            { ...state, logHistory: [...(state.logHistory || []), `"${card.name}" enters as a copy of "${best.name}".`] },
+            applyCloneOnto(card, best, shape), controller, ctx,
+            { ...overrides, copyResolved: true, tapped: shape.tapped || overrides.tapped });
+          return shape.extraCounter ? addCounterToLast(entered, controller, card.instanceId, shape.extraCounter) : entered;
+        }
+        return {
+          ...state,
+          pendingCardPick: {
+            type: 'cardPick', zone: 'playerBattlefield', zones: ['playerBattlefield', 'aiBattlefield'],
+            candidateIds: candidates.map(c => c.instanceId), count: 1, min: 0,
+            action: 'enterAsCopy', pickId: generateInstanceId('clone'),
+            label: `choose what "${card.name}" enters as a copy of (Cancel enters it as itself)`,
+            sourceCardName: card.name,
+            rider: { card, controller, shape, overrides }
+          },
+          logHistory: [...(state.logHistory || []), `"${card.name}": PLAYER may have it enter as a copy of a permanent.`]
+        };
+      }
+    }
+  }
   // A planeswalker arrives with its printed loyalty (0.3.0 R5); loyalty is
   // just another entry in the typed counters map.
   // 0.6.5 K4 — CR 714.2: a Saga arrives with its first lore counter already on
@@ -1517,6 +1619,48 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             });
           }
           if (grown.length > 0) logs.push(`${mut.sourceName ? `"${mut.sourceName}": ` : ''}proliferate — ${grown.join(', ')}.`);
+          break;
+        }
+
+        // 0.8.3 S15 — the clone's answer (the player's pick, or Cancel).
+        case 'ENTER_AS_COPY': {
+          const { card: entering, controller: who, shape, overrides: entryOverrides } = mut;
+          if (!entering) break;
+          const source = mut.copyOfId
+            ? [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])].find(c => c.instanceId === mut.copyOfId)
+            : null;
+          const arriving = source ? applyCloneOnto(entering, source, shape) : entering;
+          logs.push(source
+            ? `"${entering.name}" enters as a copy of "${source.name}".`
+            : `"${entering.name}" enters as itself.`);
+          const currentLogs = logs.splice(0, logs.length);
+          let entered = enterBattlefield({ ...updated, logHistory: currentLogs }, arriving, who, ctx,
+            { ...(entryOverrides || {}), copyResolved: true, tapped: (source && shape?.tapped) || entryOverrides?.tapped });
+          if (source && shape?.extraCounter) entered = addCounterToLast(entered, who, entering.instanceId, shape.extraCounter);
+          logs.push(...(entered.logHistory || []));
+          updated = { ...entered, logHistory: [] };
+          break;
+        }
+
+        // 0.8.3 S15 — the Enduring cycle: back from the graveyard as an
+        // enchantment that is no longer a creature. The type line loses its
+        // creature half; the card keeps everything else it prints.
+        case 'RETURN_AS_ENCHANTMENT': {
+          const gyKey = ['playerGraveyard', 'aiGraveyard'].find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
+          if (!gyKey) break;
+          const who = mut.controller || (gyKey === 'playerGraveyard' ? 'player' : 'ai');
+          const found = updated[gyKey].find(c => c.instanceId === mut.cardId);
+          updated[gyKey] = updated[gyKey].filter(c => c.instanceId !== mut.cardId);
+          const ENCHANTMENT_SUBTYPES = /^(aura|glimmer|saga|shrine|curse|cartouche|class|background|role|rune|shard|case)$/i;
+          const [head, tail = ''] = String(found.typeLine || '').split(/\s*—\s*/);
+          const keptHead = head.split(/\s+/).filter(w => !/^creature$/i.test(w)).join(' ');
+          const keptTail = tail.split(/\s+/).filter(w => ENCHANTMENT_SUBTYPES.test(w)).join(' ');
+          const asEnchantment = { ...found, typeLine: keptTail ? `${keptHead} — ${keptTail}` : keptHead, originalTypeLine: undefined };
+          logs.push(`"${found.name}" returns to the battlefield as an enchantment (no longer a creature).`);
+          const currentLogs = logs.splice(0, logs.length);
+          const entered = enterBattlefield({ ...updated, logHistory: currentLogs }, asEnchantment, who, ctx, { copyResolved: true });
+          logs.push(...(entered.logHistory || []));
+          updated = { ...entered, logHistory: [] };
           break;
         }
 

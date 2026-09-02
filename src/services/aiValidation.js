@@ -672,6 +672,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      discard request. Handed to a model it would be a
       //                      draw of unknowable size, and the compiled rung
       //                      already serves every printing of the clause.
+      //   ENTER_AS_COPY      added by 0.8.3 S15 for clones. The entry funnel's
+      //   RETURN_AS_ENCHANTMENT  own hand-off (the entering card rides the
+      //                      request) and the Enduring cycle's return; a model
+      //                      naming either would be minting permanents.
       //   PROLIFERATE        added by 0.8.1 (Karn's Bastion, Cankerbloom). The
       //   PROLIFERATE_PICKED  compiled atom's own hand-off: the applier asks the
       //                      player or applies the AI's policy; a model naming

@@ -211,6 +211,9 @@ export const phaseTriggerEventFor = (step) => {
   // itself is turn-based and happens first; the trigger goes on the stack
   // after it, in the same step (CR 504.1–504.2).
   if (s === 'draw') return 'drawStep';
+  // 0.8.3 S15 — "At the beginning of combat on your turn" (Helm of the Host,
+  // Innkeeper's Talent, Loyal Apprentice).
+  if (s === 'beginCombat') return 'beginCombat';
   if (s === 'end') return 'endStep';
   return null;
 };

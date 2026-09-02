@@ -859,6 +859,16 @@ export const EVENT_CATALOG = {
   },
   // 0.8.0 S7 — the draw-step sibling of the upkeep ladder. Same scan, same
   // whose-step scoping in abilityTriggers (Mana Vault's is "your").
+  // 0.8.3 S15 — beginning of combat, the same scan as upkeep; "on your turn"
+  // is scoped by abilityTriggers like "your upkeep".
+  beginCombat: {
+    mode: 'scan',
+    patterns: [/at the beginning of combat( on (?:your|each|each player's) turn)?/i],
+    idSuffix: '_trigger',
+    stackName: (card) => `${card.name} Beginning of Combat Trigger`,
+    fallbackRules: (card) => card.rulesText || `beginning of combat trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} beginning-of-combat trigger(s) pushed onto the Stack.`
+  },
   drawStep: {
     mode: 'scan',
     patterns: [/at the beginning of (your|each|the|each player's)[^.]*?draw step/i],

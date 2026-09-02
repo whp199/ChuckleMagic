@@ -62,6 +62,7 @@ const EVENT_PATTERNS = [
   [/\blandfall\b|whenever a land\b[^,]*\benters\b/i, 'landfall'],
   [/at the beginning of [^,]*?upkeep/i, 'upkeep'],
   [/at the beginning of [^,]*?draw step/i, 'drawStep'],   // 0.8.0 S7
+  [/at the beginning of combat\b/i, 'beginCombat'],       // 0.8.3 S15
   [/at the beginning of [^,]*?end step/i, 'endStep'],
   // 0.6.2 audit — the BATCH form first: "whenever one or more creatures you
   // control deal combat damage to a player" is one trigger for the whole
@@ -229,7 +230,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
   // 'scan' events (upkeep, end step, landfall) have no subject card to gate on
   if (eventType === 'landfall') return true;
-  if (eventType === 'upkeep' || eventType === 'endStep' || eventType === 'drawStep') {
+  if (eventType === 'upkeep' || eventType === 'endStep' || eventType === 'drawStep' || eventType === 'beginCombat') {
     // Whose-step scoping is PER ABILITY, not per card. The bus scopes its
     // feeds per CARD (the one-sided scan, the cross-side "each" pass), which
     // is not enough: a card can carry BOTH a "your upkeep" ability and an
@@ -249,6 +250,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
         return stepOwner !== controller;
       }
       if (!/\beach\b/.test(t) && /\byour\b/.test(t)) return stepOwner === controller;
+      // 0.8.3 S15 — a bare "at the beginning of combat" (no owner named) is
+      // every combat; "on your turn" was caught by the line above.
       // "each upkeep", "each player's upkeep", "the upkeep": every step
     }
     return true;

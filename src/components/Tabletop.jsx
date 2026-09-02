@@ -3061,6 +3061,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             [req.rider.original], 'player', { tokensData });
           return resumeAiQueueIfIdle(printed);
         }
+        // 0.8.3 S15 — declining a clone's copy: it enters as itself.
+        if (req.action === 'enterAsCopy' && req.rider?.card) {
+          const asItself = applyMutations({ ...prev, pendingCardPick: null },
+            [{ type: 'ENTER_AS_COPY', ...req.rider, copyOfId: null }], req.rider.controller || 'player', { tokensData });
+          return resumeAiQueueIfIdle(asItself);
+        }
         return resumeAiQueueIfIdle({
           ...prev, pendingCardPick: req.thenRequiresPick ? null : afterReq,
           logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER declines to choose a card.`]
@@ -3068,7 +3074,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
       const muts = [];
       const notes = [];
-      if (req.action === 'esixCopy') {
+      if (req.action === 'enterAsCopy') {
+        // 0.8.3 S15 — the clone enters as a copy of the pick.
+        muts.push({ type: 'ENTER_AS_COPY', ...req.rider, copyOfId: picked[0].instanceId });
+        notes.push(`enters as a copy of "${picked[0].name}"`);
+      } else if (req.action === 'esixCopy') {
         // 0.7.23 ZO — the chosen creature, copied that many times, in place
         // of the printed tokens. `esixResolved` keeps the layer from asking
         // again on the way back through the applier.

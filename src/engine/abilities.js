@@ -159,6 +159,50 @@ export const parseXDescriptor = (definition) => {
  * short name a legendary is referred to by ("Kagemaro" for "Kagemaro, First
  * to Suffer"), or the self words newer templating uses.
  */
+/**
+ * 0.8.3 S15 — a clone's entry replacement, or null.
+ *   "You may have Phyrexian Metamorph enter the battlefield as a copy of any
+ *    artifact or creature on the battlefield, except it's an artifact in
+ *    addition to its other types."
+ *   "You may have this creature enter as a copy of any creature on the
+ *    battlefield with flying, except it's a Bird in addition to its other
+ *    types."                                                     (Mockingbird)
+ *   "… enter tapped as a copy of another creature, except …"   (Callidus Assassin)
+ *   "… as a copy of a creature or planeswalker you control, except it enters
+ *    with an additional +1/+1 counter on it if it's a creature, … and it
+ *    isn't legendary if that permanent is legendary."          (Spark Double)
+ * Every "except" rider must be in the vocabulary or the whole sentence
+ * refuses; an "until end of turn" copy (Cursed Mirror) is not this shape.
+ */
+export const cloneShapeOf = (card) => {
+  const text = String(card?.rulesText || '').replace(/[‘’]/g, "'");
+  const short = String(card?.name || '').split(',')[0].trim();
+  const subject = `(?:this creature|this artifact|this permanent${short ? `|${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` : ''})`;
+  const m = text.match(new RegExp(
+    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature)( you control| on the battlefield)?( with flying)?(?:, except (.+?))?(?:\\.|$)`, 'i'));
+  if (!m) return null;
+  const shape = {
+    tapped: !!m[1],
+    another: /^another$/i.test(m[2]),
+    filter: m[3].toLowerCase(),
+    scope: /you control/i.test(m[4] || '') ? 'own' : 'any',
+    flyingOnly: !!m[5],
+    addTypes: [], nonLegendary: false, extraCounter: null
+  };
+  if (m[6]) {
+    const riders = m[6].split(/,\s*(?:and\s+)?|\s+and\s+/).map(r => r.trim()).filter(Boolean);
+    for (const r of riders) {
+      const added = r.match(/^it'?s an? ([A-Z][\w-]*) in addition to its other types$/i);
+      if (added) { shape.addTypes.push(added[1].charAt(0).toUpperCase() + added[1].slice(1)); continue; }
+      if (/^it isn'?t legendary(?: if that (?:permanent|creature) is legendary)?$/i.test(r)) { shape.nonLegendary = true; continue; }
+      if (/^it enters with an additional \+1\/\+1 counter on it(?: if it'?s a creature)?$/i.test(r)) { shape.extraCounter = '+1/+1'; continue; }
+      if (/^it enters with an additional loyalty counter on it(?: if it'?s a planeswalker)?$/i.test(r)) continue; // planeswalkers are not copied here
+      return null;
+    }
+  }
+  return shape;
+};
+
 export const namesCard = (phrase, card) => {
   const p = String(phrase || '').trim().toLowerCase().replace(/[‘’]/g, "'");
   if (!p) return false;
@@ -1862,12 +1906,34 @@ const EFFECT_TEMPLATES = [
   // The except-rider is applied at emit time, at the call site, so the
   // shared minter stays six fields for everyone else.
   {
-    re: /^create a token that's a copy of (?:enchanted|equipped) (?:creature|permanent)(?:, except the token is (\d+)\/(\d+))?\.?$/i,
+    // 0.8.3 S15 — Helm of the Host's tail: "except the token isn't legendary
+    // if equipped creature is legendary"; and "enchanted artifact"
+    // (Mechanized Production's first sentence).
+    re: /^create a token that's a copy of (?:enchanted|equipped) (?:creature|permanent|artifact)(?:, except the token (?:is (\d+)\/(\d+)|(isn't legendary if (?:equipped|enchanted) creature is legendary)))?\.?$/i,
     build: (m) => ({
       kind: 'tokenCopyOfHost',
-      ...(m[1] ? { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) } } : {})
+      ...(m[1] ? { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) } } : {}),
+      ...(m[3] ? { nonLegendary: true } : {})
     })
   },
+  {
+    // "That token gains haste." — a rider on the token the sentence before
+    // it created; the emitter writes the keyword into that token's text.
+    re: /^that token gains (.+?)\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[1]);
+      return parsed && parsed.keywords.length > 0 && !(parsed.protection && parsed.protection.length)
+        ? { kind: 'lastTokenKeywords', keywords: parsed.keywords }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
+    // 0.8.3 S15 — the Enduring cycle: "if it was a creature, return it to the
+    // battlefield under its owner's control. It's an enchantment."
+    re: /^if it was a creature, return it to the battlefield under its owner'?s control\.?$/i,
+    build: () => ({ kind: 'returnSelfAsEnchantment' })
+  },
+  { re: /^it'?s an enchantment\.?$/i, build: () => ({ kind: 'noteEnchantment' }) },
   {
     re: /^create a token that's a copy of target creature\.?$/i,
     build: () => ({ kind: 'tokenCopyOfTarget', target: 'creature', amount: 1 })
@@ -4267,6 +4333,13 @@ const classifyClause = (clause, card, index) => {
   // mistaken for an activated ability. An ability-word prefix is stripped for
   // classification only; `base.raw` keeps the printed text so logs and the
   // enactor still see what the card actually says.
+  // 0.8.3 S15 — "You may have ~ enter as a copy of any creature on the
+  // battlefield" (Phyrexian Metamorph, Spark Double, Mockingbird, Clone):
+  // served by the entry funnel (mutations.js), which asks the player or
+  // picks for the AI before the permanent arrives.
+  if (cloneShapeOf({ rulesText: clause, name: name(card) })) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
   // 0.8.2 S13 — the Wild Growth sentence reads like a trigger and is served
   // as a STATIC bonus on the enchanted land (statics.js manaBonusOf), so it
   // is claimed here, ahead of the trigger classification.
@@ -7576,7 +7649,29 @@ export const toMutations = (ability, ctx = {}) => {
           spec.power = e.exceptPT.power;
           spec.toughness = e.exceptPT.toughness;
         }
+        // 0.8.3 S15 — Helm of the Host: the copy is not legendary.
+        if (e.nonLegendary) spec.typeLine = String(spec.typeLine || '').replace(/\bLegendary\s+/i, '');
         out.push(spec);
+        break;
+      }
+      case 'lastTokenKeywords': {
+        // The token the previous atom minted gains the keywords for good:
+        // hasKeyword reads a token's rules text, so the text is the grant.
+        const last = out[out.length - 1];
+        if (!last || last.type !== 'CREATE_TOKEN') break;
+        const add = (e.keywords || []).map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
+        last.rulesText = [String(last.rulesText || '').trim(), add].filter(Boolean).join('\n');
+        break;
+      }
+      case 'noteEnchantment':
+        break; // the return atom before it carries the type change
+      case 'returnSelfAsEnchantment': {
+        // "If it was a creature": read off the trigger's subject snapshot —
+        // once it has returned as an enchantment, its next trip to the
+        // graveyard is not a creature dying and nothing comes back.
+        const was = ctx.subject || sourceCard;
+        if (!sourceCard?.instanceId || !/\bcreature\b/i.test(String(was?.typeLine || ''))) break;
+        out.push({ type: 'RETURN_AS_ENCHANTMENT', cardId: sourceCard.instanceId, controller: sourceCard.owner || controller, sourceName: sourceCard.name });
         break;
       }
 

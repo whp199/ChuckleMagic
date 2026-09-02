@@ -10,6 +10,7 @@
 import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
+import { cloneShapeOf } from './abilities';
 
 const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
 
@@ -1944,6 +1945,8 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(mustAttackServed)) return true;
   // 0.8.2 S13 — the mana-bonus Aura sentence, stamped on the host above.
   if (manaBonusServed(card?.rulesText)) return true;
+  // 0.8.3 S15 — a clone's entry sentence, served by the entry funnel.
+  if (cloneShapeOf(card)) return true;
   // 0.8.0 S5 — a count-scaled attach clause ("for each land you control"),
   // asked by probe on a board where the count is non-zero — see
   // attachClauseServed for why an empty board cannot answer this.

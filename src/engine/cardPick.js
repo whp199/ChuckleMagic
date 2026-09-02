@@ -53,6 +53,12 @@ export const CHOICE_ACTIONS = {
   proliferate: {
     from: ['Battlefield'],
     verb: 'given another counter of each kind'
+  },
+  // 0.8.3 S15 — a clone's entry choice; the completion builds ENTER_AS_COPY
+  // from the request's rider (the entering card waits there).
+  enterAsCopy: {
+    from: ['Battlefield'],
+    verb: 'copied by the entering permanent'
   }
 };
 
