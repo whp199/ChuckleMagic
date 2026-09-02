@@ -29,7 +29,7 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3396 passed** + 1 expected-fail, 243 files (measured 2026-09-02 on the 0.8.4 tree, not recalled) |
+| `npm test` | **3501 passed** + 1 expected-fail, 248 files in the main checkout; **3486 passed** + 1 expected-fail + **15 skipped** on a fresh worktree (measured 2026-09-02 on the 0.8.4 tree plus the four-seat series' step 0A, not recalled; the 0.8.4 baseline NEXT_SESSION §0 carries — 3396 + 1, 243 files — is the same tree before wave 0, and the "3318 / 239" before it was the 0.8.3 count). The two counts are ONE suite: the 15 skipped are `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block, which runs only where the git-ignored `.scryfall-cache/` exists (the main checkout) and skips on every fresh worktree — say which count you measured. The gate is vitest's own count on a worktree no sibling session writes tests into; every wave-0 step adds tests on top of this row. |
 | `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **269/310 cards (86.8%) · 468/577 abilities (81.1%)** |
