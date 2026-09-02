@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-02 at v0.8.1 "Pain".**
+**Written 2026-09-02 at v0.8.2 "Riders".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -18,12 +18,19 @@ node scripts/coverage-report.mjs --top 1000 --json /tmp/top.json
 npm test && npm run lint && npm run build
 ```
 
-**Baseline to beat:** merged **265**/310 cards (85.5%) · **466**/577 abilities
+**Baseline to beat:** merged **267**/310 cards (86.1%) · **466**/577 abilities
 (80.8%); presets **423**/553 cards · **758**/1015 abilities; top-1000
-**717**/1000 cards · **1287**/1787 abilities. Suite: **3294 + 1 expected
-fail, 236 files**. Lint: 0 errors, 3 standing warnings. Measured after S12,
+**723**/1000 cards · **1295**/1781 abilities. Suite: **3311 + 1 expected
+fail, 238 files**. Lint: 0 errors, 3 standing warnings. Measured after S14,
 not recalled. **Diff per card** against the JSON you saved before touching
 anything — the headline numbers hide a regression behind a gain.
+
+**What 0.8.2 shipped:** board-sized mana (Nykthos, Three Tree City, Faeburrow),
+tap riders (City of Brass, Forbidden Orchard), the Wild Growth bonus, the
+Swords' granted protection, quoted-trigger Auras as derived host abilities,
+and Phyrexian mana as the colour or 2 life — `docs/milestones/riders-0802.md`.
+Next: token copies of a target / the enchanted creature, enter-as-a-copy, the
+Enduring cycle, then the seat model.
 
 **What 0.8.1 shipped:** the three reports from the first 0.8-era game (pain mana on Talismans and pain lands, Koma's modal activated ability, Curse of the Swine's X-target session) and proliferate — `docs/milestones/pain-0801.md`.
 

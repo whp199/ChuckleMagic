@@ -29,12 +29,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3294 passed** + 1 expected-fail, 236 files (measured 2026-09-02 on the 0.8.1 tree, not recalled) |
+| `npm test` | **3311 passed** + 1 expected-fail, 238 files (measured 2026-09-02 on the 0.8.2 tree, not recalled) |
 | `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
 | `npm run build` | clean |
-| `coverage-report` (merged playtest decks) | **265/310 cards (85.5%) · 466/577 abilities (80.8%)** |
+| `coverage-report` (merged playtest decks) | **267/310 cards (86.1%) · 466/577 abilities (80.8%)** |
 | `coverage-report --presets` (the seven shipping decks) | **423/553 cards · 758/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 63/82, Mind Flayarrrs 54/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **717/1000 cards (71.7%) · 1287/1787 abilities (72.0%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report --top 2000` (play-rate corpus) | **723/1000 cards (72.3%) · 1295/1781 abilities (72.7%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -2133,6 +2133,24 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2al. 0.8.2 — "Riders" — SHIPPED 2026-09-02 (v0.8.2)
+
+Record in `docs/milestones/riders-0802.md`, prefixes S13–S14. **S13** mana
+read off the board (Nykthos, Three Tree City, Faeburrow Elder, Bloom
+Tender), tap riders (City of Brass, Forbidden Orchard), the Wild Growth
+bonus (Wild Growth, Utopia Sprawl, Overgrowth), granted protection (the
+Swords), "untap all lands you control", and quoted-trigger Auras as derived
+host-scoped abilities (Bear Umbra, Combat Research); **S14** Phyrexian mana
+as the colour or 2 life, never the last of it.
+
+### The rules this release adds
+
+- A mana line's options carry everything the line does: the mana, the pain, the rider.
+- A quoted ability belongs to the host; the compiler derives it, the report does not count it.
+- Life is a mana source of last resort, and never the last of it.
+
+---
+
 ## 2ak. 0.8.1 — "Pain" — SHIPPED 2026-09-02 (v0.8.1)
 
 Record in `docs/milestones/pain-0801.md`, prefix S12. Three live reports from
@@ -2402,6 +2420,17 @@ time to find.
 
 ## 5. Roadmap
 
+**0.8.2 "Riders" — SHIPPED 2026-09-02. Record in `docs/milestones/riders-0802.md`,
+prefixes S13–S14.** Board-sized mana, tap riders, the Wild Growth bonus,
+granted protection, quoted-trigger Auras, Phyrexian mana. Top-1000 717 → 723
+cards; merged 265 → 267.
+
+**Next clusters:** token copies of a target or the enchanted creature (Helm
+of the Host, Mechanized Production, Fire Crystal), enter-as-a-copy (Cursed
+Mirror, Mockingbird), the Enduring cycle, "becomes a copy" lands (Thespian's
+Stage), copy-that-spell (Dualcaster Mage), The One Ring's protection line,
+Commander's Plate's identity-relative protection; then the seat model.
+
 **0.8.1 "Pain" — SHIPPED 2026-09-02. Record in `docs/milestones/pain-0801.md`,
 prefix S12.** The three reports from the owner's first 0.8-era game (pain
 mana, Koma's modal ability, Curse of the Swine's X targets) plus proliferate.
@@ -2414,7 +2443,7 @@ coverage clusters. Top-1000 707 → 714 cards (1256 → 1282 abilities); merged
 261 → 264 (456 → 464); presets 419 → 423 (750 → 757).
 
 **Next clusters, from the top-1000 blocking list after this release:**
-chosen-colour devotion mana (Nykthos, Three Tree City), "becomes tapped" / "tapped
+token copies, enter-as-a-copy, the Enduring cycle (the rest below is history — chosen-colour devotion mana (Nykthos, Three Tree City), "becomes tapped" / "tapped
 for mana" triggers (City of Brass, Wild Growth, Utopia Sprawl, Forbidden
 Orchard), Phyrexian mana as a real payment option, equipment with
 protection riders (the Swords, Commander's Plate), Auras granting quoted
