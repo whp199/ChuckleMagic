@@ -762,6 +762,29 @@ const SWALLOWED_RE = new RegExp(
 
 export const swallowedClause = (text) => SWALLOWED_RE.test(String(text || ''));
 
+/**
+ * 0.8.4 S16 — the atom for "becomes a copy of target <phrase>". The phrase
+ * vocabulary is closed on both zones, and every field the two rungs read is
+ * decided HERE so the emitter, the target spec and the graveyard pick cannot
+ * read the sentence three ways.
+ */
+const BECOME_COPY_BATTLEFIELD_RE = /^(nontoken )?(land|artifact|creature|enchantment|permanent|planeswalker)( you control)?$/i;
+const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
+  const inGraveyard = phrase.match(/^(.+?) cards? in your graveyard$/i);
+  if (inGraveyard) {
+    const filter = inGraveyard[1].trim().toLowerCase();
+    if (!/^(permanent|land|artifact|creature|enchantment|planeswalker)$/.test(filter)) return { kind: 'unparsed' };
+    return { kind: 'becomeCopyFromGraveyard', filter, untilEndOfTurn, keepOwnAbility };
+  }
+  const mv = phrase.match(/^(.+?) with mana value X$/i);
+  const target = (mv ? mv[1] : phrase).trim();
+  if (!BECOME_COPY_BATTLEFIELD_RE.test(target)) return { kind: 'unparsed' };
+  return {
+    kind: 'becomeCopyOfTarget', target: target.toLowerCase(), untilEndOfTurn, keepOwnAbility,
+    ...(mv ? { xBinding: 'targetMv' } : {})
+  };
+};
+
 const EFFECT_TEMPLATES = [
   // 0.7.19 — THE INLINE DICE CONSUMERS.
   //
@@ -1956,6 +1979,39 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'returnSelfAsEnchantment' })
   },
   { re: /^it'?s an enchantment\.?$/i, build: () => ({ kind: 'noteEnchantment' }) },
+  {
+    // 0.8.4 S16 — a permanent that BECOMES a copy of a target: "This land
+    // becomes a copy of target land, except it has this ability" (Thespian's
+    // Stage), "… of target nontoken artifact you control with mana value X"
+    // (The Mycosynth Gardens), "… of target permanent card in your graveyard
+    // until end of turn" (Shifting Woodland). Two kinds from one sentence
+    // shape, because they are served by two different rungs: the battlefield
+    // form is AIMED at activation (TARGETING_KINDS) and emits BECOME_COPY; the
+    // graveyard form is a resolution-time pick (the Academy Ruins channel) and
+    // is rung-only, so a copy leaking past the sole-shape rung refuses whole.
+    // The target vocabulary is closed — a rider outside it ("except it's a
+    // creature", "with mana value 3 or less") refuses the whole sentence.
+    re: /^this (?:land|permanent|artifact|creature|enchantment) becomes a copy of target (.+?)( until end of turn)?(, except it has this ability)?$/i,
+    build: (m) => buildBecomeCopy(m[1].trim(), !!m[2], !!m[3])
+  },
+  {
+    // 0.8.4 S16 — an activation RESTRICTION, not an effect: "Activate only if
+    // there are four or more card types among cards in your graveyard"
+    // (Shifting Woodland's delirium). classifyClause's activated branch
+    // hoists it onto `activationCondition` and drops the atom (the
+    // activationTiming folding precedent); engine/abilityCosts.js
+    // validateCosts enforces it, which is the one gate every activation
+    // surface already asks — Tabletop, the AI validator, priority's walk and
+    // the practice AI. Rung-only, so a copy that leaks past the fold refuses
+    // the whole list rather than counting a restriction as done.
+    re: new RegExp(`^activate only if there are ${COUNT_RE} or more card types among cards in your graveyard$`, 'i'),
+    build: (m) => {
+      const n = toCount(m[1]);
+      return Number.isFinite(n) && n > 0
+        ? { kind: 'activationCondition', condition: { kind: 'graveyardCardTypes', min: n } }
+        : { kind: 'unparsed' };
+    }
+  },
   {
     // 0.8.4 S16 — "Create a token that's a copy of target creature YOU
     // CONTROL" (The Fire Crystal). The filter rides on the atom so specFor
@@ -4723,6 +4779,11 @@ const classifyClause = (clause, card, index) => {
       // are not refused over a rider another layer already enforces.
       const timingAtom = effects.find(e => e.kind === 'activationTiming');
       if (timingAtom) effects = effects.filter(e => e.kind !== 'activationTiming');
+      // 0.8.4 S16 — "Activate only if …" this engine CAN check (Shifting
+      // Woodland's delirium): hoisted onto `activationCondition` on the same
+      // terms, and validateCosts enforces it on every surface.
+      const conditionAtom = effects.find(e => e.kind === 'activationCondition');
+      if (conditionAtom) effects = effects.filter(e => e.kind !== 'activationCondition');
       // 0.7.19 — a pumpX's X is the count the COST consumed; on an ability
       // whose cost list records no 'X' count there is nothing to read, so the
       // atom re-tags unparsed and the ability refuses whole downstream.
@@ -4759,6 +4820,7 @@ const classifyClause = (clause, card, index) => {
             || /\bactivate\b[^.]*\bonly during your turn\b/i.test(clause)
             ? 'sorcery' : 'instant',
         targetSpec: effects.some(e => /^target/i.test(e.raw || '')) ? { scope: 'any' } : null,
+        ...(conditionAtom ? { activationCondition: conditionAtom.condition } : {}),
         // 'partial' = the cost is known but at least one effect isn't. Still
         // activatable: we can charge the right cost and hand ability.raw to
         // the enactor. Refusing to activate these would throw away most of
@@ -5376,6 +5438,11 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'activationTiming',
   // 0.7.20 ZE — the once-per-turn rider, on the same terms.
   'oncePerTurn',
+  // 0.8.4 S16 — the activation restriction the activated branch folds onto
+  // ability.activationCondition, and the graveyard form of "becomes a copy of
+  // target …" (Shifting Woodland), served only by the resolution rung's
+  // graveyard pick.
+  'activationCondition', 'becomeCopyFromGraveyard',
   // 0.7.21 ZJ — the graveyard pick half of Emry's cast window.
   'chooseGraveyardCard',
   // 0.7.7 O3 — the graveyard recursions, which have said so in prose since
@@ -5613,6 +5680,12 @@ const TARGETING_KINDS = {
   // 0.7.1 Q4 — Rite of Replication. The emitter refuses without a targetId and
   // the atom carries its filter, so this behaves exactly like `destroy` above.
   tokenCopyOfTarget: specFor,
+  // 0.8.4 S16 — "This land becomes a copy of target land" (Thespian's Stage),
+  // "… target nontoken artifact you control with mana value X" (The Mycosynth
+  // Gardens). The emitter refuses without a targetId and reads the target's
+  // copiable values, so this is the tokenCopyOfTarget case again. The
+  // graveyard form is a different kind and never reaches this table.
+  becomeCopyOfTarget: specFor,
   counter: targetedSpecFor,
   // `targetGrant` needs no such guard: the kind exists ONLY for a clause that
   // begins "Target …", and both templates that build it now carry the filter
@@ -5658,6 +5731,10 @@ const legalForFilter = (filter) => {
   // Found by G4's first test of the shape; the wording is older than G4 by
   // several releases.
   const nonland = /\bnonland\b/.test(want);
+  // 0.8.4 S16 — "nontoken" (The Mycosynth Gardens: "target nontoken artifact
+  // you control"). A token is read off the object, not the type line —
+  // "Token Artifact — Treasure" contains "artifact" and passed. Narrowing only.
+  const nontoken = /\bnontoken\b/.test(want);
   const scan = want.replace(/\bnonland\b/g, ' ');
   const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land'];
 
@@ -5677,6 +5754,7 @@ const legalForFilter = (filter) => {
   return (c) => {
     const tl = (c?.typeLine || '').toLowerCase();
     if (nonland && tl.includes('land')) return false;
+    if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (types.length === 0) return true;         // "target permanent"
     return anyOf ? types.some(t => tl.includes(t)) : types.every(t => tl.includes(t));
   };
@@ -6342,9 +6420,38 @@ export const soleGraveyardCastWindow = (ability) => {
   return { filterTypes: pick.filterTypes, verb: window.verb };
 };
 
+/**
+ * 0.8.4 S16 — Shifting Woodland's shape: an activated ability whose sole
+ * effect makes the source a copy of a permanent card in its controller's
+ * graveyard. One answer for the resolution rung, decisionServedActivated and
+ * the coverage report.
+ */
+export const soleBecomeCopyFromGraveyard = (ability) => {
+  if (ability?.kind !== 'activated') return null;
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'becomeCopyFromGraveyard') return null;
+  return { filter: effects[0].filter || 'permanent', untilEndOfTurn: !!effects[0].untilEndOfTurn, keepOwnAbility: !!effects[0].keepOwnAbility };
+};
+
+/**
+ * 0.8.4 S16 — is this activated ability's {X} BOUND to its target's mana
+ * value ("… target nontoken artifact you control with mana value X", The
+ * Mycosynth Gardens)? CR 601.2b puts X before targets, but the only X the
+ * printed sentence allows is the chosen target's mana value, so the
+ * activation flows on both sides choose the target FIRST and charge X from
+ * it (Tabletop's beginAbilityActivation, aiExecutor). One answer, both sides.
+ */
+export const xBoundToTargetMv = (ability) =>
+  ability?.kind === 'activated' &&
+  (manaCostOf(ability)?.x || 0) > 0 &&
+  (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
+
 export const decisionServedActivated = (ability) => {
   if (ability?.kind !== 'activated') return false;
   if (soleGyToTop(ability)) return true;
+  // 0.8.4 S16 — Shifting Woodland's graveyard copy, served by the
+  // resolution rung's pick. Taught here in the same commit as the rung.
+  if (soleBecomeCopyFromGraveyard(ability)) return true;
   // 0.7.21 ZJ — Emry's graveyard cast window, served by the activated rung.
   if (soleGraveyardCastWindow(ability)) return true;
   // 0.7.19 — the cost-sized look-pick (Belisarius Cawl), NARROWED to the
@@ -7708,6 +7815,31 @@ export const toMutations = (ability, ctx = {}) => {
           spec.rulesText = [String(spec.rulesText || '').trim(), add].filter(Boolean).join('\n');
         }
         out.push(spec);
+        break;
+      }
+      // 0.8.4 S16 — "This land becomes a copy of target land, except it has
+      // this ability" (Thespian's Stage), "… target nontoken artifact you
+      // control with mana value X" (The Mycosynth Gardens). The SOURCE is the
+      // permanent that becomes the copy; the target is read live so a target
+      // that left is an honest nothing. The Gardens' X is BOUND to the target:
+      // the activation charged X equal to the chosen artifact's mana value
+      // (xBoundToTargetMv) and stamped it on the item, and a target whose
+      // mana value no longer matches the X paid is not a legal one. An
+      // unstamped X (the coverage probe, a unit test of the pure emit) skips
+      // the check: the binding is a fact about the activation, and the
+      // question here is "would this emit once aimed".
+      case 'becomeCopyOfTarget': {
+        if (!targetId || !sourceCard?.instanceId) break;
+        const target = [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])]
+          .find(c => c.instanceId === targetId);
+        if (!target) break;
+        if (e.xBinding === 'targetMv' && ctx.xValue !== undefined && ctx.xValue !== null &&
+            Number(target.cmc || 0) !== Number(ctx.xValue)) break;
+        out.push({
+          type: 'BECOME_COPY', cardId: sourceCard.instanceId, sourceId: targetId,
+          untilEndOfTurn: !!e.untilEndOfTurn,
+          keepOwnAbilityText: e.keepOwnAbility ? (ability?.raw || null) : null
+        });
         break;
       }
       // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step": a

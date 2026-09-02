@@ -15,7 +15,8 @@ import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } fr
 import { ownerOf } from './ownership';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf } from './abilities';
-import { stripUntilEndOfTurn } from './temporary';
+import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
+import { distinctCardTypes } from './cardTypes';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
 // component's player half share ONE definition of what a pick does.
 import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIONS } from './cardPick';
@@ -491,12 +492,27 @@ export const applyCloneOnto = (card, source, shape) => {
   // engine's temporary.js header warns about.
   if (shape?.untilEndOfTurn) {
     const stamp = (v) => (v === undefined ? null : v);
+    // 0.8.4 S16 — a stamp already on the card WINS. A permanent that is
+    // already an until-end-of-turn copy and becomes another one (Shifting
+    // Woodland activated twice in a turn), or one crewed or animated this
+    // turn, carries stamps that name the PRINTED values; stamping the current
+    // values over them would make cleanup restore the first copy (or the
+    // animated type line) forever — the strand temporary.js's header warns
+    // about. An entering clone (Cursed Mirror) has none: freshOnEntry
+    // scrubbed them, so every stamp below is its own.
+    const keep = (field, v) => (card[field] !== undefined ? card[field] : v);
     Object.assign(copied, {
-      originalName: stamp(card.name), originalTypeLine: String(card.typeLine || ''),
-      originalPower: stamp(card.power), originalToughness: stamp(card.toughness),
-      originalRulesText: stamp(card.rulesText), originalManaCost: stamp(card.manaCost), originalCmc: stamp(card.cmc),
-      originalColor: stamp(card.color), originalColors: stamp(card.colors),
-      originalImageUrl: stamp(card.imageUrl), originalKeywords: stamp(card.keywords),
+      originalName: keep('originalName', stamp(card.name)),
+      originalTypeLine: keep('originalTypeLine', String(card.typeLine || '')),
+      originalPower: keep('originalPower', stamp(card.power)),
+      originalToughness: keep('originalToughness', stamp(card.toughness)),
+      originalRulesText: keep('originalRulesText', stamp(card.rulesText)),
+      originalManaCost: keep('originalManaCost', stamp(card.manaCost)),
+      originalCmc: keep('originalCmc', stamp(card.cmc)),
+      originalColor: keep('originalColor', stamp(card.color)),
+      originalColors: keep('originalColors', stamp(card.colors)),
+      originalImageUrl: keep('originalImageUrl', stamp(card.imageUrl)),
+      originalKeywords: keep('originalKeywords', stamp(card.keywords)),
       temporaryCopy: true
     });
   }
@@ -940,24 +956,12 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
  */
 /**
  * 0.7.20 ZB — the distinct CARD TYPES (CR 205.2a) among a list of type
- * lines. Supertypes ("Legendary") and subtypes (everything after the dash)
- * do not count; "Kindred" is the 2024 name for "Tribal" and both are one
- * type. Kefka's "a card for each card type among cards discarded this way"
- * reads this, so a Legendary Artifact Creature and a Swamp are three types.
+ * lines; Kefka's "a card for each card type among cards discarded this way"
+ * reads this. 0.8.4 S16 moved the body to engine/cardTypes.js (a leaf) so the
+ * activation gate in engine/abilityCosts.js can count Shifting Woodland's
+ * delirium without importing the applier; re-exported here unchanged.
  */
-const CARD_TYPE_WORDS = ['artifact', 'battle', 'creature', 'enchantment', 'instant',
-  'kindred', 'land', 'planeswalker', 'sorcery', 'tribal'];
-export const distinctCardTypes = (typeLines = []) => {
-  const found = new Set();
-  typeLines.forEach(line => {
-    const left = String(line || '').split(/\s[—–-]\s|—/)[0].toLowerCase();
-    left.split(/\s+/).forEach(w => {
-      const t = w === 'tribal' ? 'kindred' : w;
-      if (CARD_TYPE_WORDS.includes(t)) found.add(t);
-    });
-  });
-  return [...found];
-};
+export { distinctCardTypes } from './cardTypes';
 
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
   const { tokensData = {}, resolvingCard = null } = ctx;
@@ -1776,6 +1780,65 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const entered = enterBattlefield({ ...updated, logHistory: currentLogs }, asEnchantment, who, ctx, { copyResolved: true });
           logs.push(...(entered.logHistory || []));
           updated = { ...entered, logHistory: [] };
+          break;
+        }
+
+        // 0.8.4 S16 — a permanent that BECOMES a copy of another object
+        // (Thespian's Stage: "This land becomes a copy of target land, except
+        // it has this ability"; The Mycosynth Gardens: "… target nontoken
+        // artifact you control with mana value X"; Shifting Woodland: "…
+        // target permanent card in your graveyard until end of turn"). The
+        // same copiable values a clone takes (applyCloneOnto, CR 707.2), taken
+        // IN PLACE: it stays on the battlefield, tapped as it was, with the
+        // counters it had (CR 707.10 — a copy effect changes none of that).
+        //
+        // `sourceId` may name a graveyard card (Shifting Woodland); the
+        // battlefield is searched first so an id that is somehow on both
+        // reads the live permanent. `keepOwnAbilityText` is the "except it
+        // has this ability" rider: the activated line is written back onto
+        // the copy's text (CR 707.9b), so the Stage-as-Forest still offers it.
+        case 'BECOME_COPY': {
+          const { cardId, sourceId } = mut;
+          if (!cardId || !sourceId) break;
+          const selfZone = ['playerBattlefield', 'aiBattlefield']
+            .find(k => (updated[k] || []).some(c => c.instanceId === cardId));
+          const srcZone = ['playerBattlefield', 'aiBattlefield', 'playerGraveyard', 'aiGraveyard']
+            .find(k => (updated[k] || []).some(c => c.instanceId === sourceId));
+          if (!selfZone || !srcZone) break;
+          const self = updated[selfZone].find(c => c.instanceId === cardId);
+          const source = updated[srcZone].find(c => c.instanceId === sourceId);
+          const temp = !!mut.untilEndOfTurn;
+          const copied = applyCloneOnto(self, source, { untilEndOfTurn: temp });
+          if (!temp) {
+            // A PERMANENT copy supersedes an until-end-of-turn one that was
+            // sitting on the same object (CR 613.2: the later copy effect
+            // wins, and it does not end when the earlier one does), so the
+            // earlier copy's restore stamps go — left in place, cleanup would
+            // strand the permanent as the card it was printed as.
+            if (self.temporaryCopy) {
+              TEMPORARY_COPY_PAIRS.forEach(([stamp]) => { delete copied[stamp]; });
+              delete copied.temporaryCopy;
+              delete copied.originalPower;
+              delete copied.originalToughness;
+              delete copied.originalTypeLine;
+            } else if (self.originalTypeLine !== undefined) {
+              // Crewed or animated until end of turn: the stamps now name the
+              // COPY's printed values, so the animation wears off to what the
+              // permanent has become rather than to what it was printed as.
+              // (The animation's own type change is not re-applied over the
+              // copy — a rules layering this engine does not model; noted,
+              // not hidden.)
+              copied.originalTypeLine = copied.typeLine;
+              if (self.originalPower !== undefined) copied.originalPower = copied.power === undefined ? null : copied.power;
+              if (self.originalToughness !== undefined) copied.originalToughness = copied.toughness === undefined ? null : copied.toughness;
+            }
+          }
+          if (mut.keepOwnAbilityText) {
+            copied.rulesText = [String(copied.rulesText || '').trim(), String(mut.keepOwnAbilityText).trim()]
+              .filter(Boolean).join('\n');
+          }
+          updated[selfZone] = updated[selfZone].map(c => c.instanceId === cardId ? copied : c);
+          logs.push(`"${self.name}" becomes a copy of "${source.name}"${temp ? ' until end of turn' : ''}${mut.keepOwnAbilityText ? ', keeping its own ability' : ''}.`);
           break;
         }
 

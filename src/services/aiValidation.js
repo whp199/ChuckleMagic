@@ -688,6 +688,12 @@ export const validateEnactorMutations = (state, mutations) => {
       //   RETURN_AS_ENCHANTMENT  own hand-off (the entering card rides the
       //                      request) and the Enduring cycle's return; a model
       //                      naming either would be minting permanents.
+      //   BECOME_COPY        added by 0.8.4 S16 for Thespian's Stage, The
+      //                      Mycosynth Gardens and Shifting Woodland. It
+      //                      rewrites a permanent's copiable values in place,
+      //                      and the compiled rung serves every printing of the
+      //                      sentence; a model naming it would be turning any
+      //                      permanent into any other, permanently.
       //   PROLIFERATE        added by 0.8.1 (Karn's Bastion, Cankerbloom). The
       //   PROLIFERATE_PICKED  compiled atom's own hand-off: the applier asks the
       //                      player or applies the AI's policy; a model naming

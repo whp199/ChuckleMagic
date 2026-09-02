@@ -26,7 +26,7 @@ import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, attachEquipment } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv } from '../engine/abilities';
 import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
@@ -1707,6 +1707,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // and that path re-enters through this one function.
     if (t.abilityActivation) {
       const { payment, cost, chosen } = t.abilityActivation;
+      // 0.8.4 S16 — an X bound to the target's mana value: nothing was solved
+      // before the click, so re-enter the activation with the target known
+      // and let it charge X from there.
+      if (t.abilityActivation.xFromTarget) {
+        beginAbilityActivation(t.card, t.ability, chosen || {}, 0, null, targetCard.instanceId);
+        return;
+      }
       finalizeAbilityActivation(t.card, t.ability, {
         payment, cost, chosen, targetCardId: targetCard.instanceId
       });
@@ -1817,6 +1824,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // target if it were cast as a spell, which is a different question.
       if (targeting.spec && !targeting.spec.legal(targetCard)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${targeting.spec.hint}.`);
+        return;
+      }
+      // 0.8.4 S16 — and the SIDE the spec names ("target nontoken artifact
+      // YOU CONTROL", The Mycosynth Gardens). The activation's own legal-set
+      // check (legalTargetsForSpec) and the AI validator have narrowed on
+      // these since 0.7.0 P4 / 0.8.4; the click was the one site that read
+      // the type alone.
+      if (targeting.spec?.ownSideOnly && targetSide !== 'player') {
+        notifyRule(`That ability targets ${targeting.spec.hint} — choose one of your own.`);
+        return;
+      }
+      if (targeting.spec?.opponentOnly && targetSide === 'player') {
+        notifyRule(`That ability targets ${targeting.spec.hint} — choose one of the opponent's.`);
         return;
       }
     } else if (targeting.card && !targeting.equipment && !targeting.resolveItem) {
@@ -3113,6 +3133,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // this leaf deliberately knows nothing about.
         muts.push(...pickActionMutations(req.action, picked, { controller: 'player', tapped: req.tapped }));
         notes.push(CHOICE_ACTIONS[req.action].verb + (req.tapped && req.action === 'returnToBattlefield' ? ' tapped' : ''));
+      } else if (req.action === 'becomeCopyOf') {
+        // 0.8.4 S16 — Shifting Woodland: the land becomes a copy of the
+        // chosen graveyard card until end of turn. The land is looked up live
+        // by the id the rung put on the rider.
+        muts.push({
+          type: 'BECOME_COPY', cardId: req.rider?.landId, sourceId: picked[0].instanceId,
+          untilEndOfTurn: !!req.rider?.untilEndOfTurn, keepOwnAbilityText: req.rider?.keepOwnAbilityText || null
+        });
+        notes.push(`"${req.sourceCardName}" becomes a copy of it${req.rider?.untilEndOfTurn ? ' until end of turn' : ''}`);
       } else if (req.action === 'toLibraryTop') {
         picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }));
         notes.push('put on top of the library');
@@ -4370,11 +4399,36 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Mana: solved with the same engine casting uses; unsolvable costs fall
     // back to the manual payment modal rather than silently failing.
     const cost = manaCostOf(ability);
+    // 0.8.4 S16 — an {X} BOUND to the target's mana value ("… target nontoken
+    // artifact you control with mana value X", The Mycosynth Gardens). The
+    // printed sentence allows exactly one X per target, so the target is
+    // asked FIRST — before anything is solved or spent — and X is charged from
+    // it when the click comes back through completeTargeting. The standing
+    // X = 0 solve below would otherwise activate the ability for free with an
+    // X nobody chose.
+    const xFromTarget = !!cost?.x && xBoundToTargetMv(ability);
+    let xValue = null;
+    if (xFromTarget) {
+      if (!targetCardId) {
+        const spec = triggerTargetSpec(ability);
+        const legal = spec ? legalTargetsForSpec(state, spec, card, 'player') : [];
+        if (legal.length === 0) {
+          notifyRule(`"${card.name}": there is no legal target for that ability.`);
+          return;
+        }
+        setTargeting({ card, ability, abilityActivation: { payment: null, cost, chosen, xFromTarget: true }, spec });
+        toast(`${card.name}: choose a target — ${spec.hint} (X will be its mana value).`, 'info');
+        return;
+      }
+      const bound = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+        .find(c => c.instanceId === targetCardId);
+      xValue = Math.max(0, Number(bound?.cmc) || 0);
+    }
     let payment = manualPayment;
     if (cost && !sandboxMode && !payment) {
       // A permanent that taps as part of the cost can't also be tapped for mana
       payment = solveManaPayment(cost, state.playerManaPool,
-        manaSourcesFor(state.playerBattlefield, ability, card), 0, playerSolveCtx(state));
+        manaSourcesFor(state.playerBattlefield, ability, card), xValue ?? 0, playerSolveCtx(state));
     }
 
     if (!sandboxMode) {
@@ -4386,6 +4440,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // An unaffordable mana cost is worth a manual attempt (pre-floated
         // mana, X choices); anything else is a hard stop.
         if (cost && !payment?.ok) {
+          // 0.8.4 S16 — a bound X is not the player's to choose, so the modal's
+          // X input would be a lie here; say what X is and stop.
+          if (xFromTarget) {
+            notifyRule(`"${card.name}": X is that target's mana value (${xValue}) — ${payment?.reason || 'not enough mana'}.`);
+            return;
+          }
           setManaPayment({ card, cost, isKicked: false, isCommander: false, reasonHint: payment?.reason, ability, chosen, needIndex });
           return;
         }
@@ -4429,7 +4489,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
-    finalizeAbilityActivation(card, ability, { payment, cost, chosen, targetCardId });
+    finalizeAbilityActivation(card, ability, { payment, cost, chosen, targetCardId, xValue });
   };
 
   const handleAbilityCostChosen = (picked) => {
@@ -4495,7 +4555,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     });
   };
 
-  const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null } = {}) => {
+  const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, xValue = null } = {}) => {
     // 0.4.2 Y1c — a mana ability uses no stack and resolves immediately
     // (CR 605.3). "Add one mana of any color" needs the colour picked before
     // anything is paid: guessing it would be a confident wrong answer, and
@@ -4532,7 +4592,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         });
         updated.playerManaPool = newPool;
         if ((payment.tapPlan || []).length > 0) {
-          logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}.`);
+          logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}${cost?.x && xValue !== null ? ` (X=${xValue})` : ''}.`);
         }
         updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData, lifePaid: payment.lifePaid });
         logs.push(...updated.logHistory);
@@ -4574,6 +4634,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
         // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.
         targetCardId,
+        // 0.8.4 S16 — the X charged, where the activation recorded one (The
+        // Mycosynth Gardens binds it to the target's mana value); the compiled
+        // ability rung hands it to the emitter.
+        ...(xValue !== null && xValue !== undefined ? { xValue } : {}),
         countered: false,
         isAbility: true
       };

@@ -36,8 +36,7 @@ import {
   decisionServedActivated,
   // 0.7.19 — the INLINE dice shapes, beside diceTable rather than in front of
   // it: the table is asked first and only a card with none reaches these.
-  soleInlineDiceShape, soleRollTwoChoose
-} from './abilities';
+  soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
 import { audienceFor } from './decisions';
@@ -2077,6 +2076,55 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return { handled: true, state: next };
     }
 
+    // 0.8.4 S16 — Shifting Woodland: "This land becomes a copy of target
+    // permanent card in your graveyard until end of turn." The target is a
+    // graveyard card, so it is a resolution-time pick (the Academy Ruins
+    // precedent, CR 115.10c's approximation every non-battlefield target
+    // here makes): the player chooses through the graveyard picker, the AI
+    // takes its most expensive candidate, and either way BECOME_COPY makes
+    // the LIVE land (looked up by id — the stack item's originalCard is an
+    // activation-time snapshot) a copy until end of turn. The delirium gate
+    // was enforced at activation (validateCosts); nothing re-checks it here,
+    // as printed — "Activate only if" is a fact about activating.
+    const gyCopy = card.ability ? soleBecomeCopyFromGraveyard(card.ability) : null;
+    if (gyCopy) {
+      const source = card.originalCard || card;
+      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const typeOk = gyCopy.filter === 'permanent'
+        ? isPermanentCard
+        : (c) => String(c.typeLine || '').toLowerCase().includes(gyCopy.filter);
+      const candidates = (state[gyKey] || []).filter(typeOk);
+      const untilNote = gyCopy.untilEndOfTurn ? ' until end of turn' : '';
+      if (candidates.length === 0) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": no ${gyCopy.filter} card in the graveyard — nothing happens.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      if (controller === 'player') {
+        return {
+          handled: true,
+          requests: [{
+            type: 'cardPick', zone: 'playerGraveyard',
+            candidateIds: candidates.map(c => c.instanceId), count: 1, min: 1,
+            action: 'becomeCopyOf',
+            rider: { landId: source.instanceId, untilEndOfTurn: !!gyCopy.untilEndOfTurn, keepOwnAbilityText: gyCopy.keepOwnAbility ? (card.ability.raw || null) : null },
+            label: `choose a ${gyCopy.filter} card in your graveyard — "${source.name}" becomes a copy of it${untilNote}`,
+            sourceCardName: source.name
+          }]
+        };
+      }
+      const pick = rankForAi(candidates)[0];
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": AI chooses "${pick.name}" in its graveyard.`] },
+        [{ type: 'BECOME_COPY', cardId: source.instanceId, sourceId: pick.instanceId, untilEndOfTurn: !!gyCopy.untilEndOfTurn,
+          keepOwnAbilityText: gyCopy.keepOwnAbility ? (card.ability.raw || null) : null }],
+        controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
     if (atoms.length === 1 && atoms[0].kind === 'gyToTop') {
       const filter = atoms[0].filter || 'card';
       const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
@@ -3398,7 +3446,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // 0.7.19 — what the activation consumed (Tabletop and aiExecutor both
       // stamp it), for an effect sized by its own cost: Grim Hireling's -X/-X
       // is the number of Treasures the payment actually took.
-      costPaid: item.costPaid || null
+      costPaid: item.costPaid || null,
+      // 0.8.4 S16 — the X the activation charged, where one was recorded
+      // (The Mycosynth Gardens binds it to the target's mana value).
+      ...(item.xValue !== undefined && item.xValue !== null ? { xValue: item.xValue } : {})
     });
     if (mutations.length > 0) {
       const popped = popStack(state);

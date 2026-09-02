@@ -12,6 +12,7 @@
 
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats } from './statics';
+import { distinctCardTypes } from './cardTypes';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -273,8 +274,38 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
  * `manaSolvable` is supplied by the caller (Tabletop runs the solver) so this
  * module stays free of the mana engine's context plumbing.
  */
+/**
+ * 0.8.4 S16 — does an "Activate only if …" restriction the compiler could
+ * read hold right now? The compiler hoists it onto `ability.activationCondition`
+ * (classifyClause), and this is THE check: validateCosts asks it, and every
+ * activation surface asks validateCosts — Tabletop's beginAbilityActivation,
+ * the AI validator, priority's response walk, the practice AI's pickAbility.
+ * A condition kind nobody here can evaluate refuses, never passes: an
+ * unenforced restriction that reads as satisfied is the over-claim direction.
+ */
+export const activationConditionHolds = (condition, state, side) => {
+  if (!condition) return { ok: true, reason: null };
+  if (condition.kind === 'graveyardCardTypes') {
+    const grave = state?.[side === 'player' ? 'playerGraveyard' : 'aiGraveyard'] || [];
+    const types = distinctCardTypes(grave.map(c => c.typeLine));
+    if (types.length >= condition.min) return { ok: true, reason: null };
+    return {
+      ok: false,
+      reason: `Activate only if there are ${condition.min} or more card types among cards in your graveyard (you have ${types.length}).`
+    };
+  }
+  return { ok: false, reason: 'This engine cannot check that ability\'s activation restriction yet.' };
+};
+
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
+
+  // 0.8.4 S16 — the activation restriction, before any cost is weighed:
+  // Shifting Woodland's delirium gates the whole activation, on both sides.
+  if (ability.activationCondition) {
+    const held = activationConditionHolds(ability.activationCondition, state, side);
+    if (!held.ok) return held;
+  }
 
   for (const atom of ability.costs || []) {
     switch (atom.kind) {

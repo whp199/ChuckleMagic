@@ -26,7 +26,7 @@ import {
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
-import { modalTargetSpecs } from './abilities';
+import { modalTargetSpecs, xBoundToTargetMv } from './abilities';
 import { replaceMutation } from './replacements';
 import { emitEvent, pushSpellToStack } from './events';
 import { afterStackPush } from './priority';
@@ -556,9 +556,23 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // claim is ignored), exactly as CAST_SPELL does.
       const abilityCost = manaCostOf(ability);
       let abilityPayment = null;
+      // 0.8.4 S16 — an {X} bound to the target's mana value (The Mycosynth
+      // Gardens) is charged from the named target, the same way the player's
+      // activation charges it; the number rides the stack item as `xValue`.
+      // An unbound {X} keeps the standing X = 0.
+      let abilityX = 0;
+      if (abilityCost?.x > 0 && xBoundToTargetMv(ability)) {
+        const boundTarget = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
+          .find(c => c.instanceId === action.targetCardId);
+        if (!boundTarget) {
+          logs.push(`[Validator] Blocked AI activating "${source.name}": its X is the target's mana value and no target was named.`);
+          break;
+        }
+        abilityX = Math.max(0, Number(boundTarget.cmc) || 0);
+      }
       if (abilityCost && !sandboxMode) {
         abilityPayment = solveManaPayment(abilityCost, updated.aiManaPool,
-          manaSourcesFor(updated.aiBattlefield, ability, source), 0, {
+          manaSourcesFor(updated.aiBattlefield, ability, source), abilityX, {
           battlefield: updated.aiBattlefield,
           opponentBattlefield: updated.playerBattlefield,
           commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
@@ -578,7 +592,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         });
         updated.aiManaPool = newPool;
         if (abilityPayment.tapPlan.length > 0) {
-          logs.push(`[Mana] AI taps ${abilityPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(abilityCost)}.`);
+          logs.push(`[Mana] AI taps ${abilityPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(abilityCost)}${abilityCost.x ? ` (X=${abilityX})` : ''}.`);
         }
         updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, abilityPayment.tapPlan, 'ai', { tokensData, lifePaid: abilityPayment.lifePaid });
         logs.push(...updated.logHistory);
@@ -634,6 +648,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // for whichever side activated it, or the rule binds one side only.
           costPaid: abilityPaid.paid,
           targetCardId: action.targetCardId || null,
+          // 0.8.4 S16 — the X charged, for an effect that reads it back.
+          ...(abilityCost?.x > 0 ? { xValue: abilityX } : {}),
           countered: false,
           isAbility: true
         }];
