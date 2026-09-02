@@ -416,6 +416,14 @@ const observesCast = (listener, listenerController, event) => {
   const casterIsListener = event.controller === listenerController;
   if (who === 'you' && !casterIsListener) return false;
   if (who === 'an opponent' && casterIsListener) return false;
+  // 0.8.4 S16 — "a spell OF THE CHOSEN TYPE" (Reflections of Littjara): the
+  // qualifier sits AFTER "spell", where the lazy group above cannot see it,
+  // so the listener's as-enters choice is asked here. A listener with no
+  // choice observes nothing — the same narrowing triggerMatches applies.
+  if (/\bcasts?\s+a\s+spell\s+of\s+the\s+chosen\s+type\b/i.test(text)) {
+    const chosen = String(listener.chosenType || '').toLowerCase();
+    if (!chosen || !(event.subject?.typeLine || '').toLowerCase().includes(chosen)) return false;
+  }
   return castQualifierOk(m[2], event);
 };
 

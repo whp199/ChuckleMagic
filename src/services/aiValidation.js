@@ -694,6 +694,13 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      and the compiled rung serves every printing of the
       //                      sentence; a model naming it would be turning any
       //                      permanent into any other, permanently.
+      //   COPY_SPELL         added by 0.8.4 S16 for Dualcaster Mage, Reflections
+      //                      of Littjara, Twincast and Narset's Reversal. The
+      //                      copy rung in resolution.js serves every printing
+      //                      the compiler reads, and it owns the copier's "you
+      //                      may choose new targets" decision (a player ask);
+      //                      a model naming it would mint a copy of whatever
+      //                      stack id it guessed, with no one asked.
       //   PROLIFERATE        added by 0.8.1 (Karn's Bastion, Cankerbloom). The
       //   PROLIFERATE_PICKED  compiled atom's own hand-off: the applier asks the
       //                      player or applies the AI's policy; a model naming

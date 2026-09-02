@@ -36,7 +36,10 @@ import {
   decisionServedActivated,
   // 0.7.19 — the INLINE dice shapes, beside diceTable rather than in front of
   // it: the table is asked first and only a card with none reaches these.
-  soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard } from './abilities';
+  soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard,
+  // 0.8.4 S16 — the copy-a-spell shapes and the spell spec the retarget ask
+  // is validated against.
+  soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
 import { audienceFor } from './decisions';
@@ -507,6 +510,115 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
   ];
 };
 
+/**
+ * 0.8.4 S16 — copying a spell on the stack: Dualcaster Mage's trigger,
+ * Reflections of Littjara's cast trigger, Twincast and Narset's Reversal.
+ *
+ * One rung for the three arms (a targeted trigger, a subject trigger, a
+ * spell), because the decision is the same in each: WHICH spell (the target,
+ * the cast event's own id, or the top of the stack), then "you may choose new
+ * targets for the copy". The AI's policy is deterministic and stated: it keeps
+ * the original targets unless the spell is harmful removal aimed at the
+ * copier's own permanent, in which case the copy is aimed at the opponent's
+ * most expensive legal target. The player is asked through the ordinary
+ * click-to-target session (the `copyRetarget` answer below); Esc keeps the
+ * original targets. A spell with several targets, a modal spell or a spell
+ * whose target is another stack object keeps its targets — one click cannot
+ * re-express those, and keeping is always a legal answer to "may".
+ */
+const findStackSpell = (state, id, excludeId = null) => {
+  if (!id) return null;
+  return (state.stack || []).find(s => s.instanceId !== excludeId &&
+    (s.instanceId === id || s.card?.instanceId === id)) || null;
+};
+const isSpellEntry = (s) => !!s?.card && !s.card.isTrigger && !s.card.isAbility && !s.isTrigger && !s.isAbility;
+/** Stack entries `spec` accepts, bottom to top, never the copying item itself. */
+const stackSpellCandidates = (state, spec, excludeId) =>
+  (state.stack || []).filter(s => s.instanceId !== excludeId && isSpellEntry(s) &&
+    (!spec || spec.legal(s.card)));
+
+/** The one-click retarget plan for a copy of `spellItem`, or null. */
+const copyRetargetPlan = (state, spellItem, copier) => {
+  const card = spellItem?.card;
+  if (!card || spellItem.chosenModes) return null;
+  if (Array.isArray(spellItem.targetCardIds) && spellItem.targetCardIds.length > 1) return null;
+  const originalTargetId = spellItem.targetCardIds?.[0] || spellItem.targetCardId || null;
+  if (!originalTargetId) return null;
+  // The original target must be a permanent: a spell aimed at another stack
+  // object (a counterspell) is not re-aimed by a click on the board.
+  const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+  if (!everywhere.some(c => c.instanceId === originalTargetId) &&
+      (state.stack || []).some(s => s.instanceId === originalTargetId || s.card?.instanceId === originalTargetId)) return null;
+  const compiled = compiledSpellTargetSpec(card);
+  const registry = compiled ? null : getEffectTargetSpec(card);
+  const spec = compiled || (registry ? {
+    legal: registry.legal, hint: registry.hint, zone: 'battlefield',
+    ownSideOnly: registry.side === 'own', opponentOnly: false
+  } : null);
+  if (!spec || spec.zone !== 'battlefield') return null;
+  const statics = computeStatics(state);
+  const sideOf = (id) => (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player' : 'ai';
+  const candidates = everywhere.filter(c => spec.legal(c) &&
+    !(spec.ownSideOnly && sideOf(c.instanceId) !== copier) &&
+    !(spec.opponentOnly && sideOf(c.instanceId) === copier) &&
+    canTarget(card, copier, c, sideOf(c.instanceId), statics));
+  if (candidates.length === 0) return null;
+  return { spec, originalTargetId, candidates, sideOf };
+};
+
+const HARMFUL_TARGET_KINDS = ['destroy', 'exileTarget', 'bounce', 'tapTarget'];
+/** The AI's new target for the copy, or null to keep the original's. */
+const aiCopyNewTarget = (state, spellItem, copier, plan) => {
+  if (!plan) return null;
+  const harmful = compiledSpellEffects(spellItem.card)
+    .some(a => (a.effects || []).some(e => HARMFUL_TARGET_KINDS.includes(e.kind) && e.target));
+  if (!harmful) return null;
+  const onCopier = (copier === 'player' ? state.playerBattlefield : state.aiBattlefield) || [];
+  if (!onCopier.some(c => c.instanceId === plan.originalTargetId)) return null;
+  const theirs = rankForAi(plan.candidates.filter(c => plan.sideOf(c.instanceId) !== copier));
+  return theirs[0]?.instanceId || null;
+};
+
+const resolveCopySpell = ({ state, item, ability, spellItem, controller, ctx, popStack, card, sourceCard, label }) => {
+  const plan = copyRetargetPlan(state, spellItem, controller);
+  const atom = soleCopySpell(ability);
+  let newTargetId = null;
+  if (atom?.mayRetarget && plan) {
+    if (item.copyNewTargetId) {
+      newTargetId = plan.candidates.some(c => c.instanceId === item.copyNewTargetId) ? item.copyNewTargetId : null;
+    } else if (controller !== 'player') {
+      newTargetId = aiCopyNewTarget(state, spellItem, controller, plan);
+    } else if (!ctx.skipTargeting) {
+      // The Tabletop ask-flow opens click-to-target on the board with the
+      // original target named; a click stamps copyNewTargetId on the item and
+      // re-enters, Esc arrives as ctx.skipTargeting and keeps the targets.
+      const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+      return {
+        handled: false,
+        copyRetarget: {
+          spellItemId: spellItem.instanceId,
+          spellName: spellItem.card.name,
+          hint: plan.spec.hint,
+          originalTargetId: plan.originalTargetId,
+          originalTargetName: everywhere.find(c => c.instanceId === plan.originalTargetId)?.name || null,
+          candidateIds: plan.candidates.map(c => c.instanceId)
+        }
+      };
+    }
+  }
+  const muts = toMutations(ability, {
+    controller, sourceCard, state,
+    targetId: spellItem.instanceId, copyStackItemId: spellItem.instanceId,
+    ...(newTargetId ? { copyNewTargetId: newTargetId } : {})
+  });
+  if (muts.length === 0) return { handled: false };
+  const popped = popStack(state);
+  const next = applyMutations(
+    { ...popped, logHistory: [...popped.logHistory, label] },
+    muts, controller, { ...ctx, resolvingCard: card });
+  return { handled: true, state: next };
+};
+
 export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const popStack = (fromState) => ({
     ...fromState,
@@ -528,7 +640,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // resolution path all along; these two branches never got it, and 0.6.3 H4
   // made the fizzle branch newly reachable — an AI ability aimed at a creature
   // that has since put on Lightning Greaves now fizzles rather than resolving.
-  const isRealCard = !!card && !card.isAbility && !card.isTrigger &&
+  // 0.8.4 S16 — and a COPY of a spell is not a card either (CR 707.10c): a
+  // countered or fizzled copy ceases to exist rather than reaching a pile.
+  const isRealCard = !!card && !card.isAbility && !card.isTrigger && !card.isCopy &&
     card.typeLine !== 'Activated Ability' && card.typeLine !== 'Triggered Ability';
   const toGrave = (popped) => {
     if (!isRealCard) return {};
@@ -545,7 +659,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const graveKey = owner === 'player' ? 'playerGraveyard' : 'aiGraveyard';
     return { [graveKey]: [...(popped[graveKey] || []), card] };
   };
-  const graveNote = isRealCard ? (item.exileOnResolve ? ' Is exiled (flashback).' : ' Moves to Graveyard.') : '';
+  const graveNote = card?.isCopy ? ' The copy ceases to exist.'
+    : isRealCard ? (item.exileOnResolve ? ' Is exiled (flashback).' : ' Moves to Graveyard.') : '';
 
   // Countered spells fizzle straight to the graveyard
   if (item.countered) {
@@ -648,6 +763,37 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (targetedAbility) {
       const spec = triggerTargetSpec(targetedAbility);
       let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      // 0.8.4 S16 — a target on the STACK ("copy target instant or sorcery
+      // spell", Dualcaster Mage). The click flow stamps the clicked spell's
+      // CARD id; the AI takes the topmost legal spell, the one it is most
+      // likely answering. Nothing to copy is an honest nothing, logged and
+      // popped rather than handed to the enactor. The only stack-targeting
+      // kind today is the copy, so anything else declines whole.
+      if (spec.zone === 'stack') {
+        let spellItem = targetId ? findStackSpell(state, targetId, item.instanceId) : null;
+        if (spellItem && (!isSpellEntry(spellItem) || !spec.legal(spellItem.card))) spellItem = null;
+        const candidates = stackSpellCandidates(state, spec, item.instanceId);
+        if (!spellItem && controller !== 'player') spellItem = candidates[candidates.length - 1] || null;
+        if (!spellItem && controller === 'player' && !targetId && !ctx.skipTargeting && candidates.length > 0) {
+          return { handled: false };
+        }
+        if (!spellItem) {
+          const popped = popStack(state);
+          return {
+            handled: true,
+            state: {
+              ...popped,
+              logHistory: [...popped.logHistory,
+                `[Trigger] "${original.name}": no ${spec.hint} ${candidates.length > 0 ? 'chosen' : 'on the stack'} — it does nothing.`]
+            }
+          };
+        }
+        if (!soleCopySpell(targetedAbility)) return { handled: false };
+        return resolveCopySpell({
+          state, item, ability: targetedAbility, spellItem, controller, ctx, popStack, card, sourceCard: original,
+          label: `[Trigger] "${original.name}": ${targetedAbility.effectText || targetedAbility.raw}`
+        });
+      }
       if (targetId) {
         const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
         const target = everywhere.find(c => c.instanceId === targetId);
@@ -692,6 +838,39 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: true, state: next };
       }
       return { handled: false };
+    }
+  }
+
+  // 0.8.4 S16 — "Whenever you cast a spell of the chosen type, copy that
+  // spell" (Reflections of Littjara). The spell is the one whose cast fired
+  // the trigger: its stack id rides the trigger item's payload, stamped by
+  // pushSpellToStack. Re-matched here with the event's subject snapshot, so
+  // the chosen-type gate reads the cast spell's type line, not the
+  // enchantment's. A spell that has already left the stack (countered in
+  // response, or resolved) is an honest nothing.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType === 'cast') {
+    const original = card.originalCard;
+    const copyAbility = matchTriggeredAbilities(original, 'cast', {
+      controller, subjectController: item.triggerContext.subjectController || controller,
+      subject: item.triggerContext.subject || null, state
+    }).find(a => soleCopyThatSpell(a));
+    if (copyAbility) {
+      const spellItem = findStackSpell(state, item.triggerContext.payload?.stackInstanceId, item.instanceId);
+      if (!spellItem || !isSpellEntry(spellItem)) {
+        const popped = popStack(state);
+        return {
+          handled: true,
+          state: {
+            ...popped,
+            logHistory: [...popped.logHistory,
+              `[Trigger] "${original.name}": the spell it would copy is no longer on the stack — it does nothing.`]
+          }
+        };
+      }
+      return resolveCopySpell({
+        state, item, ability: copyAbility, spellItem, controller, ctx, popStack, card, sourceCard: original,
+        label: `[Trigger] "${original.name}": ${copyAbility.effectText || copyAbility.raw}`
+      });
     }
   }
 
@@ -3470,6 +3649,38 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // with no LLM. Sits below the named registry and above the enactor, exactly
   // like the ability rung above it.
   //
+  // 0.8.4 S16 — "Copy target instant or sorcery spell. You may choose new
+  // targets for the copy." (Twincast) and Narset's Reversal's return rider.
+  // The target is a stack object: the click flow and the AI's cast path both
+  // name it, and a cast that named nothing takes the topmost legal spell —
+  // the 0.3.3 U3 default counterspells use. Ahead of the generic spell rung
+  // because the "may" is a decision that rung cannot ask.
+  if (!card.isAbility && !card.isTrigger && !card.isOverloaded) {
+    const copySpells = compiledSpellEffects(card);
+    const copyAtom = copySpells.length === 1 ? soleCopySpell(copySpells[0]) : null;
+    if (copyAtom && copyAtom.target) {
+      const spec = compiledSpellTargetSpec(card);
+      const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      let spellItem = findStackSpell(state, targetId, item.instanceId);
+      if (spellItem && (!isSpellEntry(spellItem) || (spec && !spec.legal(spellItem.card)))) spellItem = null;
+      if (!spellItem && !targetId) {
+        const candidates = stackSpellCandidates(state, spec, item.instanceId);
+        spellItem = candidates[candidates.length - 1] || null;
+      }
+      if (!spellItem) {
+        const popped = popStack(state);
+        const next = applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Spell] "${card.name}": no ${spec?.hint || 'spell'} on the stack to copy — it does nothing.`] },
+          [], controller, { ...ctx, resolvingCard: card });
+        return { handled: true, state: next };
+      }
+      return resolveCopySpell({
+        state, item, ability: copySpells[0], spellItem, controller, ctx, popStack, card, sourceCard: card,
+        label: `[Spell] "${card.name}" resolves from its own text.`
+      });
+    }
+  }
+
   // compiledSpellEffects is all-or-nothing — a card with one unreadable clause
   // returns [] and falls through here untouched.
   if (!card.isAbility && !card.isTrigger) {
@@ -3498,6 +3709,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         };
       }
     }
+  }
+
+  // 0.8.4 S16 — a COPY of a permanent spell (Reflections of Littjara copying
+  // a creature spell) becomes a TOKEN as it resolves (CR 707.10a), never a
+  // nontoken permanent. The applier's disposal fallback mints it, so there
+  // is one place that reads `isCopy` for a resolving card.
+  if (card.isCopy && isPermanentCard(card) && !card.isTrigger && !card.isAbility) {
+    const popped = popStack(state);
+    return { handled: true, state: applyMutations(popped, [], controller, { ...ctx, resolvingCard: card }) };
   }
 
   // Plain permanents just enter the battlefield (auras attach to the target
@@ -3565,6 +3785,9 @@ export const resolveWithFallback = (state, item, ctx = {}) => {
     }
     return { ...popped, logHistory: [...popped.logHistory, ...logs] };
   }
+  // 0.8.4 S16 — a COPY reaches no pile: the applier's fallback drops an
+  // instant or sorcery copy and mints a permanent copy as a token.
+  if (card.isCopy) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card });
   if (isPermanentCard(card)) {
     const toEnter = attachAuraOnResolve(card, item, popped);
     const entered = enterBattlefield(popped, toEnter, controller, ctx);

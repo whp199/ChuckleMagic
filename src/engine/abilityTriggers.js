@@ -279,6 +279,15 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
   if (excludesSelf(ability.trigger) && subject?.instanceId === card.instanceId) return false;
 
+  // 0.8.4 S16 — "whenever you cast a spell OF THE CHOSEN TYPE" (Reflections
+  // of Littjara) reads the card type its as-enters choice stamped. No choice
+  // (a listener that never entered through the funnel) matches nothing —
+  // narrowing, the 0.5.0 rule — and the subject's type line must carry it.
+  if (/\bof the chosen type\b/i.test(ability.trigger || '')) {
+    const chosen = String(card?.chosenType || '').toLowerCase();
+    if (!chosen || !subject || !typeOf(subject).includes(chosen)) return false;
+  }
+
   const wantType = subjectTypeOf(ability.trigger);
   if (wantType && subject && !typeOf(subject).includes(wantType)) return false;
 
@@ -416,7 +425,13 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       e.kind === 'gyExileGate' || e.kind === 'whenYouDo' || e.kind === 'gyToTop' ||
       e.kind === 'gyToHandLesser' ||
       e.kind === 'exileTopTargetX' || e.kind === 'exileTopDamageX' ||
-      e.kind === 'castExiledFreeX')) return;
+      e.kind === 'castExiledFreeX' ||
+      // 0.8.4 S16 — copying a spell (Reflections of Littjara's "copy that
+      // spell"): the spell is read off the cast event's stack id and "you may
+      // choose new targets" is the copier's decision, both of which only the
+      // copy rung on the stack can serve. The targeted form is already refused
+      // above by hasTargetedEffect.
+      e.kind === 'copySpell')) return;
     // 0.7.3 S7 — an OPTIONAL atom is a DECISION (CR 603.3c: "may" is the
     // controller's choice), and this rung applies mutations inline with no
     // way to ask anybody anything — the same sentence the Z5 comment above

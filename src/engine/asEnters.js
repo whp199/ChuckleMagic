@@ -36,14 +36,26 @@ const COLOR = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a co
 // abilities exist at all (see `abilityIsLive`). Outpost Siege is the corpus
 // card; the shape is the same one Sagas and Classes use one rung over.
 const MODE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose ([A-Za-z]+) or ([A-Za-z]+)\b/i;
+// 0.8.4 S16 — a CARD type (Reflections of Littjara: "choose a card type",
+// then "whenever you cast a spell of the chosen type"). Offered ONLY where the
+// card also prints a reader this engine serves — the 0.7.9 X2 rule at the
+// entry funnel: Serra's Emissary asks the same question and its payoff
+// (protection from a card type) has no server, so a prompt there would buy a
+// coverage point for a field nothing reads. The reader list is the cast
+// trigger's wording; a second reader joins it in the commit that serves it.
+const CARD_TYPE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a card type\b/i;
+const CARD_TYPE_READERS = [/\bwhenever you cast a spell of the chosen type\b/i];
 
 export const COLORS = ['White', 'Blue', 'Black', 'Red', 'Green'];
+// CR 205.2a, castable types first: a copy trigger wants what the deck casts.
+export const CARD_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Battle', 'Kindred', 'Land'];
 
 /** What this card asks as it enters, or null. */
 export const asEntersChoice = (card) => {
   const text = String(card?.rulesText || '');
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
   if (COLOR.test(text)) return { kind: 'color' };
+  if (CARD_TYPE.test(text) && CARD_TYPE_READERS.some(re => re.test(text))) return { kind: 'cardType' };
   const mode = MODE.exec(text);
   // Checked LAST: "choose a color" would also satisfy a loose two-word read,
   // and the two above own their wordings.
@@ -100,6 +112,22 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   // is the reproducible answer, and the player is prompted to change it.
   if (kind === 'mode') return (choice.options || [])[0] || null;
   if (kind === 'creatureType') return creatureTypeOptions(state, side)[0];
+  // 0.8.4 S16 — the card type that side CASTS most. Lands are never cast, so
+  // they are not counted; a deck that is all lands still answers.
+  if (kind === 'cardType') {
+    const zones = side === 'player'
+      ? ['playerBattlefield', 'playerHand', 'playerLibrary', 'playerGraveyard']
+      : ['aiBattlefield', 'aiHand', 'aiLibrary', 'aiGraveyard'];
+    const counts = new Map();
+    zones.forEach(z => (state?.[z] || []).forEach(c => {
+      const line = String(c?.typeLine || '').toLowerCase();
+      CARD_TYPES.filter(t => t !== 'Land').forEach(t => {
+        if (new RegExp(`\\b${t.toLowerCase()}\\b`).test(line)) counts.set(t, (counts.get(t) || 0) + 1);
+      });
+    }));
+    const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    return best ? best[0] : 'Creature';
+  }
 
   const zones = side === 'player'
     ? ['playerBattlefield', 'playerHand', 'playerLibrary']
@@ -117,6 +145,9 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
 export const withAsEntersChoice = (card, kind, answer) => {
   if (!kind || !answer) return card;
   if (kind === 'creatureType') return { ...card, chosenType: answer };
+  // 0.8.4 S16 — the same field: "the chosen type" is one phrase on the card
+  // whichever domain it was chosen from, and every reader lowercases it.
+  if (kind === 'cardType') return { ...card, chosenType: answer };
   if (kind === 'mode') return { ...card, chosenMode: answer };
   return { ...card, chosenColor: answer };
 };

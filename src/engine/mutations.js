@@ -22,7 +22,7 @@ import { distinctCardTypes } from './cardTypes';
 import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIONS } from './cardPick';
 import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sagas';
 import { collectReplacements, replaceMutation, replaceCounterAmount } from './replacements';
-import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS } from './asEnters';
+import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS, CARD_TYPES } from './asEnters';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
 import { turnOrdinal, windowExpiry, endStepKeyOf } from './phases';
@@ -743,7 +743,10 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
           // 0.6.5 K2 — a named mode's options come off the card itself.
           : entersChoice.kind === 'mode'
             ? entersChoice.options
-            : COLORS
+            // 0.8.4 S16 — a card type (Reflections of Littjara).
+            : entersChoice.kind === 'cardType'
+              ? CARD_TYPES
+              : COLORS
       };
     }
   }
@@ -1089,6 +1092,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(...updated.logHistory);
             updated.logHistory = [];
             logs.push(`"${foundCard.name}" enters the Battlefield under ${destController.toUpperCase()}'s control.`);
+          } else if (foundCard.isCopy) {
+            // 0.8.4 S16 — a COPY of a spell leaving the stack ceases to exist
+            // (CR 707.10c): it is not a card and reaches no hand, library,
+            // graveyard or exile. The enactor's MOVE_CARD and Narset's
+            // "return it to its owner's hand" both land here.
+            logs.push(`The copy of "${foundCard.name}" leaves the Stack and ceases to exist.`);
           } else if (foundCard.isToken) {
             logs.push(`Token "${foundCard.name}" leaves the battlefield/stack and dissolves.`);
           } else {
@@ -2509,6 +2518,75 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // 0.8.4 S16 — a COPY of a spell on the stack (CR 707.10). Dualcaster
+        // Mage, Reflections of Littjara, Twincast, Narset's Reversal. The copy
+        // is a fresh stack object under the COPIER's control: the same card
+        // data marked `isCopy`, a fresh id on both the item and its card (so
+        // a counterspell or a MOVE_CARD naming the original cannot find the
+        // copy, and vice versa), the original's targets and cast choices
+        // (modes, X, kicker — CR 707.10) unless `newTargetId` replaces the
+        // ONE target, and none of the original's cast facts (flashback's
+        // exile, the zone it was cast from, evoke): a copy was never cast.
+        // It lands ON TOP, above the original, so it resolves first. Every
+        // disposal site reads `isCopy` and drops the copy instead of binning
+        // it — see the applier's own fallback below and resolution.js.
+        //
+        // `returnToHand` is Narset's Reversal's rider: the ORIGINAL leaves the
+        // stack for its owner's hand once the copy exists. An original that
+        // is itself a copy ceases to exist instead (it has no hand to go to).
+        case 'COPY_SPELL': {
+          const stack = updated.stack || [];
+          const copier = mut.controller || controller;
+          const src = mut.stackItemId
+            ? stack.find(s => s.instanceId === mut.stackItemId || s.card?.instanceId === mut.stackItemId)
+            : null;
+          if (!src || !src.card || src.card.isTrigger || src.card.isAbility || src.isTrigger || src.isAbility) {
+            logs.push('The spell to copy was no longer on the stack — nothing is copied.');
+            break;
+          }
+          const copyId = generateInstanceId('copy');
+          const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier };
+          delete copyCard.castPermission;
+          const everywhere = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])];
+          const singleTarget = !src.chosenModes &&
+            (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
+          const newTarget = mut.newTargetId && singleTarget
+            ? everywhere.find(c => c.instanceId === mut.newTargetId) || null : null;
+          const copy = {
+            ...src,
+            instanceId: copyId,
+            card: copyCard,
+            controller: copier,
+            countered: false,
+            isCopy: true,
+            targetCardId: newTarget ? newTarget.instanceId : (src.targetCardId ?? null),
+            ...(newTarget && Array.isArray(src.targetCardIds) ? { targetCardIds: [newTarget.instanceId] } : {})
+          };
+          ['exileOnResolve', 'castFrom', 'evoked', 'isCommander', 'copyNewTargetId']
+            .forEach(k => { delete copy[k]; });
+          let nextStack = [...stack, copy];
+          const WHO = copier === 'player' ? 'PLAYER' : 'AI';
+          logs.push(`[Copy] ${WHO} copies "${src.card.name}"${mut.sourceName ? ` with "${mut.sourceName}"` : ''}` +
+            `${newTarget ? ` — the copy targets "${newTarget.name}"` : ''}. The copy is on top of the Stack.`);
+          if (mut.returnToHand) {
+            nextStack = nextStack.filter(s => s.instanceId !== src.instanceId);
+            if (src.isCopy) {
+              logs.push(`The original "${src.card.name}" was itself a copy and ceases to exist.`);
+            } else {
+              const owner = ownerOf(src.card, src.controller);
+              const handKey = owner === 'player' ? 'playerHand' : 'aiHand';
+              // The cast's stamps stay on the stack it left: a card back in a
+              // hand is not kicked, has no X and is not overloaded.
+              const back = { ...src.card };
+              ['xValue', 'isKicked', 'isOverloaded', 'timesKicked', 'squadCount'].forEach(k => { delete back[k]; });
+              updated[handKey] = [...(updated[handKey] || []), back];
+              logs.push(`"${src.card.name}" is returned to ${owner === 'player' ? 'PLAYER' : 'AI'}'s hand.`);
+            }
+          }
+          updated.stack = nextStack;
+          break;
+        }
+
         // 0.7.0 P7 — a crewed Vehicle becomes an artifact creature until end of
         // turn (CR 702.122b). One write site; `cleanBattlefield` is the one
         // restore. Idempotent: crewing an already-crewed Vehicle is legal and
@@ -2953,6 +3031,26 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // the battlefield (permanents) or its controller's graveyard
   if (resolvingCard && (resolvingCard.isTrigger || resolvingCard.isAbility)) {
     logs.push(`[Ability/Trigger] "${resolvingCard.name}" resolves and is removed from the Stack.`);
+  } else if (resolvingCard && resolvingCard.isCopy && !movedCardIds.has(resolvingCard.instanceId)) {
+    // 0.8.4 S16 — a COPY of a spell is not a card: an instant or sorcery
+    // copy ceases to exist as it finishes resolving (CR 707.10c), and a
+    // permanent-spell copy becomes a TOKEN as it resolves (CR 707.10a) —
+    // Reflections of Littjara copying a creature spell. Checked ahead of the
+    // permanent branch, which would enter the copy as a nontoken card, and
+    // ahead of the graveyard branch, which would bin a phantom. This is one
+    // of the disposal sites the 0.7.9 X6 comment names; every other one
+    // reads `isCopy` the same way.
+    const asToken = isPermanentCard(resolvingCard)
+      ? tokenCopySpec(resolvingCard, { controller, amount: 1 }) : null;
+    if (asToken) {
+      const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+      updated = applyMutations(withLogs, [asToken], controller, { ...ctx, resolvingCard: null });
+      logs.push(...updated.logHistory);
+      updated = { ...updated, logHistory: [] };
+      logs.push(`The copy of "${resolvingCard.name}" resolves and becomes a token.`);
+    } else {
+      logs.push(`The copy of "${resolvingCard.name}" resolves and ceases to exist.`);
+    }
   } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId)) {
     if (isPermanentCard(resolvingCard)) {
       const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };

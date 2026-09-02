@@ -394,7 +394,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // feature ignoring the player's answer, because the reducer and the
       // reader were written against different field names and k2-mode-choice
       // only ever tested the engine helper.
-      const key = ({ creatureType: 'chosenType', mode: 'chosenMode' })[req.kind] || 'chosenColor';
+      // 0.8.4 S16 — a card type (Reflections of Littjara) lands on the same
+      // field a creature type does: "the chosen type" is one phrase.
+      const key = ({ creatureType: 'chosenType', cardType: 'chosenType', mode: 'chosenMode' })[req.kind] || 'chosenColor';
       const changed = answer && answer !== req.chosen;
       return {
         ...prev,
@@ -488,6 +490,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Read off the same specs the engine used, so the click target and the
   // legality check cannot disagree.
   const modalTargetZoneFor = (item) => {
+    // 0.8.4 S16 — a stamped compiled trigger asks its own spec ("copy target
+    // instant or sorcery spell" is a stack question, Dualcaster Mage).
+    if (!Array.isArray(item?.chosenModes) && item?.card?.ability) {
+      const zone = triggerTargetSpec(item.card.ability)?.zone;
+      if (zone) return zone;
+    }
     if (!Array.isArray(item?.chosenModes) || !item.card?.originalCard) return 'battlefield';
     const abilities = compileAbilities(item.card.originalCard);
     const modal = abilities.map(modalAbilityClause).find(Boolean);
@@ -1525,9 +1533,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const onKey = (e) => {
       if (e.key === 'Escape') {
         const wasResolveItem = !!targeting.resolveItem;
+        const keptCopyTargets = !!targeting.copyRetarget;
         setTargeting(null);
         if (wasResolveItem) {
-          toast('No target chosen — the trigger resolves without one.', 'info');
+          // 0.8.4 S16 — for the copy's "you may choose new targets", Esc is
+          // the answer "keep them": the rung reads skipTargeting as keep.
+          toast(keptCopyTargets
+            ? 'The copy keeps the original targets.'
+            : 'No target chosen — the trigger resolves without one.', 'info');
           setTimeout(() => resolveTopStackItemRef.current?.({ skipTargeting: true }), 80);
         } else {
           toast('Targeting cancelled — the spell stays in your hand.', 'info');
@@ -1721,11 +1734,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     if (t.resolveItem) {
       const itemId = t.resolveItem.instanceId;
+      // 0.8.4 S16 — the copy's new target rides the item as copyNewTargetId;
+      // the copy rung validates it against the same legal set and emits.
+      const stamp = t.copyRetarget
+        ? { copyNewTargetId: targetCard.instanceId }
+        : { targetCardId: targetCard.instanceId };
+      const line = t.copyRetarget
+        ? `PLAYER chooses "${targetCard.name}" as the new target for the copy of "${t.copyRetarget.spellName}".`
+        : `PLAYER targets "${targetCard.name}" with the triggered ability.`;
       setGameState(prev => ({
         ...prev,
         stack: (prev.stack || []).map(s =>
-          s.instanceId === itemId ? { ...s, targetCardId: targetCard.instanceId } : s),
-        logHistory: [...prev.logHistory, `PLAYER targets "${targetCard.name}" with the triggered ability.`]
+          s.instanceId === itemId ? { ...s, ...stamp } : s),
+        logHistory: [...prev.logHistory, line]
       }));
       setTimeout(() => resolveTopStackItem(), 80);
       return;
@@ -1891,6 +1912,28 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Y'shtola fix): "exile target creature YOU CONTROL" must refuse an
       // AI permanent. This branch used to store any click unchecked.
       const wrapperCard = targeting.resolveItem.card;
+      // 0.8.4 S16 — the copy's new target: the rung computed the legal set
+      // (the copied spell's own spec, side and targetability), and the click
+      // is checked against exactly that list.
+      if (targeting.copyRetarget) {
+        if (!targeting.copyRetarget.candidateIds.includes(targetCard.instanceId)) {
+          notifyRule(`"${targetCard.name}" isn't a legal target for the copy — it targets ${targeting.copyRetarget.hint}.`);
+          return;
+        }
+        setTargeting(null);
+        completeTargeting(targeting, targetCard);
+        return;
+      }
+      // 0.8.4 S16 — a click on the STACK (Dualcaster Mage's "copy target
+      // instant or sorcery spell"): the compiled trigger's own spec decides
+      // what may be copied; a trigger or ability item is never a spell.
+      if (targeting.zone === 'stack') {
+        const stackSpec = wrapperCard?.ability ? triggerTargetSpec(wrapperCard.ability) : null;
+        if (targetCard.isTrigger || targetCard.isAbility || (stackSpec && !stackSpec.legal(targetCard))) {
+          notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${stackSpec?.hint || 'a spell'}.`);
+          return;
+        }
+      }
       const rtSpec = wrapperCard ? getEffectTargetSpec(wrapperCard) : null;
       if (rtSpec) {
         if (!rtSpec.legal(targetCard)) {
@@ -2757,10 +2800,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
 
       // 3. Move the search spell card to the player's graveyard if it's not a virtual ability/trigger
-      if (card && !card.isTrigger && !card.isAbility && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
+      // 0.8.4 S16 — nor a COPY of a spell, which ceases to exist (CR 707.10c).
+      if (card && !card.isTrigger && !card.isAbility && !card.isCopy && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
         const graveKey = 'playerGraveyard';
         updated[graveKey] = [...(updated[graveKey] || []), card];
         logs.push(`[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`);
+      } else if (card?.isCopy) {
+        logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
       } else {
         logs.push(`[Stack Resolve] "${card.name}" resolves and is removed from the Stack.`);
       }
@@ -3400,10 +3446,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logs.push(`PLAYER puts "${c.name}" from hand on top of their library.`);
       });
 
-      // Move Brainstorm to graveyard
-      const graveKey = 'playerGraveyard';
-      updated[graveKey] = [...updated[graveKey], card];
-      logs.push(`[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`);
+      // Move Brainstorm to graveyard — 0.8.4 S16: unless it is a COPY, which
+      // ceases to exist (CR 707.10c).
+      if (card.isCopy) {
+        logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
+      } else {
+        const graveKey = 'playerGraveyard';
+        updated[graveKey] = [...updated[graveKey], card];
+        logs.push(`[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`);
+      }
 
       // Update stack
       updated.stack = brainstormState.newStack || prev.stack;
@@ -3988,8 +4039,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
+    // 0.8.4 S16 — a spell whose target is on the STACK ("copy target instant
+    // or sorcery spell", Twincast): the click flow is a board session and
+    // cannot ask it, so the topmost legal spell is the target — the 0.3.3 U3
+    // default counterspells take — and a stack with none refuses the cast
+    // rather than binning the spell at resolution.
+    const castSpec = !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
+    if (castSpec?.zone === 'stack') {
+      const legalOnStack = ((gameStateRef.current || gameState).stack || [])
+        .filter(s => s.card && !s.card.isTrigger && !s.card.isAbility && !s.isTrigger && castSpec.legal(s.card));
+      if (legalOnStack.length === 0) {
+        notifyRule(`${card.name} targets ${castSpec.hint} — there is none on the stack.`);
+        return;
+      }
+      executeCastSpell(card, isKicked, legalOnStack[legalOnStack.length - 1].instanceId, addlChoice, { isOverloaded, skipOverload });
+      return;
+    }
+
     // Targeted removal without a chosen target: enter click-to-target mode.
-    if (!isOverloaded && !explicitTargetId && getTargetSpec(card)) {
+    if (castSpec) {
       setTargeting({ card, isKicked });
       toast(`Choose a target for ${card.name} — click a permanent (Esc to cancel).`, 'info');
       return;
@@ -4753,8 +4821,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Scripted engine handles countered items, registry effects, and plain
     // permanents. The always-use-enactor toggle routes everything except
     // countered items to the LLM instead.
+    let probeRetarget = null;
     if (!alwaysUseAiEnactor || itemToResolve.countered) {
       const probe = resolveScriptedItem(gameStateRef.current, itemToResolve, { tokensData, skipTargeting });
+      probeRetarget = probe.copyRetarget || null;
 
       if (probe.handled && probe.requests) {
         // A UI interaction gathers input first; the modal completion handlers
@@ -5065,13 +5135,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // pile (reported live: "Sister Hospitaller ETB Trigger" sitting
             // in the graveyard). Same guard handleCompleteLibrarySearch has
             // carried since it met the same class.
+            // 0.8.4 S16 — and a COPY of a spell is no more a card than a
+            // wrapper is: it ceases to exist (CR 707.10c).
             const wrapper = card.isTrigger || card.isAbility;
             return {
               ...prev,
               stack: newStack,
-              [graveKey]: wrapper ? (prev[graveKey] || []) : [...(prev[graveKey] || []), card],
+              [graveKey]: (wrapper || card.isCopy) ? (prev[graveKey] || []) : [...(prev[graveKey] || []), card],
               logHistory: [...prev.logHistory,
                 ...(wrapper ? [`[Ability/Trigger] "${card.name}" resolves and is removed from the Stack.`] : []),
+                ...(!wrapper && card.isCopy ? [`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`] : []),
                 `[Stack Resolve] "${request.sourceCardName}" resolves. PLAYER chooses a ${request.filter || 'card'} to return to ${request.destination === 'hand' ? 'hand' : 'the battlefield'}...`]
             };
           });
@@ -5187,6 +5260,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
+    // 0.8.4 S16 — "You may choose new targets for the copy." The copy rung
+    // has the spell and asks the copier: the ordinary click-to-target session
+    // opens on the board with the original target named, a click stamps
+    // copyNewTargetId on the item and re-enters, and Esc keeps the original
+    // targets (it arrives as skipTargeting, which the rung reads as "keep").
+    if (!skipTargeting && !seatAuto && probeRetarget && itemToResolve.controller === 'player') {
+      const rt = probeRetarget;
+      setTargeting({ resolveItem: itemToResolve, zone: 'battlefield', copyRetarget: rt });
+      toast(`Copy of ${rt.spellName}: choose a new target — click a ${rt.hint} (Esc keeps ${rt.originalTargetName ? `"${rt.originalTargetName}"` : 'the original target'}).`, 'info');
+      return;
+    }
+
     // Player-controlled triggers that target ("exile/destroy/return target
     // creature…", Hostage Taker-class) let the PLAYER pick the target through
     // the click-to-target flow before the enactor resolves — the chosen
@@ -5198,6 +5283,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // below cannot see it, because the mode lives in a bullet and may
         // name a SPELL rather than a permanent type.
         (Array.isArray(itemToResolve.chosenModes) ||
+        // 0.8.4 S16 — a stamped compiled trigger asks its own spec, so a
+        // stack-targeting trigger (Dualcaster Mage) reaches the click flow
+        // without the text scan below having to know its verb.
+        (card.ability && triggerTargetSpec(card.ability)) ||
         // The ORIGINAL card's text — an ETB wrapper's own rulesText is the
         // placeholder "Enters the battlefield ability of X", which can never
         // match, so targeted ETB triggers (Noxious Gearhulk) skipped straight
@@ -7621,7 +7710,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     ? [...playerBattlefield, ...aiBattlefield].find(c => c.instanceId === item.targetCardId)
                     : null;
                   const targetName = targetItem?.card?.name || targetPerm?.name || null;
-                  const targetKind = targetItem ? 'Counters' : (targetPerm ? 'Targets' : null);
+                  // 0.8.4 S16 — a spell aimed at another spell copies it or
+                  // counters it; the card's own verb says which.
+                  const targetKind = targetItem
+                    ? (/\bcopy target\b/i.test(card.originalCard?.rulesText || card.rulesText || '') ? 'Copies' : 'Counters')
+                    : (targetPerm ? 'Targets' : null);
 
                   return (
                     <div
@@ -7706,6 +7799,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       }}>
                         {isTop ? 'TOP' : `#${index + 1}`}
                       </div>
+                      {/* 0.8.4 S16 — a copy of a spell (Dualcaster Mage,
+                          Reflections of Littjara) is a stack object that is
+                          not a card; say so where the player is deciding
+                          what to respond to. */}
+                      {item.isCopy && (
+                        <div style={{
+                          position: 'absolute', top: '15px', right: '4px',
+                          background: 'rgba(250, 204, 21, 0.85)', color: '#1a1400',
+                          fontSize: '0.45rem', fontWeight: 800, padding: '1px 3px',
+                          borderRadius: '3px', zIndex: 2
+                        }}>
+                          COPY
+                        </div>
+                      )}
 
                       {/* Card Visual Body */}
                       <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column' }}>
@@ -9546,8 +9653,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
             gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'choose a creature type'
-              : gameState.pendingAsEntersChoice.kind === 'mode' ? 'choose a mode'
-                : 'choose a color'}`}
+              : gameState.pendingAsEntersChoice.kind === 'cardType' ? 'choose a card type'
+                : gameState.pendingAsEntersChoice.kind === 'mode' ? 'choose a mode'
+                  : 'choose a color'}`}
           modes={gameState.pendingAsEntersChoice.options}
           min={1}
           max={1}

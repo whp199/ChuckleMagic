@@ -2013,6 +2013,31 @@ const EFFECT_TEMPLATES = [
     }
   },
   {
+    // 0.8.4 S16 — copying a SPELL on the stack: "copy target instant or
+    // sorcery spell" (Dualcaster Mage, Twincast), "… , then return it to its
+    // owner's hand" (Narset's Reversal), and the subject form "copy that
+    // spell" (Reflections of Littjara, whose subject is the spell whose cast
+    // fired the trigger). The target vocabulary is closed on INSTANT and
+    // SORCERY: a copy of a permanent spell becomes a token as it resolves
+    // (CR 707.10a), which the subject form serves — "a spell of the chosen
+    // type" may be a creature — and the targeted form never has to, because
+    // no printed target in the corpus says "target spell" unqualified.
+    // Every consumer is the copy rung in resolution.js: the AI's pick and
+    // policy, the player's two asks, and the COPY_SPELL applier.
+    re: /^copy target (instant or sorcery spell|instant spell|sorcery spell)(, then return it to its owner'?s hand)?\.?$/i,
+    build: (m) => ({ kind: 'copySpell', target: m[1].toLowerCase(), ...(m[2] ? { returnToHand: true } : {}) })
+  },
+  { re: /^copy that spell\.?$/i, build: () => ({ kind: 'copySpell', subject: 'that spell' }) },
+  {
+    // 0.8.4 S16 — "You may choose new targets for the copy" is a RIDER on the
+    // copy the sentence before it made, never an effect of its own:
+    // parseEffectAtoms folds it onto the copySpell atom as `mayRetarget` and
+    // refuses it without a partner. The "you may" prefix is stripped by
+    // parseSentence before this template sees the sentence.
+    re: /^choose new targets for (?:the|that) copy\.?$/i,
+    build: () => ({ kind: 'copyNewTargets' })
+  },
+  {
     // 0.8.4 S16 — "Create a token that's a copy of target creature YOU
     // CONTROL" (The Fire Crystal). The filter rides on the atom so specFor
     // narrows the picker to the caster's own board — 0.7.0 P4's rule that an
@@ -4003,6 +4028,23 @@ export const parseEffectAtoms = (right) => {
     });
   }
 
+  // 0.8.4 S16 — "You may choose new targets for the copy" modifies the copy
+  // the sentence before it made (Dualcaster Mage, Twincast, Reflections of
+  // Littjara). Folded here for the same reason the kicker rider below is: a
+  // rider that reached the emitter as its own atom would be an optional
+  // nothing the may-gate rung held a question for, and a rider with no
+  // partner would leak past every acceptor keyed on 'unparsed'.
+  if (atoms.some(a => a.kind === 'copyNewTargets')) {
+    const folded = [];
+    atoms.forEach(a => {
+      if (a.kind !== 'copyNewTargets') { folded.push(a); return; }
+      const prev = folded[folded.length - 1];
+      if (prev && prev.kind === 'copySpell') folded[folded.length - 1] = { ...prev, mayRetarget: true };
+      else folded.push({ kind: 'unparsed', raw: a.raw });
+    });
+    atoms = folded;
+  }
+
   // 0.6.0 E9b review — the route atoms are known to the parser but only
   // the EXACT mandatory trio is known to the emitter; anything else would
   // leak past every acceptor keyed on 'unparsed' alone (the modal gate,
@@ -5686,6 +5728,14 @@ const TARGETING_KINDS = {
   // copiable values, so this is the tokenCopyOfTarget case again. The
   // graveyard form is a different kind and never reaches this table.
   becomeCopyOfTarget: specFor,
+  // 0.8.4 S16 — "copy target instant or sorcery spell" (Dualcaster Mage,
+  // Twincast). The target lives on the STACK, which specFor's zone already
+  // says; the emitter refuses without an id, and the copy rung in
+  // resolution.js owns the pick, the retarget ask and the AI policy. The
+  // subject form ("copy that spell") carries no `target`, so this builder is
+  // never reached for it — hasTargetedEffect and triggerTargetSpec both gate
+  // on the field.
+  copySpell: specFor,
   counter: targetedSpecFor,
   // `targetGrant` needs no such guard: the kind exists ONLY for a clause that
   // begins "Target …", and both templates that build it now carry the filter
@@ -5736,7 +5786,12 @@ const legalForFilter = (filter) => {
   // "Token Artifact — Treasure" contains "artifact" and passed. Narrowing only.
   const nontoken = /\bnontoken\b/.test(want);
   const scan = want.replace(/\bnonland\b/g, ' ');
-  const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land'];
+  // 0.8.4 S16 — a filter that names a SPELL ("target instant or sorcery
+  // spell", Dualcaster Mage) is asked of the stack, where the types that
+  // matter are the two the battlefield never carries. Added only for spell
+  // filters, so no permanent filter's scan changes.
+  const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land',
+    ...(/\bspell\b/.test(want) ? ['instant', 'sorcery'] : [])];
 
   // 0.6.3 H6b — EVERY type word in the filter, not just the first one, and
   // whether they are an OR-list or a conjunction. `TYPES.find` dropped the
@@ -6691,8 +6746,32 @@ export const soleAnyTargetDamage = (ability) => {
   return null;
 };
 
+/**
+ * 0.8.4 S16 — an ability whose ONE effect copies a spell on the stack, in
+ * either form: the targeted "copy target instant or sorcery spell" (Dualcaster
+ * Mage's trigger, Twincast, Narset's Reversal) or the subject "copy that
+ * spell" (Reflections of Littjara). The copy rung in resolution.js reads this
+ * shape; `soleCopyThatSpell` narrows it to the subject form, which is the
+ * member no emitter can serve from its text alone (the spell to copy is a
+ * fact about the cast event), so it is the one decisionServedTrigger claims.
+ */
+export const soleCopySpell = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'copySpell') return null;
+  return effects[0];
+};
+export const soleCopyThatSpell = (ability) => {
+  const atom = soleCopySpell(ability);
+  return atom && !atom.target && atom.subject ? atom : null;
+};
+
 export const decisionServedTrigger = (ability) => {
   if (ability?.kind !== 'triggered') return false;
+  // 0.8.4 S16 — Reflections of Littjara: the copy rung reads the spell off
+  // the cast event and asks (or answers) the new-targets question. Claimed
+  // here, in the same commit as the rung, because this is the shared answer
+  // coverage-report consumes.
+  if (soleCopyThatSpell(ability)) return true;
   // A ZONE-qualified enter trigger ("enters from your graveyard" — Flayer of
   // the Hatebound) is unreadable to the trigger classifier: probed, it both
   // over-fires (its own hand-cast ETB) and under-fires (another reanimated
@@ -7839,6 +7918,25 @@ export const toMutations = (ability, ctx = {}) => {
           type: 'BECOME_COPY', cardId: sourceCard.instanceId, sourceId: targetId,
           untilEndOfTurn: !!e.untilEndOfTurn,
           keepOwnAbilityText: e.keepOwnAbility ? (ability?.raw || null) : null
+        });
+        break;
+      }
+      // 0.8.4 S16 — "copy target instant or sorcery spell" / "copy that
+      // spell". The stack item to copy is the target for the targeted form
+      // and `ctx.copyStackItemId` (the cast event's own stack id, read off
+      // the trigger item by the rung) for the subject form; without one the
+      // atom emits nothing, which is the honest answer for a probe and for a
+      // spell that has already left the stack. `ctx.copyNewTargetId` is the
+      // copier's answer to "you may choose new targets" — the rung asks the
+      // player or applies the AI's policy, and the emitter only carries it.
+      case 'copySpell': {
+        const itemId = e.target ? targetId : (ctx.copyStackItemId || null);
+        if (!itemId) break;
+        out.push({
+          type: 'COPY_SPELL', stackItemId: itemId, controller,
+          ...(ctx.copyNewTargetId ? { newTargetId: ctx.copyNewTargetId } : {}),
+          ...(e.returnToHand ? { returnToHand: true } : {}),
+          sourceName: sourceCard?.name || null
         });
         break;
       }
