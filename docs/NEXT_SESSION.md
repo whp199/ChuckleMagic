@@ -20,10 +20,13 @@ npm test && npm run lint && npm run build
 
 **Baseline to beat:** merged **269**/310 cards (86.8%) · **468**/577 abilities
 (81.1%); presets **426**/553 cards · **764**/1015 abilities; top-1000
-**735**/1000 cards · **1317**/1781 abilities. Suite: **3396 + 1 expected
-fail, 243 files**. Lint: 0 errors, 3 standing warnings. Measured on the 0.8.4
-tree, not recalled. **Diff per card** against the JSON you saved before
-touching anything — the headline numbers hide a regression behind a gain.
+**735**/1000 cards · **1317**/1781 abilities. Suite: **3527 + 1 expected
+fail, 249 files** in the main checkout (**3512 + 1 + 15 skipped** on a fresh
+worktree without `.scryfall-cache/` — one suite; PROJECT_STATE §1 says why).
+Lint: 0 errors, 3 standing warnings. Measured on the wave-0 merged tree
+(coverage unchanged from 0.8.4 — wave 0 changes no behaviour), not recalled.
+**Diff per card** against the JSON you saved before touching anything — the
+headline numbers hide a regression behind a gain.
 
 **What 0.8.4 shipped:** four adversarially verified clusters — token copies
 sacrificed at the next end step (The Fire Crystal, Cursed Mirror), a
@@ -84,17 +87,34 @@ AppImage is verified by the release recipe's CDP checks, never by these
 scripts. Never `pkill -f` a pattern your own shell carries; kill the dev server
 and Chrome by pid from `ss -ltnp`.
 
+**Wave 0 has landed** (three `merge:` commits on the 0.8.4 tree, untagged —
+the series tags after wave 2): `src/engine/seats.js` is the seat vocabulary
+every leaf may import (`seatsOf`, `liveSeats`, `opponentsOf`, `nextSeatAfter`,
+`apnapOrder`, `zoneKey`/`parseZoneKey`, the four seatless defaults pinned
+once), `src/engine/mirror.js` is a transposition (`swapSeats`/`viewFor`/
+`swapLogLine` for any pair of seats; `mirrorState` is the (player, ai)
+alias), the three drivers above are in `scripts/`, and the tripwires exist:
+the seat-ternary allowlist (`src/engine/__tests__/seat-ternaries.allowlist.json`
+— counts may only shrink; regenerate with `SEAT_TERNARIES_WRITE=1`), the
+scenario-boot round-trip over all 59 specs, and the coverage snapshot. It
+changed no behaviour: the six deterministic scenario logs diff EMPTY against
+the pre-wave tree and two two-AI drives reached GAME OVER with zero stalls.
+
 **Next, in order (PROJECT_STATE §5):** the seat model. The four-seat
 migration is planned in waves, each wave a set of disjoint work packages
 with an adversarial verifier per package and one integrator; wave 0 — the
 seat vocabulary in `src/engine/seats.js`, the mirror as a transposition
 (`swapSeats`/`viewFor`), and the headless drivers moved into `scripts/` —
-lands first and changes no behaviour. Then 0.9.0 "Around the Table" (turn
-order and priority around N seats), 0.9.1 "Every Seat", 0.9.2 "Pods
-(practice)", 0.10.0 "The Pod" (an LLM in every AI seat, table talk across
-the table), 0.10.1 "Table Manners". The two-player game must keep working at
-every step: the suite stays green, the deterministic scenario logs stay
-identical, and the two-AI drive reaches GAME OVER.
+has landed (above). **Wave 1 is next**: the key templates — every
+`side === 'player' ? 'playerX' : 'aiX'` becomes `zoneKey`, every
+`['player','ai']` loop becomes `seatsOf`, every capitalised `CHANGE_LIFE`
+target in the engine files becomes the lowercase seat id — seven parallel
+steps, each gated by the deterministic log diff BEFORE it merges. Then 0.9.0
+"Around the Table" (turn order and priority around N seats), 0.9.1 "Every
+Seat", 0.9.2 "Pods (practice)", 0.10.0 "The Pod" (an LLM in every AI seat,
+table talk across the table), 0.10.1 "Table Manners". The two-player game
+must keep working at every step: the suite stays green, the deterministic
+scenario logs stay identical, and the two-AI drive reaches GAME OVER.
 
 ---
 
@@ -250,6 +270,21 @@ New in 0.7.20, each earned:
 - **THE PER-CARD JSON DIFF IS THE INSTRUMENT, NOT THE HEADLINE.** `perCard`
   rows carry `served/total/by` per ability. Diffing them against a worktree at
   the parent commit takes one command and names every regression.
+
+New with wave 0's integration, each earned:
+
+- **`coverage-diff` JUDGES EACH ROW BY WHAT THAT FILE CARRIES.** `perCard[].bucket`
+  exists only in JSON written by the post-wave-0 `coverage-report`; a row
+  without it is judged "any ability served", so a pre-wave-0 `before.json`
+  against a post-wave-0 `after.json` reports dozens of card "regressions" on
+  identical totals. Regenerate both files on trees that carry the bucket, or
+  strip it from both (the wave-0 control: 0 regressions on all three corpora).
+- **THE TREE MUST NOT MOVE DURING A CAPTURE.** A commit landing in the
+  checkout mid-run makes vite reload with `main.jsx?t=<stamp>` on the script
+  tag, which `normalizeDom` keeps — one DOM dump of the wave-0 baseline
+  differed by that token alone (the `.log` files were unaffected). Start the
+  server on the commit being measured and let nothing write into the checkout
+  until the run ends.
 
 ---
 
