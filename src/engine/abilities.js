@@ -27,7 +27,7 @@ import {
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
-import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed } from '../services/triggers';
+import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { attachTransformServed } from './statics';
 
 const text = (card) => String(card?.rulesText || '');
@@ -2028,7 +2028,10 @@ const EFFECT_TEMPLATES = [
     re: /^they don'?[\u2019]?t untap during their controllers?['\u2019]?s? next untap step\.?$/i,
     build: () => ({ kind: 'skipNextUntap' })
   },
-  { re: /^(tap|untap) target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', untap: /untap/i.test(m[1]), target: m[2].trim() }) },
+  // 0.8.0 S11 — "Untap another target permanent" (Kiora's Follower): "another"
+  // is a targeting restriction the target spec already applies; the verb is
+  // the same.
+  { re: /^(tap|untap) (?:another )?target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', untap: /untap/i.test(m[1]), target: m[2].trim() }) },
 
   // Counterspells (0.3.3 U3). The registry has had an entry since 0.2.x, but
   // it is name-matched against a hard-coded list ('counterspell', 'cancel',
@@ -3593,6 +3596,10 @@ const parseSentence = (sentence, depth = 0) => {
   // 0.6.0 E3 widened the subject: "That creature's controller creates a 3/3
   // green Frog Lizard creature token" (Rapid Hybridization) is the same
   // person as "its controller" — the controller of what this spell targeted.
+  // 0.8.0 S11 — "you create a Treasure token" (Shiny Impetus): the subject
+  // is the reader, which every create template already assumes.
+  const youCreate = sentence.match(/^you (create .+)$/i);
+  if (youCreate) return parseSentence(youCreate[1], depth + 1);
   const itsController = sentence.match(/^(?:its|that (?:creature|permanent|card)'?s?) controller\s+(.+)$/i);
   if (itsController) {
     const inner = parseSentence(deconjugate(itsController[1].trim()), depth + 1);
@@ -4589,6 +4596,11 @@ const classifyClause = (clause, card, index) => {
   // 0.8.0 S7 — the untap-step statics (Mana Vault, the Monoliths, Bender's
   // Waterskin), claimed where gameEngine's untap step reads them.
   if (staysTappedServed(clause) || untapsOnOthersServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // 0.8.0 S11 — "attacks each combat if able", claimed where the attack
+  // declaration (engine/attackers.js) reads it.
+  if (mustAttackServed(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // 0.7.21 ZH — a transform Aura's sentence ("Enchanted creature loses all

@@ -9,7 +9,7 @@
 
 import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
-import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed } from '../services/triggers';
+import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 
 const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
 
@@ -1906,6 +1906,8 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => (topLandPlayServed(s) && !/cast spells/i.test(s)) || topRevealedServed(s))) return true;
   // 0.8.0 S7 — the untap-step statics, read by gameEngine's untap step.
   if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s))) return true;
+  // 0.8.0 S11 — "attacks each combat if able", read by the attack declaration.
+  if (staticClauses(card).some(mustAttackServed)) return true;
   // 0.8.0 S5 — a count-scaled attach clause ("for each land you control"),
   // asked by probe on a board where the count is non-zero — see
   // attachClauseServed for why an empty board cannot answer this.

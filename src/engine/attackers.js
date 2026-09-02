@@ -23,7 +23,8 @@
 //
 // Pure: reads `state`, returns a new one. React and the AI queue stay outside.
 
-import { computeStatics, attackTaxFor, attackTaxSources } from './statics';
+import { computeStatics, attackTaxFor, attackTaxSources, hasLostAllAbilities } from './statics';
+import { mustAttackEachCombat } from '../services/triggers';
 import {
   canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment, MANA_COLORS
 } from '../services/rules';
@@ -129,6 +130,13 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     seen.add(e.cardId);
     wanted.push(e);
   });
+  // 0.8.0 S11 — "attacks each combat if able" (CR 508.1d): an able creature
+  // with that text is part of the declaration whether or not it was named,
+  // for either seat. Not in sandbox, and not once it has lost its abilities.
+  const compelled = sandbox ? [] : (state[fieldKey] || []).filter(c =>
+    !c.attacking && !seen.has(c.instanceId) && mustAttackEachCombat(c) &&
+    !hasLostAllAbilities(statics, c) && canDeclareAttacker(c, statics).ok);
+  compelled.forEach(c => { seen.add(c.instanceId); wanted.push({ cardId: c.instanceId }); });
 
   // Proposals are consumed whether or not they were in `entries`: the
   // declaration is the whole answer for this combat.

@@ -318,6 +318,16 @@ export const untapsOnOthersServed = (sentence) => UNTAPS_ON_OTHERS_RE.test(Strin
 export const staysTappedInUntap = (card) => STAYS_TAPPED_RE.test(String(card?.rulesText || ''));
 export const untapsDuringOthersUntap = (card) => UNTAPS_ON_OTHERS_RE.test(String(card?.rulesText || ''));
 
+/**
+ * 0.8.0 S11 — "~ attacks each combat if able." (Toski, Bearer of Secrets;
+ * Chaos Dragon). A static the attack declaration reads: an able creature
+ * with this text is declared whether or not it was named. The name form and
+ * the "this creature" form are both printed.
+ */
+const MUST_ATTACK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) attacks each combat if able\b/;
+export const mustAttackServed = (sentence) => MUST_ATTACK_RE.test(String(sentence || ''));
+export const mustAttackEachCombat = (card) => MUST_ATTACK_RE.test(String(card?.rulesText || ''));
+
 /** Whether a card has a registry-known trigger for the given event. */
 export const hasRegisteredTrigger = (event, card) =>
   TRIGGER_REGISTRY.some(entry => entry.event === event && matchesCard(entry, card));
