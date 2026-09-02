@@ -1,98 +1,241 @@
-// The mirror — a game state seen from the other chair (0.8.0 S2).
+// The mirror — a game state seen from another chair (0.8.0 S2; wave-0 0B: a
+// transposition of any two seats).
 //
-// Everything that decides FOR the AI reads the `ai*` half of the state and
+// Everything that decides FOR an AI reads the `ai*` half of the state and
 // writes `ai` into controllers, owners and stamps: the practice actor
 // (`generateDummyActions`), the prompt builder, the validator, the executor.
-// Two seats' worth of that code exists only for one side. Rather than teach
-// it a side parameter (~800 lines in the executor alone, and a validator that
-// says "the AI's hand" in every refusal), an AI in the PLAYER's seat is served
-// by swapping the state: mirror, let the AI machinery act as "ai", mirror
-// back. The swap is total — every per-side key, every side-valued field on
-// every card and stack item, the id prefixes ownership falls back on — and it
-// is its own inverse, which is what the test pins: mirror(mirror(s)) equals s.
+// One seat's worth of that code exists. Rather than teach it a seat parameter
+// (~800 lines in the executor alone, and a validator that says "the AI's hand"
+// in every refusal), an AI in ANY other chair is served by relabelling the
+// state: `viewFor(state, seat)` exchanges the labels `seat` and `ai`
+// everywhere, the AI machinery acts as `ai` on that view, and `fromView`
+// (the same call) exchanges them back. In the view the acting seat IS `ai`;
+// every other seat keeps its id. For `ai` the view is the state itself (the
+// same reference); for `player` it is exactly the 0.8.0 mirror, which is why
+// `mirrorState`/`mirrorAction`/`mirrorLogLine` survive as aliases of the
+// (player, ai) pair and every importer is unchanged.
 //
-// What is deliberately NOT swapped: `logHistory` (text; the prompt builder is
-// handed a swapped view separately), `opponentId` (a persona name), and any
-// field whose value is not exactly one of the side tokens.
+// `swapSeats(state, a, b)` is a GENERIC rewrite, never a table for one pair:
+//   1. top-level per-seat keys — a key exactly equal to `${a}${S}` or
+//      `${b}${S}` for a suffix S in SIDE_PREFIXES is renamed to the other
+//      seat's key. Anchored on the whole key, so under the pair (ai, ai2)
+//      `aiLife` ↔ `ai2Life` and `ai2Battlefield` is never read as
+//      `ai` + `2Battlefield`. Depth 0 only, as always.
+//   2. seat-keyed maps at depth 0 (SIDE_KEYED_MAPS) — the keys `a` ↔ `b`;
+//      every other key untouched. MAP KEYS BELOW DEPTH 0 ARE NEVER SWAPPED:
+//      the walker cannot tell a seat-keyed map from any other object once it
+//      is nested, so every per-seat structure below depth 0 (the answers of a
+//      multi-audience request, the standings of `gameOver`, a per-seat record
+//      on a card) is an ARRAY of `{seat, …}` records with `seat` under a value
+//      key — never `{player: …, ai: …}`. The s2b-transposition test walks its
+//      fixture and refuses a nested seat-keyed object.
+//   3. seat-valued fields (SIDE_VALUE_KEYS), anywhere — a string value `a` ↔
+//      `b`; an array under such a key is mapped elementwise (`turnOrder`,
+//      `remainingSeats`, `among`, `affected`). The legacy capitalised tokens
+//      of the CHANGE_LIFE vocabulary: for the (player, ai) pair exactly the
+//      0.8.0 table (`Player` ↔ `AI`, `PLAYER` → `AI`); for any other pair
+//      `Player`/`PLAYER` and `AI` map to LOWERCASE seat ids on the way back —
+//      an `'AI'` target the machinery wrote in ai2's view un-swaps to `'ai2'`,
+//      never to the real `ai` seat.
+//   4. instance ids, anywhere (values and object keys) — a string starting
+//      with `${a}_` or `${b}_` gets the other prefix: the exact prefix WITH the
+//      underscore, so `ai_` and `ai2_` never collide (`ai2_cmd_x` ↔ `ai_cmd_x`
+//      under (ai, ai2); `player_cmd_x` ↔ `ai2_cmd_x` under (player, ai2)).
+//   5. zone-key strings, anywhere (values and object keys) — a string exactly
+//      equal to `${a}${S}` / `${b}${S}` (`zone: 'ai2Graveyard'`, `zones`,
+//      `libKey`, `castFrom`, an `exiledFromZones` map's keys) is relabelled.
+//   6. everything else is untouched: `logHistory` (text; `swapLogLine` serves
+//      the prompt builder separately), `opponentId` (a persona name), `'draw'`,
+//      `'all'`, `'both'`, every string that is none of the above.
+//
+// Rules 3–5 make the transposition its own inverse for lowercase tokens —
+// `swapSeats(swapSeats(s, a, b), a, b)` equals `s` for every pair — which is
+// what the s2b-transposition test pins on a four-seat state carrying every
+// registered field. THE REGISTRATION RULE: a new seat-valued field goes into
+// SIDE_VALUE_KEYS, a new depth-0 seat-keyed map into SIDE_KEYED_MAPS, a new
+// per-seat state key into SIDE_PREFIXES, in the SAME commit that introduces
+// it, with that test's fixture extended. An unregistered field is what the
+// `blocksDeclaredBy.ai` deadlock looks like: a flag written in ai2's view
+// landing on the real `ai` seat.
+//
+// This module imports nothing. SIDE_PREFIXES is a copy of `SEAT_SUFFIXES` in
+// seats.js (the seat vocabulary, 0A) — kept here rather than imported so the
+// mirror stays dependency-free; the s2b-transposition test asserts the two
+// lists are equal.
 
-const SIDE_PREFIXES = [
+/** The per-seat state-key suffixes: `${seat}${suffix}`. = seats.js SEAT_SUFFIXES. */
+export const SIDE_PREFIXES = [
   'Battlefield', 'Hand', 'Graveyard', 'Exile', 'Library', 'Life', 'ManaPool',
   'CommandZone', 'MulliganState', 'MulliganCount', 'DeckedOut', 'StartLife',
   'DeckList', 'CmdInstance', 'CommanderCard', 'Lib',
   // 0.8.4 S18 — phasing's holding zones.
   'PhasedOut'
 ];
-const TOP_KEY_MAP = (() => {
-  const m = {};
-  SIDE_PREFIXES.forEach(p => { m[`player${p}`] = `ai${p}`; m[`ai${p}`] = `player${p}`; });
-  return m;
-})();
 
-// Top-level maps keyed by side: { player: …, ai: … }.
-const SIDE_KEYED_MAPS = new Set([
+/** Top-level maps keyed by seat: { player: …, ai: …, ai2: … }. Depth 0 only. */
+export const SIDE_KEYED_MAPS = new Set([
   'commanderDamage', 'lifeLostThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
   'extraLandDrops', 'seats', 'startingLife',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
-  'playerProtection'
+  'playerProtection',
+  // wave-0 0B — which attacked seats have declared their blocks (2C/4A write it).
+  'blocksDeclaredBy'
 ]);
 
-// Fields whose VALUE names a side, anywhere in the tree.
-const SIDE_VALUE_KEYS = new Set([
+/** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */
+export const SIDE_VALUE_KEYS = new Set([
   'owner', 'controller', 'side', 'by', 'subjectController', 'attachedToPlayer', 'sourceSide',
   'activePlayer', 'priorityPlayer', 'target', 'tokensFor', 'from', 'duringTurnOf', 'who',
   'thenController', 'affected', 'castBy', 'enchantedPlayer', 'defender', 'attacker',
   // 0.8.4 S18 — which battlefield a phased-out permanent returns to; who won.
-  'phasedOutFrom', 'winner', 'loser', 'all'
+  'phasedOutFrom', 'winner', 'loser', 'all',
+  // wave-0 0B — the pod's seat-bearing fields, registered on the day they are
+  // born (§0.2 graft 1): the seating order, the stored defender of an attacker
+  // and of a proposed attack, the tax listener, the `{seat, …}` records below
+  // depth 0, the continuation of a multi-audience request, the player choice,
+  // the villainous facing, whose library a look reads, the step owner, the
+  // combat pair, the spectating seat — and the draw-step echo the turn wrap
+  // stamps (`pendingTurnDrawEvent: <seat>`), which was never swapped before.
+  'turnOrder', 'attackingPlayer', 'proposedDefender', 'listenerController', 'seat', 'audience',
+  'remainingSeats', 'among', 'chosenSeat', 'facing', 'libraryOwner', 'stepOwner', 'attackerSeat',
+  'defenderSeat', 'spectator', 'pendingTurnDrawEvent'
 ]);
 
-const SWAP_VALUE = { player: 'ai', ai: 'player', Player: 'AI', AI: 'Player', PLAYER: 'AI' };
+// The 0.8.0 value table for the (player, ai) pair, verbatim: the capitalised
+// CHANGE_LIFE tokens swap as capitalised tokens, `PLAYER` reads as `AI`.
+const LEGACY_VALUES = { player: 'ai', ai: 'player', Player: 'AI', AI: 'Player', PLAYER: 'AI' };
 
-const swapId = (id) => {
-  if (typeof id !== 'string') return id;
-  if (id.startsWith('player_')) return `ai_${id.slice(7)}`;
-  if (id.startsWith('ai_')) return `player_${id.slice(3)}`;
+const isLegacyPair = (a, b) => (a === 'player' && b === 'ai') || (a === 'ai' && b === 'player');
+
+// Everything a pair needs, computed once per (a, b).
+const pairs = new Map();
+const pairFor = (a, b) => {
+  const id = `${a}|${b}`;
+  const known = pairs.get(id);
+  if (known) return known;
+  const legacy = isLegacyPair(a, b);
+  const seats = { [a]: b, [b]: a };
+  const values = legacy ? LEGACY_VALUES : { ...seats };
+  if (!legacy) {
+    // Rule 3's table for any other pair: the capitalised tokens name the
+    // human's or the AI's seat and come back as LOWERCASE ids.
+    const forPlayer = a === 'player' ? b : b === 'player' ? a : null;
+    const forAi = a === 'ai' ? b : b === 'ai' ? a : null;
+    if (forPlayer) { values.Player = forPlayer; values.PLAYER = forPlayer; }
+    if (forAi) values.AI = forAi;
+  }
+  const keys = {};
+  SIDE_PREFIXES.forEach(s => { keys[`${a}${s}`] = `${b}${s}`; keys[`${b}${s}`] = `${a}${s}`; });
+  const pair = { a, b, legacy, values, mapKeys: legacy ? LEGACY_VALUES : seats, keys, aPrefix: `${a}_`, bPrefix: `${b}_` };
+  pairs.set(id, pair);
+  return pair;
+};
+
+// Rule 4. Only strings that BEGIN with `${seat}_` change, and nothing but an
+// instance id does (card names, rules text and log lines never start with
+// `player_` or `ai2_`). That covers id-valued fields (`attachedTo`,
+// `blocking`, an action's `cardId`), id lists (`blockedBy`, `cardIds`) and
+// id-KEYED maps (commander damage per commander, once-per-turn stamps)
+// without a list of field names to forget.
+const swapId = (id, P) => {
+  if (id.startsWith(P.aPrefix)) return `${P.bPrefix}${id.slice(P.aPrefix.length)}`;
+  if (id.startsWith(P.bPrefix)) return `${P.aPrefix}${id.slice(P.bPrefix.length)}`;
   return id;
 };
 
-// Every string anywhere in the tree passes through `swapId`: only strings that
-// BEGIN with a side prefix change, and nothing but an instance id does (card
-// names, rules text and log lines never start with `player_` or `ai_`). That
-// covers id-valued fields (`attachedTo`, `blocking`, an action's `cardId`),
-// id lists (`blockedBy`, `cardIds`) and id-KEYED maps (commander damage per
-// commander, once-per-turn stamps) without a list of field names to forget.
-const swapNode = (node, key = null, depth = 0) => {
-  if (typeof node === 'string') {
-    if (SIDE_VALUE_KEYS.has(key) && SWAP_VALUE[node]) return SWAP_VALUE[node];
-    return swapId(node);
+// Rules 3, 5 and 4, in that order, for one string node under `key`.
+const swapString = (s, key, P) => {
+  if (SIDE_VALUE_KEYS.has(key)) {
+    const v = P.values[s];
+    if (v !== undefined) return v;
   }
-  if (Array.isArray(node)) return node.map(v => swapNode(v, key, depth + 1));
+  const zone = P.keys[s];
+  if (zone) return zone;
+  return swapId(s, P);
+};
+
+// Rules 5 and 4 for an object key below depth 0 (depth 0 handles rule 1 first).
+const swapKey = (k, P) => P.keys[k] || swapId(k, P);
+
+const swapNode = (node, key, depth, P) => {
+  if (typeof node === 'string') return swapString(node, key, P);
+  if (Array.isArray(node)) return node.map(v => swapNode(v, key, depth + 1, P));
   if (node && typeof node === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(node)) {
-      if (depth === 0 && TOP_KEY_MAP[k]) { out[TOP_KEY_MAP[k]] = swapNode(v, k, depth + 1); continue; }
+      if (depth === 0 && P.keys[k]) { out[P.keys[k]] = swapNode(v, k, depth + 1, P); continue; }
       if (depth === 0 && SIDE_KEYED_MAPS.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
         const m = {};
-        for (const [side, val] of Object.entries(v)) m[SWAP_VALUE[side] || side] = swapNode(val, side, depth + 1);
+        for (const [seat, val] of Object.entries(v)) m[P.mapKeys[seat] || seat] = swapNode(val, seat, depth + 1, P);
         out[k] = m;
         continue;
       }
-      out[swapId(k)] = swapNode(v, k, depth + 1);
+      out[swapKey(k, P)] = swapNode(v, k, depth + 1, P);
     }
     return out;
   }
   return node;
 };
 
-/** The same game, seen from the other seat. Its own inverse. */
-export const mirrorState = (state) => (state ? swapNode(state, null, 0) : state);
-
-/** An AI action decided on the mirror, translated back for the real state. */
-export const mirrorAction = (action) => swapNode(action, null, 1);
+/**
+ * The same game with the labels of seats `a` and `b` exchanged everywhere;
+ * every other seat untouched. Its own inverse for lowercase tokens. The same
+ * reference back when there is nothing to do (`a === b`, or no state).
+ */
+export const swapSeats = (state, a, b) => {
+  if (!state || a === b) return state;
+  return swapNode(state, null, 0, pairFor(a, b));
+};
 
 /**
- * A log line as the other seat would read it — PLAYER and AI swapped — for a
- * prompt built on the mirror. Text only; never written back to the state.
+ * The game as the AI machinery must see it to act for `seat`: `seat` sits in
+ * the `ai` chair. The identity — the same reference — for `ai`; the 0.8.0
+ * mirror for `player`; a two-label transposition for any other seat.
  */
-export const mirrorLogLine = (line) => String(line || '')
-  .replace(/\bPLAYER\b/g, '@@A@@').replace(/\bAI\b/g, 'PLAYER').replace(/@@A@@/g, 'AI')
-  .replace(/\bthe player\b/gi, '@@B@@').replace(/\bthe AI\b/g, 'the player').replace(/@@B@@/g, 'the AI');
+export const viewFor = (state, seat) => (seat === 'ai' ? state : swapSeats(state, seat, 'ai'));
+
+/** A view written by the machinery, translated back for the real state — the same call. */
+export const fromView = viewFor;
+
+/** An AI action decided on a view (or any node below the state root), translated for the real state. */
+export const swapAction = (action, a, b) => (a === b ? action : swapNode(action, null, 1, pairFor(a, b)));
+
+// `labelFor` of seats.js, duplicated so the mirror imports nothing.
+const labelOf = (seat) => String(seat || '').toUpperCase();
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A log line as the view's reader would see it — the labels of `a` and `b`
+ * exchanged as whole words (`\bAI\b` never matches inside `AI2`; the word
+ * boundary sits before the digit) — for a prompt built on a view. Text only;
+ * never written back to the state. The two-seat prose `the player` / `the AI`
+ * belongs to the (player, ai) pair alone: that pair swaps it exactly as 0.8.0
+ * did, and under any other pair it is left as it is (the K steps replace that
+ * prose with labels, which this function then handles like `PLAYER`).
+ */
+export const swapLogLine = (line, a, b) => {
+  const s = String(line || '');
+  if (a === b) return s;
+  if (isLegacyPair(a, b)) {
+    return s
+      .replace(/\bPLAYER\b/g, '@@A@@').replace(/\bAI\b/g, 'PLAYER').replace(/@@A@@/g, 'AI')
+      .replace(/\bthe player\b/gi, '@@B@@').replace(/\bthe AI\b/g, 'the player').replace(/@@B@@/g, 'the AI');
+  }
+  const A = labelOf(a);
+  const B = labelOf(b);
+  return s
+    .replace(/\bthe AI\b/g, '@@P@@')
+    .replace(new RegExp(`\\b${escapeRe(A)}\\b`, 'g'), '@@A@@')
+    .replace(new RegExp(`\\b${escapeRe(B)}\\b`, 'g'), A)
+    .replace(/@@A@@/g, B)
+    .replace(/@@P@@/g, 'the AI');
+};
+
+/** The same game, seen from the other seat of a two-seat table — the (player, ai) transposition. Its own inverse. */
+export const mirrorState = (state) => swapSeats(state, 'player', 'ai');
+
+/** An AI action decided on the mirror, translated back for the real state. */
+export const mirrorAction = (action) => swapAction(action, 'player', 'ai');
+
+/** A log line as the other seat of a two-seat table would read it — PLAYER and AI swapped. */
+export const mirrorLogLine = (line) => swapLogLine(line, 'player', 'ai');
