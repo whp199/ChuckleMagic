@@ -1,6 +1,7 @@
 // The priority PRIMITIVES, split out of engine/priority.js. 0.6.6 L1.
 //
-// This module imports nothing, and that is its entire job.
+// This module imports nothing but the seats leaf (which itself imports
+// nothing), and that is its entire job.
 //
 // `engine/events.js` needs `afterStackPush` to give a player priority back
 // after it puts a trigger on the stack. `engine/priority.js` needs
@@ -16,6 +17,15 @@
 // This is 0.6.3 H1's move one module over: `hasKeywordWithStatics` went from
 // statics.js to rules.js for the identical reason, and is re-exported from its
 // old path. One tested copy, two import paths.
+//
+// Four-seat series, step 0A: the turn-order words priority will need —
+// `nextSeatAfter`, `liveSeats`, `apnapOrder`, `activeSeatForPriority` — are
+// re-exported from engine/seats.js so priority.js and events.js can reach
+// them from the path they already import. Re-exports only: `grantPriority`
+// and `afterStackPush` are untouched until the rules core generalises them
+// (step 2A), and `opponentOf` stays the pure two-seat helper the tests pin.
+
+export { nextSeatAfter, liveSeats, apnapOrder, activeSeatForPriority } from './seats';
 
 /** The other side, or null for anything that is not a side. */
 export const opponentOf = (side) =>
