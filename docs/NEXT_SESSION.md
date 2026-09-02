@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-02 at v0.8.3 "Copies".**
+**Written 2026-09-02 at v0.8.4 "Ceases to Exist".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -18,12 +18,23 @@ node scripts/coverage-report.mjs --top 1000 --json /tmp/top.json
 npm test && npm run lint && npm run build
 ```
 
-**Baseline to beat:** merged **267**/310 cards (86.1%) · **466**/577 abilities
-(80.8%); presets **424**/553 cards · **759**/1015 abilities; top-1000
-**729**/1000 cards · **1303**/1781 abilities. Suite: **3318 + 1 expected
-fail, 239 files**. Lint: 0 errors, 3 standing warnings. Measured after S15,
-not recalled. **Diff per card** against the JSON you saved before touching
-anything — the headline numbers hide a regression behind a gain.
+**Baseline to beat:** merged **269**/310 cards (86.8%) · **468**/577 abilities
+(81.1%); presets **426**/553 cards · **764**/1015 abilities; top-1000
+**735**/1000 cards · **1317**/1781 abilities. Suite: **3396 + 1 expected
+fail, 243 files**. Lint: 0 errors, 3 standing warnings. Measured on the 0.8.4
+tree, not recalled. **Diff per card** against the JSON you saved before
+touching anything — the headline numbers hide a regression behind a gain.
+
+**What 0.8.4 shipped:** four adversarially verified clusters — token copies
+sacrificed at the next end step (The Fire Crystal, Cursed Mirror), a
+permanent that becomes a copy (Thespian's Stage, The Mycosynth Gardens,
+Shifting Woodland), copying a spell on the stack (Dualcaster Mage,
+Reflections of Littjara, Twincast, Narset's Reversal), and winning the game,
+a player's protection from everything and phasing (Mechanized Production,
+Biovisionary, Teferi's Protection, The One Ring, Slip Out the Back, Talon
+Gates of Madara) — `docs/milestones/ceases-to-exist-0804.md`. Each cluster
+was built by one agent, refuted by another, and repaired before it landed;
+the milestone doc lists what the verifiers caught.
 
 **What 0.8.3 shipped:** clones that enter as a copy (through the entry funnel,
 the player asked before the card arrives), the Enduring cycle, the beginning
@@ -55,13 +66,17 @@ dump `window.__chuckleTrace` and `window.__chuckle.do.prompt()` on a stall. A
 practice game finishes in about five minutes. Never `pkill -f` a pattern your
 own shell carries; kill by pid from `ss -ltnp`.
 
-**Next, in order (PROJECT_STATE §5):** the coverage clusters named there —
-chosen-colour devotion mana (Nykthos, Three Tree City), proliferate, "becomes
-tapped" / "tapped for mana" triggers (City of Brass, Wild Growth), Phyrexian
-mana as a payment option, equipment protection riders, quoted-trigger Auras,
-token copies of a target, enter-as-a-copy, the Enduring cycle — then the seat
-model and four-player pods (§5a goal 1), which the harness now exists to
-test. Cram several clusters into each release; measure each one.
+**Next, in order (PROJECT_STATE §5):** the seat model. The four-seat
+migration is planned in waves, each wave a set of disjoint work packages
+with an adversarial verifier per package and one integrator; wave 0 — the
+seat vocabulary in `src/engine/seats.js`, the mirror as a transposition
+(`swapSeats`/`viewFor`), and the headless drivers moved into `scripts/` —
+lands first and changes no behaviour. Then 0.9.0 "Around the Table" (turn
+order and priority around N seats), 0.9.1 "Every Seat", 0.9.2 "Pods
+(practice)", 0.10.0 "The Pod" (an LLM in every AI seat, table talk across
+the table), 0.10.1 "Table Manners". The two-player game must keep working at
+every step: the suite stays green, the deterministic scenario logs stay
+identical, and the two-AI drive reaches GAME OVER.
 
 ---
 

@@ -29,12 +29,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3318 passed** + 1 expected-fail, 239 files (measured 2026-09-02 on the 0.8.3 tree, not recalled) |
+| `npm test` | **3396 passed** + 1 expected-fail, 243 files (measured 2026-09-02 on the 0.8.4 tree, not recalled) |
 | `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
 | `npm run build` | clean |
-| `coverage-report` (merged playtest decks) | **267/310 cards (86.1%) · 466/577 abilities (80.8%)** |
-| `coverage-report --presets` (the seven shipping decks) | **424/553 cards · 759/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 64/82, Mind Flayarrrs 54/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **729/1000 cards (72.9%) · 1303/1781 abilities (73.2%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report` (merged playtest decks) | **269/310 cards (86.8%) · 468/577 abilities (81.1%)** |
+| `coverage-report --presets` (the seven shipping decks) | **426/553 cards · 764/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 65/82, Mind Flayarrrs 55/82, Forces 59/83 |
+| `coverage-report --top 2000` (play-rate corpus) | **735/1000 cards (73.5%) · 1317/1781 abilities (73.9%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -2133,6 +2133,37 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2an. 0.8.4 — "Ceases to Exist" — SHIPPED 2026-09-02 (v0.8.4)
+
+Record in `docs/milestones/ceases-to-exist-0804.md`, prefixes S16 and S18.
+Four clusters, each adversarially verified and repaired before it landed:
+**token copies sacrificed at the next end step** (The Fire Crystal; the
+rider is a delayed trigger, never the permanent's own end-step ability;
+Cursed Mirror's copy restores itself off the battlefield); **a permanent that
+becomes a copy** (Thespian's Stage, The Mycosynth Gardens with X bound to
+the target's mana value, Shifting Woodland through the graveyard pick with a
+delirium activation condition); **copying a spell on the stack** (Dualcaster
+Mage, Reflections of Littjara, Twincast, Narset's Reversal — a copy is a
+stack object that ceases, a permanent copy becomes an uncreated token, a
+copied Aura arrives attached, the copier may choose new targets); **winning
+the game, a player's protection from everything, and phasing** (Mechanized
+Production, Biovisionary, Hellkite Tyrant, Teferi's Protection, The One
+Ring's line, Slip Out the Back, Talon Gates of Madara; a blocked attacker
+whose blockers left stays blocked). Top-1000 729 → 735 cards (1303 → 1317
+abilities); merged 267 → 269 (466 → 468); presets 424 → 426 (759 → 764);
+zero per-card losses.
+
+### The rules this release adds
+
+- A copy is a stack object, not a card: it resolves as the original and ceases to exist; a permanent copy becomes a token, and that token was not created.
+- A copied Aura resolves attached to its target, as a token.
+- "The next end step" is a delayed trigger, never the permanent's own.
+- Protection from everything for a player is three refusals and one prevention, until that player's next untap.
+- A phased-out permanent is not on the battlefield and not gone.
+- A blocked creature stays blocked when its blockers leave.
+
+---
+
 ## 2am. 0.8.3 — "Copies" — SHIPPED 2026-09-02 (v0.8.3)
 
 Record in `docs/milestones/copies-0803.md`, prefix S15. A reported Esix/ward
@@ -2436,6 +2467,20 @@ time to find.
    through a permission the author does not hold.
 
 ## 5. Roadmap
+
+**0.8.4 "Ceases to Exist" — SHIPPED 2026-09-02. Record in
+`docs/milestones/ceases-to-exist-0804.md`, prefixes S16 and S18.** The four
+copy-and-endings clusters. Top-1000 729 → 735 cards (1303 → 1317 abilities);
+merged 267 → 269; presets 424 → 426. **Next: the seat model** — the
+four-seat migration (§5a goal 1) is planned in waves; wave 0 (the seat
+vocabulary, the transposition mirror, the drivers in `scripts/`) is in
+flight, then the releases 0.9.0 "Around the Table" (turn order and priority
+around N seats), 0.9.1 "Every Seat" (every subsystem reads seats), 0.9.2
+"Pods (practice)" (a four-seat practice game), 0.10.0 "The Pod" (an LLM in
+every AI seat, table talk), 0.10.1 "Table Manners". The still-dead
+most-played cards after this release: Deflecting Swat, Mana Drain, Black
+Market Connections, Chrome Mox, Rhythm of the Wild, Sensei's Divining Top,
+Approach of the Second Sun, Thassa's Oracle, Laboratory Maniac.
 
 **0.8.3 "Copies" — SHIPPED 2026-09-02. Record in `docs/milestones/copies-0803.md`,
 prefix S15.** Clones, the Enduring cycle, the beginning of combat. Top-1000
