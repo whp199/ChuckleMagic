@@ -11,6 +11,9 @@ import { replaceDamageAmount } from '../engine/replacements';
  *
  * attackers: creatures with `attacking: true` (each may carry a blockedBy array
  *            of blocker instanceIds). defenders: the defending battlefield.
+ *            A non-empty blockedBy is the attacker's BLOCKED status (CR 506.4):
+ *            it holds even when every blocker named in it has since left the
+ *            defending battlefield (bounced, exiled, phased out, stolen).
  * statics:   optional Map<instanceId, {powerDelta,toughnessDelta,grantedKeywords}>
  *            from engine/statics.computeStatics — lords/anthems/equipment
  *            deltas apply to every stat read below.
@@ -668,7 +671,18 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     for (const attacker of attackers) {
       if (dead.has(attacker.instanceId)) continue;
 
-      const blockers = (attacker.blockedBy || [])
+      // 0.8.4 S18 fix — BLOCKED is the declared status, not the roll call.
+      // CR 506.4: a blocked creature remains blocked even if every creature
+      // blocking it leaves combat, and CR 510.1c has it assign no combat
+      // damage unless it has trample (702.19e: all of it to the player).
+      // `blockedBy` is written at declare-blockers and reset only at the end
+      // of combat, so a blocker that left the defending battlefield BEFORE
+      // damage (Slip Out the Back phasing it out; a bounce, an exile, a
+      // control swap) is simply missing from `defenders` — and until this
+      // fix a missing roll call read as "unblocked" and the attacker hit the
+      // defending player for its full power.
+      const blockedBy = attacker.blockedBy || [];
+      const blockers = blockedBy
         .map(id => defenders.find(d => d.instanceId === id))
         .filter(Boolean);
       const livingBlockers = blockers.filter(b => !dead.has(b.instanceId));
@@ -682,12 +696,18 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
             ? 1
             : Math.max(0, statsOf(blocker).toughness - (marked.get(blocker.instanceId)?.total || 0));
 
-        if (blockers.length === 0) {
+        if (blockedBy.length === 0) {
           if (remaining > 0) {
             const dealt = dealToDefendingPlayer(attacker, remaining);
             if (dealt > 0) {
               events.push(`Unblocked "${attacker.name}" deals ${dealt} damage to the defending player.`);
             }
+          }
+        } else if (blockers.length === 0 && !hasTrample) {
+          // Blocked, and every blocker has left the battlefield: no creature
+          // to assign damage to, no trample to carry it past — CR 510.1c.
+          if (remaining > 0) {
+            events.push(`Blocked "${attacker.name}" has no blockers left in combat and deals no combat damage.`);
           }
         } else {
           // CR 510.1c gives the ATTACKING player the damage assignment order.

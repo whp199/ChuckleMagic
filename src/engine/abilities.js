@@ -1708,11 +1708,15 @@ const EFFECT_TEMPLATES = [
   // 0.8.4 S18 — phasing. "All permanents you control phase out" (Teferi's
   // Protection), "up to one target creature phases out" (Talon Gates of
   // Madara), and "It phases out" (Slip Out the Back) — the last aims at the
-  // sentence before it, the way "it gains haste" does.
+  // sentence before it, the way "it gains haste" does. "Up to one" is
+  // `optional`, the field `triggerTargetSpec` reads and the E7 trigger rung
+  // honours as a decline (the `destroy` template's spelling) — a private
+  // `upTo` field the rung never read shipped first, and the AI with no
+  // opposing creature fell to the enactor for a trigger it could decline.
   { re: /^all permanents you control phase out\.?$/i, build: () => ({ kind: 'phaseOut', all: 'you' }) },
   {
     re: /^(up to one )?target ((?:nonland |another )?(?:creature|artifact|enchantment|permanent|land)(?: you control| you don'?t control| an opponent controls)?) phases out\.?$/i,
-    build: (m) => ({ kind: 'phaseOut', target: `target ${m[2]}`, ...(m[1] ? { upTo: 1 } : {}) })
+    build: (m) => ({ kind: 'phaseOut', target: `target ${m[2]}`, ...(m[1] ? { optional: true } : {}) })
   },
   { re: /^it phases out\.?$/i, build: () => ({ kind: 'phaseOutIt' }) },
 

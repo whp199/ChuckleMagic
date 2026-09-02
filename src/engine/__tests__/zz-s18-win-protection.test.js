@@ -6,8 +6,8 @@
 // advance that ends "until your next turn".
 
 import { describe, it, expect } from 'vitest';
-import { compileAbilities, toMutations, evaluateCondition, compiledSpellEffects } from '../abilities';
-import { applyMutations } from '../mutations';
+import { compileAbilities, toMutations, evaluateCondition, compiledSpellEffects, triggerTargetSpec } from '../abilities';
+import { applyMutations, enterBattlefield } from '../mutations';
 import { parseCountPhrase, evaluateCount, sameNameMaxFor } from '../statics';
 import { collectReplacements, replaceDamageAmount } from '../replacements';
 import { attachAuraOnResolve, sweepOrphanedAuras } from '../auras';
@@ -295,7 +295,11 @@ describe('S18 — phasing', () => {
 
     const gates = card('p_gates', 'Talon Gates of Madara', 'Land — Gate', GATES);
     const trig = compileAbilities(gates).find(a => a.kind === 'triggered');
-    expect(trig.effects).toEqual([expect.objectContaining({ kind: 'phaseOut', target: 'target creature', upTo: 1 })]);
+    // "up to one" is `optional` — the field the trigger rung reads. The first
+    // S18 cut pinned a private `upTo: 1` here that nothing consumed, so the
+    // printed "up to one" was dropped; the expectation changed with the fix.
+    expect(trig.effects).toEqual([expect.objectContaining({ kind: 'phaseOut', target: 'target creature', optional: true })]);
+    expect(triggerTargetSpec(trig).optional).toBe(true);
     expect(toMutations(trig, { controller: 'player', sourceCard: gates, targetId: 'ai_bear', state: base() }))
       .toEqual([{ type: 'PHASE_OUT', cardIds: ['ai_bear'], sourceName: 'Talon Gates of Madara' }]);
     // unaimed, nothing is invented
@@ -310,6 +314,82 @@ describe('S18 — phasing', () => {
     expect(aiTurn.activePlayer).toBe('ai');
     expect(aiTurn.aiBattlefield.map(c => c.instanceId)).toEqual(['ai_bear']);
     expect(aiTurn.aiBattlefield[0].tapped).toBe(false);
+  });
+
+  it('Talon Gates: "up to one" — the trigger is declined whole when there is nothing to aim at', () => {
+    const gates = card('ai_gates', 'Talon Gates of Madara', 'Land — Gate', GATES);
+    // The AI's Gates with no opposing creature (its own Bear is not a target
+    // it wants): the trigger resolves as a decline, never falls to the enactor.
+    const e = enterBattlefield(base({ aiBattlefield: [bear('ai_bear')], activePlayer: 'ai', priorityPlayer: 'ai' }), gates, 'ai', ctx);
+    expect(e.stack).toHaveLength(1);
+    const res = resolveScriptedItem(e, e.stack[0], ctx);
+    expect(res.handled).toBe(true);
+    expect(res.state.stack).toEqual([]);
+    expect(log(res.state)).toMatch(/no target chosen — the optional effect is declined/);
+    expect(res.state.aiBattlefield.map(c => c.instanceId).sort()).toEqual(['ai_bear', 'ai_gates']);
+    expect(res.state.playerPhasedOut).toEqual([]);
+    expect(res.state.aiPhasedOut).toEqual([]);
+
+    // With a player creature on the board the AI aims it, and it phases out.
+    const e2 = enterBattlefield(base({ playerBattlefield: [bear('p_bear')], activePlayer: 'ai', priorityPlayer: 'ai' }), gates, 'ai', ctx);
+    const res2 = resolveScriptedItem(e2, e2.stack[0], ctx);
+    expect(res2.handled).toBe(true);
+    expect(res2.state.playerBattlefield).toEqual([]);
+    expect(res2.state.playerPhasedOut.map(c => c.instanceId)).toEqual(['p_bear']);
+
+    // The human pressing Esc on the targeting prompt (ctx.skipTargeting) is
+    // the same decline; without Esc the Tabletop owns the question.
+    const pg = card('p_gates', 'Talon Gates of Madara', 'Land — Gate', GATES);
+    const e3 = enterBattlefield(base({ aiBattlefield: [bear('ai_bear')] }), pg, 'player', ctx);
+    expect(e3.stack).toHaveLength(1);
+    expect(resolveScriptedItem(e3, e3.stack[0], ctx).handled).toBe(false);
+    const res3 = resolveScriptedItem(e3, e3.stack[0], { ...ctx, skipTargeting: true });
+    expect(res3.handled).toBe(true);
+    expect(res3.state.stack).toEqual([]);
+    expect(res3.state.aiBattlefield.map(c => c.instanceId)).toEqual(['ai_bear']);
+    expect(log(res3.state)).toMatch(/optional effect is declined/);
+  });
+
+  it('Slip Out the Back on a blocker: the attacker STAYS blocked (CR 506.4) and deals no combat damage', () => {
+    // The AI's Bear attacks, the player's Bear blocks, Slip Out the Back
+    // phases the blocker out before damage. Until this fix the attacker's
+    // roll call came up empty and it hit the player for 2 as "unblocked".
+    const slip = card('p_slip', 'Slip Out the Back', 'Instant', SLIP, { manaCost: '{U}', cmc: 1 });
+    const attacker = bear('ai_bear', { attacking: true, tapped: true, blockedBy: ['p_blk'] });
+    const blocker = bear('p_blk', { blocking: 'ai_bear' });
+    const s = base({
+      activePlayer: 'ai', currentPhase: 'combat',
+      aiBattlefield: [attacker], playerBattlefield: [blocker],
+      stack: [spellItem(slip, 'player', { targetCardId: 'p_blk' })]
+    });
+    const res = resolveScriptedItem(s, s.stack[0], ctx);
+    expect(res.handled).toBe(true);
+    expect(res.state.playerBattlefield).toEqual([]);
+    expect(res.state.playerPhasedOut.map(c => c.instanceId)).toEqual(['p_blk']);
+    // the attacker still carries its blocked status
+    const att = res.state.aiBattlefield.find(c => c.instanceId === 'ai_bear');
+    expect(att.blockedBy).toEqual(['p_blk']);
+    const combat = resolveCombatSide({
+      attackers: res.state.aiBattlefield.filter(c => c.attacking), defenders: res.state.playerBattlefield,
+      attackerSide: 'ai', defenderSide: 'player',
+      damageReplacements: collectReplacements(res.state).filter(r => r.event === 'damage')
+    });
+    expect(combat.damageToDefender).toBe(0);
+    expect(combat.events).toEqual([expect.stringMatching(/Blocked "Bear" has no blockers left in combat and deals no combat damage/)]);
+    expect(combat.deadAttackers).toEqual([]);
+    expect(combat.deadDefenders).toEqual([]);
+
+    // A trampler whose blockers all left assigns everything to the player (CR 702.19e).
+    const trampler = bear('ai_tr', { power: '4', toughness: '4', rulesText: 'Trample', attacking: true, blockedBy: ['p_gone'] });
+    const tr = resolveCombatSide({ attackers: [trampler], defenders: [], attackerSide: 'ai', defenderSide: 'player' });
+    expect(tr.damageToDefender).toBe(4);
+    expect(tr.events).toEqual([expect.stringMatching(/tramples 4 damage through/)]);
+
+    // And a genuinely unblocked attacker is untouched by the distinction.
+    const free = bear('ai_free', { attacking: true, blockedBy: [] });
+    const un = resolveCombatSide({ attackers: [free], defenders: [], attackerSide: 'ai', defenderSide: 'player' });
+    expect(un.damageToDefender).toBe(2);
+    expect(un.events).toEqual([expect.stringMatching(/^Unblocked "Bear" deals 2 damage/)]);
   });
 
   it('the mirror swaps the holding zones and the protection map', () => {
