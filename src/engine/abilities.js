@@ -172,31 +172,53 @@ export const parseXDescriptor = (definition) => {
  *    with an additional +1/+1 counter on it if it's a creature, … and it
  *    isn't legendary if that permanent is legendary."          (Spark Double)
  * Every "except" rider must be in the vocabulary or the whole sentence
- * refuses; an "until end of turn" copy (Cursed Mirror) is not this shape.
+ * refuses.
+ *
+ * 0.8.4 S16 — and the UNTIL-END-OF-TURN form:
+ *   "As this artifact enters, you may have it become a copy of any creature
+ *    on the battlefield until end of turn, except it has haste." (Cursed Mirror)
+ * Same choice, same entry funnel, but the copy is a durational effect:
+ * `untilEndOfTurn` makes applyCloneOnto stamp the printed values as
+ * `original*` for stripUntilEndOfTurn to restore at cleanup, and `keywords`
+ * ("it has haste") is written into the copy's text for exactly that long.
  */
 export const cloneShapeOf = (card) => {
   const text = String(card?.rulesText || '').replace(/[‘’]/g, "'");
   const short = String(card?.name || '').split(',')[0].trim();
   const subject = `(?:this creature|this artifact|this permanent${short ? `|${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` : ''})`;
-  const m = text.match(new RegExp(
-    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature)( you control| on the battlefield)?( with flying)?(?:, except (.+?))?(?:\\.|$)`, 'i'));
+  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature)';
+  const enter = text.match(new RegExp(
+    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)?(?:, except (.+?))?(?:\\.|$)`, 'i'));
+  const temp = enter ? null : text.match(new RegExp(
+    `\\bas ${subject} enters(?: the battlefield)?, you may have it become a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)? until end of turn(?:, except (.+?))?(?:\\.|$)`, 'i'));
+  const m = enter || temp;
   if (!m) return null;
+  const [tapped, article, filter, scope, flying, riderText] = enter
+    ? [m[1], m[2], m[3], m[4], m[5], m[6]]
+    : [null, m[1], m[2], m[3], m[4], m[5]];
   const shape = {
-    tapped: !!m[1],
-    another: /^another$/i.test(m[2]),
-    filter: m[3].toLowerCase(),
-    scope: /you control/i.test(m[4] || '') ? 'own' : 'any',
-    flyingOnly: !!m[5],
-    addTypes: [], nonLegendary: false, extraCounter: null
+    tapped: !!tapped,
+    another: /^another$/i.test(article),
+    filter: filter.toLowerCase(),
+    scope: /you control/i.test(scope || '') ? 'own' : 'any',
+    flyingOnly: !!flying,
+    addTypes: [], nonLegendary: false, extraCounter: null,
+    untilEndOfTurn: !!temp, keywords: []
   };
-  if (m[6]) {
-    const riders = m[6].split(/,\s*(?:and\s+)?|\s+and\s+/).map(r => r.trim()).filter(Boolean);
+  if (riderText) {
+    const riders = riderText.split(/,\s*(?:and\s+)?|\s+and\s+/).map(r => r.trim()).filter(Boolean);
     for (const r of riders) {
       const added = r.match(/^it'?s an? ([A-Z][\w-]*) in addition to its other types$/i);
       if (added) { shape.addTypes.push(added[1].charAt(0).toUpperCase() + added[1].slice(1)); continue; }
       if (/^it isn'?t legendary(?: if that (?:permanent|creature) is legendary)?$/i.test(r)) { shape.nonLegendary = true; continue; }
       if (/^it enters with an additional \+1\/\+1 counter on it(?: if it'?s a creature)?$/i.test(r)) { shape.extraCounter = '+1/+1'; continue; }
       if (/^it enters with an additional loyalty counter on it(?: if it'?s a planeswalker)?$/i.test(r)) continue; // planeswalkers are not copied here
+      // 0.8.4 S16 — "it has haste": a keyword list, in the grantable
+      // vocabulary or the whole sentence refuses (protection is a colour
+      // choice this copy cannot carry).
+      const has = r.match(/^it has (.+)$/i);
+      const kws = has ? parseKeywordList(has[1]) : null;
+      if (kws && kws.keywords.length > 0 && !(kws.protection && kws.protection.length)) { shape.keywords.push(...kws.keywords); continue; }
       return null;
     }
   }
@@ -1935,8 +1957,39 @@ const EFFECT_TEMPLATES = [
   },
   { re: /^it'?s an enchantment\.?$/i, build: () => ({ kind: 'noteEnchantment' }) },
   {
-    re: /^create a token that's a copy of target creature\.?$/i,
-    build: () => ({ kind: 'tokenCopyOfTarget', target: 'creature', amount: 1 })
+    // 0.8.4 S16 — "Create a token that's a copy of target creature YOU
+    // CONTROL" (The Fire Crystal). The filter rides on the atom so specFor
+    // narrows the picker to the caster's own board — 0.7.0 P4's rule that an
+    // unread qualifier must never widen. An "except it has <keywords>" rider
+    // is written into the token's text the way 0.8.3's lastTokenKeywords
+    // writes Helm of the Host's haste; a rider outside that vocabulary
+    // refuses the whole sentence.
+    re: /^create a token that's a copy of target creature( you control)?(?:, except it has (.+?))?\.?$/i,
+    build: (m) => {
+      const atom = { kind: 'tokenCopyOfTarget', target: m[1] ? 'creature you control' : 'creature', amount: 1 };
+      if (!m[2]) return atom;
+      const parsed = parseKeywordList(m[2]);
+      return parsed && parsed.keywords.length > 0 && !(parsed.protection && parsed.protection.length)
+        ? { ...atom, exceptKeywords: parsed.keywords }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
+    // 0.8.4 S16 — a DELAYED trigger on the token the sentence before it
+    // minted: "Sacrifice it at the beginning of the next end step" (The Fire
+    // Crystal), "Exile it / that token / those tokens at the beginning of the
+    // next end step". A rider, not an effect of its own: parseEffectAtoms
+    // refuses it without a token-minting partner directly before it, and the
+    // emitter stamps the partner's CREATE_TOKEN so the applier marks each
+    // minted token for the sweep the end-step event runs
+    // (mutations.js sweepAtNextEndStep). `plural` is "those tokens"/"them":
+    // every token the partner made, not only the last.
+    re: /^(sacrifice|exile) (it|that token|those tokens|them) at the beginning of the next end step\.?$/i,
+    build: (m) => ({
+      kind: 'lastTokenAtNextEndStep',
+      action: m[1].toLowerCase(),
+      plural: /^(those tokens|them)$/i.test(m[2])
+    })
   },
   {
     re: /^if this spell was kicked, create (a|one|two|three|four|five|\d+) of those tokens instead\.?$/i,
@@ -3875,7 +3928,24 @@ export const parseEffectAtoms = (right) => {
     .map(s => s.trim().replace(/\.$/, ''))
     .filter(Boolean);
 
-  const atoms = sentences.flatMap(sentence => parseSentence(sentence));
+  let atoms = sentences.flatMap(sentence => parseSentence(sentence));
+
+  // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step" is a
+  // rider on the token the sentence before it minted (The Fire Crystal). With
+  // no such partner it re-reads as unparsed HERE, for the reason E9b and Q4
+  // below give: a rider that reaches the emitter alone leaks past every
+  // acceptor keyed on 'unparsed' and half-serves the card. The partner may
+  // sit behind another token rider ("That token gains haste").
+  if (atoms.some(a => a.kind === 'lastTokenAtNextEndStep')) {
+    const MINT_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken'];
+    const RIDER_KINDS = ['lastTokenKeywords', 'lastTokenAtNextEndStep'];
+    atoms = atoms.map((a, i) => {
+      if (a.kind !== 'lastTokenAtNextEndStep') return a;
+      let j = i - 1;
+      while (j >= 0 && RIDER_KINDS.includes(atoms[j].kind)) j -= 1;
+      return j >= 0 && MINT_KINDS.includes(atoms[j].kind) ? a : { kind: 'unparsed', raw: a.raw };
+    });
+  }
 
   // 0.6.0 E9b review — the route atoms are known to the parser but only
   // the EXACT mandatory trio is known to the emitter; anything else would
@@ -7630,7 +7700,29 @@ export const toMutations = (ability, ctx = {}) => {
         if (!target) break;
         const amount = (ctx.sourceCard?.isKicked && e.kickedAmount) ? e.kickedAmount : (e.amount || 1);
         const spec = tokenCopySpec(target, { controller, amount });
-        if (spec) out.push(spec);
+        if (!spec) break;
+        // 0.8.4 S16 — "except it has haste": the text is the grant, as for
+        // lastTokenKeywords below.
+        if (e.exceptKeywords?.length) {
+          const add = e.exceptKeywords.map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
+          spec.rulesText = [String(spec.rulesText || '').trim(), add].filter(Boolean).join('\n');
+        }
+        out.push(spec);
+        break;
+      }
+      // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step": a
+      // stamp on the mint the sentence before it emitted. The applier turns
+      // it into a per-token stamp naming the end step it was written in, and
+      // the end-step event's sweep consumes it (mutations.js). The partner is
+      // guaranteed by parseEffectAtoms; a partner that emitted nothing (no
+      // target) leaves nothing to stamp, which is the right nothing.
+      case 'lastTokenAtNextEndStep': {
+        let i = out.length - 1;
+        while (i >= 0 && out[i].type === 'CREATE_TOKEN') {
+          out[i].atNextEndStep = e.action;
+          i -= 1;
+          if (!e.plural) break;
+        }
         break;
       }
 

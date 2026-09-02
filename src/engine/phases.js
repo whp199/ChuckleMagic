@@ -248,6 +248,31 @@ export const turnOrdinal = (state) => {
 };
 
 /**
+ * 0.8.4 S16 — the end step IN PROGRESS, as a key a delayed trigger can name,
+ * or null outside the end step.
+ *
+ * "Sacrifice it at the beginning of the NEXT end step" (The Fire Crystal)
+ * means the end step of the turn in progress — unless the ability resolved
+ * DURING an end step, whose beginning has already passed: then it is the
+ * following turn's. So the stamp records the end step it was written in, and
+ * the sweep skips a permanent whose stamp names the step being begun.
+ *
+ * The key is deliberately SEAT-INVARIANT: `turnNumber` is shared by the two
+ * consecutive turns of one round (gameEngine increments it only when the
+ * player becomes active), so the side must be part of it — but the state
+ * mirror (engine/mirror.js) swaps `activePlayer` and every `owner` together,
+ * so "is the active player this permanent's owner?" reads the same from
+ * either chair while a bare side name would not. `endStepOrdinal` re-keys an
+ * additional end step (Y'shtola Rhul), which IS the next end step after the
+ * first.
+ */
+export const endStepKeyOf = (state, owner) => {
+  if (normalizeStep(state?.currentPhase) !== 'end') return null;
+  const turn = parseInt(state?.turnNumber, 10) || 1;
+  return `${turn}:${state?.endStepOrdinal || 1}:${state?.activePlayer === owner ? 'own' : 'opp'}`;
+};
+
+/**
  * The last turn ordinal on which a window granted NOW is still open.
  *
  * `endOfTurn` closes at the end of the turn in progress, whoever is taking it.

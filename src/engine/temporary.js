@@ -57,6 +57,19 @@ export const UNTIL_EOT_FLAGS = [
 ];
 
 /**
+ * 0.8.4 S16 — the copiable values an until-end-of-turn copy (Cursed Mirror)
+ * stamps beside the three `original*` pairs the block below already restores:
+ * [stamp, live field]. applyCloneOnto (mutations.js) writes them; nothing
+ * else may, and a stamp of null means "no printed value; delete the field".
+ */
+export const TEMPORARY_COPY_PAIRS = [
+  ['originalName', 'name'], ['originalRulesText', 'rulesText'],
+  ['originalManaCost', 'manaCost'], ['originalCmc', 'cmc'],
+  ['originalColor', 'color'], ['originalColors', 'colors'],
+  ['originalImageUrl', 'imageUrl'], ['originalKeywords', 'keywords']
+];
+
+/**
  * Strip every until-end-of-turn effect from a card, returning a new copy.
  *
  * THE TRAP, recorded because the suite cannot see it: the three `original*`
@@ -101,6 +114,24 @@ export const stripUntilEndOfTurn = (card) => {
     clean.typeLine = clean.originalTypeLine;
     delete clean.originalTypeLine;
     delete clean.crewedThisTurn;
+  }
+  // 0.8.4 S16 — Cursed Mirror's until-end-of-turn copy. The SAME restore-
+  // then-delete pair as the three above, one per copiable value the copy
+  // replaced (name, text, cost, colour, art, the keyword array), and the
+  // same null convention: the mirror has no printed power, so the copy stamps
+  // `originalPower: null` and the block above deletes the field rather than
+  // leaving the artifact a creature-sized 6/6. `cloneOf` is the copy's own
+  // marker and goes with it; a permanent clone (applyCloneOnto without the
+  // duration) carries `cloneOf` and NO `temporaryCopy`, and keeps it.
+  TEMPORARY_COPY_PAIRS.forEach(([stamp, field]) => {
+    if (clean[stamp] === undefined) return;
+    if (clean[stamp] === null) delete clean[field];
+    else clean[field] = clean[stamp];
+    delete clean[stamp];
+  });
+  if (clean.temporaryCopy) {
+    delete clean.temporaryCopy;
+    delete clean.cloneOf;
   }
   // 0.3.4 V4 — whatever GRANT_TEMP actually granted, removed exactly. The
   // named list only ever covered the handful of keywords the 0.2.x effects

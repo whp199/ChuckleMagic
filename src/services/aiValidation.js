@@ -401,6 +401,18 @@ export const validateAiAction = (state, action) => {
             action
           };
         }
+        // 0.8.4 S16 — and the SIDE the spec names ("target creature you
+        // control", The Fire Crystal; "you don't control"). The player's
+        // picker has narrowed on these since 0.7.0 P4 (legalTargetsForSpec);
+        // the AI's activation was checked for type and targetability only,
+        // so the rule bound one side.
+        if ((abilitySpec.ownSideOnly && hit.side !== 'ai') || (abilitySpec.opponentOnly && hit.side === 'ai')) {
+          return {
+            ok: false,
+            reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint}, and "${hit.card.name}" is on the wrong side.`,
+            action
+          };
+        }
         if (!canTarget(found.card, 'ai', hit.card, hit.side, computeStatics(state))) {
           return {
             ok: false,

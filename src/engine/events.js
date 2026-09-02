@@ -31,7 +31,7 @@ import { normalizeCounters, getStats, hasKeyword } from '../services/rules';
 // 0.6.6 L1 — from the LEAF, not from priority.js: priority.js now imports
 // sba.js, and sba.js imports this file. See priorityCore.js's header.
 import { afterStackPush } from './priorityCore';
-import { applyMutations } from './mutations';
+import { applyMutations, sweepAtNextEndStep } from './mutations';
 import {
   isLand, isShockLand, isCheckLand, isRevealLand, isKarooLand,
   isScryLand, isSurveilLand, isFetchLand
@@ -1431,6 +1431,17 @@ export const emitEvent = (state, event, ctx = {}) => {
       updated = { ...updated, logHistory: [...updated.logHistory, entry.stackLog([...new Set(stacked)], event)] };
     }
     return { state: updated, fired, stacked };
+  }
+
+  // 0.8.4 S16 — the delayed triggers due at the beginning of this end step
+  // ("Sacrifice it at the beginning of the next end step", The Fire Crystal's
+  // token) are consumed on the SAME path that fires the printed end-step
+  // triggers, before the scan reads the board: a token sacrificed here is
+  // not on it. Both battlefields; the sweep decides what is due.
+  if (event.type === 'endStep') {
+    const swept = sweepAtNextEndStep(updated, ctx);
+    updated = swept.state;
+    fired.push(...swept.names);
   }
 
   // 'scan': registry entries fire once with copies=n; each oracle-matched

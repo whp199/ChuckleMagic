@@ -24,7 +24,7 @@ import { collectReplacements, replaceMutation, replaceCounterAmount } from './re
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS } from './asEnters';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
-import { turnOrdinal, windowExpiry } from './phases';
+import { turnOrdinal, windowExpiry, endStepKeyOf } from './phases';
 // 0.7.19 — the entry-time roll (Neverwinter Hydra) is a roll like any other and
 // must go through the one roll function, so a dice replacement on the same
 // battlefield applies to it. engine/dice imports only services/gameEngine.
@@ -134,6 +134,44 @@ export const fireLandfall = (state, controller, ctx = {}) =>
  */
 export const fireUpkeepEndTriggers = (state, event, controller, ctx = {}) =>
   emitEvent(state, { type: event, controller }, ctx);
+
+/**
+ * 0.8.4 S16 — the delayed triggers due at the beginning of THIS end step:
+ * every permanent on either battlefield stamped `atNextEndStep` (The Fire
+ * Crystal's token: "Sacrifice it at the beginning of the next end step"),
+ * except one whose stamp names the end step being begun — it was minted
+ * during this very step, after its beginning, and "next" is the following
+ * one. Both battlefields, whoever's turn it is: the trigger belongs to the
+ * permanent, not to the active player.
+ *
+ * Called by the end-step event (events.js emitEvent) BEFORE the printed
+ * end-step triggers are scanned, so it runs on every path that fires them
+ * — the step funnel, a scenario, a test — and never twice per step (the
+ * funnel latches the event). Through the one applier so a sacrificed token
+ * dissolves, `dies` fires and state-based actions settle.
+ * Returns { state, names }.
+ */
+export const sweepAtNextEndStep = (state, ctx = {}) => {
+  const due = [];
+  ['player', 'ai'].forEach(side => {
+    (state[fieldKeyFor(side)] || []).forEach(card => {
+      const stamp = card.atNextEndStep;
+      if (!stamp || typeof stamp !== 'object' || !stamp.action) return;
+      if (stamp.after && stamp.after === endStepKeyOf(state, card.owner || side)) return;
+      due.push({ card, side, action: stamp.action });
+    });
+  });
+  if (due.length === 0) return { state, names: [] };
+  let updated = state;
+  due.forEach(({ card, side, action }) => {
+    const verb = action === 'exile' ? 'exiled' : 'sacrificed';
+    updated = applyMutations(
+      { ...updated, logHistory: [...(updated.logHistory || []), `[Delayed] "${card.name}" is ${verb} at the beginning of the end step.`] },
+      [{ type: 'MOVE_CARD', cardId: card.instanceId, to: action === 'exile' ? 'exile' : 'graveyard', controller: side }],
+      side, ctx);
+  });
+  return { state: updated, names: due.map(d => d.card.name) };
+};
 
 /**
  * Seed "enters with N <type> counters" onto a card arriving on the
@@ -360,7 +398,11 @@ const freshOnEntry = (card) => {
     // anywhere from a library, so the stamp must not ride along: without this a
     // creature Captain N'ghathrod stole, then lost, would be stealable again
     // out of the graveyard it died into.
-    'milledTurn'
+    'milledTurn',
+    // 0.8.4 S16 — "sacrifice it at the beginning of the next end step" is a
+    // delayed trigger about THIS object (CR 400.7 again): a permanent that
+    // leaves and returns is a new one the trigger does not know.
+    'atNextEndStep'
   ].forEach(f => { delete clean[f]; });
   return clean;
 };
@@ -385,9 +427,17 @@ export const cloneCandidates = (state, card, controller, shape) => {
     (!shape.flyingOnly || /\bflying\b/i.test(String(c.rulesText || ''))));
 };
 
-/** The clone's copiable values taken from `source` (CR 707.2), riders applied. */
+/**
+ * The clone's copiable values taken from `source` (CR 707.2), riders applied.
+ *
+ * 0.8.4 S16 — a source that is itself an until-end-of-turn copy (a Cursed
+ * Mirror being Grave Titan) is copied AS what it is: a copy effect is part of
+ * the copiable values (CR 707.3), where crew and animation — the other
+ * writers of `original*` stamps — are not. `temporaryCopy` is the discriminator,
+ * here and in tokenCopySpec.
+ */
 export const applyCloneOnto = (card, source, shape) => {
-  const printedType = String(source.originalTypeLine ?? source.typeLine ?? '').replace(/^token\s+/i, '');
+  const printedType = String(source.temporaryCopy ? source.typeLine : (source.originalTypeLine ?? source.typeLine ?? '')).replace(/^token\s+/i, '');
   let typeLine = printedType;
   if (shape?.nonLegendary) typeLine = typeLine.replace(/\bLegendary\s+/i, '');
   const CARD_TYPES = /^(artifact|creature|enchantment|land|planeswalker|battle)$/i;
@@ -405,12 +455,14 @@ export const applyCloneOnto = (card, source, shape) => {
       typeLine = dash === -1 ? `${typeLine} — ${t}` : `${typeLine} ${t}`;
     }
   });
-  return {
+  const printedPower = source.temporaryCopy || source.originalPower === undefined ? source.power : source.originalPower;
+  const printedToughness = source.temporaryCopy || source.originalToughness === undefined ? source.toughness : source.originalToughness;
+  const copied = {
     ...card,
     name: source.name,
     typeLine,
-    power: source.originalPower !== undefined ? source.originalPower : source.power,
-    toughness: source.originalToughness !== undefined ? source.originalToughness : source.toughness,
+    power: printedPower,
+    toughness: printedToughness,
     color: source.color || card.color, colors: source.colors || card.colors,
     manaCost: source.manaCost, cmc: source.cmc,
     rulesText: source.rulesText || '',
@@ -419,6 +471,33 @@ export const applyCloneOnto = (card, source, shape) => {
     cloneOf: source.name,
     printedName: card.printedName || card.name
   };
+  // 0.8.4 S16 — "except it has haste": written into the copy's text, and into
+  // its keyword array when the source carries one (hasKeyword reads the array
+  // FIRST and an array's presence ends the search — a fixture source with no
+  // array keeps the text fallback, which the text now satisfies).
+  if (shape?.keywords?.length) {
+    const add = shape.keywords.map(k => k.charAt(0).toUpperCase() + k.slice(1));
+    copied.rulesText = [String(copied.rulesText || '').trim(), add.join(', ')].filter(Boolean).join('\n');
+    if (Array.isArray(source.keywords)) copied.keywords = [...new Set([...source.keywords, ...add])];
+    else delete copied.keywords;
+  }
+  // 0.8.4 S16 — until end of turn: the printed values ride as `original*`
+  // stamps for stripUntilEndOfTurn to restore, on the Y1 convention (null =
+  // "no printed value; delete the field"): the mirror has no power, and a
+  // copy that left a 6/6 artifact behind at cleanup would be the strand this
+  // engine's temporary.js header warns about.
+  if (shape?.untilEndOfTurn) {
+    const stamp = (v) => (v === undefined ? null : v);
+    Object.assign(copied, {
+      originalName: stamp(card.name), originalTypeLine: String(card.typeLine || ''),
+      originalPower: stamp(card.power), originalToughness: stamp(card.toughness),
+      originalRulesText: stamp(card.rulesText), originalManaCost: stamp(card.manaCost), originalCmc: stamp(card.cmc),
+      originalColor: stamp(card.color), originalColors: stamp(card.colors),
+      originalImageUrl: stamp(card.imageUrl), originalKeywords: stamp(card.keywords),
+      temporaryCopy: true
+    });
+  }
+  return copied;
 };
 
 /** One counter of a kind on the card that just entered (Spark Double). */
@@ -446,12 +525,19 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     if (shape) {
       const candidates = cloneCandidates(state, card, controller, shape);
       if (candidates.length > 0) {
+        // 0.8.4 S16 — Cursed Mirror's copy lasts until end of turn, so it is
+        // applied AFTER freshOnEntry's scrub (which restores original*
+        // stamps, and would undo a copy applied here) — through the
+        // `copyUntilEndOfTurn` override the entry below reads.
+        const temp = !!shape.untilEndOfTurn;
+        const untilNote = temp ? ' until end of turn' : '';
         if (controller === 'ai' || state.pendingCardPick || ctx.autoClone) {
           const best = bestCloneTarget(candidates);
           const entered = enterBattlefield(
-            { ...state, logHistory: [...(state.logHistory || []), `"${card.name}" enters as a copy of "${best.name}".`] },
-            applyCloneOnto(card, best, shape), controller, ctx,
-            { ...overrides, copyResolved: true, tapped: shape.tapped || overrides.tapped });
+            { ...state, logHistory: [...(state.logHistory || []), `"${card.name}" enters as a copy of "${best.name}"${untilNote}.`] },
+            temp ? card : applyCloneOnto(card, best, shape), controller, ctx,
+            { ...overrides, copyResolved: true, tapped: shape.tapped || overrides.tapped,
+              ...(temp ? { copyUntilEndOfTurn: { source: best, shape } } : {}) });
           return shape.extraCounter ? addCounterToLast(entered, controller, card.instanceId, shape.extraCounter) : entered;
         }
         return {
@@ -460,11 +546,13 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
             type: 'cardPick', zone: 'playerBattlefield', zones: ['playerBattlefield', 'aiBattlefield'],
             candidateIds: candidates.map(c => c.instanceId), count: 1, min: 0,
             action: 'enterAsCopy', pickId: generateInstanceId('clone'),
-            label: `choose what "${card.name}" enters as a copy of (Cancel enters it as itself)`,
+            label: temp
+              ? `choose what "${card.name}" becomes a copy of until end of turn (Cancel enters it as itself)`
+              : `choose what "${card.name}" enters as a copy of (Cancel enters it as itself)`,
             sourceCardName: card.name,
             rider: { card, controller, shape, overrides }
           },
-          logHistory: [...(state.logHistory || []), `"${card.name}": PLAYER may have it enter as a copy of a permanent.`]
+          logHistory: [...(state.logHistory || []), `"${card.name}": PLAYER may have it enter as a copy of a permanent${untilNote}.`]
         };
       }
     }
@@ -484,7 +572,13 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // survive to a later entry of the same object.
   const evoked = !!card.evoked;
   const timesKicked = card.timesKicked;
-  const arriving = freshOnEntry(card);
+  // 0.8.4 S16 — an until-end-of-turn copy (Cursed Mirror) is applied onto the
+  // SCRUBBED card, so its original* stamps are this entry's own and the
+  // entering object is the copy from here down: its enters-with seeds and its
+  // ETB are the copied creature's (CR 707.4).
+  const arriving = overrides.copyUntilEndOfTurn
+    ? applyCloneOnto(freshOnEntry(card), overrides.copyUntilEndOfTurn.source, overrides.copyUntilEndOfTurn.shape)
+    : freshOnEntry(card);
   // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
   // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
   // replacement pass below still sees what it seeded.
@@ -1134,8 +1228,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // the same one a cast permanent goes through in enterBattlefield;
           // seeded in place so every later read of `newTokens` sees it.
           newTokens.forEach((tok, i) => { newTokens[i] = seedEnterCounters(tok); });
+          // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step"
+          // (The Fire Crystal): each token is stamped with the delayed
+          // trigger and the end step it was minted in, if any — the sweep at
+          // the beginning of an end step (sweepAtNextEndStep) skips a stamp
+          // naming the very step being begun, which is what "next" means when
+          // the ability resolved during an end step.
+          if (mut.atNextEndStep === 'sacrifice' || mut.atNextEndStep === 'exile') {
+            const after = endStepKeyOf(updated, destController);
+            newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, atNextEndStep: { action: mut.atNextEndStep, after } }; });
+          }
           updated[fieldKey] = [...(updated[fieldKey] || []), ...newTokens];
-          logs.push(`${destController.toUpperCase()} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.`);
+          logs.push(`${destController.toUpperCase()} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.${
+            mut.atNextEndStep === 'sacrifice' ? ' Sacrificed at the beginning of the next end step.'
+              : mut.atNextEndStep === 'exile' ? ' Exiled at the beginning of the next end step.' : ''}`);
           // 0.6.2 audit — "whenever one or more TOKENS you control enter"
           // (Marneus Calgar). Tokens never went through enterBattlefield, so
           // no etb event has ever fired for one; this is the first. Once per
@@ -1631,13 +1737,17 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const source = mut.copyOfId
             ? [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])].find(c => c.instanceId === mut.copyOfId)
             : null;
-          const arriving = source ? applyCloneOnto(entering, source, shape) : entering;
+          // 0.8.4 S16 — the until-end-of-turn form (Cursed Mirror) is applied
+          // inside entry, after the scrub; see the clone hook in enterBattlefield.
+          const temp = !!(source && shape?.untilEndOfTurn);
+          const arriving = source && !temp ? applyCloneOnto(entering, source, shape) : entering;
           logs.push(source
-            ? `"${entering.name}" enters as a copy of "${source.name}".`
+            ? `"${entering.name}" enters as a copy of "${source.name}"${temp ? ' until end of turn' : ''}.`
             : `"${entering.name}" enters as itself.`);
           const currentLogs = logs.splice(0, logs.length);
           let entered = enterBattlefield({ ...updated, logHistory: currentLogs }, arriving, who, ctx,
-            { ...(entryOverrides || {}), copyResolved: true, tapped: (source && shape?.tapped) || entryOverrides?.tapped });
+            { ...(entryOverrides || {}), copyResolved: true, tapped: (source && shape?.tapped) || entryOverrides?.tapped,
+              ...(temp ? { copyUntilEndOfTurn: { source, shape } } : {}) });
           if (source && shape?.extraCounter) entered = addCounterToLast(entered, who, entering.instanceId, shape.extraCounter);
           logs.push(...(entered.logHistory || []));
           updated = { ...entered, logHistory: [] };

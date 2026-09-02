@@ -65,7 +65,10 @@ describe('S15 — clones', () => {
     expect(cloneShapeOf({ name: 'Spark Double', rulesText: SPARK })).toMatchObject({ scope: 'own', extraCounter: '+1/+1', nonLegendary: true });
     expect(cloneShapeOf({ name: 'Mockingbird', rulesText: MOCKINGBIRD })).toMatchObject({ flyingOnly: true, addTypes: ['Bird'] });
     expect(cloneShapeOf({ name: 'Callidus Assassin', rulesText: CALLIDUS })).toMatchObject({ tapped: true, another: true, addTypes: ['Assassin'] });
-    expect(cloneShapeOf({ name: 'Cursed Mirror', rulesText: 'As this artifact enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste.' })).toBeNull();
+    // 0.8.4 S16 taught the vocabulary the until-end-of-turn form (Cursed
+    // Mirror), so the refusal this line pinned at 0.8.3 is now a shape; the
+    // shape itself is pinned in zz-s16-next-end-step.test.js.
+    expect(cloneShapeOf({ name: 'Cursed Mirror', rulesText: 'As this artifact enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste.' })).toMatchObject({ untilEndOfTurn: true, keywords: ['haste'] });
     expect(ownsStaticGrant({ name: 'Phyrexian Metamorph', typeLine: 'Artifact Creature — Shapeshifter', rulesText: METAMORPH })).toBe(true);
     expect(compileAbilities({ name: 'Phyrexian Metamorph', typeLine: 'Artifact Creature — Shapeshifter', rulesText: METAMORPH })[0]).toMatchObject({ kind: 'static', confidence: 'exact' });
   });

@@ -52,9 +52,14 @@ export const tokenCopySpec = (source, { controller, amount = 1 } = {}) => {
   // a permanent 4/4 Sol Ring — with no stamp of its own, so nothing could ever
   // restore it. Neither crew nor animation is copiable, and a token's line is
   // written once at creation with no layer to thread.
-  const printedType = String(source.originalTypeLine ?? source.typeLine ?? '');
-  const printedPower = source.originalPower !== undefined ? source.originalPower : source.power;
-  const printedToughness = source.originalToughness !== undefined ? source.originalToughness : source.toughness;
+  // 0.8.4 S16 — except a source that IS an until-end-of-turn copy (a Cursed
+  // Mirror being Grave Titan): a copy effect is part of the copiable values
+  // (CR 707.3), so its live values are what a copy of it takes.
+  // `temporaryCopy` is the discriminator; applyCloneOnto reads it the same way.
+  const live = !!source.temporaryCopy;
+  const printedType = String((live ? source.typeLine : source.originalTypeLine ?? source.typeLine) ?? '');
+  const printedPower = !live && source.originalPower !== undefined ? source.originalPower : source.power;
+  const printedToughness = !live && source.originalToughness !== undefined ? source.originalToughness : source.toughness;
   return {
     type: 'CREATE_TOKEN',
     controller,
