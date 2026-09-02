@@ -222,7 +222,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (!triggerEventsOf(ability.trigger).includes(eventType)) return false;
 
   const { controller, subjectController, subject } = ctx;
-  const scope = triggerScopeOf(ability.trigger, card);
+  // 0.8.2 S13 — a granted quoted trigger (Bear Umbra's "Whenever this
+  // creature attacks…" on the HOST) says whose it is; the text alone would
+  // read as the Aura's own.
+  const scope = ability.scope || triggerScopeOf(ability.trigger, card);
 
   // 'scan' events (upkeep, end step, landfall) have no subject card to gate on
   if (eventType === 'landfall') return true;

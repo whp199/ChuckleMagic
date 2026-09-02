@@ -83,9 +83,15 @@ export const cardColors = (card) => {
  * anthem or an Equipment still reaches nobody. Named in docs/milestones/granted-keywords-063.md
  * rather than half-implemented here.
  */
-export const protectionFrom = (card) => {
+export const protectionFrom = (card, staticsMap = null) => {
   const out = [];
   const t = text(card);
+  // 0.8.2 S13 — protection GRANTED by an attached Equipment or Aura (the
+  // Swords' "protection from black and from green"), read off the statics
+  // map when the caller has one; the printed keyword below is unchanged.
+  const granted = staticsMap && typeof staticsMap.get === 'function'
+    ? staticsMap.get(card?.instanceId)?.keywordParams?.protection : null;
+  (granted || []).forEach(c => out.push(String(c).toLowerCase()));
   if (hasKeyword(card, 'protection')) {
     const re = /protection from (white|blue|black|red|green)/g;
     let m;
@@ -116,7 +122,7 @@ export const canTarget = (source, sourceController, target, targetController, st
   const sameSide = sourceController === targetController;
   if (hasShroud(target, staticsMap)) return false;
   if (!sameSide && hasHexproof(target, staticsMap)) return false;
-  const prot = protectionFrom(target);
+  const prot = protectionFrom(target, staticsMap);
   if (prot.length > 0 && source) {
     const srcColors = cardColors(source);
     if (prot.some(c => srcColors.has(c))) return false;

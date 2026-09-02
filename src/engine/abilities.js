@@ -28,6 +28,7 @@ import { tokenCopySpec, addTypesToLine } from './tokens';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
+import { manaBonusServed } from './statics';
 import { attachTransformServed } from './statics';
 
 const text = (card) => String(card?.rulesText || '');
@@ -824,6 +825,14 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'mana', produces: m[1], variable: m[2].trim() })
   },
   { re: /^add (\{[^}]+\}) or (\{[^}]+\})$/i, build: (m) => ({ kind: 'mana', choice: [m[1], m[2]] }) },
+  // 0.8.2 S13 — mana sized by the board, served by getManaProduction:
+  // Nykthos (devotion), Three Tree City (creatures of the chosen type),
+  // Faeburrow Elder (one of each colour among your permanents); the two
+  // "Choose a color." forms are matched whole in parseEffectAtoms.
+  {
+    re: /^for each colou?r among permanents you control, add one mana of that colou?r\.?$/i,
+    build: () => ({ kind: 'mana', variable: 'colorsAmong' })
+  },
 
   // Card flow
   // 0.6.0 E9a — Cultivator Colossus' loop payoff, one atom on purpose
@@ -1107,7 +1116,9 @@ const EFFECT_TEMPLATES = [
     })
   },
   {
-    re: new RegExp(`^target (?:opponent|player) discards ${COUNT_RE} cards?$`, 'i'),
+    // 0.8.2 S13 — "that player discards a card" (the Swords' damaged player):
+    // two players, the damaged one is the opponent.
+    re: new RegExp(`^(?:target (?:opponent|player)|that player) discards ${COUNT_RE} cards?$`, 'i'),
     build: (m) => ({ kind: 'discard', amount: toCount(m[1]) ?? 1, who: 'opponent' })
   },
   // 0.6.0 E8c — Oildeep's payoff clause: "that card" is the pick the request
@@ -2121,6 +2132,9 @@ const EFFECT_TEMPLATES = [
   // oracle text, so they parse as their own atoms and fold into the preceding
   // gainControl in toMutations.
   { re: /^untap it$/i, build: () => ({ kind: 'untapIt' }) },
+  // 0.8.2 S13 — "untap all lands you control" (Bear Umbra's quoted trigger,
+  // Sword of Feast and Famine's "you untap all lands you control").
+  { re: /^(?:you )?untap all lands you control\.?$/i, build: () => ({ kind: 'untapLands', amount: 'all' }) },
   // 0.8.0 S7 — "Untap this artifact" (Basalt Monolith's {3}, Grim Monolith's
   // {4}, Mana Vault's upkeep "If you do, untap this artifact").
   { re: /^untap (?:this (?:artifact|creature|permanent|land)|~)$/i, build: () => ({ kind: 'untapSelf' }) },
@@ -3644,6 +3658,14 @@ const parseSentence = (sentence, depth = 0) => {
   // is the reader, which every create template already assumes.
   const youCreate = sentence.match(/^you (create .+)$/i);
   if (youCreate) return parseSentence(youCreate[1], depth + 1);
+  // 0.8.2 S13 — "… and you untap all lands you control" (the Swords): the
+  // untap is its own atom after whatever the head says.
+  const untapTail = sentence.match(/^(.+?),? and you untap all lands you control\.?$/i);
+  if (untapTail) {
+    const head = parseSentence(deconjugate(untapTail[1].trim()), depth + 1);
+    if (head.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [...head, { kind: 'untapLands', amount: 'all', raw: sentence }];
+  }
   const itsController = sentence.match(/^(?:its|that (?:creature|permanent|card)'?s?) controller\s+(.+)$/i);
   if (itsController) {
     const inner = parseSentence(deconjugate(itsController[1].trim()), depth + 1);
@@ -3770,6 +3792,16 @@ const parseSentence = (sentence, depth = 0) => {
  * handed the original wording.
  */
 export const parseEffectAtoms = (right) => {
+  // 0.8.2 S13 — two sentences that are ONE mana ability ("Choose a color.
+  // Add an amount of mana of that color equal to …", Nykthos and Three Tree
+  // City): matched whole before the sentence split would part them.
+  const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  if (/^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r\.?$/i.test(wholeText)) {
+    return [{ kind: 'mana', anyColor: 1, variable: 'devotion', raw: wholeText }];
+  }
+  if (/^choose a colou?r\. add an amount of mana of that colou?r equal to the number of creatures you control of the chosen type\.?$/i.test(wholeText)) {
+    return [{ kind: 'mana', anyColor: 1, variable: 'chosenTypeCount', raw: wholeText }];
+  }
   const sentences = String(right || '')
     // Reminder text in parentheses is never rules text.
     .replace(/\([^)]*\)/g, ' ')
@@ -4229,6 +4261,12 @@ const classifyClause = (clause, card, index) => {
   // mistaken for an activated ability. An ability-word prefix is stripped for
   // classification only; `base.raw` keeps the printed text so logs and the
   // enactor still see what the card actually says.
+  // 0.8.2 S13 — the Wild Growth sentence reads like a trigger and is served
+  // as a STATIC bonus on the enchanted land (statics.js manaBonusOf), so it
+  // is claimed here, ahead of the trigger classification.
+  if (manaBonusServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
   const triggerText = stripAbilityWord(clause);
   if (/^(when|whenever|at )/i.test(triggerText)) {
     const split = splitTriggerClause(triggerText, card);
@@ -4916,7 +4954,44 @@ export const compileAbilities = (card) => {
       : classifyClause(clause, card, i);
     return stages[i] ? { ...ability, stage: stages[i] } : ability;
   });
-  return linkExilePermission(abilities);
+  return withQuotedGrants(linkExilePermission(abilities), card);
+};
+
+/**
+ * 0.8.2 S13 — the channel for a GRANTED QUOTED TRIGGER. "Enchanted creature
+ * gets +2/+2 and has 'Whenever this creature attacks, untap all lands you
+ * control.'" (Bear Umbra; Combat Research, Security Bypass, Power Fist): the
+ * statics scan serves the +2/+2 and deliberately drops the quote, and the
+ * event bus already fires host-bound observers for the attached permanent's
+ * attack and combat damage — what was missing was a compiled ability for the
+ * resolution to run. Each quoted trigger becomes a DERIVED triggered ability
+ * of the Aura or Equipment, scoped to its host, so `matchTriggeredAbilities`
+ * finds it like any other. Derived rows are not printed lines: the coverage
+ * report skips them, and the static row that carries the quote is the one
+ * that scores.
+ */
+const withQuotedGrants = (abilities, card) => {
+  const out = [...abilities];
+  abilities.forEach((a, i) => {
+    if (a.kind !== 'static') return;
+    const re = /(?:has|have|gains?)\s+"((?:When|Whenever|At the beginning)[^"]*)"/gi;
+    let m;
+    while ((m = re.exec(String(a.raw || ''))) !== null) {
+      const quote = m[1].trim().replace(/\.$/, '');
+      const split = splitTriggerClause(quote, card);
+      if (!split) continue;
+      const effects = parseEffectAtoms(split.effect);
+      out.push({
+        id: `${card?.instanceId || name(card)}#${i}q${out.length}`,
+        source: card?.instanceId ?? null,
+        raw: quote, kind: 'triggered', costs: [], timing: 'triggered',
+        trigger: split.trigger, effectText: split.effect, effects, targetSpec: null,
+        scope: 'host', derived: true,
+        confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed'
+      });
+    }
+  });
+  return out;
 };
 
 /**
@@ -7632,7 +7707,7 @@ export const toMutations = (ability, ctx = {}) => {
           if (seen.has(c.name)) duplicates.push(c);
           else { seen.add(c.name); distinct.push(c); }
         });
-        const chosen = [...distinct, ...duplicates].slice(0, e.amount || 0);
+        const chosen = [...distinct, ...duplicates].slice(0, e.amount === 'all' ? tappedLands.length : (e.amount || 0));
         chosen.forEach(c => out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false }));
         if (chosen.length > 0) {
           out.push({ type: 'LOG_MESSAGE', message: `${controller.toUpperCase()} untaps ${chosen.map(c => `"${c.name}"`).join(', ')}.` });

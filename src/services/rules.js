@@ -329,6 +329,24 @@ export const manaRestrictionAllows = (restriction, spell, source) => {
   return true;
 };
 
+// 0.8.2 S13 — devotion and colours-among, computed here rather than imported
+// from engine/statics.js (which imports this file). Same definitions:
+// CR 700.5 devotion counts every mana symbol carrying the colour once;
+// colours-among reads printed colours, falling back to the cost's pips.
+const devotionTo = (cards, colorLetter) => {
+  const re = new RegExp(`\\{[^}]*${colorLetter}[^}]*\\}`, 'g');
+  return (cards || []).reduce((n, c) =>
+    n + (String(c?.manaCost || '').match(re) || []).filter(s => !/\{[XYZ]\}/i.test(s)).length, 0);
+};
+const colorsAmongPermanents = (cards) => {
+  const seen = new Set();
+  (cards || []).forEach(c => {
+    const printed = Array.isArray(c?.colors) && c.colors.length > 0 ? c.colors : (String(c?.manaCost || '').match(/[WUBRG]/g) || []);
+    printed.forEach(x => { if (/^[WUBRG]$/.test(x)) seen.add(x); });
+  });
+  return seen;
+};
+
 export const getManaProduction = (card, ctx = {}) => {
   if (!card) return null;
   // 0.8.1 — "its activated abilities can't be activated this turn" (Koma's
@@ -359,9 +377,26 @@ export const getManaProduction = (card, ctx = {}) => {
   // options, stamped here so the tap plan can carry it and the appliers
   // deal it. Reported live: a Talisman tapped for {G} and nobody paid.
   let linePain = 0;
+  // 0.8.2 S13 — "Whenever this land becomes tapped, it deals 1 damage to you"
+  // (City of Brass): pain on EVERY option, from a trigger line the engine has
+  // no tap event for; and "Whenever you tap this land for mana, target
+  // opponent creates a 1/1 colorless Spirit creature token" (Forbidden
+  // Orchard): a rider the tap-plan applier materialises for the opponent.
+  const cardPain = Number((String(card.rulesText || '').match(/\bwhenever this land becomes tapped, it deals (\d+) damage to you\b/i) || [])[1] || 0);
+  const orchard = String(card.rulesText || '').match(/\bwhenever you tap this land for mana, target opponent creates (?:a|an) (.+? token)\b/i);
+  const riders = orchard ? [{ kind: 'opponentToken', text: orchard[1] }] : [];
+  // 0.8.2 S13 — Wild Growth, Utopia Sprawl, Overgrowth: an Aura's "whenever
+  // enchanted land is tapped for mana, its controller adds an additional
+  // {G}" is a bonus stamped on the host by the statics scan and added to
+  // every option this permanent produces.
+  const bonus = transformed?.manaBonus || null;
   const pushOption = (bundle, cost = 0, restriction = null) => {
-    if (bundleTotal(bundle) > 0) {
-      options.push({ bundle, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(linePain > 0 ? { pain: linePain } : {}) });
+    const withBonus = bonus
+      ? MANA_COLORS.reduce((b, c) => ({ ...b, [c]: (bundle[c] || 0) + (bonus[c] || 0) }), { ...bundle })
+      : bundle;
+    if (bundleTotal(withBonus) > 0) {
+      const pain = Math.max(linePain, cardPain);
+      options.push({ bundle: withBonus, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(pain > 0 ? { pain } : {}), ...(riders.length > 0 ? { riders } : {}) });
     }
   };
 
@@ -403,6 +438,38 @@ export const getManaProduction = (card, ctx = {}) => {
     // anything else (triggered producers, effect-before-add like Deathrite)
     // is not an auto-tappable source.
     if (!/\{T\}/i.test(activation)) continue;
+    // 0.8.2 S13 — three effects that do not BEGIN with "Add", each a real
+    // mana ability whose amount is read off the board:
+    //   "Choose a color. Add an amount of mana of that color equal to your
+    //    devotion to that color."                                (Nykthos)
+    //   "... equal to the number of creatures you control of the chosen type."
+    //                                                            (Three Tree City)
+    //   "For each color among permanents you control, add one mana of that
+    //    color."                                                 (Faeburrow Elder)
+    {
+      const activationRest = activation.replace(/\{T\}/gi, '');
+      const genericCost = (activationRest.match(/\{(\d+)\}/g) || []).reduce((n, sym) => n + parseInt(sym.slice(1, -1), 10), 0);
+      const wordedCost = /sacrifice|pay|discard|exile|remove|\{[WUBRGC]\}/i.test(activationRest);
+      const field = ctx.battlefield || [];
+      if (!wordedCost && /^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r/i.test(effect)) {
+        ALL_FIVE.forEach(color => {
+          const n = devotionTo(field, color);
+          if (n > 0) pushOption({ ...emptyBundle(), [color]: n }, genericCost);
+        });
+        continue;
+      }
+      if (!wordedCost && /^choose a colou?r\. add an amount of mana of that colou?r equal to the number of creatures you control of the chosen type/i.test(effect)) {
+        const chosen = String(card.chosenType || '').toLowerCase();
+        const n = chosen ? field.filter(c => /creature/i.test(String(c.typeLine || '')) && String(c.typeLine || '').toLowerCase().includes(chosen)).length : 0;
+        if (n > 0) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, genericCost));
+        continue;
+      }
+      if (!wordedCost && /^for each colou?r among permanents you control, add one mana of that colou?r/i.test(effect)) {
+        const seen = colorsAmongPermanents(field);
+        if (seen.size > 0) pushOption(ALL_FIVE.reduce((b, c) => ({ ...b, [c]: seen.has(c) ? 1 : 0 }), emptyBundle()), genericCost);
+        continue;
+      }
+    }
     if (!/^add\b/i.test(effect)) continue;
     linePain = Number((effect.match(/\bthis (?:artifact|land|creature|permanent) deals (\d+) damage to you\b/i) || [])[1] || 0);
 
@@ -847,6 +914,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           // 0.8.1 — the pain rider, unless this mana was already floated (the
           // float paid the damage when the source was tapped).
           ...(option.pain && !preFloat ? { pain: option.pain } : {}),
+          // 0.8.2 S13 — and any other tap rider (Forbidden Orchard's Spirit).
+          ...(option.riders && !preFloat ? { riders: option.riders } : {}),
           // 0.7.3 S5 — the appliers route a stamped entry through MOVE_CARD →
           // graveyard (so `dies` fires and the token dissolves) instead of
           // marking it tapped.

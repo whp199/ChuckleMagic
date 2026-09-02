@@ -200,7 +200,7 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // be blocked by creatures with that quality. `protectionFrom` is targeting.js's
   // answer, already used for the targeting half of the same keyword, so the two
   // cannot disagree about what a creature is protected from.
-  const prot = protectionFrom(attacker);
+  const prot = protectionFrom(attacker, staticsMap);
   if (prot.length > 0) {
     const blockerColors = colorsOf(blocker);
     const hit = prot.find(c => blockerColors.has(String(c).toLowerCase()));

@@ -428,8 +428,18 @@ const paraphrasedKeyword = (sentence) => {
  */
 const keywordParamsFrom = (tail) => {
   const out = {};
-  const w = beforeQuote(tail).match(/\bward\s*\{(\d+)\}/i);
+  const readable = beforeQuote(tail);
+  const w = readable.match(/\bward\s*\{(\d+)\}/i);
   if (w) out.ward = parseInt(w[1], 10);
+  // 0.8.2 S13 — "protection from black and from green" (the Swords): the
+  // colours are carried as a parameter; targeting.js's `protectionFrom`
+  // reads them off the statics map beside the printed keyword.
+  const prot = readable.match(/\bprotection from (white|blue|black|red|green)((?:,? (?:and )?from (?:white|blue|black|red|green))*)/i);
+  if (prot) {
+    const colors = [prot[1], ...(prot[2].match(/from (white|blue|black|red|green)/gi) || []).map(s => s.replace(/^from /i, ''))]
+      .map(c => c.toLowerCase());
+    out.protection = [...new Set(colors)];
+  }
   return out;
 };
 
@@ -441,6 +451,11 @@ const keywordParamsFrom = (tail) => {
  */
 const mergeKeywordParams = (rec, params) => {
   Object.entries(params).forEach(([kw, n]) => {
+    // 0.8.2 S13 — a colour LIST (protection) unions; a number (ward) maxes.
+    if (Array.isArray(n)) {
+      rec.keywordParams[kw] = [...new Set([...(rec.keywordParams[kw] || []), ...n])];
+      return;
+    }
     rec.keywordParams[kw] = Math.max(rec.keywordParams[kw] || 0, n);
   });
 };
@@ -737,7 +752,10 @@ const EMPTY_STATICS = () => ({
   // (`manaGrant`). Base P/T rides the CDA fields already here.
   losesAbilities: false, typeLineOverride: null, manaGrant: null,
   // 0.7.21 ZL — Chromatic Lantern's board-wide grant, stamped on each land.
-  manaGrantAny: false
+  manaGrantAny: false,
+  // 0.8.2 S13 — Wild Growth / Utopia Sprawl / Overgrowth: extra mana this
+  // permanent's own taps produce, a bundle by colour letter, or null.
+  manaBonus: null
 });
 
 // 0.7.21 ZL — "Lands you control have '{T}: Add one mana of any color.'"
@@ -1034,6 +1052,22 @@ export const computeStatics = (state) => {
         t.keywords.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
         if (t.mana) rec.manaGrant = t.mana;
       });
+    });
+
+    // ---- 0.8.2 S13 — mana-bonus Auras on this side, host on either side ----
+    // "Whenever enchanted land is tapped for mana, its controller adds an
+    // additional {G}" is a trigger the engine has no tap event for; as a
+    // BONUS on the host's own production it is exactly what the autotapper
+    // and the float paths need, and the amount is what the card says.
+    field.forEach(source => {
+      if (!source.attachedTo) return;
+      const host = allPermanents.find(c => c.instanceId === source.attachedTo);
+      if (!host) return;
+      const bonus = manaBonusOf(source);
+      if (!bonus) return;
+      const rec = ensure(host.instanceId);
+      rec.manaBonus = { ...(rec.manaBonus || {}) };
+      Object.entries(bonus).forEach(([c, n]) => { rec.manaBonus[c] = (rec.manaBonus[c] || 0) + n; });
     });
 
     // ---- Attached auras / equipment on this side ----
@@ -1908,6 +1942,8 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s))) return true;
   // 0.8.0 S11 — "attacks each combat if able", read by the attack declaration.
   if (staticClauses(card).some(mustAttackServed)) return true;
+  // 0.8.2 S13 — the mana-bonus Aura sentence, stamped on the host above.
+  if (manaBonusServed(card?.rulesText)) return true;
   // 0.8.0 S5 — a count-scaled attach clause ("for each land you control"),
   // asked by probe on a board where the count is non-zero — see
   // attachClauseServed for why an empty board cannot answer this.
@@ -2044,6 +2080,24 @@ const grantsAnything = (rec) => !!rec && (
   rec.grantedKeywords.length > 0 ||
   Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept
 );
+
+// 0.8.2 S13 — the mana-bonus Aura sentence. The COLOUR may be printed or
+// chosen as the Aura enters (Utopia Sprawl); a chosen colour that has not
+// been chosen yet is no bonus at all.
+const MANA_BONUS_RE = /\bwhenever enchanted (?:land|forest|island|swamp|mountain|plains) is tapped for mana, its controller adds an additional ((?:\{[WUBRGC]\})+|one mana of the chosen colou?r)/i;
+const COLOR_WORD_TO_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', w: 'W', u: 'U', b: 'B', r: 'R', g: 'G' };
+export const manaBonusServed = (sentence) => MANA_BONUS_RE.test(String(sentence || ''));
+export const manaBonusOf = (source) => {
+  const m = String(source?.rulesText || '').match(MANA_BONUS_RE);
+  if (!m) return null;
+  if (/chosen colou?r/i.test(m[1])) {
+    const letter = COLOR_WORD_TO_LETTER[String(source.chosenColor || '').toLowerCase()];
+    return letter ? { [letter]: 1 } : null;
+  }
+  const out = {};
+  (m[1].match(/\{([WUBRGC])\}/gi) || []).forEach(sym => { const c = sym.slice(1, -1).toUpperCase(); out[c] = (out[c] || 0) + 1; });
+  return out;
+};
 
 /**
  * 0.7.0 P6 — THE shared answer to "can the attach scan read this sentence?",

@@ -14,7 +14,7 @@ import { runStateBasedActions } from './sba';
 import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
 import { ownerOf } from './ownership';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { PREDEFINED_TOKENS } from './abilities';
+import { PREDEFINED_TOKENS, parseTokenSpec } from './abilities';
 import { stripUntilEndOfTurn } from './temporary';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
 // component's player half share ONE definition of what a pick does.
@@ -2688,14 +2688,33 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   // tapped source whose chosen option carries it, through CHANGE_LIFE so the
   // damage-replacement layer sees it like any other damage.
   const pains = (tapPlan || []).filter(t => t.pain > 0);
-  if (sacs.length === 0 && pains.length === 0) return state;
+  // 0.8.2 S13 — other tap riders: Forbidden Orchard's "target opponent
+  // creates a 1/1 colorless Spirit creature token" (two players: the one).
+  const riderMuts = [];
+  (tapPlan || []).forEach(t => (t.riders || []).forEach(r => {
+    if (r.kind === 'opponentToken') {
+      const spec = parseTokenSpec(`create a ${r.text}`);
+      if (!spec || spec.kind === 'unparsed') return;
+      const opp = side === 'player' ? 'ai' : 'player';
+      riderMuts.push({
+        type: 'CREATE_TOKEN', controller: opp,
+        name: spec.name || `${spec.subtype} Token`, typeLine: spec.typeLine || `Token Creature — ${spec.subtype}`,
+        power: spec.power, toughness: spec.toughness, color: spec.color, amount: 1,
+        rulesText: spec.rulesText || `${spec.power}/${spec.toughness} ${spec.color || ''} ${spec.subtype} creature token.`.replace(/\s+/g, ' '),
+        custom: true, riderSource: t.name
+      });
+    }
+  }));
+  if (sacs.length === 0 && pains.length === 0 && riderMuts.length === 0) return state;
   const logs = [...(state.logHistory || [])];
   if (sacs.length > 0) logs.push(`[Mana] ${side.toUpperCase()} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);
   pains.forEach(t => logs.push(`[Mana] "${t.name}" deals ${t.pain} damage to ${side.toUpperCase()}.`));
+  riderMuts.forEach(m => logs.push(`[Mana] "${m.riderSource}": ${side === 'player' ? 'AI' : 'PLAYER'} creates a ${m.name}.`));
   return applyMutations({ ...state, logHistory: logs }, [
     ...sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side })),
     ...pains.map(t => ({ type: 'CHANGE_LIFE', target: side, amount: -t.pain, isDamage: true,
-      sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: side }))
+      sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: side })),
+    ...riderMuts
   ], side, ctx);
 };
 

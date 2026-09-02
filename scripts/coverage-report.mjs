@@ -638,6 +638,9 @@ const abilitiesOf = (card, engine) => engine.abilities.compileAbilities(card)
   // 0.6.5 K1 — same gate as the card-level measure above: a band the engine
   // cannot reach is not a way the card DOES something yet.
   .filter(a => engine.abilities.stageReachable?.(a) ?? true)
+  // 0.8.2 S13 — a granted quoted trigger is a DERIVED row, not a printed
+  // line; the static row that carries the quote is the one that scores.
+  .filter(a => !a.derived)
   // `property`, `altCast` and `additionalCost` describe how the card is CAST
   // rather than what it does once it resolves. They are charged by the cast
   // flow, not run by a rung, and counting them would pad both halves of the

@@ -1770,7 +1770,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule(`"${targetCard.name}" has shroud and can't be targeted — not even by you.`);
       return;
     }
-    const prot = protectionFrom(targetCard);
+    const prot = protectionFrom(targetCard, targetStatics);
     if (srcCard && prot.length > 0) {
       const srcColors = cardColors(srcCard);
       const hit = prot.find(c => srcColors.has(c));
