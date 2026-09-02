@@ -51,7 +51,20 @@
 // Rules 3–5 make the transposition its own inverse for lowercase tokens —
 // `swapSeats(swapSeats(s, a, b), a, b)` equals `s` for every pair — which is
 // what the s2b-transposition test pins on a four-seat state carrying every
-// registered field. THE REGISTRATION RULE: a new seat-valued field goes into
+// registered field.
+//
+// Two things the rewrite refuses to do. (a) It never runs for anything but two
+// seat ids: `a` and `b` must both match SEAT_ID_RE, or the state comes back
+// untouched (the same reference). The phase automation computes
+// `viewFor(state, turnSeat)` with `turnSeat` null when no AI is on the turn
+// (§8.3), and a pair built from null would rename every `ai*` key to `null*`
+// and every `ai_` id to `null_` — a state with no `aiBattlefield`, silently.
+// (b) Its lookup tables have no prototype: a string node equal to an
+// Object.prototype property name (`'constructor'`, `'toString'`,
+// `'__proto__'`, a card called "Valueof"…) is a string, never the inherited
+// function a plain `{}` table would hand back.
+//
+// THE REGISTRATION RULE: a new seat-valued field goes into
 // SIDE_VALUE_KEYS, a new depth-0 seat-keyed map into SIDE_KEYED_MAPS, a new
 // per-seat state key into SIDE_PREFIXES, in the SAME commit that introduces
 // it, with that test's fixture extended. An unregistered field is what the
@@ -101,21 +114,32 @@ export const SIDE_VALUE_KEYS = new Set([
   'defenderSeat', 'spectator', 'pendingTurnDrawEvent'
 ]);
 
+// `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a
+// pair of seat ids is ever swapped; anything else is "nothing to do".
+const SEAT_ID_RE = /^(player|ai\d*)$/;
+const isSeatId = (v) => typeof v === 'string' && SEAT_ID_RE.test(v);
+const isPair = (a, b) => a !== b && isSeatId(a) && isSeatId(b);
+
+// A lookup table with NO prototype, so `table['constructor']` is undefined
+// rather than Object — every string in the tree is looked up in one of these.
+const table = (entries) => Object.assign(Object.create(null), entries);
+
 // The 0.8.0 value table for the (player, ai) pair, verbatim: the capitalised
 // CHANGE_LIFE tokens swap as capitalised tokens, `PLAYER` reads as `AI`.
-const LEGACY_VALUES = { player: 'ai', ai: 'player', Player: 'AI', AI: 'Player', PLAYER: 'AI' };
+const LEGACY_VALUES = table({ player: 'ai', ai: 'player', Player: 'AI', AI: 'Player', PLAYER: 'AI' });
 
 const isLegacyPair = (a, b) => (a === 'player' && b === 'ai') || (a === 'ai' && b === 'player');
 
-// Everything a pair needs, computed once per (a, b).
+// Everything a pair needs, computed once per (a, b). Only reached through
+// `isPair`, so `a` and `b` are two distinct seat ids here.
 const pairs = new Map();
 const pairFor = (a, b) => {
   const id = `${a}|${b}`;
   const known = pairs.get(id);
   if (known) return known;
   const legacy = isLegacyPair(a, b);
-  const seats = { [a]: b, [b]: a };
-  const values = legacy ? LEGACY_VALUES : { ...seats };
+  const seats = table({ [a]: b, [b]: a });
+  const values = legacy ? LEGACY_VALUES : table(seats);
   if (!legacy) {
     // Rule 3's table for any other pair: the capitalised tokens name the
     // human's or the AI's seat and come back as LOWERCASE ids.
@@ -124,7 +148,7 @@ const pairFor = (a, b) => {
     if (forPlayer) { values.Player = forPlayer; values.PLAYER = forPlayer; }
     if (forAi) values.AI = forAi;
   }
-  const keys = {};
+  const keys = table();
   SIDE_PREFIXES.forEach(s => { keys[`${a}${s}`] = `${b}${s}`; keys[`${b}${s}`] = `${a}${s}`; });
   const pair = { a, b, legacy, values, mapKeys: legacy ? LEGACY_VALUES : seats, keys, aPrefix: `${a}_`, bPrefix: `${b}_` };
   pairs.set(id, pair);
@@ -180,25 +204,27 @@ const swapNode = (node, key, depth, P) => {
 /**
  * The same game with the labels of seats `a` and `b` exchanged everywhere;
  * every other seat untouched. Its own inverse for lowercase tokens. The same
- * reference back when there is nothing to do (`a === b`, or no state).
+ * reference back when there is nothing to do: `a === b`, no state, or either
+ * of `a`/`b` not a seat id (`null`, `undefined`, `''`, `'AI'`, `'Player'`).
  */
 export const swapSeats = (state, a, b) => {
-  if (!state || a === b) return state;
+  if (!state || !isPair(a, b)) return state;
   return swapNode(state, null, 0, pairFor(a, b));
 };
 
 /**
  * The game as the AI machinery must see it to act for `seat`: `seat` sits in
- * the `ai` chair. The identity — the same reference — for `ai`; the 0.8.0
- * mirror for `player`; a two-label transposition for any other seat.
+ * the `ai` chair. The identity — the same reference — for `ai` and for
+ * anything that is not a seat id (a turn with no AI on it passes `null`); the
+ * 0.8.0 mirror for `player`; a two-label transposition for any other seat.
  */
-export const viewFor = (state, seat) => (seat === 'ai' ? state : swapSeats(state, seat, 'ai'));
+export const viewFor = (state, seat) => swapSeats(state, seat, 'ai');
 
 /** A view written by the machinery, translated back for the real state — the same call. */
 export const fromView = viewFor;
 
-/** An AI action decided on a view (or any node below the state root), translated for the real state. */
-export const swapAction = (action, a, b) => (a === b ? action : swapNode(action, null, 1, pairFor(a, b)));
+/** An AI action decided on a view (or any node below the state root), translated for the real state. Total, like `swapSeats`. */
+export const swapAction = (action, a, b) => (!action || !isPair(a, b) ? action : swapNode(action, null, 1, pairFor(a, b)));
 
 // `labelFor` of seats.js, duplicated so the mirror imports nothing.
 const labelOf = (seat) => String(seat || '').toUpperCase();
@@ -211,11 +237,13 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * never written back to the state. The two-seat prose `the player` / `the AI`
  * belongs to the (player, ai) pair alone: that pair swaps it exactly as 0.8.0
  * did, and under any other pair it is left as it is (the K steps replace that
- * prose with labels, which this function then handles like `PLAYER`).
+ * prose with labels, which this function then handles like `PLAYER`). The
+ * line as it is for anything but two seat ids (`labelOf(null)` would be the
+ * empty label, and `\b\b` matches everywhere).
  */
 export const swapLogLine = (line, a, b) => {
   const s = String(line || '');
-  if (a === b) return s;
+  if (!isPair(a, b)) return s;
   if (isLegacyPair(a, b)) {
     return s
       .replace(/\bPLAYER\b/g, '@@A@@').replace(/\bAI\b/g, 'PLAYER').replace(/@@A@@/g, 'AI')

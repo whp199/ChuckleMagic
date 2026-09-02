@@ -10,7 +10,12 @@
 // written in ai2's view landing on the real `ai` seat), the label swap of a
 // log line, the suffix list shared with seats.js, and the STRUCTURAL rule —
 // below depth 0 a per-seat structure is an array of `{seat, …}` records, never
-// a seat-keyed map, because map keys below depth 0 are never swapped.
+// a seat-keyed map, because map keys below depth 0 are never swapped. Two
+// more: the rewrite is TOTAL — anything that is not a pair of seat ids
+// (`viewFor(state, null)` on a turn with no AI, §8.3) is "nothing to do" and
+// hands the same reference back, never a state with `nullBattlefield` in it —
+// and its lookups have no prototype, so a string that happens to be an
+// Object.prototype property name (`'constructor'`) stays a string.
 //
 // A step that adds a seat-valued or seat-keyed field registers it in mirror.js
 // AND extends `fourSeatState()` below in the same commit; the coverage test at
@@ -23,6 +28,7 @@ import {
   SIDE_PREFIXES, SIDE_KEYED_MAPS, SIDE_VALUE_KEYS
 } from '../mirror';
 import * as seats from '../seats';
+import { initializeGame } from '../../services/gameEngine';
 
 const SEATS = ['player', 'ai', 'ai2', 'ai3'];
 const PAIRS = [['player', 'ai'], ['player', 'ai2'], ['player', 'ai3'], ['ai', 'ai2'], ['ai', 'ai3'], ['ai2', 'ai3']];
@@ -265,6 +271,122 @@ describe('0B — swapSeats is an involution for every pair of a four-seat table'
   });
 });
 
+describe('0B — the transposition is total: anything but two seat ids is nothing to do', () => {
+  // What the phase automation will pass (§8.3: `turnSeat` is null when no AI
+  // is on the turn), what a caller might pass by mistake, and the tokens that
+  // LOOK like seats but are not ids (the capitalised CHANGE_LIFE vocabulary,
+  // an id prefix, a zone key).
+  const NOT_A_SEAT = [null, undefined, '', 'AI', 'Player', 'PLAYER', 'ai_', 'ai2Battlefield', 'foo', 'ai-2', ' ai', 0, 2, true, {}, ['ai']];
+
+  it('viewFor(s, null) is the same reference — never a state with nullBattlefield and no aiBattlefield', () => {
+    const s = fourSeatState();
+    for (const bad of NOT_A_SEAT) {
+      const v = viewFor(s, bad);
+      expect(v, `viewFor(s, ${JSON.stringify(bad)})`).toBe(s);
+      expect(v.aiBattlefield).toBe(s.aiBattlefield);
+      expect(Object.keys(v).filter(k => /^(null|undefined)/.test(k))).toEqual([]);
+      expect(fromView(s, bad)).toBe(s);
+    }
+    expect(s).toEqual(fourSeatState());
+  });
+  it('on a real initialized game: viewFor(state, null) keeps every ai* key and every ai_ id where it is', () => {
+    const deck = (prefix) => Array.from({ length: 40 }, (_, i) => ({
+      name: `${prefix} Card ${i}`, typeLine: 'Creature — Bear', manaCost: '{1}{G}', cmc: 2, power: '2', toughness: '2', rulesText: '', imageUrl: ''
+    }));
+    const s = initializeGame(deck('P'), deck('A'), null, null);
+    expect(s.aiBattlefield).toBeDefined();
+    expect(s.aiLibrary.length).toBeGreaterThan(0);
+    const v = viewFor(s, null);
+    expect(v).toBe(s);
+    expect(v.aiBattlefield).toBeDefined();
+    expect('nullBattlefield' in v).toBe(false);
+    expect(v.aiLibrary.every(c => c.instanceId.startsWith('ai_'))).toBe(true);
+    expect(v.activePlayer).toBe(s.activePlayer);
+    // the seats that ARE ids still rotate into the chair
+    expect(viewFor(s, 'player').aiLibrary.every(c => c.instanceId.startsWith('ai_') && c.owner === 'ai')).toBe(true);
+    expect(viewFor(s, 'player').aiLibrary.map(c => c.name)).toEqual(s.playerLibrary.map(c => c.name));
+    expect(viewFor(s, 'ai2').ai2Library.map(c => c.name)).toEqual(s.aiLibrary.map(c => c.name));
+    expect(viewFor(s, 'ai2').aiLibrary).toBeUndefined();
+  });
+  it('swapSeats, swapAction and swapLogLine hand the input back for a non-seat on either side', () => {
+    const s = fourSeatState();
+    const action = { type: 'CAST_SPELL', cardId: 'ai_h', target: 'ai2_x', zone: 'aiGraveyard' };
+    const line = 'AI is declaring blockers. AI2 passes priority.';
+    for (const bad of NOT_A_SEAT) {
+      const label = JSON.stringify(bad);
+      expect(swapSeats(s, bad, 'ai'), `swapSeats(s, ${label}, 'ai')`).toBe(s);
+      expect(swapSeats(s, 'ai2', bad), `swapSeats(s, 'ai2', ${label})`).toBe(s);
+      expect(swapSeats(s, bad, bad), `swapSeats(s, ${label}, ${label})`).toBe(s);
+      expect(swapAction(action, bad, 'ai'), `swapAction(a, ${label}, 'ai')`).toBe(action);
+      expect(swapAction(action, 'player', bad), `swapAction(a, 'player', ${label})`).toBe(action);
+      // `labelOf(null)` would be the empty label and `\b\b` matches at every word boundary
+      expect(swapLogLine(line, bad, 'ai'), `swapLogLine(line, ${label}, 'ai')`).toBe(line);
+      expect(swapLogLine(line, 'ai2', bad), `swapLogLine(line, 'ai2', ${label})`).toBe(line);
+    }
+    expect(swapAction(null, 'player', 'ai')).toBeNull();
+    expect(swapAction(undefined, 'ai2', 'ai')).toBeUndefined();
+    expect(swapLogLine(undefined, null, 'ai')).toBe('');
+  });
+  it('a seat id the fixture does not carry is still a seat: ai4 and ai10 swap in and out', () => {
+    const s = fourSeatState();
+    const t = swapSeats(s, 'ai', 'ai10');
+    expect(t.ai10Life).toBe(40);
+    expect(t.aiLife).toBeUndefined();
+    expect(t.ai10Battlefield.map(c => c.instanceId)).toEqual(['ai10_curse']);
+    expect(t.turnOrder).toEqual(['player', 'ai10', 'ai2', 'ai3']);
+    expect(t.seats.ai3.eliminated.by).toBe('ai10_cmd_1');
+    expect(swapSeats(t, 'ai10', 'ai')).toEqual(s);
+    expect(viewFor(viewFor(s, 'ai4'), 'ai4')).toEqual(s);
+    expect(swapLogLine('AI attacks AI10. AI1 passes.', 'ai', 'ai10')).toBe('AI10 attacks AI. AI1 passes.');
+  });
+});
+
+describe('0B — the walker\'s lookups have no prototype', () => {
+  // Every string in the tree is looked up in the pair's tables (rules 3–5),
+  // and a plain `{}` table answers `table['constructor']` with Object. A card
+  // named "Constructor" is not in the database, but the rewrite must not turn
+  // a string into a function that JSON.stringify then drops.
+  const PROTO_NAMES = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString'];
+  const protoState = () => ({
+    // depth-0 keys named like the prototype's members, and a seat-keyed map with such a key
+    constructor: { x: 1 }, hasOwnProperty: 'toString', valueOf: ['__proto__'],
+    commanderDamage: { constructor: { x_cmd_1: 1 }, toString: {} },
+    stack: [{
+      instanceId: 'stack_1',
+      card: { name: 'constructor', rulesText: 'valueOf', toString: 'hasOwnProperty', typeLine: '__proto__' },
+      // under value keys, where rule 3's table is consulted first
+      target: 'valueOf', controller: 'hasOwnProperty', who: '__proto__', side: 'constructor', affected: PROTO_NAMES,
+      // under a nested key named like a prototype member
+      isPrototypeOf: { propertyIsEnumerable: 'toLocaleString' }
+    }],
+    pendingCardPick: { zone: 'constructor', zones: PROTO_NAMES }
+  });
+
+  it('a string equal to an Object.prototype property name is a string, under every pair, as a value and as a key', () => {
+    const s = protoState();
+    for (const [a, b] of PAIRS) {
+      const t = swapSeats(s, a, b);
+      expect(t, `pair ${a}/${b}`).toEqual(protoState());
+      expect(typeof t.stack[0].card.name).toBe('string');
+      expect(t.stack[0].card.name).toBe('constructor');
+      for (const v of [t.stack[0].target, t.stack[0].controller, t.stack[0].who, t.stack[0].side, t.hasOwnProperty, t.pendingCardPick.zone]) expect(typeof v).toBe('string');
+      expect(t.stack[0].affected.every(v => typeof v === 'string')).toBe(true);
+      expect(Object.keys(t).sort()).toEqual(Object.keys(s).sort());
+      expect(Object.keys(t.commanderDamage).sort()).toEqual(['constructor', 'toString']);
+      expect(JSON.parse(JSON.stringify(t))).toEqual(JSON.parse(JSON.stringify(s)));
+    }
+    for (const seat of SEATS) expect(viewFor(s, seat)).toEqual(protoState());
+    expect(mirrorState(s)).toEqual(protoState());
+    expect(swapAction({ type: 'CAST_SPELL', cardId: 'constructor', target: 'toString', zone: '__proto__' }, 'ai2', 'ai'))
+      .toEqual({ type: 'CAST_SPELL', cardId: 'constructor', target: 'toString', zone: '__proto__' });
+    expect(mirrorAction({ type: 'CHANGE_LIFE', target: 'constructor', amount: -1 })).toEqual({ type: 'CHANGE_LIFE', target: 'constructor', amount: -1 });
+  });
+  it('such a name beside real seat tokens: the tokens swap, the name stays', () => {
+    const s = { stack: [{ controller: 'ai2', target: 'constructor', card: { instanceId: 'ai2_c', name: 'toString', owner: 'ai2' } }] };
+    expect(swapSeats(s, 'ai2', 'ai')).toEqual({ stack: [{ controller: 'ai', target: 'constructor', card: { instanceId: 'ai_c', name: 'toString', owner: 'ai' } }] });
+  });
+});
+
 describe('0B — the ai2 view, field by field', () => {
   const s = fourSeatState();
   const v = viewFor(s, 'ai2');
@@ -503,6 +625,15 @@ describe('0B — two-seat regression: the (player, ai) transposition is the 0.8.
     expect(mirrorState(fields)).toEqual({ pendingLookRequest: { side: 'ai', libraryOwner: 'player' }, pendingTurnDrawEvent: 'player', stack: [{ facing: 'ai', answers: [{ seat: 'player' }] }] });
     // 3. blocksDeclaredBy is a registered depth-0 map
     expect(mirrorState({ blocksDeclaredBy: { ai: true } })).toEqual({ blocksDeclaredBy: { player: true } });
+    // 4. the 0.8.0 tables were plain objects: a value-key string equal to an
+    //    Object.prototype property name came back as the inherited FUNCTION
+    //    (and a depth-0 key named `constructor` as its source text). Now a string.
+    const proto = { constructor: { x: 1 }, stack: [{ target: 'constructor', who: 'toString' }] };
+    expect(typeof LEGACY.mirrorState(proto).stack[0].target).toBe('function');
+    expect(mirrorState(proto)).toEqual({ constructor: { x: 1 }, stack: [{ target: 'constructor', who: 'toString' }] });
+    expect(typeof mirrorState(proto).stack[0].target).toBe('string');
+    // 5. a non-seat in the pair is "nothing to do" (the 0.8.0 mirror had no
+    //    seat argument to get wrong); see the "total" block above
   });
   it('a two-seat state is a four-seat state with two seats: a pair naming an absent seat relabels and round-trips', () => {
     const s = twoSeatState();
