@@ -5179,7 +5179,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // and a real card would simply have vanished off the stack. Same
             // rule the neighbouring intakes state (0.7.4 T1) and the same
             // one-line guard: wrappers are not cards and must not be pushed.
+            // 0.8.4 S16 (verifier) — and a COPY of a spell is no more a card
+            // than a wrapper is: it ceases to exist (CR 707.10c). A copied
+            // Lightning Bolt reaches THIS channel (the 0.7.20 ZG any-target
+            // question) and its completion applies the option with no
+            // resolving card, so this intake was the copy's only disposal —
+            // and it pushed a phantom Bolt into the graveyard. Same guard the
+            // graveyardPick intake carries, missed here.
             const wrapper = card.isTrigger || card.isAbility;
+            const binned = !wrapper && !card.isCopy;
             const chooseGraveKey = itemToResolve.controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
             // 0.7.19 — riders that must land BEFORE the question opens, the same
             // field cardPick / payGate / search already carry and for the same
@@ -5194,10 +5202,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             return {
               ...chooseBase,
               isBrainstorming: true,
-              ...(wrapper ? {} : { [chooseGraveKey]: [...(chooseBase[chooseGraveKey] || []), card] }),
+              ...(binned ? { [chooseGraveKey]: [...(chooseBase[chooseGraveKey] || []), card] } : {}),
               logHistory: [...chooseBase.logHistory,
                 `${wrapper ? '[Trigger]' : '[Spell]'} "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`,
-                ...(wrapper ? [] : [`[Stack Resolve] "${card.name}" moves to Graveyard.`])]
+                ...(binned ? [`[Stack Resolve] "${card.name}" moves to Graveyard.`]
+                  : card.isCopy ? [`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`] : [])]
             };
           });
         } else if (request.type === 'reorderTop') {

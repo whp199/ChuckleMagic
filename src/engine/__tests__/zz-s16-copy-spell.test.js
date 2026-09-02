@@ -379,3 +379,125 @@ describe('S16 — the spells: Twincast and Narset\'s Reversal', () => {
     expect(r.state.logHistory.join('\n')).toMatch(/"Test Doom" is returned to PLAYER's hand/);
   });
 });
+
+// 0.8.4 S16 (verifier) — two holes the adversarial pass found in the copy
+// rules: a copied AURA resolved as a token attached to nothing (and the
+// CR 704.5m sweep binned it in the same apply), and the UI's chooseOne intake
+// binned a copied "any target" damage spell. The engine side of both is
+// pinned here; the intake guard is the one-line mirror of graveyardPick's.
+describe('S16 — a copied Aura becomes a token attached to its host', () => {
+  const PACIFISM = "Enchant creature\nEnchanted creature can't attack or block.";
+  const pacifism = (id = 'p_pac') => card(id, 'Test Pacifism', 'Enchantment — Aura', PACIFISM, { cmc: 2, manaCost: '{1}{W}' });
+  const curse = (id = 'p_curse') => card(id, 'Test Curse', 'Enchantment — Aura Curse', 'Enchant player', { cmc: 2, manaCost: '{1}{B}' });
+  const castAs = (state, c, controller, over = {}) => pushSpellToStack(state, spellItem(c, controller, over), ctx);
+  const setup = () => {
+    const s = base({ playerBattlefield: [reflections('p_refl', { chosenType: 'Enchantment' }), bear('p_b')], aiBattlefield: [bear('ai_b')] });
+    const cast = castAs(s, pacifism(), 'player', { targetCardId: 'ai_b' });
+    expect(cast.stacked).toEqual(['Reflections of Littjara']);
+    return cast.state;
+  };
+  const auraTokens = (s) => [...s.playerBattlefield, ...s.aiBattlefield].filter(c => c.isToken && c.name === 'Test Pacifism');
+  it('the copier is asked for a new host — any legal host for the enchant scope', () => {
+    const s = setup();
+    const ask = resolveScriptedItem(s, top(s), ctx);
+    expect(ask.handled).toBe(false);
+    expect(ask.copyRetarget).toMatchObject({ spellName: 'Test Pacifism', hint: 'creature', originalTargetId: 'ai_b', originalTargetName: 'Bear ai_b' });
+    expect(ask.copyRetarget.candidateIds.sort()).toEqual(['ai_b', 'p_b']);
+  });
+  it('Esc keeps the host: the copy resolves as a token attached to it, never swept; the original enters attached too', () => {
+    const s = setup();
+    const withCopy = resolveScriptedItem(s, top(s), { ...ctx, skipTargeting: true }).state;
+    expect(top(withCopy)).toMatchObject({ isCopy: true, controller: 'player', targetCardId: 'ai_b' });
+    const afterCopy = resolveScriptedItem(withCopy, top(withCopy), ctx).state;
+    const tokens = auraTokens(afterCopy);
+    expect(tokens).toHaveLength(1);
+    expect(tokens[0]).toMatchObject({ isToken: true, attachedTo: 'ai_b', attachedToName: 'Bear ai_b', typeLine: 'Token Enchantment — Aura' });
+    expect(afterCopy.playerBattlefield.some(c => c.instanceId === tokens[0].instanceId)).toBe(true);
+    expect(graveyardNames(afterCopy)).toEqual([]);
+    const log = afterCopy.logHistory.join('\n');
+    expect(log).toMatch(/The copy of "Test Pacifism" resolves and becomes a token attached to "Bear ai_b"/);
+    expect(log).not.toMatch(/not attached to anything/);
+    // the original resolves as printed: a nontoken Pacifism on the same host
+    const afterAll = resolveScriptedItem(afterCopy, top(afterCopy), ctx).state;
+    expect(afterAll.stack).toEqual([]);
+    const pacs = afterAll.playerBattlefield.filter(c => c.name === 'Test Pacifism');
+    expect(pacs.map(c => [!!c.isToken, c.attachedTo]).sort()).toEqual([[false, 'ai_b'], [true, 'ai_b']]);
+    expect(graveyardNames(afterAll)).toEqual([]);
+  });
+  it('a new host chosen for the copy: the token attaches there; the original keeps its own', () => {
+    const s = setup();
+    const withCopy = resolveScriptedItem(s, { ...top(s), copyNewTargetId: 'p_b' }, ctx).state;
+    expect(top(withCopy)).toMatchObject({ isCopy: true, targetCardId: 'p_b' });
+    const afterCopy = resolveScriptedItem(withCopy, top(withCopy), ctx).state;
+    expect(auraTokens(afterCopy)[0]).toMatchObject({ attachedTo: 'p_b', attachedToName: 'Bear p_b' });
+    const afterAll = resolveScriptedItem(afterCopy, top(afterCopy), ctx).state;
+    expect(afterAll.playerBattlefield.filter(c => c.name === 'Test Pacifism' && !c.isToken)[0].attachedTo).toBe('ai_b');
+  });
+  it('the host gone before the copy resolves: the copy fizzles and ceases, no token and no card', () => {
+    const s = setup();
+    const withCopy = resolveScriptedItem(s, top(s), { ...ctx, skipTargeting: true }).state;
+    const gone = { ...withCopy, aiBattlefield: [] };
+    const r = resolveScriptedItem(gone, top(gone), ctx);
+    expect(r.handled).toBe(true);
+    expect(auraTokens(r.state)).toEqual([]);
+    expect(graveyardNames(r.state)).toEqual([]);
+    expect(r.state.logHistory.join('\n')).toMatch(/\[Fizzle\] "Test Pacifism".*The copy ceases to exist/);
+  });
+  it('the enactor\'s standard cleanup attaches the token the same way', () => {
+    const s = setup();
+    const withCopy = resolveScriptedItem(s, top(s), { ...ctx, skipTargeting: true }).state;
+    const after = resolveWithFallback(withCopy, top(withCopy), ctx);
+    expect(auraTokens(after)[0]).toMatchObject({ attachedTo: 'ai_b' });
+    expect(after.logHistory.join('\n')).not.toMatch(/not attached to anything/);
+  });
+  it('an "Enchant player" copy attaches to the player, and no new host is asked', () => {
+    const s = base({ playerBattlefield: [reflections('p_refl', { chosenType: 'Enchantment' })], aiBattlefield: [bear('ai_b')] });
+    const cast = castAs(s, curse(), 'player', { attachedToPlayer: 'ai' });
+    const r = resolveScriptedItem(cast.state, top(cast.state), ctx);
+    expect(r.handled).toBe(true);
+    expect(top(r.state)).toMatchObject({ isCopy: true });
+    const afterCopy = resolveScriptedItem(r.state, top(r.state), ctx).state;
+    const tok = afterCopy.playerBattlefield.find(c => c.isToken && c.name === 'Test Curse');
+    expect(tok).toMatchObject({ attachedToPlayer: 'ai', attachedToName: 'AI' });
+    expect(graveyardNames(afterCopy)).toEqual([]);
+  });
+  it('CREATE_TOKEN honours an attachment only for an Aura whose host is on the battlefield', () => {
+    const s = base({ aiBattlefield: [bear('ai_b')] });
+    const spec = { type: 'CREATE_TOKEN', controller: 'player', name: 'Test Pacifism', typeLine: 'Token Enchantment — Aura',
+      rulesText: PACIFISM, amount: 1, custom: true };
+    const attached = applyMutations(s, [{ ...spec, attachedTo: 'ai_b' }], 'player', ctx);
+    expect(attached.playerBattlefield.find(c => c.isToken)).toMatchObject({ attachedTo: 'ai_b', attachedToName: 'Bear ai_b' });
+    // a host that is not there: the token enters unattached and the sweep says so
+    const orphan = applyMutations(s, [{ ...spec, attachedTo: 'nope' }], 'player', ctx);
+    expect(orphan.playerBattlefield.filter(c => c.isToken)).toEqual([]);
+    expect(orphan.logHistory.join('\n')).toMatch(/not attached to anything/);
+    // a creature token never takes a stamp
+    const creature = applyMutations(s, [{ type: 'CREATE_TOKEN', controller: 'player', name: 'Soldier', typeLine: 'Token Creature — Soldier',
+      power: '1', toughness: '1', amount: 1, custom: true, attachedTo: 'ai_b' }], 'player', ctx);
+    expect(creature.playerBattlefield.find(c => c.isToken).attachedTo).toBeUndefined();
+  });
+});
+
+describe('S16 — a copied "any target" spell asks its question as a copy, and the answer bins nothing', () => {
+  it('Dualcaster Mage over a Lightning Bolt: the copy hands the player the ZG question; applying the answer leaves no card behind', () => {
+    const bolt = card('ai_bolt', 'Lightning Bolt', 'Instant', 'Lightning Bolt deals 3 damage to any target.', { cmc: 1, manaCost: '{R}' });
+    const boltItem = spellItem(bolt, 'ai', { targetCardId: null });
+    const trig = etbTrigger(dualcaster(), 'player');
+    const s = base({ playerBattlefield: [dualcaster(), bear('p_b')], aiBattlefield: [bear('ai_b')], stack: [boltItem, trig] });
+    const withCopy = resolveScriptedItem(s, { ...trig, targetCardId: 'ai_bolt' }, ctx).state;
+    const copy = top(withCopy);
+    expect(copy).toMatchObject({ isCopy: true, controller: 'player' });
+    expect(copy.card.isCopy).toBe(true);
+    const r = resolveScriptedItem(withCopy, copy, ctx);
+    expect(r.handled).toBe(true);
+    expect(r.requests?.[0]?.type).toBe('chooseOne');
+    // the intake pops the copy and, reading `card.isCopy`, pushes nothing; the
+    // completion applies the chosen option with no resolving card — so the
+    // whole disposal is "nothing reaches a pile"
+    const popped = { ...withCopy, stack: withCopy.stack.filter(x => x.instanceId !== copy.instanceId) };
+    const answered = applyMutations(popped, r.requests[0].optionMutations[0], 'player', { ...ctx, resolvingCard: null });
+    expect(graveyardNames(answered)).toEqual([]);
+    expect([...answered.playerGraveyard, ...answered.aiGraveyard].some(c => c.isCopy)).toBe(false);
+    expect(answered.stack).toEqual([boltItem]);
+  });
+});

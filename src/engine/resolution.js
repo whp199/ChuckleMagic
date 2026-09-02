@@ -53,7 +53,7 @@ import { shuffle } from '../services/gameEngine';
 // only half executes. `rollDice` is no longer imported here for the same
 // reason — one roll function, one place replacements apply.
 import { performRoll, rollLogLines } from './dice';
-import { attachAuraOnResolve } from './auras';
+import { attachAuraOnResolve, isAura, enchantScope, canEnchant } from './auras';
 import { canTarget, wardCost } from './targeting';
 // 0.3.2 T2 / CR 400.3. A cast spell's controller IS its owner today — you
 // cannot yet cast another player's card — but routing through ownerOf keeps
@@ -549,7 +549,16 @@ const copyRetargetPlan = (state, spellItem, copier) => {
   const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
   if (!everywhere.some(c => c.instanceId === originalTargetId) &&
       (state.stack || []).some(s => s.instanceId === originalTargetId || s.card?.instanceId === originalTargetId)) return null;
-  const compiled = compiledSpellTargetSpec(card);
+  // An AURA spell's target is its host, which no compiled or registry spec
+  // names (an Aura is aimed by `enchantScope` at cast time): "you may choose
+  // new targets" for a copied Pacifism means any legal host for its scope,
+  // under the same targeting rules. An "Enchant player" Aura has no
+  // permanent to click and keeps its player.
+  const auraScope = isAura(card) ? enchantScope(card) : null;
+  const auraSpec = auraScope && auraScope !== 'player'
+    ? { legal: (c) => canEnchant(card, c), hint: auraScope, zone: 'battlefield', ownSideOnly: false, opponentOnly: false }
+    : null;
+  const compiled = auraSpec || compiledSpellTargetSpec(card);
   const registry = compiled ? null : getEffectTargetSpec(card);
   const spec = compiled || (registry ? {
     legal: registry.legal, hint: registry.hint, zone: 'battlefield',
@@ -3715,9 +3724,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // a creature spell) becomes a TOKEN as it resolves (CR 707.10a), never a
   // nontoken permanent. The applier's disposal fallback mints it, so there
   // is one place that reads `isCopy` for a resolving card.
+  // An AURA copy has the original's target (or the new one chosen for it)
+  // and becomes a token ATTACHED to it (CR 707.10, 303.4): the same stamp
+  // the nontoken rung below makes, carried by the applier onto the mint.
+  // Without it the token enchanted nothing and the CR 704.5m sweep binned it
+  // in the same apply — every copied Aura under the served "Enchantment"
+  // choice was lost silently.
   if (card.isCopy && isPermanentCard(card) && !card.isTrigger && !card.isAbility) {
     const popped = popStack(state);
-    return { handled: true, state: applyMutations(popped, [], controller, { ...ctx, resolvingCard: card }) };
+    const toEnter = attachAuraOnResolve(card, item, popped);
+    return { handled: true, state: applyMutations(popped, [], controller, { ...ctx, resolvingCard: toEnter }) };
   }
 
   // Plain permanents just enter the battlefield (auras attach to the target
@@ -3787,7 +3803,9 @@ export const resolveWithFallback = (state, item, ctx = {}) => {
   }
   // 0.8.4 S16 — a COPY reaches no pile: the applier's fallback drops an
   // instant or sorcery copy and mints a permanent copy as a token.
-  if (card.isCopy) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card });
+  if (card.isCopy) {
+    return applyMutations(popped, [], controller, { ...ctx, resolvingCard: attachAuraOnResolve(card, item, popped) });
+  }
   if (isPermanentCard(card)) {
     const toEnter = attachAuraOnResolve(card, item, popped);
     const entered = enterBattlefield(popped, toEnter, controller, ctx);

@@ -13,6 +13,7 @@ import { emitEvent, emitPermanentLeft } from './events';
 import { runStateBasedActions } from './sba';
 import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
 import { ownerOf } from './ownership';
+import { isAura } from './auras';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf } from './abilities';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
@@ -1244,6 +1245,25 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // the same one a cast permanent goes through in enterBattlefield;
           // seeded in place so every later read of `newTokens` sees it.
           newTokens.forEach((tok, i) => { newTokens[i] = seedEnterCounters(tok); });
+          // 0.8.4 S16 — a token AURA enters attached: a copy of an Aura spell
+          // resolving (CR 707.10) names its host or its player on the mint.
+          // Honoured only for an Aura, and only for a host on a battlefield
+          // NOW — anything else enters unattached and the CR 704.5m sweep
+          // says so, which is the honest outcome; never a stamp on nothing.
+          // Stamped before the enters events so the token's own ETB reads
+          // what it is attached to.
+          if (mut.attachedTo || mut.attachedToPlayer) {
+            const host = mut.attachedTo
+              ? [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
+                .find(c => c.instanceId === mut.attachedTo) || null
+              : null;
+            const who = mut.attachedToPlayer === 'player' || mut.attachedToPlayer === 'ai' ? mut.attachedToPlayer : null;
+            const stamp = !isAura(newTokens[0]) ? null
+              : host ? { attachedTo: host.instanceId, attachedToName: host.name }
+                : who ? { attachedToPlayer: who, attachedToName: who === 'ai' ? 'AI' : 'Player' }
+                  : null;
+            if (stamp) newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, ...stamp }; });
+          }
           // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step"
           // (The Fire Crystal): each token is stamped with the delayed
           // trigger and the end step it was minted in, if any — the sweep at
@@ -3043,11 +3063,22 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     const asToken = isPermanentCard(resolvingCard)
       ? tokenCopySpec(resolvingCard, { controller, amount: 1 }) : null;
     if (asToken) {
+      // An AURA copy's attachment — stamped by attachAuraOnResolve in the
+      // rung, off the copy's own stack target — rides the mint (CR 707.10,
+      // 303.4): the token enters attached to its host, or to its player for
+      // "Enchant player". tokenCopySpec drops it on purpose (a copy of a
+      // PERMANENT is unattached); this is a copy of a SPELL resolving.
+      const attach = resolvingCard.attachedTo
+        ? { attachedTo: resolvingCard.attachedTo, attachedToName: resolvingCard.attachedToName }
+        : resolvingCard.attachedToPlayer
+          ? { attachedToPlayer: resolvingCard.attachedToPlayer, attachedToName: resolvingCard.attachedToName }
+          : null;
       const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
-      updated = applyMutations(withLogs, [asToken], controller, { ...ctx, resolvingCard: null });
+      updated = applyMutations(withLogs, [attach ? { ...asToken, ...attach } : asToken], controller, { ...ctx, resolvingCard: null });
       logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
-      logs.push(`The copy of "${resolvingCard.name}" resolves and becomes a token.`);
+      logs.push(`The copy of "${resolvingCard.name}" resolves and becomes a token${
+        attach ? ` attached to "${resolvingCard.attachedToName}"` : ''}.`);
     } else {
       logs.push(`The copy of "${resolvingCard.name}" resolves and ceases to exist.`);
     }
