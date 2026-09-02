@@ -857,6 +857,16 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `upkeep trigger of ${card.name}.`,
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} upkeep trigger(s) pushed onto the Stack.`
   },
+  // 0.8.0 S7 — the draw-step sibling of the upkeep ladder. Same scan, same
+  // whose-step scoping in abilityTriggers (Mana Vault's is "your").
+  drawStep: {
+    mode: 'scan',
+    patterns: [/at the beginning of (your|each|the|each player's)[^.]*?draw step/i],
+    idSuffix: '_trigger',
+    stackName: (card) => `${card.name} Draw Step Trigger`,
+    fallbackRules: (card) => card.rulesText || `draw step trigger of ${card.name}.`,
+    stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} draw-step trigger(s) pushed onto the Stack.`
+  },
   endStep: {
     mode: 'scan',
     patterns: [END_STEP_RE],

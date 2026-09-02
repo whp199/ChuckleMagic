@@ -31,8 +31,10 @@ describe('phaseTriggerEventFor', () => {
   });
 
   it('is null for every other step, including all five combat steps', () => {
+    // 0.8.0 S7 added the draw step (Mana Vault's "at the beginning of your
+    // draw step"); the combat steps still owe nothing.
     const owed = STEPS.filter(s => phaseTriggerEventFor(s));
-    expect(owed.sort()).toEqual(['end', 'upkeep']);
+    expect(owed.sort()).toEqual(['draw', 'end', 'upkeep']);
   });
 
   it('accepts the legacy combat step name without throwing', () => {

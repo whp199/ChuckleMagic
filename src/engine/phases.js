@@ -207,6 +207,10 @@ export const firstStepOfGroup = (groupKey) => {
 export const phaseTriggerEventFor = (step) => {
   const s = normalizeStep(step);
   if (s === 'upkeep') return 'upkeep';
+  // 0.8.0 S7 — "At the beginning of your draw step" (Mana Vault). The draw
+  // itself is turn-based and happens first; the trigger goes on the stack
+  // after it, in the same step (CR 504.1–504.2).
+  if (s === 'draw') return 'drawStep';
   if (s === 'end') return 'endStep';
   return null;
 };

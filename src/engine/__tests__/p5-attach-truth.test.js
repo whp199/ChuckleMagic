@@ -64,14 +64,15 @@ describe('P5 — a magnitude nobody can compute grants NOTHING', () => {
       .toBe('nothing');
   });
 
-  it('and it stays nothing even when the count would be non-zero', () => {
-    // The refusal is about the SHAPE, not about the current board. Granting the
-    // right number by accident on one board and the wrong one on the next is
-    // worse than granting nothing, because it looks like it works.
+  it('and grants exactly the count once the count is readable (0.8.0 S5)', () => {
+    // P5 refused these because the magnitude could not be computed; S5 put
+    // "for each <count>" into the shared count vocabulary, so the grant is
+    // now the count — zero on an empty board (the three cases above), and
+    // the real number otherwise. The Mask never counts itself.
     const extra = { instanceId: 'p5_ench', name: 'Other', typeLine: 'Enchantment', rulesText: '', counters: 0 };
     expect(grants(attached('Ancestral Mask', 'Enchantment — Aura',
       'Enchant creature\nEnchanted creature gets +2/+2 for each other enchantment on the battlefield.'), [extra]))
-      .toBe('nothing');
+      .toBe('+2/+2');
   });
 });
 

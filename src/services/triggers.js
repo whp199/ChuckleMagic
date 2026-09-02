@@ -283,6 +283,41 @@ export const graveyardLandPlayServed = (sentence) => LANDS_FROM_GRAVEYARD_RE.tes
 export const canPlayLandsFromGraveyard = (battlefield) =>
   (battlefield || []).some(c => LANDS_FROM_GRAVEYARD_RE.test(String(c?.rulesText || '')));
 
+/**
+ * 0.8.0 S6 — "You may play lands from the top of your library." (Oracle of
+ * Mul Daya, Courser of Kruphix; the land half of Bolas's Citadel's "play
+ * lands and cast spells"). The same permission shape as the graveyard one,
+ * over the library's top card. Its companions — "Play with the top card of
+ * your library revealed" and "You may look at the top card of your library
+ * any time" — are information statics: the engine keeps no hidden
+ * information from either seat's own reader, so they are served by the
+ * library's top card being SHOWN (the ghost hand lists it, the prompt names
+ * it) and claimed as statics on that basis.
+ */
+const LANDS_FROM_TOP_RE = /\byou may play lands(?: and cast spells)? from the top of your library\b/i;
+const TOP_REVEALED_RE = /\b(?:play with the top card of your library revealed|you may look at the top card of your library any time)\b/i;
+export const topLandPlayServed = (sentence) => LANDS_FROM_TOP_RE.test(String(sentence || ''));
+export const topRevealedServed = (sentence) => TOP_REVEALED_RE.test(String(sentence || ''));
+export const canPlayLandsFromTop = (battlefield) =>
+  (battlefield || []).some(c => LANDS_FROM_TOP_RE.test(String(c?.rulesText || '')));
+export const topCardRevealed = (battlefield) =>
+  (battlefield || []).some(c => TOP_REVEALED_RE.test(String(c?.rulesText || '')) || LANDS_FROM_TOP_RE.test(String(c?.rulesText || '')));
+
+/**
+ * 0.8.0 S7 — the untap-step statics, read by gameEngine's untap step off the
+ * printed text (the same leaf the land-play permissions use):
+ *   "This artifact doesn't untap during your untap step."   (Mana Vault, the Monoliths)
+ *   "Untap this artifact during each other player's untap step."  (Bender's Waterskin)
+ * A permanent that has lost its abilities untaps normally; the untap step
+ * asks `hasLostAllAbilities` itself before asking these.
+ */
+const STAYS_TAPPED_RE = /\bthis (?:artifact|creature|permanent|land|enchantment) doesn't untap during your untap step\b/i;
+const UNTAPS_ON_OTHERS_RE = /\buntap this (?:artifact|creature|permanent|land) during each other player's untap step\b/i;
+export const staysTappedServed = (sentence) => STAYS_TAPPED_RE.test(String(sentence || ''));
+export const untapsOnOthersServed = (sentence) => UNTAPS_ON_OTHERS_RE.test(String(sentence || ''));
+export const staysTappedInUntap = (card) => STAYS_TAPPED_RE.test(String(card?.rulesText || ''));
+export const untapsDuringOthersUntap = (card) => UNTAPS_ON_OTHERS_RE.test(String(card?.rulesText || ''));
+
 /** Whether a card has a registry-known trigger for the given event. */
 export const hasRegisteredTrigger = (event, card) =>
   TRIGGER_REGISTRY.some(entry => entry.event === event && matchesCard(entry, card));

@@ -11,7 +11,7 @@ import { validateCosts } from '../engine/abilityCosts';
 import { isMainPhase, normalizeStep, labelOf, canDeclareAttackersIn } from '../engine/phases';
 import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
 import { PICK_ZONES, zoneAllowsAction } from '../engine/cardPick';
-import { canPlayLandsFromGraveyard } from './triggers';
+import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
 
 const VALID_ZONES = new Set(['hand', 'battlefield', 'graveyard', 'exile', 'library']);
 const MAX_LIFE_SWING = 40;
@@ -235,12 +235,16 @@ export const validateAiAction = (state, action) => {
     case 'PLAY_LAND': {
       // 0.7.22 ZM — a land in the AI's graveyard is playable only while a
       // permanent grants it; re-derived from the board, never from the action.
+      const libraryTop = (state.aiLibrary || [])[0];
       const land = (state.aiHand || []).find(c => c.instanceId === action.cardId) ||
         (canPlayLandsFromGraveyard(state.aiBattlefield)
           ? (state.aiGraveyard || []).find(c => c.instanceId === action.cardId && /\bland\b/i.test(String(c.typeLine || '')))
-          : null);
+          : null) ||
+        // 0.8.0 S6 — the top of the library under Oracle of Mul Daya's grant.
+        (canPlayLandsFromTop(state.aiBattlefield) && libraryTop?.instanceId === action.cardId &&
+          /\bland\b/i.test(String(libraryTop.typeLine || '')) ? libraryTop : null);
       if (!land) {
-        return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand (or playable from its graveyard).`, action };
+        return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand (or playable from its graveyard or the top of its library).`, action };
       }
       if (!(land.typeLine || '').toLowerCase().includes('land')) {
         return { ok: false, reason: `PLAY_LAND: "${land.name}" is not a land.`, action };

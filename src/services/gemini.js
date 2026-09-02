@@ -1,6 +1,6 @@
 // Gemini API Interaction Service
 
-import { canPlayLandsFromGraveyard } from './triggers';
+import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats } from './rules';
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
@@ -256,6 +256,17 @@ ${(() => {
 -- LANDS YOU MAY PLAY FROM YOUR GRAVEYARD (AI) --
 A permanent you control lets you play lands from your graveyard. Each counts as your land drop; use PLAY_LAND with the id:
 ${formatZone(lands, false)}`;
+})()}
+${(() => {
+  // 0.8.0 S6 — the top card of the library, when a permanent reveals it
+  // (Oracle of Mul Daya, Courser of Kruphix, Bolas's Citadel) — and the land
+  // drop it may be, under "you may play lands from the top of your library".
+  const top = (gameState.aiLibrary || [])[0];
+  if (!top || !topCardRevealed(gameState.aiBattlefield)) return '';
+  const playable = canPlayLandsFromTop(gameState.aiBattlefield) && /\bland\b/i.test(String(top.typeLine || ''));
+  return `
+-- TOP CARD OF YOUR LIBRARY (AI, revealed by a permanent you control) --
+${formatZone([top], false)}${playable ? '\nIt is a land you may PLAY_LAND from the top of your library (counts as your land drop); use its id.' : ''}`;
 })()}
 
 -- YOUR BATTLEFIELD (AI) --

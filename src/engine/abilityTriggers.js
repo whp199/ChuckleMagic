@@ -61,6 +61,7 @@ const EVENT_PATTERNS = [
   [/\brolls? one or more dice\b/i, 'diceRolled'],
   [/\blandfall\b|whenever a land\b[^,]*\benters\b/i, 'landfall'],
   [/at the beginning of [^,]*?upkeep/i, 'upkeep'],
+  [/at the beginning of [^,]*?draw step/i, 'drawStep'],   // 0.8.0 S7
   [/at the beginning of [^,]*?end step/i, 'endStep'],
   // 0.6.2 audit — the BATCH form first: "whenever one or more creatures you
   // control deal combat damage to a player" is one trigger for the whole
@@ -225,7 +226,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
   // 'scan' events (upkeep, end step, landfall) have no subject card to gate on
   if (eventType === 'landfall') return true;
-  if (eventType === 'upkeep' || eventType === 'endStep') {
+  if (eventType === 'upkeep' || eventType === 'endStep' || eventType === 'drawStep') {
     // Whose-step scoping is PER ABILITY, not per card. The bus scopes its
     // feeds per CARD (the one-sided scan, the cross-side "each" pass), which
     // is not enough: a card can carry BOTH a "your upkeep" ability and an

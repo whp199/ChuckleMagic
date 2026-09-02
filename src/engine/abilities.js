@@ -27,7 +27,7 @@ import {
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
-import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard } from '../services/triggers';
+import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed } from '../services/triggers';
 import { attachTransformServed } from './statics';
 
 const text = (card) => String(card?.rulesText || '');
@@ -2037,6 +2037,9 @@ const EFFECT_TEMPLATES = [
   // oracle text, so they parse as their own atoms and fold into the preceding
   // gainControl in toMutations.
   { re: /^untap it$/i, build: () => ({ kind: 'untapIt' }) },
+  // 0.8.0 S7 — "Untap this artifact" (Basalt Monolith's {3}, Grim Monolith's
+  // {4}, Mana Vault's upkeep "If you do, untap this artifact").
+  { re: /^untap (?:this (?:artifact|creature|permanent|land)|~)$/i, build: () => ({ kind: 'untapSelf' }) },
 
   // 0.6.5 K3 — a Class's level-up. The whole effect of "{1}{R}: Level 2" is
   // the words "Level 2": it puts the permanent into a band, and everything
@@ -3285,7 +3288,17 @@ export const ghostHandEntries = (state, controller) => {
       .filter(c => /\bland\b/i.test(String(c.typeLine || '')) && !buried.some(b => b.card.instanceId === c.instanceId))
       .map(card => ({ card, zone: 'graveyard', option: null, permission: false, landPlay: true }))
     : [];
-  return [...exiled, ...buried, ...landsFromGrave];
+  // 0.8.0 S6 — and the TOP card of the library, when it is a land and a
+  // permanent grants "you may play lands from the top of your library"
+  // (Oracle of Mul Daya, Courser of Kruphix). Only ever the top card: the
+  // entry is re-derived from the library each time, so playing it reveals the
+  // next one by construction.
+  const libraryKey = controller === 'player' ? 'playerLibrary' : 'aiLibrary';
+  const top = (state?.[libraryKey] || [])[0];
+  const landFromTop = top && canPlayLandsFromTop(state?.[fieldKey]) && /\bland\b/i.test(String(top.typeLine || ''))
+    ? [{ card: top, zone: 'library', option: null, permission: false, landPlay: true }]
+    : [];
+  return [...exiled, ...buried, ...landsFromGrave, ...landFromTop];
 };
 
 export const canCastFree = (card, state, controller) => {
@@ -3307,6 +3320,13 @@ export const canCastFree = (card, state, controller) => {
  */
 export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
+  // 0.8.0 S7 — the source's own tapped state, read off the LIVE permanent
+  // (the compiled source is a snapshot from cast or trigger time).
+  if (condition.kind === 'selfTapped') {
+    const live = [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])]
+      .find(c => c.instanceId === sourceCard?.instanceId) || sourceCard;
+    return !!live?.tapped;
+  }
   // 0.7.7 H1 — the graveyard arm lives HERE, next to the battlefield one, so
   // there is one answer to "did this condition hold" rather than a copy at each
   // call site. CORRECTED by the 0.7.7 review, which checked the claim this
@@ -3457,6 +3477,15 @@ const parseSentence = (sentence, depth = 0) => {
   // battlefield: Cemetery Tampering's "Then if there are twenty or more cards
   // in your graveyard, you may play the exiled card…". A leading "Then" is the
   // sentence's link to the mill before it, not a separate effect.
+  // 0.8.0 S7 — "if this artifact is tapped, it deals 1 damage to you" (Mana
+  // Vault): an intervening-if on the source's own tapped state, read LIVE at
+  // resolution like every other condition here.
+  const selfTapped = sentence.match(/^if (?:this (?:artifact|creature|permanent|land)|it) is tapped,\s*(.+)$/i);
+  if (selfTapped) {
+    const then = parseSentence(deconjugate(selfTapped[1].trim()), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'selfTapped' }, then, raw: sentence }];
+  }
   const cond = sentence.match(/^(?:[\w'\s]+\s*—\s*)?(?:then\s+)?if (?:you control\s+([^,]+)|there are\s+([^,]+?)\s+in (your|their|an opponent's) graveyard),\s*(.+)$/i);
   if (cond) {
     const condition = cond[1]
@@ -4490,6 +4519,22 @@ const classifyClause = (clause, card, index) => {
   }
   // 0.7.22 ZM — "You may play lands from your graveyard", the same way.
   if (graveyardLandPlayServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // 0.8.0 S6 — "You may play lands from the top of your library" and the
+  // reveal/look statics beside it (Oracle of Mul Daya, Courser of Kruphix),
+  // claimed where services/triggers.js reads them. Citadel's "play lands AND
+  // cast spells" claims only when the sentence carries no life-for-mana tail:
+  // the cast half is not served, and a half-claim is what rule 9 forbids.
+  if (topLandPlayServed(clause) && !/cast spells/i.test(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  if (topRevealedServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // 0.8.0 S7 — the untap-step statics (Mana Vault, the Monoliths, Bender's
+  // Waterskin), claimed where gameEngine's untap step reads them.
+  if (staysTappedServed(clause) || untapsOnOthersServed(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // 0.7.21 ZH — a transform Aura's sentence ("Enchanted creature loses all
@@ -7388,6 +7433,9 @@ export const toMutations = (ability, ctx = {}) => {
       }
       case 'tapTarget':
         if (targetId) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !e.untap });
+        break;
+      case 'untapSelf':
+        if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
         break;
 
       // 0.4.2 Y6 — untap up to N of your own tapped lands.

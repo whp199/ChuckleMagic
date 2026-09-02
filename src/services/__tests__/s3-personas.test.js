@@ -17,7 +17,7 @@ const pngWith = (keyword, text) => Uint8Array.from([
   ...chunk('tEXt', [...latin1(keyword), 0, ...latin1(text)]),
   ...chunk('IEND', [])
 ]);
-const b64 = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64');
+const b64 = (obj) => globalThis.Buffer.from(JSON.stringify(obj), 'utf8').toString('base64');
 
 const CARD_V2 = {
   spec: 'chara_card_v2',

@@ -12,6 +12,8 @@ import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed } from '../e
 // module rather than an export on mutations.js, since mutations.js already
 // imports THIS file.
 import { stripUntilEndOfTurn } from '../engine/temporary';
+import { computeStatics, hasLostAllAbilities } from '../engine/statics';
+import { staysTappedInUntap, untapsDuringOthersUntap } from './triggers';
 
 /**
  * Generates a unique instance ID for a card.
@@ -451,6 +453,7 @@ export const progressPhase = (state) => {
   if (nextPhaseName === 'untap') {
     // Untap active player's permanents
     const fieldKey = nextActivePlayer === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const untapStatics = computeStatics(updatedState);
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => {
       const common = {
         summoningSickness: false, // Remove sickness on untap
@@ -466,8 +469,20 @@ export const progressPhase = (state) => {
       if (card.skipNextUntap) {
         return { ...card, ...common, skipNextUntap: false };
       }
+      // 0.8.0 S7 — "doesn't untap during your untap step" (Mana Vault, Basalt
+      // and Grim Monolith): stays as it is. A permanent that has lost its
+      // abilities (Imprisoned in the Moon) has lost this one too.
+      if (staysTappedInUntap(card) && !hasLostAllAbilities(untapStatics, card)) {
+        return { ...card, ...common };
+      }
       return { ...card, ...common, tapped: false };
     });
+    // 0.8.0 S7 — "Untap this artifact during each other player's untap step"
+    // (Bender's Waterskin): the OTHER side's untap step untaps it.
+    const otherKey = nextActivePlayer === 'player' ? 'aiBattlefield' : 'playerBattlefield';
+    updatedState[otherKey] = (updatedState[otherKey] || []).map(card =>
+      card.tapped && untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)
+        ? { ...card, tapped: false } : card);
     
     // Reset active player's mana pool
     const manaKey = nextActivePlayer === 'player' ? 'playerManaPool' : 'aiManaPool';

@@ -17,7 +17,7 @@ import CommanderZoneModal from './CommanderZoneModal';
 import TokenCreatorModal from './TokenCreatorModal';
 import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
 import { resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamageDealt, multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
-import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard } from '../services/triggers';
+import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities } from '../engine/statics';
@@ -3441,12 +3441,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           logHistory: [...prev.logHistory, `[Rules] "${card.name}" cannot be played from your graveyard — nothing you control allows it.`]
         };
       }
+      // 0.8.0 S6 — a land played from the TOP OF THE LIBRARY (Oracle of Mul
+      // Daya, Courser of Kruphix): only the top card, only under the grant.
+      const fromTop = (prev.playerLibrary || [])[0]?.instanceId === card.instanceId;
+      if (fromTop && !sandboxMode && !canPlayLandsFromTop(prev.playerBattlefield)) {
+        return {
+          ...prev,
+          logHistory: [...prev.logHistory, `[Rules] "${card.name}" cannot be played from the top of your library — nothing you control allows it.`]
+        };
+      }
       let updated = {
         ...prev,
         playerHand: prev.playerHand.filter(c => c.instanceId !== card.instanceId),
         playerExile: (prev.playerExile || []).filter(c => c.instanceId !== card.instanceId),
         aiExile: (prev.aiExile || []).filter(c => c.instanceId !== card.instanceId),
         playerGraveyard: (prev.playerGraveyard || []).filter(c => c.instanceId !== card.instanceId),
+        playerLibrary: fromTop ? (prev.playerLibrary || []).filter(c => c.instanceId !== card.instanceId) : prev.playerLibrary,
         landsPlayedThisTurn: activePlayer === 'player' ? nextPlayed : (prev.landsPlayedThisTurn || 0),
         hasPlayedLandThisTurn: activePlayer === 'player' ? true : prev.hasPlayedLandThisTurn,
         logHistory: [...prev.logHistory, `PLAYER plays land: "${card.name}"`]

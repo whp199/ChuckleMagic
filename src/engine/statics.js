@@ -9,7 +9,7 @@
 
 import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
-import { extraLandsPerTurnOf, graveyardLandPlayServed } from '../services/triggers';
+import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed } from '../services/triggers';
 
 const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
 
@@ -542,8 +542,9 @@ export const staticClauses = (card) => {
       if (masked.slice(start, start + raw.length).includes(':')) return;
       if (colon !== -1 && start > colon) return;
       if (NOT_A_STATIC.test(sentence)) return;
-      // Every "for each" but the one this file can compute (see the constant).
-      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence)) return;
+      // Every "for each" but the ones this file can compute (see the constant,
+      // and 0.8.0 S5's count-scaled self-boost).
+      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !selfCountBoostOf(sentence)) return;
       out.push(sentence);
     });
   });
@@ -605,7 +606,7 @@ const attachClauses = (card) => {
       if (!sentence) return;
       if (TRIGGER_OPENER.test(sentence)) return;
       if (/until end of turn|until your next turn/i.test(sentence)) return;
-      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_ATTACHED.test(sentence)) return;
+      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_ATTACHED.test(sentence) && !attachForEachOf(sentence)) return;
       out.push(sentence);
     });
   });
@@ -924,17 +925,17 @@ export const computeStatics = (state) => {
         // half-claim; a count nobody can evaluate grants nothing at all.
         const boost = selfCountBoostOf(sentence);
         if (boost) {
-          const n = evaluateCount(boost.count, state, side);
+          const n = evaluateCount(boost.count, state, side, { selfId: source.instanceId });
           if (n === null) return;
           const rec = ensure(source.instanceId);
-          rec.powerDelta += n;
-          rec.toughnessDelta += n;
+          rec.powerDelta += n * boost.perPower;
+          rec.toughnessDelta += n * boost.perToughness;
           const bestowHost = boost.alsoHost && source.attachedTo
             ? allPermanents.find(c => c.instanceId === source.attachedTo) : null;
           if (bestowHost) {
             const hostRec = ensure(bestowHost.instanceId);
-            hostRec.powerDelta += n;
-            hostRec.toughnessDelta += n;
+            hostRec.powerDelta += n * boost.perPower;
+            hostRec.toughnessDelta += n * boost.perToughness;
           }
           return;
         }
@@ -1069,8 +1070,19 @@ export const computeStatics = (state) => {
         const kws = expressibleKeywords(m[4], parseKeywords(m[4]));
         // The one computable magnitude on this path. Counting the source
         // itself is correct — Thran Power Suit is an Equipment attached to it.
-        const scale = FOR_EACH_ATTACHED.test(sentence)
-          ? allPermanents.filter(c => c.attachedTo === host.instanceId).length : 1;
+        // 0.8.0 S5 — or a count from the shared vocabulary, evaluated for the
+        // SOURCE's controller ("lands you control" are the Equipment owner's,
+        // whoever wears it) and excluding the source itself when it says
+        // "other". A count nobody can evaluate grants nothing.
+        const forEach = attachForEachOf(sentence);
+        let scale = 1;
+        if (FOR_EACH_ATTACHED.test(sentence)) {
+          scale = allPermanents.filter(c => c.attachedTo === host.instanceId).length;
+        } else if (forEach) {
+          const n = evaluateCount(forEach, state, side, { selfId: source.instanceId });
+          if (n === null) return;
+          scale = n;
+        }
         const p = toNumber(m[2]) * scale;
         const t = toNumber(m[3]) * scale;
         const rec = ensure(host.instanceId);
@@ -1248,7 +1260,7 @@ const COUNT_SCOPE_ALT = Object.keys(COUNT_ZONES).map(escapeRe).join('|');
 // Tarmogoyf's "card types among cards in all graveyards" out: its noun
 // tokenizes to four words and single-noun discipline refuses it.
 const COUNT_PHRASE_RE =
-  new RegExp(`^(attacking |tapped |untapped )?([\\w' ]+?)\\s+(${COUNT_SCOPE_ALT})$`, 'i');
+  new RegExp(`^(attacking |tapped |untapped )?([\\w'/ ]+?)\\s+(${COUNT_SCOPE_ALT})$`, 'i');
 
 // Skemfar Shadowsage's X. Not a zone count at all — a max over the subtypes of
 // one battlefield — so it is a named metric rather than a scope, and it is
@@ -1269,6 +1281,10 @@ export const parseCountPhrase = (phrase) => {
   // count of permanents but a sum over their costs.
   const devotion = /^your devotion to (white|blue|black|red|green)$/i.exec(p);
   if (devotion) return { kind: 'count', metric: 'devotion', color: COLOR_LETTER[devotion[1].toLowerCase()] };
+  // 0.8.0 S5 — "color among permanents you control" (Conqueror's Flail,
+  // Faeburrow Elder): how many of the five colours the permanents you control
+  // span, read off each card's printed colours. A named metric, like devotion.
+  if (/^colou?rs? among permanents you control$/i.test(p)) return { kind: 'count', metric: 'colorsAmong' };
   p = p.replace(/^the number of\s+/i, '');
   const m = p.match(COUNT_PHRASE_RE);
   if (!m) return null;
@@ -1279,23 +1295,39 @@ export const parseCountPhrase = (phrase) => {
   // battlefield. On a graveyard or hand scope they describe nothing, and a
   // qualifier nobody can apply must refuse rather than be silently dropped.
   if (qualifier && z.zone !== 'battlefield') return null;
-  const words = m[2].toLowerCase().trim().split(/\s+/);
+  let noun = m[2].toLowerCase().trim();
+  // 0.8.0 S5 — "other enchantment on the battlefield" (Ancestral Mask): the
+  // count excludes the source itself. Only a battlefield count can be
+  // "other" than a permanent, and only when the evaluator is told who asks.
+  const excludeSelf = /^other\s+/.test(noun);
+  if (excludeSelf) {
+    if (z.zone !== 'battlefield') return null;
+    noun = noun.replace(/^other\s+/, '');
+  }
+  // 0.8.0 S5 — "artifact and/or enchantment you control" (All That Glitters):
+  // a UNION of two type nouns, each of which must be a single readable word.
+  // A plain "and" stays refused — "artifact and enchantment" would mean a
+  // permanent that is both, and no count on a printed card says that.
+  const union = noun.match(/^([\w']+) and\/or ([\w']+)$/) || noun.match(/^([\w']+) or ([\w']+)$/);
+  const words = union ? null : noun.split(/\s+/);
   // ONE noun, with an optional "card(s)" head: "lands", "Swamps", "creature
   // cards", bare "cards". Anything longer is a count this vocabulary cannot
   // express and must refuse. A single unknown noun would count a FALSE zero,
   // but a lone plural in these scopes is a type or subtype word on every
   // printed count; compounds ("card types among cards") are where the lies live.
   let filter;
-  if (words.length === 1) filter = /^cards?$/.test(words[0]) ? null : words[0];
+  if (union) filter = [union[1], union[2]];
+  else if (words.length === 1) filter = /^cards?$/.test(words[0]) ? null : words[0];
   else if (words.length === 2 && /^cards?$/.test(words[1])) filter = words[0];
   else return null;
   // Inherited from parseXCount: a noun carrying a conjunction is two nouns.
-  if (filter && /\bother\b|\band\b|\bor\b/.test(filter)) return null;
+  if (filter && !union && /\bother\b|\band\b|\bor\b/.test(filter)) return null;
   return {
     kind: 'count',
     zone: z.zone,
     of: z.of,
     filter,
+    excludeSelf: excludeSelf || undefined,
     tapped: qualifier === 'tapped' ? true : qualifier === 'untapped' ? false : null,
     attacking: qualifier === 'attacking' ? true : null
   };
@@ -1313,12 +1345,42 @@ export const parseCountPhrase = (phrase) => {
 const SELF_COUNT_BOOST_RE =
   /^this creature (?:and enchanted creature each )?gets? \+X\/\+X, where X is (.+)$/i;
 
+// 0.8.0 S5 — "This creature gets +1/+0 for each artifact you control."
+// (Storm-Kiln Artist), "+1/+1 for each color among permanents you control"
+// (Faeburrow Elder): a self-boost whose magnitude is a printed pair TIMES a
+// count. Nighthowler's "+X/+X, where X is" form stays as it was; this one
+// carries the per-unit deltas, and both are answered by `selfCountBoostOf`.
+const SELF_FOR_EACH_RE =
+  /^this creature gets? ([+-]\d+)\/([+-]\d+) for each (.+)$/i;
+
 const selfCountBoostOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
   const m = s.match(SELF_COUNT_BOOST_RE);
+  if (m) {
+    const count = parseCountPhrase(m[1]);
+    return count ? { count, alsoHost: /and enchanted creature each/i.test(s), perPower: 1, perToughness: 1 } : null;
+  }
+  const each = s.match(SELF_FOR_EACH_RE);
+  if (!each) return null;
+  const count = parseCountPhrase(each[3]);
+  return count ? { count, alsoHost: false, perPower: toNumber(each[1]), perToughness: toNumber(each[2]) } : null;
+};
+
+/**
+ * 0.8.0 S5 — the "for each <count>" tail of an ATTACH sentence ("Equipped
+ * creature gets +1/+1 for each land you control", Blackblade Reforged;
+ * "for each other enchantment on the battlefield", Ancestral Mask; "for each
+ * artifact and/or enchantment you control", All That Glitters; "for each
+ * color among permanents you control", Conqueror's Flail). Returns the parsed
+ * count, or null when the tail is not one this vocabulary can evaluate — in
+ * which case the sentence refuses whole, as every other "for each" does.
+ */
+const attachForEachOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  const m = s.match(/\bfor each (.+)$/i);
   if (!m) return null;
-  const count = parseCountPhrase(m[1]);
-  return count ? { count, alsoHost: /and enchanted creature each/i.test(s) } : null;
+  if (FOR_EACH_ATTACHED.test(s)) return null;
+  return parseCountPhrase(m[1]);
 };
 
 /**
@@ -1343,7 +1405,9 @@ const countFilterMatches = (card, word) => {
 };
 
 const matchesCount = (card, count) => {
-  if (count.filter && !countFilterMatches(card, count.filter)) return false;
+  if (Array.isArray(count.filter)) {
+    if (!count.filter.some(w => countFilterMatches(card, w))) return false;
+  } else if (count.filter && !countFilterMatches(card, count.filter)) return false;
   if (count.tapped === true && !card.tapped) return false;
   if (count.tapped === false && card.tapped) return false;
   if (count.attacking && card.attacking !== true) return false;
@@ -1397,12 +1461,26 @@ export const devotionOf = (cards, colorLetter) => {
     n + (String(c?.manaCost || '').match(re) || []).filter(s => !/\{[XYZ]\}/i.test(s)).length, 0);
 };
 
-export const evaluateCount = (count, state, side, { subjectSide = null } = {}) => {
+export const colorsAmong = (cards) => {
+  const seen = new Set();
+  (cards || []).forEach(c => {
+    const printed = Array.isArray(c?.colors) && c.colors.length > 0
+      ? c.colors
+      : (String(c?.manaCost || '').match(/[WUBRG]/g) || []);
+    printed.forEach(x => { if (/^[WUBRG]$/.test(x)) seen.add(x); });
+  });
+  return seen.size;
+};
+
+export const evaluateCount = (count, state, side, { subjectSide = null, selfId = null } = {}) => {
   if (!count || !state) return null;
   const own = side === 'player' ? 'player' : 'ai';
   if (count.metric === 'lifeTotal') return toNumber(own === 'player' ? state.playerLife : state.aiLife);
   if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
   if (count.metric === 'devotion') return devotionOf(state[`${own}Battlefield`], count.color);
+  if (count.metric === 'colorsAmong') return colorsAmong(state[`${own}Battlefield`]);
+  // "other <noun>" needs to know who is asking; without that it is not knowable.
+  if (count.excludeSelf && !selfId) return null;
   const ofSide = {
     you: own,
     opponent: own === 'player' ? 'ai' : 'player',
@@ -1415,7 +1493,7 @@ export const evaluateCount = (count, state, side, { subjectSide = null } = {}) =
   const zones = ofSide === 'all'
     ? [state[`player${zoneKey}`], state[`ai${zoneKey}`]]
     : [state[`${ofSide}${zoneKey}`]];
-  return countMatching(zones.flatMap(z => z || []), count);
+  return countMatching(zones.flatMap(z => z || []).filter(c => !count.excludeSelf || c.instanceId !== selfId), count);
 };
 
 // Self-reference: the printed name, the short name legendaries use ("Kagemaro,
@@ -1797,6 +1875,17 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(landsManaGrantServed)) return true;
   // 0.7.22 ZM — the graveyard land play, read by the land-play gates.
   if (staticClauses(card).some(graveyardLandPlayServed)) return true;
+  // 0.8.0 S6 — the top-of-library land play and the reveal/look statics
+  // beside it (Oracle of Mul Daya, Courser of Kruphix), read by the ghost
+  // hand and the land-play gates. Citadel's "play lands AND cast spells"
+  // sentence is not claimed here: its cast half is another arm's question.
+  if (staticClauses(card).some(s => (topLandPlayServed(s) && !/cast spells/i.test(s)) || topRevealedServed(s))) return true;
+  // 0.8.0 S7 — the untap-step statics, read by gameEngine's untap step.
+  if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s))) return true;
+  // 0.8.0 S5 — a count-scaled attach clause ("for each land you control"),
+  // asked by probe on a board where the count is non-zero — see
+  // attachClauseServed for why an empty board cannot answer this.
+  if (attachClauses(card).some(s => attachForEachOf(s) && attachClauseServed(s))) return true;
 
   // Anthem / lord / keyword grants read a SENTENCE, and match any creature,
   // so ask the patterns directly rather than probing with one bystander whose
@@ -1956,7 +2045,15 @@ export const attachClauseServed = (sentence) => {
     instanceId: '__probe_attach__', name: 'Probe Source', typeLine: 'Artifact — Equipment',
     rulesText: s, counters: 0, attachedTo: host.instanceId
   };
-  return grantsAnything(computeStatics({ playerBattlefield: [source, host], aiBattlefield: [] })
+  // 0.8.0 S5 — a count-scaled clause is probed on a board where the count is
+  // NON-ZERO (a coloured land, an artifact, an enchantment), or the probe
+  // would read "nothing granted" for a sentence the scan serves perfectly.
+  const extras = attachForEachOf(s) ? [
+    { instanceId: '__probe_land__', name: 'Probe Land', typeLine: 'Land — Forest', rulesText: '', counters: 0, colors: ['G'] },
+    { instanceId: '__probe_artifact__', name: 'Probe Artifact', typeLine: 'Artifact', rulesText: '', counters: 0, manaCost: '{1}{R}' },
+    { instanceId: '__probe_enchantment__', name: 'Probe Enchantment', typeLine: 'Enchantment', rulesText: '', counters: 0, manaCost: '{W}' }
+  ] : [];
+  return grantsAnything(computeStatics({ playerBattlefield: [source, host, ...extras], aiBattlefield: [] })
     .get(host.instanceId));
 };
 

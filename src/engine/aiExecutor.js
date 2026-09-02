@@ -24,7 +24,7 @@ import {
   getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
   getManaProduction
 } from '../services/rules';
-import { getExtraLandAllowance, canPlayLandsFromGraveyard } from '../services/triggers';
+import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield } from './mutations';
 import { modalTargetSpecs } from './abilities';
 import { replaceMutation } from './replacements';
@@ -422,7 +422,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
         canPlayLandsFromGraveyard(updated.aiBattlefield)
         ? (updated.aiGraveyard || []).find(c => c.instanceId === cardId && /\bland\b/i.test(String(c.typeLine || '')))
         : null;
-      const land = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard;
+      // 0.8.0 S6 — or the top card of the library, under Oracle of Mul Daya's
+      // grant. Only the top card; re-derived at removal like the graveyard one.
+      const libraryTop = (updated.aiLibrary || [])[0];
+      const fromTop = !updated.aiHand.some(c => c.instanceId === cardId) && !fromGraveyard &&
+        canPlayLandsFromTop(updated.aiBattlefield) && libraryTop?.instanceId === cardId &&
+        /\bland\b/i.test(String(libraryTop.typeLine || ''))
+        ? libraryTop : null;
+      const land = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard || fromTop;
       if (land) {
         // 0.7.20 ZD — plus this turn's one-shot allowance, the same sum the player's gate reads.
         const maxLands = 1 + getExtraLandAllowance(updated.aiBattlefield) + (updated.extraLandDrops?.ai || 0);
@@ -434,6 +441,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         } else {
           updated.aiHand = updated.aiHand.filter(c => c.instanceId !== cardId);
           if (fromGraveyard) updated.aiGraveyard = (updated.aiGraveyard || []).filter(c => c.instanceId !== cardId);
+          if (fromTop) updated.aiLibrary = (updated.aiLibrary || []).filter(c => c.instanceId !== cardId);
           // Route through the engine's single battlefield-entry path so AI
           // special lands run their auto-behavior (shock auto-pay, scry/
           // surveil, karoo bounce, tapped) + landfall/ETB. Splice logs in
