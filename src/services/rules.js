@@ -331,6 +331,9 @@ export const manaRestrictionAllows = (restriction, spell, source) => {
 
 export const getManaProduction = (card, ctx = {}) => {
   if (!card) return null;
+  // 0.8.1 — "its activated abilities can't be activated this turn" (Koma's
+  // first mode) covers mana abilities too (CR 605.1a).
+  if (card.activationLocked) return null;
   // 0.7.21 ZH — a transformed permanent produces exactly what its Aura grants:
   // Imprisoned in the Moon's "{T}: Add {C}", Song of the Dryads' Forest tap —
   // and nothing it used to print. Read off the statics map every solver
@@ -351,9 +354,14 @@ export const getManaProduction = (card, ctx = {}) => {
   const options = [];
 
   let lineIsSelfSac = false;   // set per oracle line, read by pushOption
+  // 0.8.1 — "{T}: Add {G} or {U}. This artifact deals 1 damage to you."
+  // (the Talismans, the pain lands): the damage is a rider on THAT line's
+  // options, stamped here so the tap plan can carry it and the appliers
+  // deal it. Reported live: a Talisman tapped for {G} and nobody paid.
+  let linePain = 0;
   const pushOption = (bundle, cost = 0, restriction = null) => {
     if (bundleTotal(bundle) > 0) {
-      options.push({ bundle, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}) });
+      options.push({ bundle, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(linePain > 0 ? { pain: linePain } : {}) });
     }
   };
 
@@ -396,6 +404,7 @@ export const getManaProduction = (card, ctx = {}) => {
     // is not an auto-tappable source.
     if (!/\{T\}/i.test(activation)) continue;
     if (!/^add\b/i.test(effect)) continue;
+    linePain = Number((effect.match(/\bthis (?:artifact|land|creature|permanent) deals (\d+) damage to you\b/i) || [])[1] || 0);
 
     // Activation cost: generic numerals are supported ({1},{T}: Signets);
     // colored pips or worded costs (Sacrifice/Pay/Discard/Exile) disqualify.
@@ -835,6 +844,9 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           name: source.card.name,
           produces: option.bundle,
           activationCost: option.cost,
+          // 0.8.1 — the pain rider, unless this mana was already floated (the
+          // float paid the damage when the source was tapped).
+          ...(option.pain && !preFloat ? { pain: option.pain } : {}),
           // 0.7.3 S5 — the appliers route a stamped entry through MOVE_CARD →
           // graveyard (so `dies` fires and the token dissolves) instead of
           // marking it tapped.

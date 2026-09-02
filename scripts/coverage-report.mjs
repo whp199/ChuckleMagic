@@ -441,6 +441,10 @@ const classify = (card, engine) => {
         Number.isFinite(engine.abilities.soleAnyTargetDamage?.(compiled[0])?.amount))) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    // 0.8.1 — an X-target spell (Curse of the Swine) emits only once the cast
+    // flow has collected its targets, so a target-less probe sees nothing;
+    // asked of the shape the cast flow reads (variableTargetSpec).
+    if (engine.abilities.variableTargetSpec?.(card)) return { bucket: 'spellExecutes', executable: true };
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -968,6 +972,9 @@ const classifyPerAbility = (card, engine) => {
       if (compiled.length === 1 && A.solePayGateShape?.(compiled[0])) {
         return { text, served: true, by: 'decision' };
       }
+      // 0.8.1 — the X-target session (Curse of the Swine), same reasoning as
+      // the card-level arm.
+      if (A.variableTargetSpec?.(card)) return { text, served: true, by: 'decision' };
     }
     if ((a.effects || []).some(e => e.kind === 'unparsed')) return { text, served: false, by: null };
     // AUDIT FIX 3 — a compiled trigger with NO event behind it can never fire,

@@ -1997,6 +1997,22 @@ const EFFECT_TEMPLATES = [
       ? { kind: 'unparsed' }
       : { kind: 'exileTarget', target: m[1].trim() }
   },
+  {
+    // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X targets
+    // chosen by the caster after X is paid; the stack item carries them all.
+    re: /^exile x target (creatures?|artifacts?|enchantments?|nonland permanents?|permanents?)\.?$/i,
+    build: (m) => ({ kind: 'exileTargets', amount: 'X', filter: m[1].trim().replace(/s$/, '') })
+  },
+  {
+    // "For each creature exiled this way, its controller creates a 2/2 green
+    // Boar creature token." The controllers are read at emission, before the
+    // exile is applied — and the token goes to each of them.
+    re: /^for each creature exiled this way, its controller creates (?:a|an) (.+?)\.?$/i,
+    build: (m) => {
+      const spec = parseTokenSpec(`create a ${m[1].trim()}`);
+      return spec && spec.kind !== 'unparsed' ? { kind: 'tokenPerExiledToController', spec } : { kind: 'unparsed' };
+    }
+  },
   // Back-reference to the target an earlier clause already chose — Dispatch
   // taps a creature, then exiles "that creature". Same targetId, so this is
   // just the same mutation without a fresh target.
@@ -2032,6 +2048,17 @@ const EFFECT_TEMPLATES = [
   // is a targeting restriction the target spec already applies; the verb is
   // the same.
   { re: /^(tap|untap) (?:another )?target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', untap: /untap/i.test(m[1]), target: m[2].trim() }) },
+  // 0.8.1 — "Its activated abilities can't be activated this turn" (Koma,
+  // Cosmos Serpent's first mode): aimed at the permanent the sentence before
+  // it tapped. A flag the activation gates read until cleanup.
+  { re: /^its activated abilities can'?t be activated this turn\.?$/i, build: () => ({ kind: 'lockActivations' }) },
+  // 0.8.1 — proliferate (Karn's Bastion, Cankerbloom's third mode,
+  // Thrummingbird, Yawgmoth): "choose any number of permanents and/or
+  // players, then give each another counter of each kind already there."
+  // The choice is the applier's: a card-pick over every permanent with
+  // counters for the player, a policy for the AI. Players' counters (poison)
+  // are not tracked by this engine, so only permanents are offered.
+  { re: /^proliferate\.?$/i, build: () => ({ kind: 'proliferate' }) },
 
   // Counterspells (0.3.3 U3). The registry has had an entry since 0.2.x, but
   // it is name-matched against a hard-coded list ('counterspell', 'cancel',
@@ -2297,11 +2324,15 @@ const EFFECT_TEMPLATES = [
   // grant lands on the resolving SOURCE, no target session involved — the
   // S7 self-reference/target distinction, applied to grants.
   {
-    re: /^this (?:creature|permanent) gains (.+?) until end of turn\.?$/i,
+    // 0.8.1 — and the NAME form, "Koma gains indestructible until end of
+    // turn": a capitalised subject that is not a target word is the card
+    // itself, checked against the source at emission (namesCard).
+    re: /^(?:[Tt]his (?:creature|permanent)|([A-Z][\w' ,-]*?)) gains (.+?) until end of turn\.?$/,
     build: (m) => {
-      const parsed = parseKeywordList(m[1]);
+      if (m[1] && /\b(target|creature|creatures|permanent|permanents|each|enchanted|equipped|player|opponent|it|they)\b/i.test(m[1])) return { kind: 'unparsed' };
+      const parsed = parseKeywordList(m[2]);
       return parsed
-        ? { kind: 'grantKeywordsSelf', keywords: parsed.keywords, protection: parsed.protection }
+        ? { kind: 'grantKeywordsSelf', keywords: parsed.keywords, protection: parsed.protection, ...(m[1] ? { on: m[1].trim() } : {}) }
         : { kind: 'unparsed' };
     }
   },
@@ -3258,6 +3289,19 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
  * graveyard. Rule 9 says a rung must not claim what it cannot execute; a
  * refusal the player can read beats a spell that eats itself.
  */
+/**
+ * 0.8.1 — a spell whose FIRST effect takes X targets ("Exile X target
+ * creatures", Curse of the Swine): { filter, action } for the cast flow to
+ * open an X-long target session once X is paid, or null.
+ */
+export const variableTargetSpec = (card) => {
+  const spells = compiledSpellEffects(card);
+  if (spells.length !== 1) return null;
+  const first = (spells[0].effects || [])[0];
+  if (!first || first.kind !== 'exileTargets' || first.amount !== 'X') return null;
+  return { filter: first.filter, action: 'exile' };
+};
+
 export const needsVariableTargets = (card) => {
   // 0.7.6 review — the SPELL's own text only. Reading the whole card refused
   // any PERMANENT whose ABILITY happens to say it: Perpetual Timepiece
@@ -4654,7 +4698,10 @@ const MODAL_HEAD_RE = /^choose (one|two|three|one or more|up to one|up to two)\s
 // line, which is why only the bare form existed; a modal ABILITY prints its
 // condition first, and the bullets that follow were being compiled as three
 // unrelated unreadable clauses.
-const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*,\s*choose (one|two|three|one or more|up to one|up to two)\s*[—–-]?\s*\.?$/i;
+// 0.8.1 — and the ACTIVATED form, "Sacrifice another Serpent: Choose one —"
+// (Koma, Cosmos Serpent): the separator is a colon, and the colon travels
+// on the condition so classifyModal reads a cost rather than a trigger.
+const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*([,:])\s*choose (one|two|three|one or more|up to one|up to two)\s*[—–-]?\s*\.?$/i;
 // Akroma's Will and Jeska's Will: "Choose one. If you control a commander as
 // you cast this spell, you may choose both instead."
 const MODAL_HEAD_COMMANDER_RE = /^choose (one|two)\.\s*if you control (?:a|your) commander[^.]*\.?$/i;
@@ -4687,8 +4734,8 @@ const groupModalClauses = (clauses) => {
       raw: [head, ...modes.map(m => `• ${m}`)].join('\n'),
       // 0.6.2 G4 — the condition the modes hang off, or null for a modal
       // spell (whose "condition" is simply being cast).
-      condition: asAbility ? asAbility[1].trim() : null,
-      choose: CHOOSE_COUNTS[matched[asAbility ? 2 : 1].toLowerCase()] ?? 1,
+      condition: asAbility ? `${asAbility[1].trim()}${asAbility[2] === ':' ? ':' : ''}` : null,
+      choose: CHOOSE_COUNTS[matched[asAbility ? 3 : 1].toLowerCase()] ?? 1,
       bothIfCommander: !!withCommander,
       modes
     });
@@ -6463,7 +6510,9 @@ export const activatableAbilities = (card) =>
   // 0.6.5 K1 — and it must not offer an ability the permanent has not reached.
   // A Class's level-3 activated ability is not activatable at level 1, and the
   // trigger rung's gate would not have covered this list.
-  compileAbilities(card)
+  // 0.8.1 — a permanent whose activated abilities are locked this turn
+  // (Koma's first mode) offers none.
+  (card?.activationLocked ? [] : compileAbilities(card))
     .filter(a => abilityIsLive(card, a))
     // 0.6.5 K3 — CR 716.2c, one band at a time.
     .filter(a => canLevelUp(card, a))
@@ -6527,7 +6576,7 @@ export const manaAbilities = (card) =>
 const TAP_FLOW_COSTS = new Set(['tap', 'mana']);
 
 export const orphanedManaAbilities = (card) =>
-  compileAbilities(card).filter(a =>
+  (card?.activationLocked ? [] : compileAbilities(card)).filter(a =>
     abilityIsLive(card, a) &&
     a.kind === 'mana' && (a.costs || []).some(c => !TAP_FLOW_COSTS.has(c.kind)));
 
@@ -6658,6 +6707,9 @@ const damageSourceSnapshot = (sourceCard) => sourceCard
 
 export const toMutations = (ability, ctx = {}) => {
   const { controller = 'player', sourceCard = null, targetId = null, state = null } = ctx;
+  // 0.8.1 — every target of a multi-target spell (Curse of the Swine's X
+  // creatures); single-target atoms keep reading `targetId`.
+  const targetIds = Array.isArray(ctx.targetIds) && ctx.targetIds.length > 0 ? ctx.targetIds : (targetId ? [targetId] : []);
   const opponent = controller === 'player' ? 'ai' : 'player';
   const out = [];
   // 0.7.19 — everything resolveXAmount may need, in one place, so every
@@ -7063,7 +7115,7 @@ export const toMutations = (ability, ctx = {}) => {
       // 0.7.4 T7 — the self grant: lands on the resolving source, silence
       // without one.
       case 'grantKeywordsSelf':
-        if (ctx.sourceCard?.instanceId) {
+        if (ctx.sourceCard?.instanceId && (!e.on || namesCard(e.on, ctx.sourceCard))) {
           out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], flags: e.keywords, protection: e.protection });
         }
         break;
@@ -7503,6 +7555,33 @@ export const toMutations = (ability, ctx = {}) => {
       case 'untapSelf':
         if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
         break;
+      case 'lockActivations':
+        if (targetId) out.push({ type: 'LOCK_ACTIVATIONS', cardId: targetId });
+        break;
+      case 'proliferate':
+        out.push({ type: 'PROLIFERATE', controller, sourceName: sourceCard?.name || null });
+        break;
+      case 'exileTargets':
+        targetIds.forEach(id => out.push({ type: 'MOVE_CARD', cardId: id, to: 'exile' }));
+        break;
+      case 'tokenPerExiledToController': {
+        if (!state) break;
+        const spec = e.spec;
+        targetIds.forEach(id => {
+          const side = (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player'
+            : (state.aiBattlefield || []).some(c => c.instanceId === id) ? 'ai' : null;
+          if (!side) return;
+          out.push({
+            type: 'CREATE_TOKEN', controller: side,
+            name: spec.name || `${spec.subtype} Token`,
+            typeLine: spec.typeLine || `Token Creature — ${spec.subtype}`,
+            power: spec.power, toughness: spec.toughness, color: spec.color, amount: 1,
+            rulesText: spec.rulesText || `${spec.power}/${spec.toughness} ${spec.color || ''} ${spec.subtype} creature token.`.replace(/\s+/g, ' '),
+            custom: true
+          });
+        });
+        break;
+      }
       case 'drawPerSelfCounter':
         if (!sourceCard?.instanceId || !namesCard(e.on, sourceCard)) break;
         out.push({ type: 'DRAW_PER_COUNTER', controller, cardId: sourceCard.instanceId, counterType: e.counterType, per: e.per ?? 1, sourceName: sourceCard.name });

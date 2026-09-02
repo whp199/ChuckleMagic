@@ -2119,11 +2119,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // first (the `modal` request, or the AI heuristic), then a chosen mode that
   // targets goes through the ordinary ask-flow by returning `handled: false`,
   // exactly as E7's targeted triggers do.
-  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+  // 0.8.1 — and a modal ACTIVATED ability (Koma, Cosmos Serpent's
+  // "Sacrifice another Serpent: Choose one —"): the stack item carries the
+  // compiled ability, so the same two steps serve it. Reported live: the
+  // enactor chose the mode for the player.
+  if ((card.isTrigger && card.originalCard && item.triggerContext?.eventType) ||
+      (card.isAbility && card.originalCard && card.ability)) {
     const original = card.originalCard;
-    const abilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
-      controller, subjectController: controller, subject: original, state
-    });
+    const abilities = card.isTrigger
+      ? matchTriggeredAbilities(original, item.triggerContext.eventType, {
+        controller, subjectController: controller, subject: original, state
+      })
+      : [card.ability];
     const modal = abilities.map(modalAbilityClause).find(Boolean);
     if (modal) {
       const specs = modalAbilityTargetSpecs(modal) || [];
@@ -3424,8 +3431,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       : compiledSpellEffects(card);
     if (spellAbilities.length > 0) {
       const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      // 0.8.1 — every target rides along for the X-target atoms (Curse of
+      // the Swine); single-target atoms still read `targetId`.
       const mutations = spellAbilities.flatMap(ability =>
-        toMutations(ability, { controller, sourceCard: card, targetId, state }));
+        toMutations(ability, { controller, sourceCard: card, targetId, targetIds: item.targetCardIds || null, state }));
       if (mutations.length > 0) {
         const popped = popStack(state);
         const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });

@@ -18,7 +18,7 @@ import TokenCreatorModal from './TokenCreatorModal';
 import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
 import { resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamageDealt, multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities } from '../engine/statics';
 import { effectiveTypeLine, collectReplacements } from '../engine/replacements';
@@ -26,7 +26,7 @@ import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, attachEquipment } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition} from '../engine/abilities';
 import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
@@ -1727,6 +1727,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       advanceModalTargeting(t, targetCard);
       return;
     }
+    if (t.multi) {
+      advanceMultiTargeting(t, targetCard);
+      return;
+    }
     const { card, isKicked } = t;
     executeCastSpell(card, isKicked, targetCard.instanceId);
   };
@@ -1796,6 +1800,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // permanent can't be chosen for two different modes of one spell.
       if (m.collected.some(t => t.targetId === targetCard.instanceId)) {
         notifyRule(`"${targetCard.name}" is already the target of another mode — choose a different permanent.`);
+        return;
+      }
+    } else if (targeting.multi) {
+      if (!targeting.multi.spec.legal(targetCard)) {
+        notifyRule(`"${targetCard.name}" isn't a legal target — ${targeting.card.name} targets ${targeting.multi.spec.hint}s.`);
+        return;
+      }
+      if (targeting.multi.collected.includes(targetCard.instanceId)) {
+        notifyRule(`"${targetCard.name}" is already a target — choose a different ${targeting.multi.spec.hint}.`);
         return;
       }
     } else if (targeting.abilityActivation) {
@@ -3520,6 +3533,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // scalar stays the first id for old readers.
     const chosenModes = !isCommander ? (card.chosenModes || null) : null;
     const modeTargets = chosenModes ? (card.modeTargets || []) : null;
+    // 0.8.1 — X targets collected after payment (Curse of the Swine).
+    const multiTargets = Array.isArray(card.multiTargets) ? card.multiTargets : null;
 
     // Explicit battlefield target (click-to-target removal) wins; otherwise
     // instants may target the top item of the stack (counterspell support).
@@ -3537,6 +3552,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const castCard = { ...card };
     delete castCard.chosenModes;
     delete castCard.modeTargets;
+    delete castCard.multiTargets;
     // 0.6.0 E12a review — the permission is SPENT by this cast. Dropping
     // it here is what keeps the resolved (or countered, or later dead)
     // card from carrying a free-cast stamp into the graveyard, where the
@@ -3567,12 +3583,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // resolution reads the mode off the stack item rather than guessing.
       card: isCommander ? card : { ...castCard, isKicked, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
       controller: 'player',
-      targetCardId: chosenModes ? (modeTargets[0]?.targetId ?? null) : targetCardId,
+      targetCardId: chosenModes ? (modeTargets[0]?.targetId ?? null) : (multiTargets ? (multiTargets[0] ?? null) : targetCardId),
       ...(chosenModes ? {
         chosenModes,
         modeTargets,
         targetCardIds: modeTargets.map(t => t.targetId).filter(Boolean)
       } : {}),
+      ...(multiTargets ? { targetCardIds: multiTargets } : {}),
       countered: false,
       // 0.7.9 X6 — flashback exiles the card on resolution (CR 702.34a). The
       // marker rides the STACK ITEM and never the card object, which is the
@@ -3623,6 +3640,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           sacrificeMutations.push(...consumed.map(t =>
             ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: 'player' })));
         }
+        // 0.8.1 — the pain riders (a Talisman tapped for a colour, a pain
+        // land): dealt through the same applier as any damage.
+        payment.tapPlan.filter(t => t.pain > 0).forEach(t => {
+          logs.push(`[Mana] "${t.name}" deals ${t.pain} damage to PLAYER.`);
+          sacrificeMutations.push({ type: 'CHANGE_LIFE', target: 'player', amount: -t.pain, isDamage: true,
+            sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: 'player' });
+        });
       }
 
       if (isCommander) {
@@ -4171,8 +4195,51 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0, paymentSolution);
       return;
     }
+    // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X is known
+    // only now, so the targets are collected here, X of them, and the cast
+    // completes with the payment still unapplied (Esc cancels cleanly).
+    const multi = !isCommander ? variableTargetSpec(card) : null;
+    if (multi) {
+      const count = Math.max(0, Number(xValue) || 0);
+      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue, exileOnResolve: !!manaPayment.exileOnResolve };
+      if (count === 0) {
+        castWithPayment({ ...card, multiTargets: [] }, pendingCast);
+        return;
+      }
+      const spec = multiTargetSpecFor(multi.filter);
+      setTargeting({ card, isKicked, multi: { count, collected: [], spec, pendingCast } });
+      toast(`${card.name}: choose ${count} ${spec.hint}${count === 1 ? '' : 's'} — click them one at a time (1/${count}).`, 'info');
+      return;
+    }
     castWithPayment(card, { isKicked, isCommander, payment: paymentSolution, cost, xValue, explicitTargetId,
       exileOnResolve: !!manaPayment.exileOnResolve });
+  };
+
+  // 0.8.1 — the legality of one click in an X-target session, by the printed
+  // noun. Read through the derived type line, so a Vehicle crewed into a
+  // creature counts and an Imprisoned land does not.
+  const multiTargetSpecFor = (filter) => {
+    const f = String(filter || 'permanent').toLowerCase();
+    const has = (c, word) => new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, computeStatics(gameStateRef.current || gameState)));
+    const legal = f === 'nonland permanent' ? (c) => !has(c, 'land')
+      : f === 'permanent' ? () => true
+        : (c) => has(c, f);
+    return { hint: f, legal };
+  };
+
+  // One accepted target in an X-target session (Curse of the Swine). Appends
+  // the id; either re-arms for the next or finishes the cast with every
+  // target riding the card into the stack item's `targetCardIds`.
+  const advanceMultiTargeting = (t, targetCard) => {
+    const m = t.multi;
+    const collected = [...m.collected, targetCard.instanceId];
+    if (collected.length < m.count) {
+      setTargeting({ ...t, multi: { ...m, collected } });
+      toast(`${t.card.name}: choose a ${m.spec.hint} (${collected.length + 1}/${m.count}).`, 'info');
+      return;
+    }
+    setTargeting(null);
+    castWithPayment({ ...t.card, multiTargets: collected }, m.pendingCast);
   };
 
   // --- Activated abilities (0.3.0 R2) -------------------------------------
@@ -4187,6 +4254,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // any, goes through the mana path like any land's.
     if (!sandboxMode && hasLostAllAbilities(computeStatics(gameStateRef.current || gameState), card)) {
       notifyRule(`"${card.name}" has lost all its abilities.`);
+      return;
+    }
+    // 0.8.1 — "its activated abilities can't be activated this turn" (Koma).
+    if (!sandboxMode && card.activationLocked) {
+      notifyRule(`"${card.name}"'s activated abilities can't be activated this turn.`);
       return;
     }
     // 0.4.2 Y1c — orphaned mana abilities are offered here and ONLY here.
@@ -5038,7 +5110,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // creature…", Hostage Taker-class) let the PLAYER pick the target through
     // the click-to-target flow before the enactor resolves — the chosen
     // targetCardId rides on the stack item into the enactor prompt.
-    if (!skipTargeting && !seatAuto && itemToResolve.isTrigger && itemToResolve.controller === 'player' && !itemToResolve.targetCardId &&
+    if (!skipTargeting && !seatAuto && (itemToResolve.isTrigger || (itemToResolve.isAbility && Array.isArray(itemToResolve.chosenModes))) &&
+        itemToResolve.controller === 'player' && !itemToResolve.targetCardId &&
         // 0.6.2 G4 — a modal ability whose chosen mode targets. The engine
         // already decided that by returning `handled: false`; the text scan
         // below cannot see it, because the mode lives in a bullet and may
@@ -5223,12 +5296,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         c.instanceId === cardId ? { ...c, tapped: isNowTapped, floatingFrom: newFloatingFrom || undefined } : c
       );
 
-      return {
+      const next = {
         ...prev,
         [fieldKey]: updatedField,
         [`${side}ManaPool`]: newManaPool,
         logHistory: [...prev.logHistory, `${side.toUpperCase()} ${isNowTapped ? 'taps' : 'untaps'} "${card.name}"${manaNote}`]
       };
+      // 0.8.1 — a floated colour only a painful option produces (a Talisman's
+      // {G}, Yavimaya Coast's {U}) costs the damage at the tap.
+      const floated = newFloatingFrom && isNowTapped
+        ? MANA_COLORS.find(color => (newFloatingFrom[color] || 0) > 0) : null;
+      const pain = floated ? painForFloatedColor(production?.options, floated) : 0;
+      if (pain > 0) {
+        return applyMutations(
+          { ...next, logHistory: [...next.logHistory, `[Mana] "${card.name}" deals ${pain} damage to ${side.toUpperCase()}.`] },
+          [{ type: 'CHANGE_LIFE', target: side, amount: -pain, isDamage: true,
+            sourceCard: { name: card.name, typeLine: card.typeLine || '', instanceId: card.instanceId }, sourceSide: side }],
+          side, { tokensData });
+      }
+      return next;
     });
   };
 

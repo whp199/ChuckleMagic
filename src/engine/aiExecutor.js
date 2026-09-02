@@ -25,7 +25,7 @@ import {
   getManaProduction
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, enterBattlefield } from './mutations';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
 import { modalTargetSpecs } from './abilities';
 import { replaceMutation } from './replacements';
 import { emitEvent, pushSpellToStack } from './events';
@@ -104,6 +104,16 @@ export const applyAiAction = (state, action, ctx = {}) => {
             [action.addMana]: (updated.aiManaPool[action.addMana] || 0) + added
           };
           logs.push(`AI taps "${land.name}" and floats ${`{${action.addMana}}`.repeat(added)} mana.`);
+          // 0.8.1 — a colour only a painful option produces costs the damage now.
+          const pain = painForFloatedColor(production?.options, action.addMana);
+          if (pain > 0) {
+            const currentLogs = logs.splice(0, logs.length);
+            updated = applyMutations({ ...updated, logHistory: [...currentLogs, `[Mana] "${land.name}" deals ${pain} damage to AI.`] },
+              [{ type: 'CHANGE_LIFE', target: 'ai', amount: -pain, isDamage: true, sourceCard: { name: land.name, typeLine: land.typeLine || '', instanceId: land.instanceId }, sourceSide: 'ai' }],
+              'ai', { tokensData });
+            logs.push(...updated.logHistory);
+            updated.logHistory = [];
+          }
         } else {
           logs.push(`AI taps "${land.name}".`);
         }
@@ -280,7 +290,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // wait for the stack push below, so their dies triggers sit ABOVE
           // the spell (CR 601.2h) — the exact ordering the player's
           // castWithPayment already keeps.
-          pendingCostSacrifices = payment.tapPlan.filter(t => t.sacrifice);
+          // 0.8.1 — and the pain riders; the applier handles both.
+          pendingCostSacrifices = payment.tapPlan.filter(t => t.sacrifice || t.pain);
         }
 
         if (fromZone === 'aiHand') {

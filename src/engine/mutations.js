@@ -1455,6 +1455,85 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // 0.8.0 S10 — "draw a card for each burden counter on The One Ring":
         // the tally is read HERE, after the ADD_COUNTER the same ability
         // emitted just before it has been applied.
+        // 0.8.1 — "Its activated abilities can't be activated this turn"
+        // (Koma, Cosmos Serpent's first mode). A flag every activation gate
+        // reads — activatableAbilities, the mana solver, the validator — and
+        // the cleanup step strips (UNTIL_EOT_FLAGS).
+        // 0.8.1 — proliferate. The AI's policy: every permanent it controls
+        // that has counters, and every opponent's permanent whose counters
+        // are all the kind that hurts (-1/-1, stun, finality). The player is
+        // asked through the card-pick channel, min 0, over every permanent
+        // with counters on either battlefield; a pick already open falls
+        // back to the policy rather than clobbering it (the Esix rule).
+        case 'PROLIFERATE': {
+          const who = mut.controller || controller;
+          const name = mut.sourceName || resolvingCard?.name || 'Proliferate';
+          const hasCounters = (c) => Object.values(normalizeCounters(c)).some(n => n > 0);
+          const own = (updated[fieldKeyFor(who)] || []).filter(hasCounters);
+          const theirs = (updated[fieldKeyFor(who === 'player' ? 'ai' : 'player')] || []).filter(hasCounters);
+          const harmful = (c) => Object.entries(normalizeCounters(c)).every(([k, n]) => n === 0 || /^-\d+\/-\d+$|^(stun|finality|shield-breaking)$/i.test(k));
+          const policy = [...own, ...theirs.filter(harmful)].map(c => c.instanceId);
+          const proliferateIds = (ids) => {
+            const inner = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+              [{ type: 'PROLIFERATE_PICKED', cardIds: ids, sourceName: name }], who, { ...ctx, resolvingCard: null });
+            updated = inner;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          };
+          if (own.length + theirs.length === 0) {
+            logs.push(`"${name}": no permanent has counters — proliferate does nothing.`);
+            break;
+          }
+          if (who === 'ai' || updated.pendingCardPick) {
+            if (policy.length === 0) { logs.push(`"${name}": ${who.toUpperCase()} proliferates nothing.`); break; }
+            proliferateIds(policy);
+            break;
+          }
+          const candidates = [...own, ...theirs];
+          updated.pendingCardPick = {
+            type: 'cardPick', zone: 'playerBattlefield', zones: ['playerBattlefield', 'aiBattlefield'],
+            candidateIds: candidates.map(c => c.instanceId), count: candidates.length, min: 0,
+            action: 'proliferate', pickId: generateInstanceId('prolif'),
+            label: 'proliferate — choose any number of permanents to give another counter of each kind they already have',
+            sourceCardName: name
+          };
+          logs.push(`"${name}": PLAYER chooses what to proliferate.`);
+          break;
+        }
+
+        case 'PROLIFERATE_PICKED': {
+          const ids = new Set(mut.cardIds || []);
+          if (ids.size === 0) break;
+          const grown = [];
+          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (!ids.has(c.instanceId)) return c;
+              const counters = { ...normalizeCounters(c) };
+              const kinds = Object.keys(counters).filter(k => counters[k] > 0);
+              if (kinds.length === 0) return c;
+              kinds.forEach(k => { counters[k] += 1; });
+              grown.push(`"${c.name}" (${kinds.join(', ')})`);
+              return { ...c, counters };
+            });
+          }
+          if (grown.length > 0) logs.push(`${mut.sourceName ? `"${mut.sourceName}": ` : ''}proliferate — ${grown.join(', ')}.`);
+          break;
+        }
+
+        case 'LOCK_ACTIVATIONS': {
+          if (!mut.cardId) break;
+          let hitName = null;
+          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId !== mut.cardId) return c;
+              hitName = c.name;
+              return { ...c, activationLocked: true };
+            });
+          }
+          if (hitName) logs.push(`"${hitName}"'s activated abilities can't be activated this turn.`);
+          break;
+        }
+
         case 'DRAW_PER_COUNTER': {
           const who = mut.controller || controller;
           const name = mut.sourceName || resolvingCard?.name || 'This ability';
@@ -2605,13 +2684,28 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
  */
 export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   const sacs = (tapPlan || []).filter(t => t.sacrifice);
-  if (sacs.length === 0) return state;
-  const withLog = {
-    ...state,
-    logHistory: [...(state.logHistory || []),
-      `[Mana] ${side.toUpperCase()} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`]
-  };
-  return applyMutations(withLog,
-    sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side })),
-    side, ctx);
+  // 0.8.1 — and the PAIN riders (Talismans, pain lands): one damage per
+  // tapped source whose chosen option carries it, through CHANGE_LIFE so the
+  // damage-replacement layer sees it like any other damage.
+  const pains = (tapPlan || []).filter(t => t.pain > 0);
+  if (sacs.length === 0 && pains.length === 0) return state;
+  const logs = [...(state.logHistory || [])];
+  if (sacs.length > 0) logs.push(`[Mana] ${side.toUpperCase()} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);
+  pains.forEach(t => logs.push(`[Mana] "${t.name}" deals ${t.pain} damage to ${side.toUpperCase()}.`));
+  return applyMutations({ ...state, logHistory: logs }, [
+    ...sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side })),
+    ...pains.map(t => ({ type: 'CHANGE_LIFE', target: side, amount: -t.pain, isDamage: true,
+      sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: side }))
+  ], side, ctx);
+};
+
+/**
+ * 0.8.1 — the pain a floated colour costs: the smallest pain among the free
+ * options that produce it, or 0 when a painless option does. Shared by the
+ * AI's TAP_CARD float and the player's click-to-tap.
+ */
+export const painForFloatedColor = (options, color) => {
+  const producing = (options || []).filter(o => !o.cost && !o.sacrifice && (o.bundle?.[color] || 0) > 0);
+  if (producing.length === 0 || producing.some(o => !o.pain)) return 0;
+  return Math.min(...producing.map(o => o.pain));
 };

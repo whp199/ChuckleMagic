@@ -343,6 +343,10 @@ export const validateAiAction = (state, action) => {
       if (hasLostAllAbilities(computeStatics(state), found.card)) {
         return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}" has lost all its abilities.`, action };
       }
+      // 0.8.1 — "its activated abilities can't be activated this turn".
+      if (found.card.activationLocked) {
+        return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s activated abilities can't be activated this turn.`, action };
+      }
       // The anti-cheat property: the ability is re-derived from the card's own
       // oracle text. The model picks an id from that list — it can never
       // describe an ability, a cost, or an effect of its own invention.
@@ -668,6 +672,14 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      discard request. Handed to a model it would be a
       //                      draw of unknowable size, and the compiled rung
       //                      already serves every printing of the clause.
+      //   PROLIFERATE        added by 0.8.1 (Karn's Bastion, Cankerbloom). The
+      //   PROLIFERATE_PICKED  compiled atom's own hand-off: the applier asks the
+      //                      player or applies the AI's policy; a model naming
+      //                      either would be growing any counter it liked.
+      //   LOCK_ACTIVATIONS   added by 0.8.1 for Koma, Cosmos Serpent's first
+      //                      mode. A restriction the compiled mode places on
+      //                      the permanent it just tapped; a model naming it
+      //                      would be shutting off any permanent it liked.
       //   DRAW_PER_COUNTER   added by 0.8.0 S10 for The One Ring, on
       //                      DRAW_PER_DISCARDED_TYPES' reasoning: its count is
       //                      a tally the applier reads off the live permanent,

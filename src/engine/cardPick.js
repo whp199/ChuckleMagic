@@ -47,6 +47,12 @@ export const CHOICE_ACTIONS = {
   grantCastWindow: {
     from: ['Graveyard'],
     verb: 'castable from the graveyard this turn'
+  },
+  // 0.8.1 — proliferate's pick: every chosen permanent gets another counter
+  // of each kind it already has. Battlefields only, both sides.
+  proliferate: {
+    from: ['Battlefield'],
+    verb: 'given another counter of each kind'
   }
 };
 
@@ -100,6 +106,10 @@ export const pickActionMutations = (action, picked, { controller = 'player', tap
       return ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'graveyard' }));
     case 'grantCastWindow':
       return ids.map(cardId => ({ type: 'GRANT_CAST_WINDOW', cardId, controller }));
+    case 'proliferate':
+      // One mutation for the whole pick: the applier reads each card's live
+      // counters, which an id list here cannot carry.
+      return ids.length > 0 ? [{ type: 'PROLIFERATE_PICKED', cardIds: ids }] : [];
     default:
       // An action nobody serves emits nothing rather than guessing at one —
       // architecture rule 9. The caller reports the refusal.
