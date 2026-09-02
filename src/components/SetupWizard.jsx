@@ -5,8 +5,8 @@ import { setAiConfig, getSavedAiConfig, OPENROUTER_BASE_URL, DEFAULT_GEMINI_MODE
 // A short curated list shown before "show all models"
 // Verified against the live OpenRouter model list — every id here resolves.
 const OPENROUTER_SHORTLIST = [
-  { id: 'google/gemini-3.7-flash', note: 'Fast, cheap, great default' },
-  { id: 'google/gemini-3.6-flash', note: 'The previous default' },
+  { id: 'google/gemini-3.8-flash', note: 'Fast, capable, the default' },
+  { id: 'google/gemini-3.7-flash', note: 'The previous default, half the price' },
   { id: 'moonshotai/kimi-k3', note: 'Strong reasoning' },
   { id: 'deepseek/deepseek-v4-flash', note: 'Fast and inexpensive' },
   { id: 'anthropic/claude-sonnet-5', note: 'Excellent strategist' },

@@ -18,7 +18,12 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-3.7-flash';
 // 0.4.2: 3.7-flash is half 3.6's price (0.375/1.875 per M vs 0.75/3.75),
 // same 1M context, and is what this project now tests against. Verified on
 // the live OpenRouter model list.
-export const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.7-flash';
+// 0.8.5 (user call, 2026-09-02): the OpenRouter default moves to 3.8-flash
+// (0.75/3.75 per M — 3.6's price again, twice 3.7's — same 1M context;
+// verified on the live OpenRouter model list the day it was set). The
+// direct-Gemini default above stays on 3.7 until asked; a saved `ai_model`
+// is never overridden by a default change.
+export const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.8-flash';
 
 /**
  * config shape: {

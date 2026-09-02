@@ -3510,7 +3510,7 @@ habits catch what tests don't:**
    **Test against a live model, not Practice Mode.** Practice Mode is a
    scripted opponent and no longer represents how the app is used — the
    log-clobber bug in §2f is only visible when a real model takes seconds to
-   answer. `google/gemini-3.7-flash` is the default and costs fractions of a
+   answer. `google/gemini-3.8-flash` is the default (3.7 until 0.8.5) and costs fractions of a
    cent per game.
 
 ### Driving a game since 0.4.0
