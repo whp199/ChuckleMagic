@@ -28,8 +28,13 @@
 // Every oracle string is real Scryfall text except the one "Enchant opponent"
 // Aura, which no printed card in the cache says: it exercises the audience
 // rule on the compiler's own vocabulary (auras.js reads `enchant opponent`).
-// Fixtures are hand-built (§11.5); the shared `aim-seats` / `choose-player`
-// fixtures of 3C / 3D land in the same wave and are wired by the integrator.
+// Fixtures are hand-built (§11.5). The two SHARED fixtures of this wave are
+// imported here, as the plan says (§0.4 M17, M18; Appendix C): 3C's
+// `aim-seats.fixture.js` — its expected lists ARE the `aimSeats` contract,
+// the opponents in cyclic turn order after the controller, never a threat
+// ranking — and 3D's `choose-player.fixture.js`, the `CHOOSE_PLAYER` carrier
+// exactly as the compiler emits it. Both files are byte-for-byte copies of
+// the owning step's, so the merge is clean and a divergence fails HERE.
 //
 // DEVIATIONS FROM THE PLAN'S TEXT, recorded on purpose (§12 step 3E):
 //   · Burning-Rune Demon's "an opponent chooses" for a HUMAN controller does
@@ -52,6 +57,31 @@
 //     `resumeKey` (`CHOOSE_PLAYER_KEY`); the compiler's key rides
 //     `payload.innerResumeKey`, and `payload.rest` is applied by the applier's
 //     resumer — never by the compiler's (which is handed `rest: []`).
+//   · Burning-Rune Demon's deciding seat takes ITS OWN arm — a modal when it
+//     is the human, the lower-mana-value policy inline when it is an AI seat
+//     (§9.3: "then that seat's arm"; the wave-1 1E rule that a seat's KIND
+//     picks its arm, never its id — PROJECT_STATE §2aj rule 1). The one
+//     two-seat game this reaches is the 0.8.0 AI-vs-AI harness (the player
+//     chair AI-played, `player_seat_ai`): the AI-controlled trigger's split
+//     used to open the human's `chooseOne`, which the table's auto-answer
+//     took at option 0 — the HIGHER mana value to the AI's hand; it now
+//     decides inline — the LOWER, the adversarial choice the policy has
+//     always made when the AI decides. A human decider is asked exactly as
+//     before, so the human game is unchanged; `burning-rune-split.json` is
+//     not in `drive-scenario.list`, so the deterministic log diff is
+//     unchanged; driven by hand with the chair AI-played, its hand receives
+//     Bloodgift Demon (5) where it received Archon of Cruelty (8). Pinned.
+//   · An answer to a `choosePlayer` that names a seat which LEFT while the
+//     choice was open is not honoured and never falls to the policy for the
+//     human: the choice is made again over the live candidates (re-parked
+//     at two or more, the sole one taken, none refusing / applying the
+//     batch's rest), and `dropRequestsFor` prunes the departed seat from
+//     `among` the moment it leaves (§0.4 R14).
+//   · A resolver re-entered while the SAME item's `choosePlayer` is open (a
+//     loop that does not park on the slot) decides and consumes nothing —
+//     the parked state comes back unchanged; another item's open choice
+//     still takes the policy (the Esix rule). Tabletop's `pendingDecisionOf`
+//     and `isSafeToSave` read the slot (one token each, 3A's file).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -74,15 +104,19 @@ import { resolveScriptedItem, legalTargetsForSpec } from '../resolution';
 import { applyMutations, applyTapPlanSacrifices, CHOOSE_PLAYER_KEY } from '../mutations';
 import { poolFor } from '../cardPick';
 import { matchEffect } from '../effects';
-import { resumeRequest } from '../requests';
-import { registerResumer, unregisterResumer } from '../resumers';
+import { resumeRequest, dropRequestsFor } from '../requests';
+import { registerResumer, unregisterResumer, resumerFor } from '../resumers';
+import { swapSeats, viewFor } from '../mirror';
 import { fireTriggers } from '../../services/triggers';
 import { aimSeats, aimOrder, aimFieldKeys } from '../polarity';
 import { attachAuraOnResolve, enchantAudience } from '../auras';
 import { emitEvent } from '../events';
 import { compileAbilities } from '../abilities';
 import { turnOrdinal } from '../phases';
-import { DEFAULT_SEATS } from '../seats';
+import { DEFAULT_SEATS, parseZoneKey } from '../seats';
+// The two shared fixtures of the wave (3C's and 3D's, copied verbatim).
+import { aimSeatsCases } from './aim-seats.fixture';
+import { CHOOSE_PLAYER_MUTATION, choosePlayerState, choosePlayerRequestOf } from './choose-player.fixture';
 
 // ───────────────────────────────────────────────────────────────── fixtures
 
@@ -946,32 +980,36 @@ describe('3E — the CHOOSE_PLAYER pseudo-mutation: the human parks with the res
 
 // ═══════════════════════════════════════════════════════════ aimSeats
 
-describe('3E — aimSeats: live seats in the aim order; aimOrder / aimFieldKeys are its two-seat readings', () => {
-  const harm = [{ kind: 'destroy', target: 'creature' }];
-  const gift = [{ kind: 'targetGrant', keywords: ['double strike'], target: 'creature' }];
-  const s = () => withEliminated(fourSeatState({
-    aiBattlefield: [creature('ai', 'Bear')],
-    ai2Battlefield: [creature('ai2', 'Dragon', { power: '6', toughness: '6' }), creature('ai2', 'Wyrm', { power: '5', toughness: '5' })],
-    ai3Battlefield: [creature('ai3', 'Titan', { power: '9', toughness: '9' })]
-  }), 'ai3');
-
-  it('harm: the opponents first, the largest live board leading, then the controller; the eliminated seat absent', () => {
-    expect(aimSeats(null, harm, 'player', s())).toEqual(['ai2', 'ai', 'player']);
+describe('3E — aimSeats: the shared 3C/3E contract (aim-seats.fixture.js), pinned from the producer\'s end', () => {
+  // 3C's fixture lists ARE the contract (§0.4 M17): the opponents in cyclic
+  // turn order after the controller (`opponentsOf`), the controller first
+  // for a GIFT, a printed restriction outranking the polarity, an eliminated
+  // seat absent; at two seats and on a seatless probe state exactly
+  // `aimFieldKeys`. A threat RANKING is not part of it — dummyAi takes the
+  // whole list and its veto decides; an arm that wants the biggest threat
+  // first asks `chooseOpponent` (the `opponentsByPreference` arms above do).
+  it.each(aimSeatsCases().map(c => [c.name, c]))('%s', (_name, c) => {
+    expect(aimSeats(c.spec, c.effects, c.controller, c.state)).toEqual(c.expected);
   });
-  it('gift: the controller first', () => {
-    expect(aimSeats(null, gift, 'player', s())).toEqual(['player', 'ai2', 'ai']);
+  it('at two seats it is exactly aimFieldKeys, read through parseZoneKey', () => {
+    for (const c of aimSeatsCases().filter(c => c.twoSeat)) {
+      expect(aimFieldKeys(c.spec, c.effects, c.controller).map(k => parseZoneKey(k).seat)).toEqual(c.expected);
+    }
   });
-  it('printed restrictions are rules', () => {
-    expect(aimSeats({ opponentOnly: true }, gift, 'player', s())).toEqual(['ai2', 'ai']);
-    expect(aimSeats({ ownSideOnly: true }, harm, 'ai2', s())).toEqual(['ai2']);
-    expect(aimSeats(null, harm, 'ai2', s())).toEqual(['ai', 'player', 'ai2']);
-  });
-  it('two seats, and no state at all, read exactly aimOrder', () => {
-    expect(aimSeats(null, harm, 'player', twoSeatState())).toEqual(['ai', 'player']);
-    expect(aimSeats(null, harm, 'ai', null)).toEqual(['player', 'ai']);
+  it('the ranking an earlier pin codified is NOT the contract: the largest board does not lead — turn order does', () => {
+    const harm = [{ kind: 'destroy', target: 'creature' }];
+    const gift = [{ kind: 'targetGrant', keywords: ['double strike'], target: 'creature' }];
+    const s = withEliminated(fourSeatState({
+      aiBattlefield: [creature('ai', 'Bear')],
+      ai2Battlefield: [creature('ai2', 'Dragon', { power: '6', toughness: '6' }), creature('ai2', 'Wyrm', { power: '5', toughness: '5' })],
+      ai3Battlefield: [creature('ai3', 'Titan', { power: '9', toughness: '9' })]
+    }), 'ai3');
+    expect(aimSeats(null, harm, 'player', s)).toEqual(['ai', 'ai2', 'player']);
+    expect(aimSeats(null, gift, 'player', s)).toEqual(['player', 'ai', 'ai2']);
+    expect(aimSeats(null, harm, 'ai2', s)).toEqual(['player', 'ai', 'ai2']);
+    expect(aimFieldKeys({ opponentOnly: true }, harm, 'player', s)).toEqual(['aiBattlefield', 'ai2Battlefield']);
     expect(aimOrder(null, gift, 'ai')).toEqual(['ai', 'player']);
-    expect(aimFieldKeys(null, harm, 'player')).toEqual(['aiBattlefield', 'playerBattlefield']);
-    expect(aimFieldKeys({ opponentOnly: true }, harm, 'player', s())).toEqual(['ai2Battlefield', 'aiBattlefield']);
+    expect(aimOrder(null, harm, 'ai')).toEqual(['player', 'ai']);
   });
 });
 
@@ -1446,5 +1484,251 @@ describe("3E — the rung resumer says when the stamped item waits for the table
     const resumed = resumeRequest(parkedRes.state, parkedRes.state.pendingPlayerChoice, 'ai2', {});
     expect(resumed.state.stack).toEqual([]);
     expect(log(resumed)).not.toMatch(/next pass/);
+  });
+});
+
+// ═══════════════ the shared CHOOSE_PLAYER fixture (3D's carrier through the applier)
+
+describe("3E — 3D's CHOOSE_PLAYER carrier (choose-player.fixture.js) through the applier", () => {
+  // 3D's `abilityTriggers.js` registers the real 'compiledAudience' resumer
+  // at load; this branch has none, so a stub stands in for the duration of
+  // the block and whatever was registered before is put back afterwards.
+  const INNER = CHOOSE_PLAYER_MUTATION.resumeKey;
+  let previous = null;
+  beforeEach(() => {
+    previous = resumerFor(INNER);
+    registerResumer(INNER, (request, ctx) => ({
+      decide: () => null,
+      settle: (state, answers) => applyMutations(
+        { ...state, logHistory: [...state.logHistory, `[test] ${request.sourceCardName}: ${answers[0].answer} chosen (rest seen: ${(request.payload.rest || []).length})`] },
+        [{ type: 'CHANGE_LIFE', target: answers[0].answer, amount: -1 }], request.controller, ctx || {})
+    }));
+  });
+  afterEach(() => { if (previous) registerResumer(INNER, previous); else unregisterResumer(INNER); });
+  const gain = { type: 'CHANGE_LIFE', target: 'player', amount: 3 };
+
+  it("the fixture mutation, emitted for the human, parks 3D's request shape under the applier's key with the rest of the batch", () => {
+    expect(INNER).toBe('compiledAudience');
+    const s = applyMutations(choosePlayerState(), [CHOOSE_PLAYER_MUTATION, gain], 'player', {});
+    expect(s.playerLife).toBe(40);
+    // `choosePlayerRequestOf` is the shape 3D codes against. The applier's
+    // parked request differs in exactly two fields, and this pin says so
+    // (Appendix C's `resumeKey: 'compiledAudience'` on the PARKED request is
+    // amended by it): `resumeKey` is the applier's own (`CHOOSE_PLAYER_KEY`)
+    // and the compiler's key rides `payload.innerResumeKey`. Everything
+    // else — `who`, `audience`, the empty continuation, `among`, `purpose`,
+    // `sourceCardName`, `prompt`, `payload.atom/atoms/ctx` — is 3D's.
+    const expected = choosePlayerRequestOf(CHOOSE_PLAYER_MUTATION, [gain]);
+    expect(s.pendingPlayerChoice).toEqual({
+      ...expected,
+      resumeKey: CHOOSE_PLAYER_KEY,
+      payload: { ...expected.payload, innerResumeKey: INNER }
+    });
+    expect(expected.resumeKey).toBe(INNER);
+    expect(s.logHistory).toEqual(['"Probe Discard": PLAYER chooses a player.']);
+  });
+
+  it('the parked request survives JSON and the transposition; a view built for ai2 reads the candidates swapped', () => {
+    const s = applyMutations(choosePlayerState(), [CHOOSE_PLAYER_MUTATION, gain], 'player', {});
+    const parked = s.pendingPlayerChoice;
+    expect(JSON.parse(JSON.stringify(parked))).toEqual(parked);
+    expect(swapSeats(swapSeats(s, 'player', 'ai2'), 'player', 'ai2').pendingPlayerChoice).toEqual(parked);
+    expect(viewFor(s, 'ai2').pendingPlayerChoice).toMatchObject({ controller: 'player', who: 'player', among: ['ai2', 'ai', 'ai3'] });
+  });
+
+  it("answered 'ai2': the inner resumer sees the choice and an EMPTY rest; the applier applies the rest once", () => {
+    const s = applyMutations(choosePlayerState(), [CHOOSE_PLAYER_MUTATION, gain], 'player', {});
+    const resumed = resumeRequest(s, s.pendingPlayerChoice, 'ai2', {});
+    expect(resumed.request).toBeNull();
+    expect(resumed.state.pendingPlayerChoice).toBeNull();
+    expect(resumed.state.ai2Life).toBe(39);
+    expect(resumed.state.playerLife).toBe(43);
+    expect(resumed.state.logHistory).toContain('[test] Probe Discard: ai2 chosen (rest seen: 0)');
+  });
+});
+
+// ═══════════════ a seat that leaves while a choice is open (§0.4 R14)
+
+describe('3E — an answer naming a seat that LEFT while the choice was open is made again — never by policy for the human', () => {
+  const libs = { aiLibrary: filler('ai', 5), ai2Library: filler('ai2', 5), ai3Library: filler('ai3', 5) };
+  const parkGonti = (over = {}) => resolve(fourSeatState({ ...libs, ...over }), trigger(gonti('player'), 'player', 'etb')).state;
+  const leave = (state, seat) => dropRequestsFor(withEliminated(state, seat), seat);
+
+  // The applier's carrier needs an inner resumer; a stub, scoped to the block.
+  const INNER = 'testStaleInner';
+  beforeEach(() => registerResumer(INNER, (request, ctx) => ({
+    decide: () => null,
+    settle: (state, answers) => applyMutations(state, [{ type: 'CHANGE_LIFE', target: answers[0].answer, amount: -2 }], request.controller, ctx || {})
+  })));
+  afterEach(() => unregisterResumer(INNER));
+  const choose = { type: 'CHOOSE_PLAYER', controller: 'player', purpose: 'drain', among: ['ai', 'ai2', 'ai3'], resumeKey: INNER, sourceCardName: 'Test Drain', payload: { atom: { kind: 'life', amount: -2 } } };
+  const gain = { type: 'CHANGE_LIFE', target: 'player', amount: 2 };
+  const parkApplier = () => applyMutations(fourSeatState(), [choose, gain], 'player', {});
+
+  it('the rung resumer: AI3 left → the human is asked again over the live candidates; nothing stamped, nothing consumed', () => {
+    const parked = parkGonti();
+    expect(parked.pendingPlayerChoice.among).toEqual(['ai', 'ai2', 'ai3']);
+    const gone = withEliminated(parked, 'ai3');
+    const again = resumeRequest(gone, gone.pendingPlayerChoice, 'ai3', {});
+    expect(again.request).toBeNull();
+    expect(again.state.pendingPlayerChoice).toMatchObject({
+      type: 'choosePlayer', who: 'player', among: ['ai', 'ai2'], payload: { itemId: parked.stack[0].instanceId }
+    });
+    expect(again.state.stack).toHaveLength(1);
+    expect(again.state.stack[0].chosenSeat).toBeUndefined();
+    expect(again.state.ai3Library).toHaveLength(5);
+    expect(log(again)).toMatch(/\[Request\] "Gonti, Lord of Luxury": AI3 has left the game — the choice is open again\./);
+    expect(again.state.logHistory.filter(l => l === '"Gonti, Lord of Luxury": PLAYER chooses a player.')).toHaveLength(2);
+    // The second answer is honoured: the stamp, then the look on the next pass.
+    const done = resumeRequest(again.state, again.state.pendingPlayerChoice, 'ai2', {});
+    expect(done.state.pendingPlayerChoice).toBeNull();
+    expect(done.state.stack[0].chosenSeat).toBe('ai2');
+    expect(resolveScriptedItem(done.state, done.state.stack[0], {}).requests[0]).toMatchObject({ type: 'lookPick', libraryOwner: 'ai2' });
+  });
+
+  it('the rung resumer: one live candidate left is taken, with the line; none left refuses through the rung and pops the item', () => {
+    const one = withEliminated(withEliminated(parkGonti(), 'ai3'), 'ai2');
+    const r1 = resumeRequest(one, one.pendingPlayerChoice, 'ai3', {});
+    expect(r1.state.pendingPlayerChoice).toBeNull();
+    expect(r1.state.stack[0].chosenSeat).toBe('ai');
+    expect(log(r1)).toMatch(/AI3 has left the game — AI is the only player left\./);
+    expect(log(r1)).toMatch(/PLAYER chose AI — it asks PLAYER something further \(lookPick\)/);
+    const none = ['ai', 'ai2', 'ai3'].reduce((s, seat) => withEliminated(s, seat), parkGonti());
+    const r0 = resumeRequest(none, none.pendingPlayerChoice, 'ai2', {});
+    expect(r0.state.pendingPlayerChoice).toBeNull();
+    expect(r0.state.stack).toEqual([]);
+    expect(log(r0)).toMatch(/AI2 has left the game — no player is left to choose\./);
+    expect(log(r0)).toMatch(/there is no legal player to choose — nothing to look at\./);
+  });
+
+  it("the applier's resumer: AI3 left → re-parked over the live candidates with the rest intact; the next answer applies the atom, then the rest, once", () => {
+    const gone = withEliminated(parkApplier(), 'ai3');
+    const again = resumeRequest(gone, gone.pendingPlayerChoice, 'ai3', {});
+    expect(again.request).toBeNull();
+    expect(again.state.playerLife).toBe(40);
+    expect(again.state.pendingPlayerChoice).toEqual({ ...gone.pendingPlayerChoice, among: ['ai', 'ai2'] });
+    expect(again.state.logHistory).toContain('[Request] "Test Drain": AI3 has left the game — PLAYER chooses again.');
+    const done = resumeRequest(again.state, again.state.pendingPlayerChoice, 'ai2', {});
+    expect(done.state.pendingPlayerChoice).toBeNull();
+    expect(done.state.ai2Life).toBe(38);
+    expect(done.state.playerLife).toBe(42);
+  });
+
+  it("the applier's resumer: one live candidate is taken; none applies the rest alone, with the line", () => {
+    const one = withEliminated(withEliminated(parkApplier(), 'ai3'), 'ai2');
+    const r1 = resumeRequest(one, one.pendingPlayerChoice, 'ai3', {});
+    expect(r1.state.pendingPlayerChoice).toBeNull();
+    expect([r1.state.aiLife, r1.state.playerLife]).toEqual([38, 42]);
+    const none = ['ai', 'ai2', 'ai3'].reduce((s, seat) => withEliminated(s, seat), parkApplier());
+    const r0 = resumeRequest(none, none.pendingPlayerChoice, 'ai3', {});
+    expect(r0.state.pendingPlayerChoice).toBeNull();
+    expect([r0.state.aiLife, r0.state.ai2Life, r0.state.ai3Life, r0.state.playerLife]).toEqual([40, 40, 40, 42]);
+    expect(r0.state.logHistory).toContain('"Test Drain": AI3 has left the game — there is no legal player to choose; the effect does nothing.');
+  });
+
+  it('dropRequestsFor prunes the departed seat from `among` as it leaves; the last candidate leaving settles the choice through its resumer', () => {
+    const parked = parkGonti();
+    const one = leave(parked, 'ai3');
+    expect(one.pendingPlayerChoice).toEqual({ ...parked.pendingPlayerChoice, among: ['ai', 'ai2'] });
+    expect(one.stack).toHaveLength(1);
+    const two = leave(one, 'ai2');
+    expect(two.pendingPlayerChoice.among).toEqual(['ai']);
+    const none = leave(two, 'ai');
+    expect(none.pendingPlayerChoice).toBeNull();
+    expect(none.stack).toEqual([]);
+    expect(none.logHistory.join('\n')).toMatch(/no player was chosen — no player is left to choose\./);
+    expect(none.logHistory.join('\n')).toMatch(/there is no legal player to choose — nothing to look at\./);
+    // The applier's parked choice likewise — the rest of its batch is not lost.
+    const a1 = leave(parkApplier(), 'ai3');
+    expect(a1.pendingPlayerChoice.among).toEqual(['ai', 'ai2']);
+    expect(a1.pendingPlayerChoice.payload.rest).toEqual([gain]);
+    expect(a1.playerLife).toBe(40);
+    const a0 = leave(leave(a1, 'ai'), 'ai2');
+    expect(a0.pendingPlayerChoice).toBeNull();
+    expect(a0.playerLife).toBe(42);
+    expect(a0.logHistory).toContain('"Test Drain": no player was chosen — there is no legal player to choose; the effect does nothing.');
+  });
+
+  it('a candidate list without a resumer that empties is dropped with a line; a departed seat not in `among` changes nothing', () => {
+    const s = fourSeatState({ pendingPlayerChoice: { type: 'choosePlayer', who: 'player', purpose: 'drain', among: ['ai3'] } });
+    const dropped = leave(s, 'ai3');
+    expect(dropped.pendingPlayerChoice).toBeNull();
+    expect(dropped.logHistory).toEqual(['[Request] "request" — AI3 has left the game and no player is left to choose; the request is dropped.']);
+    const untouched = leave(s, 'ai2');
+    expect(untouched.pendingPlayerChoice).toBe(s.pendingPlayerChoice);
+  });
+});
+
+// ═══════════════ re-entry while a choice is open
+
+describe("3E — a resolver re-entered while the SAME item's choice is open decides nothing; another item's open choice takes the policy", () => {
+  const libs = { aiLibrary: filler('ai', 5), ai2Library: filler('ai2', 5), ai3Library: filler('ai3', 9) };
+
+  it('Gonti parked and resolved again: the same state back, no look, nothing consumed', () => {
+    const parked = resolve(fourSeatState(libs), trigger(gonti('player'), 'player', 'etb')).state;
+    expect(parked.pendingPlayerChoice).toMatchObject({ payload: { itemId: parked.stack[0].instanceId } });
+    const again = resolveScriptedItem(parked, parked.stack[0], {});
+    expect(again.handled).toBe(true);
+    expect(again.requests).toBeUndefined();
+    expect(again.state).toBe(parked);
+  });
+
+  it("another item's choice is open: the Esix rule — Gonti decides by policy (the largest library) and leaves that choice alone", () => {
+    const other = {
+      type: 'choosePlayer', who: 'player', controller: 'player', purpose: 'librarySteal', among: ['ai', 'ai2', 'ai3'],
+      sourceCardName: 'Other', resumeKey: 'rungChosenSeat', payload: { itemId: 'someone_else_item', stamp: 'chosenSeat' },
+      audience: 'player', remainingSeats: [], answers: [], mode: 'simultaneous'
+    };
+    const s = fourSeatState({ ...libs, pendingPlayerChoice: other });
+    const res = resolve(s, trigger(gonti('player'), 'player', 'etb'));
+    expect(res.requests[0]).toMatchObject({ type: 'lookPick', libraryOwner: 'ai3' });
+    if (res.state) expect(res.state.pendingPlayerChoice).toBe(other);
+  });
+});
+
+// ═══════════════ poolFor: the cross-seat lookup is a pod-only branch
+
+describe('3E — poolFor: the cross-seat lookup for a stripped candidate set is a pod-only branch', () => {
+  it('two seats (seatless and seated): a candidate that changed piles while the pick was open still reads as gone — byte-identical to before', () => {
+    const a = creature('player', 'A');
+    const b = creature('player', 'B');
+    const req = { zone: 'playerBattlefield', candidateIds: [a.instanceId, b.instanceId] };
+    expect(poolFor(twoSeatState({ playerBattlefield: [a], aiBattlefield: [b] }), req)).toEqual([a]);
+    expect(poolFor(seatedTwoState({ playerBattlefield: [a], aiBattlefield: [b] }), req)).toEqual([a]);
+  });
+  it("a pod: the ids `zone` does not hold are found in the other seats' piles of the same suffix, in seat order", () => {
+    const a = creature('ai', 'A');
+    const b = creature('ai2', 'B');
+    const c = creature('ai3', 'C');
+    const s = fourSeatState({ aiGraveyard: [a], ai2Graveyard: [b], ai3Graveyard: [c] });
+    expect(poolFor(s, { zone: 'aiGraveyard', candidateIds: [a.instanceId, b.instanceId, c.instanceId] })).toEqual([a, b, c]);
+    expect(poolFor(s, { zone: 'aiBattlefield', candidateIds: [a.instanceId] })).toEqual([]);
+  });
+});
+
+// ═══════════════ Burning-Rune Demon in the AI-vs-AI harness (recorded deviation)
+
+describe('3E — Burning-Rune Demon in the 0.8.0 AI-vs-AI harness (the recorded two-seat deviation): an AI-played player chair decides inline', () => {
+  const libFor = (seat) => [
+    card('Big', 'Sorcery', '', { owner: seat, instanceId: `${seat}_big`, cmc: 6 }),
+    card('Small', 'Instant', '', { owner: seat, instanceId: `${seat}_small`, cmc: 1 }),
+    card('Mid', 'Sorcery', '', { owner: seat, instanceId: `${seat}_mid`, cmc: 3 })
+  ];
+  const aiPlayedChair = { player: { kind: 'ai', personaId: 'vraska' }, ai: { kind: 'ai', personaId: 'jace' } };
+
+  it("two seats, the player chair AI-played: no chooseOne — the LOWER mana value reaches the AI's hand (the table's auto-answer used to pick option 0, the higher)", () => {
+    const s = twoSeatState({ aiLibrary: libFor('ai'), seats: aiPlayedChair, turnOrder: ['player', 'ai'] });
+    const res = resolve(s, trigger(demon('ai'), 'ai', 'etb'));
+    expect(res.requests).toBeUndefined();
+    expect(res.state.aiHand.map(c => c.name)).toEqual(['Mid']);
+    expect(res.state.aiGraveyard.map(c => c.name)).toEqual(['Big']);
+    expect(log(res)).toMatch(/AI reveals "Big" and "Mid" — PLAYER puts "Mid" into the AI's hand and "Big" into its graveyard\./);
+  });
+
+  it('the same two seats with a human in the chair: the chooseOne, exactly as before', () => {
+    const s = twoSeatState({ aiLibrary: libFor('ai'), seats: DEFAULT_SEATS, turnOrder: ['player', 'ai'] });
+    const res = resolve(s, trigger(demon('ai'), 'ai', 'etb'));
+    expect(res.requests[0]).toMatchObject({ type: 'chooseOne', who: 'player', sourceCardName: 'Burning-Rune Demon' });
+    expect(res.requests[0].labels[0]).toBe('"Big" to the AI\'s hand — "Mid" to its graveyard');
   });
 });

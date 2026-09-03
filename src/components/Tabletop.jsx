@@ -716,6 +716,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const pendingDecisionOf = (s) => !!(s && (
     s.pendingDiscardRequest || s.pendingLookRequest ||
     s.pendingKeepSacrifice || s.pendingCardPick ||
+    // Wave-3 3E — the `choosePlayer` slot (a rung's or the applier's parked
+    // choice) parks the loop like the four above; without it the resolver
+    // re-enters the parked item. 3A reads PENDING_REQUEST_SLOTS instead.
+    s.pendingPlayerChoice ||
     // 0.6.0 E9a review — a resolution-driven land put can open a shock /
     // karoo / surveil choice; without this the AI queue and the funnel
     // raced the open modal (latent since the channel existed — only the
@@ -1145,7 +1149,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 0.4.3 — the three prompts this release added. 0.4.1's rule: never
     // autosave while a picker is open, because only `gameState` is serialised
     // and a half-answered prompt would be dropped on resume.
-    && !choicePrompt && !reorderTop && !damageOrderPrompt && !gameState.pendingAsEntersChoice
+    && !choicePrompt && !reorderTop && !damageOrderPrompt && !gameState.pendingAsEntersChoice && !gameState.pendingPlayerChoice
     && !activeBlockingCreatureId && !isResolvingSpell && !tokenCreatorOpen;
 
   useEffect(() => {

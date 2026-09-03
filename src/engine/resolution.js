@@ -399,17 +399,25 @@ const playerChoiceRequest = (item, controller, { purpose, among, sourceCardName,
  *                   stays on the stack for the resumer's re-entry;
  *   { refused }   — a stamped seat that has left the game (§0.4 R14), or no
  *                   live candidate at all — the rung declines with the line.
- * `among` is the caller's candidate list (live seats only are kept). A second
- * open `pendingPlayerChoice` falls back to the policy rather than clobbering
- * it (the Esix rule), which is also what keeps "at most one open human
- * request" true.
+ * `among` is the caller's candidate list (live seats only are kept). A
+ * re-entry while THIS item's own choice is still open (a caller that did
+ * not park on the slot) decides nothing and consumes nothing: the same
+ * parked state comes back and the request stays open for its answer. A
+ * second open `pendingPlayerChoice` for ANOTHER item falls back to the
+ * policy rather than clobbering it (the Esix rule), which is also what
+ * keeps "at most one open human request" true.
  */
+const openChoiceIsFor = (state, item) => {
+  const open = state?.pendingPlayerChoice;
+  return !!open && open.resumeKey === RUNG_CHOICE_KEY && !!item?.instanceId && open.payload?.itemId === item.instanceId;
+};
 const chosenSeatFor = (state, item, controller, { purpose, among, sourceCardName, prompt, stamp = 'chosenSeat' }) => {
   const stamped = item?.[stamp];
   if (isSeatId(stamped)) {
     if (!liveSeats(state).includes(stamped)) return { refused: `${labelFor(stamped)} has left the game` };
     return { seat: stamped };
   }
+  if (openChoiceIsFor(state, item)) return { state };
   const live = liveSeats(state);
   const candidates = [...new Set(among)].filter(s => live.includes(s));
   if (candidates.length === 0) return { refused: 'there is no legal player to choose' };
@@ -474,13 +482,26 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
     if (idx < 0) {
       return { ...state, logHistory: [...(state.logHistory || []), `[Request] "${name}": the item is no longer on the stack — the choice is discarded.`] };
     }
-    const among = Array.isArray(request.among) ? request.among : [];
+    // The candidates are read LIVE at answer time (§0.4 R14): a seat that
+    // left while the choice was open is no longer one, so an answer naming
+    // it — a surface that still listed it, a stale slot — is not honoured.
+    // The choice is then made again by the rung itself on re-entry: the
+    // sole live candidate is taken, two or more re-park the human's
+    // request over the live list, none refuses through the rung's own arm.
+    // Never the policy for the human's choice.
+    const live = liveSeats(state);
+    const among = (Array.isArray(request.among) ? request.among : []).filter(s => live.includes(s));
     const answered = asSeat(answers.find(a => a?.seat === request.audience)?.answer, null);
-    const chosen = answered && among.includes(answered) ? answered
-      : (chooseOpponent(state, request.controller, { purpose: request.purpose, candidates: among }) || among[0] || null);
+    const chosen = answered && among.includes(answered) ? answered : (among.length === 1 ? among[0] : null);
     const stamp = request?.payload?.stamp || 'chosenSeat';
-    const item = { ...state.stack[idx], [stamp]: chosen };
-    const stamped = { ...state, stack: state.stack.map((s, i) => (i === idx ? item : s)) };
+    const item = chosen ? { ...state.stack[idx], [stamp]: chosen } : state.stack[idx];
+    let stamped = chosen ? { ...state, stack: state.stack.map((s, i) => (i === idx ? item : s)) } : state;
+    if (!chosen || answered !== chosen) {
+      const why = answered ? `${labelFor(answered)} has left the game` : 'no player was chosen';
+      const then = among.length === 0 ? 'no player is left to choose'
+        : among.length === 1 ? `${labelFor(among[0])} is the only player left` : 'the choice is open again';
+      stamped = withLine(stamped, `[Request] "${name}": ${why} — ${then}.`);
+    }
     const result = resolveScriptedItem(stamped, item, ctx || {});
     if (result.handled && result.state) return result.state;
     const nested = Array.isArray(result.requests) && result.requests.length > 0

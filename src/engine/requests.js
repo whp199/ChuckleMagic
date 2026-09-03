@@ -324,13 +324,36 @@ export const dropRequestsFor = (state, seat, ctx = {}) => {
       }
       continue;
     }
-    if (hasContinuation(value)) {
-      const remaining = (value.remainingSeats || []).filter(s => s !== seat);
-      const answers = (value.answers || []).filter(a => a?.seat !== seat);
-      if (remaining.length !== (value.remainingSeats || []).length || answers.length !== (value.answers || []).length) {
-        next = { ...next, [spec.key]: { ...value, remainingSeats: remaining, answers } };
+    let kept = value;
+    if (hasContinuation(kept)) {
+      const remaining = (kept.remainingSeats || []).filter(s => s !== seat);
+      const answers = (kept.answers || []).filter(a => a?.seat !== seat);
+      if (remaining.length !== (kept.remainingSeats || []).length || answers.length !== (kept.answers || []).length) {
+        kept = { ...kept, remainingSeats: remaining, answers };
       }
     }
+    // Wave-3 3E — a choice whose CANDIDATES name the departed seat (a
+    // `choosePlayer` its controller has not answered yet) forgets it, so no
+    // surface offers a seat that has left (§0.4 R14). With no candidate
+    // left the choice is unanswerable: a request with a resumer is resumed
+    // with no answer — its resumer's no-candidate arm settles it (the rung
+    // declines, the applier applies its batch's rest) — and one without is
+    // dropped with a line.
+    if (Array.isArray(kept.among) && kept.among.includes(seat)) {
+      const among = kept.among.filter(s => s !== seat);
+      kept = { ...kept, among };
+      if (among.length === 0) {
+        if (hasContinuation(kept) && callbacksFor(kept, ctx)) {
+          const result = resumeRequest({ ...next, [spec.key]: kept }, kept, null, ctx);
+          next = result.request ? { ...result.state, [spec.key]: result.request } : result.state;
+        } else {
+          next = withLog({ ...next, [spec.key]: null },
+            `[Request] "${nameOf(value)}" — ${labelFor(seat)} has left the game and no player is left to choose; the request is dropped.`);
+        }
+        continue;
+      }
+    }
+    if (kept !== value) next = { ...next, [spec.key]: kept };
   }
   return next;
 };

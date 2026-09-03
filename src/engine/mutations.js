@@ -3644,22 +3644,42 @@ registerResumer(ORCHARD_KEY, (request, ctx) => ({
 // the applier's, not a promise the compiler's resumer has to keep. No inner
 // resumer (a module graph reset, an unregistered key) discards the choice
 // with the same line the applier logs and still applies `rest`.
+// The candidates are read LIVE at answer time (§0.4 R14): an answer naming
+// a seat that left while the choice was open is not honoured — the sole
+// live candidate is taken, two or more RE-PARK the human's request over the
+// live list (the same request, `rest` and all; never the policy for the
+// human's choice), none applies `rest` alone with a line.
 registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
   decide: () => null,
   settle: (state, answers, meta) => {
     const innerKey = request?.payload?.innerResumeKey;
     const rest = Array.isArray(request?.payload?.rest) ? request.payload.rest : [];
     const controller = asSeat(request?.controller, 'player');
+    const withLine = (s, line) => ({ ...s, logHistory: [...(s.logHistory || []), line] });
+    const applyRest = (s) => (rest.length > 0 ? applyMutations(s, rest, controller, { ...(ctx || {}), resolvingCard: null }) : s);
+    const live = liveSeats(state);
+    const among = [...new Set(Array.isArray(request?.among) ? request.among : [])].filter(s => live.includes(s));
+    const answered = asSeat((Array.isArray(answers) ? answers : []).find(a => a?.seat === request?.audience)?.answer, null);
+    let settledAnswers = answers;
+    if (!(answered && among.includes(answered))) {
+      const name = request?.sourceCardName || 'An effect';
+      const why = answered ? `${labelFor(answered)} has left the game` : 'no player was chosen';
+      if (among.length === 0) return applyRest(withLine(state, `"${name}": ${why} — there is no legal player to choose; the effect does nothing.`));
+      if (among.length > 1 && seatIsHuman(state, controller)) {
+        return { ...withLine(state, `[Request] "${name}": ${why} — ${labelFor(controller)} chooses again.`), pendingPlayerChoice: { ...request, among } };
+      }
+      const chosen = among.length === 1 ? among[0]
+        : (chooseOpponent(state, controller, { purpose: request?.purpose || 'target', candidates: among }) || among[0]);
+      settledAnswers = [{ seat: request?.audience, answer: chosen }];
+    }
     const factory = resumerFor(innerKey);
     const innerRequest = { ...request, resumeKey: innerKey, payload: { ...(request?.payload || {}), rest: [] } };
     delete innerRequest.payload.innerResumeKey;
     const built = factory ? factory(innerRequest, ctx) : null;
     const settled = built && typeof built.settle === 'function'
-      ? built.settle(state, answers, meta)
-      : { ...state, logHistory: [...(state.logHistory || []), `[Request] no resumer for ${innerKey} — the choice is discarded.`] };
-    return rest.length > 0
-      ? applyMutations(settled, rest, controller, { ...(ctx || {}), resolvingCard: null })
-      : settled;
+      ? built.settle(state, settledAnswers, meta)
+      : withLine(state, `[Request] no resumer for ${innerKey} — the choice is discarded.`);
+    return applyRest(settled);
   }
 }));
 

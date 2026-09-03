@@ -24,13 +24,18 @@
 // classifier rather than another closed prose list like `DETRIMENTAL_AURA`.
 //
 // Wave-3 3E (§0.4 M17) — `aimSeats(spec, effects, controller, state)` is the
-// N-seat form: LIVE seats in the aim order, the opponents ranked by
-// `chooseOpponent` (the largest board first for harm — the `wipe` family).
-// `aimOrder` stays the two-seat preference every existing pin reads, and
-// `aimFieldKeys` is a thin wrapper over `aimSeats` returning battlefield keys.
+// N-seat form: LIVE seats in the aim order, "the opponent" expanded to EVERY
+// live opponent in cyclic turn order after the controller (`opponentsOf`).
+// It is a PREFERENCE OF SIDES, not a ranking of opponents: the consumer
+// (dummyAi's modal aims, 3C) takes every seat on the list and the veto
+// behind it decides — a threat ranking belongs to `chooseOpponent`, which
+// the resolution arms that WANT one call themselves. The contract is the
+// shared fixture `__tests__/aim-seats.fixture.js`, pinned from both ends
+// (3C's consumer, this module); its expected lists ARE the order. `aimOrder`
+// stays the two-seat preference every existing pin reads, and `aimFieldKeys`
+// is a thin wrapper over `aimSeats` returning battlefield keys.
 
 import { opponentsOf, zoneKey } from './seats';
-import { chooseOpponent } from './threat';
 
 export const POLARITY = Object.freeze({ GIFT: 'gift', HARM: 'harm', UNKNOWN: 'unknown' });
 
@@ -91,27 +96,23 @@ export const aimedPolarity = (effects) => {
 };
 
 /**
- * The LIVE seats to consider, best first — the N-seat form of `aimOrder`.
- * Never fewer than the caller had before — see the header. The opponents come
- * in `chooseOpponent`'s order for a wipe-shaped purpose (the largest board
- * first); at one opponent that opponent, with the policy never consulted, so
+ * The LIVE seats to consider, in the aim order — the N-seat form of
+ * `aimOrder`. Never fewer than the caller had before — see the header. The
+ * opponents come in `opponentsOf`'s order (cyclic turn order after the
+ * controller, an eliminated seat absent); at one opponent that opponent, so
  * a two-seat state (seated or not) reads exactly `aimOrder`. Printed
  * restrictions are RULES and outrank the preference entirely. A caller with
- * no veto behind it should take only the FIRST entry and say so.
+ * no veto behind it should take only the FIRST entry and say so — and a
+ * caller that wants the biggest threat first asks `chooseOpponent`, not
+ * this (the shared fixture pins the turn order, from both ends).
  */
 export const aimSeats = (spec, effects, controller, state = null) => {
   const opponents = opponentsOf(state, controller);
-  const ranked = opponents.length > 1
-    ? (() => {
-      const first = chooseOpponent(state, controller, { purpose: 'wipe', candidates: opponents });
-      return first ? [first, ...opponents.filter(s => s !== first)] : opponents;
-    })()
-    : opponents;
-  if (spec?.opponentOnly) return ranked;
+  if (spec?.opponentOnly) return opponents;
   if (spec?.ownSideOnly) return [controller];
   return aimedPolarity(effects) === POLARITY.GIFT
-    ? [controller, ...ranked]
-    : [...ranked, controller];
+    ? [controller, ...opponents]
+    : [...opponents, controller];
 };
 
 /**
