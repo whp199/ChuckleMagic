@@ -3345,7 +3345,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     // ahead of the graveyard branch, which would bin a phantom. This is one
     // of the disposal sites the 0.7.9 X6 comment names; every other one
     // reads `isCopy` the same way.
-    const asToken = isPermanentCard(resolvingCard)
+    // 2D — a copy whose controller left the game mid-resolution ceases to
+    // exist (CR 800.4a: its non-card stack objects cease; the 800.4 sub-rule
+    // on objects: nothing is created for a departed player).
+    const asToken = isPermanentCard(resolvingCard) && !isEliminated(updated, asSeat(controller, 'player'))
       ? tokenCopySpec(resolvingCard, { controller, amount: 1 }) : null;
     if (asToken) {
       // An AURA copy's attachment — stamped by attachAuraOnResolve in the
@@ -3376,7 +3379,28 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       logs.push(`The copy of "${resolvingCard.name}" resolves and ceases to exist.`);
     }
   } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId)) {
-    if (isPermanentCard(resolvingCard)) {
+    // 2D / CR 800.4a — a seat that LEFT THE GAME while this spell resolved
+    // (its own "you lose the game", a "target player loses the game" aimed
+    // at the card's owner) took its cards with it, and a spell it controlled
+    // but did not own is exiled to that owner (elimination.js, clause 4).
+    // The card is not on the stack any more when the departure runs — the
+    // applier holds it here — so the departure cannot reach it and this
+    // disposal reads the record instead: nothing is put into a departed
+    // seat's zones and nothing enters a battlefield for it (the verifier's
+    // find: a Glorious End of the loser's landed back in its graveyard, a
+    // Demonic Pact entered under it). No `cardsExiled` event, as the
+    // departure's own exiles fire none.
+    const owner = ownerOf(resolvingCard, controller);
+    const caster = asSeat(controller, 'player');
+    if (isEliminated(updated, owner)) {
+      logs.push(`"${resolvingCard.name}" leaves the game with ${labelFor(owner)} — it is put nowhere.`);
+    } else if (isEliminated(updated, caster)) {
+      const exKey = zoneKey(owner, 'Exile');
+      const exiled = { ...resolvingCard };
+      delete exiled.castPermission;
+      updated[exKey] = [...(updated[exKey] || []), exiled];
+      logs.push(`"${resolvingCard.name}" is exiled to ${labelFor(owner)}'s exile — ${labelFor(caster)} controlled it and has left the game.`);
+    } else if (isPermanentCard(resolvingCard)) {
       const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
       // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
       updated = enterBattlefield(withLogs, resolvingCard, controller, { ...ctx, castEntry: true });

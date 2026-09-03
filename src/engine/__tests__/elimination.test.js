@@ -365,6 +365,46 @@ describe('2D — simultaneous losers share the sweep whatever the first departur
     expect(swept.state.priorityPlayer).toBe('player');
     expect(swept.state.passedInSuccession).toBe(2);
   });
+
+  // The pin above puts the co-loser's Watcher on ai3 — a seat the bus on
+  // this base never scans (its observed walk is the two-seat [player, ai]
+  // until 2B's apnapOrder lands), so it held trivially (the verifier's
+  // find). This one puts the co-loser's Watcher on `ai`, which every walk
+  // scans, over a creature of the HUMAN's — the human departs first in turn
+  // order, so on a sweep that announced each departure as it went the
+  // Watcher would still be standing when the human's creature left (it was:
+  // this pin is red on the announce-as-you-go sweep). The same board with
+  // `ai` live proves the Watcher does fire: the silence is the sweep's
+  // order — every loser's objects leave before any departure is announced —
+  // not the walk's.
+  const scanned = (over = {}) => fourSeatState({
+    playerLife: 0,
+    aiBattlefield: [
+      creature('player_taken', 'player', 'Taken by AI', { controlSourceId: 'ai_mc' }),
+      card('ai_mc', 'ai', 'Mind Control', 'Enchantment — Aura', { rulesText: MC, attachedTo: 'player_taken', cmc: 4 }),
+      card('ai_watch', 'ai', 'Watcher', 'Enchantment', { rulesText: WATCH, cmc: 3 })
+    ],
+    ...over
+  });
+
+  it("a co-loser's observer on a seat the bus scans gains nothing; the same seat live gains 2", () => {
+    const state = scanned({ aiLife: 0 });
+    const s = runStateBasedActions(state);
+    expect(s.seats.player.eliminated).toEqual({ reason: 'life', turn: turnOrdinal(state), sweep: 1, by: null });
+    expect(s.seats.ai.eliminated).toEqual({ reason: 'life', turn: turnOrdinal(state), sweep: 1, by: null });
+    expect(liveSeats(s)).toEqual(['ai2', 'ai3']);
+    // The human departs first; ai's Watcher is gone before "Taken by AI" is announced.
+    expect(s.aiLife).toBe(0);
+    expect(s.aiBattlefield).toEqual([]);
+    expect(s.playerExile).toEqual([]);
+    expect(log(s)).toContain("PLAYER's cards leave the game: 1 permanent(s), 0 card(s) in hands, libraries, graveyards and exile, 0 spell(s) on the stack.");
+    // The control: only the human loses — ai's Watcher sees the human's creature leave and gains.
+    const alone = runStateBasedActions(scanned());
+    expect(alone.seats.ai.eliminated).toBeUndefined();
+    expect(alone.aiLife).toBe(42);
+    expect(names(alone.aiBattlefield)).toEqual(['Watcher']);
+    expect(names(alone.aiGraveyard)).toEqual(['Mind Control']);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -455,6 +495,144 @@ describe('2D — "you win the game" / "loses the game" at the table (WIN_GAME / 
     expect(lost.logHistory).toEqual(['prior line', '[Game] "Biovisionary": PLAYER loses the game.', '=== GAME OVER: AI wins (effect) ===']);
     expect(lost.seats).toBeUndefined();
     expect(gameOverLine(lost.gameOver)).toBe('=== GAME OVER: AI wins (effect) ===');
+  });
+
+  // The verifier's find: a spell whose OWN effect makes a seat leave is no
+  // longer on the stack when the departure runs — the applier holds it as
+  // `ctx.resolvingCard` and disposes of it AFTER the batch — so the
+  // departure's zone sweep cannot reach it and the disposal must read the
+  // record instead (a Glorious End of the loser's landed back in its
+  // graveyard; a Demonic Pact entered under it). Today's corpus emits
+  // LOSE_GAME from triggers only (Biovisionary, Demonic Pact's upkeep,
+  // Glorious End's delayed trigger), whose disposal is a log line; the pins
+  // hand the applier the mutation with the SPELL as the resolving card — the
+  // shape a "you lose the game" spell would take — because the hole is in
+  // the applier, not in the corpus.
+  const GLORIOUS_END = "Take an extra turn after this one. At the beginning of that turn's end step, you lose the game.";
+  const DEMONIC_PACT = "At the beginning of your upkeep, choose one that hasn't been chosen —\n• Demonic Pact deals 4 damage to any target and you gain 4 life.\n• Target player discards two cards.\n• Draw two cards.\n• You lose the game.";
+  const resolving = (resolvingCard) => ({ resolvingCard });
+
+  it("LOSE_GAME with the loser's own resolving sorcery: the card is put nowhere — every zone of the departed seat is empty within the one applier call", () => {
+    const spell = card('ai2_end', 'ai2', 'Glorious End', 'Sorcery', { rulesText: GLORIOUS_END, cmc: 3, manaCost: '{2}{R}' });
+    const s = applyMutations(fourSeatState(), [{ type: 'LOSE_GAME', loser: 'ai2', sourceName: 'Glorious End' }], 'ai2', resolving(spell));
+    expect(s.seats.ai2.eliminated).toMatchObject({ reason: 'effect', sweep: 1 });
+    ZONES.forEach(z => expect(s[`ai2${z}`]).toEqual([]));
+    SEATS.forEach(seat => expect(s[`${seat}Graveyard`]).toEqual([]));
+    expect(log(s)).toContain('"Glorious End" leaves the game with AI2 — it is put nowhere.');
+    expect(log(s)).not.toContain('resolves and moves to Graveyard');
+  });
+
+  it("…with the loser's resolving permanent spell: nothing enters the battlefield under a departed seat", () => {
+    const pact = card('ai2_pact', 'ai2', 'Demonic Pact', 'Enchantment', { rulesText: DEMONIC_PACT, cmc: 4, manaCost: '{2}{B}{B}' });
+    const s = applyMutations(fourSeatState(), [{ type: 'LOSE_GAME', loser: 'ai2', sourceName: 'Demonic Pact' }], 'ai2', resolving(pact));
+    SEATS.forEach(seat => expect(s[`${seat}Battlefield`]).toEqual([]));
+    ZONES.forEach(z => expect(s[`ai2${z}`]).toEqual([]));
+    expect(log(s)).toContain('"Demonic Pact" leaves the game with AI2 — it is put nowhere.');
+    expect(log(s)).not.toContain('enters the Battlefield');
+  });
+
+  it("…with a live seat's card the loser cast off Gonti: exiled to its owner without the cast permission (clause 4)", () => {
+    const stolen = card('ai_end', 'ai', 'Glorious End', 'Sorcery', { rulesText: GLORIOUS_END, cmc: 3, manaCost: '{2}{R}', castPermission: { by: 'ai2', free: true } });
+    const s = applyMutations(fourSeatState(), [{ type: 'LOSE_GAME', loser: 'ai2', sourceName: 'Glorious End' }], 'ai2', resolving(stolen));
+    expect(s.aiExile.map(c => [c.name, c.castPermission ?? null])).toEqual([['Glorious End', null]]);
+    expect(s.aiGraveyard).toEqual([]);
+    ZONES.forEach(z => expect(s[`ai2${z}`]).toEqual([]));
+    expect(log(s)).toContain('"Glorious End" is exiled to AI\'s exile — AI2 controlled it and has left the game.');
+  });
+
+  it("…a live seat resolving a card OWNED by the seat that leaves: put nowhere, never into the caster's graveyard", () => {
+    // No printed spell makes ANOTHER player lose as it resolves (Door to
+    // Nothingness is an activated ability), so the shape is the human
+    // resolving ai2's card off Gonti while ai2 leaves — the disposal rule
+    // itself is what is pinned.
+    const borrowed = card('ai2_end', 'ai2', 'Glorious End', 'Sorcery', { rulesText: GLORIOUS_END, cmc: 3, manaCost: '{2}{R}', castPermission: { by: 'player', free: true } });
+    const s = applyMutations(fourSeatState(), [{ type: 'LOSE_GAME', loser: 'ai2', sourceName: 'Glorious End' }], 'player', resolving(borrowed));
+    expect(s.playerGraveyard).toEqual([]);
+    expect(s.playerExile).toEqual([]);
+    ZONES.forEach(z => expect(s[`ai2${z}`]).toEqual([]));
+    expect(s.seats.player.eliminated).toBeUndefined();
+    expect(log(s)).toContain('"Glorious End" leaves the game with AI2 — it is put nowhere.');
+  });
+
+  it('…a COPY of a permanent spell the loser controlled ceases to exist instead of becoming its token', () => {
+    const copy = card('ai2_copy', 'ai2', 'Demonic Pact', 'Enchantment', { rulesText: DEMONIC_PACT, cmc: 4, manaCost: '{2}{B}{B}', isCopy: true });
+    const s = applyMutations(fourSeatState(), [{ type: 'LOSE_GAME', loser: 'ai2', sourceName: 'Demonic Pact' }], 'ai2', resolving(copy));
+    SEATS.forEach(seat => expect(s[`${seat}Battlefield`]).toEqual([]));
+    expect(log(s)).toContain('The copy of "Demonic Pact" resolves and ceases to exist.');
+    expect(log(s)).not.toContain('becomes a token');
+  });
+
+  it("at N=2 the disposal is unchanged: the loser's sorcery still goes to its graveyard as the game ends, a trigger is still a log line", () => {
+    const state = twoSeatState({ logHistory: ['prior line'] });
+    const spell = card('player_end', 'player', 'Glorious End', 'Sorcery', { rulesText: GLORIOUS_END, cmc: 3, manaCost: '{2}{R}' });
+    const lost = applyMutations(state, [{ type: 'LOSE_GAME', loser: 'player', sourceName: 'Glorious End' }], 'player', resolving(spell));
+    expect(lost.gameOver).toMatchObject({ over: true, winner: 'ai', reason: 'effect' });
+    expect(lost.playerGraveyard).toEqual([spell]);
+    expect(lost.logHistory).toEqual([
+      'prior line', '[Game] "Glorious End": PLAYER loses the game.', '=== GAME OVER: AI wins (effect) ===',
+      '"Glorious End" resolves and moves to Graveyard.'
+    ]);
+    const trigger = {
+      instanceId: 'trig_1', name: 'Biovisionary', isTrigger: true, typeLine: 'Triggered Ability',
+      rulesText: 'At the beginning of the end step, if you control four or more creatures named Biovisionary, you win the game.'
+    };
+    const won = applyMutations(state, [{ type: 'WIN_GAME', winner: 'player', sourceName: 'Biovisionary' }], 'player', resolving(trigger));
+    expect(won.gameOver).toMatchObject({ over: true, winner: 'player', reason: 'effect' });
+    expect(won.logHistory.at(-1)).toBe('[Ability/Trigger] "Biovisionary" resolves and is removed from the Stack.');
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('2D — a single departure outside the loop settles its state-based consequences', () => {
+  // The verifier's find: the scoop used to hand Tabletop a state in which the
+  // Auras and Equipment other seats had on the conceding seat's permanents
+  // were still attached to nothing until the NEXT state-based check.
+  const PACIFISM = "Enchant creature\nEnchanted creature can't attack or block.";
+  const BONESPLITTER = 'Equipped creature gets +2/+0.\nEquip {1}';
+  const attached = (over = {}) => fourSeatState({
+    priorityPlayer: 'player', activePlayer: 'player',
+    playerBattlefield: [creature('player_b', 'player', 'Bear of PLAYER')],
+    aiBattlefield: [
+      card('ai_pac', 'ai', 'Pacifism', 'Enchantment — Aura', { rulesText: PACIFISM, attachedTo: 'player_b', attachedToName: 'Bear of PLAYER', cmc: 2 }),
+      card('ai_axe', 'ai', 'Bonesplitter', 'Artifact — Equipment', { rulesText: BONESPLITTER, attachedTo: 'player_b', attachedToName: 'Bear of PLAYER', cmc: 1 })
+    ],
+    ...over
+  });
+
+  it("concedeSeat in a pod bins the Aura and detaches the Equipment a live seat had on the scooper's creature", () => {
+    const s = concedeSeat(attached(), 'player');
+    expect(s.gameOver).toBeUndefined();
+    expect(s.playerBattlefield).toEqual([]);
+    expect(names(s.aiBattlefield)).toEqual(['Bonesplitter']);
+    expect(s.aiBattlefield[0].attachedTo).toBeUndefined();
+    expect(names(s.aiGraveyard)).toEqual(['Pacifism']);
+    expect(log(s)).toContain('[Aura] "Pacifism" is put into the graveyard — the permanent it enchanted left the battlefield.');
+    expect(log(s)).toContain('[Equipment] "Bonesplitter" detaches — the creature it equipped left the battlefield.');
+    expect(s.priorityPlayer).toBe('ai');
+  });
+
+  it('eliminateSeat itself settles them, and a seat left losing at that moment is swept in a sweep of its own', () => {
+    const s = eliminateSeat(attached({ ai3Life: 0, priorityPlayer: 'ai3' }), 'player', 'concede');
+    expect(names(s.aiGraveyard)).toEqual(['Pacifism']);
+    expect(s.seats.player.eliminated).toMatchObject({ reason: 'concede', sweep: 1 });
+    // ai3 did not lose WITH the concession: it was found losing by the check that followed.
+    expect(s.seats.ai3.eliminated).toMatchObject({ reason: 'life', sweep: 2 });
+    expect(s.eliminationSweeps).toBe(2);
+    expect(liveSeats(s)).toEqual(['ai', 'ai2']);
+    expect(s.priorityPlayer).toBe('ai');
+    expect(checkGameEnd(s)).toEqual({ over: false });
+  });
+
+  it('at N=2 the scoop still touches nothing but gameOver and the log (nothing departs, nothing is settled)', () => {
+    const state = twoSeatState({
+      playerBattlefield: [creature('player_b', 'player', 'Bear of PLAYER')],
+      aiBattlefield: [card('ai_pac', 'ai', 'Pacifism', 'Enchantment — Aura', { rulesText: PACIFISM, attachedTo: 'player_b', attachedToName: 'Bear of PLAYER', cmc: 2 })]
+    });
+    const s = concedeSeat(state, 'player');
+    expect(s.playerBattlefield).toBe(state.playerBattlefield);
+    expect(s.aiBattlefield).toBe(state.aiBattlefield);
+    expect(s.gameOver).toMatchObject({ over: true, winner: 'ai', reason: 'concede', detail: null });
   });
 });
 

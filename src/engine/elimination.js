@@ -31,16 +31,27 @@
 //      zone and so controlled by default rather than by an effect (Gonti,
 //      Villainous Wealth), a spell it controls but does not own — is EXILED
 //      to its owner's exile, with a log line;
-//   5. `permanentLeft` is announced for every permanent that left, with
-//      `leftGame: true`, on the LEAVES-THE-BATTLEFIELD half only: other
-//      seats' "whenever a creature … leaves the battlefield" observers see
-//      it, and no `dies` event is emitted (CR 700.4 — leaving the game is
-//      not dying: no Blood Artist, no Zulaport). 2B's `observesDies`
+//   5. `permanentLeft` is announced for every permanent that left: a card
+//      that left the GAME (its owner departed) on the LEAVES-THE-BATTLEFIELD
+//      half only, `ctx.leftGame: '<the departed seat>'` — other seats'
+//      "whenever a creature … leaves the battlefield" observers see it, and
+//      no `dies` event is emitted (CR 700.4 — leaving the game is not dying:
+//      no Blood Artist, no Zulaport); a card the seat merely CONTROLLED and
+//      that went to a live owner's exile as a plain leaves-the-battlefield;
+//      a Curse binned by 704.5m as a permanent that died. The seat is named
+//      on `ctx` (the fourth argument) as a seat id, never as `true`: 2B's
+//      bus reads `leftGame: true` as "the card's owner left", which is the
+//      wrong seat for a card the departed seat only controlled, and `'<id>'`
+//      as that seat, whose listeners it then skips; `toGraveyard: false`
+//      keeps `dies` off on the base before 2B merges. 2B's `observesDies`
 //      refuses `leftGame` as well; both hold at once;
 //   6. nothing is created or triggered for it: `CREATE_TOKEN` refuses an
-//      eliminated controller (mutations.js), a delayed trigger stored for it
-//      is dropped (today's delayed triggers are stamps on the card and left
-//      with it), and the event bus skips its listeners (2B);
+//      eliminated controller (mutations.js), the event bus skips its
+//      listeners (2B), and the one delayed trigger the engine has today —
+//      S16's `atNextEndStep` stamp on a token the seat itself created — is
+//      its own object and left in clause 1 (the known limit below says what
+//      a future state-level list owes this clause: nothing is filtered here,
+//      because nothing exists to filter);
 //   7. `dropRequestsFor` — every pending slot addressed to it is dropped, a
 //      walk parked on it resumes past it, a walk that merely listed it
 //      forgets it; and a walk whose CONTROLLER it was (its spell asked the
@@ -63,13 +74,34 @@
 //  in state-based actions of its own: the nested pass must see every loser
 //  of this sweep as already gone, or it would depart the next one itself
 //  with a sweep ordinal of its own (two Earthquaked seats placed 3rd and
-//  4th instead of sharing 3rd — the verifier's find). The same pre-stamp is
-//  what keeps a seat that loses ALONGSIDE from being announced to: its
-//  listeners are still on the battlefield while the earlier loser's
-//  permanents leave, and the bus skips the listeners of an eliminated seat
-//  (2B), so they see nothing. `nextSeatAfter`, `dropRequestsFor` and every
-//  set helper read an eliminated anchor correctly, so nothing below depends
-//  on the order beyond that.
+//  4th instead of sharing 3rd — the verifier's find). A seat that loses
+//  ALONGSIDE is never announced to either — not by the bus's courtesy but
+//  by the sweep's ORDER: every loser's objects are removed (clauses 1–4, 6)
+//  before ANY departure is announced (clause 5), so a co-loser's observers
+//  are off the battlefield when the bus hears of the others' cards — the
+//  CR's simultaneous departure, and a guarantee that holds on a bus that
+//  walks two seats (today's) as on one that walks every live seat and skips
+//  the eliminated (2B). Then the requests and priority settle per seat
+//  (clauses 7–8). `nextSeatAfter`, `dropRequestsFor` and every set helper
+//  read an eliminated anchor correctly, so nothing below depends on the
+//  order beyond that. A SINGLE departure outside the loop (`eliminateSeat`:
+//  the scoop, a "loses the game" effect) runs the same clauses in the same
+//  order and then SETTLES its state-based actions itself — the Auras and
+//  Equipment other seats had on its permanents are orphaned and binned, a
+//  seat left losing is swept in a sweep of its own — so no caller holds a
+//  state between a departure and its consequences.
+//
+//  A spell RESOLVING when its own effect makes a seat leave (a "loses the
+//  game" sorcery of the loser's, a card of a live seat the loser cast off
+//  Gonti) is no longer on the stack when the departure runs — the applier
+//  holds it as `ctx.resolvingCard` and disposes of it AFTER the batch — so
+//  the applier's disposal (mutations.js) reads the record: a card whose
+//  OWNER has left is put nowhere (it left the game with its owner); a card
+//  whose CONTROLLER left is exiled to its owner (clause 4's rule for a spell
+//  the seat controlled but did not own); nothing enters a battlefield for a
+//  departed seat. The corpus's "loses the game" emitters today are triggers
+//  (Biovisionary, Demonic Pact), whose disposal is a log line, so the guard
+//  is for the spell shape the compiler could emit tomorrow.
 //
 //  Two stamp leaks the clauses close as they go: a cast permission the
 //  departed seat held on someone else's card (an impulse exile, Gonti's
@@ -126,6 +158,17 @@
 //     departed seat returns the exiled card at once (the source left the
 //     game, so the duration ended), while an O-Ring-style leaves-trigger of
 //     the departed seat never fires (step 6).
+//   - No state-level delayed-trigger list exists either. The engine's one
+//     delayed trigger is the S16 `atNextEndStep` stamp (`sacrifice` /
+//     `exile`), written only on tokens the stamping seat itself created —
+//     its own objects, gone with it. When a delayed trigger that acts on
+//     ANOTHER seat's card lands (a "return it at the beginning of the next
+//     end step" on a card the departed seat exiled, a list on the state),
+//     clause 6 owes it a filter on the trigger's CONTROLLER (the 800.4
+//     sub-rule on triggers: a delayed trigger of a departed player is never
+//     put on the stack) — and, if the card is to come back at all, the
+//     duration shape above. Until then a stamp of that kind does not exist
+//     and this module filters nothing.
 //   - The human's mulligan declaration position is an approximation (§5,
 //     step 2A): AI seats declare in turn order from the first seat, the
 //     human at its own pace — the standings and every read here are
@@ -156,6 +199,10 @@ import { ownerOf, ownerOfId, revertControlWhere } from './ownership';
 import { dropRequestsFor, PENDING_REQUEST_SLOTS, hasContinuation } from './requests';
 import { turnOrdinal } from './phases';
 import { emitPermanentLeft } from './events';
+// The state-based loop settles a single departure's consequences (sba.js
+// imports the sweep from here; the cycle is function-body only, like every
+// other in this graph).
+import { runStateBasedActions } from './sba';
 
 // rules.js's `toNumber`, inlined so this module does not import the module
 // that re-exports it.
@@ -252,17 +299,23 @@ const stampEliminated = (state, seat, { reason, by, sweep }) => ({
   }
 });
 
-// Clauses 1–9 for a seat whose record is already stamped (`eliminateSeat`
-// and the sweep both come through here; nothing else may — an unstamped
-// seat would be departed again by the first nested state-based pass).
-const departStampedSeat = (state, seat, { reason, detail, sourceName }, ctx) => {
+// Clauses 1–4 and 6 for a seat whose record is already stamped — the objects
+// leave, nothing is announced yet. Returns `{ state, left }`; `left` is every
+// permanent that left a battlefield, `{ card, fieldSeat, departed }`, where
+// `departed` is the seat whose leaving took the card OUT OF THE GAME (its
+// owner) or null when the card merely changed zones (exiled to a live owner,
+// a Curse binned) — the stamp `announceDepartures` hands the bus. Only
+// `eliminateSeat` and the sweep come through here; nothing else may — an
+// unstamped seat would be departed again by the first nested state-based
+// pass.
+const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
   const label = labelFor(seat);
   const seats = seatsOf(state);
   let updated = { ...state };
   const logs = [`=== ${label} leaves the game (${reasonPhrase(reason, detail, sourceName)}) ===`];
 
   // Clause 1 — every object it owns leaves, from every zone of every seat.
-  const left = [];            // permanents that left the battlefield: { card, fieldSeat }
+  const left = [];
   let pileCards = 0;
   let spells = 0;
   seats.forEach(fieldSeat => {
@@ -270,7 +323,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }, ctx) => 
     const field = updated[key] || [];
     const kept = field.filter(card => {
       if (ownerOf(card, fieldSeat) !== seat) return true;
-      left.push({ card, fieldSeat });
+      left.push({ card, fieldSeat, departed: seat });
       return false;
     });
     if (kept.length !== field.length) updated[key] = kept;
@@ -371,15 +424,18 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }, ctx) => 
       logs.push(`[Control] "${card.name}" returns to ${labelFor(ownerOf(card, seat))} — ${label}'s control of it has ended.`));
     // An object whose owner has ALSO left (a co-loser of this sweep, already
     // stamped) was exiled by the revert instead of returned: it left the
-    // battlefield too, and is announced with the rest.
-    (control.exiled || []).forEach(({ card, from }) => left.push({ card, fieldSeat: from }));
+    // game with its owner, and is announced with the rest.
+    (control.exiled || []).forEach(({ card, from }) =>
+      left.push({ card, fieldSeat: from, departed: ownerOf(card, from) }));
   }
 
-  // Clause 4 — what it still controls on its battlefield is exiled to its owner.
+  // Clause 4 — what it still controls on its battlefield is exiled to its
+  // owner. The card is still in the game (its owner's exile), so the bus is
+  // told of a plain leaves-the-battlefield, not of a departure.
   const ownField = zoneKey(seat, 'Battlefield');
   (updated[ownField] || []).forEach(card => {
     const owner = ownerOf(card, seat);
-    left.push({ card, fieldSeat: seat });
+    left.push({ card, fieldSeat: seat, departed: null });
     if (card.isToken || !seats.includes(owner)) {
       logs.push(`Token "${card.name}" ceases to exist — ${label} controlled it and has left the game.`);
       return;
@@ -390,7 +446,10 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }, ctx) => 
   });
   if ((updated[ownField] || []).length > 0) updated[ownField] = [];
 
-  // A Curse on the departed player has nothing legal to enchant (CR 704.5m).
+  // A Curse on the departed player has nothing legal to enchant (CR 704.5m):
+  // it is put into its owner's graveyard — a permanent that dies (CR 700.4),
+  // not one that left the game — announced as the orphan sweep's Aura
+  // would be, on both halves.
   seats.forEach(fieldSeat => {
     if (fieldSeat === seat) return;
     const key = zoneKey(fieldSeat, 'Battlefield');
@@ -399,7 +458,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }, ctx) => 
     if (curses.length === 0) return;
     updated[key] = field.filter(c => !curses.includes(c));
     curses.forEach(curse => {
-      left.push({ card: curse, fieldSeat });
+      left.push({ card: curse, fieldSeat, departed: null, toGraveyard: !curse.isToken });
       if (curse.isToken) {
         logs.push(`[Aura] Token "${curse.name}" ceases to exist — the player it enchanted has left the game.`);
         return;
@@ -413,25 +472,40 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }, ctx) => 
     });
   });
 
-  // Clause 6 — a delayed trigger stored for it is dropped (today's delayed
-  // triggers ride the card as `atNextEndStep` stamps and left with it; the
-  // state list is the shape the transposition registers).
-  if (Array.isArray(updated.delayedTriggers) && updated.delayedTriggers.some(t => asSeat(t?.controller, null) === seat)) {
-    updated.delayedTriggers = updated.delayedTriggers.filter(t => asSeat(t?.controller, null) !== seat);
-  }
-  // …and a draw echo stamped for it before it left (`pendingTurnDrawEvent`)
-  // would fire "whenever you draw" for a player no longer in the game.
+  // Clause 6 — a delayed trigger of its is dropped. The engine's ONE delayed
+  // trigger shape today is the S16 `atNextEndStep` stamp on a token the seat
+  // itself created (its own object — gone in clause 1 above); there is no
+  // state-level list to filter, so nothing is written here (the header's
+  // known limit says what a future list owes this clause). What IS stamped
+  // on the state for it: a draw echo written before it left
+  // (`pendingTurnDrawEvent`) would fire "whenever you draw" for a player no
+  // longer in the game — cleared.
   if (asSeat(updated.pendingTurnDrawEvent, null) === seat) {
     updated = { ...updated };
     delete updated.pendingTurnDrawEvent;
   }
 
-  updated = withLog(updated, logs);
+  return { state: withLog(updated, logs), left };
+};
 
-  // Clause 5 — the departures announced, leaves-the-battlefield half only.
-  left.forEach(({ card, fieldSeat }) => {
-    updated = emitPermanentLeft(updated, card, fieldSeat, { ...ctx, leftGame: true }, { toGraveyard: false }).state;
-  });
+// Clause 5 — the departures announced through the ONE funnel. A card that
+// left the game with its owner is announced on the leaves-the-battlefield
+// half only, `ctx.leftGame` naming that owner (2B's contract: `leftGame:
+// '<seatId>'` names the departed seat explicitly and the bus skips that
+// seat's listeners; `true` would make it read the card's owner, which is
+// wrong for a card the departed seat merely controlled); a card exiled to a
+// live owner is a plain leaves-the-battlefield; a Curse binned by CR 704.5m
+// died. In a sweep this runs AFTER every loser's objects are gone, so a
+// co-loser's observers are off the battlefield before anything is announced
+// — the CR's simultaneous departure, and a guarantee that does not depend on
+// the bus knowing the seat has left.
+const announceDepartures = (state, left, ctx) => left.reduce((s, { card, fieldSeat, departed, toGraveyard = false }) =>
+  emitPermanentLeft(s, card, fieldSeat, departed ? { ...ctx, leftGame: departed } : ctx, { toGraveyard }).state, state);
+
+// Clauses 7–8 — the requests and priority, once the objects are gone.
+const settleDepartedSeat = (state, seat, ctx) => {
+  const label = labelFor(seat);
+  let updated = state;
 
   // Clause 7 — the requests.
   updated = dropRequestsFor(updated, seat, ctx);
@@ -464,30 +538,41 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }, ctx) => 
 };
 
 /**
- * `seat` leaves the game (CR 800.4a, the header's ten clauses). `reason` is
- * `'life' | 'decking' | 'commander' | 'concede' | 'effect'`, `by` the
- * commander's instance id for a commander loss (else null). `opts.sweep` is
- * the sweep ordinal a sweep of several losers shares; without it the
- * departure is a sweep of its own and `eliminationSweeps` increments here.
- * `opts.sourceName` names the card of a `'effect'` loss for the log line;
- * `opts.ctx` reaches the departure funnel (`tokensData`, …). Returns the new
- * state — the same reference when `seat` is not at this table or has
- * already left.
+ * `seat` leaves the game (CR 800.4a, the header's ten clauses) — the single
+ * departure OUTSIDE the state-based loop: `concedeSeat` and a "loses the
+ * game" effect. `reason` is `'life' | 'decking' | 'commander' | 'concede' |
+ * 'effect'`, `by` the commander's instance id for a commander loss (else
+ * null). `opts.sweep` is the sweep ordinal a sweep of several losers shares;
+ * without it the departure is a sweep of its own and `eliminationSweeps`
+ * increments here. `opts.sourceName` names the card of a `'effect'` loss for
+ * the log line; `opts.ctx` reaches the departure funnel (`tokensData`, …).
+ * Returns the new state with its STATE-BASED ACTIONS SETTLED — a departure
+ * orphans the Auras and Equipment other seats had on its permanents, and may
+ * leave another seat losing (a co-loser at 0 life is swept, in a sweep of
+ * its own: it did not lose at the same moment) — so a caller never holds a
+ * state between the departure and its consequences (the verifier's find:
+ * the scoop used to hand Tabletop an orphaned Aura until the next check).
+ * The same reference when `seat` is not at this table or has already left.
  */
 export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
   if (!state || !seatsOf(state).includes(seat) || isEliminated(state, seat)) return state;
+  const ctx = opts.ctx || {};
   const sweep = Number.isFinite(opts.sweep) ? opts.sweep : (num(state.eliminationSweeps) + 1);
   const detail = reason === 'commander' && by ? commanderDetail(state, by) : null;
   const stamped = stampEliminated(state, seat, { reason, by, sweep });
-  return departStampedSeat(stamped, seat, { reason, detail, sourceName: opts.sourceName || null }, opts.ctx || {});
+  const gone = departStampedSeat(stamped, seat, { reason, detail, sourceName: opts.sourceName || null });
+  const announced = announceDepartures(gone.state, gone.left, ctx);
+  return runStateBasedActions(settleDepartedSeat(announced, seat, ctx));
 };
 
 /**
  * The elimination sweep of one state-based check: every live seat that loses
  * leaves in ONE sweep with a shared ordinal — every loser stamped first, then
- * departed in turn order — but only when at least two live seats would
- * remain. Returns `{ state, changed, departed }`; `state` is the same
- * reference when nothing was swept.
+ * every loser's objects removed in turn order, THEN the departures announced,
+ * then requests and priority settled per seat — but only when at least two
+ * live seats would remain. Returns `{ state, changed, departed }`; `state` is
+ * the same reference when nothing was swept. The caller is the state-based
+ * loop, which runs the consequences (orphaned attachments) itself.
  */
 export const sweepEliminatedSeats = (state, ctx = {}) => {
   if (!state || state.gameOver) return { state, changed: false, departed: [] };
@@ -499,12 +584,20 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
   const reasons = losers.map(seat => ({ seat, ...lossReasonOf(state, seat) }));
   // Every loser is stamped BEFORE any of them departs (the header): the
   // nested state-based pass a live seat's leaves-the-battlefield trigger
-  // runs during the first departure then sees every loser as gone, and a
-  // seat that loses alongside is never announced to.
+  // runs during the announcement then sees every loser as gone.
   let updated = reasons.reduce((s, { seat, reason, by }) => stampEliminated(s, seat, { reason, by, sweep }), state);
+  // Every loser's objects leave before ANY departure is announced: a seat
+  // that loses alongside has no observer left standing when the bus hears
+  // of the others' cards (the header — this is what makes the co-loser's
+  // silence a property of the sweep rather than of the bus).
+  const left = [];
   reasons.forEach(({ seat, reason, detail }) => {
-    updated = departStampedSeat(updated, seat, { reason, detail, sourceName: null }, ctx);
+    const gone = departStampedSeat(updated, seat, { reason, detail, sourceName: null });
+    updated = gone.state;
+    left.push(...gone.left);
   });
+  updated = announceDepartures(updated, left, ctx);
+  losers.forEach(seat => { updated = settleDepartedSeat(updated, seat, ctx); });
   return { state: updated, changed: true, departed: losers };
 };
 
