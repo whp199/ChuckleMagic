@@ -5,8 +5,19 @@
 // on was otherwise readable. The rider is hoisted onto the ability
 // (`oncePerTurn`), abilityTriggers.js filters an ability already stamped for
 // this turn, and events.js stamps the permanent when the ability fires or
-// stacks. The stamp is keyed by turn number AND active player, and
+// stacks. The stamp is keyed by the turn (two spellings — below), and
 // freshOnEntry scrubs it on a zone change (CR 400.7).
+//
+// Four-seat series, step 2A — the key has two spellings (phases.js's clock
+// header): a state that carries its seating (`turnOrder` — every pod) is
+// keyed by the positional turn ordinal, `String(turnOrdinal(state))`, because
+// `4:ai` cannot tell the seats apart from a third chair and the ordinal reads
+// the same from every chair once the seating is swapped with the active
+// player; a seatless state — this file's fixtures, every two-seat game — keeps
+// the 0.7.20 key `${turnNumber}:${activePlayer}`, byte for byte. (The mirror
+// does not relabel that seatless key — a standing limit of the two-seat
+// harness that only a state carrying its seating fixes; the bare ordinal
+// would drift by one between the chairs instead.)
 
 import { describe, it, expect } from 'vitest';
 import { compileAbilities } from '../abilities';
@@ -36,9 +47,14 @@ describe('ZE — the rider folds onto the ability', () => {
     expect(a).toMatchObject({ kind: 'triggered', oncePerTurn: true, confidence: 'parsed' });
     expect(a.effects.map(e => e.kind)).toEqual(['draw']);
   });
-  it('turnKeyOf keys on number and active player, and a probe state has none', () => {
+  it('turnKeyOf: the 0.7.20 key for a seatless state, the positional ordinal for a state carrying its seating, none for a probe', () => {
     expect(turnKeyOf({ turnNumber: 4, activePlayer: 'player' })).toBe('4:player');
     expect(turnKeyOf({ turnNumber: 4, activePlayer: 'ai' })).toBe('4:ai');
+    // with the seating: (4, player) = 4*2 + 0, (4, ai) = 4*2 + 1 — one key per TURN, not per round
+    expect(turnKeyOf({ turnNumber: 4, activePlayer: 'player', turnOrder: ['player', 'ai'] })).toBe('8');
+    expect(turnKeyOf({ turnNumber: 4, activePlayer: 'ai', turnOrder: ['player', 'ai'] })).toBe('9');
+    // a pod: four seats to the round, the active seat's index after them
+    expect(turnKeyOf({ turnNumber: 4, activePlayer: 'ai2', turnOrder: ['player', 'ai', 'ai2', 'ai3'] })).toBe('18');
     expect(turnKeyOf({})).toBeNull();
   });
 });

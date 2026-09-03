@@ -14,7 +14,7 @@ import { stepGrantsPriority } from './phases';
 // 0.6.6 L1 — the pure grant primitives live in a leaf so this module can import
 // sba.js without the cycle priority → sba → events → priority. Re-exported below
 // so every existing import path keeps working.
-import { opponentOf, grantPriority, afterStackPush } from './priorityCore';
+import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './priorityCore';
 import { runStateBasedActions } from './sba';
 import { hasKeyword, parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
 import { activatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
@@ -22,15 +22,33 @@ import { validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
-import { asSeat, seatsOf, zoneKey } from './seats';
+import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated } from './seats';
 
-/** What `passPriority` decided the caller should do next. */
+/**
+ * What `passPriority` decided the caller should do next.
+ *
+ * N players (the four-seat series, step 2A; CR 117.4): the round settles
+ * when every LIVE seat has passed in succession. The representation of
+ * "all players passed in succession" is the integer `passedInSuccession`
+ * compared against `liveSeats(state).length` at each pass — never a set of
+ * who has passed. It is reset to 0 by every grant (a step beginning, a
+ * resolution, a settle) and by every stack push, and it is KEPT when a seat
+ * leaves the game mid-round. That is exact, because passes are consecutive
+ * in turn order by construction: the passes already counted were made with
+ * nothing happening in between (117.4's condition — conceding is not an
+ * action), and the seats that still owe a pass are exactly the live seats not
+ * yet counted. A passes (1), B passes (2), C leaves holding priority → D
+ * receives priority with the count kept at 2, live = 3, D passes → 3 ≥ 3 →
+ * settle: A, B and D passed in succession. A seat that leaves AFTER its pass
+ * was counted only makes the next pass settle sooner (4 ≥ 3); nothing settles
+ * without the holder acting or passing. At N=2 this is "two passes".
+ */
 export const PASS_RESULT = {
   /** Everyone passed and the stack has something on it — resolve its top. */
   RESOLVE: 'RESOLVE',
   /** Everyone passed on an empty stack — the step ends. */
   ADVANCE_STEP: 'ADVANCE_STEP',
-  /** One player passed; the other now has priority. */
+  /** One player passed; the next live seat in turn order now has priority. */
   HAND_OVER: 'HAND_OVER',
   /** Nobody held priority to begin with. */
   NONE: 'NONE'
@@ -41,7 +59,7 @@ export const PASS_RESULT = {
 // needs it without pulling in the ability compiler. Re-exported so callers
 // can reach it from whichever module they already import.
 export { stepGrantsPriority };
-export { opponentOf, grantPriority, afterStackPush };
+export { opponentOf, grantPriority, afterStackPush, activeForPriority };
 
 export const hasPriority = (state, side) => state?.priorityPlayer === side;
 
@@ -59,13 +77,23 @@ export const hasPriority = (state, side) => state?.priorityPlayer === side;
  * resolution settling), which is exactly what 0.6.5 K4 discovered when a
  * finished Saga sat on the battlefield for a whole turn cycle.
  */
-export const beginStepPriority = (state) =>
-  stepGrantsPriority(state?.currentPhase)
-    ? grantPriority(runStateBasedActions(state), state?.activePlayer)
-    : { ...runStateBasedActions(state), priorityPlayer: null, passedInSuccession: 0 };
+export const beginStepPriority = (state) => {
+  const checked = runStateBasedActions(state);
+  return stepGrantsPriority(state?.currentPhase)
+    ? grantPriority(checked, activeForPriority(checked))
+    : { ...checked, priorityPlayer: null, passedInSuccession: 0 };
+};
 
-/** CR 117.3b — the active player receives priority after an object resolves. */
-export const afterResolution = (state) => grantPriority(runStateBasedActions(state), state?.activePlayer);
+/**
+ * CR 117.3b — the active player receives priority after an object resolves.
+ * "The active player" is read through `activeForPriority` (2A, CR 800.4):
+ * the active seat while it is live, else the next live seat — a turn whose
+ * active player has left continues without one.
+ */
+export const afterResolution = (state) => {
+  const checked = runStateBasedActions(state);
+  return grantPriority(checked, activeForPriority(checked));
+};
 
 /**
  * The player with priority passes.
@@ -80,17 +108,32 @@ export const passPriority = (state) => {
   const holder = state?.priorityPlayer;
   if (!holder) return { state, action: PASS_RESULT.NONE };
 
+  // A seat that has left the game cannot pass (CR 800.4a hands priority past
+  // it; the elimination sweep normally does this before anyone asks). Move
+  // priority on with the count KEPT — this is not a pass, and nothing
+  // happened in between.
+  if (isEliminated(state, holder)) {
+    return {
+      state: { ...state, priorityPlayer: nextSeatAfter(state, holder) },
+      action: PASS_RESULT.HAND_OVER
+    };
+  }
+
   const passes = (state.passedInSuccession || 0) + 1;
 
-  // Two players, so two passes in succession means all players have passed.
-  if (passes >= 2) {
+  // Every live seat has passed in succession (CR 117.4) — the integer against
+  // the live count, see PASS_RESULT. Two players, two passes.
+  if (passes >= liveSeats(state).length) {
     // 0.6.6 L1 / CR 704.3 — everyone has passed, so the game is about to either
-    // resolve the top of the stack or end the step. Both hand priority back,
-    // and this is the check the engine was missing: 0.6.5 K4 measured a Saga
-    // that had finished its final chapter sitting on the battlefield through a
-    // full turn cycle, because nothing had applied a mutation since the stack
-    // emptied and `applyMutations` was the only place SBAs ran.
-    const settled = grantPriority(runStateBasedActions(state), state.activePlayer);
+    // resolve the top of the stack or end the step. Both hand priority back
+    // to the active player (`activeForPriority`: the next live seat when
+    // the active one has left), and this is the check the engine was missing:
+    // 0.6.5 K4 measured a Saga that had finished its final chapter sitting on
+    // the battlefield through a full turn cycle, because nothing had applied
+    // a mutation since the stack emptied and `applyMutations` was the only
+    // place SBAs ran.
+    const checked = runStateBasedActions(state);
+    const settled = grantPriority(checked, activeForPriority(checked));
     return {
       state: settled,
       action: (state.stack || []).length > 0
@@ -100,7 +143,7 @@ export const passPriority = (state) => {
   }
 
   return {
-    state: { ...state, priorityPlayer: opponentOf(holder), passedInSuccession: passes },
+    state: { ...state, priorityPlayer: nextSeatAfter(state, holder), passedInSuccession: passes },
     action: PASS_RESULT.HAND_OVER
   };
 };

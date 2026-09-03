@@ -294,7 +294,11 @@ describe('1D — the per-seat readers', () => {
     const s = fourSeatState({ ai2Battlefield: [listener] });
     const out = stampOncePerTurn(s, listener, 'ai2', [{ id: 'a1', oncePerTurn: true }]);
     expect(out).not.toBe(s);
-    expect(out.ai2Battlefield[0].oncePerTurnFired).toEqual({ a1: '3:player' });
+    // 2A — this fixture carries its seating (`turnOrder`), so the stamp is
+    // the positional turn ordinal (phases.js turnOrdinal): turn 3 of four
+    // seats with `player` active = 3*4 + 0. A seatless state keeps the
+    // 0.7.20 `${turnNumber}:${activePlayer}` — ze-once-per-turn pins it.
+    expect(out.ai2Battlefield[0].oncePerTurnFired).toEqual({ a1: '12' });
   });
 });
 

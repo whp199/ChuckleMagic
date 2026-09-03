@@ -75,6 +75,12 @@ describe('S16 — The Fire Crystal: a copy of your own creature, sacrificed at t
   });
 
   it('minted during an end step, the token lives until the FOLLOWING end step, on either side\'s turn', () => {
+    // Four-seat series, step 2A — this fixture carries no `turnOrder`, so the
+    // key keeps the 0.8.4 spelling `${turnNumber}:${ordinal}:own|opp` byte for
+    // byte (phases.js endStepKeyOf: a state that names its seats is keyed by
+    // the positional ordinal instead — the next test). The relative key is
+    // what the two-seat mirror preserves; it is also what COLLIDES at three
+    // seats, which is why a pod never uses it.
     const during = base({ currentPhase: 'end', playerBattlefield: [crystal(), bear()], aiBattlefield: [ogre()] });
     expect(endStepKeyOf(during, 'player')).toBe('4:1:own');
     const muts = toMutations(activated(crystal()), { controller: 'player', sourceCard: crystal(), targetId: 'p_bear', state: during });
@@ -92,6 +98,58 @@ describe('S16 — The Fire Crystal: a copy of your own creature, sacrificed at t
     expect(stripUntilEndOfTurn(token).atNextEndStep).toEqual({ action: 'sacrifice', after: '4:1:own' });
     // the opponent's end step of the same round is the next one
     const next = fireUpkeepEndTriggers({ ...after, activePlayer: 'ai', priorityPlayer: 'ai' }, 'endStep', 'ai', ctx);
+    expect(next.fired).toContain('Bear');
+    expect(next.state.playerBattlefield.some(c => c.isToken)).toBe(false);
+  });
+
+  it('2A — minted in the mirrored chair (the AI-played player seat of the 0.8.0 harness), the token is taken at the very next end step of the real game', () => {
+    // The harness applies the AI-played player seat's actions on
+    // `mirrorState` and un-mirrors the result. The relative key written in
+    // the view reads the same in the real state — the mirror swaps
+    // activePlayer and owner together — so the AI's end step of the same
+    // round, the NEXT end step, takes the token. A key on the bare ordinal
+    // would have been written one ordinal ahead in the view (the mirror
+    // cannot rotate a seating it is not given) and the token would have
+    // survived that end step.
+    const during = base({ currentPhase: 'end', playerBattlefield: [crystal(), bear()], aiBattlefield: [ogre()] });
+    const view = mirrorState(during);
+    expect(view).toMatchObject({ activePlayer: 'ai', priorityPlayer: 'ai' });
+    const viewCrystal = view.aiBattlefield.find(c => c.name === 'The Fire Crystal');
+    const muts = toMutations(activated(viewCrystal), { controller: 'ai', sourceCard: viewCrystal, targetId: 'p_bear', state: view });
+    const minted = applyMutations(view, muts, 'ai', ctx);
+    expect(minted.aiBattlefield.find(c => c.isToken).atNextEndStep).toEqual({ action: 'sacrifice', after: '4:1:own' });
+    const real = mirrorState(minted);
+    const token = real.playerBattlefield.find(c => c.isToken);
+    expect(token).toMatchObject({ name: 'Bear', owner: 'player', atNextEndStep: { action: 'sacrifice', after: '4:1:own' } });
+    // this end step's beginning has passed
+    expect(sweepAtNextEndStep(real, ctx).names).toEqual([]);
+    // the AI's end step of the same round takes it
+    const next = fireUpkeepEndTriggers({ ...real, activePlayer: 'ai', priorityPlayer: 'ai' }, 'endStep', 'ai', ctx);
+    expect(next.fired).toContain('Bear');
+    expect(next.state.playerBattlefield.some(c => c.isToken)).toBe(false);
+  });
+
+  it('2A — a state that carries its seating is keyed by the positional ordinal, and the answer is the same from the other chair', () => {
+    // `turnOrder` present (a pod; a two-seat game led by the ai seat): the
+    // key is `${turnOrdinal}:${ordinal}` — `{turnNumber: 4, activePlayer:
+    // 'player'}` is ordinal 8 — unique per end step in a pod and invariant
+    // under the transposition because turnOrder and activePlayer are swapped
+    // together: in the view the active seat `ai` sits at index 0.
+    const during = base({ currentPhase: 'end', turnOrder: ['player', 'ai'], playerBattlefield: [crystal(), bear()], aiBattlefield: [ogre()] });
+    expect(endStepKeyOf(during, 'player')).toBe('8:1');
+    expect(endStepKeyOf(during, 'ai')).toBe('8:1');
+    const muts = toMutations(activated(crystal()), { controller: 'player', sourceCard: crystal(), targetId: 'p_bear', state: during });
+    const after = applyMutations(during, muts, 'player', ctx);
+    const token = after.playerBattlefield.find(c => c.isToken);
+    expect(token.atNextEndStep).toEqual({ action: 'sacrifice', after: '8:1' });
+    expect(fireUpkeepEndTriggers(after, 'endStep', 'player', ctx).state.playerBattlefield.some(c => c.isToken)).toBe(true);
+    const view = mirrorState(after);
+    expect(view.turnOrder).toEqual(['ai', 'player']);
+    expect(endStepKeyOf(view, 'ai')).toBe('8:1');
+    expect(sweepAtNextEndStep(view, ctx).names).toEqual([]);
+    // the opponent's end step of the same round is ordinal 9 — the next one
+    const next = fireUpkeepEndTriggers({ ...after, activePlayer: 'ai', priorityPlayer: 'ai' }, 'endStep', 'ai', ctx);
+    expect(endStepKeyOf(next.state, 'player')).toBe('9:1');
     expect(next.fired).toContain('Bear');
     expect(next.state.playerBattlefield.some(c => c.isToken)).toBe(false);
   });

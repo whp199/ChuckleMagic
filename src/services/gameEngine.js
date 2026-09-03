@@ -1,10 +1,10 @@
 // Core MTG Commander Game State Engine
 
-// engine/ownership has no imports of its own, so this cannot cycle back
+// engine/ownership imports only the seats leaf, so this cannot cycle back
 // through mutations.js → gameEngine.js.
 import { ownerOf, revertControlWhere } from '../engine/ownership';
-// 0.4.0 W1: the turn structure lives in one place now. engine/phases has no
-// imports of its own, so this cannot cycle either.
+// 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
+// only the seats leaf, so this cannot cycle either.
 import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed } from '../engine/phases';
 // 0.7.8 W8: the shared "what is until-end-of-turn residue?" answer, so the
 // end-of-turn sweep and freshOnEntry cannot drift again. engine/temporary has
@@ -16,6 +16,14 @@ import { clearPlayerProtection } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
 import { computeStatics, hasLostAllAbilities } from '../engine/statics';
 import { staysTappedInUntap, untapsDuringOthersUntap } from './triggers';
+// The four-seat series, step 2A: every seat's zones are reached through the
+// seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
+// seat, and priority opens for `activeForPriority` (engine/priorityCore.js).
+import {
+  DEFAULT_ORDER, seatsOf, liveSeats, nextSeatAfter,
+  isEliminated, isSeatId, asSeat, zoneKey, labelFor
+} from '../engine/seats';
+import { activeForPriority } from '../engine/priorityCore';
 
 /**
  * Generates a unique instance ID for a card.
@@ -65,181 +73,289 @@ export const rollDice = (count = 1, sides = 20) =>
  */
 export const createEmptyManaPool = () => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
 
-/**
- * Initializes a standard game state
- */
-/** The seat record for a new game — see engine/seats.js for the shape. */
-const normalizeSeats = (seats, opponentId) => ({
-  player: seats?.player?.kind === 'ai'
-    ? { kind: 'ai', personaId: seats.player.personaId || null }
-    : { kind: 'human', personaId: null },
-  ai: { kind: 'ai', personaId: seats?.ai?.personaId || opponentId || null }
-});
+// ---------------------------------------------------------------------------
+// Game setup
+// ---------------------------------------------------------------------------
 
-export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, aiCommanderCard, options = {}) => {
-  const playerStartLife = Math.max(1, parseInt(options.startingLife?.player, 10) || 40);
-  const aiStartLife = Math.max(1, parseInt(options.startingLife?.ai, 10) || 40);
-  const logMessages = [];
-  
-  // Format decks with unique instanceIds
-  const prepareLibrary = (deckList, ownerPrefix) => {
-    return deckList
-      .filter(card => {
-        // Exclude the commander from the library
-        if (playerCommanderCard && ownerPrefix === 'player' && card.name === playerCommanderCard.name) return false;
-        if (aiCommanderCard && ownerPrefix === 'ai' && card.name === aiCommanderCard.name) return false;
-        return true;
-      })
+/**
+ * The seat records for a new game — see engine/seats.js for the shape. The
+ * two default seats are always written: `player` is the human unless the
+ * setup seats an AI there (the 0.8.0 AI-vs-AI harness), `ai` is the opponent
+ * persona. Step 2A: extra AI seats (`ai2`, `ai3`, …) are accepted as
+ * `{ kind, personaId }` records — there is at most one human and it sits at
+ * `player`, so every extra seat is an AI by construction.
+ */
+const normalizeSeats = (seats, opponentId) => {
+  const records = {
+    player: seats?.player?.kind === 'ai'
+      ? { kind: 'ai', personaId: seats.player.personaId || null }
+      : { kind: 'human', personaId: null },
+    ai: { kind: 'ai', personaId: seats?.ai?.personaId || opponentId || null }
+  };
+  Object.keys(seats || {}).forEach(id => {
+    if (id === 'player' || id === 'ai' || !isSeatId(id)) return;
+    records[id] = { kind: 'ai', personaId: seats[id]?.personaId || null };
+  });
+  return records;
+};
+
+// The opening log lines spell the two default seats as they always have;
+// every other seat is its stable log token (`AI2 designated Commander: …`).
+const OPENING_LABEL = { player: 'Player', ai: 'AI' };
+const openingLabel = (seat) => OPENING_LABEL[seat] || labelFor(seat);
+
+/** `order` rotated so that `lead` sits at index 0. */
+const rotateToLead = (order, lead) => {
+  const idx = order.indexOf(lead);
+  return idx <= 0 ? [...order] : [...order.slice(idx), ...order.slice(0, idx)];
+};
+
+/**
+ * Seat a game from a POD — the four-seat series, step 2A (§0.4 M3 of the
+ * plan: the pod rides its own key, `setupData.seats` stays the two-seat
+ * object the greeting reads).
+ *
+ *   initializeGameFromSeats({
+ *     pod: { seats: [{ id, kind, personaId, deck, commander, startingLife }, …], firstSeat },
+ *     opponentId
+ *   })
+ *
+ * One entry per seat in SEATING order (`player`, `ai`, `ai2`, `ai3`); the
+ * pod must seat `player` and `ai` — the two default seats every reader
+ * assumes. Every per-seat key is written for every seat (ids minted with the
+ * seat id as prefix — `ai2_…`, `ai2_cmd_…`), seven cards are drawn per seat,
+ * the four side-keyed trackers are seeded per seat, and every seat starts
+ * `deciding` its mulligan (CR 103.5 — the pod mulligan is per seat; the
+ * table's effect walks AI seats in turn order from the first seat). The
+ * `seats` map is built through `normalizeSeats`; `turnOrder` is the seating
+ * rotated so `firstSeat` sits at index 0 (a random first player is a
+ * rotation — `turnNumber` counts rounds from that seat and never ticks
+ * mid-round), and the first seat is the active player. `opponentId` falls
+ * back to the `ai` seat's persona in a pod of three or more (at two seats:
+ * `'jace'`, the fallback `initializeGame` has always written).
+ *
+ * TWO SEATS IS THE SPECIAL CASE: for a `player` + `ai` pod led by `player`
+ * the output has EXACTLY the key set and values `initializeGame` has always
+ * written — no `turnOrder`, no `spellStopsThisTurn`, no `eliminationSweeps`
+ * (those are written only for a pod of three or more, or when the seating is
+ * not the default order), and the two-seat opening lines unchanged. Every
+ * stored two-seat state stays the shape it was; the pod adds keys, never
+ * changes one.
+ *
+ * Other setup fields (`sandbox`) are the table's, not the state's, and are
+ * not read here.
+ */
+export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
+  const seen = new Set();
+  const seatList = [];
+  (Array.isArray(pod?.seats) ? pod.seats : []).forEach(entry => {
+    if (!isSeatId(entry?.id) || seen.has(entry.id)) return;
+    seen.add(entry.id);
+    seatList.push(entry);
+  });
+  if (!seen.has('player') || !seen.has('ai')) {
+    throw new Error('initializeGameFromSeats: the pod must seat "player" and "ai" (the two default seats).');
+  }
+
+  const order = seatList.map(e => e.id);
+  const n = order.length;
+  const lead = order.includes(pod?.firstSeat) ? pod.firstSeat : order[0];
+  const turnOrder = rotateToLead(order, lead);
+
+  // Format decks with unique instanceIds. The commander is excluded from the
+  // library by name.
+  const prepareLibrary = (deckList, seat, commander) =>
+    (deckList || [])
+      .filter(card => !(commander && card.name === commander.name))
       .map(card => ({
         ...card,
-        instanceId: generateInstanceId(ownerPrefix),
+        instanceId: generateInstanceId(seat),
         // 0.3.2 T1: owner is stamped once, at the only sites that mint a card
         // instance, and never re-derived from whichever array the card is in.
-        owner: ownerPrefix,
+        owner: seat,
         tapped: false,
         counters: 0,
         summoningSickness: true
       }));
-  };
 
-  let playerLib = shuffle(prepareLibrary(playerDeckList, 'player'));
-  let aiLib = shuffle(prepareLibrary(aiDeckList, 'ai'));
+  // Libraries and hands first, commanders after, in seat order — the order
+  // the two-seat setup has always minted in (the id counter and the random
+  // sequence are consumed identically).
+  const minted = seatList.map(entry => {
+    const commander = entry.commander || null;
+    const library = shuffle(prepareLibrary(entry.deck, entry.id, commander));
+    return {
+      seat: entry.id,
+      commander,
+      hand: library.slice(0, 7),
+      library: library.slice(7),
+      life: Math.max(1, parseInt(entry.startingLife, 10) || 40)
+    };
+  });
 
-  // Draw 7 cards
-  const playerHand = playerLib.slice(0, 7);
-  playerLib = playerLib.slice(7);
-
-  const aiHand = aiLib.slice(0, 7);
-  aiLib = aiLib.slice(7);
-
-  logMessages.push('Game Started!');
-  if (playerCommanderCard) logMessages.push(`Player designated Commander: ${playerCommanderCard.name}`);
-  if (aiCommanderCard) logMessages.push(`AI designated Commander: ${aiCommanderCard.name}`);
-  logMessages.push('Both players draw 7 cards.');
+  const logMessages = ['Game Started!'];
+  minted.forEach(({ seat, commander }) => {
+    if (commander) logMessages.push(`${openingLabel(seat)} designated Commander: ${commander.name}`);
+  });
+  logMessages.push(n > 2 ? 'All players draw 7 cards.' : 'Both players draw 7 cards.');
 
   // Set up commanders
-  const playerCmdInstance = playerCommanderCard ? {
-    ...playerCommanderCard,
-    instanceId: generateInstanceId('player_cmd'),
-    owner: 'player',
-    isCommander: true,
-    tapped: false,
-    counters: 0,
-    summoningSickness: true
-  } : null;
+  minted.forEach(m => {
+    m.cmdInstance = m.commander ? {
+      ...m.commander,
+      instanceId: generateInstanceId(`${m.seat}_cmd`),
+      owner: m.seat,
+      isCommander: true,
+      tapped: false,
+      counters: 0,
+      summoningSickness: true
+    } : null;
+  });
 
-  const aiCmdInstance = aiCommanderCard ? {
-    ...aiCommanderCard,
-    instanceId: generateInstanceId('ai_cmd'),
-    owner: 'ai',
-    isCommander: true,
-    tapped: false,
-    counters: 0,
-    summoningSickness: true
-  } : null;
+  const seatsObject = {};
+  seatList.forEach(entry => { seatsObject[entry.id] = { kind: entry.kind, personaId: entry.personaId }; });
 
-  return {
-    playerLibrary: playerLib,
-    playerHand,
-    playerBattlefield: [],
-    playerGraveyard: [],
-    playerExile: [],
-    playerCommandZone: {
-      commander: playerCmdInstance,
+  const state = {};
+  minted.forEach(({ seat, library, hand, cmdInstance, life }) => {
+    state[zoneKey(seat, 'Library')] = library;
+    state[zoneKey(seat, 'Hand')] = hand;
+    state[zoneKey(seat, 'Battlefield')] = [];
+    state[zoneKey(seat, 'Graveyard')] = [];
+    state[zoneKey(seat, 'Exile')] = [];
+    state[zoneKey(seat, 'CommandZone')] = {
+      commander: cmdInstance,
       taxCount: 0,
       inZone: true
-    },
-    playerLife: playerStartLife,
-    playerManaPool: createEmptyManaPool(),
-    
-    aiLibrary: aiLib,
-    aiHand,
-    aiBattlefield: [],
-    aiGraveyard: [],
-    aiExile: [],
-    aiCommandZone: {
-      commander: aiCmdInstance,
-      taxCount: 0,
-      inZone: true
-    },
-    aiLife: aiStartLife,
-    aiManaPool: createEmptyManaPool(),
-    // 0.8.4 S18 — phasing's holding zones (engine/phasing.js): a phased-out
-    // permanent waits here, treated as though it does not exist, until its
-    // controller's next untap step.
-    playerPhasedOut: [],
-    aiPhasedOut: [],
-    // 0.8.4 S18 — a player's protection from everything / locked life
-    // total, keyed by side (engine/playerProtection.js).
-    playerProtection: {},
+    };
+    state[zoneKey(seat, 'Life')] = life;
+    state[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
+  });
+  // 0.8.4 S18 — phasing's holding zones (engine/phasing.js): a phased-out
+  // permanent waits here, treated as though it does not exist, until its
+  // controller's next untap step.
+  order.forEach(seat => { state[zoneKey(seat, 'PhasedOut')] = []; });
+  // 0.8.4 S18 — a player's protection from everything / locked life
+  // total, keyed by side (engine/playerProtection.js).
+  state.playerProtection = {};
 
-    stack: [],
-    currentPhase: 'untap', // See engine/phases.js — STEPS is the whole turn
-    activePlayer: 'player', // 'player' or 'ai'
-    // 0.4.0 W2: who may act right now, and how many players have passed in
-    // succession without doing anything. Untap grants no priority (CR 117.5),
-    // which is why this starts null rather than at the active player.
-    priorityPlayer: null,
-    passedInSuccession: 0,
-    turnNumber: 1,
-    hasPlayedLandThisTurn: false,
-    landsPlayedThisTurn: 0,
-    // 0.4.2 Y5 — per-side spell counts, cleared each turn. "First noncreature
-    // spell each turn" is unreadable without them, and approximating it as
-    // "every spell" would make Esper Sentinel strictly stronger than printed.
-    spellsCastThisTurn: { player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } },
-    lifeLostThisTurn: { player: 0, ai: 0 },
-    // 0.7.19 — DAMAGE dealt to each player this turn, the narrower sibling of
-    // the tracker above (Spinerock Knoll). Seeded here so a fresh match has the
-    // field and JSON round-trips it (matchPersistence).
-    damageToPlayersThisTurn: { player: 0, ai: 0 },
-    // Commander damage RECEIVED, keyed by defending side then attacking commander id
-    commanderDamage: { player: {}, ai: {} },
-    playerDeckedOut: false,
-    aiDeckedOut: false,
-    gameOver: null, // { winner, reason, detail } once the game ends
-    // Which planeswalker the AI is playing as (0.6.1). Lives in gameState so
-    // a resumed match faces the same opponent it was started against — the
-    // save slot is the whole state, and nothing else survives a reload.
-    opponentId: options.opponentId || 'jace',
-    // 0.8.0 S2 — who sits where. A human at `player` and an AI at `ai` unless
-    // the setup says otherwise (an AI in the player's seat is the AI-vs-AI
-    // harness). Lives in gameState for the same reason `opponentId` does: a
-    // resumed match must be played by the same agents it was started with.
-    seats: normalizeSeats(options.seats, options.opponentId),
-    mulliganPhase: true,
-    playerMulliganCount: 0,
-    aiMulliganCount: 0,
-    playerMulliganState: 'deciding', // 'deciding', 'putting_back', 'kept'
-    aiMulliganState: 'deciding', // 'deciding', 'kept'
-    logHistory: logMessages
-  };
+  state.stack = [];
+  state.currentPhase = 'untap'; // See engine/phases.js — STEPS is the whole turn
+  state.activePlayer = turnOrder[0];
+  // 0.4.0 W2: who may act right now, and how many players have passed in
+  // succession without doing anything. Untap grants no priority (CR 117.5),
+  // which is why this starts null rather than at the active player.
+  state.priorityPlayer = null;
+  state.passedInSuccession = 0;
+  state.turnNumber = 1;
+  state.hasPlayedLandThisTurn = false;
+  state.landsPlayedThisTurn = 0;
+  // 0.4.2 Y5 — per-side spell counts, cleared each turn. "First noncreature
+  // spell each turn" is unreadable without them, and approximating it as
+  // "every spell" would make Esper Sentinel strictly stronger than printed.
+  state.spellsCastThisTurn = Object.fromEntries(order.map(s => [s, { all: 0, noncreature: 0 }]));
+  state.lifeLostThisTurn = Object.fromEntries(order.map(s => [s, 0]));
+  // 0.7.19 — DAMAGE dealt to each player this turn, the narrower sibling of
+  // the tracker above (Spinerock Knoll). Seeded here so a fresh match has the
+  // field and JSON round-trips it (matchPersistence).
+  state.damageToPlayersThisTurn = Object.fromEntries(order.map(s => [s, 0]));
+  // Commander damage RECEIVED, keyed by defending side then attacking commander id
+  state.commanderDamage = Object.fromEntries(order.map(s => [s, {}]));
+  order.forEach(seat => { state[zoneKey(seat, 'DeckedOut')] = false; });
+  state.gameOver = null; // { winner, reason, detail } once the game ends
+  // Which planeswalker the AI is playing as (0.6.1). Lives in gameState so
+  // a resumed match faces the same opponent it was started against — the
+  // save slot is the whole state, and nothing else survives a reload. In a
+  // POD (three seats or more) it falls back to the `ai` seat's persona; at
+  // two seats the fallback is `'jace'` as it has always been — the persona
+  // is NOT consulted, so `initializeGame(…, { seats: { ai: { personaId } } })`
+  // with no `opponentId` keeps its pre-series `'jace'` (pinned).
+  state.opponentId = opponentId || (n > 2 ? seatsObject.ai?.personaId : null) || 'jace';
+  // 0.8.0 S2 — who sits where. A human at `player` and an AI at `ai` unless
+  // the setup says otherwise (an AI in the player's seat is the AI-vs-AI
+  // harness); one record per extra seat. Lives in gameState for the same
+  // reason `opponentId` does: a resumed match must be played by the same
+  // agents it was started with.
+  state.seats = normalizeSeats(seatsObject, opponentId);
+  state.mulliganPhase = true;
+  order.forEach(seat => { state[zoneKey(seat, 'MulliganCount')] = 0; });
+  // 'deciding', 'putting_back' (a human seat only), 'kept'
+  order.forEach(seat => { state[zoneKey(seat, 'MulliganState')] = 'deciding'; });
+  state.logHistory = logMessages;
+
+  // The pod's own fields — absent from a two-seat game in the default order,
+  // so nothing stored changes shape (engine/seats.js reads the default
+  // seating for a state with no `turnOrder`).
+  if (n > 2 || turnOrder.some((seat, i) => seat !== DEFAULT_ORDER[i])) state.turnOrder = turnOrder;
+  if (n > 2) {
+    // §0.4 M11 — the human's opponent-spell stops this turn (the table
+    // increments it, engine/stops.js reads it, the turn wrap resets it).
+    state.spellStopsThisTurn = 0;
+    // §7 — the ordinal of the last elimination sweep (engine/elimination.js).
+    state.eliminationSweeps = 0;
+  }
+  return state;
 };
+
+/**
+ * Initializes a standard two-seat game — the positional setup every caller
+ * has used since 0.1, kept as a thin adapter over `initializeGameFromSeats`.
+ * Its output for the same inputs is byte-for-byte what it always was (pinned
+ * by the setup tests): the two-seat pod led by `player`. `options.seats` is
+ * the 0.8.0 `{ player: { kind, personaId }, ai: { personaId } }` object.
+ */
+export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, aiCommanderCard, options = {}) =>
+  initializeGameFromSeats({
+    pod: {
+      seats: [
+        {
+          id: 'player',
+          kind: options.seats?.player?.kind,
+          personaId: options.seats?.player?.personaId,
+          deck: playerDeckList,
+          commander: playerCommanderCard,
+          startingLife: options.startingLife?.player
+        },
+        {
+          id: 'ai',
+          kind: 'ai',
+          personaId: options.seats?.ai?.personaId,
+          deck: aiDeckList,
+          commander: aiCommanderCard,
+          startingLife: options.startingLife?.ai
+        }
+      ],
+      firstSeat: 'player'
+    },
+    opponentId: options.opponentId
+  });
 
 /**
  * Draws n cards for a side, marking deckedOut when the library runs dry.
  * All draw effects should funnel through here so decking is never missed.
+ * Any seat's library and hand; an unknown token reads as the AI's, the bias
+ * the key ternaries this replaced always had.
  */
 export const drawCards = (state, side, n = 1) => {
-  const libKey = side === 'player' ? 'playerLibrary' : 'aiLibrary';
-  const handKey = side === 'player' ? 'playerHand' : 'aiHand';
-  const deckedKey = side === 'player' ? 'playerDeckedOut' : 'aiDeckedOut';
+  const seat = asSeat(side, 'ai');
+  const libKey = zoneKey(seat, 'Library');
+  const handKey = zoneKey(seat, 'Hand');
+  const deckedKey = zoneKey(seat, 'DeckedOut');
 
-  const library = [...state[libKey]];
-  const hand = [...state[handKey]];
+  const library = [...(state[libKey] || [])];
+  const hand = [...(state[handKey] || [])];
   const logs = [...state.logHistory];
   let decked = state[deckedKey];
 
   for (let i = 0; i < n; i++) {
     if (library.length === 0) {
       decked = true;
-      logs.push(`System: ${side.toUpperCase()} attempts to draw from an empty library — that's a game loss!`);
+      logs.push(`System: ${labelFor(seat)} attempts to draw from an empty library — that's a game loss!`);
       break;
     }
     hand.push(library.shift());
   }
   if (n > 0 && !decked) {
-    logs.push(`${side.toUpperCase()} draws ${n === 1 ? 'a card' : `${n} cards`}.`);
+    logs.push(`${labelFor(seat)} draws ${n === 1 ? 'a card' : `${n} cards`}.`);
   }
 
   return {
@@ -250,6 +366,49 @@ export const drawCards = (state, side, n = 1) => {
     logHistory: logs
   };
 };
+
+// ---------------------------------------------------------------------------
+// The turn
+// ---------------------------------------------------------------------------
+
+/**
+ * `pile.map(fn)` that keeps the array's IDENTITY when no element changed
+ * (the four-seat plan §10.6, item 2): the sweeps below run on every seat's
+ * every zone at every step, and a lane whose battlefield array is the same
+ * object as before can skip its render. An absent pile becomes `[]`, as the
+ * sweeps have always written it.
+ */
+const mapKeepingIdentity = (pile, fn) => {
+  if (!Array.isArray(pile)) return [];
+  let changed = false;
+  const mapped = pile.map(card => {
+    const next = fn(card);
+    if (next !== card) changed = true;
+    return next;
+  });
+  return changed ? mapped : pile;
+};
+
+/** Field-for-field equality of two flat card objects (own keys, `Object.is` values). */
+const sameFields = (a, b) => {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(k => Object.prototype.hasOwnProperty.call(b, k) && Object.is(a[k], b[k]));
+};
+
+/**
+ * `stripUntilEndOfTurn`, returning the SAME object when the card carried no
+ * residue — the teardown always clones, so identity has to be restored here
+ * for `mapKeepingIdentity` to see an untouched pile.
+ */
+const stripResidue = (card) => {
+  const clean = stripUntilEndOfTurn(card);
+  return sameFields(clean, card) ? card : clean;
+};
+
+// The zones at rest the end-of-turn sweep reaches beside the battlefield —
+// per seat (see the 0.7.10 note inside `progressPhase`).
+const REST_ZONES_SWEPT_AT_END_OF_TURN = ['Graveyard', 'Exile', 'Hand', 'Library', 'PhasedOut'];
 
 /**
  * Steps to the next phase in MTG Commander
@@ -263,7 +422,10 @@ export const progressPhase = (state) => {
   let nextTurnNumber = state.turnNumber;
   let nextHasPlayedLandThisTurn = state.hasPlayedLandThisTurn;
   const newLogs = [...state.logHistory];
-  
+  // Every seat at the table in turn order — eliminated seats included: their
+  // zones still exist and the sweeps below must keep reaching them.
+  const seats = seatsOf(state);
+
   let updatedState = { ...state };
 
   // 0.7.19 — an additional end step (Y'shtola Rhul: "there is an additional
@@ -274,37 +436,44 @@ export const progressPhase = (state) => {
   // once-per-step trigger latch (so beginning-of-end-step triggers fire
   // again) and answers "is it the first end step of the turn".
   if (nextIndex >= phaseOrder.length && (state.extraEndSteps || 0) > 0) {
-    // CR 500.4 — pools empty at the end of each step, this transition
-    // included; the pre-float tags die with the mana they described.
-    const stripFloat = (field) => (field || []).map(c =>
-      c.floatingFrom !== undefined ? { ...c, floatingFrom: undefined } : c);
-    return {
+    const extra = {
       ...state,
       currentPhase: 'end',
       extraEndSteps: state.extraEndSteps - 1,
       endStepOrdinal: (state.endStepOrdinal || 1) + 1,
-      priorityPlayer: stepGrantsPriority('end') ? state.activePlayer : null,
+      priorityPlayer: stepGrantsPriority('end') ? activeForPriority(state) : null,
       passedInSuccession: 0,
-      playerManaPool: createEmptyManaPool(),
-      aiManaPool: createEmptyManaPool(),
-      playerBattlefield: stripFloat(state.playerBattlefield),
-      aiBattlefield: stripFloat(state.aiBattlefield),
       logHistory: [...state.logHistory,
         '--- Additional end step ---',
-        `${state.activePlayer.toUpperCase()} entering END Phase (additional).`]
+        `${labelFor(state.activePlayer)} entering END Phase (additional).`]
     };
+    // CR 500.4 — pools empty at the end of each step, this transition
+    // included; the pre-float tags die with the mana they described.
+    seats.forEach(seat => {
+      extra[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
+      extra[zoneKey(seat, 'Battlefield')] = mapKeepingIdentity(state[zoneKey(seat, 'Battlefield')], c =>
+        c.floatingFrom !== undefined ? { ...c, floatingFrom: undefined } : c);
+    });
+    return extra;
   }
 
   if (nextIndex >= phaseOrder.length) {
-    // End of turn, switch players
+    // End of turn — the turn passes to the next LIVE seat in turn order (2A;
+    // CR 800.4a: a departed seat's turns are simply skipped). At two seats
+    // that is the other player.
     nextIndex = 0;
-    nextActivePlayer = state.activePlayer === 'player' ? 'ai' : 'player';
+    nextActivePlayer = nextSeatAfter(state, state.activePlayer) || liveSeats(state)[0] || state.activePlayer;
     nextHasPlayedLandThisTurn = false;
-    
-    if (nextActivePlayer === 'player') {
+
+    // `turnNumber` counts ROUNDS: it ticks when the wrap passes index 0 of
+    // the turn order — the next active seat sits at or before the current
+    // one. At two seats: when the player becomes active again. The UI shows
+    // it and `stepTriggerKey` keys on it; the positional `turnOrdinal`
+    // (engine/phases.js) is what orders turns.
+    if (seats.indexOf(nextActivePlayer) <= Math.max(0, seats.indexOf(state.activePlayer))) {
       nextTurnNumber += 1;
     }
-    
+
     // Cleanup temporary end-of-turn buffs (Heroic Intervention, Overwhelming
     // Stampede, etc.). 0.7.8 W8 — this used to be 48 lines of deletes that
     // `freshOnEntry` had a SECOND, shorter copy of; the two drifted for six
@@ -314,11 +483,7 @@ export const progressPhase = (state) => {
     // 0.7.0 P7's crewed Vehicle restore). This sweep has NO extras of its
     // own — that it needed none is itself the evidence the two lists were one
     // list, badly copied.
-    const cleanBattlefield = (field) => (field || []).map(stripUntilEndOfTurn);
-
-    updatedState.playerBattlefield = cleanBattlefield(state.playerBattlefield);
-    updatedState.aiBattlefield = cleanBattlefield(state.aiBattlefield);
-
+    //
     // 0.7.10 review — and every OTHER zone too, because residue leaves the
     // battlefield on the object that carried it. Executed pre-tag: a Sol Ring
     // animated into a 4/4 that died the same turn sat in the graveyard as a
@@ -336,10 +501,16 @@ export const progressPhase = (state) => {
     // 0.8.4 S18 — and the phasing holding zones, which are neither
     // battlefield nor at rest: an until-end-of-turn pump on a creature that
     // phased out must not come back with it.
-    ['playerGraveyard', 'aiGraveyard', 'playerExile', 'aiExile',
-      'playerHand', 'aiHand', 'playerLibrary', 'aiLibrary',
-      'playerPhasedOut', 'aiPhasedOut'].forEach(zone => {
-      updatedState[zone] = (state[zone] || []).map(stripUntilEndOfTurn);
+    // 2A — every seat's zones, and a pile with nothing to strip keeps its
+    // identity. "Until end of turn" effects a departed seat created end here
+    // too: CR 800.4a does not end them.
+    seats.forEach(seat => {
+      const fieldKey = zoneKey(seat, 'Battlefield');
+      updatedState[fieldKey] = mapKeepingIdentity(state[fieldKey], stripResidue);
+      REST_ZONES_SWEPT_AT_END_OF_TURN.forEach(suffix => {
+        const key = zoneKey(seat, suffix);
+        updatedState[key] = mapKeepingIdentity(state[key], stripResidue);
+      });
     });
 
     // 0.3.2 T3: "gain control … until end of turn" ends here. The permanent
@@ -372,28 +543,36 @@ export const progressPhase = (state) => {
     // to the card's OWNER's library — ownership and `permission.by` are
     // routinely different, and bottoming a stolen card into the thief's deck
     // would be a real card swap nobody asked for.
+    // 2A — the clock is positional (phases.js `turnOrdinal` reads the
+    // seating), so the probe carries `turnOrder` beside the turn about to
+    // begin; without it a pod's ordinals would be computed for two seats.
     const bottomed = [];
-    const sweepWindows = (pile, pileSide) => (pile || []).flatMap(card => {
-      if (!permissionLapsed(card.castPermission, { turnNumber: nextTurnNumber, activePlayer: nextActivePlayer })) return [card];
-      if (card.castPermission.onLapse === 'bottomLibrary') {
-        const stripped = { ...card };
-        delete stripped.castPermission;
-        // Exile is owner-keyed (CR 400.3), so the pile it sat in is the best
-        // hint `ownerOf` can be given when the card carries no owner stamp.
-        bottomed.push({ card: stripped, hint: pileSide });
-        newLogs.push(`[Window] "${card.name}" was not cast — ${card.castPermission.sourceName || 'the effect'} puts it on the bottom of its owner's library.`);
-        return [];
-      }
-      const closed = { ...card };
-      delete closed.castPermission;
-      newLogs.push(`[Window] "${card.name}" can no longer be played from exile — ${card.castPermission.sourceName || 'the effect'}'s window has closed.`);
-      return [closed];
+    const nextClock = { turnNumber: nextTurnNumber, activePlayer: nextActivePlayer, turnOrder: state.turnOrder };
+    const sweepWindows = (pile, pileSeat) => {
+      if (!(pile || []).some(card => card?.castPermission)) return pile || [];
+      return pile.flatMap(card => {
+        if (!permissionLapsed(card.castPermission, nextClock)) return [card];
+        if (card.castPermission.onLapse === 'bottomLibrary') {
+          const stripped = { ...card };
+          delete stripped.castPermission;
+          // Exile is owner-keyed (CR 400.3), so the pile it sat in is the best
+          // hint `ownerOf` can be given when the card carries no owner stamp.
+          bottomed.push({ card: stripped, hint: pileSeat });
+          newLogs.push(`[Window] "${card.name}" was not cast — ${card.castPermission.sourceName || 'the effect'} puts it on the bottom of its owner's library.`);
+          return [];
+        }
+        const closed = { ...card };
+        delete closed.castPermission;
+        newLogs.push(`[Window] "${card.name}" can no longer be played from exile — ${card.castPermission.sourceName || 'the effect'}'s window has closed.`);
+        return [closed];
+      });
+    };
+    seats.forEach(seat => {
+      const key = zoneKey(seat, 'Exile');
+      updatedState[key] = sweepWindows(updatedState[key] ?? state[key], seat);
     });
-    updatedState.playerExile = sweepWindows(updatedState.playerExile ?? state.playerExile, 'player');
-    updatedState.aiExile = sweepWindows(updatedState.aiExile ?? state.aiExile, 'ai');
     bottomed.forEach(({ card, hint }) => {
-      const owner = ownerOf(card, hint);
-      const libKey = owner === 'player' ? 'playerLibrary' : 'aiLibrary';
+      const libKey = zoneKey(ownerOf(card, hint), 'Library');
       const lib = updatedState[libKey] ?? state[libKey] ?? [];
       updatedState[libKey] = [...lib, card];
     });
@@ -403,26 +582,32 @@ export const progressPhase = (state) => {
     // 0.7.20 ZD — and this turn's extra drops (Explore), which are the turn's.
     updatedState.extraLandDrops = {};
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).
-    // Counted per side and cleared with the turn, exactly like the land drop.
-    updatedState.spellsCastThisTurn = { player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } };
+    // Counted per seat and cleared with the turn, exactly like the land drop.
+    updatedState.spellsCastThisTurn = Object.fromEntries(seats.map(s => [s, { all: 0, noncreature: 0 }]));
     // 0.6.7 M3 — "the life they lost this turn" (Warlock Class), and the
     // condition Spectacle and Theater of Horrors read. Cleared with the turn,
     // like the two counters above it.
-    updatedState.lifeLostThisTurn = { player: 0, ai: 0 };
+    updatedState.lifeLostThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     // 0.7.19 — cleared beside it, and for the same reason: "this turn" is the
     // whole restriction, and a tracker that leaks would open Spinerock Knoll on
     // a turn nobody was hit.
-    updatedState.damageToPlayersThisTurn = { player: 0, ai: 0 };
+    updatedState.damageToPlayersThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;
     updatedState.endStepOrdinal = undefined;
-    
-    newLogs.push(`--- Turn ${nextTurnNumber}: ${nextActivePlayer.toUpperCase()}'s Turn ---`);
+    // 2A / §0.4 M11 — the human's opponent-spell stops are counted per turn
+    // (the table increments `spellStopsThisTurn`, engine/stops.js reads it
+    // with `|| 0`). Reset where the counter EXISTS — a pod seeds it, the
+    // table mints it on the first increment — and never minted here for a
+    // two-seat state that has none, so a two-seat save keeps its key set.
+    if (seats.length > 2 || 'spellStopsThisTurn' in updatedState) updatedState.spellStopsThisTurn = 0;
+
+    newLogs.push(`--- Turn ${nextTurnNumber}: ${labelFor(nextActivePlayer)}'s Turn ---`);
   }
 
   const nextPhaseName = phaseOrder[nextIndex];
-  newLogs.push(`${nextActivePlayer.toUpperCase()} entering ${nextPhaseName.toUpperCase()} Phase.`);
+  newLogs.push(`${labelFor(nextActivePlayer)} entering ${nextPhaseName.toUpperCase()} Phase.`);
 
   // Reset combat flags when entering combat — at BEGIN COMBAT specifically.
   // 0.4.0 W1: this used to fire on entering the single `combat` phase. Now
@@ -441,25 +626,34 @@ export const progressPhase = (state) => {
     // 0.7.20 ZC — a proposal that never became a declaration dies with the
     // combat it was made for, and the declaration flag resets so the NEXT
     // declare attackers step owes its turn-based action again (CR 508.1).
-    updatedState.playerBattlefield = (updatedState.playerBattlefield || []).map(card => ({
-      ...card,
-      attacking: false,
-      proposedAttack: false,
-      proposedWalkerId: undefined,
-      blocking: null,
-      blockedBy: []
-    }));
-    updatedState.aiBattlefield = (updatedState.aiBattlefield || []).map(card => ({
-      ...card,
-      attacking: false,
-      proposedAttack: false,
-      proposedWalkerId: undefined,
-      blocking: null,
-      blockedBy: []
-    }));
+    // 2A — every seat's field; the stored defender of an attack and of a
+    // proposal (`attackingPlayer`, `proposedDefender` — step 2C stamps them)
+    // die with the declaration they belonged to. Removed only where a card
+    // carries them: a two-seat card, which never does, keeps exactly the key
+    // set this reset always gave it.
+    const withoutDefender = (card) => {
+      if (!('attackingPlayer' in card) && !('proposedDefender' in card)) return card;
+      // eslint-disable-next-line no-unused-vars
+      const { attackingPlayer, proposedDefender, ...rest } = card;
+      return rest;
+    };
+    seats.forEach(seat => {
+      const key = zoneKey(seat, 'Battlefield');
+      updatedState[key] = (updatedState[key] || []).map(card => ({
+        ...withoutDefender(card),
+        attacking: false,
+        proposedAttack: false,
+        proposedWalkerId: undefined,
+        blocking: null,
+        blockedBy: []
+      }));
+    });
     updatedState.attackersDeclared = false;
     // 0.8.0 S2 — the defending AI seat's blocks are asked for once per combat.
     updatedState.blocksDeclared = false;
+    // 2A — and the per-defender record (§6.3 of the plan; 2C/4A write it) is
+    // emptied when present, never minted for a two-seat state.
+    if (updatedState.blocksDeclaredBy) updatedState.blocksDeclaredBy = {};
     newLogs.push("System: Initialized combat field. Declare attackers and blockers.");
   }
 
@@ -473,7 +667,7 @@ export const progressPhase = (state) => {
     // block above has already filled for every zone it touched.
     if (updatedState.playerProtection?.[nextActivePlayer]) {
       updatedState = clearPlayerProtection(updatedState, nextActivePlayer);
-      newLogs.push(`[Protection] ${nextActivePlayer.toUpperCase()}'s protection from everything ends — a new turn has begun.`);
+      newLogs.push(`[Protection] ${labelFor(nextActivePlayer)}'s protection from everything ends — a new turn has begun.`);
     }
     {
       const before = { ...updatedState, logHistory: [] };
@@ -484,7 +678,7 @@ export const progressPhase = (state) => {
       }
     }
     // Untap active player's permanents
-    const fieldKey = nextActivePlayer === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const fieldKey = zoneKey(nextActivePlayer, 'Battlefield');
     const untapStatics = computeStatics(updatedState);
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => {
       const common = {
@@ -510,31 +704,39 @@ export const progressPhase = (state) => {
       return { ...card, ...common, tapped: false };
     });
     // 0.8.0 S7 — "Untap this artifact during each other player's untap step"
-    // (Bender's Waterskin): the OTHER side's untap step untaps it.
-    const otherKey = nextActivePlayer === 'player' ? 'aiBattlefield' : 'playerBattlefield';
-    updatedState[otherKey] = (updatedState[otherKey] || []).map(card =>
-      card.tapped && untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)
-        ? { ...card, tapped: false } : card);
-    
+    // (Bender's Waterskin): every OTHER live seat's field, at this seat's
+    // untap step (2A — "each other player" is every live opponent).
+    seats.filter(seat => seat !== nextActivePlayer && !isEliminated(state, seat)).forEach(seat => {
+      const otherKey = zoneKey(seat, 'Battlefield');
+      updatedState[otherKey] = mapKeepingIdentity(updatedState[otherKey], card =>
+        card.tapped && untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)
+          ? { ...card, tapped: false } : card);
+    });
+
     // Reset active player's mana pool
-    const manaKey = nextActivePlayer === 'player' ? 'playerManaPool' : 'aiManaPool';
+    const manaKey = zoneKey(nextActivePlayer, 'ManaPool');
     updatedState[manaKey] = createEmptyManaPool();
-    newLogs.push(`System: Untapped all permanents for ${nextActivePlayer.toUpperCase()} and cleared mana pool.`);
+    newLogs.push(`System: Untapped all permanents for ${labelFor(nextActivePlayer)} and cleared mana pool.`);
   }
 
   // 0.4.0 W2: the active player receives priority at the start of each step
   // (CR 117.3a), and the pass count starts over. A new step is by definition
   // not "in succession" with anything that happened in the last one.
+  // 2A / CR 800.4 — "the active player" is `activeForPriority`: the
+  // active seat while it is live, else the next live seat, so a turn whose
+  // active player has left continues to completion without one.
   const openPriority = (s) => ({
     ...s,
-    priorityPlayer: stepGrantsPriority(nextPhaseName) ? nextActivePlayer : null,
+    priorityPlayer: stepGrantsPriority(nextPhaseName) ? activeForPriority(s) : null,
     passedInSuccession: 0
   });
 
   if (nextPhaseName === 'draw') {
     // Active player draws a card (decking-aware)
     const before = { ...updatedState, logHistory: newLogs };
-    const drawn = drawCards(before, nextActivePlayer, 1);
+    // 2A / CR 800.4 — a departed active seat takes no turn-based action: no
+    // draw, and no draw-step echo for the event bus.
+    const drawn = isEliminated(state, nextActivePlayer) ? before : drawCards(before, nextActivePlayer, 1);
     // 0.7.12 Z2 — the turn's own draw has to reach the event bus.
     //
     // `mutations.js` DRAW_CARDS emits a `draw` event per card and its comment
@@ -548,8 +750,8 @@ export const progressPhase = (state) => {
     // cycle, the same one L3 records for sba.js. This stamps WHO drew and the
     // funnel consumes it. Stamped only when a card actually moved, so a decked
     // player's failed draw fires nothing.
-    const handKey = nextActivePlayer === 'player' ? 'playerHand' : 'aiHand';
-    const reallyDrew = drawn[handKey].length > before[handKey].length;
+    const handKey = zoneKey(nextActivePlayer, 'Hand');
+    const reallyDrew = (drawn[handKey] || []).length > (before[handKey] || []).length;
     return openPriority({
       ...drawn,
       ...(reallyDrew ? { pendingTurnDrawEvent: nextActivePlayer } : {}),
@@ -562,13 +764,14 @@ export const progressPhase = (state) => {
 
   // Mana pools empty as phases change (real MTG rule); untap already reset the
   // active player's pool above, this covers floating mana left in other phases.
-  updatedState.playerManaPool = createEmptyManaPool();
-  updatedState.aiManaPool = createEmptyManaPool();
-  // Per-source pre-float tags die with the emptied pools
-  updatedState.playerBattlefield = (updatedState.playerBattlefield || []).map(c =>
-    c.floatingFrom ? { ...c, floatingFrom: undefined } : c);
-  updatedState.aiBattlefield = (updatedState.aiBattlefield || []).map(c =>
-    c.floatingFrom ? { ...c, floatingFrom: undefined } : c);
+  // Per-source pre-float tags die with the emptied pools. Every seat's (2A);
+  // a field with no tag keeps its identity.
+  seats.forEach(seat => {
+    updatedState[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
+    const key = zoneKey(seat, 'Battlefield');
+    updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
+      c.floatingFrom ? { ...c, floatingFrom: undefined } : c);
+  });
 
   return openPriority({
     ...updatedState,
@@ -580,18 +783,17 @@ export const progressPhase = (state) => {
   });
 };
 
+// The zone names `moveCardBetweenZones` accepts, as per-seat key suffixes.
+const ZONE_SUFFIX_OF = { hand: 'Hand', battlefield: 'Battlefield', graveyard: 'Graveyard', exile: 'Exile', library: 'Library' };
+
 /**
  * General helper to move cards between state zones
  */
 export const moveCardBetweenZones = (state, cardId, fromZoneName, toZoneName, controllingSide) => {
-  const getZoneArray = (zoneName, side) => {
-    if (zoneName === 'hand') return side === 'player' ? 'playerHand' : 'aiHand';
-    if (zoneName === 'battlefield') return side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-    if (zoneName === 'graveyard') return side === 'player' ? 'playerGraveyard' : 'aiGraveyard';
-    if (zoneName === 'exile') return side === 'player' ? 'playerExile' : 'aiExile';
-    if (zoneName === 'library') return side === 'player' ? 'playerLibrary' : 'aiLibrary';
-    return null;
-  };
+  // Any seat's zone; an unknown side token reads as the AI's, the bias the
+  // key ternaries this replaced always had (2A).
+  const getZoneArray = (zoneName, side) =>
+    ZONE_SUFFIX_OF[zoneName] ? zoneKey(asSeat(side, 'ai'), ZONE_SUFFIX_OF[zoneName]) : null;
 
   // The card leaves the zone it is actually in — that is the CONTROLLER's
   // side. 0.3.2 T2 / CR 400.3: it arrives in its OWNER's zone. The parameter
@@ -600,7 +802,7 @@ export const moveCardBetweenZones = (state, cardId, fromZoneName, toZoneName, co
   const fromKey = getZoneArray(fromZoneName, controllingSide);
   if (!fromKey) return state;
 
-  const cardIndex = state[fromKey].findIndex(c => c.instanceId === cardId);
+  const cardIndex = (state[fromKey] || []).findIndex(c => c.instanceId === cardId);
   if (cardIndex === -1) return state;
 
   const card = state[fromKey][cardIndex];
@@ -626,7 +828,7 @@ export const moveCardBetweenZones = (state, cardId, fromZoneName, toZoneName, co
     preparedCard.summoningSickness = true;
   }
 
-  const updatedToZone = [...state[toKey], preparedCard];
+  const updatedToZone = [...(state[toKey] || []), preparedCard];
 
   return {
     ...state,
