@@ -3,6 +3,19 @@
 // CHANGE_LIFE / LOG_MESSAGE), so Tabletop applies everything through the one
 // validated applier. Deliberately small: unknown triggered cards still route
 // through the generic stack-trigger + LLM enactor path.
+//
+// Four-seat series, step 1D: every CHANGE_LIFE target is a LOWERCASE seat id
+// (the controller itself for a self-target; the one opponent for an
+// opponent-target until 3E's chooser / each-opponent walk lands) — the
+// capitalised 'Player'/'AI' tokens un-swap onto the wrong seat in a third
+// seat's view (§0.4 M6). Every label in a log line or a prompt is the seat's
+// log token (`labelFor`). The effect ctx carries `state` so "the opponent"
+// can be read from the table; a caller without one gets the two-seat answer.
+// The two imports are leaves (seats.js imports nothing; priorityCore.js only
+// seats.js), so this module stays cycle-free for statics.js and the compiler.
+
+import { opponentsOf, labelFor } from '../engine/seats';
+import { opponentOf } from '../engine/priorityCore';
 
 const countLands = (battlefield) =>
   battlefield.filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
@@ -14,7 +27,7 @@ export const TRIGGER_REGISTRY = [
     effect: ({ controller, damage, card }) => {
       if (!damage || damage <= 0) return [];
       return [
-        { type: 'LOG_MESSAGE', message: `[Trigger] ${card.name} dealt ${damage} combat damage: creating ${damage} 1/1 Elf Warrior token(s) for ${controller.toUpperCase()}.` },
+        { type: 'LOG_MESSAGE', message: `[Trigger] ${card.name} dealt ${damage} combat damage: creating ${damage} 1/1 Elf Warrior token(s) for ${labelFor(controller)}.` },
         { type: 'CREATE_TOKEN', controller, name: 'Elf Warrior', typeLine: 'Token Creature — Elf Warrior', power: 1, toughness: 1, amount: damage, rulesText: '1/1 green Elf Warrior creature token.' }
       ];
     }
@@ -26,7 +39,7 @@ export const TRIGGER_REGISTRY = [
       const lands = countLands(battlefield);
       if (lands === 0) return [];
       return [
-        { type: 'LOG_MESSAGE', message: `[ETB] ${card.name}: creating ${lands} 0/1 Plant token(s) for ${controller.toUpperCase()}.` },
+        { type: 'LOG_MESSAGE', message: `[ETB] ${card.name}: creating ${lands} 0/1 Plant token(s) for ${labelFor(controller)}.` },
         { type: 'CREATE_TOKEN', controller, name: 'Plant Token', typeLine: 'Token Creature — Plant', power: 0, toughness: 1, amount: lands, rulesText: '0/1 green Plant creature token.' }
       ];
     }
@@ -39,7 +52,7 @@ export const TRIGGER_REGISTRY = [
         (c.name || '').toLowerCase().includes('plant') || (c.typeLine || '').toLowerCase().includes('plant'));
       if (plants.length === 0) return [];
       return [
-        { type: 'LOG_MESSAGE', message: `[Landfall] Avenger of Zendikar: +1/+1 counter${copies > 1 ? 's' : ''} on each of ${controller.toUpperCase()}'s ${plants.length} Plant(s).` },
+        { type: 'LOG_MESSAGE', message: `[Landfall] Avenger of Zendikar: +1/+1 counter${copies > 1 ? 's' : ''} on each of ${labelFor(controller)}'s ${plants.length} Plant(s).` },
         ...plants.map(p => ({ type: 'ADD_COUNTER', cardId: p.instanceId, counterType: '+1/+1', amount: copies }))
       ];
     }
@@ -51,7 +64,7 @@ export const TRIGGER_REGISTRY = [
       const lands = countLands(battlefield);
       const mutations = [{
         type: 'LOG_MESSAGE',
-        message: `[Landfall] Scute Swarm: creating ${copies} ${lands >= 6 ? 'copy(ies) of Scute Swarm' : '1/1 Insect token(s)'} for ${controller.toUpperCase()}.`
+        message: `[Landfall] Scute Swarm: creating ${copies} ${lands >= 6 ? 'copy(ies) of Scute Swarm' : '1/1 Insect token(s)'} for ${labelFor(controller)}.`
       }];
       if (lands >= 6) {
         mutations.push({
@@ -72,7 +85,7 @@ export const TRIGGER_REGISTRY = [
     name: 'Aesi, Tyrant of Gyre Strait',
     event: 'landfall',
     effect: ({ controller, copies }) => [
-      { type: 'LOG_MESSAGE', message: `[Landfall] Aesi: ${controller.toUpperCase()} draws ${copies} card(s).` },
+      { type: 'LOG_MESSAGE', message: `[Landfall] Aesi: ${labelFor(controller)} draws ${copies} card(s).` },
       { type: 'DRAW_CARDS', controller, amount: copies }
     ],
     statics: { extraLands: 1 }
@@ -81,8 +94,8 @@ export const TRIGGER_REGISTRY = [
     name: 'Tatyova, Benthic Druid',
     event: 'landfall',
     effect: ({ controller, copies }) => [
-      { type: 'LOG_MESSAGE', message: `[Landfall] Tatyova: ${controller.toUpperCase()} gains ${copies} life and draws ${copies} card(s).` },
-      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: copies },
+      { type: 'LOG_MESSAGE', message: `[Landfall] Tatyova: ${labelFor(controller)} gains ${copies} life and draws ${copies} card(s).` },
+      { type: 'CHANGE_LIFE', target: controller, amount: copies },
       { type: 'DRAW_CARDS', controller, amount: copies }
     ]
   },
@@ -92,9 +105,10 @@ export const TRIGGER_REGISTRY = [
     name: 'Phyrexian Arena',
     event: 'upkeep',
     effect: ({ controller }) => [
-      { type: 'LOG_MESSAGE', message: `[Upkeep] Phyrexian Arena: ${controller.toUpperCase()} draws a card and loses 1 life.` },
+      { type: 'LOG_MESSAGE', message: `[Upkeep] Phyrexian Arena: ${labelFor(controller)} draws a card and loses 1 life.` },
       { type: 'DRAW_CARDS', controller, amount: 1 },
-      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: -1 }
+      // The controller's OWN loss — never "the other side of a two-seat pair".
+      { type: 'CHANGE_LIFE', target: controller, amount: -1 }
     ]
   },
   // Verdant Force's registry entry is GONE (0.5.2 review): the card says
@@ -113,11 +127,16 @@ export const TRIGGER_REGISTRY = [
     // did through DESTROY_ALL, which is how this fired off wiped
     // artifacts), so the type gate has to be stated here.
     when: ({ subject }) => (subject?.typeLine || '').toLowerCase().includes('creature'),
-    effect: ({ controller, subject }) => [
-      { type: 'LOG_MESSAGE', message: `[Trigger] Blood Artist: "${subject?.name || 'a creature'}" died — opponent loses 1 life, ${controller.toUpperCase()} gains 1.` },
-      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'Player' : 'AI', amount: -1 },
-      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: 1 }
-    ]
+    effect: ({ state, controller, subject }) => {
+      // 3E: chooseOpponent — "target player" is the one opponent until the
+      // chooser lands; the two-seat expression, stated through the vocabulary.
+      const foe = opponentsOf(state, controller)[0] || opponentOf(controller);
+      return [
+        { type: 'LOG_MESSAGE', message: `[Trigger] Blood Artist: "${subject?.name || 'a creature'}" died — opponent loses 1 life, ${labelFor(controller)} gains 1.` },
+        { type: 'CHANGE_LIFE', target: foe, amount: -1 },
+        { type: 'CHANGE_LIFE', target: controller, amount: 1 }
+      ];
+    }
   },
   {
     name: 'Zulaport Cutthroat',
@@ -127,11 +146,16 @@ export const TRIGGER_REGISTRY = [
     when: ({ controller, subjectController, subject }) =>
       subjectController === controller &&
       (subject?.typeLine || '').toLowerCase().includes('creature'),
-    effect: ({ controller, subject }) => [
-      { type: 'LOG_MESSAGE', message: `[Trigger] Zulaport Cutthroat: "${subject?.name || 'a creature'}" died — opponent loses 1 life, ${controller.toUpperCase()} gains 1.` },
-      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'Player' : 'AI', amount: -1 },
-      { type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: 1 }
-    ]
+    effect: ({ state, controller, subject }) => {
+      // 3E: each opponent — one CHANGE_LIFE per live opponent and exactly ONE
+      // gain (§9.2); until then the one opponent, as at every two-seat table.
+      const foe = opponentsOf(state, controller)[0] || opponentOf(controller);
+      return [
+        { type: 'LOG_MESSAGE', message: `[Trigger] Zulaport Cutthroat: "${subject?.name || 'a creature'}" died — opponent loses 1 life, ${labelFor(controller)} gains 1.` },
+        { type: 'CHANGE_LIFE', target: foe, amount: -1 },
+        { type: 'CHANGE_LIFE', target: controller, amount: 1 }
+      ];
+    }
   },
 
   // --- Intervention ("unless … pays") triggers (0.2.1 P3) ---
@@ -147,12 +171,12 @@ export const TRIGGER_REGISTRY = [
     intervention: {
       cost: { generic: 1 },
       prompt: ({ controller }) =>
-        `Rhystic Study: pay {1} for your spell, or ${controller === 'ai' ? 'the AI' : 'the player'} draws a card.`,
+        `Rhystic Study: pay {1} for your spell, or ${labelFor(controller)} draws a card.`,
       onPay: () => [
         { type: 'LOG_MESSAGE', message: '[Rhystic Study] The tax is paid — no card drawn.' }
       ],
       onDecline: ({ controller }) => [
-        { type: 'LOG_MESSAGE', message: `[Rhystic Study] Tax declined — ${controller.toUpperCase()} draws a card.` },
+        { type: 'LOG_MESSAGE', message: `[Rhystic Study] Tax declined — ${labelFor(controller)} draws a card.` },
         { type: 'DRAW_CARDS', controller, amount: 1 }
       ]
     },
@@ -166,12 +190,12 @@ export const TRIGGER_REGISTRY = [
     intervention: {
       cost: { generic: 4 },
       prompt: ({ controller }) =>
-        `Mystic Remora: pay {4} for your noncreature spell, or ${controller === 'ai' ? 'the AI' : 'the player'} draws a card.`,
+        `Mystic Remora: pay {4} for your noncreature spell, or ${labelFor(controller)} draws a card.`,
       onPay: () => [
         { type: 'LOG_MESSAGE', message: '[Mystic Remora] The tax is paid — no card drawn.' }
       ],
       onDecline: ({ controller }) => [
-        { type: 'LOG_MESSAGE', message: `[Mystic Remora] Tax declined — ${controller.toUpperCase()} draws a card.` },
+        { type: 'LOG_MESSAGE', message: `[Mystic Remora] Tax declined — ${labelFor(controller)} draws a card.` },
         { type: 'DRAW_CARDS', controller, amount: 1 }
       ]
     },
@@ -184,12 +208,12 @@ export const TRIGGER_REGISTRY = [
     intervention: {
       cost: { generic: 2 },
       prompt: ({ controller }) =>
-        `Smothering Tithe: pay {2}, or ${controller === 'ai' ? 'the AI' : 'the player'} creates a Treasure token.`,
+        `Smothering Tithe: pay {2}, or ${labelFor(controller)} creates a Treasure token.`,
       onPay: () => [
         { type: 'LOG_MESSAGE', message: '[Smothering Tithe] The tax is paid — no Treasure created.' }
       ],
       onDecline: ({ controller }) => [
-        { type: 'LOG_MESSAGE', message: `[Smothering Tithe] Tax declined — ${controller.toUpperCase()} creates a Treasure token.` },
+        { type: 'LOG_MESSAGE', message: `[Smothering Tithe] Tax declined — ${labelFor(controller)} creates a Treasure token.` },
         { type: 'CREATE_TOKEN', controller, name: 'Treasure', typeLine: 'Token Artifact — Treasure', power: null, toughness: null, amount: 1, rulesText: '{T}, Sacrifice this artifact: Add one mana of any color.', custom: true }
       ]
     },
@@ -206,17 +230,19 @@ const matchesCard = (entry, card) =>
  * permanent fire once with copies=n (matches the previous behavior).
  * 'upkeep'/'endStep' scan the controller's battlefield once per matching
  * permanent (like landfall, copies = number of that permanent).
+ * ctx.state is the game state the event is observed on — an entry that names
+ * "the opponent" reads the table from it; absent, the two-seat answer stands.
  */
-export const fireTriggers = (event, { battlefield, controller, card, damage, subject, subjectController, payload, extraCopies }) => {
+export const fireTriggers = (event, { state, battlefield, controller, card, damage, subject, subjectController, payload, extraCopies }) => {
   const mutations = [];
 
   if (event === 'etb' || event === 'combatDamageToPlayer' ||
       event === 'dies' || event === 'cast' || event === 'attack') {
     TRIGGER_REGISTRY
       .filter(entry => entry.event === event && card && matchesCard(entry, card))
-      .filter(entry => !entry.when || entry.when({ battlefield, controller, card, subject, subjectController, payload }))
+      .filter(entry => !entry.when || entry.when({ state, battlefield, controller, card, subject, subjectController, payload }))
       .forEach(entry => {
-        mutations.push(...entry.effect({ battlefield, controller, card, damage, subject, subjectController, payload, copies: 1 }));
+        mutations.push(...entry.effect({ state, battlefield, controller, card, damage, subject, subjectController, payload, copies: 1 }));
       });
     return mutations;
   }
@@ -232,7 +258,7 @@ export const fireTriggers = (event, { battlefield, controller, card, damage, sub
           .filter(c => matchesCard(entry, c))
           .reduce((n, c) => n + 1 + (extraCopies ? extraCopies(c) : 0), 0);
         if (copies > 0) {
-          mutations.push(...entry.effect({ battlefield, controller, copies }));
+          mutations.push(...entry.effect({ state, battlefield, controller, copies }));
         }
       });
     return mutations;
@@ -462,10 +488,10 @@ export const compileIntervention = (card) => {
     intervention: {
       cost: { generic: cost },
       prompt: ({ controller }) =>
-        `${name}: pay {${cost}} for your spell, or ${controller === 'ai' ? 'the AI' : 'the player'} will ${effect.describe}.`,
+        `${name}: pay {${cost}} for your spell, or ${labelFor(controller)} will ${effect.describe}.`,
       onPay: () => [{ type: 'LOG_MESSAGE', message: `[${name}] The tax is paid.` }],
       onDecline: ({ controller }) => [
-        { type: 'LOG_MESSAGE', message: `[${name}] Tax declined — ${controller.toUpperCase()} will ${effect.describe}.` },
+        { type: 'LOG_MESSAGE', message: `[${name}] Tax declined — ${labelFor(controller)} will ${effect.describe}.` },
         ...effect.mutate(controller)
       ]
     }

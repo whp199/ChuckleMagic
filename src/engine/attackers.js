@@ -31,9 +31,12 @@ import {
 import { applyTapPlanSacrifices } from './mutations';
 import { emitEvent } from './events';
 import { isPlaneswalker } from './planeswalkers';
+import { zoneKey, asSeat } from './seats';
 
-const fieldKeyFor = (side) => side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-const poolKeyFor = (side) => side === 'player' ? 'playerManaPool' : 'aiManaPool';
+// Any seat's keys (four-seat series, step 1D); an unknown side reads the AI's,
+// the bias these helpers have always had.
+const fieldKeyFor = (side) => zoneKey(asSeat(side, 'ai'), 'Battlefield');
+const poolKeyFor = (side) => zoneKey(asSeat(side, 'ai'), 'ManaPool');
 const opponentOf = (side) => side === 'player' ? 'ai' : 'player';
 
 /**

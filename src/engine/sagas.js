@@ -20,6 +20,7 @@
 // is emitted, and the rule lives in one place instead of two.
 
 import { normalizeCounters } from '../services/rules';
+import { seatsOf, zoneKey, asSeat } from './seats';
 
 const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5 };
 
@@ -94,8 +95,8 @@ export const sagaIsFinished = (card, stack = []) => {
 export const sweepFinishedSagas = (state) => {
   let updated = state;
   let changed = false;
-  for (const side of ['player', 'ai']) {
-    const key = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  for (const side of seatsOf(state)) {
+    const key = zoneKey(side, 'Battlefield');
     const done = (updated[key] || []).filter(c => sagaIsFinished(c, updated.stack));
     if (done.length === 0) continue;
     changed = true;
@@ -107,10 +108,11 @@ export const sweepFinishedSagas = (state) => {
       logHistory: [...(updated.logHistory || []), ...logs]
     };
     // Owner takes the zone, not the controller — 0.6.0 E9b's rule, and a Saga
-    // can change hands.
+    // can change hands. An unstamped owner reads as the player's, as it
+    // always has here (this site's fallback bias, stated in the `asSeat` call).
     done.forEach(card => {
-      const owner = card.owner === 'ai' ? 'ai' : 'player';
-      const grave = owner === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const owner = asSeat(card.owner, 'player');
+      const grave = zoneKey(owner, 'Graveyard');
       if (card.isToken) return;
       updated = { ...updated, [grave]: [...(updated[grave] || []), card] };
     });

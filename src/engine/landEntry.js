@@ -10,9 +10,16 @@
 //             and completes through resolveLandChoice.
 //
 // ctx: { tokensData, commanderIdentity? }
+//
+// Four-seat series, step 1D: every zone is reached through the seat vocabulary
+// and the human/AI fork asks the seat RECORD (`seatIsAi`), never the id — an
+// AI seat other than `ai` takes the policy arm under its own label.
+
+import { zoneKey, asSeat, seatIsAi, opponentsOf, labelFor } from './seats';
 
 // ---------- detectors ----------
-const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+// An unknown controller reads the AI's keys, the bias this file always had.
+const fieldKeyFor = (controller) => zoneKey(asSeat(controller, 'ai'), 'Battlefield');
 const text = (card) => (card?.rulesText || '').toLowerCase();
 const type = (card) => (card?.typeLine || '').toLowerCase();
 export const isLand = (card) => type(card).includes('land');
@@ -165,13 +172,14 @@ const countIn = (clause) => {
  *   "unless you control a Mountain or a Plains"        — classic check land
  *   "unless you control two or more other lands"       — slow lands
  *   "unless you control two or more basic lands"       — battle lands
- * A fourth, "unless you have two or more opponents", is never satisfiable in a
- * 1v1 game, so those lands correctly always enter tapped.
+ * A fourth, "unless you have two or more opponents" (the Battlebond lands), is
+ * a count of LIVE opponents — never satisfied at a two-seat table, so those
+ * lands enter tapped there exactly as before, and untapped at a pod.
  *
  * `battlefield` already contains the entering land (enterBattlefield inserts
  * before evaluating), so "other lands" must exclude it by instanceId.
  */
-const checkLandSatisfied = (card, battlefield) => {
+const checkLandSatisfied = (card, battlefield, state, controller) => {
   const clause = tappedUnlessClause(card) || '';
   const field = battlefield || [];
   const isLandCard = (c) => type(c).includes('land');
@@ -179,7 +187,7 @@ const checkLandSatisfied = (card, battlefield) => {
   const needed = countIn(clause);
   if (needed !== null) {
     // Count-based: "two or more other lands" / "two or more basic lands"
-    if (/\bopponents?\b/.test(clause)) return false; // 1v1: never two opponents
+    if (/\bopponents?\b/.test(clause)) return opponentsOf(state, controller).length >= needed;
     const pool = field.filter(c =>
       isLandCard(c) &&
       c.instanceId !== card.instanceId &&
@@ -221,9 +229,10 @@ const revealLandSatisfied = (card, hand) => {
  * AI shock lands auto-pay 2 life when life > 10 (enters untapped), else tapped.
  */
 export const evaluateLandEntry = (state, card, controller, forcedTapped = false) => {
+  const seat = asSeat(controller, 'ai');
   const fieldKey = fieldKeyFor(controller);
-  const handKey = controller === 'player' ? 'playerHand' : 'aiHand';
-  const lifeKey = controller === 'player' ? 'playerLife' : 'aiLife';
+  const handKey = zoneKey(seat, 'Hand');
+  const lifeKey = zoneKey(seat, 'Life');
   const battlefield = state[fieldKey] || [];
   const hand = state[handKey] || [];
   const life = state[lifeKey] ?? 40;
@@ -246,14 +255,14 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
 
   // Shock land
   if (isShockLand(card)) {
-    if (controller === 'ai') {
+    if (seatIsAi(state, controller)) {
       const pay = life > 10;
       return {
         tapped: !pay,
         lifeDelta: pay ? -2 : 0,
         log: pay
-          ? `${card.name}: AI pays 2 life; it enters untapped.`
-          : `${card.name} enters tapped (AI declines to pay 2 life).`
+          ? `${card.name}: ${labelFor(controller)} pays 2 life; it enters untapped.`
+          : `${card.name} enters tapped (${labelFor(controller)} declines to pay 2 life).`
       };
     }
     return {
@@ -271,7 +280,7 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
 
   // Check land (auto)
   if (isCheckLand(card)) {
-    const satisfied = checkLandSatisfied(card, battlefield);
+    const satisfied = checkLandSatisfied(card, battlefield, state, controller);
     return {
       tapped: !satisfied,
       log: satisfied
@@ -293,8 +302,8 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
 
   // Karoo bounce land (always tapped; bounce a land)
   if (isKarooLand(card)) {
-    if (controller === 'ai') {
-      return { tapped: true, aiBounce: true, log: `${card.name} enters tapped; AI returns a land to its hand.` };
+    if (seatIsAi(state, controller)) {
+      return { tapped: true, aiBounce: true, log: `${card.name} enters tapped; ${labelFor(controller)} returns a land to its hand.` };
     }
     return {
       tapped: true,
@@ -307,8 +316,8 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
 
   // Temple (scry 1)
   if (isScryLand(card)) {
-    if (controller === 'ai') {
-      return { tapped: true, aiScry: true, log: `${card.name} enters tapped; AI scries 1.` };
+    if (seatIsAi(state, controller)) {
+      return { tapped: true, aiScry: true, log: `${card.name} enters tapped; ${labelFor(controller)} scries 1.` };
     }
     return {
       tapped: true,
@@ -318,8 +327,8 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
 
   // Surveil land (surveil 1)
   if (isSurveilLand(card)) {
-    if (controller === 'ai') {
-      return { tapped: true, aiSurveil: true, log: `${card.name} enters tapped; AI surveils 1.` };
+    if (seatIsAi(state, controller)) {
+      return { tapped: true, aiSurveil: true, log: `${card.name} enters tapped; ${labelFor(controller)} surveils 1.` };
     }
     return {
       tapped: true,
@@ -355,7 +364,8 @@ export const resolveLandChoice = (state, request, answer) => {
   // 0.7.9 routed fetched lands through the entry funnel, which is what first
   // let one of these requests exist on the opponent's turn.
   const controller = request?.controller || state.activePlayer || 'player';
-  const WHO = controller.toUpperCase();
+  const seat = asSeat(controller, 'ai');
+  const WHO = labelFor(controller);
   const fieldKey = fieldKeyFor(controller);
   const clearRequest = (s) => ({
     ...s,
@@ -365,7 +375,7 @@ export const resolveLandChoice = (state, request, answer) => {
 
   if (request.type === 'shockChoice') {
     if (answer === 'pay') {
-      const lifeKey = controller === 'player' ? 'playerLife' : 'aiLife';
+      const lifeKey = zoneKey(seat, 'Life');
       updated[lifeKey] = Math.max(0, (updated[lifeKey] || 0) - 2);
       updated[fieldKey] = (updated[fieldKey] || []).map(c =>
         c.instanceId === request.instanceId ? { ...c, tapped: false } : c);
@@ -376,7 +386,7 @@ export const resolveLandChoice = (state, request, answer) => {
   }
 
   if (request.type === 'karooBounce') {
-    const handKey = controller === 'player' ? 'playerHand' : 'aiHand';
+    const handKey = zoneKey(seat, 'Hand');
     const target = (updated[fieldKey] || []).find(c =>
       c.instanceId === answer && (c.typeLine || '').toLowerCase().includes('land') &&
       c.instanceId !== request.instanceId);
@@ -390,8 +400,8 @@ export const resolveLandChoice = (state, request, answer) => {
   }
 
   if (request.type === 'scrySurveil') {
-    const libKey = controller === 'player' ? 'playerLibrary' : 'aiLibrary';
-    const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+    const libKey = zoneKey(seat, 'Library');
+    const graveKey = zoneKey(seat, 'Graveyard');
     const lib = updated[libKey] || [];
     if (lib.length > 0) {
       const top = lib[0];

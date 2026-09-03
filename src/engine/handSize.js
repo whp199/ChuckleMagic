@@ -15,6 +15,8 @@
 // turn-based action. If cleanup triggers ever matter, that is when the step
 // earns its own entry in STEPS.
 
+import { zoneKey, asSeat } from './seats';
+
 export const DEFAULT_MAX_HAND_SIZE = 7;
 
 // "You have no maximum hand size" — Reliquary Tower, Thought Vessel, Spellbook.
@@ -34,11 +36,11 @@ const WORD_TO_N = {
   six: 6, seven: 7, eight: 8, nine: 9, ten: 10
 };
 
-const fieldFor = (state, side) =>
-  (side === 'player' ? state?.playerBattlefield : state?.aiBattlefield) || [];
+// Any seat's zones (four-seat series, step 1D); an unknown side reads the
+// AI's, the bias this file has always had.
+const fieldFor = (state, side) => state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
 
-const handFor = (state, side) =>
-  (side === 'player' ? state?.playerHand : state?.aiHand) || [];
+const handFor = (state, side) => state?.[zoneKey(asSeat(side, 'ai'), 'Hand')] || [];
 
 /**
  * A side's maximum hand size — a number, or Infinity for "no maximum".

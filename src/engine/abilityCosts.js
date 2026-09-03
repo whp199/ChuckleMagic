@@ -14,6 +14,7 @@ import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats } from './statics';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
+import { zoneKey, asSeat, labelFor } from './seats';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -28,7 +29,9 @@ const isCreature = (card) => typeOf(card).includes('creature');
  * enough to crew here is big enough to crew everywhere.
  */
 const statPower = (card, state) => {
-  const p = effectiveStats(state || { playerBattlefield: [], aiBattlefield: [] }, card).power;
+  // A bare `{}` is a board with no seat's field — the statics scan reads every
+  // seat's battlefield with a default, so no two-key stand-in is needed.
+  const p = effectiveStats(state || {}, card).power;
   return Number.isFinite(p) ? p : 0;
 };
 
@@ -44,10 +47,12 @@ const statPower = (card, state) => {
  */
 export const crewPowerOf = (state, card) => statPower(card, state);
 
-const fieldKey = (side) => side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-const handKey = (side) => side === 'player' ? 'playerHand' : 'aiHand';
-const lifeKey = (side) => side === 'player' ? 'playerLife' : 'aiLife';
-const label = (side) => side === 'player' ? 'PLAYER' : 'AI';
+// Any seat's keys (four-seat series, step 1D); an unknown side reads the
+// AI's, the bias these helpers have always had.
+const fieldKey = (side) => zoneKey(asSeat(side, 'ai'), 'Battlefield');
+const handKey = (side) => zoneKey(asSeat(side, 'ai'), 'Hand');
+const lifeKey = (side) => zoneKey(asSeat(side, 'ai'), 'Life');
+const label = (side) => labelFor(asSeat(side, 'ai'));
 
 /**
  * Does a permanent match a cost filter like "a creature", "two Elves",
@@ -287,7 +292,7 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
 export const activationConditionHolds = (condition, state, side) => {
   if (!condition) return { ok: true, reason: null };
   if (condition.kind === 'graveyardCardTypes') {
-    const grave = state?.[side === 'player' ? 'playerGraveyard' : 'aiGraveyard'] || [];
+    const grave = state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || [];
     const types = distinctCardTypes(grave.map(c => c.typeLine));
     if (types.length >= condition.min) return { ok: true, reason: null };
     return {

@@ -19,25 +19,17 @@
     "ternaries": 31,
     "capitalised": 3
   },
-  "src/engine/abilityCosts.js": {
-    "ternaries": 5,
-    "capitalised": 0
-  },
-  "src/engine/abilityTriggers.js": {
-    "ternaries": 1,
-    "capitalised": 0
-  },
   "src/engine/aiExecutor.js": {
     "ternaries": 1,
     "capitalised": 0
   },
   "src/engine/attackers.js": {
-    "ternaries": 6,
+    "ternaries": 4,
     "capitalised": 0
   },
   "src/engine/auras.js": {
-    "ternaries": 4,
-    "capitalised": 1
+    "ternaries": 1,
+    "capitalised": 0
   },
   "src/engine/cardPick.js": {
     "ternaries": 2,
@@ -47,24 +39,12 @@
     "ternaries": 2,
     "capitalised": 0
   },
-  "src/engine/dice.js": {
-    "ternaries": 1,
-    "capitalised": 0
-  },
   "src/engine/effects.js": {
-    "ternaries": 22,
-    "capitalised": 1
+    "ternaries": 3,
+    "capitalised": 0
   },
   "src/engine/events.js": {
     "ternaries": 11,
-    "capitalised": 0
-  },
-  "src/engine/landEntry.js": {
-    "ternaries": 7,
-    "capitalised": 0
-  },
-  "src/engine/manaHold.js": {
-    "ternaries": 2,
     "capitalised": 0
   },
   "src/engine/mutations.js": {
@@ -77,10 +57,6 @@
   },
   "src/engine/phasing.js": {
     "ternaries": 6,
-    "capitalised": 0
-  },
-  "src/engine/planeswalkers.js": {
-    "ternaries": 3,
     "capitalised": 0
   },
   "src/engine/playerProtection.js": {
@@ -106,10 +82,6 @@
   "src/engine/resolution.js": {
     "ternaries": 71,
     "capitalised": 6
-  },
-  "src/engine/sagas.js": {
-    "ternaries": 5,
-    "capitalised": 0
   },
   "src/engine/sba.js": {
     "ternaries": 5,
@@ -156,7 +128,7 @@
     "capitalised": 0
   },
   "src/services/triggers.js": {
-    "ternaries": 10,
-    "capitalised": 6
+    "ternaries": 2,
+    "capitalised": 0
   }
 }

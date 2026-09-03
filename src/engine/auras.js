@@ -5,12 +5,18 @@
 // Data model on the aura card:
 //   attachedTo:        instanceId of the host permanent
 //   attachedToName:    host display name (render badge)
-//   attachedToPlayer:  'player' | 'ai' — Curses ("Enchant player") attach to a
+//   attachedToPlayer:  a seat id — Curses ("Enchant player") attach to a
 //                      player instead; the aura still sits on its caster's
 //                      battlefield, per the real rule.
+//
+// Four-seat series, step 1D: every battlefield and graveyard is reached
+// through the seat vocabulary (`seatsOf`, `zoneKey`, `allOf`, `findPermanent`),
+// so an Aura on a third seat's field orphans into that seat's graveyard.
 
 import { ownerOf } from './ownership';
 import { isPlayerProtected } from './playerProtection';
+import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor } from './seats';
+import { opponentOf } from './priorityCore';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 const type = (card) => (card?.typeLine || '').toLowerCase();
@@ -43,19 +49,23 @@ export const attachAuraOnResolve = (card, item, state) => {
   if (!isAura(card)) return card;
   const scope = enchantScope(card);
   if (scope === 'player') {
+    // 3E: the rung stamps attachedToPlayer (a choosePlayer for the human,
+    // chooseOpponent for an AI seat). Until then the sole opponent — the
+    // two-seat expression, stated through the vocabulary.
     const enchanted = item.attachedToPlayer ||
-      (item.controller === 'player' ? 'ai' : 'player');
+      opponentsOf(state, item.controller)[0] || opponentOf(item.controller);
     // 0.8.4 S18 — a player with protection from everything can't be
     // enchanted (CR 702.16h): the Curse enters attached to nothing, and the
     // CR 704.5m sweep bins it — the same end an Aura whose target vanished
     // meets, which is what the rules say happens to a spell whose only
     // target became illegal.
     if (isPlayerProtected(state, enchanted)) return { ...card, attachRefused: 'protection' };
-    return { ...card, attachedToPlayer: enchanted, attachedToName: enchanted === 'ai' ? 'AI' : 'Player' };
+    // The badge names the seat by its log token (`PLAYER`, `AI`, `AI2`) — the
+    // same token every log line uses, so the transposition can relabel it.
+    return { ...card, attachedToPlayer: enchanted, attachedToName: labelFor(enchanted) };
   }
   if (item.targetCardId) {
-    const host = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
-      .find(c => c.instanceId === item.targetCardId);
+    const host = findPermanent(state, item.targetCardId)?.card;
     if (host) {
       return { ...card, attachedTo: host.instanceId, attachedToName: host.name };
     }
@@ -81,14 +91,12 @@ export const attachAuraOnResolve = (card, item, state) => {
  * attachment step at all: reanimation, a scenario load, an enactor mutation.
  */
 export const sweepOrphanedAuras = (state) => {
-  const hostIds = new Set([
-    ...(state.playerBattlefield || []).map(c => c.instanceId),
-    ...(state.aiBattlefield || []).map(c => c.instanceId)
-  ]);
+  const hostIds = new Set(allOf(state, 'Battlefield').map(c => c.instanceId));
   let changed = false;
   const updated = { ...state };
 
-  [['playerBattlefield', 'player'], ['aiBattlefield', 'ai']].forEach(([fKey, side]) => {
+  seatsOf(state).forEach(side => {
+    const fKey = zoneKey(side, 'Battlefield');
     const orphans = (updated[fKey] || []).filter(c => {
       if (!isAura(c)) return false;
       // 0.8.4 S18 — a Curse whose player had protection from everything
@@ -118,7 +126,7 @@ export const sweepOrphanedAuras = (state) => {
         delete clean.attachedTo;
         delete clean.attachedToName;
         delete clean.attachRefused;
-        const gKey = ownerOf(o, side) === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+        const gKey = zoneKey(ownerOf(o, side), 'Graveyard');
         updated[gKey] = [...(updated[gKey] || []), clean];
       });
       updated.logHistory = [

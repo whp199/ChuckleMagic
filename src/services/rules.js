@@ -263,6 +263,8 @@ const symbolsToBundle = (text) => {
  * ctx (all optional):
  *   battlefield          — controller's battlefield ("for each Elf you control")
  *   opponentBattlefield  — for "for each ... on the battlefield" counts
+ *   opponentBattlefields — the same, one array per opponent (a pod has several;
+ *                          four-seat series, step 1D); either or both, unioned
  *   commanderIdentity    — restricts "any color in your commander's color identity"
  *
  * Deliberately excluded from tappable sources: triggered producers (no "{T}:",
@@ -351,6 +353,23 @@ const colorsAmongPermanents = (cards) => {
     printed.forEach(x => { if (/^[WUBRG]$/.test(x)) seen.add(x); });
   });
   return seen;
+};
+
+/**
+ * Every opponent permanent the solver context names — the two-seat
+ * `opponentBattlefield` and/or the per-opponent `opponentBattlefields` arrays,
+ * as one list with no permanent counted twice (a caller may pass both).
+ */
+const opponentPermanentsOf = (ctx) => {
+  const seen = new Set();
+  const out = [];
+  [...(ctx.opponentBattlefield || []), ...(ctx.opponentBattlefields || []).flat()].forEach(c => {
+    const key = c?.instanceId || c;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(c);
+  });
+  return out;
 };
 
 export const getManaProduction = (card, ctx = {}) => {
@@ -536,7 +555,7 @@ export const getManaProduction = (card, ctx = {}) => {
       const word = forEachMatch[2];
       const own = ctx.battlefield || [];
       const both = clauseLower.includes('on the battlefield')
-        ? [...own, ...(ctx.opponentBattlefield || [])]
+        ? [...own, ...opponentPermanentsOf(ctx)]
         : own;
       const count = both.filter(c =>
         (c.typeLine || '').toLowerCase().includes(word) || (c.name || '').toLowerCase().includes(word)
