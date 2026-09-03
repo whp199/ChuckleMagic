@@ -15,9 +15,8 @@ import { drawCards } from '../../services/gameEngine';
 
 // The engine's draw is wrapped, not replaced: every draw still happens, and
 // the wrapper records which SEAT each draw was addressed to. The declined-tax
-// pin below reads it, because `gameEngine.drawCards` (step 2A's file) still
-// routes a third seat's draw through the two-seat keys — the card cannot be
-// pinned in `ai2Hand` until 2A merges, but the seat the bus hands it CAN.
+// pin below reads it beside the hand itself (2A's `drawCards` routes a third
+// seat's draw through `zoneKey` since the wave-2 merge).
 vi.mock('../../services/gameEngine', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, drawCards: vi.fn(actual.drawCards) };
@@ -271,12 +270,12 @@ describe('the intervention fork asks the actor\'s KIND, and an AI seat pays from
     expect(declined.state.logHistory).toContain('[Rhystic Study] Tax declined — AI2 draws a card.');
     expect(declined.state.pendingTaxRequests || []).toHaveLength(0);
     // The declined tax's draw is addressed to ai2 — the listener's seat, not
-    // "the other side" — exactly once. The card landing in `ai2Hand` is
-    // `gameEngine.drawCards`' routing, which step 2A generalises (its two-seat
-    // keys send it astray today); once 2A has merged, add
-    // `expect(declined.state.ai2Hand).toHaveLength(1)` here. The two-seat
+    // "the other side" — exactly once, and (2A merged: `gameEngine.drawCards`
+    // routes through `zoneKey`) the card lands in `ai2Hand`. The two-seat
     // draw is pinned on the hand in the regression below.
     expect(drawCards.mock.calls.map(([, seat, n]) => [seat, n])).toEqual([['ai2', 1]]);
+    expect(declined.state.ai2Hand).toHaveLength(1);
+    expect(declined.state.ai2Library).toHaveLength(0);
   });
 
   it("an AI playing the human's chair takes the policy too (the named change: it used to get the human's request)", () => {
