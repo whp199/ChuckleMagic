@@ -40,6 +40,8 @@ import { restoreDepartedCopy } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
 import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman } from './seats';
+// Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
+import { ownerOf } from './ownership';
 import {
   isLand, isShockLand, isCheckLand, isRevealLand, isKarooLand,
   isScryLand, isSurveilLand, isFetchLand
@@ -194,8 +196,8 @@ const observesEtb = (listener, listenerController, event) => {
  *
  * One funnel, one invariant: if a permanent left, both questions were asked.
  *
- * The four-seat series, step 2B (§0.4 R5) — `ctx.leftGame: true` is the
- * departure of a seat's objects when that SEAT leaves the game (CR 800.4a;
+ * The four-seat series, step 2B (§0.4 R5) — `ctx.leftGame` is the departure
+ * of a seat's objects when that SEAT leaves the game (CR 800.4a;
  * elimination.js, step 2D, is the caller). Leaving the game is not dying —
  * CR 700.4: "dies" means put into a graveyard from the battlefield — so no
  * `dies` event is emitted at all (no Blood Artist, no Zulaport), and the
@@ -203,9 +205,23 @@ const observesEtb = (listener, listenerController, event) => {
  * payload, so an observer that cares can tell. `emitEvent` and `observesDies`
  * both refuse a `dies` flagged that way, so a caller that emits one by hand
  * cannot make a departed seat's cardboard die.
+ *
+ * WHICH seat left is read off the object: `leftGame: true` names the card's
+ * OWNER (CR 800.4a — the objects that leave with a player are the ones that
+ * player owns; a creature it owned but another seat controlled leaves too, and
+ * that other seat's "whenever a creature you control leaves" observers hear
+ * it); `leftGame: '<seatId>'` names the seat explicitly. Either way the bus
+ * treats that seat as DEPARTED for this event — its own leaves-the-battlefield
+ * triggers and every observer still standing on its field are skipped —
+ * whether or not `seats[seat].eliminated` has been written yet, so 2D may
+ * emit these events at any point of the CR 800.4a sequence. The seat rides
+ * the transient event as `departed`; the stored payload stays `{ leftGame:
+ * true }` — nothing seat-valued is added to state (no mirror registration).
  */
 export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveyard = true } = {}) => {
   const { leftGame = false, ...eventCtx } = ctx || {};
+  const departedSeat = !leftGame ? null
+    : (asSeat(leftGame, null) || ownerOf(card, asSeat(controller, 'ai')));
   // 0.8.4 S16 fix — an until-end-of-turn copy (Cursed Mirror) is the printed
   // card again in the zone it just landed in (CR 400.7; temporary.js
   // restoreDepartedCopy has the reasoning). Here because this IS the one
@@ -234,7 +250,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   }
   const res = emitEvent(updated, {
     type: 'leavesBattlefield', controller, subject: card,
-    ...(leftGame ? { leftGame: true, payload: { leftGame: true } } : {})
+    ...(leftGame ? { leftGame: true, departed: departedSeat, payload: { leftGame: true } } : {})
   }, eventCtx);
   // Returns emitEvent's own shape so a caller that toasts what fired keeps
   // working — dropping `fired` here silently loses every death-trigger toast.
@@ -565,25 +581,26 @@ const observesAttack = (listener, listenerController, event) => {
     if (/^whenever\s+(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(c)) {
       return !!listener.attachedTo && event.subject?.instanceId === listener.attachedTo;
     }
-    const m = c.match(/^whenever\s+(?:one or more\s+)?(?:another\s+|a\s+)?[\w' -]{0,25}?creatures?\s+(you control\s+|an opponent controls\s+)?attacks?\b(\s+you\b|\s+(?:one of\s+)?(?:your opponents?|an opponent)\b)?/i);
+    const m = c.match(/^whenever\s+(?:one or more\s+)?(?:another\s+|a\s+)?[\w' -]{0,25}?creatures?\s+(you control\s+)?attacks?\b(\s+you\b|\s+(?:one of\s+)?(?:your opponents?|an opponent)\b)?/i);
     if (!m) return false;
-    const qualifier = (m[1] || '').trim();
-    if (qualifier === 'you control' && event.controller !== listenerController) return false;
-    if (qualifier === 'an opponent controls' && event.controller === listenerController) return false;
+    if (m[1] && event.controller !== listenerController) return false;
     // The four-seat series, step 2B (§0.4 R10) — the DEFENDER arms. "attacks
     // you" is the listener's own seat being attacked; "attacks one of your
-    // opponents" is any other seat. Both read the `defender` the declaration
-    // stamps on the event (step 2C) when it is there. Without one — every
-    // attack of a two-seat game — the one other seat IS the defender, so
-    // "attacks you" is "not my creature" and "attacks one of your opponents"
-    // is "my creature" (Hissing Miasma, Calculating Lich). Before this the
-    // tail was never read and both wordings fired for every attacker.
+    // opponents" is any other seat (Hissing Miasma, Calculating Lich). Both
+    // read the `defender` the declaration stamps on the event (step 2C) and
+    // ONLY that: without a stamp — every attack of a two-seat game until 2C
+    // lands, every 0.8.x save and scenario — the tail is not read and the
+    // clause fires for every attacker it always fired for, byte-identical to
+    // the bus before this step. (The one other seat is NOT inferred here: at
+    // a pod without a stamp the inference would be wrong, and at two seats
+    // it would be an un-named rules change — §0.3.) The head keeps its
+    // "you control" qualifier and nothing else; "a creature an opponent
+    // controls attacks" is not observed, as before.
     const defender = attackDefenderOf(event);
-    const tail = (m[2] || '').trim().toLowerCase();
-    if (tail === 'you') {
-      if (defender ? defender !== listenerController : event.controller === listenerController) return false;
-    } else if (tail) {
-      if (defender ? defender === listenerController : event.controller !== listenerController) return false;
+    if (defender) {
+      const tail = (m[2] || '').trim().toLowerCase();
+      if (tail === 'you' && defender !== listenerController) return false;
+      if (tail && tail !== 'you' && defender === listenerController) return false;
     }
     // 0.7.20 ZC — "one or more creatures attack" is ONE trigger per
     // declaration (CR 508.2, and the reminder text on every such card). The
@@ -1330,10 +1347,25 @@ export const emitEvent = (state, event, ctx = {}) => {
   const fired = [];
   const stacked = [];
 
+  // Step 2B — a seat that has LEFT THE GAME controls no trigger: nothing it
+  // would control goes on the stack (the CR 800.4 sub-rule on triggers, §7
+  // clause 5). A seat is departed when its record says so, OR when this very
+  // event is its departure (`leftGame` — `emitPermanentLeft` stamps the seat
+  // whose objects are leaving, which 2D may emit before the record is
+  // written). Every mode below asks this: the subject's own trigger, the
+  // step-owner scan, and each seat of the observed walk. An unknown token is
+  // nobody's seat and is never "departed".
+  const departedSeat = leftGameEvent(event) ? asSeat(event.departed, null) : null;
+  const departed = (seat) => {
+    const id = asSeat(seat, null);
+    return !!id && (id === departedSeat || isEliminated(state, id));
+  };
+
   if (entry.mode === 'subject') {
     const card = event.subject;
     if (!card) return { state, fired, stacked };
     if (silenced(card)) return { state: updated, fired, stacked };
+    if (departed(controller)) return { state: updated, fired, stacked };
 
     if (hasRegisteredTrigger(event.type, card)) {
       const mutations = fireTriggers(event.type, {
@@ -1369,7 +1401,7 @@ export const emitEvent = (state, event, ctx = {}) => {
     //    has already left the battlefield, so it must be checked explicitly.
     //    Step 2B — never for a seat that has left the game: no trigger it
     //    would control goes on the stack (the CR 800.4 sub-rule on triggers).
-    if (entry.checkSubject && subject && !silenced(subject) && !isEliminated(state, controller)) {
+    if (entry.checkSubject && subject && !silenced(subject) && !departed(controller)) {
       if (!entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
         const mutations = fireTriggers(event.type, {
           // 0.7.1 Q7 — `damage` alongside `payload`. Subject mode passed
@@ -1415,9 +1447,11 @@ export const emitEvent = (state, event, ctx = {}) => {
     // 2. Observers on every LIVE seat's battlefield in APNAP order (CR 101.4,
     //    603.3b): the active seat's first — their triggers stack first and
     //    resolve last — then each other live seat in turn order. A seat that
-    //    has left the game is not in the walk, so a listener it still
-    //    controls (the sweep runs after this event) never fires (step 2B).
-    const sides = apnapOrder(state);
+    //    has left the game is not in the walk — nor is the seat this very
+    //    event departs (`leftGame`), whose record 2D may not have written yet
+    //    — so a listener it still controls (the sweep runs after this event)
+    //    never fires (step 2B).
+    const sides = apnapOrder(state).filter(side => !departed(side));
     const newItems = [];
     sides.forEach(side => {
       const sideField = updated[zoneKey(side, 'Battlefield')] || [];
@@ -1560,8 +1594,12 @@ export const emitEvent = (state, event, ctx = {}) => {
   // 'scan': registry entries fire once with copies=n; each oracle-matched
   // unknown permanent gets its own stack trigger. `field` here reads from
   // `updated` so a preScan (vanishing) that already removed a permanent
-  // doesn't try to trigger it.
-  const scanField = (updated[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !silenced(c));
+  // doesn't try to trigger it. Step 2B — the scan is the step owner's OWN
+  // field, so a departed step owner scans nothing (Phyrexian Arena on a seat
+  // that has left neither draws nor drains); the Curse pass and the cross
+  // pass below still walk the OTHER live seats.
+  const scanField = departed(controller) ? []
+    : (updated[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !silenced(c));
   // The scan registry batches identical permanents into one effect call with
   // `copies` = n, so the trigger-count replacement multiplies THERE: a
   // replaced listener contributes 1 + extra to its entry's copies.

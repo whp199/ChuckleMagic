@@ -6,10 +6,22 @@
 // or on the stack the bus built, and each four-seat pin has its two-seat
 // regression beside it. Every oracle string is real Scryfall text.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { emitEvent, emitPermanentLeft, pushSpellToStack } from '../events';
 import { audienceFor, audiencesFor } from '../decisions';
 import { fourSeatState, twoSeatState, card } from './seats-statics.fixture';
+import { realCard } from './real-cards';
+import { drawCards } from '../../services/gameEngine';
+
+// The engine's draw is wrapped, not replaced: every draw still happens, and
+// the wrapper records which SEAT each draw was addressed to. The declined-tax
+// pin below reads it, because `gameEngine.drawCards` (step 2A's file) still
+// routes a third seat's draw through the two-seat keys — the card cannot be
+// pinned in `ai2Hand` until 2A merges, but the seat the bus hands it CAN.
+vi.mock('../../services/gameEngine', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, drawCards: vi.fn(actual.drawCards) };
+});
 
 const KOMA_TEXT = "This spell can't be countered.\nAt the beginning of each upkeep, create a 3/3 blue Serpent creature token named Koma's Coil.\nSacrifice another Serpent: Choose one —\n• Tap target permanent. Its activated abilities can't be activated this turn.\n• Koma gains indestructible until end of turn.";
 const ARCHFIEND_TEXT = "Flying\nAt the beginning of each opponent's end step, that player chooses up to two creatures they control, then sacrifices the rest.";
@@ -184,6 +196,43 @@ describe('the observed walk', () => {
   });
 });
 
+describe('a seat that has left the game controls no trigger, in every mode (§7 clause 5)', () => {
+  const ARENA_TEXT = 'At the beginning of your upkeep, you draw a card and you lose 1 life.';
+  const arena = (owner) => perm(owner, 'Phyrexian Arena', 'Enchantment', ARENA_TEXT);
+  const decree = (owner) => realCard('decree of savagery', { instanceId: `${owner}_decree`, owner });
+
+  it("scan mode: a departed step owner's own field scans nothing (Phyrexian Arena on ai3)", () => {
+    const state = fourSeatState({ activePlayer: 'ai3', ai3Battlefield: [arena('ai3')], ai3Library: [top('ai3')] }, { eliminated: ['ai3'] });
+    const res = emitEvent(state, { type: 'upkeep', controller: 'ai3' }, {});
+    expect(res.fired).toEqual([]);
+    expect(res.stacked).toEqual([]);
+    expect(res.state.ai3Life).toBe(40);
+    expect(res.state.ai3Library).toHaveLength(1);
+    expect(res.state.stack).toHaveLength(0);
+    expect(res.state.logHistory.filter(l => l.includes('Phyrexian Arena'))).toHaveLength(0);
+  });
+
+  it('subject mode: a departed seat cycling a card stacks nothing (Decree of Savagery)', () => {
+    const state = fourSeatState({ activePlayer: 'ai', ai3Graveyard: [decree('ai3')], aiBattlefield: [bear('ai')] }, { eliminated: ['ai3'] });
+    const res = emitEvent(state, { type: 'cycle', controller: 'ai3', subject: decree('ai3') }, {});
+    expect(res.stacked).toEqual([]);
+    expect(res.fired).toEqual([]);
+    expect(res.state.stack).toHaveLength(0);
+  });
+
+  it('two-seat regression: the live seat still scans and still cycles as before', () => {
+    const upkeep = emitEvent(twoSeatState({ activePlayer: 'ai', aiBattlefield: [arena('ai')], aiLibrary: [top('ai')] }),
+      { type: 'upkeep', controller: 'ai' }, {});
+    expect(upkeep.fired).toEqual(['Phyrexian Arena']);
+    expect(upkeep.state.aiLife).toBe(39);
+    expect(upkeep.state.aiHand).toHaveLength(1);
+    const cycled = emitEvent(twoSeatState({ activePlayer: 'ai', aiGraveyard: [decree('ai')], aiBattlefield: [bear('ai')] }),
+      { type: 'cycle', controller: 'ai', subject: decree('ai') }, {});
+    expect(cycled.stacked).toEqual(['Decree of Savagery']);
+    expect(cycled.state.stack[0].card.name).toBe('Decree of Savagery Cycle Trigger');
+  });
+});
+
 describe('the intervention fork asks the actor\'s KIND, and an AI seat pays from its own pool', () => {
   it("Rhystic Study on ai2 taxes the human's spell with a taxChoice naming ai2", () => {
     const state = fourSeatState({ ai2Battlefield: [rhystic('ai2')], ai2Library: [top('ai2')] });
@@ -215,14 +264,19 @@ describe('the intervention fork asks the actor\'s KIND, and an AI seat pays from
     expect(paid.state.playerManaPool).toEqual(paying.playerManaPool);
 
     const broke = fourSeatState({ ai2Battlefield: [rhystic('ai2')], ai2Library: [top('ai2')], ai3ManaPool: {} });
+    drawCards.mockClear();
     const declined = pushSpellToStack(broke, spellItem('sp3', 'ai3', 'Brainstorm'), {});
     expect(declined.fired).toEqual(['Rhystic Study']);
     expect(declined.state.logHistory).toContain('[Intervention] AI3 declines to pay for "Rhystic Study".');
     expect(declined.state.logHistory).toContain('[Rhystic Study] Tax declined — AI2 draws a card.');
     expect(declined.state.pendingTaxRequests || []).toHaveLength(0);
-    // The DRAW_CARDS for ai2 is emitted here; the card landing in `ai2Hand`
-    // is `gameEngine.drawCards`' routing, which step 2A generalises — the
-    // two-seat draw is pinned in the regression below.
+    // The declined tax's draw is addressed to ai2 — the listener's seat, not
+    // "the other side" — exactly once. The card landing in `ai2Hand` is
+    // `gameEngine.drawCards`' routing, which step 2A generalises (its two-seat
+    // keys send it astray today); once 2A has merged, add
+    // `expect(declined.state.ai2Hand).toHaveLength(1)` here. The two-seat
+    // draw is pinned on the hand in the regression below.
+    expect(drawCards.mock.calls.map(([, seat, n]) => [seat, n])).toEqual([['ai2', 1]]);
   });
 
   it("an AI playing the human's chair takes the policy too (the named change: it used to get the human's request)", () => {
@@ -279,22 +333,45 @@ describe('observesAttack — the defender arms', () => {
     expect(controllers(res.state)).toEqual(['ai2']);
   });
 
-  it('without a stamped defender the one other seat is the defender (the two-seat reading)', () => {
-    // The AI's Miasma: the human attacks → it fires; the AI's own attack → it
-    // does not (before this step the tail was never read and it fired for both).
+  it('two-seat regression: without a stamped defender the tail is NOT read — the clause fires for every attacker, as before this step', () => {
+    // The plan's letter (2B: "absent → today's controller inequality only",
+    // §0.3: no un-named two-seat rules change): until step 2C stamps the
+    // defender on the attack event, Hissing Miasma and Calculating Lich fire
+    // for the human's attack AND for their controller's own — byte-identical
+    // to the bus at the wave-2 base. The one other seat is deliberately NOT
+    // inferred. (Once 2C's stamp lands, the arms below read it and these two
+    // wordings change at two seats — a named fix for the wave record.)
     const theirs = emitEvent(twoSeatState({ aiBattlefield: [miasma('ai'), bear('ai')], playerBattlefield: [bear('player')] }),
       { type: 'attack', controller: 'player', subject: bear('player') }, {});
     expect(theirs.stacked).toEqual(['Hissing Miasma']);
     const own = emitEvent(twoSeatState({ aiBattlefield: [miasma('ai'), bear('ai')] }),
       { type: 'attack', controller: 'ai', subject: bear('ai') }, {});
-    expect(own.stacked).toEqual([]);
-    // And the Lich the other way round: my creature attacks my one opponent.
+    expect(own.stacked).toEqual(['Hissing Miasma']);
     const mine = emitEvent(twoSeatState({ playerBattlefield: [lich('player'), bear('player')] }),
       { type: 'attack', controller: 'player', subject: bear('player') }, {});
     expect(mine.stacked).toEqual(['Calculating Lich']);
     const incoming = emitEvent(twoSeatState({ playerBattlefield: [lich('player')], aiBattlefield: [bear('ai')] }),
       { type: 'attack', controller: 'ai', subject: bear('ai') }, {});
-    expect(incoming.stacked).toEqual([]);
+    expect(incoming.stacked).toEqual(['Calculating Lich']);
+  });
+
+  it('at two seats WITH a stamped defender the arms read it (what 2C\'s stamp turns on)', () => {
+    const board = { aiBattlefield: [miasma('ai'), lich('ai'), bear('ai')], playerBattlefield: [bear('player')] };
+    const atAi = emitEvent(twoSeatState(board), { type: 'attack', controller: 'player', subject: bear('player'), defender: 'ai' }, {});
+    expect(atAi.stacked).toEqual(['Hissing Miasma']);
+    const atPlayer = emitEvent(twoSeatState(board), { type: 'attack', controller: 'ai', subject: bear('ai'), payload: { defender: 'player' } }, {});
+    expect(atPlayer.stacked).toEqual(['Calculating Lich']);
+  });
+
+  it('regression: "a creature an opponent controls attacks" (Kazuul) is not an observed wording — as before this step', () => {
+    const kazuul = perm('ai', 'Kazuul, Tyrant of the Cliffs', 'Legendary Creature — Ogre Warrior',
+      "Whenever a creature an opponent controls attacks, if it's attacking you and its controller doesn't pay {3}, you create a 3/3 red Ogre creature token.",
+      { power: '5', toughness: '4' });
+    const res = emitEvent(twoSeatState({ aiBattlefield: [kazuul], playerBattlefield: [bear('player')] }),
+      { type: 'attack', controller: 'player', subject: bear('player'), defender: 'ai' }, {});
+    expect(res.stacked).toEqual([]);
+    expect(res.fired).toEqual([]);
+    expect(res.state.stack).toHaveLength(0);
   });
 
   it('two-seat regression: the "you control" qualifier and the self form are unchanged', () => {
@@ -326,6 +403,28 @@ describe('emitPermanentLeft — leaving the game is not dying (CR 700.4)', () =>
     expect(res.state.ai3Life).toBe(40);
     expect(res.state.stack).toHaveLength(1);
     expect(res.state.stack[0].triggerContext).toMatchObject({ eventType: 'leavesBattlefield', payload: { leftGame: true } });
+  });
+
+  it("the departing seat's own observers never fire — even before its record is written (2D may emit mid-sequence)", () => {
+    // ai3 is leaving; its Siege is still on its field and `seats.ai3` says
+    // nothing yet. Its own creature leaves the game: no item for ai3, and ai's
+    // Siege stays quiet too (the bear was never ai's).
+    const state = fourSeatState({ activePlayer: 'ai', aiBattlefield: [siege('ai')], ai3Battlefield: [siege('ai3')] });
+    const own = emitPermanentLeft(state, bear('ai3'), 'ai3', { leftGame: true });
+    expect(own.stacked).toEqual([]);
+    expect(own.fired).toEqual([]);
+    expect(own.state.stack).toHaveLength(0);
+    // The creature ai3 OWNED but ai CONTROLLED: the departing seat is read off
+    // the owner, so ai3's Siege is still skipped while ai's fires for it.
+    const stolenAway = emitPermanentLeft(state, stolen(), 'ai', { leftGame: true });
+    expect(controllers(stolenAway.state)).toEqual(['ai']);
+    expect(stolenAway.stacked).toEqual(['Outpost Siege']);
+    // `leftGame: '<seatId>'` names the seat explicitly — the same answer.
+    const named = emitPermanentLeft(state, stolen(), 'ai', { leftGame: 'ai3' });
+    expect(controllers(named.state)).toEqual(['ai']);
+    // The stored payload carries the flag only; the seat is nowhere in state.
+    expect(stolenAway.state.stack[0].triggerContext.payload).toEqual({ leftGame: true });
+    expect(JSON.stringify(stolenAway.state.stack[0])).not.toContain('departed');
   });
 
   it('a `dies` flagged leftGame is refused whole, registry observers included', () => {
