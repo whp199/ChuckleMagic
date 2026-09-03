@@ -31,10 +31,6 @@
     "ternaries": 1,
     "capitalised": 0
   },
-  "src/engine/cardPick.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
   "src/engine/decisions.js": {
     "ternaries": 2,
     "capitalised": 0
@@ -67,20 +63,12 @@
     "ternaries": 2,
     "capitalised": 0
   },
-  "src/engine/replacements.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
   "src/engine/resolution.js": {
     "ternaries": 38,
     "capitalised": 0
   },
   "src/engine/seats.js": {
     "ternaries": 1,
-    "capitalised": 0
-  },
-  "src/engine/statics.js": {
-    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/stops.js": {
@@ -103,16 +91,8 @@
     "ternaries": 3,
     "capitalised": 2
   },
-  "src/services/modeChoice.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
   "src/services/rules.js": {
     "ternaries": 2,
-    "capitalised": 0
-  },
-  "src/services/scenario.js": {
-    "ternaries": 0,
     "capitalised": 0
   },
   "src/services/triggers.js": {

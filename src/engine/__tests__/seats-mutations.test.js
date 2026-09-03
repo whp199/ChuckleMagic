@@ -256,7 +256,11 @@ describe('1A — control and movement between third seats', () => {
   it('GAIN_CONTROL ai2 → ai3 moves the card and keeps its owner', () => {
     // The control source sits on ai3's field, so the SBA's revert check
     // (source still in play, on the taker's side) leaves the steal standing.
-    const source = creature('ai3_src', 'ai3', 'Control Magic', { typeLine: 'Enchantment — Aura' });
+    // Wave-1 integration: the Aura ENCHANTS the creature it steals. Since 1D
+    // the orphan-Aura sweep walks every seat, so an Aura on ai3's field
+    // attached to nothing is an orphan (CR 704.5m), goes to the graveyard,
+    // and the revert sends the bear home — a real Control Magic never is.
+    const source = creature('ai3_src', 'ai3', 'Control Magic', { typeLine: 'Enchantment — Aura', attachedTo: 'ai2_b' });
     const s = apply(fourSeatState({ ai2Battlefield: [creature('ai2_b', 'ai2', 'AI2 Bear', { tapped: true })], ai3Battlefield: [source] }),
       [{ type: 'GAIN_CONTROL', cardId: 'ai2_b', controller: 'ai3', untap: true, sourceId: 'ai3_src' }], 'ai3');
     expect(s.ai2Battlefield).toEqual([]);
