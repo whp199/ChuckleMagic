@@ -63,12 +63,23 @@ describe('S3 — the copy-of-host atom', () => {
   it('the reported repro: the upkeep token copies the CAPTAIN, 1/1, never Spellskite', () => {
     const { captain, spellskite, evil } = board();
     const state = baseState({ aiBattlefield: [captain, spellskite, evil] });
+    // 0.8.5 S19 — the Captain is LEGENDARY, so the 1/1 copy the aura mints is
+    // legend-ruled the moment it enters (CR 704.5j; the AI keeps the card over
+    // the token copy — which is what Endless Evil on a legendary host does at
+    // a real table). The host binding this test exists for is therefore read
+    // off what the trigger MINTS — the compiled mutation and the mint line —
+    // and the sweep is pinned beside it; the battlefield no longer holds the
+    // token to inspect after the event.
+    const mint = compiledTriggerMutations(evil, 'upkeep', { controller: 'ai', state, sourceCard: evil })
+      .find(m => m.type === 'CREATE_TOKEN');
+    expect(mint).toMatchObject({ name: "Captain N'ghathrod", power: 1, toughness: 1 });
     const res = emitEvent(state, { type: 'upkeep', controller: 'ai' }, {});
-    const minted = (res.state.aiBattlefield || []).filter(c => c.isToken);
-    expect(minted).toHaveLength(1);
-    expect(minted[0].name).toBe("Captain N'ghathrod");
-    expect(minted[0].power).toBe(1);
-    expect(minted[0].toughness).toBe(1);
+    expect(res.state.logHistory).toContain(`AI creates 1 "Captain N'ghathrod" token(s) on the Battlefield.`);
+    expect(res.state.logHistory.some(l => /creates .*Spellskite/.test(l))).toBe(false);
+    expect(res.state.logHistory).toContain(`[Legend Rule] AI keeps "Captain N'ghathrod" (the card over the token copy) and puts 1 into the graveyard.`);
+    expect((res.state.aiBattlefield || []).filter(c => c.isToken)).toHaveLength(0);
+    expect(res.state.aiBattlefield.map(c => c.name)).toEqual(["Captain N'ghathrod", 'Spellskite', 'Endless Evil']);
+    expect(res.state.aiGraveyard).toEqual([]);
   });
 
   it('an orphaned aura mints nothing and does not throw', () => {

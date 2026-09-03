@@ -810,8 +810,18 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     }
   }
 
+  // 0.8.5 S19 — the ENTRY ORDINAL, the legend rule's own ordering field
+  // (CR 704.5j's last tie-break keeps the newest duplicate). Battlefield
+  // ARRAY ORDER is presentation-only — services/reorderBattlefield.js states
+  // the invariant and names this rule as the one that must carry its own
+  // field — so "which entered last" is stamped on the object from a counter
+  // the state carries, never read off an index a cosmetic drag can change.
+  // Stamped fresh on every entry (a returning card is a new object).
+  const enteredAt = (state.entryOrdinal || 0) + 1;
+  cardToInsert = { ...cardToInsert, enteredAt };
   let updated = {
     ...state,
+    entryOrdinal: enteredAt,
     [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
   };
   if (pendingChoice) updated.pendingAsEntersChoice = pendingChoice;
@@ -1337,6 +1347,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (mut.atNextEndStep === 'sacrifice' || mut.atNextEndStep === 'exile') {
             const after = endStepKeyOf(updated, destController);
             newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, atNextEndStep: { action: mut.atNextEndStep, after } }; });
+          }
+          // 0.8.5 S19 — the entry ordinal (see enterBattlefield): each token
+          // of one mint takes its own, in mint order, so the last minted is
+          // the newest — the one the legend rule keeps when nothing else
+          // tells two copies apart.
+          {
+            let ordinal = updated.entryOrdinal || 0;
+            newTokens.forEach((tok, i) => { ordinal += 1; newTokens[i] = { ...tok, enteredAt: ordinal }; });
+            updated.entryOrdinal = ordinal;
           }
           updated[fieldKey] = [...(updated[fieldKey] || []), ...newTokens];
           // 0.8.4 S16 (verifier) — a mint stamped `notCreated` (CR 111.13: a

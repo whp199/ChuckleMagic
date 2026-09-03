@@ -8,11 +8,15 @@
 //     the move site; here as a safety sweep for stray token cards).
 //   - Orphaned auras follow their host to the graveyard (delegates to the
 //     0.2.1 sweepOrphanedAuras).
+//   - The legend rule (CR 704.5j, 0.8.5 S19): a player who controls two or
+//     more legendary permanents with the same name keeps one; the rest go to
+//     their owners' graveyards (tokens cease to exist). The AI keeps by a
+//     stated policy; the human is asked when the duplicates differ.
 //
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
-import { getStats } from '../services/rules';
+import { getStats, normalizeCounters } from '../services/rules';
 import { computeStatics, staticsFor } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { emitPermanentLeft } from './events';
@@ -25,7 +29,11 @@ import { ownerOf, revertControlWhere } from './ownership';
 // seat vocabulary: the toughness sweep walks `seatsOf`, the control-revert
 // predicate asks which SEAT holds a permanent, and "still in play" is a
 // question over every field (`allOf`). At N=2 every read is the two-key one.
-import { seatsOf, zoneKey, allOf, seatOfPermanent } from './seats';
+import { seatsOf, zoneKey, allOf, seatOfPermanent, seatIsAi, labelFor, isSeatId } from './seats';
+// 0.8.5 S19 — the legend rule's human choice parks on the card-pick slot with
+// a continuation, and is answered through requests.js's one resume channel;
+// this module registers the key at load, as resolution.js does for its rungs.
+import { registerResumer } from './resumers';
 
 // 0.7.21 ZH — through the derived line, so a creature a transform Aura turned
 // into a land (Imprisoned in the Moon) is not checked for lethal toughness,
@@ -35,6 +43,265 @@ const isCreature = (card, statics = null) => effectiveTypeLine(card, statics).to
 // A creature with no printed toughness (test stubs, non-creature shells)
 // isn't subject to the toughness SBA — there is no baseline to check.
 const hasPrintedToughness = (card) => card.toughness !== null && card.toughness !== undefined;
+
+
+// ---------------------------------------------------------------------------
+// The legend rule — CR 704.5j (0.8.5 S19).
+//
+// "If a player controls two or more legendary permanents with the same name,
+// that player chooses one of them, and the rest are put into their owners'
+// graveyards." Reported from a real game: Esix's replacement copied the
+// opponent's legendary commander, Parallel Lives doubled it, and both token
+// copies stayed on the battlefield — the engine had never had this rule.
+//
+// What it is and is not. It is a state-based action: no trigger, no stack,
+// checked wherever the other SBAs are (this sweep runs inside the same
+// fixed-point loop). It is PER PLAYER — two controllers may each keep one.
+// Names compare exactly (a token copy carries the copied name). "Legendary"
+// is the supertype on the object's own type line: a token copy's line is
+// `Token Legendary Creature — …`, an animated permanent keeps its supertypes
+// (CR 205.4), and the derived line a transform Aura writes (`effectiveTypeLine`)
+// is not consulted — it replaces the whole line and would strip a supertype
+// the CR keeps.
+//
+// THE CHOICE IS THE CONTROLLER'S, made as the action is performed:
+//
+//   · an AI seat (the opponent, an extra seat, the AI-played human chair —
+//     `seatIsAi`, never `=== 'player'`) keeps by the policy in
+//     LEGEND_CRITERIA, in that order: the CARD over a token copy (the card
+//     comes back — to the graveyard, to the command zone; a token is gone for
+//     good), then its OWN card over a stolen one (a steal is often for the
+//     turn, and the stolen one binned is the opponent's card in the
+//     opponent's graveyard), then the most counters (-1/-1 counted against),
+//     then the most attachments (an Aura on it is lost with it), then the
+//     untapped one, then the one without summoning sickness, and finally —
+//     every criterion tied — the one that entered LAST, by the entry ordinal
+//     the applier stamps (`enteredAt`; the newest is the one its player just
+//     made). Never the array index: battlefield order is presentation-only
+//     (services/reorderBattlefield.js names this rule as the one that must
+//     carry its own field); a hand-built board (a scenario spec, a fixture)
+//     carries no ordinal and reads its stated order. The log names the
+//     criterion that decided.
+//   · the HUMAN seat is ASKED when the duplicates differ on any criterion
+//     (token vs card, ownership, counters, attachments, tapped, sickness): a
+//     card pick over the duplicates, action `keepLegend`, parked on the
+//     card-pick slot exactly as a clone's enter-as-copy pick is — with the
+//     continuation fields requests.js resumes through, so Tabletop answers it
+//     with `resumeRequest` and the engine bins the rest itself. Cancel (an
+//     empty answer) keeps the one the policy would have. When the duplicates
+//     are indistinguishable (two tokens minted at once) the newest is kept
+//     without asking, and the log says so — a question whose answers are the
+//     same state is not a question.
+//
+// The departure is the one the other SBA deaths take: the pile is written
+// here (a token ceases to exist; a card goes to its OWNER's graveyard, CR
+// 400.3) and `emitPermanentLeft` announces it, so `dies` / `leaves` listeners
+// see a legend-ruled permanent as they see a toughness death.
+
+/** The pick action Tabletop's completion routes to `resumeRequest`. */
+export const LEGEND_PICK_ACTION = 'keepLegend';
+/** The resumer key the parked request carries. */
+export const LEGEND_RESUME_KEY = 'legendRule';
+
+const LEGENDARY_RE = /\blegendary\b/i;
+
+/** Does the object's own type line carry the Legendary supertype? */
+export const isLegendaryPermanent = (card) => LEGENDARY_RE.test(String(card?.typeLine || ''));
+
+/**
+ * `[{ name, cards }]` — every name under which `field` holds two or more
+ * legendary permanents, the cards in battlefield order.
+ */
+export const legendGroupsOn = (field) => {
+  const byName = new Map();
+  (field || []).forEach(card => {
+    if (!card || !isLegendaryPermanent(card)) return;
+    const name = String(card.name || '');
+    if (!name) return;
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(card);
+  });
+  return [...byName.entries()]
+    .filter(([, cards]) => cards.length >= 2)
+    .map(([name, cards]) => ({ name, cards }));
+};
+
+// Counters as a single number: every kind counts for, -1/-1 against.
+const counterValue = (card) => Object.entries(normalizeCounters(card))
+  .reduce((n, [kind, v]) => n + (kind === '-1/-1' ? -v : v), 0);
+
+// Auras and Equipment attached to this permanent, on any battlefield.
+const attachmentCount = (state, card) =>
+  allOf(state, 'Battlefield').filter(c => c && c.attachedTo === card.instanceId).length;
+
+/**
+ * The policy, in the order it decides. Each criterion reads a number off a
+ * duplicate (`side` is the controller); a HIGHER number is kept. The label
+ * is what the log says.
+ */
+export const LEGEND_CRITERIA = Object.freeze([
+  { label: 'the card over the token copy', read: (state, card) => (card.isToken ? 0 : 1) },
+  { label: 'its own over a stolen one', read: (state, card, side) => (ownerOf(card, side) === side ? 1 : 0) },
+  { label: 'the one with the most counters', read: (state, card) => counterValue(card) },
+  { label: 'the one with the most attachments', read: (state, card) => attachmentCount(state, card) },
+  { label: 'the untapped one', read: (state, card) => (card.tapped ? 0 : 1) },
+  { label: 'the one without summoning sickness', read: (state, card) => (card.summoningSickness ? 0 : 1) }
+]);
+
+/**
+ * Which duplicate `side` keeps by policy, and why: `{ keep, reason,
+ * distinguishable }`. Lexicographic over LEGEND_CRITERIA; a full tie keeps
+ * the newest — the highest entry ordinal (`enteredAt`, stamped by the
+ * applier), and among unstamped objects (a hand-built board) the last in the
+ * board's stated order. `distinguishable` is false exactly when every
+ * criterion tied — the human is not asked then.
+ */
+export const legendKeepFor = (state, cards, side) => {
+  const scored = (cards || []).map((card, index) => ({
+    card, index, values: LEGEND_CRITERIA.map(c => c.read(state, card, side))
+  }));
+  const best = scored.reduce((a, b) => {
+    for (let i = 0; i < LEGEND_CRITERIA.length; i += 1) {
+      if (b.values[i] !== a.values[i]) return b.values[i] > a.values[i] ? b : a;
+    }
+    const byEntry = (b.card.enteredAt || 0) - (a.card.enteredAt || 0);
+    if (byEntry !== 0) return byEntry > 0 ? b : a;
+    return b.index > a.index ? b : a;
+  });
+  const decidedBy = LEGEND_CRITERIA.findIndex((_, i) => scored.some(s => s.values[i] !== best.values[i]));
+  if (decidedBy < 0) {
+    return { keep: best.card, distinguishable: false,
+      reason: `the newest — the ${scored.length} are indistinguishable` };
+  }
+  return { keep: best.card, distinguishable: true, reason: LEGEND_CRITERIA[decidedBy].label };
+};
+
+/**
+ * Keep `keep`, bin every other card of `group` off `side`'s battlefield
+ * through the SBA departure funnel. Logs the rule's line.
+ */
+const binLegendDuplicates = (state, side, group, keep, reason, ctx = {}) => {
+  const fieldKey = zoneKey(side, 'Battlefield');
+  const gone = group.cards.filter(c => c.instanceId !== keep.instanceId);
+  const goneIds = new Set(gone.map(c => c.instanceId));
+  let updated = {
+    ...state,
+    [fieldKey]: (state[fieldKey] || []).filter(c => !goneIds.has(c.instanceId)),
+    logHistory: [...(state.logHistory || []),
+      `[Legend Rule] ${labelFor(side)} keeps "${group.name}" (${reason}) and puts ${gone.length} into the graveyard.`]
+  };
+  gone.forEach(card => {
+    if (card.isToken) {
+      updated = { ...updated, logHistory: [...updated.logHistory, `Token "${card.name}" ceases to exist.`] };
+    } else {
+      // CR 400.3: the OWNER's graveyard, whoever controlled it.
+      const graveKey = zoneKey(ownerOf(card, side), 'Graveyard');
+      updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), card] };
+    }
+    // The one departure funnel — `dies` (tokens touch the yard first) and
+    // `leavesBattlefield` name the CONTROLLER, as for a toughness death.
+    updated = emitPermanentLeft(updated, card, side, ctx).state;
+  });
+  return updated;
+};
+
+// Is a keep for this seat and name already waiting on the card-pick slot
+// (the head or any chained link)? The sweep runs after every mutation batch
+// and must not ask twice.
+const legendPickPending = (state, side, name) => {
+  for (let req = state?.pendingCardPick; req && typeof req === 'object'; req = req.then) {
+    if (req.action === LEGEND_PICK_ACTION && req.rider?.seat === side && req.rider?.name === name) return true;
+  }
+  return false;
+};
+
+// Park the human's keep. A pick already open (another question in the same
+// resolution) gets this one CHAINED onto its `then` tail — the enactor's rule
+// for a second request in one resolution — never overwritten.
+const parkLegendPick = (state, side, group, verdict) => {
+  const fieldKey = zoneKey(side, 'Battlefield');
+  const n = group.cards.length;
+  const others = n - 1;
+  const slug = group.name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const request = {
+    type: 'cardPick', zone: fieldKey,
+    candidateIds: group.cards.map(c => c.instanceId), count: 1, min: 1,
+    action: LEGEND_PICK_ACTION,
+    pickId: `legend_${side}_${slug}_${(state.logHistory || []).length}`,
+    label: `the legend rule — choose which "${group.name}" to keep; the other ${others === 1 ? 'one goes' : `${others} go`} to the graveyard (Cancel keeps ${verdict.reason})`,
+    sourceCardName: group.name,
+    who: side,
+    rider: { seat: side, name: group.name, keepId: verdict.keep.instanceId },
+    // The continuation requests.js resumes through: a walk of ONE seat that
+    // has already been asked — nothing remains, no earlier answers.
+    audience: side, remainingSeats: [], answers: [], resumeKey: LEGEND_RESUME_KEY, mode: 'simultaneous'
+  };
+  const updated = {
+    ...state,
+    logHistory: [...(state.logHistory || []),
+      `[Legend Rule] ${labelFor(side)} controls ${n} legendary permanents named "${group.name}" and chooses which to keep.`]
+  };
+  if (updated.pendingCardPick && typeof updated.pendingCardPick === 'object') {
+    const head = { ...updated.pendingCardPick };
+    let tail = head;
+    while (tail.then) { tail.then = { ...tail.then }; tail = tail.then; }
+    tail.then = request;
+    return { ...updated, pendingCardPick: head };
+  }
+  return { ...updated, pendingCardPick: request };
+};
+
+/**
+ * The legend-rule pass over every seat. Returns `{ state, changed }`;
+ * `changed` is true when something LEFT a battlefield (a parked question
+ * changes no zone and does not keep the fixed point running).
+ */
+export const sweepLegendRule = (state, ctx = {}) => {
+  let updated = state;
+  let changed = false;
+  seatsOf(state).forEach(side => {
+    const groups = legendGroupsOn(updated[zoneKey(side, 'Battlefield')]);
+    groups.forEach(group => {
+      const verdict = legendKeepFor(updated, group.cards, side);
+      if (seatIsAi(updated, side) || !verdict.distinguishable) {
+        updated = binLegendDuplicates(updated, side, group, verdict.keep, verdict.reason, ctx);
+        changed = true;
+        return;
+      }
+      if (legendPickPending(updated, side, group.name)) return;
+      updated = parkLegendPick(updated, side, group, verdict);
+    });
+  });
+  return { state: updated, changed };
+};
+
+/**
+ * The human answered (or the request was dropped): keep the chosen duplicate
+ * — the policy's when nothing was chosen — and bin the rest, then run the
+ * other SBAs (an Aura on a binned legend is now orphaned). The group is
+ * re-read LIVE off the battlefield: the request may have crossed a save.
+ */
+const settleLegendPick = (state, request, batch, ctx = {}) => {
+  const seat = request?.rider?.seat || request?.audience;
+  const side = isSeatId(seat) ? seat : 'player';
+  const name = request?.rider?.name || request?.sourceCardName;
+  const group = legendGroupsOn(state?.[zoneKey(side, 'Battlefield')]).find(g => g.name === name);
+  if (!group) return state;
+  const answered = (batch || []).find(a => a && a.answer !== null && a.answer !== undefined)?.answer;
+  const first = Array.isArray(answered) ? answered[0] : answered;
+  const chosenId = typeof first === 'string' ? first : first?.instanceId;
+  const chosen = group.cards.find(c => c.instanceId === chosenId) || null;
+  const verdict = legendKeepFor(state, group.cards, side);
+  const keep = chosen || verdict.keep;
+  const reason = chosen ? 'the one chosen' : `${verdict.reason} — no choice was made`;
+  return runStateBasedActions(binLegendDuplicates(state, side, group, keep, reason, ctx));
+};
+
+registerResumer(LEGEND_RESUME_KEY, (request, ctx) => ({
+  // Never asked: the walk this request parked has no seat left to decide.
+  decide: () => null,
+  settle: (state, batch) => settleLegendPick(state, request, batch, ctx)
+}));
 
 /**
  * One SBA pass. Returns { state, changed }.
@@ -151,6 +418,10 @@ export const runStateBasedActions = (state) => {
     // CR 700.4 reserves "dies" for creatures, so Blood Artist must not see it.
     const walkers = sweepDeadPlaneswalkers(updated);
     updated = walkers.state;
+    // 0.8.5 S19 / CR 704.5j — the legend rule, before the attachment sweeps
+    // so an Aura on a binned legend is orphaned in the same iteration.
+    const legends = sweepLegendRule(updated);
+    updated = legends.state;
     // 0.6.5 K4 — CR 714.4: a Saga past its final chapter is sacrificed, but
     // only once that chapter has left the stack. `sweepFinishedSagas` takes the
     // stack for exactly that reason — sacrificing it while chapter III is still
@@ -163,7 +434,7 @@ export const runStateBasedActions = (state) => {
     updated = equipSwept;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
-    if (!pass.changed && !walkers.changed && !sagas.changed &&
+    if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
         !attachmentsChanged && !control.changed) break;
   }
   return updated;

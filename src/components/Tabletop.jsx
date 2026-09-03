@@ -38,6 +38,9 @@ import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
 import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
 import { seatIsAi, seatPersonaId, seatsOf, zoneKey } from '../engine/seats';
+// 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
+// it is answered through the one resume channel and the engine bins the rest.
+import { resumeRequest } from '../engine/requests';
 import { mirrorState, mirrorLogLine } from '../engine/mirror';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
@@ -767,6 +770,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // release cannot fix from here: gameEngine cannot import sba.js, because
     // sba → events → gameEngine is a cycle. Recorded as L3.
     live = runStateBasedActions(live);
+    // 0.8.5 S19 — the legend rule (CR 704.5j) is one of those actions, and
+    // it can park the human's keep; a step cannot end over an open decision
+    // any more than it could over the ones checked above.
+    if (live.pendingCardPick) return live;
 
     // 0.7.12 Z2 — the turn's own draw reaches the event bus HERE.
     //
@@ -3174,6 +3181,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const afterReq = req.action === 'stash' && req.then
         ? { ...req.then, rider: { ...(req.then.rider || {}), stashIds: picked.map(c => c.instanceId) } }
         : (req.then || null);
+      // 0.8.5 S19 — the legend rule (CR 704.5j): the chosen duplicate stays
+      // and the engine puts the rest into their owners' graveyards through
+      // the SBA departure funnel — answered through `resumeRequest`, the
+      // channel the request was parked for, so the settle is the engine's
+      // and this handler decides nothing. An empty answer (Cancel) keeps
+      // the one the policy named. A pick chained behind it (the enactor's
+      // `then` rule) is put back if the resume left the slot empty.
+      if (req.action === 'keepLegend') {
+        const out = resumeRequest(prev, req, picked[0]?.instanceId ?? null, { tokensData });
+        const next = (req.then && !out.state.pendingCardPick) ? { ...out.state, pendingCardPick: req.then } : out.state;
+        return resumeAiQueueIfIdle(next);
+      }
       if (picked.length === 0) {
         // 0.7.23 ZO — declining Esix's copy keeps the printed tokens: the
         // original mutation rode the request for exactly this branch.
@@ -8714,7 +8733,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             sourceName={`${cpReq.sourceCardName} — ${cpReq.label || `choose ${cpCount} card(s) from the AI's hand`}`}
             onConfirm={handleCompleteCardPick}
             onCancel={() => {
-              if ((cpReq.min ?? 0) > 0 && cpCandidates.length > 0) {
+              if (cpReq.action === 'keepLegend') {
+                // 0.8.5 S19 — Cancel on the legend rule's keep is an empty
+                // answer: the engine keeps the one its policy named.
+                handleCompleteCardPick([]);
+              } else if ((cpReq.min ?? 0) > 0 && cpCandidates.length > 0) {
                 // 0.6.0 E11b review — WHICH way the auto-pick leans is the
                 // request's to say. Biggest-first is right when the pick
                 // costs the OPPONENT something (Chaos Defiler's destroy);

@@ -9,6 +9,8 @@
 // handSize.js deliberately reads no timestamps. The day CR 613 timestamps or
 // the legend rule want an ordering, they must carry their OWN field — never
 // this array's index — or a player's cosmetic drag becomes a rules action.
+// (0.8.5 S19: the legend rule's newest-duplicate tie-break reads `enteredAt`,
+// the entry ordinal enterBattlefield and the token mint stamp — sba.js.)
 
 /**
  * Move `draggedId` so it sits immediately before `beforeId`; a null/missing
