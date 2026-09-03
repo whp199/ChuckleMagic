@@ -1,0 +1,843 @@
+import React, { useEffect, useMemo } from 'react';
+import { Eye, RefreshCw, RotateCcw, Shuffle } from 'lucide-react';
+import CardWidget from './CardWidget';
+import AttachmentFan from './AttachmentFan';
+import PlayerNameplate from './PlayerNameplate';
+import { MANA_COLORS } from '../services/rules';
+import { stackPermanents } from '../services/stackPermanents';
+import { isAura } from '../engine/auras';
+import { isEquipment } from '../engine/equipment';
+import { labelFor } from '../engine/seats';
+
+// 0.9.0 W1 1G — ONE lane for every seat at the table (the four-seat plan,
+// §10.1 and §10.6 item 1).
+//
+// Until this step the AI opponent's row and the player's row were two copies
+// of the same ~550 lines inside Tabletop.jsx, different only in their tint,
+// their third column (the opponent's hand vs the sandbox actions), the
+// player's drag/draw/shuffle affordances and the position of the nameplate.
+// A pod needs the opponent row three times, so the row becomes a component
+// rendered once per seat, and the two-player screen is that component
+// rendered twice — PIXEL-IDENTICAL to what the two rows drew (the gate for
+// this step is a DOM dump diff against the wave-1 baseline, so every style
+// object below keeps its keys in the order the rows had them, and every
+// attribute keeps its position).
+//
+// The seat's STATE stays in Tabletop (architecture rule 3: extract AROUND the
+// state model). This component takes:
+//   - `seatId`             — the seat it draws ('player' | 'ai' | 'ai2' | …);
+//                            every handler that needs a side gets THIS id
+//   - `variant`            — 'mine' (the seat the camera sits at) or
+//                            'opponent'; every visual difference between the
+//                            two rows branches on the variant, never on the id
+//   - the seat's slices of game state, each passed as the SAME reference the
+//     state holds (battlefield, hand, library, graveyard, exile, command
+//     zone, mana pool, protection) plus a few plain scalars (life, counts)
+//   - `fields`             — every seat's battlefield as `[{ seat, cards }]`
+//                            in seat order, memoised by Tabletop: an Aura you
+//                            put on another seat's permanent sits on YOUR
+//                            battlefield (0.7.21 ZI), so "what is attached to
+//                            this host" is a question over every field
+//   - `handlers`           — a STABLE bag of functions (Tabletop holds it in a
+//                            ref; each function reads Tabletop's latest
+//                            closures, the `liveFor` pattern), so the memo
+//                            below can skip a lane whose props did not change
+//
+// `React.memo` is the point: Tabletop re-renders on every `setGameState`, and
+// a priority pass that changed only `priorityPlayer` used to re-render every
+// CardWidget in every lane. With every input a prop and the handler bag
+// stable, a lane whose slices kept their identity is skipped. Nothing this
+// component RENDERS from may be read through the bag — a handler reads the
+// live state only when an event fires; a render-time read through a ref
+// would be stale under the memo.
+
+// Tiny top-card preview for graveyard/exile piles; falls back to a name label
+// when the card has no image (tokens, offline-database cards).
+function ZonePreview({ card, filter }) {
+  if (card?.imageUrl) {
+    return (
+      <img
+        src={card.imageUrl}
+        style={{ width: '100%', height: '100%', objectFit: 'fill', filter }}
+        alt={card.name || 'card'}
+      />
+    );
+  }
+  return (
+    <div style={{
+      width: '100%', height: '100%',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      padding: '3px', boxSizing: 'border-box',
+      backgroundColor: 'rgba(15, 10, 25, 0.92)',
+      color: '#94a3b8', fontSize: '0.44rem', fontWeight: 700,
+      textAlign: 'center', overflow: 'hidden'
+    }}>
+      {card?.name || ''}
+    </div>
+  );
+}
+
+// --- Aura grouping (0.2.1 P4) ---
+// Auras attached to a host permanent render nested beneath it, not as
+// standalone cards. Curses (attachedToPlayer) stay in the top-level list on
+// their controller's side (they sit on the battlefield per the real rule).
+// Attached equipment nests under its host exactly like an aura.
+const isAttached = (c) => (isAura(c) || isEquipment(c)) && !!c.attachedTo;
+// Top-level permanents = everything EXCEPT auras/equipment attached to a host
+const topLevel = (cards) => (cards || []).filter(c => !isAttached(c));
+// Split lands and non-lands for the two rows of the battlefield lane
+const filterBattlefield = (cards, landsOnly) => {
+  if (!cards || !Array.isArray(cards)) return [];
+  return cards.filter(c => {
+    if (!c) return false;
+    const isLand = (c.typeLine || '').toLowerCase().includes('land');
+    return landsOnly ? isLand : !isLand;
+  });
+};
+
+// The two tints, exactly as the two rows had them: the opponent's row is the
+// arena purple, mine is cyan. Nothing else about the frame differs.
+const THEMES = {
+  opponent: {
+    activeBorder: '2px solid rgba(192, 132, 252, 0.7)',
+    idleBorder: '1px solid rgba(139, 92, 246, 0.25)',
+    activeShadow: 'inset 0 0 30px rgba(192, 132, 252, 0.15), 0 0 25px rgba(192, 132, 252, 0.25), 0 8px 32px rgba(0, 0, 0, 0.4)',
+    idleShadow: 'inset 0 0 30px rgba(139, 92, 246, 0.06), 0 8px 32px rgba(0, 0, 0, 0.4)',
+    laneGlow: 'radial-gradient(circle at 50% 50%, rgba(139, 92, 246, 0.02) 0%, transparent 80%)',
+    landRule: '1px solid rgba(139, 92, 246, 0.12)'
+  },
+  mine: {
+    activeBorder: '2px solid rgba(6, 182, 212, 0.7)',
+    idleBorder: '1px solid rgba(6, 182, 212, 0.25)',
+    activeShadow: 'inset 0 0 30px rgba(6, 182, 212, 0.15), 0 0 25px rgba(6, 182, 212, 0.25), 0 8px 32px rgba(0, 0, 0, 0.4)',
+    idleShadow: 'inset 0 0 30px rgba(6, 182, 212, 0.04), 0 8px 32px rgba(0, 0, 0, 0.4)',
+    laneGlow: 'radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.02) 0%, transparent 80%)',
+    landRule: '1px solid rgba(6, 182, 212, 0.12)'
+  }
+};
+
+// The drop-zone highlight the player's two battlefield rows show while one
+// of their own cards is being dragged (0.7.6 V0).
+const DRAG_HIGHLIGHT = {
+  outline: '2px dashed rgba(6, 182, 212, 0.45)', outlineOffset: '-4px',
+  borderRadius: '10px', background: 'rgba(6, 182, 212, 0.05)'
+};
+
+// The dev render counter (plan §10.6 item 7): `window.__chuckle.perf` is
+// `{ rendersByLane: { [seatId]: n }, lastCommitMs }`. Tabletop installs the
+// same object and writes `lastCommitMs`; this lane bumps its own count after
+// every commit it took part in (a memo-skipped lane never runs the effect).
+// StrictMode double-invokes effects on MOUNT in dev, so a lane's first count
+// is 2; compare deltas across transitions, not absolutes. DEV only — the
+// whole branch is stripped from a production build.
+const devPerf = () => {
+  const root = (window.__chuckle = window.__chuckle || {});
+  if (!root.perf) root.perf = { rendersByLane: {}, lastCommitMs: 0 };
+  return root.perf;
+};
+
+function SeatLane({
+  seatId,
+  variant,
+  isActive,
+  persona = null,          // the roster record behind an opponent lane; null for mine
+  portraitUrl = null,      // the opponent's watermark AND avatar; my avatar
+  life,
+  protection = null,
+  phasedOutCount = 0,
+  commandZone,
+  cmdDamage = 0,
+  manaPool,
+  library,
+  graveyard,
+  exile,
+  hand = [],               // opponent: drawn as card backs, or face-up when revealed
+  handRevealed = false,
+  field,                   // this seat's battlefield
+  fields,                  // every seat's battlefield, [{ seat, cards }]
+  targeting = null,
+  activeBlockingCreatureId = null,
+  fannedStackId = null,
+  fannedHostId = null,
+  dragUi = null,           // mine: { from } while one of my cards is being dragged
+  libraryToolsOpen = false,
+  libraryLocked = false,   // mine: a library search / brainstorm is in progress
+  commanderRecoverable = false,
+  thinking = false,        // opponent: the AI is deciding or executing
+  offline = null,          // opponent: { title, detail } while the backend is down
+  fallbackAnswered = false,
+  fallbackOpponent = false,
+  suppressDragClickRef,    // mine: the drag-end click suppressor (a ref, stable)
+  handlers
+}) {
+  const mine = variant === 'mine';
+  const theme = THEMES[variant];
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const perf = devPerf();
+    perf.rendersByLane[seatId] = (perf.rendersByLane[seatId] || 0) + 1;
+  });
+
+  // What is attached to whom, and which seat's field a card sits on — over
+  // EVERY field (0.7.21 ZI), rebuilt only when a battlefield changes identity.
+  const attachments = useMemo(() => {
+    const seatById = new Map();
+    const byHost = new Map();
+    for (const { seat, cards } of fields || []) {
+      for (const c of cards || []) {
+        seatById.set(c.instanceId, seat);
+        if (isAttached(c)) {
+          const list = byHost.get(c.attachedTo) || [];
+          list.push(c);
+          byHost.set(c.attachedTo, list);
+        }
+      }
+    }
+    return {
+      attachedTo: (hostId) => byHost.get(hostId) || [],
+      sideOf: (c) => seatById.get(c?.instanceId) || seatId
+    };
+  }, [fields, seatId]);
+  const { attachedTo, sideOf } = attachments;
+
+  // 0.7.13 — identical tokens render as ONE card with a count. The grouping
+  // is a pure function of what the lane is about to draw
+  // (services/stackPermanents.js); a stack is a VIEW, so every interaction
+  // below still resolves to one real card. Lands stack too, and this is
+  // where most of the screen space is: five untapped Forests are five slots
+  // showing one fact. Tapping one splits it, because `tapped` is a field.
+  const nonlandGroups = useMemo(() => stackPermanents(filterBattlefield(topLevel(field), false), field), [field]);
+  const landGroups = useMemo(() => stackPermanents(filterBattlefield(topLevel(field), true), field), [field]);
+
+  const floating = MANA_COLORS.filter(c => (manaPool?.[c] || 0) > 0).map(c => ({ color: c, count: manaPool[c] }));
+
+  // One permanent on the battlefield lane: the card, its badges, its
+  // attachment fan. `lands` picks the land row's scale and titles.
+  //
+  // The block-target branch: a click on a card while one of my creatures is
+  // choosing what to block picks THAT card as the attacker. Both non-land
+  // rows have it; of the LAND rows only the opponent's does (0.7.13 — an
+  // animated manland keeps "Land" in its type line and renders there while
+  // being a creature; the attackers I block are always on an opponent's
+  // lane, so my own land row never needed the branch and keeps its plain
+  // cursor).
+  const renderPermanent = (lands, { rep, count: stackCount, members: stackMembers }, card, fanIndex) => {
+    const attached = attachedTo(card.instanceId);
+    const blockable = lands ? !mine : true;
+    return (
+      <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div
+        data-cm-card={card.instanceId}
+        onPointerDown={mine
+          ? (e) => handlers.beginCardDrag(e, card, lands ? 'land' : 'nonland', (fannedStackId === rep.instanceId ? [card.instanceId] : stackMembers.map(m => m.instanceId)))
+          : undefined}
+        onClickCapture={(e) => {
+          if (mine && suppressDragClickRef.current) {
+            suppressDragClickRef.current = false;
+            e.stopPropagation();
+            return;
+          }
+          if (targeting) {
+            e.stopPropagation();
+            handlers.targetSelected(card, seatId);
+            return;
+          }
+          if (blockable && activeBlockingCreatureId) {
+            e.stopPropagation();
+            handlers.blockTargetSelected(card.instanceId);
+          }
+        }}
+        style={lands
+          ? { transform: 'scale(0.68)', transformOrigin: 'center center', margin: '-22px -16px', cursor: (targeting || (blockable && activeBlockingCreatureId)) ? 'crosshair' : 'default', position: 'relative' }
+          : {
+            transform: 'scale(0.85)',
+            transformOrigin: 'center center',
+            margin: '-10px -8px',
+            cursor: (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default',
+            position: 'relative'
+          }}
+      >
+        <CardWidget
+          key={card.instanceId}
+          card={card}
+          onHover={handlers.hover}
+          onClick={lands ? undefined : (c, action) => handlers.battlefieldCardAction(c, action, seatId)}
+          onTapToggle={(id) => handlers.tapToggle(id, seatId)}
+          onAddCounter={lands ? undefined : (id) => handlers.addCounter(id, seatId)}
+          onRemoveCounter={lands ? undefined : (id) => handlers.removeCounter(id, seatId)}
+          onMoveToZone={(id, from, to) => handlers.moveToZone(id, from, to, seatId)}
+          onActivateAbility={mine ? handlers.activateAbility : undefined}
+          zone="battlefield"
+        />
+        {attached.length > 0 && (
+          <span
+            title={`${attached.map(a => a.name).join(', ')} — click to ${fannedHostId === card.instanceId ? 'collapse' : 'fan out'}`}
+            onClick={(e) => { e.stopPropagation(); handlers.setFannedHost(prev => (prev === card.instanceId ? null : card.instanceId)); }}
+            style={{
+              position: 'absolute', top: '2px', right: '2px', zIndex: 3, cursor: 'pointer',
+              background: attached.some(a => sideOf(a) !== sideOf(card)) ? 'rgba(239, 68, 68, 0.92)' : 'rgba(139, 92, 246, 0.9)',
+              color: 'white', fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+              borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
+            }}>
+            ✦{attached.length}
+          </span>
+        )}
+        {stackCount > 1 && fannedStackId !== rep.instanceId && (
+          <span onClick={(e) => { e.stopPropagation(); handlers.setFannedStack(rep.instanceId); }} title={lands ? `${stackCount} identical permanents — click to fan them out` : `${stackCount} identical tokens — click to fan them out and act on any of them`} style={{
+            position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
+            background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+            fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+            borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+            boxShadow: '0 1px 4px rgba(0,0,0,0.7)', cursor: 'pointer'
+          }}>
+            x{stackCount}
+          </span>
+        )}
+        {fannedStackId === rep.instanceId && fanIndex === 0 && (
+          <span
+            onClick={(e) => { e.stopPropagation(); handlers.setFannedStack(null); }}
+            title={`Collapse the ${stackCount} identical permanents back into a stack`}
+            style={{
+              position: 'absolute', bottom: '2px', left: '2px', zIndex: 3, cursor: 'pointer',
+              background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+              fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
+              borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
+              boxShadow: '0 1px 4px rgba(0,0,0,0.7)'
+            }}>
+            ▲ x{stackCount}
+          </span>
+        )}
+      </div>
+      {/* Attached auras nested beneath the host */}
+      <AttachmentFan
+        host={card}
+        attached={attached}
+        fanned={fannedHostId === card.instanceId}
+        onToggle={() => handlers.setFannedHost(prev => (prev === card.instanceId ? null : card.instanceId))}
+        onHover={handlers.hover}
+        targeting={targeting}
+        onTarget={(aura, side) => handlers.targetSelected(aura, side)}
+        sideOf={sideOf}
+      />
+      </div>
+    );
+  };
+
+  const renderRow = (lands) => {
+    const groups = lands ? landGroups : nonlandGroups;
+    if (groups.length === 0) {
+      return lands
+        ? <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.08)', fontStyle: 'italic', paddingLeft: '8px' }}>No resource zones deployed</div>
+        : <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.1)', fontStyle: 'italic', paddingLeft: '8px' }}>No active permanents</div>;
+    }
+    return groups.flatMap((group) =>
+      (fannedStackId === group.rep.instanceId ? group.members : [group.rep])
+        .map((card, fanIndex) => renderPermanent(lands, group, card, fanIndex)));
+  };
+
+  // "Browse your graveyard" / "Browse AI graveyard" — the label is the seat's
+  // log label, so a third seat reads `Browse AI2 graveyard` without an edit.
+  const zoneOwner = mine ? 'your' : labelFor(seatId);
+
+  return (
+    <div className={mine ? 'glass-panel' : undefined} style={{
+      position: 'relative',
+      display: 'grid',
+      gridTemplateColumns: '300px 1fr 120px',
+      overflow: 'hidden',
+      border: isActive ? theme.activeBorder : theme.idleBorder,
+      boxShadow: isActive ? theme.activeShadow : theme.idleShadow,
+      borderRadius: '16px',
+      opacity: isActive ? 1.0 : 0.65,
+      transition: 'all 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
+    }}>
+      {/* The opponent's portrait, watermarked across their half of the
+          table (0.6.1). Behind the cards, never clickable, and brighter
+          while it is their turn — the point of the redesign is that you
+          are playing a named planeswalker, not "the AI". */}
+      {!mine && portraitUrl && (
+        <img
+          src={portraitUrl}
+          alt=""
+          aria-hidden="true"
+          className={`opponent-watermark${isActive ? ' is-active' : ''}`}
+        />
+      )}
+
+      {/* 0.7.16 — the OFFER. A banner rather than a modal, deliberately:
+          a modal stops the game to tell you the opponent stopped playing,
+          and the pass is legal, so the notice must not be more disruptive
+          than the fault. A banner is unmissable, non-blocking, and stays
+          actionable for as long as the problem lasts — which a toast
+          (4.2s, pointer-events none) and a scrolling log line are not. */}
+      {!mine && offline && !fallbackAnswered && (
+        <div
+          data-cm-ai-offline-banner="1"
+          style={{
+            // BOTTOM of the AI's half, not the top: the top-left of this
+            // container is the opponent's nameplate, and a banner anchored
+            // there covers their life total and the offline chip itself —
+            // hiding the state to show the offer.
+            position: 'absolute', bottom: '10px', left: '50%', transform: 'translateX(-50%)',
+            zIndex: 40, maxWidth: '620px',
+            display: 'flex', alignItems: 'center', gap: '12px',
+            padding: '10px 14px', borderRadius: '10px',
+            background: 'rgba(76, 5, 25, 0.92)',
+            border: '1px solid rgba(244, 63, 94, 0.55)',
+            boxShadow: '0 6px 24px rgba(0,0,0,0.45)'
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: '#fecdd3', fontWeight: 800, fontSize: '0.78rem', lineHeight: 1.3 }}>
+              {offline.title}
+            </div>
+            <div style={{ color: '#fda4af', fontSize: '0.68rem', lineHeight: 1.35, marginTop: '2px' }}>
+              {offline.detail} Until then your opponent passes every turn.
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+            <button
+              onClick={handlers.acceptPracticeFallback}
+              style={{
+                background: 'rgba(52, 211, 153, 0.16)', color: '#6ee7b7',
+                border: '1px solid rgba(52, 211, 153, 0.5)', borderRadius: '7px',
+                padding: '6px 10px', fontSize: '0.68rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
+              }}
+            >
+              Use built-in opponent
+            </button>
+            <button
+              onClick={handlers.dismissPracticeOffer}
+              style={{
+                background: 'transparent', color: '#fda4af',
+                border: '1px solid rgba(244, 63, 94, 0.35)', borderRadius: '7px',
+                padding: '6px 10px', fontSize: '0.68rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap'
+              }}
+            >
+              Keep trying
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Nameplate HUD — avatar, life orb, status chips. Top-left for an
+          opponent, bottom-left for me: the plates face the table's middle. */}
+      <div style={mine
+        ? { position: 'absolute', bottom: '8px', left: '10px', zIndex: 30 }
+        : { position: 'absolute', top: '8px', left: '10px', zIndex: 30 }}>
+        <PlayerNameplate
+          side={seatId}
+          name={mine ? 'You' : persona.short}
+          subtitle={mine ? undefined : persona.title}
+          accent={mine ? undefined : persona.accent}
+          avatarUrl={portraitUrl}
+          previewOpponent={mine ? undefined : persona}
+          thinking={mine ? undefined : thinking}
+          offline={mine ? undefined : offline}
+          fallbackOpponent={mine ? undefined : fallbackOpponent}
+          life={life}
+          isActive={isActive}
+          protection={protection}
+          phasedOut={phasedOutCount}
+          tax={commandZone.taxCount}
+          cmdDamage={cmdDamage}
+          floating={floating}
+          onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
+        />
+      </div>
+      {/* Zone decks */}
+      <div style={{
+        borderRight: '1px solid rgba(255,255,255,0.05)',
+        padding: '10px',
+        display: 'flex',
+        gap: '12px',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(0, 0, 0, 0.15)'
+      }}>
+
+        {/* Library — a count for an opponent; for me a pile that draws on
+            click, with the shuffle and the scry/surveil/mill tools beside it */}
+        {mine ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', position: 'relative' }}>
+            <div
+              onClick={handlers.manualDraw}
+              className="card-back"
+              style={{
+                width: '54px',
+                height: '76px',
+                borderRadius: '6px',
+                cursor: libraryLocked ? 'not-allowed' : 'pointer',
+                opacity: libraryLocked ? 0.55 : 1,
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'rgba(255,255,255,0.3)' }}>
+                {library.length}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
+              <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Draw</span>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handlers.manualShuffle();
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#c084fc',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: '4px',
+                  transition: 'all 0.2s',
+                }}
+                title="Shuffle Library"
+                className="hover-scale"
+              >
+                <Shuffle size={11} style={{ filter: 'drop-shadow(0 0 2px rgba(192, 132, 252, 0.4))' }} />
+              </button>
+
+              {/* 0.4.4 A4 — scry / surveil / mill by hand. The pile could
+                  already be clicked to draw at any time and that was its
+                  only verb, which left "I'll resolve this trigger myself"
+                  impossible for most of the cards that need it. */}
+              <button
+                onClick={(e) => { e.stopPropagation(); handlers.toggleLibraryTools(); }}
+                style={{
+                  background: 'none', border: 'none', color: '#38bdf8', cursor: 'pointer',
+                  padding: '2px', display: 'flex', alignItems: 'center', borderRadius: '4px'
+                }}
+                title="Library tools — scry, surveil, mill"
+                className="hover-scale"
+              >
+                <Eye size={11} style={{ filter: 'drop-shadow(0 0 2px rgba(56, 189, 248, 0.4))' }} />
+              </button>
+            </div>
+
+            {libraryToolsOpen && (
+              <div style={{
+                position: 'absolute', zIndex: 60, marginTop: '104px',
+                background: 'rgba(10, 8, 16, 0.97)', border: '1px solid rgba(56, 189, 248, 0.3)',
+                borderRadius: '10px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px',
+                boxShadow: '0 10px 30px rgba(0,0,0,0.6)'
+              }}>
+                {[
+                  { key: 'scry', label: 'Scry', color: '#38bdf8' },
+                  { key: 'surveil', label: 'Surveil', color: '#c084fc' },
+                  { key: 'mill', label: 'Mill', color: '#f87171' }
+                ].map(tool => (
+                  <div key={tool.key} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    <span style={{
+                      fontSize: '0.58rem', fontWeight: 800, color: tool.color,
+                      width: '44px', textTransform: 'uppercase', letterSpacing: '0.05em'
+                    }}>
+                      {tool.label}
+                    </span>
+                    {[1, 2, 3, 5].map(n => (
+                      <button
+                        key={n}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handlers.libraryTool(tool.key, n);
+                        }}
+                        disabled={library.length === 0}
+                        style={{
+                          width: '19px', height: '19px', borderRadius: '5px',
+                          background: 'rgba(255,255,255,0.05)',
+                          border: `1px solid ${tool.color}44`, color: tool.color,
+                          fontSize: '0.6rem', fontWeight: 800,
+                          cursor: library.length === 0 ? 'not-allowed' : 'pointer',
+                          opacity: library.length === 0 ? 0.4 : 1
+                        }}
+                        title={`${tool.label} ${n}`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+            <div className="card-back" style={{ width: '54px', height: '76px', borderRadius: '6px' }}>
+              <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'rgba(255,255,255,0.3)' }}>
+                {library.length}
+              </div>
+            </div>
+            <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Library</span>
+          </div>
+        )}
+
+        {/* Command Zone — mine casts on click and offers the recovery
+            button when the commander died; an opponent's is a picture */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+          {commandZone.inZone && commandZone.commander ? (
+            <div
+              onClick={mine ? handlers.castCommander : undefined}
+              style={{
+                width: '54px',
+                height: '76px',
+                overflow: 'hidden',
+                borderRadius: '6px',
+                position: 'relative',
+                ...(mine ? { cursor: 'pointer' } : {})
+              }}
+            >
+              <div style={{
+                transform: 'scale(0.42)',
+                transformOrigin: 'top left',
+                width: '130px',
+                height: '182px'
+              }}>
+                <CardWidget
+                  card={commandZone.commander}
+                  onHover={handlers.hover}
+                  canInteract={mine}
+                  showActionsMenu={false}
+                />
+              </div>
+            </div>
+          ) : mine && commanderRecoverable ? (
+            <button
+              onClick={handlers.recoverCommander}
+              title="Your commander died — return it to the Command Zone"
+              style={{
+                width: '54px', height: '76px',
+                border: '1.5px dashed rgba(192, 132, 252, 0.5)',
+                borderRadius: '6px',
+                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                gap: '3px',
+                color: '#c084fc', fontSize: '0.46rem', fontWeight: 800,
+                background: 'rgba(139, 92, 246, 0.1)',
+                cursor: 'pointer',
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em'
+              }}
+            >
+              <RotateCcw size={13} />
+              Recover
+            </button>
+          ) : (
+            <div style={{ width: '54px', height: '76px', border: '1.5px dashed rgba(255,255,255,0.06)', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155', fontSize: '0.5rem', fontWeight: 700 }}>
+              EMPTY
+            </div>
+          )}
+          <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Cmd</span>
+        </div>
+
+        {/* Graveyard */}
+        <div
+          onClick={() => handlers.openZoneBrowser(seatId, 'graveyard')}
+          title={`Browse ${zoneOwner} graveyard`}
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+        >
+          {graveyard.length > 0 ? (
+            <div className="zone-pile-clickable" style={{
+              width: '54px',
+              height: '76px',
+              overflow: 'hidden',
+              borderRadius: '6px',
+              position: 'relative',
+              border: '1px solid rgba(255,255,255,0.1)',
+              transition: 'box-shadow 0.15s ease, transform 0.15s ease'
+            }}>
+              <ZonePreview card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" />
+              <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: '#e2e8f0', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
+                {graveyard.length}
+              </span>
+            </div>
+          ) : (
+            <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px', backgroundColor: 'rgba(0,0,0,0.3)', transition: 'box-shadow 0.15s ease' }} />
+          )}
+          <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Grave ({graveyard.length})</span>
+        </div>
+
+        {/* Exile */}
+        <div
+          onClick={() => handlers.openZoneBrowser(seatId, 'exile')}
+          title={`Browse ${zoneOwner} exile`}
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+        >
+          {exile.length > 0 ? (
+            <div className="zone-pile-clickable" style={{
+              width: '54px',
+              height: '76px',
+              overflow: 'hidden',
+              borderRadius: '6px',
+              position: 'relative',
+              border: '1px solid var(--accent-rose)',
+              transition: 'box-shadow 0.15s ease, transform 0.15s ease'
+            }}>
+              <ZonePreview card={exile[exile.length - 1]} filter="sepia(0.4) saturate(1.2)" />
+              <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: '#f43f5e', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
+                {exile.length}
+              </span>
+            </div>
+          ) : (
+            <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px dashed rgba(244, 63, 94, 0.15)', borderRadius: '6px', backgroundColor: 'rgba(244, 63, 94, 0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(244, 63, 94, 0.3)', fontSize: '0.5rem', fontWeight: 700, transition: 'box-shadow 0.15s ease' }}>
+              EXILE
+            </div>
+          )}
+          <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Exile ({exile.length})</span>
+        </div>
+      </div>
+
+      {/* Battlefield lane */}
+      <div style={{
+        padding: '12px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px',
+        overflowY: 'auto',
+        background: theme.laneGlow
+      }}>
+
+        {/* Non-lands */}
+        <div
+          data-cm-lane={mine ? 'nonland' : undefined}
+          style={{
+            /* 0.7.13 — `flex: '1 0 auto'`, and the 0 is the whole fix.
+
+             `flex: 1` is `grow:1 shrink:1 basis:0%`, and the explicit
+             minHeight overrides the min-height:auto that would otherwise
+             stop a flex item shrinking below its content. So this row was
+             squeezed to 237px while holding 287px of cards, and
+             `alignContent: center` put half the overflow ABOVE the box.
+             Overflow toward the block-start is not scrollable in any
+             browser, and because the row is not itself a scroll container
+             the lane's scrollHeight never learned about it — measured
+             `maxScroll: 0` at every card count. EIGHT permanents were
+             permanently unreachable on the reported board, and the cliff
+             is hard: it appears on the first wrap (9 non-lands at
+             1920x1080, FOUR at 1366x768).
+
+             Never-shrink means centre and start coincide, so a small
+             board is pixel-identical (measured) and a big one scrolls.
+             The LAND rows are deliberately untouched: they have no
+             alignContent, their overflow goes downward only, and they
+             already scroll — changing them is the second failure
+             direction. */
+            display: 'flex', gap: '12px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'center', minHeight: '80px',
+            ...(mine && dragUi && (dragUi.from === 'hand' || dragUi.from === 'nonland') ? DRAG_HIGHLIGHT : {})
+          }}>
+          {renderRow(false)}
+        </div>
+
+        {/* Lands */}
+        <div
+          data-cm-lane={mine ? 'land' : undefined}
+          style={{
+          display: 'flex',
+          gap: '8px',
+          flexWrap: 'wrap',
+          borderTop: theme.landRule,
+          paddingTop: '8px',
+          minHeight: '40px',
+          ...(mine && dragUi && (dragUi.from === 'hand' || dragUi.from === 'land') ? DRAG_HIGHLIGHT : {})
+        }}>
+          {renderRow(true)}
+        </div>
+      </div>
+
+      {mine ? (
+        /* Exit/Sandbox Reset actions bar */
+        <div style={{ borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '10px', backgroundColor: 'rgba(0, 0, 0, 0.1)' }}>
+
+          <button
+            onClick={handlers.untapAll}
+            disabled={libraryLocked}
+            className="btn-secondary"
+            style={{
+              fontSize: '0.65rem',
+              padding: '6px 8px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              border: '1px solid rgba(6, 182, 212, 0.2)',
+              width: '100%',
+              justifyContent: 'center',
+              opacity: libraryLocked ? 0.5 : 1,
+              cursor: libraryLocked ? 'not-allowed' : 'pointer'
+            }}
+          >
+            <RefreshCw size={10} style={{ color: '#06b6d4' }} />
+            Untap All
+          </button>
+
+          <button
+            onClick={handlers.exitGame}
+            className="btn-secondary"
+            style={{ fontSize: '0.65rem', padding: '6px 8px', borderColor: 'rgba(244,63,94,0.2)', color: '#fb7185', width: '100%', justifyContent: 'center' }}
+          >
+            Exit Arena
+          </button>
+        </div>
+      ) : (
+        /* Hand — card backs, or face-up CardWidgets when revealed */
+        <div style={{ borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', backgroundColor: 'rgba(0, 0, 0, 0.1)', minWidth: '70px', maxWidth: handRevealed ? '300px' : 'none' }}>
+          {handRevealed ? (
+            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', justifyContent: 'center', maxWidth: '290px' }}>
+              {hand.map((c) => (
+                <div
+                  key={c.instanceId}
+                  style={{
+                    transform: 'scale(0.38)',
+                    transformOrigin: 'top left',
+                    width: '130px',
+                    height: '182px',
+                    marginRight: '-81px',
+                    marginBottom: '-113px',
+                    borderRadius: '6px',
+                    boxShadow: c.revealed ? '0 0 8px rgba(251, 191, 36, 0.5)' : 'none'
+                  }}
+                  title={c.revealed ? `${c.name} (revealed)` : undefined}
+                >
+                  <CardWidget
+                    card={c}
+                    onHover={handlers.hover}
+                    canInteract={false}
+                    showActionsMenu={false}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: '-15px', position: 'relative', width: '60px', height: '80px' }}>
+              {hand.map((_, i) => (
+                <div
+                  key={i}
+                  className="card-back"
+                  style={{
+                    position: 'absolute',
+                    left: `${i * 4}px`,
+                    top: `${i * 2}px`,
+                    width: '45px',
+                    height: '63px',
+                    borderRadius: '4px',
+                    boxShadow: '0 4px 6px rgba(0,0,0,0.3)',
+                    zIndex: i
+                  }}
+                />
+              ))}
+            </div>
+          )}
+          <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#c084fc', fontFamily: 'Outfit', marginTop: '6px' }}>
+            {hand.length} cards
+          </span>
+          <span style={{ fontSize: '0.55rem', color: '#64748b', fontWeight: 600 }}>
+            {persona.short}&apos;s hand{handRevealed ? ' · REVEALED' : ''}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default React.memo(SeatLane);
