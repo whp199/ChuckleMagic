@@ -14,7 +14,8 @@ import { normalizeStep } from './phases';
 import { canRespond, respondableOptions } from './priority';
 import { getExtraLandAllowance } from '../services/triggers';
 import { ghostHandEntries } from './abilities';
-import { viableAttackers, proposedAttackers } from './attackers';
+import { viableAttackers, proposedAttackers, attackersAimedAt } from './attackers';
+import { isEliminated } from './seats';
 
 /**
  * Does `side` have a decision here that is NOT a spell?
@@ -44,11 +45,19 @@ import { viableAttackers, proposedAttackers } from './attackers';
  * for the stack to drain. Each was waiting for the other and the game hung
  * with the Greaves on the stack forever. Same shape on the defending side:
  * a combat trick during declare-blockers froze the blocker declaration.
+ *
+ * Four-seat series, step 2C (plan §6.3, §0.4 M10): the blockers window is
+ * owed only to a seat something is AIMED AT — `attackersAimedAt` reads each
+ * attacker's stored defender (the sole opponent at two seats, so nothing
+ * stored changes) — and an eliminated seat owes nothing at all. Either one
+ * left as "the other side has attackers" is the third occurrence of the
+ * 0.4.0 W4 / 0.7.20 deadlock: a seat with nothing to block waited on forever.
  */
 export const hasTurnBasedAction = (state, side) => {
   const step = normalizeStep(state?.currentPhase);
   const isActive = state?.activePlayer === side;
   if ((state?.stack || []).length > 0) return false;
+  if (isEliminated(state, side)) return false;
 
   if (isActive && (step === 'main1' || step === 'main2')) return true;
   // 0.7.20 ZC / CR 508.1 — the PLAYER's declare-attackers window is a
@@ -61,10 +70,7 @@ export const hasTurnBasedAction = (state, side) => {
   // mid-queue would let the loop pass for the AI while it is still deciding
   // (architecture rule 10a).
   if (isActive && step === 'declareAttackers') return side === 'ai' || !state?.attackersDeclared;
-  if (!isActive && step === 'declareBlockers') {
-    const attackers = state?.activePlayer === 'player' ? state?.playerBattlefield : state?.aiBattlefield;
-    return (attackers || []).some(c => c.attacking);
-  }
+  if (!isActive && step === 'declareBlockers') return attackersAimedAt(state, side).length > 0;
   return false;
 };
 

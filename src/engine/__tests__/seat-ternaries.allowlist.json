@@ -12,7 +12,7 @@
     "capitalised": 0
   },
   "src/components/Tabletop.jsx": {
-    "ternaries": 39,
+    "ternaries": 38,
     "capitalised": 0
   },
   "src/engine/abilities.js": {
@@ -24,7 +24,7 @@
     "capitalised": 0
   },
   "src/engine/attackers.js": {
-    "ternaries": 4,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/auras.js": {
@@ -78,6 +78,10 @@
   "src/services/aiValidation.js": {
     "ternaries": 0,
     "capitalised": 1
+  },
+  "src/services/combatResolve.js": {
+    "ternaries": 0,
+    "capitalised": 0
   },
   "src/services/dummyAi.js": {
     "ternaries": 1,

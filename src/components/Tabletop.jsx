@@ -16,12 +16,13 @@ import GameOverScreen from './GameOverScreen';
 import CommanderZoneModal from './CommanderZoneModal';
 import TokenCreatorModal from './TokenCreatorModal';
 import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
-import { resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamageDealt, multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
+import { multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
+import { resolveCombatDamage } from '../services/combatResolve';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities } from '../engine/statics';
-import { effectiveTypeLine, collectReplacements } from '../engine/replacements';
+import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
 import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
@@ -38,7 +39,7 @@ import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '..
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
 import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
-import { seatIsAi, seatPersonaId, seatsOf, zoneKey } from '../engine/seats';
+import { seatIsAi, seatPersonaId, seatsOf, zoneKey, allOf } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
 import { resumeRequest } from '../engine/requests';
@@ -53,7 +54,7 @@ import { loadScenario, toScenario } from '../services/scenario';
 import { reorderBattlefield, reorderStack } from '../services/reorderBattlefield';
 import {
   canActivateLoyalty, markLoyaltyActivated,
-  planeswalkersOn, damagePlaneswalker, loyaltyOf
+  planeswalkersOn
 } from '../engine/planeswalkers';
 import { resolveScriptedItem, resolveWithFallback, legalTargetsForSpec } from '../engine/resolution';
 import { getEffectTargetSpec } from '../engine/effects';
@@ -6406,207 +6407,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     recordHistory();
-    setGameState(prev => {
-      let updatedPlayerLife;
-      let updatedAiLife;
-      let playerField = prev.playerBattlefield.map(c => ({ ...c, blockedBy: c.blockedBy || [] }));
-      let aiField = prev.aiBattlefield.map(c => ({ ...c, blockedBy: c.blockedBy || [] }));
-      
-      const playerGrave = [...prev.playerGraveyard];
-      const aiGrave = [...prev.aiGraveyard];
-      
-      const logs = [...prev.logHistory, "--- Resolving Combat Damage ---"];
-
-      const playerCreaturesToDestroy = new Set();
-      const aiCreaturesToDestroy = new Set();
-
-      // Commander combat damage tracking (21+ from one commander = loss)
-      const cmdDamage = {
-        player: { ...(prev.commanderDamage?.player || {}) },
-        ai: { ...(prev.commanderDamage?.ai || {}) }
-      };
-      const recordCommanderDamage = (attacker, defenderSide, amount) => {
-        if (!attacker.isCommander || amount <= 0) return;
-        cmdDamage[defenderSide][attacker.instanceId] =
-          (cmdDamage[defenderSide][attacker.instanceId] || 0) + amount;
-        logs.push(`Commander damage: "${attacker.name}" has dealt ${cmdDamage[defenderSide][attacker.instanceId]}/21 total to ${defenderSide.toUpperCase()}.`);
-      };
-
-      // Keyword-aware resolution (first/double strike, deathtouch, trample,
-      // lifelink, indestructible) via the pure combat service. Statics (lords,
-      // anthems, equipment) computed once per combat and shared both ways.
-      const combatStatics = computeStatics(prev);
-      // CR 614.6 — damage replacements (Gisela, Gratuitous Violence, Losheel)
-      // collected once and passed BOTH ways, which is what makes either
-      // side's Gisela symmetric. Combat damage never reaches applyMutations,
-      // so this is combat's own ask of the replacement layer.
-      const damageReplacements = collectReplacements(prev).filter(r => r.event === 'damage');
-      const playerCombat = resolveCombatSide({
-        attackers: playerField.filter(c => c.attacking),
-        defenders: aiField,
-        statics: combatStatics,
-        attackerSide: 'player', defenderSide: 'ai', damageReplacements,
-        // The player's CR 510.1c answer. Null on every combat with no
-        // multi-blocked attacker, which is nearly all of them.
-        damageOrder
-      });
-      const aiCombat = resolveCombatSide({
-        attackers: aiField.filter(c => c.attacking),
-        defenders: playerField,
-        statics: combatStatics,
-        attackerSide: 'ai', defenderSide: 'player', damageReplacements
-      });
-
-      playerCombat.events.forEach(e => logs.push(`Combat: ${e}`));
-      aiCombat.events.forEach(e => logs.push(`Combat: ${e}`));
-
-      updatedAiLife = Math.max(0, prev.aiLife + aiCombat.attackerLifeGain + playerCombat.defenderLifeGain - playerCombat.damageToDefender);
-      updatedPlayerLife = Math.max(0, prev.playerLife + playerCombat.attackerLifeGain + aiCombat.defenderLifeGain - aiCombat.damageToDefender);
-      // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
-      // the damage half was already prevented by the replacement layer
-      // (protection from everything rides the same stamp); lifelink gain is
-      // the other half, and it lands as nothing too.
-      if (isLifeLocked(prev, 'ai') && updatedAiLife !== prev.aiLife) {
-        logs.push(`Combat: the AI's life total can't change — it stays at ${prev.aiLife}.`);
-        updatedAiLife = prev.aiLife;
-      }
-      if (isLifeLocked(prev, 'player') && updatedPlayerLife !== prev.playerLife) {
-        logs.push(`Combat: your life total can't change — it stays at ${prev.playerLife}.`);
-        updatedPlayerLife = prev.playerLife;
-      }
-      // 0.7.17 — ONE ledger line per side: damage taken AND life gained, with
-      // the single life total they add up to. Two separate lines each printed
-      // the final total while naming one component, so neither closed.
-      //
-      // A side draws lifelink from BOTH halves — its own attackers, and its own
-      // blockers sitting in the opponent's half — which is the same pairing the
-      // life arithmetic directly above uses, kept next to it so the two cannot
-      // drift. The formatter is in services/combat.js so the strings are
-      // testable; nothing in this file is.
-      [
-        { label: 'AI', damage: playerCombat.damageToDefender, newLife: updatedAiLife,
-          gain: aiCombat.attackerLifeGain + playerCombat.defenderLifeGain,
-          sources: [...aiCombat.lifelinkBySource.filter(x => x.isAttacker),
-            ...playerCombat.lifelinkBySource.filter(x => !x.isAttacker)] },
-        { label: 'Player', damage: aiCombat.damageToDefender, newLife: updatedPlayerLife,
-          gain: playerCombat.attackerLifeGain + aiCombat.defenderLifeGain,
-          sources: [...playerCombat.lifelinkBySource.filter(x => x.isAttacker),
-            ...aiCombat.lifelinkBySource.filter(x => !x.isAttacker)] }
-      ].forEach(side => {
-        const line = combatLifeLine(side);
-        if (line) logs.push(line);
-      });
-
-      playerCombat.deadAttackers.forEach(id => playerCreaturesToDestroy.add(id));
-      aiCombat.deadDefenders.forEach(id => playerCreaturesToDestroy.add(id));
-      playerCombat.deadDefenders.forEach(id => aiCreaturesToDestroy.add(id));
-      aiCombat.deadAttackers.forEach(id => aiCreaturesToDestroy.add(id));
-
-      playerCombat.commanderDamage.forEach(entry =>
-        recordCommanderDamage({ isCommander: true, instanceId: entry.instanceId, name: entry.name }, 'ai', entry.amount));
-      aiCombat.commanderDamage.forEach(entry =>
-        recordCommanderDamage({ isCommander: true, instanceId: entry.instanceId, name: entry.name }, 'player', entry.amount));
-
-      // Move dead creatures to the graveyard; tokens cease to exist instead.
-      // Casualties are collected so the 'dies' event fires for each one after
-      // the combat state settles.
-      //
-      // 0.3.2 T2 / CR 400.3: the casualty's `side` is who CONTROLLED it (that
-      // is what the `dies` event reports), but the card itself goes to its
-      // OWNER's graveyard — a borrowed attacker that trades in combat goes
-      // home rather than into the borrower's yard.
-      const combatCasualties = [];
-      const buryCasualty = (c, side) => {
-        combatCasualties.push({ card: c, side });
-        if (c.isToken) {
-          logs.push(`System: token "${c.name}" dies and ceases to exist.`);
-          return;
-        }
-        const owner = ownerOf(c, side);
-        const grave = owner === 'player' ? playerGrave : aiGrave;
-        grave.push({
-          ...c,
-          tapped: false,
-          counters: 0,
-          attacking: false,
-          blocking: null,
-          blockedBy: [],
-          summoningSickness: true
-        });
-        logs.push(`System: "${c.name}" dies and is placed in ${owner === 'player' ? "Player's" : "AI's"} Graveyard.`);
-      };
-      const clearCombatFlags = (c) => ({ ...c, attacking: false, blocking: null, blockedBy: [] });
-
-      const finalPlayerField = [];
-      playerField.forEach(c => {
-        if (playerCreaturesToDestroy.has(c.instanceId)) buryCasualty(c, 'player');
-        else finalPlayerField.push(clearCombatFlags(c));
-      });
-
-      const finalAiField = [];
-      aiField.forEach(c => {
-        if (aiCreaturesToDestroy.has(c.instanceId)) buryCasualty(c, 'ai');
-        else finalAiField.push(clearCombatFlags(c));
-      });
-
-      logs.push("Combat damage resolved. All combat flags cleared.");
-
-      let next = {
-        ...prev,
-        // 0.4.0 W1: resolving damage IS the combat-damage step, so say so.
-        // The button still costs one click and the player still clicks Next
-        // to leave combat — W2 replaces that click with a priority pass, and
-        // this is the seam it hangs off.
-        currentPhase: isCombatStep(prev.currentPhase) ? 'combatDamage' : prev.currentPhase,
-        playerLife: updatedPlayerLife,
-        aiLife: updatedAiLife,
-        // 0.7.17 — and the LOSS is tracked, which it never was. This block
-        // writes life directly rather than emitting CHANGE_LIFE, so the tracker
-        // that applier maintains sat at zero through any amount of combat and
-        // every consumer read 0 after an alpha strike. Reproduced in a driven
-        // game: Davros made no Dalek and offered no choice after a connecting
-        // 3/3. `aiCombat` is the AI ATTACKING, so its damage is the player's
-        // loss, and vice versa.
-        lifeLostThisTurn: withCombatLifeLost(prev.lifeLostThisTurn, {
-          playerDamage: aiCombat.damageToDefender,
-          aiDamage: playerCombat.damageToDefender
-        }),
-        // 0.7.19 — and the DAMAGE tracker, from the identical figures. Combat
-        // damage to a player is always damage; a life payment never is, which is
-        // the whole reason this is a second tracker and not a second read of the
-        // one above (Spinerock Knoll opens on damage, not on life loss).
-        damageToPlayersThisTurn: withCombatDamageDealt(prev.damageToPlayersThisTurn, {
-          playerDamage: aiCombat.damageToDefender,
-          aiDamage: playerCombat.damageToDefender
-        }),
-        playerBattlefield: finalPlayerField,
-        aiBattlefield: finalAiField,
-        playerGraveyard: playerGrave,
-        aiGraveyard: aiGrave,
-        commanderDamage: cmdDamage,
-        logHistory: logs
-      };
-
-      // Planeswalkers that were attacked lose that much loyalty (0.3.0 R5).
-      // The SBA sweep below puts any walker at 0 into its graveyard.
-      const applyWalkerDamage = (entries, defendingSide) => {
-        if (!entries || entries.length === 0) return;
-        const fieldKey = defendingSide === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-        entries.forEach(({ instanceId, amount }) => {
-          const walker = (next[fieldKey] || []).find(c => c.instanceId === instanceId);
-          if (!walker) return;
-          next = {
-            ...next,
-            [fieldKey]: next[fieldKey].map(c =>
-              c.instanceId === instanceId ? damagePlaneswalker(c, amount) : c)
-          };
-          const left = loyaltyOf(next[fieldKey].find(c => c.instanceId === instanceId));
-          next.logHistory = [...next.logHistory,
-            `Combat: "${walker.name}" loses ${amount} loyalty (${left} remaining).`];
-        });
-      };
-      applyWalkerDamage(playerCombat.walkerDamage, 'ai');
-      applyWalkerDamage(aiCombat.walkerDamage, 'player');
+    // 2C — the damage step itself is `services/combatResolve.js`: one
+    // `resolveCombatSide` call per (attacking seat, attacked seat) pair,
+    // merged per seat, one batch per CR 510 damage step. What follows is the
+    // trigger tail — it toasts, so it stays here — run once per batch, per
+    // pair, in the order the inline block ran it.
+    const applyBatch = (batch) => {
+      let next = batch.state;
       // 0.7.6 V2 — state-based actions run AFTER the casualty events below,
       // not here. Every other death site in the engine emits first and sweeps
       // second (sba.js, and all three MOVE_CARD/damage/wipe appliers); combat
@@ -6620,22 +6427,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // "Deals combat damage to a player" triggers (e.g. Lathril's Elf Warriors).
       // Registry-known cards resolve immediately; unknown cards with matching
       // oracle text push a generic trigger onto the stack for the enactor.
-      const fireCombatDamageTriggers = (combat, controller, attackerField) => {
-        combat.playerDamageByAttacker.forEach(({ instanceId, amount }) => {
-          const attacker = attackerField.find(c => c.instanceId === instanceId);
-          if (!attacker) return;
-          // Unified event bus: registry-known → scripted mutations + toast;
-          // oracle-matched unknown → generic stack trigger for the enactor
-          const res = emitEvent(next, {
-            type: 'combatDamageToPlayer', controller, subject: attacker, payload: { damage: amount }
-          }, { tokensData });
-          next = res.state;
-          res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
-        });
-      };
-
-      fireCombatDamageTriggers(playerCombat, 'player', playerField);
-      fireCombatDamageTriggers(aiCombat, 'ai', aiField);
+      // The payload names the DEFENDER (2C): what Kotis, Fiend of the Shadows,
+      // Myr Battlesphere and the "defending player" scopes read in a pod.
+      batch.playerDamageByAttacker.forEach(({ attackerSeat, defenderSeat, attacker, amount }) => {
+        // Unified event bus: registry-known → scripted mutations + toast;
+        // oracle-matched unknown → generic stack trigger for the enactor
+        const res = emitEvent(next, {
+          type: 'combatDamageToPlayer', controller: attackerSeat, subject: attacker,
+          payload: { damage: amount, defender: defenderSeat }
+        }, { tokensData });
+        next = res.state;
+        res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
+      });
 
       // 0.7.19 — "attacks and isn't blocked" (Guiltfeeder). Fired for every
       // declared attacker that nobody blocked, ONCE, at the damage step.
@@ -6648,32 +6451,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the damage step is the earliest moment `blockedBy` is settled for both
       // sides. The observable difference is ordering against combat damage,
       // not whether the ability happens.
-      const fireUnblockedTriggers = (controller, attackerField) => {
-        attackerField.filter(c => c.attacking && (c.blockedBy || []).length === 0).forEach(attacker => {
-          const res = emitEvent(next, {
-            type: 'attackUnblocked', controller, subject: attacker
-          }, { tokensData });
-          next = res.state;
-          res.fired.forEach(n => toast(`Unblocked attack: "${n}" trigger resolves.`, 'trigger'));
-        });
-      };
-      fireUnblockedTriggers('player', playerField);
-      fireUnblockedTriggers('ai', aiField);
+      batch.unblockedAttackers.forEach(({ attackerSeat, defenderSeat, attacker }) => {
+        const res = emitEvent(next, {
+          type: 'attackUnblocked', controller: attackerSeat, subject: attacker, defender: defenderSeat
+        }, { tokensData });
+        next = res.state;
+        res.fired.forEach(n => toast(`Unblocked attack: "${n}" trigger resolves.`, 'trigger'));
+      });
 
       // 0.6.2 audit — the BATCH trigger: "whenever ONE OR MORE creatures you
       // control deal combat damage to a player" (Grim Hireling, Grazilaxx).
-      // Fired once per side that connected, after the per-attacker loop above,
+      // Fired once per pair that connected, after the per-attacker loop above,
       // because that loop fires per creature and no number of those makes one
       // batch trigger. Three attackers connecting is one Treasure pair, not
       // three.
-      const fireCombatBatch = (combat, controller) => {
-        if ((combat.playerDamageByAttacker || []).length === 0) return;
-        const res = emitEvent(next, { type: 'combatDamageBatch', controller }, { tokensData });
+      batch.batches.forEach(({ attackerSeat, defenderSeat }) => {
+        const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat }, { tokensData });
         next = res.state;
         res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
-      };
-      fireCombatBatch(playerCombat, 'player');
-      fireCombatBatch(aiCombat, 'ai');
+      });
 
       // 'dies' events for every combat casualty (Blood Artist-class observers,
       // "when ~ dies" self-triggers) — after the post-combat board settles.
@@ -6688,7 +6484,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // snapshotted before the loop and restored before each emission, so
       // every casualty's triggers read the same pre-combat bindings.
       const attachSnapshot = new Map();
-      [...(next.playerBattlefield || []), ...(next.aiBattlefield || [])].forEach(c => {
+      allOf(next, 'Battlefield').forEach(c => {
         if (c.attachedTo) attachSnapshot.set(c.instanceId, { attachedTo: c.attachedTo, attachedToName: c.attachedToName });
       });
       const restoreAttachments = (st) => {
@@ -6697,12 +6493,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           const snap = attachSnapshot.get(c.instanceId);
           return (snap && !c.attachedTo) ? { ...c, ...snap } : c;
         });
-        return { ...st, playerBattlefield: patch(st.playerBattlefield), aiBattlefield: patch(st.aiBattlefield) };
+        const out = { ...st };
+        seatsOf(st).forEach(seat => { out[zoneKey(seat, 'Battlefield')] = patch(st[zoneKey(seat, 'Battlefield')]); });
+        return out;
       };
-      combatCasualties.forEach(({ card: dead, side }) => {
+      batch.casualties.forEach(({ card: dead, seat }) => {
         // 0.6.6 L2 — through the one departure funnel: a combat casualty left the
         // battlefield as well as died, and both halves have the same six sites.
-        const res = emitPermanentLeft(restoreAttachments(next), dead, side, { tokensData });
+        const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { tokensData });
         next = res.state;
         res.fired.forEach(n => toast(`Death trigger: "${n}" resolves.`, 'trigger'));
       });
@@ -6710,8 +6508,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.7.6 V2 — NOW the board settles: state-based actions (which subsume
       // the aura/equipment sweep and loop to a fixed point) run once the
       // casualties' triggers have seen the board they died on.
-      next = runStateBasedActions(next);
+      return runStateBasedActions(next);
+    };
 
+    setGameState(prev => {
+      let res = resolveCombatDamage(prev, { damageOrder });
+      let next = applyBatch(res.steps[0]);
+      // CR 510.4 (plan §6.5, §0.4 R8): a first-strike step that could take a
+      // seat out of the game is applied, state-based actions run — 2D's
+      // elimination sweep among them — and only then is the regular step
+      // computed, against what survived. `next` is null at two seats: there
+      // the resolver runs both steps in one batch, exactly as it always has.
+      while (res.next) {
+        res = resolveCombatDamage(next, { damageOrder, ...res.next });
+        next = applyBatch(res.steps[0]);
+      }
       return next;
     });
 

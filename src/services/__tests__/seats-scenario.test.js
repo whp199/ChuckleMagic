@@ -67,6 +67,8 @@ const { summarizeState, recordDecks, setDebugCapture, snapshot } = await import(
 const { saveMatch, loadMatch, clearMatch } = await import('../matchPersistence');
 const { seatsOf, liveSeats, defaultDefender, isEliminated, allOf } = await import('../../engine/seats');
 const { opponentOf } = await import('../../engine/priorityCore');
+const { defenderOf, attackersAimedAt } = await import('../../engine/attackers');
+const { hasTurnBasedAction } = await import('../../engine/stops');
 
 const DIR = fileURLToPath(new URL('../../../scenarios/', import.meta.url));
 const readSpec = (file) => JSON.parse(readFileSync(path.join(DIR, file), 'utf8'));
@@ -264,11 +266,19 @@ describe('1C — the defending player per attacker', () => {
     expect(state.turnOrder).toBeUndefined();
     expect(allOf(state, 'Battlefield').every(c => c.attackingPlayer === undefined)).toBe(true);
     expect(state.aiBattlefield.filter(c => c.attacking)).toHaveLength(3);
-    // At this wave the sole-opponent rule is `defaultDefender` (seats.js) —
-    // the same seat `opponentOf` names. 2C's `defenderOf`/`attackersAimedAt`
-    // complete the pin (`attackersAimedAt(state, 'player').length === 3`).
+    // The sole-opponent rule is `defaultDefender` (seats.js) — the same seat
+    // `opponentOf` names — and 2C's `defenderOf` reads it for every unstamped
+    // attacker, so the human's blockers window opens on all three (§0.4 M10:
+    // the deadlock a stored defender could have introduced for every 0.8.x
+    // save and scenario mid-combat). The AI is attacking here, so nothing is
+    // aimed at IT and it owes no window.
     expect(defaultDefender(state, 'ai')).toBe('player');
     expect(defaultDefender(state, 'ai')).toBe(opponentOf('ai'));
+    state.aiBattlefield.filter(c => c.attacking).forEach(c => expect(defenderOf(state, c, 'ai')).toBe('player'));
+    expect(attackersAimedAt(state, 'player').map(c => c.name)).toEqual(['Harald, King of Skemfar', 'Deathrite Shaman', 'Grave Titan']);
+    expect(attackersAimedAt(state, 'ai')).toEqual([]);
+    expect(hasTurnBasedAction(state, 'player')).toBe(true);
+    expect(hasTurnBasedAction(state, 'ai')).toBe(false);
   });
 });
 
