@@ -23,24 +23,12 @@
     "ternaries": 1,
     "capitalised": 0
   },
-  "src/engine/attackers.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
   "src/engine/auras.js": {
     "ternaries": 1,
     "capitalised": 0
   },
-  "src/engine/decisions.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
   "src/engine/effects.js": {
     "ternaries": 3,
-    "capitalised": 0
-  },
-  "src/engine/events.js": {
-    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/mutations.js": {
@@ -53,10 +41,6 @@
   },
   "src/engine/polarity.js": {
     "ternaries": 3,
-    "capitalised": 0
-  },
-  "src/engine/priority.js": {
-    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/priorityCore.js": {
@@ -79,25 +63,13 @@
     "ternaries": 0,
     "capitalised": 1
   },
-  "src/services/combatResolve.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
   "src/services/dummyAi.js": {
     "ternaries": 1,
-    "capitalised": 0
-  },
-  "src/services/gameEngine.js": {
-    "ternaries": 0,
     "capitalised": 0
   },
   "src/services/gemini.js": {
     "ternaries": 3,
     "capitalised": 2
-  },
-  "src/services/rules.js": {
-    "ternaries": 0,
-    "capitalised": 0
   },
   "src/services/triggers.js": {
     "ternaries": 2,
