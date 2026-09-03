@@ -34,12 +34,18 @@ import { afterStackPush } from './priorityCore';
 import { applyMutations, sweepAtNextEndStep } from './mutations';
 // 0.8.4 S16 fix — the leaf that owns until-end-of-turn residue; imports nothing.
 import { restoreDepartedCopy } from './temporary';
+import { zoneKey, asSeat, seatsOf, labelFor } from './seats';
 import {
   isLand, isShockLand, isCheckLand, isRevealLand, isKarooLand,
   isScryLand, isSurveilLand, isFetchLand
 } from './landEntry';
 
-const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+// The four-seat series, step 1B — the battlefield key of ANY seat, through the
+// seat vocabulary (an unknown token reads as the AI's, the bias this helper
+// always had). Three callers remain — the observed walk, the Curse pass and
+// the each-upkeep / each-end-step cross pass — which step 2B rewrites over
+// `apnapOrder`; the helper leaves with them.
+const fieldKeyFor = (controller) => zoneKey(asSeat(controller, 'ai'), 'Battlefield');
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -593,8 +599,8 @@ export const vanishingCounterType = (card) => (card ? vanishingSpec(card)?.count
 // vanishing/fading permanent of the active player; the last removal detaches
 // the card from the battlefield right away (sacrifice; `dies` event fires).
 const removeVanishCounters = (state, controller) => {
-  const fieldKey = fieldKeyFor(controller);
-  const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+  const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
+  const graveKey = zoneKey(asSeat(controller, 'ai'), 'Graveyard');
   let updated = state;
   const sacrifices = [];
   const kept = [];
@@ -997,7 +1003,9 @@ export const EVENT_CATALOG = {
     idSuffix: '_cast_trigger',
     stackName: (card) => `${card.name} Cast Trigger`,
     fallbackRules: (card, event) =>
-      `${event.controller === 'player' ? 'The player' : 'The AI'} cast "${event.subject?.name}". Triggered ability of ${card.name}: ${card.rulesText}`,
+      // The seat's log LABEL, not prose: `AI2 cast "…"` in a pod, and the
+      // transposition relabels it like every other `PLAYER`/`AI` token.
+      `${labelFor(event.controller)} cast "${event.subject?.name}". Triggered ability of ${card.name}: ${card.rulesText}`,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" is cast — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
   attack: {
@@ -1247,7 +1255,7 @@ export const emitEvent = (state, event, ctx = {}) => {
   const silenced = (c) => hasLostAllAbilities(silencedMap, c);
 
   const controller = event.controller;
-  const field = state[fieldKeyFor(controller)] || [];
+  const field = state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
   let updated = entry.preScan ? entry.preScan(state, controller) : state;
   const fired = [];
   const stacked = [];
@@ -1468,7 +1476,7 @@ export const emitEvent = (state, event, ctx = {}) => {
   // unknown permanent gets its own stack trigger. `field` here reads from
   // `updated` so a preScan (vanishing) that already removed a permanent
   // doesn't try to trigger it.
-  const scanField = (updated[fieldKeyFor(controller)] || []).filter(c => !silenced(c));
+  const scanField = (updated[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !silenced(c));
   // The scan registry batches identical permanents into one effect call with
   // `copies` = n, so the trigger-count replacement multiplies THERE: a
   // replaced listener contributes 1 + extra to its entry's copies.
@@ -1666,8 +1674,10 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // trigger is deciding.
   const side = stackItem.controller;
   const isCreature = /\bcreature\b/i.test(stackItem.card?.typeLine || '');
+  // Seeded for every seat at the table (the four-seat series, step 1B) —
+  // `{ player, ai }` in that order at two seats, as before.
   const counts = withSpell.spellsCastThisTurn
-    || { player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } };
+    || Object.fromEntries(seatsOf(withSpell).map(seat => [seat, { all: 0, noncreature: 0 }]));
   const counted = {
     ...withSpell,
     spellsCastThisTurn: {

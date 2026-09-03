@@ -1,5 +1,6 @@
 import { turnOrdinal } from './phases';
 import { protectionReplacements } from './playerProtection';
+import { zoneKey, asSeat, seatsOf, findPermanent, seatOfPermanent } from './seats';
 // Replacement effects (CR 614). 0.5.0 B1.
 //
 // Deferred from 0.4.0, 0.4.2 and 0.4.3, each time as "structural work that
@@ -40,9 +41,10 @@ import { protectionReplacements } from './playerProtection';
 //   tokens. This engine has been caught by exactly that scoping twice
 //   (0.3.1's LORD_RE, 0.4.4's Reliquary Tower), so the side is compared
 //   explicitly rather than assumed from the mutation's controller.
-
-const fieldKeyFor = (side) => side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-const SIDES = ['player', 'ai'];
+//
+// * **Every seat's battlefield is scanned** (the four-seat series, step 1B):
+//   the collection walks `seatsOf(state)` and every record carries the seat
+//   id that controls it, so "you control" keeps meaning that seat in a pod.
 
 // Doubling Season, first clause — and the PASSIVE-voice templating Adrix and
 // Nev, Twincasters uses ("If one or more tokens would be created under your
@@ -105,7 +107,7 @@ const COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS =
   /prevent all combat damage that would be dealt to attacking artifact creatures you control/i;
 
 /**
- * Every replacement effect in play, from both battlefields.
+ * Every replacement effect in play, from every seat's battlefield.
  *
  * Each carries the SIDE that controls it, because "you control" in the oracle
  * text means that side and nothing else.
@@ -116,8 +118,8 @@ export const collectReplacements = (state) => {
   // combat and every CHANGE_LIFE tagged isDamage meet it here, where the
   // printed preventions already live.
   const out = [...protectionReplacements(state)];
-  SIDES.forEach(side => {
-    (state?.[fieldKeyFor(side)] || []).forEach(source => {
+  seatsOf(state).forEach(side => {
+    (state?.[zoneKey(side, 'Battlefield')] || []).forEach(source => {
       const text = String(source?.rulesText || '');
 
       // 0.7.23 ZO — Esix is collected so the applier consults the layer at all
@@ -212,21 +214,10 @@ export const collectReplacements = (state) => {
   return out;
 };
 
-/** Which side controls the permanent a counter is being placed on. */
-const sideOfCard = (state, cardId) => {
-  for (const side of SIDES) {
-    if ((state?.[fieldKeyFor(side)] || []).some(c => c.instanceId === cardId)) return side;
-  }
-  return null;
-};
+/** Which seat controls the permanent a counter is being placed on — any seat's battlefield, or null. */
+const sideOfCard = (state, cardId) => seatOfPermanent(state, cardId);
 
-const cardById = (state, cardId) => {
-  for (const side of SIDES) {
-    const hit = (state?.[fieldKeyFor(side)] || []).find(c => c.instanceId === cardId);
-    if (hit) return hit;
-  }
-  return null;
-};
+const cardById = (state, cardId) => findPermanent(state, cardId)?.card || null;
 
 const matchesFilter = (card, filter) => {
   if (!filter || filter === 'permanent') return true;
@@ -382,7 +373,7 @@ const ESIX_RE =
 export const tokenCopyReplacerOf = (state, side) => {
   if (!state || state.activePlayer !== side) return null;
   const key = turnOrdinal(state);
-  return (state[fieldKeyFor(side)] || [])
+  return (state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [])
     .find(c => ESIX_RE.test(String(c?.rulesText || '')) && c.esixUsedTurn !== key) || null;
 };
 
@@ -430,10 +421,11 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       amount: -mut.amount,
       sourceCard: mut.sourceCard || null,
       sourceSide: mut.sourceSide || controller || null,
-      // The applier reads target case-insensitively ('AI'/'ai', anything
-      // else = player); normalize the same way.
+      // The applier normalises the target through `asSeat` with the player
+      // fallback — any seat id, the legacy 'Player'/'AI' tokens still read;
+      // normalise the same way (the four-seat series, step 1B).
       targetKind: 'player',
-      targetSide: String(mut.target || '').toLowerCase() === 'ai' ? 'ai' : 'player',
+      targetSide: asSeat(mut.target, 'player'),
       targetCard: null, targetAttacking: false, isCombat: false
     }, replacements);
     return res.amount === -mut.amount
@@ -546,7 +538,7 @@ export const extraTriggerTimes = (state, listener, side, event = null) => {
   if (!listener) return 0;
   // The cause family first: it has no creature-listener requirement.
   let causeExtra = 0;
-  (state?.[fieldKeyFor(side)] || []).forEach(source => {
+  (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).forEach(source => {
     const doubler = causeDoublerOf(source);
     if (doubler && causeApplies(doubler, event, side)) causeExtra += 1;
   });
@@ -558,7 +550,7 @@ const throneExtraTimes = (state, listener, side) => {
   // "chosen type in addition to its other types" clause counts here too.
   if (!/creature/i.test(effectiveTypeLine(listener))) return 0;
 
-  const field = state?.[fieldKeyFor(side)] || [];
+  const field = state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
   let extra = 0;
   field.forEach(source => {
     if (source.instanceId === listener.instanceId) return;        // "another"

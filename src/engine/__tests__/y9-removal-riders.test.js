@@ -83,9 +83,12 @@ describe('what it must now decline', () => {
 
 describe('and the compiled rung now does them CORRECTLY', () => {
   it('Swords gives the victim life equal to the creature\'s power', () => {
+    // The four-seat series, step 1B — the victim's controller is written as the
+    // LOWERCASE seat id (the applier reads both spellings; the capitalised token
+    // was the two-seat form that charges the human for a third seat's creature).
     expect(muts(swords)).toEqual([
       { type: 'MOVE_CARD', cardId: 'T', to: 'exile' },
-      { type: 'CHANGE_LIFE', target: 'Player', amount: 4 }
+      { type: 'CHANGE_LIFE', target: 'player', amount: 4 }
     ]);
   });
 

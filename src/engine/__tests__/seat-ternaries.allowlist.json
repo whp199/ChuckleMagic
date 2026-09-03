@@ -16,8 +16,8 @@
     "capitalised": 0
   },
   "src/engine/abilities.js": {
-    "ternaries": 31,
-    "capitalised": 3
+    "ternaries": 12,
+    "capitalised": 0
   },
   "src/engine/abilityCosts.js": {
     "ternaries": 5,
@@ -56,7 +56,7 @@
     "capitalised": 1
   },
   "src/engine/events.js": {
-    "ternaries": 11,
+    "ternaries": 8,
     "capitalised": 0
   },
   "src/engine/landEntry.js": {
@@ -100,7 +100,7 @@
     "capitalised": 0
   },
   "src/engine/replacements.js": {
-    "ternaries": 4,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/resolution.js": {
@@ -120,7 +120,7 @@
     "capitalised": 0
   },
   "src/engine/statics.js": {
-    "ternaries": 7,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/stops.js": {

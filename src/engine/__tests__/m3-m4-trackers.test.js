@@ -77,7 +77,10 @@ describe('M3 — the clause that reads it', () => {
     const muts = toMutations({ effects: [atom] }, {
       controller: 'player', state: baseState({ lifeLostThisTurn: { player: 0, ai: 5 } })
     });
-    expect(muts).toEqual([{ type: 'CHANGE_LIFE', target: 'AI', amount: -5 }]);
+    // The four-seat series, step 1B — the emitter writes the LOWERCASE seat id
+    // (the applier reads both spellings; the capitalised token was the two-seat
+    // form that charges the human for a third seat). Same life change as before.
+    expect(muts).toEqual([{ type: 'CHANGE_LIFE', target: 'ai', amount: -5 }]);
   });
 
   it('emits NOTHING when they have lost none — a silent zero reads as executable', () => {

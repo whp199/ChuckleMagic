@@ -1,5 +1,5 @@
-// Continuous-effects statics layer (0.2.2 Q2). computeStatics scans both
-// battlefields and derives per-card { powerDelta, toughnessDelta,
+// Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
+// seat's battlefield and derives per-card { powerDelta, toughnessDelta,
 // grantedKeywords } from anthem/lord/aura-equipment static abilities.
 //
 // Pragmatic subset (not the full layer system): named registry entries for
@@ -11,8 +11,7 @@ import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
-
-const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+import { zoneKey, asSeat, seatsOf, allOf, opponentsOf } from './seats';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -680,8 +679,7 @@ const HOST_CONDITIONS = [
   {
     re: /^is attacking alone$/i,
     holds: (host, state) => {
-      const attackers = [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])]
-        .filter(c => c.attacking);
+      const attackers = allOf(state, 'Battlefield').filter(c => c.attacking);
       return attackers.length === 1 && attackers[0].instanceId === host.instanceId;
     }
   }
@@ -901,20 +899,18 @@ const selfTypeChange = (card) => {
 
 /**
  * computeStatics(state) → Map<instanceId, { powerDelta, toughnessDelta,
- * grantedKeywords: [] }>. Pure: rebuild from scratch each call. Callers that
- * need it per-render memoize on state identity.
+ * grantedKeywords: [] }>. Pure: this is the scan itself, rebuilt from scratch
+ * each call; the exported `computeStatics` below memoises it per state object.
  */
-export const computeStatics = (state) => {
+const computeStaticsUncached = (state) => {
   const out = new Map();
   const ensure = (id) => {
     if (!out.has(id)) out.set(id, EMPTY_STATICS());
     return out.get(id);
   };
 
-  const allPermanents = [
-    ...(state?.playerBattlefield || []),
-    ...(state?.aiBattlefield || [])
-  ];
+  // Every seat's battlefield in seat order (the four-seat series, step 1B).
+  const allPermanents = allOf(state, 'Battlefield');
 
   // 0.7.12 Z7 — the counter-gated self type change, before anything else reads
   // a type line. Side-agnostic: it is a fact about the permanent, not about who
@@ -930,8 +926,8 @@ export const computeStatics = (state) => {
     if (change.adds) rec.addedTypes.push(change.adds[0].toUpperCase() + change.adds.slice(1).toLowerCase());
   });
 
-  ['player', 'ai'].forEach(side => {
-    const field = state?.[fieldKeyFor(side)] || [];
+  seatsOf(state).forEach(side => {
+    const field = state?.[zoneKey(side, 'Battlefield')] || [];
 
     // ---- Anthem/lord sources on this side ----
     // 0.6.3 H3 — one STATIC SENTENCE at a time, anchored. See staticClauses.
@@ -1201,8 +1197,53 @@ export const computeStatics = (state) => {
   return out;
 };
 
+// ---------------------------------------------------------------------------
+// The four-seat series, step 1B (§10.6 item 3) — one scan per state object.
+//
+// The scan is pure and is asked for at every stat read: effectiveStats,
+// canTarget, the SBA sweep, the priority loop, the attack legality checks —
+// several times per transition on a board that has not changed between them,
+// and a pod has three boards. The map is memoised per STATE OBJECT in a
+// WeakMap: a state seen before returns the SAME Map; a fresh object — a spread
+// copy, a probe board the coverage report builds, a test fixture — computes as
+// it always did, so no probe's answer can move.
+//
+// The engine treats state as immutable, but a few sites replace a zone ARRAY
+// on a working copy in place (aiExecutor's `updated.aiBattlefield = …`), so a
+// hit is trusted only while every field the scan reads is still the same
+// reference or value: each seat's Battlefield / Graveyard / Hand array and
+// Life (the count vocabulary reads graveyards, hands and life totals),
+// `activePlayer`, `turnOrder` and `seats` (which opponents are live). Card
+// objects are never mutated in place once they sit in a zone — every writer
+// spreads a copy — which is what makes the array-identity check sufficient.
+// Consumers never mutate the returned Map; `staticsFor` hands out its records
+// read-only.
+// ---------------------------------------------------------------------------
+const STATICS_MEMO = new WeakMap();
+
+const staticsSignature = (state) => {
+  const sig = [state.activePlayer, state.turnOrder, state.seats];
+  seatsOf(state).forEach(seat => {
+    sig.push(state[zoneKey(seat, 'Battlefield')], state[zoneKey(seat, 'Graveyard')],
+      state[zoneKey(seat, 'Hand')], state[zoneKey(seat, 'Life')]);
+  });
+  return sig;
+};
+
+const sameSignature = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+export const computeStatics = (state) => {
+  if (state === null || typeof state !== 'object') return computeStaticsUncached(state);
+  const sig = staticsSignature(state);
+  const hit = STATICS_MEMO.get(state);
+  if (hit && sameSignature(hit.sig, sig)) return hit.map;
+  const map = computeStaticsUncached(state);
+  STATICS_MEMO.set(state, { sig, map });
+  return map;
+};
+
 /**
- * getStats through a fresh statics scan — for engine sites that read a stat
+ * getStats through the statics scan — for engine sites that read a stat
  * off a battlefield card mid-resolution and have no map in hand. Bare
  * getStats(card) cannot see CDA bases or anthem deltas; this can.
  */
@@ -1281,7 +1322,8 @@ const COUNT_ZONES = {
   'in your graveyard': { zone: 'graveyard', of: 'you' },
   'in all graveyards': { zone: 'graveyard', of: 'all' },
   'in your hand': { zone: 'hand', of: 'you' },
-  // 0.7.19 — TWO-PLAYER engine: "your opponents'" is the one opponent.
+  // 0.7.19 — "your opponents'" is every live opponent's pile: the one other
+  // pile at two seats, a union in a pod (the four-seat series, step 1B).
   "in your opponents' graveyards": { zone: 'graveyard', of: 'opponent' },
   // "their" is whoever the EFFECT addresses (Guiltfeeder drains the defending
   // player "for each card in THEIR graveyard"). Never knowable from the phrase
@@ -1488,7 +1530,7 @@ export const countMatching = (cards, count) =>
 // undercounted, which is the safe direction, and none is in the shipped decks.
 const tribalMaxFor = (state, side) => {
   const byType = new Map();
-  (state?.[fieldKeyFor(side)] || []).filter(isCreature).forEach(c => {
+  (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(isCreature).forEach(c => {
     const dash = String(effectiveTypeLine(c)).split(/[—-]/)[1] || '';
     new Set(dash.trim().split(/\s+/)
       .map(t => t.replace(/[^A-Za-z']/g, '').toLowerCase())
@@ -1536,7 +1578,7 @@ export const colorsAmong = (cards) => {
 // copied name, which is the whole point of the card.
 export const sameNameMaxFor = (state, side, filter) => {
   const byName = new Map();
-  (state?.[fieldKeyFor(side)] || [])
+  (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [])
     .filter(c => !filter || countFilterMatches(c, filter))
     .forEach(c => {
       const key = String(c?.name || '').toLowerCase().replace(/[‘’]/g, "'").trim();
@@ -1548,26 +1590,32 @@ export const sameNameMaxFor = (state, side, filter) => {
 
 export const evaluateCount = (count, state, side, { subjectSide = null, selfId = null } = {}) => {
   if (!count || !state) return null;
-  const own = side === 'player' ? 'player' : 'ai';
-  if (count.metric === 'lifeTotal') return toNumber(own === 'player' ? state.playerLife : state.aiLife);
+  // The four-seat series, step 1B — `side` is any seat id, never collapsed
+  // onto one of two; an unknown token reads as the AI's, the bias this
+  // evaluator always had.
+  const own = asSeat(side, 'ai');
+  if (count.metric === 'lifeTotal') return toNumber(state[zoneKey(own, 'Life')]);
   if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
   if (count.metric === 'sameNameMax') return sameNameMaxFor(state, own, count.filter);
-  if (count.metric === 'devotion') return devotionOf(state[`${own}Battlefield`], count.color);
-  if (count.metric === 'colorsAmong') return colorsAmong(state[`${own}Battlefield`]);
+  if (count.metric === 'devotion') return devotionOf(state[zoneKey(own, 'Battlefield')], count.color);
+  if (count.metric === 'colorsAmong') return colorsAmong(state[zoneKey(own, 'Battlefield')]);
   // "other <noun>" needs to know who is asking; without that it is not knowable.
   if (count.excludeSelf && !selfId) return null;
-  const ofSide = {
-    you: own,
-    opponent: own === 'player' ? 'ai' : 'player',
-    all: 'all',
-    subject: subjectSide === 'player' || subjectSide === 'ai' ? subjectSide : null
+  // The seats whose piles the count reads. "your opponents'" is every LIVE
+  // opponent (the one other pile at two seats, exactly as before); "all" is
+  // every seat; "their" is the seat the atom addresses — any seat id, and no
+  // seat at all is not knowable.
+  const subject = asSeat(subjectSide, null);
+  const ofSeats = {
+    you: [own],
+    opponent: opponentsOf(state, own),
+    all: seatsOf(state),
+    subject: subject ? [subject] : null
   }[count.of];
-  if (!ofSide) return null;
-  const zoneKey = { battlefield: 'Battlefield', graveyard: 'Graveyard', hand: 'Hand' }[count.zone];
-  if (!zoneKey) return null;
-  const zones = ofSide === 'all'
-    ? [state[`player${zoneKey}`], state[`ai${zoneKey}`]]
-    : [state[`${ofSide}${zoneKey}`]];
+  if (!ofSeats) return null;
+  const suffix = { battlefield: 'Battlefield', graveyard: 'Graveyard', hand: 'Hand' }[count.zone];
+  if (!suffix) return null;
+  const zones = ofSeats.map(seat => state[zoneKey(seat, suffix)]);
   return countMatching(zones.flatMap(z => z || []).filter(c => !count.excludeSelf || c.instanceId !== selfId), count);
 };
 
@@ -1766,8 +1814,8 @@ export const costAdjustmentFor = (spell, state, side) => {
   if (!spell) return 0;
   let delta = 0;
 
-  ['player', 'ai'].forEach(owner => {
-    (state?.[fieldKeyFor(owner)] || []).forEach(source => {
+  seatsOf(state).forEach(owner => {
+    (state?.[zoneKey(owner, 'Battlefield')] || []).forEach(source => {
       const text = source.rulesText || '';
       COST_RE.lastIndex = 0;
       let m;
@@ -1887,7 +1935,7 @@ const xReductionMetricOf = (text) => {
 export const selfCostReductionFor = (spell, state, side) => {
   const text = String(spell?.rulesText || '');
   const xMetric = xReductionMetricOf(text);
-  if (xMetric) return -xMetric(state?.[fieldKeyFor(side)] || [], state) + 0;
+  if (xMetric) return -xMetric(state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [], state) + 0;
   const affinity = text.match(AFFINITY_RE);
   const explicit = text.match(SELF_REDUCTION_RE);
   if (!affinity && !explicit) return 0;
@@ -1901,8 +1949,8 @@ export const selfCostReductionFor = (spell, state, side) => {
   // other scope, and only the explicit form can print one.
   const scope = affinity ? 'you control' : (explicit[3] || ' you control').trim();
   const field = scope === 'on the battlefield'
-    ? [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])]
-    : (state?.[fieldKeyFor(side)] || []);
+    ? allOf(state, 'Battlefield')
+    : (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []);
   // `+ 0` normalises -0, which JS produces for -per * 0 and which would read
   // as a "-0" discount anywhere this is displayed or logged.
   return -per * field.filter(counter).length + 0;
@@ -1931,7 +1979,7 @@ const ATTACK_TAX_RE = /creatures can'?t attack you unless their controller pays 
  * `defendingSide`. 0 when the defender has no such permanent.
  */
 export const attackTaxFor = (state, defendingSide) => {
-  const field = state?.[fieldKeyFor(defendingSide)] || [];
+  const field = state?.[zoneKey(asSeat(defendingSide, 'ai'), 'Battlefield')] || [];
   return field.reduce((total, card) => {
     const m = String(card.rulesText || '').match(ATTACK_TAX_RE);
     return total + (m ? (toNumber(m[1]) || 0) : 0);
@@ -1940,7 +1988,7 @@ export const attackTaxFor = (state, defendingSide) => {
 
 /** The permanents imposing an attack tax, for logs and refusal messages. */
 export const attackTaxSources = (state, defendingSide) =>
-  (state?.[fieldKeyFor(defendingSide)] || [])
+  (state?.[zoneKey(asSeat(defendingSide, 'ai'), 'Battlefield')] || [])
     .filter(c => ATTACK_TAX_RE.test(String(c.rulesText || '')));
 
 /**
