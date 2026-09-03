@@ -15,7 +15,7 @@ import { canRespond, respondableOptions } from './priority';
 import { getExtraLandAllowance } from '../services/triggers';
 import { ghostHandEntries } from './abilities';
 import { viableAttackers, proposedAttackers, attackersAimedAt } from './attackers';
-import { isEliminated } from './seats';
+import { isEliminated, seatIsAi } from './seats';
 
 /**
  * Does `side` have a decision here that is NOT a spell?
@@ -69,7 +69,14 @@ export const hasTurnBasedAction = (state, side) => {
   // DECLARE_ATTACK actions and closes with PASS_PHASE — and flipping this
   // mid-queue would let the loop pass for the AI while it is still deciding
   // (architecture rule 10a).
-  if (isActive && step === 'declareAttackers') return side === 'ai' || !state?.attackersDeclared;
+  // Four-seat series 3A — "the AI's side" is the KIND of the seat, never its
+  // id (PROJECT_STATE §2aj rule 1): on a seat's view the deciding seat is
+  // `ai`, and an AI in the player's chair reads the same answer on the real
+  // table. With no queue running for it (a scenario loaded mid-declaration)
+  // the table's loop treats the window as an ordinary one itself
+  // (services/tableSeats.js `idleDeclarationWindow`) — the engine cannot see
+  // the queue and keeps rule 10a's answer.
+  if (isActive && step === 'declareAttackers') return seatIsAi(state, side) || !state?.attackersDeclared;
   if (!isActive && step === 'declareBlockers') return attackersAimedAt(state, side).length > 0;
   return false;
 };

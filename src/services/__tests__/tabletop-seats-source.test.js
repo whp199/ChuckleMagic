@@ -1,0 +1,121 @@
+// 3A — a source-reading pin on Tabletop.jsx (four-seat series, wave 3; plan
+// §0.4 M15, §10.7, §13.3 rule 12, architecture rule 11).
+//
+// The component has no DOM runner; what its tests can pin is the TEXT: that
+// the loop's gate and the autosave gate read the ONE list of request slots
+// through `hasPendingSlot`, that no fixed AI delay is left inline (every one
+// goes through `delayFor(kind)` and every kind is in the table), that the
+// 0.8.0 mirror calls are gone (the transposition serves every seat), and
+// that the rule-11 guards on the pass and the step timers are wired.
+
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { TABLE_DELAYS } from '../tableSeats';
+
+const SRC = readFileSync(fileURLToPath(new URL('../../components/Tabletop.jsx', import.meta.url)), 'utf8');
+const between = (from, to) => {
+  const a = SRC.indexOf(from);
+  expect(a, `anchor "${from}"`).toBeGreaterThan(-1);
+  const b = SRC.indexOf(to, a);
+  expect(b, `anchor "${to}" after "${from}"`).toBeGreaterThan(a);
+  return SRC.slice(a, b);
+};
+
+describe('3A — Tabletop.jsx reads the one list of request slots (§0.4 M15)', () => {
+  it('pendingDecisionOf and isSafeToSave both go through hasPendingSlot; no slot is spelled out beside it', () => {
+    const gate = between('const pendingDecisionOf = (s) =>', '|| !!payGatePrompt || !!mayGatePrompt;');
+    expect(gate).toContain('hasPendingSlot(s)');
+    expect(gate).not.toMatch(/pending(Discard|Look|KeepSacrifice|CardPick|Land|Tax|Ward|AsEnters|Player)/);
+    const save = between('const isSafeToSave = Boolean(gameState)', '&& !activeBlockingCreatureId');
+    expect(save).toContain('!hasPendingSlot(gameState)');
+    expect(save).not.toMatch(/gameState\.pending/);
+    expect(SRC).not.toMatch(/import \{[^}]*\bPENDING_REQUEST_SLOTS\b/);   // the list is read in services/tableSeats.js, not here
+  });
+});
+
+describe('3A — every AI delay comes from the table (§10.7, rule 12)', () => {
+  // The literal timeouts that are NOT AI pacing and may stay: 0 / 16 / 50 /
+  // 80 ms yields to the next tick (the resolver re-entry, the dev API's
+  // settle polls), the 250 ms drag-click swallow (a pointer gesture, 0.7.6
+  // V0) and the 500 ms autosave debounce.
+  const YIELDS = new Set([0, 16, 50, 80, 250, 500]);
+  it('no setTimeout in the component carries a literal delay other than a tick yield or the autosave debounce', () => {
+    const literals = [];
+    for (const line of SRC.split('\n')) {
+      const inline = line.match(/setTimeout\((?:[^()]|\([^()]*\))*,\s*(\d+)\s*\)/);
+      if (inline) literals.push({ ms: Number(inline[1]), line: line.trim() });
+      const closing = line.match(/^\s*\},\s*(\d+)\);\s*$/);
+      if (closing) literals.push({ ms: Number(closing[1]), line: line.trim() });
+    }
+    const offenders = literals.filter(l => !YIELDS.has(l.ms));
+    expect(offenders, offenders.map(o => o.line).join('\n')).toEqual([]);
+    expect(literals.length).toBeGreaterThan(0);
+  });
+  it('every delayFor(kind) names a kind in TABLE_DELAYS, and every kind in the table is used', () => {
+    const code = SRC.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    const used = new Set([...code.matchAll(/delayFor\('([A-Za-z]+)'\)/g)].map(m => m[1]));
+    const dynamic = [...code.matchAll(/delayFor\(([^')][^)]*)\)/g)].map(m => m[1]).filter(a => a !== 'kind');
+    for (const kind of used) expect(Object.keys(TABLE_DELAYS), `delayFor('${kind}')`).toContain(kind);
+    // the three dynamic reads (the mulligan seat, the blocks window, the pass) pick between named kinds
+    expect(dynamic.length).toBe(3);
+    for (const kind of Object.keys(TABLE_DELAYS)) expect(SRC, `TABLE_DELAYS.${kind} unused`).toContain(`'${kind}'`);
+  });
+});
+
+describe('3A — the transposition serves every seat; the rule-11 guards are wired', () => {
+  it('the 0.8.0 mirror calls are gone from the component (viewFor / fromView / swapLogLine / chairUpdate instead)', () => {
+    expect(SRC).not.toMatch(/\bmirror(State|LogLine|Action)\(/);
+    expect(SRC).toMatch(/\bviewFor\(/);
+    expect(SRC).toMatch(/\bchairUpdate\(prev, seat, 'ai', updater\)/);
+    expect(SRC).toMatch(/\bchairUpdate\(prev, seat, 'player', next\)/);   // the auto-answer's lens
+  });
+  it('a pass is re-checked against the committed table in every branch; a step timer applies only to its step', () => {
+    const pass = between('const passPriorityFor = (side, { manual = false } = {}) =>', 'const noteStalePass = ');
+    expect((pass.match(/dropped\(prev\) \? prev :/g) || []).length).toBe(3);   // RESOLVE, ADVANCE_STEP, HAND_OVER
+    expect(pass).toContain('passIsStale(prev, live, side)');
+    expect((SRC.match(/stepStillArmed\(prev, armed\) \? advanceStepFrom\(prev\) : prev/g) || []).length).toBe(3);   // passive step, end step, empty combat step
+    expect(SRC).not.toMatch(/setGameState\(advanceStepFrom\((live|gameStateRef\.current \|\| gameState)\)\)/);
+  });
+  it('the loop lets an idle declaration pass and the blocks window comes from blockWindowOf', () => {
+    expect(SRC).toContain("hasTurnBasedAction(view, 'ai') && !idleDeclarationWindow(view, queueIdle)");
+    expect(SRC).toContain('const { pendingSeat, humanInvolved } = blockWindowOf(gameState);');
+    expect(SRC).toContain('const turnSeat = turnSeatOf(gameState);');
+    expect((SRC.match(/mulliganComplete\(updated\)/g) || []).length).toBe(3);   // the AI step, Keep Hand, Confirm Keep
+    expect(SRC).not.toMatch(/aiMulliganState === 'kept'\) \{/);
+  });
+});
+
+describe('3A (fix pass) — the queue resumes for its tagged seat; every model call is counted; the funnel keys by seat', () => {
+  const code = SRC.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  it('no resume site names a seat itself: the three parked-queue resumes go through resumeAiQueue, which reads the tag', () => {
+    expect(code).not.toMatch(/executeAiActionList\(aiActionQueueRef\.current/);
+    expect((code.match(/setTimeout\(resumeAiQueue, delayFor\('queueResume'\)\)/g) || []).length).toBe(3);   // the search, the Brainstorm, resumeAiQueueIfIdle
+    expect(code).toContain("executeAiActionList(queue, { seat: queueSeatOf(queue, aiQueueSeatRef.current) });");
+    expect(code).toContain('runNext(0, tagQueue(actionsList, seat));');
+    expect((code.match(/untagAction\(currentQueue\[/g) || []).length).toBe(2);   // the entry and the DECLARE_ATTACK look-ahead
+  });
+  it('every query site notes a model call at request time — actor, response, enactor and the three chat sites (6B’s four kinds)', () => {
+    const sites = ['queryGeminiAi(', 'queryAiResponse(', 'queryAiEnactor(', 'queryAiChat('];
+    const calls = sites.reduce((n, s) => n + (code.split(s).length - 1), 0);
+    expect(calls).toBe(6);
+    expect((code.match(/\bnoteLlmCall\(/g) || []).length).toBe(calls);
+    for (const kind of ['actor', 'response', 'enactor', 'chat']) expect(code).toContain(`'${kind}')`);
+    expect(code).toContain("noteLlmCall(asSeat(itemToResolve.controller, 'player'), 'enactor');");
+    expect(code).toContain("noteLlmCall(seat, 'chat');");
+    expect(code).toContain('llmCallsByKind');
+  });
+  it('the auto-answer’s seat comes from answeringSeatOf in both places (the effect and the answerer) — the lens is refused for the tax and the ward there', () => {
+    expect((code.match(/answeringSeatOf\((gameState|real), \{ componentPromptOpen \}\)/g) || []).length).toBe(2);
+    expect(code).not.toMatch(/openPromptOf\(/);
+    expect(code).toContain('if (answering?.refused) {');
+  });
+  it('the resolution funnel keys a look and a chosen item’s bin by seat; the revealed-hand predicates read every other seat’s field', () => {
+    expect(code).not.toMatch(/'playerGraveyard' : 'aiGraveyard'/);
+    expect(code).not.toMatch(/libraryOwner === 'ai'/);
+    expect(code).toContain("const lookOwner = asSeat(request.libraryOwner, 'player');");
+    expect(code).toContain("const chooseGraveKey = zoneKey(asSeat(itemToResolve.controller, 'ai'), 'Graveyard');");
+    expect(code).toContain("isAiHandRevealed({ playerBattlefield: fieldsOfOthers('ai'), aiHand: gsAiHand })");
+    expect(code).toContain("isPlayerHandRevealed({ playerBattlefield: gsPlayerBf, aiBattlefield: fieldsOfOthers('player') })");
+  });
+});

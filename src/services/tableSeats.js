@@ -1,0 +1,335 @@
+// src/services/tableSeats.js — the pure seat-routing decisions the table
+// makes (four-seat series, wave 3, step 3A; plan §5's loop paragraph, §8.3,
+// §9.3, §10.7, §0.4 M11–M15).
+//
+// Tabletop.jsx keeps the state and the handlers (architecture rule 3:
+// extract AROUND the state model); what lives here is every decision its
+// priority loop, its phase automation, its mulligan, its blocks window and
+// its auto-answer make that can be stated as a pure function of a state —
+// so the four-seat behaviour is pinned on APPLIED STATE by
+// `__tests__/table-seats.test.js`, a two-seat regression beside every case,
+// which a component with no DOM runner cannot give. Nothing here reads a
+// ref, a timer or the DOM; the component passes in what it knows.
+//
+// Imports the engine's vocabulary only (seats, the transposition, the stored
+// defender, the step names, the one list of request slots).
+
+import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zoneKey, isSeatId } from '../engine/seats';
+import { swapSeats, swapLogLine } from '../engine/mirror';
+import { attackersAimedAt } from '../engine/attackers';
+import { normalizeStep } from '../engine/phases';
+import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
+
+// ─── Pacing (§10.7, §0.4 P1) ────────────────────────────────────────────────
+//
+// Every fixed AI delay in Tabletop reads through `delayForSpeed(kind, speed)`.
+// At 'normal' the numbers are exactly the constants that sat inline before
+// 3A (pinned); at 'instant' — `localStorage.table_speed`, which the headless
+// drivers set, since a four-seat round at these timings is most of an hour —
+// every delay is `INSTANT_MS`. Not 0, though the plan's table says 0: the
+// loop's pass, the queue's resume and the auto-answer read refs that are
+// synced by effects AFTER a commit, so a timer shorter than one commit reads
+// the previous board (measured at 0 ms: three of the six deterministic
+// scenarios stalled per run, a different three each run). One commit is
+// well under 50 ms on this component (the §10.6 budget is 16 ms); 6A's
+// folded passes are the road to 0. The pure delay table with 'brisk',
+// `involvesHuman` and `liveSeats` is 4C's (`services/pacing.js`); 5A wires
+// the setting and its control and replaces the shim. A fixed sleep added to
+// Tabletop instead of a kind here is a bug (plan §13.3 rule 12).
+export const INSTANT_MS = 50;
+export const TABLE_DELAYS = Object.freeze({
+  action: 1200,        // per executed AI action
+  stagger: 800,        // before an AI decision is requested
+  step: 800,           // per automated passive step (untap / upkeep / draw)
+  endStep: 1000,       // before an AI's end step advances
+  passEmpty: 260,      // a priority pass with an empty stack
+  passStack: 700,      // a priority pass with something resolving
+  queueResume: 800,    // resuming a parked AI queue after a resolution
+  response: 500,       // before an AI's response window is consulted
+  passPhase: 1000,     // the queue's PASS_PHASE beat
+  mulliganAi: 1500,    // the opponent's mulligan decision
+  mulliganSeat: 1200,  // any other AI seat's mulligan decision
+  blocks: 600,         // before an AI seat declares its blocks
+  resolveCombat: 900,  // before an all-AI combat resolves its damage
+  autoStep: 350,       // an empty combat step ticking past
+  autoAnswer: 350      // an AI seat answering a prompt opened for its chair
+});
+export const TABLE_SPEEDS = Object.freeze(['normal', 'instant']);
+/** The stored `table_speed` normalised: anything but 'instant' is 'normal'. */
+export const tableSpeedOf = (stored) => (stored === 'instant' ? 'instant' : 'normal');
+/** The delay for one kind of transition at one speed; an unknown kind is a bug and gets the step beat. */
+export const delayForSpeed = (kind, speed) =>
+  (tableSpeedOf(speed) === 'instant' ? INSTANT_MS : (TABLE_DELAYS[kind] ?? TABLE_DELAYS.step));
+
+// ─── The one list of request slots (§0.4 M15, M20) ─────────────────────────
+
+/** Is any state-carried request slot occupied? Read from `PENDING_REQUEST_SLOTS` by the loop's gate and the autosave gate. */
+export const hasPendingSlot = (state) => PENDING_REQUEST_SLOTS.some(slot =>
+  (slot.list ? (state?.[slot.key] || []).length > 0 : !!state?.[slot.key]));
+
+// ─── The transposition write (§8.3) ─────────────────────────────────────────
+
+/**
+ * One functional update run with `seat` sitting in `chair`: the state is
+ * transposed (`swapSeats`), the updater runs on that view, the log lines it
+ * appended are relabelled for the real table, and the result is transposed
+ * back. `chair: 'ai'` is `setSeatState` — the machinery that thinks as "ai"
+ * acting for any seat (the identity for `ai` itself, which the caller short-
+ * circuits); `chair: 'player'` is the auto-answer's lens — the human chair's
+ * handlers answering a request addressed to another AI seat. The same
+ * reference back when the updater changed nothing.
+ */
+export const chairView = (state, seat, chair) => (seat === chair ? state : swapSeats(state, seat, chair));
+export const chairUpdate = (prev, seat, chair, updater) => {
+  if (!prev) return prev;
+  if (seat === chair) return updater(prev);
+  const before = swapSeats(prev, seat, chair);
+  const after = updater(before);
+  if (!after || after === before) return prev;
+  const n = (before.logHistory || []).length;
+  const logs = after.logHistory || [];
+  const fixed = logs.length > n
+    ? [...logs.slice(0, n), ...logs.slice(n).map(line => swapLogLine(line, seat, chair))]
+    : logs;
+  return swapSeats(fixed === logs ? after : { ...after, logHistory: fixed }, seat, chair);
+};
+
+// ─── The loop (§5) ──────────────────────────────────────────────────────────
+
+/**
+ * 0.4.0 W4 / 3A — is this a window where consulting the AI is worth a
+ * round-trip? `view` is the deciding seat's VIEW, in which it is `ai`. Three
+ * shapes, and no others: something it does not control on the stack; a
+ * creature attacking IT (the stored defender through `attackersAimedAt`;
+ * at two seats every attacker on the other field, as before) with the stack
+ * empty; another seat's end step with the stack empty. Its OWN turn and its
+ * own spells are the action queue's job.
+ */
+export const aiHasResponseWindow = (view) => {
+  const stack = view?.stack || [];
+  const top = stack[stack.length - 1];
+  if (top) return top.controller !== 'ai';
+  if (view?.activePlayer === 'ai') return false;
+  const step = normalizeStep(view?.currentPhase);
+  if (step === 'end') return true;
+  if (step === 'declareAttackers' || step === 'declareBlockers') {
+    return attackersAimedAt(view, 'ai').length > 0;
+  }
+  return false;
+};
+
+/**
+ * An AI seat at its OWN declare-attackers step with the declaration already
+ * made and nothing deciding, executing or parked for it holds an ORDINARY
+ * priority window, not a turn-based one: `hasTurnBasedAction` keeps
+ * answering "the queue owns it" for an AI seat there (architecture rule 10a
+ * — the queue declares through DECLARE_ATTACK and closes with PASS_PHASE, and
+ * the loop must not pass for a seat still deciding), but with no queue there
+ * is nobody left to close the step — a scenario loaded mid-declaration, a
+ * save resumed there — and the loop passes for it as it would for the human.
+ * `queued` is the parked queue's length; the flags are the component's.
+ */
+export const idleDeclarationWindow = (view, { thinking = false, executing = false, queued = 0 } = {}) =>
+  normalizeStep(view?.currentPhase) === 'declareAttackers' &&
+  view?.activePlayer === 'ai' && !!view?.attackersDeclared &&
+  (view?.stack || []).length === 0 && !thinking && !executing && queued === 0;
+
+/**
+ * Architecture rule 11 for a pass: `live` is the committed state the pass was
+ * computed from (the ref), `prev` the state the functional update meets. A
+ * pass is stale — and is DROPPED, never re-applied — when anything it was
+ * decided on has moved: the holder, the step, the turn, the count of passes
+ * in succession, or the stack. The race this closes (found driving the
+ * three-seat round): the passive-step timer moved the game on while a pass
+ * armed for the previous step was in flight, and the pass then ate the
+ * active seat's main phase — at three or more seats a round of passes is
+ * longer than the step beat, so it was systematic, not rare.
+ */
+export const passIsStale = (prev, live, side) =>
+  !prev || !live || prev.priorityPlayer !== side ||
+  prev.currentPhase !== live.currentPhase ||
+  prev.turnNumber !== live.turnNumber ||
+  prev.activePlayer !== live.activePlayer ||
+  (prev.passedInSuccession || 0) !== (live.passedInSuccession || 0) ||
+  (prev.stack || []).length !== (live.stack || []).length;
+
+/**
+ * The same rule for a timer that advances a step: the advance armed for one
+ * step may only be applied to THAT step — same phase, same turn, same active
+ * seat, stack still empty.
+ */
+export const stepStillArmed = (prev, armed) =>
+  !!prev && !!armed && prev.currentPhase === armed.currentPhase &&
+  prev.turnNumber === armed.turnNumber && prev.activePlayer === armed.activePlayer &&
+  (prev.stack || []).length === 0;
+
+/** The three fields a step-advance timer is armed on. */
+export const stepArmedOn = (state) => (state
+  ? { currentPhase: state.currentPhase, turnNumber: state.turnNumber, activePlayer: state.activePlayer }
+  : null);
+
+/**
+ * 3A (§8.5, §0.4 P6) — how a NON-ACTIVE AI seat's response window is
+ * answered: 'llm' asks the model (the two-seat default — today's game);
+ * 'practice-for-responses' lets the practice actor answer on the view, so a
+ * pod costs one model call per decision cycle. Read from the stop settings
+ * when a stored blob carries it (5A adds the control), else by seat count.
+ */
+export const responsePolicyFor = (state, settings) =>
+  settings?.responsePolicy || (liveSeats(state).length > 2 ? 'practice-for-responses' : 'llm');
+
+// ─── Phase automation (§8.3) ────────────────────────────────────────────────
+
+/**
+ * Which AI, if any, owns this turn's playable windows: the ACTIVE seat when
+ * an AI sits there and it is still in the game. A seat that left mid-turn
+ * stays named as `activePlayer` for the positional stamps (CR 800.4) but
+ * owes nothing; the loop hands its windows to the next live seat.
+ */
+export const turnSeatOf = (state) => {
+  const active = state?.activePlayer;
+  return active && seatIsAi(state, active) && !isEliminated(state, active) ? active : null;
+};
+
+/**
+ * CR 509.1a (§6.3, §0.4 R16) — the blocks window: every ATTACKED seat (one
+ * or more attackers aimed at it) in APNAP order; `pendingSeat` is the first
+ * not yet in `blocksDeclaredBy` (null once `blocksDeclared`, the aggregate,
+ * is set); `humanInvolved` says a live human is the attacker or an attacked
+ * seat, in which case the damage waits for the "Resolve Damage & Clash"
+ * button instead of the timer. At two seats: the one other seat when the
+ * active seat's creatures attack, as before.
+ */
+export const blockWindowOf = (state) => {
+  const attackerSeat = state?.activePlayer || null;
+  const attacked = apnapOrder(state).filter(s => s !== attackerSeat && attackersAimedAt(state, s).length > 0);
+  const declaredBy = state?.blocksDeclaredBy || {};
+  const pendingSeat = state?.blocksDeclared ? null : (attacked.find(s => !declaredBy[s]) || null);
+  const humanInvolved = [attackerSeat, ...attacked]
+    .some(s => !!s && seatIsHuman(state, s) && !isEliminated(state, s));
+  return { attackerSeat, attacked, pendingSeat, humanInvolved };
+};
+
+// ─── The mulligan (§5, CR 103.5; §0.4 R11) ─────────────────────────────────
+
+/**
+ * The AI seat whose mulligan decision is next: the first AI seat still
+ * `deciding`, in turn order from the seat that takes the first turn
+ * (`turnOrder[0]` — CR 103.5's declaration order); null when none, or when
+ * the phase is over. The human decides at its own pace through the buttons.
+ */
+export const mulliganSeatOf = (state) => (state?.mulliganPhase
+  ? (seatsOf(state).find(seat => seatIsAi(state, seat) && !isEliminated(state, seat) &&
+      state[zoneKey(seat, 'MulliganState')] === 'deciding') || null)
+  : null);
+
+/**
+ * The phase ends when EVERY live seat has kept. Read after the deciding seat
+ * wrote its own record — on a view or on the real state alike, since every
+ * seat's key is transposed together. At two seats: "the other side has also
+ * kept", which is what the two 0.8.0 checks asked.
+ */
+export const mulliganComplete = (state) =>
+  liveSeats(state).every(seat => state?.[zoneKey(seat, 'MulliganState')] === 'kept');
+
+/**
+ * Cards bottomed after `count` mulligans. The first mulligan is free — the
+ * multiplayer rule (CR 103.5c), which this table has applied at two players
+ * since 0.1 as well: a two-player fix (bottom `count`) would be a visible
+ * N=2 change and must gate on `seatsOf(state).length === 2` at game start
+ * (plan §13.3 rule 11), so it is the same number at every table size today.
+ */
+export const mulliganBottomCount = (state, count) => Math.max(0, (count || 0) - 1);
+
+// ─── The auto-answer (§8.3) ─────────────────────────────────────────────────
+
+/**
+ * The order the auto-answer takes the state-carried slots in (the component
+ * prompts — always the human chair's — come first, in the answerer itself).
+ * `pendingAsEntersChoice` has its own funnel and is not answered here.
+ */
+export const ANSWER_SLOT_ORDER = Object.freeze([
+  'pendingKeepSacrifice', 'pendingCardPick', 'pendingLookRequest', 'pendingPlayerChoice',
+  'pendingDiscardRequest', 'pendingLandRequests', 'pendingTaxRequests', 'pendingWardRequests'
+]);
+
+/**
+ * The prompt the auto-answer would take next and the seat it is addressed
+ * to: a component prompt (`componentPromptOpen`) is the human chair's —
+ * `'player'`; else the first occupied slot in `ANSWER_SLOT_ORDER`, its
+ * addressee read from the request (`who` / `side` / `controller` per the
+ * slot, `audience` for a walk; `'player'` when it names no seat); null when
+ * nothing is open. The effect answers only when that seat is an AI still in
+ * the game.
+ */
+export const openPromptOf = (state, { componentPromptOpen = false } = {}) => {
+  if (componentPromptOpen) return { key: 'component', request: null, addressee: 'player' };
+  for (const key of ANSWER_SLOT_ORDER) {
+    const spec = slotFor(key);
+    const value = state?.[key];
+    const request = spec?.list ? (Array.isArray(value) && value.length > 0 ? value[0] : null) : (value || null);
+    if (request) return { key, request, addressee: addresseeOf(spec, request) };
+  }
+  return null;
+};
+
+/**
+ * The slots whose handlers read the REAL table at call time: `handleTaxChoice`
+ * and `handleWardChoice` solve the payment on `gameStateRef.current`'s
+ * `playerManaPool` / `playerBattlefield` BEFORE their functional update and
+ * apply it inside, so the lens — which transposes only the functional
+ * update — would mix two frames for any seat but the player's chair: a
+ * payment solved on the human's mana, applied to the lensed seat's board.
+ * Unreachable in wave 3 (the engine answers an AI payer's tax inline, and a
+ * ward request is raised only by the human's own targeting), but the design
+ * invites the misroute, so the answerer REFUSES the lens for these slots: the
+ * request stays open, noted once, never answered on the wrong frame. Lensing
+ * them means solving the payment inside the update — 5A's, with the
+ * nameplate surfaces. The invariant: a handler that reads the table outside
+ * its functional update may answer only for the player's chair.
+ */
+export const LENS_REFUSED_SLOTS = Object.freeze(['pendingTaxRequests', 'pendingWardRequests']);
+
+/**
+ * The seat the auto-answer answers for right now: the open prompt's
+ * addressee (`openPromptOf`) when it is an AI still in the game — the
+ * player's chair on the real table, any other seat through the lens — except
+ * that a slot in `LENS_REFUSED_SLOTS` is answered only for the player's chair
+ * (`refused` names the seat left waiting, `seat` is null). Null when nothing
+ * is open or the addressee is not an AI's to answer.
+ */
+export const answeringSeatOf = (state, { componentPromptOpen = false } = {}) => {
+  const open = state ? openPromptOf(state, { componentPromptOpen }) : null;
+  if (!open) return null;
+  const seat = open.addressee;
+  if (!seatIsAi(state, seat) || isEliminated(state, seat)) return null;
+  if (seat !== 'player' && LENS_REFUSED_SLOTS.includes(open.key)) return { seat: null, key: open.key, refused: seat };
+  return { seat, key: open.key, refused: null };
+};
+
+// ─── The queue's seat tag (§8.3) ────────────────────────────────────────────
+
+/**
+ * Every entry of the AI action queue is TAGGED with the seat it plays for
+ * (`tagQueue`), so a queue parked on a resolution — a tutor's search, a
+ * Brainstorm, a look, a request the funnel answered — resumes for the seat
+ * that queued it and never for a default: the tag is what the resume reads
+ * (`queueSeatOf`); the component's ref is only the fallback for a queue built
+ * before the tag existed. The validator and the executor never see the tag
+ * (`untagAction` strips it), so the action vocabulary they read is exactly
+ * the model's. Before 3A a resume after a tutor or a Brainstorm ran the rest
+ * of the AI-played player's queue — or a pod seat's — on the identity view.
+ */
+export const QUEUE_SEAT_TAG = 'seat';
+export const tagQueue = (actions, seat) =>
+  (Array.isArray(actions) ? actions : []).map(a =>
+    (a && typeof a === 'object' && a[QUEUE_SEAT_TAG] !== seat ? { ...a, [QUEUE_SEAT_TAG]: seat } : a));
+export const untagAction = (entry) => {
+  if (!entry || typeof entry !== 'object' || !(QUEUE_SEAT_TAG in entry)) return entry;
+  const action = { ...entry };
+  delete action[QUEUE_SEAT_TAG];
+  return action;
+};
+/** The seat a parked queue plays for: the first tagged entry's seat, else `fallback`. */
+export const queueSeatOf = (queue, fallback = 'ai') =>
+  (Array.isArray(queue) ? queue : []).find(a => a && typeof a === 'object' && isSeatId(a[QUEUE_SEAT_TAG]))?.[QUEUE_SEAT_TAG] || fallback;
