@@ -32,7 +32,7 @@
     "capitalised": 0
   },
   "src/engine/decisions.js": {
-    "ternaries": 2,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/effects.js": {
@@ -40,7 +40,7 @@
     "capitalised": 0
   },
   "src/engine/events.js": {
-    "ternaries": 8,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/mutations.js": {

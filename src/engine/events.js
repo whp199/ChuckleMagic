@@ -15,10 +15,13 @@
 //   'subject'  — only the event's subject card listens (etb, combat damage).
 //   'scan'     — the event controller's battlefield listens (landfall, upkeep,
 //                end step).
-//   'observed' — the subject AND observers on BOTH battlefields listen (dies,
-//                cast, attack). Stack triggers push in APNAP-lite order:
-//                active player's first (so the non-active player's resolve
-//                first, per real trigger stacking).
+//   'observed' — the subject AND observers on EVERY live seat's battlefield
+//                listen (dies, cast, attack). Stack triggers push in APNAP
+//                order (CR 101.4, 603.3b): the active seat's first, then each
+//                other live seat in turn order — so the active seat's resolve
+//                LAST, per real trigger stacking. `apnapOrder` (seats.js) is
+//                the one definition of that walk; a seat that has left the
+//                game is never visited (the four-seat series, step 2B).
 
 import { generateInstanceId } from '../services/gameEngine';
 import { isSaga } from './sagas';
@@ -36,20 +39,27 @@ import { applyMutations, sweepAtNextEndStep } from './mutations';
 import { restoreDepartedCopy } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
-import { zoneKey, asSeat, seatsOf, labelFor } from './seats';
+import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman } from './seats';
 import {
   isLand, isShockLand, isCheckLand, isRevealLand, isKarooLand,
   isScryLand, isSurveilLand, isFetchLand
 } from './landEntry';
 
-// The four-seat series, step 1B — the battlefield key of ANY seat, through the
-// seat vocabulary (an unknown token reads as the AI's, the bias this helper
-// always had). Three callers remain — the observed walk, the Curse pass and
-// the each-upkeep / each-end-step cross pass — which step 2B rewrites over
-// `apnapOrder`; the helper leaves with them.
-const fieldKeyFor = (controller) => zoneKey(asSeat(controller, 'ai'), 'Battlefield');
+// The four-seat series, step 2B — every walk over "the other side" in this
+// file is a walk over `apnapOrder(state)`: the LIVE seats from the active seat
+// (or from the next live seat when the active seat has left — CR 800.4). At
+// two seats that is `[active, other]`, exactly the pair the bus walked before;
+// a third seat joins the walk in turn order; a seat that has left the game is
+// skipped by construction, so no trigger it would control goes on the stack
+// (the CR 800.4 sub-rule on triggers).
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Step 2B — the two stamps a payload may carry (§0.4 R5, R10). `leftGame` marks
+// the departure of a seat's objects when that SEAT leaves the game; `defender`
+// is the seat an attack or combat damage was aimed at (written by step 2C).
+const leftGameEvent = (event) => !!(event?.leftGame || event?.payload?.leftGame);
+const attackDefenderOf = (event) => event?.defender ?? event?.payload?.defender ?? null;
 
 // A genuine self-trigger reads "When[ever] <this card's name | this creature>
 // <verb>". Statics ("enters the battlefield tapped", "enters with three
@@ -183,8 +193,19 @@ const observesEtb = (listener, listenerController, event) => {
  * about: invisible, and indistinguishable from the card not working.
  *
  * One funnel, one invariant: if a permanent left, both questions were asked.
+ *
+ * The four-seat series, step 2B (§0.4 R5) — `ctx.leftGame: true` is the
+ * departure of a seat's objects when that SEAT leaves the game (CR 800.4a;
+ * elimination.js, step 2D, is the caller). Leaving the game is not dying —
+ * CR 700.4: "dies" means put into a graveyard from the battlefield — so no
+ * `dies` event is emitted at all (no Blood Artist, no Zulaport), and the
+ * `leavesBattlefield` event carries `leftGame: true`, on the event and in its
+ * payload, so an observer that cares can tell. `emitEvent` and `observesDies`
+ * both refuse a `dies` flagged that way, so a caller that emits one by hand
+ * cannot make a departed seat's cardboard die.
  */
 export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveyard = true } = {}) => {
+  const { leftGame = false, ...eventCtx } = ctx || {};
   // 0.8.4 S16 fix — an until-end-of-turn copy (Cursed Mirror) is the printed
   // card again in the zone it just landed in (CR 400.7; temporary.js
   // restoreDepartedCopy has the reasoning). Here because this IS the one
@@ -205,13 +226,16 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   }
   const fired = [];
   const stacked = [];
-  if (toGraveyard) {
-    const res = emitEvent(updated, { type: 'dies', controller, subject: card }, ctx);
+  if (toGraveyard && !leftGame) {
+    const res = emitEvent(updated, { type: 'dies', controller, subject: card }, eventCtx);
     updated = res.state;
     fired.push(...(res.fired || []));
     stacked.push(...(res.stacked || []));
   }
-  const res = emitEvent(updated, { type: 'leavesBattlefield', controller, subject: card }, ctx);
+  const res = emitEvent(updated, {
+    type: 'leavesBattlefield', controller, subject: card,
+    ...(leftGame ? { leftGame: true, payload: { leftGame: true } } : {})
+  }, eventCtx);
   // Returns emitEvent's own shape so a caller that toasts what fired keeps
   // working — dropping `fired` here silently loses every death-trigger toast.
   return { state: res.state, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
@@ -234,6 +258,10 @@ const observesLeavesBattlefield = (listener, listenerController, event) => {
 };
 
 const observesDies = (listener, listenerController, event) => {
+  // The four-seat series, step 2B (CR 700.4) — an object that left the GAME
+  // with its seat did not die. `emitPermanentLeft` never emits `dies` for it
+  // and `emitEvent` refuses one; this gate is the third lock on the door.
+  if (leftGameEvent(event)) return false;
   // 0.7.15 ZG review — a keyword's REMINDER text is not a printed trigger, the
   // rule hasSelfTrigger states in its own 0.7.6 V4 comment and implements for
   // one parenthetical only. Undying and Modular have NO server anywhere in this
@@ -537,9 +565,26 @@ const observesAttack = (listener, listenerController, event) => {
     if (/^whenever\s+(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(c)) {
       return !!listener.attachedTo && event.subject?.instanceId === listener.attachedTo;
     }
-    const m = c.match(/^whenever\s+(?:one or more\s+)?(?:another\s+|a\s+)?[\w' -]{0,25}?creatures?\s+(you control\s+)?attacks?\b/i);
+    const m = c.match(/^whenever\s+(?:one or more\s+)?(?:another\s+|a\s+)?[\w' -]{0,25}?creatures?\s+(you control\s+|an opponent controls\s+)?attacks?\b(\s+you\b|\s+(?:one of\s+)?(?:your opponents?|an opponent)\b)?/i);
     if (!m) return false;
-    if (m[1] && event.controller !== listenerController) return false;
+    const qualifier = (m[1] || '').trim();
+    if (qualifier === 'you control' && event.controller !== listenerController) return false;
+    if (qualifier === 'an opponent controls' && event.controller === listenerController) return false;
+    // The four-seat series, step 2B (§0.4 R10) — the DEFENDER arms. "attacks
+    // you" is the listener's own seat being attacked; "attacks one of your
+    // opponents" is any other seat. Both read the `defender` the declaration
+    // stamps on the event (step 2C) when it is there. Without one — every
+    // attack of a two-seat game — the one other seat IS the defender, so
+    // "attacks you" is "not my creature" and "attacks one of your opponents"
+    // is "my creature" (Hissing Miasma, Calculating Lich). Before this the
+    // tail was never read and both wordings fired for every attacker.
+    const defender = attackDefenderOf(event);
+    const tail = (m[2] || '').trim().toLowerCase();
+    if (tail === 'you') {
+      if (defender ? defender !== listenerController : event.controller === listenerController) return false;
+    } else if (tail) {
+      if (defender ? defender === listenerController : event.controller !== listenerController) return false;
+    }
     // 0.7.20 ZC — "one or more creatures attack" is ONE trigger per
     // declaration (CR 508.2, and the reminder text on every such card). The
     // declaration now arrives as a batch of attack events stamped with their
@@ -935,6 +980,14 @@ export const EVENT_CATALOG = {
   },
   combatDamageToPlayer: {
     // 0.7.1 Q7 — 'observed', not 'subject'. See observesCombatDamage.
+    // PAYLOAD: `{ damage, defender? }`. `defender` (the four-seat series, step
+    // 2B; written by step 2C's combat resolver once per attacking-seat /
+    // attacked-seat pair, absent in every earlier save and scenario) is the
+    // seat the damage was dealt to — what "that player", "the defending
+    // player" and "the damaged player" mean in this trigger's text. The
+    // registry sees it as `payload.defender`, the compiled rung as
+    // `ctx.defender` (readers land in wave 3); absent, a reader falls back to
+    // the sole opponent of `event.controller`, exact at two seats.
     mode: 'observed',
     checkSubject: true,
     selfMatches: hasSelfCombatDamageTrigger,
@@ -1241,7 +1294,10 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
     // 0.7.1 Q7b — the event's payload, for a clause sized by what just
     // happened. "That player mills that many cards" reads the damage from
     // here; it is nowhere in the card's text.
-    damage: event.payload?.damage
+    damage: event.payload?.damage,
+    // Step 2B — the seat the event was aimed at, when its emitter stamped one
+    // (`combatDamageToPlayer`'s and `attack`'s `defender`); null otherwise.
+    defender: attackDefenderOf(event)
   };
   const mutations = compiledTriggerMutations(listener, event.type, matchCtx);
   if (mutations.length === 0) return null;
@@ -1255,6 +1311,10 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
 export const emitEvent = (state, event, ctx = {}) => {
   const entry = EVENT_CATALOG[event.type];
   if (!entry) return { state, fired: [], stacked: [] };
+  // Step 2B (CR 700.4) — a `dies` for an object that left the GAME with its
+  // seat is refused whole: registry observers (Blood Artist) fire before the
+  // catalog's `observes` gate is consulted, so that gate alone cannot say no.
+  if (event.type === 'dies' && leftGameEvent(event)) return { state, fired: [], stacked: [] };
 
   // 0.7.21 ZH — a permanent that has lost all its abilities (a transform
   // Aura is on it) neither triggers nor observes. Read once per event, off
@@ -1307,7 +1367,9 @@ export const emitEvent = (state, event, ctx = {}) => {
 
     // 1. The subject's own trigger ("When ~ dies/attacks"). For dies the card
     //    has already left the battlefield, so it must be checked explicitly.
-    if (entry.checkSubject && subject && !silenced(subject)) {
+    //    Step 2B — never for a seat that has left the game: no trigger it
+    //    would control goes on the stack (the CR 800.4 sub-rule on triggers).
+    if (entry.checkSubject && subject && !silenced(subject) && !isEliminated(state, controller)) {
       if (!entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
         const mutations = fireTriggers(event.type, {
           // 0.7.1 Q7 — `damage` alongside `payload`. Subject mode passed
@@ -1350,13 +1412,15 @@ export const emitEvent = (state, event, ctx = {}) => {
       }
     }
 
-    // 2. Observers on both battlefields, active player's side first
-    //    (APNAP-lite: their triggers stack first, resolve last)
-    const active = state.activePlayer === 'ai' ? 'ai' : 'player';
-    const sides = [active, active === 'player' ? 'ai' : 'player'];
+    // 2. Observers on every LIVE seat's battlefield in APNAP order (CR 101.4,
+    //    603.3b): the active seat's first — their triggers stack first and
+    //    resolve last — then each other live seat in turn order. A seat that
+    //    has left the game is not in the walk, so a listener it still
+    //    controls (the sweep runs after this event) never fires (step 2B).
+    const sides = apnapOrder(state);
     const newItems = [];
     sides.forEach(side => {
-      const sideField = updated[fieldKeyFor(side)] || [];
+      const sideField = updated[zoneKey(side, 'Battlefield')] || [];
       sideField.forEach(listener => {
         if (subject && listener.instanceId === subject.instanceId) return;
         if (silenced(listener)) return;
@@ -1383,7 +1447,14 @@ export const emitEvent = (state, event, ctx = {}) => {
         if (intervention) {
           const iv = intervention.intervention;
           const promptText = iv.prompt({ controller: side, subject });
-          if (controller === 'player') {
+          // Step 2B — the actor's KIND, never its id (PROJECT_STATE §2aj rule
+          // 1): a human actor gets the modal; any AI seat — the opponent, a
+          // third seat, or an AI playing the human's chair — pays from ITS
+          // own floating pool by the rule below. (An AI in the human's chair
+          // used to get the request and the table's auto-answer; it now
+          // takes the same policy as every other AI seat.)
+          const actor = asSeat(controller, 'ai');
+          if (seatIsHuman(state, actor)) {
             updated = {
               ...updated,
               pendingTaxRequests: [...(updated.pendingTaxRequests || []), {
@@ -1397,7 +1468,8 @@ export const emitEvent = (state, event, ctx = {}) => {
             };
             stacked.push(listener.name);
           } else {
-            const pool = updated.aiManaPool || {};
+            const poolKey = zoneKey(actor, 'ManaPool');
+            const pool = updated[poolKey] || {};
             const floating = Object.values(pool).reduce((n, v) => n + (v || 0), 0);
             const generic = iv.cost?.generic || 0;
             const pays = floating >= generic && generic > 0;
@@ -1413,14 +1485,14 @@ export const emitEvent = (state, event, ctx = {}) => {
               });
               updated = {
                 ...updated,
-                aiManaPool: newPool,
-                logHistory: [...updated.logHistory, `[Intervention] AI pays {${generic}} for "${listener.name}".`]
+                [poolKey]: newPool,
+                logHistory: [...updated.logHistory, `[Intervention] ${labelFor(actor)} pays {${generic}} for "${listener.name}".`]
               };
               mutations = iv.onPay({ controller: side, subject });
             } else {
               updated = {
                 ...updated,
-                logHistory: [...updated.logHistory, `[Intervention] AI declines to pay for "${listener.name}".`]
+                logHistory: [...updated.logHistory, `[Intervention] ${labelFor(actor)} declines to pay for "${listener.name}".`]
               };
               mutations = iv.onDecline({ controller: side, subject });
             }
@@ -1561,15 +1633,22 @@ export const emitEvent = (state, event, ctx = {}) => {
     stacked.push(...names);
   }
 
-  // Curses: an aura on the OTHER side's battlefield attached to this event's
-  // player ("the enchanted player's upkeep") triggers for ITS controller
+  // Curses: an aura on ANOTHER seat's battlefield attached to this event's
+  // player ("the enchanted player's upkeep") triggers for ITS controller.
+  // Step 2B — every other live seat in APNAP order, its items pushed in that
+  // order; `subjectController` on each item is the step owner (the event's
+  // controller), which is what the keep-sacrifice rung reads as the single
+  // audience of a step-owner trigger (§9.4, §0.4 R1).
   if (event.type === 'upkeep' || event.type === 'endStep') {
-    const other = controller === 'player' ? 'ai' : 'player';
-    const curses = (updated[fieldKeyFor(other)] || []).filter(c =>
-      c.attachedToPlayer === controller && matchesPatterns(entry, c));
+    const curses = [];
+    apnapOrder(state).filter(s => s !== controller).forEach(other => {
+      (updated[zoneKey(other, 'Battlefield')] || [])
+        .filter(c => c.attachedToPlayer === controller && matchesPatterns(entry, c))
+        .forEach(c => curses.push({ card: c, side: other }));
+    });
     if (curses.length > 0) {
-      const names = [...new Set(curses.map(c => c.name))];
-      const items = curses.map(c => buildStackItem(entry, c, other, event));
+      const names = [...new Set(curses.map(({ card }) => card.name))];
+      const items = curses.map(({ card, side }) => buildStackItem(entry, card, side, event));
       updated = {
         ...updated,
         stack: [...(updated.stack || []), ...items],
@@ -1593,8 +1672,16 @@ export const emitEvent = (state, event, ctx = {}) => {
   // are excluded because the registry's upkeep entries are all "your upkeep"
   // cards — an "each"-wording card must NOT get a registry entry (Verdant
   // Force's was removed for exactly this).
+  //
+  // Step 2B — the pass runs over every OTHER live seat in APNAP order: each
+  // seat's readable "each …" triggers apply as they are found (the order the
+  // controller would pick, as the S16 note below says) and the unreadable
+  // ones are stacked in that same seat order, each item's `subjectController`
+  // the step owner. Archfiend of Depravity on one seat is therefore ONE item
+  // per opponent's end step with ONE audience — never a walk (§0.4 R1). At
+  // two seats the list is `[other]`, as before.
   if (event.type === 'upkeep' || event.type === 'endStep') {
-    const other = controller === 'player' ? 'ai' : 'player';
+    const others = apnapOrder(state).filter(s => s !== controller);
     const stepWord = event.type === 'upkeep' ? 'upkeep' : 'end step';
     // 0.8.4 S18 — and the bare "the upkeep" / "the end step" (Biovisionary:
     // "At the beginning of the end step, if you control four or more
@@ -1602,24 +1689,26 @@ export const emitEvent = (state, event, ctx = {}) => {
     // and not "the NEXT end step", which is a delayed trigger's wording.
     const eachRe = new RegExp(`at the beginning of (?:each (?!of your\\b)|the (?!next\\b))[^.]*?${stepWord}`, 'i');
     const crossUnknown = [];
-    (updated[fieldKeyFor(other)] || [])
-      .filter(c => !c.attachedToPlayer &&
-        !hasRegisteredTrigger(event.type, c) &&
-        eachRe.test(c.rulesText || ''))
-      .forEach(c => {
-        const compiled = applyCompiledTriggers(updated, c, other, event, ctx);
-        if (compiled) {
-          updated = compiled;
-          fired.push(c.name);
-        } else {
-          crossUnknown.push(c);
-        }
-      });
+    others.forEach(other => {
+      (updated[zoneKey(other, 'Battlefield')] || [])
+        .filter(c => !c.attachedToPlayer &&
+          !hasRegisteredTrigger(event.type, c) &&
+          eachRe.test(c.rulesText || ''))
+        .forEach(c => {
+          const compiled = applyCompiledTriggers(updated, c, other, event, ctx);
+          if (compiled) {
+            updated = compiled;
+            fired.push(c.name);
+          } else {
+            crossUnknown.push({ card: c, side: other });
+          }
+        });
+    });
     if (crossUnknown.length > 0) {
-      const names = [...new Set(crossUnknown.map(c => c.name))];
+      const names = [...new Set(crossUnknown.map(({ card }) => card.name))];
       const items = [];
       const extraLogs = [];
-      crossUnknown.forEach(c => {
+      crossUnknown.forEach(({ card: c, side: other }) => {
         // The enactor is handed only the "each …" clause(s), not the whole
         // card: on the opponent's step, a "your upkeep" sentence in the same
         // rules text is an instruction the LLM must not see (Sheoldred's
