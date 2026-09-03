@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-03 at v0.8.5 "Legends".**
+**Written 2026-09-03 at v0.9.0 "Around the Table".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -20,11 +20,29 @@ npm test && npm run lint && npm run build
 
 **Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
 (81.6%); presets **426**/553 cards · **764**/1015 abilities; top-1000
-**736**/1000 cards · **1319**/1781 abilities. Suite: **3868 + 1 expected
-fail + 2 skipped, 260 files**. Lint: 0 errors, 3 standing warnings. Measured
-on the 0.8.5 tree, not recalled. **Diff per card** with
-`scripts/coverage-diff.mjs` against the JSON you saved before touching
-anything — the headline numbers hide a regression behind a gain.
+**736**/1000 cards · **1319**/1781 abilities. Suite: **4041 + 1 expected
+fail, 267 files**. Lint: 0 errors, 3 standing warnings. Measured on the
+0.9.0 tree, not recalled. **Diff per card** with `scripts/coverage-diff.mjs`
+against the JSON you saved before touching anything.
+
+**What 0.9.0 shipped:** seat-model waves 0–2 — the engine plays N seats
+(priority and the turn pass around the table, APNAP walks on the event bus,
+each attacker attacks one player, elimination in CR 800.4a order) while the
+two-player game stays byte-identical — `docs/milestones/around-the-table-0900.md`.
+The pod is not yet reachable from the home screen. **Wave 3 is next**
+(PROJECT_STATE §5): it starts by adversarially verifying wave 2's last two
+fix passes (`9fa0c1d` the two-seat `opponentId` fallback and the stamp
+spelling, `dd9078d` a departing seat's resolving spell and the departure
+order), which merged on the integrator's review alone. Wave 2's carried
+items: the "attacks you" arms never fire for a mixed-defender batch (carry
+`batchDefenders`); stale `attackingPlayer`/`proposedDefender` marks left by
+the other combat-clearing writers (3A/4A clear them); `stops.js`'s
+declare-attackers branch is still a two-seat collapse (3A); `audiencesFor`
+does not `asSeat`-normalise its controller (3D/3E); the Curse/cross passes
+still address a departed step owner (the rung refuses, 4B); mutations.js
+carries the WIN/LOSE case body and the resolving-card disposal guard (3E
+inherits); `eliminateSeat` ends in `runStateBasedActions`; the pod
+fixtures are not in `drive-scenario.list`.
 
 **What 0.8.5 shipped:** the legend rule, mana multipliers and land echoes,
 Oko's +1 and −5 (the first two-spec target session), a fetched land's

@@ -29,7 +29,7 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3868 passed** + 1 expected-fail + 2 skipped, 260 files in the main checkout (measured 2026-09-03 on the 0.8.5 tree, not recalled; the 2 skipped are wave-1 step 1E's draw pins, probe-gated on wave 2's draw router). On a fresh worktree add **15 skipped**: `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured. History: 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
+| `npm test` | **4041 passed** + 1 expected-fail, 267 files in the main checkout (measured 2026-09-03 on the wave-2 merge `f2dac0c`, the 0.9.0 tree, not recalled). On a fresh worktree add **15 skipped**: `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured. History: 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
 | `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **270/310 cards (87.1%) · 471/577 abilities (81.6%)** |
@@ -2133,6 +2133,34 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2ap. 0.9.0 — "Around the Table" — SHIPPED 2026-09-03 (v0.9.0)
+
+Record in `docs/milestones/around-the-table-0900.md`. Seat-model waves 0, 1
+and 2 (the series plan's §13 tag after wave 2): the seat vocabulary and the
+transposition mirror, every module reading seats, and the game around the
+table — **priority and the turn pass around N live seats**, the positional
+turn clock, `initializeGameFromSeats`; **the event bus walking every live
+seat in APNAP order**, audiences as lists, leaving the game is not dying;
+**each attacker attacking one player** with per-defender tax and the combat
+damage step extracted verbatim into `services/combatResolve.js`; **loss as a
+state-based action** with CR 800.4a departure in order, one sweep per check,
+standings. For the two-player game the build is byte-identical to 0.8.5 in
+every deterministic scenario log and DOM capture; the one accepted
+difference is an AI playing the human's chair taking the AI arm (windfall
+discard order, paying a Rhystic Study from floating mana). The pod is not
+yet reachable from the home screen — waves 3 and 4. Coverage unchanged by
+design; suite 3868 → 4041.
+
+### The rules this release adds
+
+- A pass round settles when every live seat has passed in succession; the count survives a departure.
+- The turn continues without an active player.
+- Turn-scoped stamp keys are positional when the state carries its seating.
+- Every attacker attacks one player; the tax is per defender.
+- Leaving the game is not dying, and every loser of one check leaves in one sweep.
+
+---
+
 ## 2ao. 0.8.5 — "Legends" — SHIPPED 2026-09-03 (v0.8.5)
 
 Record in `docs/milestones/legends-0805.md`, prefix S19. Four reports from
@@ -2492,7 +2520,31 @@ time to find.
    non-commercial field-of-use restriction, and citing it would purport to pass
    through a permission the author does not hold.
 
+14. **The two-player game is the special case N=2 of the seat model, and it
+   stays byte-identical.** Since 0.9.0 every engine site reads zones through
+   `zoneKey`/`allOf`/`seatsOf` and forks on `seatIsHuman`/`seatIsAi`; "the
+   opponent" is `opponentsOf(state, seat)` (a set) or `chooseOpponent`; the
+   seat-ternaries allowlist (`src/engine/__tests__/seat-ternaries.allowlist.json`)
+   may only shrink. Every generalised expression must reduce to today's at
+   N=2, and the gate is not only the suite but the deterministic two-player
+   scenario log diff (`scripts/drive-scenario.mjs`), which must be EMPTY
+   except for a rules fix named in the wave's record. Turn-scoped stamp keys
+   (`turnKeyOf`, `endStepKeyOf`) are positional only when the state carries
+   its seating (`turnOrder`); a seatless two-seat state keeps the old
+   spelling, because its mirror cannot rotate a seating it does not have.
+
 ## 5. Roadmap
+
+**0.9.0 "Around the Table" — SHIPPED 2026-09-03. Record in
+`docs/milestones/around-the-table-0900.md`.** Seat-model waves 0–2: the
+engine plays N seats; the pod is not yet reachable from the home screen.
+**Next: wave 3 → 0.9.1 "Every Seat"** (Tabletop's seat loop and the pod
+setup, the rungs' opponent choices through `threat.js`, the remaining
+two-seat collapses), then wave 4 → 0.9.2 "Pods (practice)", wave 5 → 0.10.0
+"The Pod" (an LLM in every AI seat, table talk across the table), wave 6 →
+0.10.1 "Table Manners". Wave 3 begins by adversarially verifying the last
+two fix passes of wave 2 (`9fa0c1d`, `dd9078d`), which merged on the
+integrator's review alone.
 
 **0.8.5 "Legends" — SHIPPED 2026-09-03. Record in
 `docs/milestones/legends-0805.md`, prefix S19.** The four reports (legend
