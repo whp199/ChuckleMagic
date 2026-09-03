@@ -643,11 +643,16 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
   });
 
   it('WIN_GAME / LOSE_GAME at N=2 write the old gameOver and the old line', () => {
+    // 2D: every game-over record now carries `standings` (additive — the
+    // four old fields and the two lines are byte-identical; elimination.js
+    // writes the record for a table of N seats).
     const won = apply(twoSeatState(), [{ type: 'WIN_GAME', sourceName: 'Mechanized Production' }], 'ai');
-    expect(won.gameOver).toEqual({ over: true, winner: 'ai', reason: 'effect', detail: '"Mechanized Production": AI wins the game.' });
+    expect(won.gameOver).toEqual({ over: true, winner: 'ai', reason: 'effect', detail: '"Mechanized Production": AI wins the game.', standings: expect.any(Array) });
+    expect(won.gameOver.standings.map(r => [r.seat, r.place, r.reason])).toEqual([['ai', 1, null], ['player', 2, 'effect']]);
     expect(won.logHistory).toEqual(['[Game] "Mechanized Production": AI wins the game.', '=== GAME OVER: AI wins (effect) ===']);
     const lost = apply(twoSeatState(), [{ type: 'LOSE_GAME', sourceName: 'Biovisionary' }], 'ai');
-    expect(lost.gameOver).toEqual({ over: true, winner: 'player', reason: 'effect', detail: '"Biovisionary": AI loses the game.' });
+    expect(lost.gameOver).toEqual({ over: true, winner: 'player', reason: 'effect', detail: '"Biovisionary": AI loses the game.', standings: expect.any(Array) });
+    expect(lost.gameOver.standings.map(r => [r.seat, r.place, r.reason])).toEqual([['player', 1, null], ['ai', 2, 'effect']]);
     expect(lost.logHistory[1]).toBe('=== GAME OVER: PLAYER wins (effect) ===');
   });
 
@@ -806,9 +811,16 @@ describe('1A — an eliminated seat (ai3 has left the game)', () => {
     expect(s.logHistory[0]).toBe('[Mana] "Forbidden Orchard": PLAYER creates a Spirit Token.');
   });
 
-  it('LOSE_GAME by ai2 names a LIVE seat as the winner (the two-seat reading until 2D)', () => {
+  it('LOSE_GAME by ai2 makes ai2 leave the game while the two other live seats play on', () => {
+    // 2D: "loses the game" is a departure (CR 800.4a), not the end of the
+    // table — this pin held the two-seat reading "until 2D" by its own
+    // title; elimination.test.js pins the pod and N=2 outcomes in full.
     const s = apply(eliminated(), [{ type: 'LOSE_GAME', sourceName: 'Biovisionary' }], 'ai2');
-    expect(s.gameOver.winner).toBe('player');
+    expect(s.gameOver).toBeUndefined();
+    expect(s.seats.ai2.eliminated).toMatchObject({ reason: 'effect', by: null });
+    expect(s.seats.player.eliminated).toBeUndefined();
+    expect(s.logHistory).toContain('[Game] "Biovisionary": AI2 loses the game.');
+    expect(s.logHistory).toContain('=== AI2 leaves the game (effect of "Biovisionary") ===');
   });
 
   it("DESTROY_ALL 'all' still sweeps every field at the table, the departed seat's leftovers included, and CHANGE_LIFE still finds every live seat", () => {

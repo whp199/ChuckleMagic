@@ -11,6 +11,9 @@ import { computeStatics, effectiveStats } from './statics';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft } from './events';
 import { runStateBasedActions } from './sba';
+// 2D — "you win the game" / "loses the game" at a table of N seats (the
+// import is reachable through sba.js already; the cycle is function-body only).
+import { resolveGameEffect } from './elimination';
 import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
 import { ownerOf } from './ownership';
 // Four-seat series, step 1A — every zone is reached through the seat
@@ -1531,21 +1534,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'WIN_GAME':
         case 'LOSE_GAME': {
           if (updated.gameOver) break;
-          // wave-2 2D: a seat that loses LEAVES the game (CR 800.4a) and the
-          // game ends only when one seat remains. Until elimination lands
-          // this is the two-seat reading — the one other seat is the winner
-          // or the loser — with the named seat read through the vocabulary.
+          // 2D — a win ends the game for the table (CR 104.1); a seat that
+          // loses LEAVES the game (CR 800.4a) and the game ends only when one
+          // seat remains. elimination.js writes the record (today's shape
+          // plus `standings`) or the departure, and the two lines — at two
+          // players byte-identical to S18's; the named seat is read through
+          // the vocabulary here, as every other mutation reads its seat.
           const named = asSeat((mut.type === 'WIN_GAME' ? mut.winner : mut.loser) || controller, 'player');
-          const other = opponentsOf(updated, named)[0] || opponentOf(named);
-          const winner = mut.type === 'WIN_GAME' ? named : other;
-          const loser = mut.type === 'WIN_GAME' ? other : named;
-          const source = mut.sourceName ? `"${mut.sourceName}"` : 'an effect';
-          const detail = mut.type === 'WIN_GAME'
-            ? `${source}: ${labelFor(winner)} wins the game.`
-            : `${source}: ${labelFor(loser)} loses the game.`;
-          updated.gameOver = { over: true, winner, reason: 'effect', detail };
-          logs.push(`[Game] ${detail}`);
-          logs.push(`=== GAME OVER: ${labelFor(winner)} wins (effect) ===`);
+          const currentLogs = logs.splice(0, logs.length);
+          updated = resolveGameEffect({ ...updated, logHistory: currentLogs },
+            { type: mut.type, seat: named, sourceName: mut.sourceName }, ctx);
+          logs.push(...updated.logHistory);
+          updated = { ...updated, logHistory: [] };
           break;
         }
 

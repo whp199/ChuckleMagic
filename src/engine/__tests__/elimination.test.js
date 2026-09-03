@@ -248,6 +248,214 @@ describe('2D — ai3 at 0 life leaves the game, CR 800.4a in order', () => {
     expect(sweepEliminatedSeats(s)).toEqual({ state: s, changed: false, departed: [] });
     expect(runStateBasedActions(s).eliminationSweeps).toBe(1);
   });
+
+  it("(1) a live seat's card in the departed seat's exile goes home WITHOUT the dead cast permission; a permission the departed seat held anywhere is dropped", () => {
+    const state = fourSeatState({
+      ai3Life: 0,
+      // ai's card, exiled into ai3's pile with ai3 allowed to cast it (the Gonti / impulse shape).
+      ai3Exile: [card('ai_imp', 'ai', 'Impulse of AI', 'Instant', { castPermission: { by: 'ai3', free: false } })],
+      aiExile: [
+        card('ai_imp2', 'ai', 'Second Impulse', 'Instant', { castPermission: { by: 'ai3', free: true } }),
+        card('ai_keep', 'ai', 'Kept', 'Instant', { castPermission: { by: 'ai2', free: false } })
+      ],
+      playerGraveyard: [card('player_g', 'player', 'From the Yard', 'Sorcery', { castPermission: { by: 'ai3', free: false } })]
+    });
+    const s = runStateBasedActions(state);
+    expect(s.ai3Exile).toEqual([]);
+    expect(s.aiExile.map(c => [c.name, c.castPermission ?? null])).toEqual([
+      ['Second Impulse', null], ['Kept', { by: 'ai2', free: false }], ['Impulse of AI', null]
+    ]);
+    expect(s.playerGraveyard.map(c => [c.name, c.castPermission ?? null])).toEqual([['From the Yard', null]]);
+    expect(log(s)).toContain('"Impulse of AI" goes to AI\'s exile — it was in AI3\'s (CR 400.3).');
+    expect(log(s)).toContain('"Impulse of AI" may no longer be cast — AI3, who could cast it, has left the game.');
+    expect(log(s)).toContain('"Second Impulse" may no longer be cast — AI3, who could cast it, has left the game.');
+    expect(log(s)).not.toContain('"Kept" may no longer be cast');
+  });
+
+  it('(6) a draw echo stamped for the departed seat is cleared; another seat\'s stays', () => {
+    const gone = runStateBasedActions(fourSeatState({ ai3Life: 0, pendingTurnDrawEvent: 'ai3' }));
+    expect(gone.seats.ai3.eliminated).toBeTruthy();
+    expect('pendingTurnDrawEvent' in gone).toBe(false);
+    const kept = runStateBasedActions(fourSeatState({ ai3Life: 0, pendingTurnDrawEvent: 'ai' }));
+    expect(kept.pendingTurnDrawEvent).toBe('ai');
+  });
+
+  it('the human chair played by an AI leaves like any seat: priority to ai with the count kept, the table AI-vs-AI, the standings carry its persona', () => {
+    const state = fourSeatState({
+      playerLife: 0, priorityPlayer: 'player', holdingPriority: true, activePlayer: 'player', passedInSuccession: 1,
+      seats: { ...fourSeatState().seats, player: { kind: 'ai', personaId: 'vraska' } }
+    });
+    const s = runStateBasedActions(state);
+    expect(s.seats.player).toEqual({ kind: 'ai', personaId: 'vraska', eliminated: { reason: 'life', turn: turnOrdinal(state), sweep: 1, by: null } });
+    expect(s.priorityPlayer).toBe('ai');
+    expect(s.passedInSuccession).toBe(1);
+    expect(s.holdingPriority).toBe(false);
+    expect(activeSeatForPriority(s)).toBe('ai');
+    expect(humanSeat(s)).toBeNull();
+    expect(isAiVersusAi(s)).toBe(true);
+    expect(log(s)).toContain('=== PLAYER leaves the game (life) ===');
+    expect(checkGameEnd(s)).toEqual({ over: false });
+    const end = checkGameEnd({ ...s, ai2Life: 0, ai3Life: 0 });
+    expect(end).toMatchObject({ over: true, winner: 'ai', reason: 'life' });
+    expect(end.standings.find(r => r.seat === 'player')).toMatchObject({ personaId: 'vraska', place: 4, reason: 'life', sweep: 1, life: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('2D — simultaneous losers share the sweep whatever the first departure triggers', () => {
+  // The Watcher's text is the shape 2B's leaves-the-battlefield observer
+  // reads; its compiled gain applies inline through applyMutations, which
+  // ends in runStateBasedActions — a NESTED state-based pass mid-departure.
+  const WATCH = 'Whenever a creature you control leaves the battlefield, you gain 2 life.';
+  const MC = 'Enchant creature\nYou control enchanted creature.';
+  const board = () => fourSeatState({
+    ai2Life: 0, ai3Life: 0,
+    aiBattlefield: [
+      // ai2's creature under ai's Mind Control: it leaves ai's field when ai2 departs, and ai's Watcher sees it.
+      creature('ai2_taken', 'ai2', 'Taken by AI', { controlSourceId: 'ai_mc' }),
+      card('ai_mc', 'ai', 'Mind Control', 'Enchantment — Aura', { rulesText: MC, attachedTo: 'ai2_taken', cmc: 4 }),
+      card('ai_watch', 'ai', 'Watcher', 'Enchantment', { rulesText: WATCH, cmc: 3 })
+    ],
+    ai3Battlefield: [
+      // ai3 loses alongside ai2 and holds the same Watcher over ai2's creature: it must gain nothing.
+      creature('ai2_lent', 'ai2', 'Lent to AI3', { controlSourceId: 'ai3_mc' }),
+      card('ai3_mc', 'ai3', 'Mind Control', 'Enchantment — Aura', { rulesText: MC, attachedTo: 'ai2_lent', cmc: 4 }),
+      card('ai3_watch', 'ai3', 'Watcher', 'Enchantment', { rulesText: WATCH, cmc: 3 })
+    ],
+    // ai2 controls a creature ai3 owns: with ai3 already stamped, the revert exiles it (and announces it) rather than returning it.
+    ai2Battlefield: [
+      creature('ai3_borrowed', 'ai3', 'Borrowed from AI3', { controlSourceId: 'ai2_mc' }),
+      card('ai2_mc', 'ai2', 'Mind Control', 'Enchantment — Aura', { rulesText: MC, attachedTo: 'ai3_borrowed', cmc: 4 })
+    ]
+  });
+
+  it("ai2 and ai3 at 0 with an LTB observer on ai's field: one sweep, both records sweep 1, the observer fired once, and the two share a place", () => {
+    const state = board();
+    const s = runStateBasedActions(state);
+    expect(s.seats.ai2.eliminated).toEqual({ reason: 'life', turn: turnOrdinal(state), sweep: 1, by: null });
+    expect(s.seats.ai3.eliminated).toEqual({ reason: 'life', turn: turnOrdinal(state), sweep: 1, by: null });
+    expect(s.eliminationSweeps).toBe(1);
+    expect(liveSeats(s)).toEqual(['player', 'ai']);
+    // ai's Watcher saw "Taken by AI" leave (+2) — and its nested state-based pass swept nothing more.
+    expect(s.aiLife).toBe(42);
+    // ai3's own Watcher, a seat that lost in the same sweep, gained it nothing (stamped before anything was announced).
+    expect(s.ai3Life).toBe(0);
+    ZONES.forEach(z => { expect(s[`ai2${z}`]).toEqual([]); expect(s[`ai3${z}`]).toEqual([]); });
+    expect(names(s.aiBattlefield)).toEqual(['Watcher']);
+    expect(names(s.aiGraveyard)).toEqual(['Mind Control']);
+    expect(log(s)).toContain('=== AI2 leaves the game (life) ===');
+    expect(log(s)).toContain('=== AI3 leaves the game (life) ===');
+    // The co-loser's permanent ai2 controlled was exiled by the revert, not returned, and left the game with ai3.
+    expect(log(s)).toContain('[Control] "Borrowed from AI3" would return to AI3, who has left the game — it is exiled instead.');
+    expect(checkGameEnd(s)).toEqual({ over: false });
+    const end = checkGameEnd({ ...s, playerLife: 0 });
+    expect(end.standings.map(r => [r.seat, r.place, r.sweep])).toEqual([['ai', 1, null], ['player', 2, 2], ['ai2', 3, 1], ['ai3', 3, 1]]);
+  });
+
+  it('the sweep alone: every loser is stamped with the shared ordinal before the first departure runs', () => {
+    const state = board();
+    const swept = sweepEliminatedSeats(state);
+    expect(swept.changed).toBe(true);
+    expect(swept.departed).toEqual(['ai2', 'ai3']);
+    expect(swept.state.seats.ai2.eliminated.sweep).toBe(1);
+    expect(swept.state.seats.ai3.eliminated.sweep).toBe(1);
+    expect(swept.state.eliminationSweeps).toBe(1);
+    // The priority holder (ai3, a co-loser) hands to the next LIVE seat past the other loser.
+    expect(swept.state.priorityPlayer).toBe('player');
+    expect(swept.state.passedInSuccession).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('2D — "you win the game" / "loses the game" at the table (WIN_GAME / LOSE_GAME)', () => {
+  const departedAi3 = () => fourSeatState({
+    seats: {
+      player: { kind: 'human', personaId: null },
+      ai: { kind: 'ai', personaId: 'jace' },
+      ai2: { kind: 'ai', personaId: 'liliana' },
+      ai3: { kind: 'ai', personaId: 'chandra', eliminated: { reason: 'life', turn: 9, sweep: 1, by: null } }
+    },
+    eliminationSweeps: 1, ai3Life: 0
+  });
+
+  it('LOSE_GAME in a pod: the named seat leaves (CR 800.4a) with its cards, and the table plays on', () => {
+    const state = fourSeatState({ ai3Battlefield: [creature('ai3_b', 'ai3', 'Bear of AI3')], logHistory: ['prior line'] });
+    const s = apply(state, [{ type: 'LOSE_GAME', loser: 'ai3', sourceName: 'Biovisionary' }], 'player');
+    expect(s.gameOver).toBeUndefined();
+    expect(s.seats.ai3.eliminated).toEqual({ reason: 'effect', turn: turnOrdinal(state), sweep: 1, by: null });
+    expect(s.ai3Battlefield).toEqual([]);
+    expect(liveSeats(s)).toEqual(['player', 'ai', 'ai2']);
+    expect(s.logHistory.slice(0, 3)).toEqual([
+      'prior line', '[Game] "Biovisionary": AI3 loses the game.', '=== AI3 leaves the game (effect of "Biovisionary") ==='
+    ]);
+    expect(checkGameEnd(s)).toEqual({ over: false });
+    // The departed seat cannot lose again.
+    const again = apply(s, [{ type: 'LOSE_GAME', loser: 'ai3', sourceName: 'Biovisionary' }], 'player');
+    expect(again.seats.ai3.eliminated).toEqual(s.seats.ai3.eliminated);
+    expect(again.logHistory.at(-1)).toBe('[Game] "Biovisionary": AI3 has already left the game — no effect.');
+  });
+
+  it('LOSE_GAME for the last opponent ends the game as at N=2, with standings', () => {
+    const state = fourSeatState({
+      seats: {
+        player: { kind: 'human', personaId: null },
+        ai: { kind: 'ai', personaId: 'jace' },
+        ai2: { kind: 'ai', personaId: 'liliana', eliminated: { reason: 'life', turn: 9, sweep: 1, by: null } },
+        ai3: { kind: 'ai', personaId: 'chandra', eliminated: { reason: 'concede', turn: 9, sweep: 1, by: null } }
+      },
+      eliminationSweeps: 1
+    });
+    const s = apply(state, [{ type: 'LOSE_GAME', sourceName: 'Biovisionary' }], 'ai');
+    expect(s.gameOver).toMatchObject({ over: true, winner: 'player', reason: 'effect', detail: '"Biovisionary": AI loses the game.' });
+    expect(s.gameOver.standings.map(r => [r.seat, r.place, r.reason, r.sweep])).toEqual([
+      ['player', 1, null, null], ['ai', 2, 'effect', 2], ['ai2', 3, 'life', 1], ['ai3', 3, 'concede', 1]
+    ]);
+    expect(s.seats.ai.eliminated).toBeUndefined();
+    expect(s.logHistory).toEqual(['[Game] "Biovisionary": AI loses the game.', '=== GAME OVER: PLAYER wins (effect) ===']);
+  });
+
+  it('WIN_GAME in a pod ends the game for everyone (CR 104.1): the other live seats share second place, nobody departs', () => {
+    const s = apply(departedAi3(), [{ type: 'WIN_GAME', winner: 'ai2', sourceName: 'Mechanized Production' }], 'ai2');
+    expect(s.gameOver).toMatchObject({ over: true, winner: 'ai2', reason: 'effect', detail: '"Mechanized Production": AI2 wins the game.' });
+    expect(s.gameOver.standings.map(r => [r.seat, r.place, r.reason])).toEqual([
+      ['ai2', 1, null], ['player', 2, 'effect'], ['ai', 2, 'effect'], ['ai3', 4, 'life']
+    ]);
+    expect(s.gameOver.standings[0]).toMatchObject({ personaId: 'liliana', life: 40 });
+    expect(s.seats.player.eliminated).toBeUndefined();
+    expect(s.seats.ai.eliminated).toBeUndefined();
+    expect(s.logHistory).toEqual(['[Game] "Mechanized Production": AI2 wins the game.', '=== GAME OVER: AI2 wins (effect) ===']);
+    // A game already over stays as it ended.
+    expect(apply(s, [{ type: 'LOSE_GAME', loser: 'player', sourceName: 'Test' }], 'player').gameOver).toEqual(s.gameOver);
+  });
+
+  it("at N=2 both write today's gameOver plus standings and today's two lines, byte for byte", () => {
+    const state = twoSeatState({ logHistory: ['prior line'], opponentId: 'jace' });
+    const won = apply(state, [{ type: 'WIN_GAME', sourceName: 'Mechanized Production' }], 'ai');
+    expect(won).toEqual({
+      ...state,
+      logHistory: ['prior line', '[Game] "Mechanized Production": AI wins the game.', '=== GAME OVER: AI wins (effect) ==='],
+      gameOver: {
+        over: true, winner: 'ai', reason: 'effect', detail: '"Mechanized Production": AI wins the game.',
+        standings: [
+          { seat: 'ai', personaId: 'jace', place: 1, life: 40, reason: null, turn: turnOrdinal(state), sweep: null, detail: null },
+          { seat: 'player', personaId: null, place: 2, life: 40, reason: 'effect', turn: turnOrdinal(state), sweep: 1, detail: null }
+        ]
+      }
+    });
+    const lost = apply(state, [{ type: 'LOSE_GAME', loser: 'player', sourceName: 'Biovisionary' }], 'player');
+    expect(lost.gameOver).toEqual({
+      over: true, winner: 'ai', reason: 'effect', detail: '"Biovisionary": PLAYER loses the game.',
+      standings: [
+        { seat: 'ai', personaId: 'jace', place: 1, life: 40, reason: null, turn: turnOrdinal(state), sweep: null, detail: null },
+        { seat: 'player', personaId: null, place: 2, life: 40, reason: 'effect', turn: turnOrdinal(state), sweep: 1, detail: null }
+      ]
+    });
+    expect(lost.logHistory).toEqual(['prior line', '[Game] "Biovisionary": PLAYER loses the game.', '=== GAME OVER: AI wins (effect) ===']);
+    expect(lost.seats).toBeUndefined();
+    expect(gameOverLine(lost.gameOver)).toBe('=== GAME OVER: AI wins (effect) ===');
+  });
 });
 
 // ---------------------------------------------------------------------------

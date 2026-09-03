@@ -57,11 +57,27 @@
 //      `=== AI2 leaves the game (commander damage from "Kefka") ===`.
 //
 //  The record is WRITTEN FIRST in the code below although it is the last
-//  clause: a compiled leaves-the-battlefield trigger applying its mutations
-//  during step 5 runs state-based actions of its own, and that nested pass
-//  must see the seat as already gone or it would depart it a second time.
-//  `nextSeatAfter`, `dropRequestsFor` and every set helper read an
-//  eliminated anchor correctly, so nothing below depends on the order.
+//  clause — and in a sweep of several losers EVERY loser is stamped before
+//  ANY of them departs. A compiled leaves-the-battlefield trigger on a live
+//  seat applies its mutations inline during clause 5, and that applier ends
+//  in state-based actions of its own: the nested pass must see every loser
+//  of this sweep as already gone, or it would depart the next one itself
+//  with a sweep ordinal of its own (two Earthquaked seats placed 3rd and
+//  4th instead of sharing 3rd — the verifier's find). The same pre-stamp is
+//  what keeps a seat that loses ALONGSIDE from being announced to: its
+//  listeners are still on the battlefield while the earlier loser's
+//  permanents leave, and the bus skips the listeners of an eliminated seat
+//  (2B), so they see nothing. `nextSeatAfter`, `dropRequestsFor` and every
+//  set helper read an eliminated anchor correctly, so nothing below depends
+//  on the order beyond that.
+//
+//  Two stamp leaks the clauses close as they go: a cast permission the
+//  departed seat held on someone else's card (an impulse exile, Gonti's
+//  prize still in exile — `castPermission.by`) is stripped wherever the
+//  card sits, nobody may cast it now; and a draw echo stamped for it before
+//  it left (`pendingTurnDrawEvent`, the draw step → Tabletop's draw funnel)
+//  is cleared, or "whenever you draw" would fire for a player no longer in
+//  the game.
 //
 //  A Curse enchanting the departed seat is put into its owner's graveyard
 //  (CR 704.5m — attached to something that is no longer a player in the
@@ -72,11 +88,22 @@
 // (CR 800.4a), it happens as soon as the player loses, and that is this
 // moment. EVERY seat that loses in one check leaves in the SAME sweep with a
 // shared `sweep` ordinal (R6: two seats Earthquaked together share a place),
-// in turn order — and ONLY WHEN THE GAME GOES ON, i.e. when at least TWO
-// live seats would remain (rule 6 of the series). When the check would leave
-// one seat or none, nothing is swept and `checkGameEnd` ends the game: at
-// two players that is every loss, so the two-player post-loss state is
-// byte-identical to the pre-step one (pinned).
+// stamped together and then departed in turn order — and ONLY WHEN THE GAME
+// GOES ON, i.e. when at least TWO live seats would remain (rule 6 of the
+// series). When the check would leave one seat or none, nothing is swept
+// and `checkGameEnd` ends the game: at two players that is every loss, so
+// the two-player post-loss state is byte-identical to the pre-step one
+// (pinned).
+//
+// "YOU WIN THE GAME" / "LOSES THE GAME" (the WIN_GAME / LOSE_GAME mutations
+// of 0.8.4 S18 — mutations.js calls `resolveGameEffect`). A win ends the
+// game for the whole table (CR 104.1: the game ends when a player wins) —
+// today's record plus `standings`, every other live seat sharing the place
+// below the winner. A loss makes the named seat LEAVE (CR 800.4a, reason
+// `'effect'` on its record) while two or more other seats are live, and the
+// table plays on; with one other seat live that seat wins and the game
+// ends with today's record plus `standings`. At two players the record's
+// four old fields and the two log lines are byte-identical to S18's.
 //
 // THE GAME ENDS when at most one seat survives the check: the sole survivor
 // wins (CR 104.2a — every opponent has left), or it is a draw ONLY when the
@@ -189,8 +216,9 @@ export const seatLoses = (state, seat) => !!lossReasonOf(state, seat);
 export const losersOf = (state) => liveSeats(state).filter(seat => seatLoses(state, seat));
 
 // The parenthetical of the leaves / GAME OVER lines.
-const reasonPhrase = (reason, detail) => {
+const reasonPhrase = (reason, detail, sourceName = null) => {
   if (reason === 'commander') return detail?.name ? `commander damage from "${detail.name}"` : 'commander damage';
+  if (reason === 'effect') return sourceName ? `effect of "${sourceName}"` : 'effect';
   return String(reason || 'effect');
 };
 
@@ -213,33 +241,25 @@ const asExiled = (card) => {
   return clean;
 };
 
-/**
- * `seat` leaves the game (CR 800.4a, the header's ten clauses). `reason` is
- * `'life' | 'decking' | 'commander' | 'concede'`, `by` the commander's
- * instance id for a commander loss (else null). `opts.sweep` is the sweep
- * ordinal a sweep of several losers shares; without it the departure is a
- * sweep of its own and `eliminationSweeps` increments here. `opts.ctx`
- * reaches the departure funnel (`tokensData`, …). Returns the new state —
- * the same reference when `seat` is not at this table or has already left.
- */
-export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
-  if (!state || !seatsOf(state).includes(seat) || isEliminated(state, seat)) return state;
-  const ctx = opts.ctx || {};
+// The record (clause 10), stamped BEFORE the departure runs — the header's
+// re-entrancy reason: a sweep stamps every loser first, then departs them.
+const stampEliminated = (state, seat, { reason, by, sweep }) => ({
+  ...state,
+  eliminationSweeps: Math.max(num(state.eliminationSweeps), sweep),
+  seats: {
+    ...(state.seats || {}),
+    [seat]: { ...seatOf(state, seat), eliminated: { reason, turn: turnOrdinal(state), sweep, by: by || null } }
+  }
+});
+
+// Clauses 1–9 for a seat whose record is already stamped (`eliminateSeat`
+// and the sweep both come through here; nothing else may — an unstamped
+// seat would be departed again by the first nested state-based pass).
+const departStampedSeat = (state, seat, { reason, detail, sourceName }, ctx) => {
   const label = labelFor(seat);
   const seats = seatsOf(state);
-  const detail = reason === 'commander' && by ? commanderDetail(state, by) : null;
-
-  // The record (clause 10) — first, for the re-entrancy reason in the header.
-  const sweep = Number.isFinite(opts.sweep) ? opts.sweep : (num(state.eliminationSweeps) + 1);
-  let updated = {
-    ...state,
-    eliminationSweeps: Math.max(num(state.eliminationSweeps), sweep),
-    seats: {
-      ...(state.seats || {}),
-      [seat]: { ...seatOf(state, seat), eliminated: { reason, turn: turnOrdinal(state), sweep, by: by || null } }
-    }
-  };
-  const logs = [`=== ${label} leaves the game (${reasonPhrase(reason, detail)}) ===`];
+  let updated = { ...state };
+  const logs = [`=== ${label} leaves the game (${reasonPhrase(reason, detail, sourceName)}) ===`];
 
   // Clause 1 — every object it owns leaves, from every zone of every seat.
   const left = [];            // permanents that left the battlefield: { card, fieldSeat }
@@ -321,6 +341,27 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
     updated[key] = staying;
   });
 
+  // A cast permission the departed seat held on someone else's card (an
+  // impulse exile, Gonti's prize still in exile) died with it — nobody may
+  // cast the card now. Stripped wherever the card sits, the card the
+  // relocation above just moved home included; a stamp leak otherwise
+  // (§14.1 risk 9).
+  const permissionOf = (card) => asSeat(card?.castPermission?.by, null);
+  seats.forEach(pileSeat => {
+    PILE_SUFFIXES.forEach(suffix => {
+      const key = zoneKey(pileSeat, suffix);
+      const pile = updated[key];
+      if (!Array.isArray(pile) || !pile.some(card => permissionOf(card) === seat)) return;
+      updated[key] = pile.map(card => {
+        if (permissionOf(card) !== seat) return card;
+        const clean = { ...card };
+        delete clean.castPermission;
+        logs.push(`"${card.name}" may no longer be cast — ${label}, who could cast it, has left the game.`);
+        return clean;
+      });
+    });
+  });
+
   // Clause 2 — every control effect in its favour ends.
   const control = revertControlWhere(updated, (card, side) =>
     side === seat && ownerOf(card, side) !== seat && !!(card.controlSourceId || card.controlUntilEndOfTurn));
@@ -328,6 +369,10 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
     updated = control.state;
     control.reverted.forEach(({ card }) =>
       logs.push(`[Control] "${card.name}" returns to ${labelFor(ownerOf(card, seat))} — ${label}'s control of it has ended.`));
+    // An object whose owner has ALSO left (a co-loser of this sweep, already
+    // stamped) was exiled by the revert instead of returned: it left the
+    // battlefield too, and is announced with the rest.
+    (control.exiled || []).forEach(({ card, from }) => left.push({ card, fieldSeat: from }));
   }
 
   // Clause 4 — what it still controls on its battlefield is exiled to its owner.
@@ -374,6 +419,12 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
   if (Array.isArray(updated.delayedTriggers) && updated.delayedTriggers.some(t => asSeat(t?.controller, null) === seat)) {
     updated.delayedTriggers = updated.delayedTriggers.filter(t => asSeat(t?.controller, null) !== seat);
   }
+  // …and a draw echo stamped for it before it left (`pendingTurnDrawEvent`)
+  // would fire "whenever you draw" for a player no longer in the game.
+  if (asSeat(updated.pendingTurnDrawEvent, null) === seat) {
+    updated = { ...updated };
+    delete updated.pendingTurnDrawEvent;
+  }
 
   updated = withLog(updated, logs);
 
@@ -413,10 +464,30 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
 };
 
 /**
+ * `seat` leaves the game (CR 800.4a, the header's ten clauses). `reason` is
+ * `'life' | 'decking' | 'commander' | 'concede' | 'effect'`, `by` the
+ * commander's instance id for a commander loss (else null). `opts.sweep` is
+ * the sweep ordinal a sweep of several losers shares; without it the
+ * departure is a sweep of its own and `eliminationSweeps` increments here.
+ * `opts.sourceName` names the card of a `'effect'` loss for the log line;
+ * `opts.ctx` reaches the departure funnel (`tokensData`, …). Returns the new
+ * state — the same reference when `seat` is not at this table or has
+ * already left.
+ */
+export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
+  if (!state || !seatsOf(state).includes(seat) || isEliminated(state, seat)) return state;
+  const sweep = Number.isFinite(opts.sweep) ? opts.sweep : (num(state.eliminationSweeps) + 1);
+  const detail = reason === 'commander' && by ? commanderDetail(state, by) : null;
+  const stamped = stampEliminated(state, seat, { reason, by, sweep });
+  return departStampedSeat(stamped, seat, { reason, detail, sourceName: opts.sourceName || null }, opts.ctx || {});
+};
+
+/**
  * The elimination sweep of one state-based check: every live seat that loses
- * leaves in ONE sweep with a shared ordinal, in turn order — but only when at
- * least two live seats would remain. Returns `{ state, changed, departed }`;
- * `state` is the same reference when nothing was swept.
+ * leaves in ONE sweep with a shared ordinal — every loser stamped first, then
+ * departed in turn order — but only when at least two live seats would
+ * remain. Returns `{ state, changed, departed }`; `state` is the same
+ * reference when nothing was swept.
  */
 export const sweepEliminatedSeats = (state, ctx = {}) => {
   if (!state || state.gameOver) return { state, changed: false, departed: [] };
@@ -426,9 +497,13 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
   const sweep = num(state.eliminationSweeps) + 1;
   // The reasons are read on the PRE-sweep state: the losses are simultaneous.
   const reasons = losers.map(seat => ({ seat, ...lossReasonOf(state, seat) }));
-  let updated = { ...state, eliminationSweeps: sweep };
-  reasons.forEach(({ seat, reason, by }) => {
-    updated = eliminateSeat(updated, seat, reason, by, { sweep, ctx });
+  // Every loser is stamped BEFORE any of them departs (the header): the
+  // nested state-based pass a live seat's leaves-the-battlefield trigger
+  // runs during the first departure then sees every loser as gone, and a
+  // seat that loses alongside is never announced to.
+  let updated = reasons.reduce((s, { seat, reason, by }) => stampEliminated(s, seat, { reason, by, sweep }), state);
+  reasons.forEach(({ seat, reason, detail }) => {
+    updated = departStampedSeat(updated, seat, { reason, detail, sourceName: null }, ctx);
   });
   return { state: updated, changed: true, departed: losers };
 };
@@ -541,4 +616,42 @@ export const concedeSeat = (state, seat, ctx = {}) => {
     ...state,
     gameOver: { over: true, winner, reason: 'concede', detail: null, standings }
   }, `=== GAME OVER: ${label} scoops ===`);
+};
+
+/**
+ * "You win the game" / "<player> loses the game" — the WIN_GAME / LOSE_GAME
+ * mutations (0.8.4 S18; mutations.js calls this with the named seat already
+ * read through the vocabulary). `type` is `'WIN_GAME' | 'LOSE_GAME'`, `seat`
+ * the winner or the loser, `sourceName` the card. The header says what each
+ * does at a pod; at two players the result is S18's — `gameOver: { over,
+ * winner, reason: 'effect', detail }` plus `standings`, the lines
+ * `[Game] "Biovisionary": AI loses the game.` and `=== GAME OVER: PLAYER wins
+ * (effect) ===`. A game already over stays as it ended; a seat that has
+ * already left neither wins nor loses again.
+ */
+export const resolveGameEffect = (state, { type, seat, sourceName }, ctx = {}) => {
+  if (!state || state.gameOver) return state;
+  const who = asSeat(seat, 'player');
+  const source = sourceName ? `"${sourceName}"` : 'an effect';
+  if (isEliminated(state, who)) {
+    return withLog(state, `[Game] ${source}: ${labelFor(who)} has already left the game — no effect.`);
+  }
+  const others = liveSeats(state).filter(s => s !== who);
+  const finalSweep = num(state.eliminationSweeps) + 1;
+  if (type === 'WIN_GAME') {
+    // CR 104.1 — the game ends when a player wins, for everyone at the table.
+    const detail = `${source}: ${labelFor(who)} wins the game.`;
+    const finalLosers = others.map(s => ({ seat: s, reason: 'effect', by: null, detail: null }));
+    const result = { over: true, winner: who, reason: 'effect', detail, standings: standingsFor(state, { finalLosers, finalSweep }) };
+    return withLog({ ...state, gameOver: result }, [`[Game] ${detail}`, gameOverLine(result)]);
+  }
+  const detail = `${source}: ${labelFor(who)} loses the game.`;
+  if (others.length >= 2) {
+    // CR 800.4a — it leaves; the table plays on.
+    return eliminateSeat(withLog(state, `[Game] ${detail}`), who, 'effect', null, { ctx, sourceName: sourceName || null });
+  }
+  const winner = others.length === 1 ? others[0] : 'draw';
+  const finalLosers = [{ seat: who, reason: 'effect', by: null, detail: null }];
+  const result = { over: true, winner, reason: 'effect', detail, standings: standingsFor(state, { finalLosers, finalSweep }) };
+  return withLog({ ...state, gameOver: result }, [`[Game] ${detail}`, gameOverLine(result)]);
 };
