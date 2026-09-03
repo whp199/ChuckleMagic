@@ -3187,11 +3187,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // channel the request was parked for, so the settle is the engine's
       // and this handler decides nothing. An empty answer (Cancel) keeps
       // the one the policy named. A pick chained behind it (the enactor's
-      // `then` rule) is put back if the resume left the slot empty.
+      // `then` rule — a second name group asked in the same sweep) is put
+      // back by the engine's settle itself, BEFORE its re-sweep, so that
+      // group is neither asked nor logged twice; nothing to restore here.
       if (req.action === 'keepLegend') {
-        const out = resumeRequest(prev, req, picked[0]?.instanceId ?? null, { tokensData });
-        const next = (req.then && !out.state.pendingCardPick) ? { ...out.state, pendingCardPick: req.then } : out.state;
-        return resumeAiQueueIfIdle(next);
+        return resumeAiQueueIfIdle(resumeRequest(prev, req, picked[0]?.instanceId ?? null, { tokensData }).state);
       }
       if (picked.length === 0) {
         // 0.7.23 ZO — declining Esix's copy keeps the printed tokens: the

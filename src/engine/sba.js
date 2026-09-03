@@ -88,10 +88,16 @@ const hasPrintedToughness = (card) => card.toughness !== null && card.toughness 
 //     card-pick slot exactly as a clone's enter-as-copy pick is — with the
 //     continuation fields requests.js resumes through, so Tabletop answers it
 //     with `resumeRequest` and the engine bins the rest itself. Cancel (an
-//     empty answer) keeps the one the policy would have. When the duplicates
-//     are indistinguishable (two tokens minted at once) the newest is kept
-//     without asking, and the log says so — a question whose answers are the
-//     same state is not a question.
+//     empty answer) keeps the one the policy would have. The one case that
+//     is NOT asked: duplicates IDENTICAL in every field but identity (the
+//     instance id and the entry ordinal) — two tokens minted at once — where
+//     the newest is kept and the log says so; a question whose answers are
+//     the same state is not a question. Anything else on the object — marked
+//     damage, combat status, a chosen colour, a delayed-trigger stamp —
+//     makes them different objects, the policy criteria tied or not, and the
+//     controller chooses (the verifier's point: the states differ, so the
+//     choice is real). The policy's tie-break keeps the newest for an AI
+//     seat, and the log then says just "the newest".
 //
 // The departure is the one the other SBA deaths take: the pile is written
 // here (a token ceases to exist; a card goes to its OWNER's graveyard, CR
@@ -148,13 +154,42 @@ export const LEGEND_CRITERIA = Object.freeze([
   { label: 'the one without summoning sickness', read: (state, card) => (card.summoningSickness ? 0 : 1) }
 ]);
 
+// The fields that name an object rather than describe it: two tokens of one
+// mint differ in exactly these (the applier's id and entry ordinal). Every
+// other field is the object's state, and a difference in any of them is a
+// difference the controller may care about.
+const IDENTITY_FIELDS = Object.freeze(['instanceId', 'enteredAt']);
+
+// A canonical serialisation — keys sorted, `undefined` dropped as JSON drops
+// it — so two objects built in different key orders compare equal, and a
+// field left undefined equals one never written.
+const canonical = (value) => {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort()
+      .filter(k => value[k] !== undefined)
+      .map(k => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
+  }
+  return value === undefined ? 'null' : JSON.stringify(value);
+};
+
+/** The object's state with its identity stripped, as one comparable string. */
+const stateSignature = (card) => {
+  const rest = { ...(card || {}) };
+  IDENTITY_FIELDS.forEach(k => { delete rest[k]; });
+  return canonical(rest);
+};
+
 /**
  * Which duplicate `side` keeps by policy, and why: `{ keep, reason,
  * distinguishable }`. Lexicographic over LEGEND_CRITERIA; a full tie keeps
  * the newest — the highest entry ordinal (`enteredAt`, stamped by the
  * applier), and among unstamped objects (a hand-built board) the last in the
- * board's stated order. `distinguishable` is false exactly when every
- * criterion tied — the human is not asked then.
+ * board's stated order. `distinguishable` is false exactly when the
+ * duplicates are the same object in every field but identity — not merely
+ * when every policy criterion tied: a damaged one beside an undamaged one,
+ * an attacker beside a bystander, tie on the policy and are still two
+ * different things to choose between. The human is not asked only then.
  */
 export const legendKeepFor = (state, cards, side) => {
   const scored = (cards || []).map((card, index) => ({
@@ -170,8 +205,11 @@ export const legendKeepFor = (state, cards, side) => {
   });
   const decidedBy = LEGEND_CRITERIA.findIndex((_, i) => scored.some(s => s.values[i] !== best.values[i]));
   if (decidedBy < 0) {
-    return { keep: best.card, distinguishable: false,
-      reason: `the newest — the ${scored.length} are indistinguishable` };
+    const signature = stateSignature(best.card);
+    const identical = scored.every(s => stateSignature(s.card) === signature);
+    return identical
+      ? { keep: best.card, distinguishable: false, reason: `the newest — the ${scored.length} are indistinguishable` }
+      : { keep: best.card, distinguishable: true, reason: 'the newest' };
   }
   return { keep: best.card, distinguishable: true, reason: LEGEND_CRITERIA[decidedBy].label };
 };
@@ -275,13 +313,26 @@ export const sweepLegendRule = (state, ctx = {}) => {
   return { state: updated, changed };
 };
 
+// The card-pick slot's chained follow-up (`then` — the enactor's rule for a
+// second request in one resolution, and how a second name group parked in
+// the same sweep waits its turn). requests.js released the WHOLE slot when
+// it resumed the head, chain and all; it goes back before anything else
+// happens, so the re-sweep below finds the second group's keep still pending
+// and neither asks nor logs it again (the verifier's doubled line). Only
+// into an empty slot — never over a request that landed meanwhile.
+const restoreChain = (state, request) =>
+  (request?.then && typeof request.then === 'object' && !state?.pendingCardPick)
+    ? { ...state, pendingCardPick: request.then }
+    : state;
+
 /**
  * The human answered (or the request was dropped): keep the chosen duplicate
  * — the policy's when nothing was chosen — and bin the rest, then run the
  * other SBAs (an Aura on a binned legend is now orphaned). The group is
  * re-read LIVE off the battlefield: the request may have crossed a save.
  */
-const settleLegendPick = (state, request, batch, ctx = {}) => {
+const settleLegendPick = (parked, request, batch, ctx = {}) => {
+  const state = restoreChain(parked, request);
   const seat = request?.rider?.seat || request?.audience;
   const side = isSeatId(seat) ? seat : 'player';
   const name = request?.rider?.name || request?.sourceCardName;

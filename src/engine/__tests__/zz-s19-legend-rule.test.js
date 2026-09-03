@@ -14,7 +14,13 @@
 //     (`keepLegend`, min 1, a continuation), asked ONCE, resumed with a choice
 //     → the other is binned; resumed with nothing → the policy's keep;
 //   - indistinguishable duplicates under the human → no request, the newest
-//     kept, and the log says so;
+//     kept, and the log says so — and "indistinguishable" means IDENTICAL in
+//     every field but identity: a difference in marked damage, combat
+//     status or any other field is a real choice and the human is asked
+//     (the verifier's first point, CR 704.5j: the choice is the controller's);
+//   - two name groups parked in one sweep: answering the head leaves the
+//     second group's keep pending and its "chooses" line logged ONCE (the
+//     verifier's second point — the head's `then` chain survives the resume);
 //   - two controllers each with one → nothing; a non-legendary same-name pair
 //     → nothing; a legendary next to a non-legendary of the same name → nothing;
 //   - a four-seat table (ai2 with duplicates) → ai2's sweep only, the log
@@ -375,6 +381,71 @@ describe('S19 — the human seat is asked', () => {
     expect(asked.pendingCardPick).toMatchObject({ action: 'keepLegend', rider: { keepId: 'player_t2' } });
     expect(asked.pendingCardPick.label).toMatch(/Cancel keeps the untapped one/);
   });
+  // The verifier's first point: 'distinguishable' used to be read over the
+  // six policy criteria alone, so two tokens that tied on all of them but
+  // differed in marked damage (or combat status) were declared identical and
+  // the newest kept WITHOUT asking — a real choice (CR 704.5j) skipped.
+  it('a difference the policy does not rank — marked damage, combat status, any field — is still a choice: asked', () => {
+    const cases = [
+      ['damage', { damageMarked: 1 }],
+      ['attacking', { attacking: true }],
+      ['blocking', { blocking: 'ai_bear' }],
+      ['a chosen colour', { chosenColor: 'green' }],
+      ['a delayed-trigger stamp', { atNextEndStep: { action: 'sacrifice', after: null } }]
+    ];
+    cases.forEach(([what, over]) => {
+      const s = runStateBasedActions(twoSeat({ playerBattlefield: [legendToken('player_a', 'player', over), legendToken('player_b', 'player')] }));
+      expect(s.pendingCardPick, what).toMatchObject({ action: 'keepLegend', candidateIds: ['player_a', 'player_b'], rider: { keepId: 'player_b' } });
+      expect(s.pendingCardPick.label, what).toMatch(/Cancel keeps the newest\)$/);
+      expect(ids(s.playerBattlefield), what).toEqual(['player_a', 'player_b']);
+      expect(legendLines(s), what).toEqual([
+        '[Legend Rule] PLAYER controls 2 legendary permanents named "Ragavan, Nimble Pilferer" and chooses which to keep.'
+      ]);
+      // Cancel keeps the newest; a choice keeps the chosen.
+      const declined = resumeRequest(s, s.pendingCardPick, null, {});
+      expect(ids(declined.state.playerBattlefield), what).toEqual(['player_b']);
+      expect(legendLines(declined.state).at(-1), what).toBe(
+        '[Legend Rule] PLAYER keeps "Ragavan, Nimble Pilferer" (the newest — no choice was made) and puts 1 into the graveyard.');
+      const chose = resumeRequest(s, s.pendingCardPick, 'player_a', {});
+      expect(ids(chose.state.playerBattlefield), what).toEqual(['player_a']);
+    });
+    // The verifier's exact repro, with the damage on the OLDER one.
+    const repro = runStateBasedActions(twoSeat({ playerBattlefield: [legend('player_a', 'player', { damageMarked: 1 }), legend('player_b', 'player')] }));
+    expect(repro.pendingCardPick).toMatchObject({ action: 'keepLegend', rider: { keepId: 'player_b' } });
+    expect(ids(repro.playerBattlefield)).toEqual(['player_a', 'player_b']);
+    expect(legendKeepFor(repro, repro.playerBattlefield, 'player')).toMatchObject({ distinguishable: true, reason: 'the newest' });
+  });
+  it('identity is the instance id and the entry ordinal only; key order and an undefined field do not make two objects differ', () => {
+    // Two tokens of one mint: different ids and ordinals, nothing else.
+    const minted = runStateBasedActions(twoSeat({ playerBattlefield: [legendToken('player_t1', 'player', { enteredAt: 4 }), legendToken('player_t2', 'player', { enteredAt: 5 })] }));
+    expect(minted.pendingCardPick).toBeFalsy();
+    expect(ids(minted.playerBattlefield)).toEqual(['player_t2']);
+    // The same object written in another key order, one field left undefined.
+    const a = legendToken('player_t1', 'player');
+    const reversed = Object.fromEntries(Object.entries(legendToken('player_t2', 'player')).reverse());
+    const b = { ...reversed, damageMarked: undefined };
+    expect(legendKeepFor(twoSeat(), [a, b], 'player')).toEqual({ keep: b, distinguishable: false, reason: 'the newest — the 2 are indistinguishable' });
+    // An undefined field against a written one IS a difference.
+    expect(legendKeepFor(twoSeat(), [a, { ...b, damageMarked: 0 }], 'player')).toMatchObject({ distinguishable: true, reason: 'the newest' });
+  });
+  it('an AI seat with the same difference keeps the newest by policy, and the log says just that', () => {
+    const ai = runStateBasedActions(twoSeat({ aiBattlefield: [legendToken('t_a', 'ai', { damageMarked: 1 }), legendToken('t_b', 'ai')] }));
+    expect(ai.pendingCardPick).toBeFalsy();
+    expect(ids(ai.aiBattlefield)).toEqual(['t_b']);
+    expect(legendLines(ai)).toEqual([
+      '[Legend Rule] AI keeps "Ragavan, Nimble Pilferer" (the newest) and puts 1 into the graveyard.'
+    ]);
+    // The AI-played human chair: the policy arm, no request.
+    const chair = runStateBasedActions(twoSeat({
+      seats: { player: { kind: 'ai', personaId: 'jace' }, ai: { kind: 'ai', personaId: null } },
+      playerBattlefield: [legendToken('player_a', 'player', { attacking: true }), legendToken('player_b', 'player')]
+    }));
+    expect(chair.pendingCardPick).toBeFalsy();
+    expect(ids(chair.playerBattlefield)).toEqual(['player_b']);
+    expect(legendLines(chair)).toEqual([
+      '[Legend Rule] PLAYER keeps "Ragavan, Nimble Pilferer" (the newest) and puts 1 into the graveyard.'
+    ]);
+  });
   it('the request survives a JSON round trip: the resumer is looked up by key, the group re-read live', () => {
     const s = parked();
     const json = JSON.parse(JSON.stringify(s));
@@ -430,6 +501,83 @@ describe('S19 — what the rule does not touch', () => {
     expect(legendLines(next)).toEqual([
       '[Legend Rule] AI keeps "Ragavan, Nimble Pilferer" (the card over the token copy) and puts 2 into the graveyard.'
     ]);
+  });
+});
+
+// The verifier's second point: two name groups parked in one sweep chain the
+// second onto the first's `then`; resuming the head released the WHOLE slot
+// (requests.js knows nothing of `then`), and the settle's re-sweep re-parked
+// the second group — settling correctly, but logging its "chooses" line a
+// second time in the project whose log is the verification substrate. The
+// settle now puts the chain back before it re-sweeps.
+describe('S19 — two name groups asked in one sweep', () => {
+  const JACE = 'Jace, the Mind Sculptor';
+  const jace = (id, owner, over = {}) => ({ instanceId: id, owner, name: JACE, typeLine: 'Legendary Planeswalker — Jace',
+    rulesText: '', counters: { loyalty: 3 }, tapped: false, cmc: 4, manaCost: '{2}{U}{U}', ...over });
+  const chooses = (s, name) => (s.logHistory || []).filter(l => l === `[Legend Rule] PLAYER controls 2 legendary permanents named "${name}" and chooses which to keep.`);
+  const twoGroups = (base = twoSeat()) => runStateBasedActions({
+    ...base,
+    playerBattlefield: [legend('player_r1', 'player'), legendToken('player_r2', 'player'), jace('player_j1', 'player'), jace('player_j2', 'player', { counters: { loyalty: 5 } })]
+  });
+  it('the head is the first group, the second is chained; answering the head leaves the second pending, logged ONCE', () => {
+    const s = twoGroups();
+    expect(s.pendingCardPick).toMatchObject({ action: 'keepLegend', rider: { name: LEGEND_NAME, keepId: 'player_r1' } });
+    expect(s.pendingCardPick.then).toMatchObject({ action: 'keepLegend', rider: { name: JACE, keepId: 'player_j2' } });
+    expect(chooses(s, LEGEND_NAME)).toHaveLength(1);
+    expect(chooses(s, JACE)).toHaveLength(1);
+    const jacePick = s.pendingCardPick.then;
+    const r = resumeRequest(s, s.pendingCardPick, 'player_r2', {});
+    expect(ids(r.state.playerBattlefield)).toEqual(['player_r2', 'player_j1', 'player_j2']);
+    expect(ids(r.state.playerGraveyard)).toEqual(['player_r1']);
+    // The second group's keep is the very request that was chained — not a
+    // re-parked copy — and its line was logged once, in the first sweep.
+    expect(r.state.pendingCardPick).toBe(jacePick);
+    expect(r.state.pendingCardPick.then).toBeUndefined();
+    expect(chooses(r.state, JACE)).toHaveLength(1);
+    expect(chooses(r.state, LEGEND_NAME)).toHaveLength(1);
+    expect(legendLines(r.state)).toEqual([
+      '[Legend Rule] PLAYER controls 2 legendary permanents named "Ragavan, Nimble Pilferer" and chooses which to keep.',
+      '[Legend Rule] PLAYER controls 2 legendary permanents named "Jace, the Mind Sculptor" and chooses which to keep.',
+      '[Legend Rule] PLAYER keeps "Ragavan, Nimble Pilferer" (the one chosen) and puts 1 into the graveyard.'
+    ]);
+    // …and it settles in its turn: the lower-loyalty Jace is kept by choice.
+    const done = resumeRequest(r.state, r.state.pendingCardPick, 'player_j1', {});
+    expect(done.state.pendingCardPick).toBeNull();
+    expect(ids(done.state.playerBattlefield)).toEqual(['player_r2', 'player_j1']);
+    expect(ids(done.state.playerGraveyard)).toEqual(['player_r1', 'player_j2']);
+    expect(legendLines(done.state)).toHaveLength(4);
+    expect(chooses(done.state, JACE)).toHaveLength(1);
+  });
+  it('the same across a JSON round trip, and with Cancel on the head', () => {
+    const json = JSON.parse(JSON.stringify(twoGroups()));
+    const r = resumeRequest(json, json.pendingCardPick, null, {});
+    expect(ids(r.state.playerBattlefield)).toEqual(['player_r1', 'player_j1', 'player_j2']);
+    expect(r.state.pendingCardPick).toEqual(json.pendingCardPick.then);
+    expect(chooses(r.state, JACE)).toHaveLength(1);
+    expect(legendLines(r.state)).toHaveLength(3);
+  });
+  it('a follow-up that is not the rule\'s own (another pick chained behind the keep) survives the resume too', () => {
+    const card = legend('player_leg', 'player');
+    const token = legendToken('player_t_copy', 'player');
+    const s = runStateBasedActions(twoSeat({ playerBattlefield: [card, token] }));
+    const follow = { type: 'cardPick', zone: 'playerGraveyard', count: 1, min: 0, action: 'toHand', pickId: 'follow', sourceCardName: 'Something', label: 'x' };
+    const chained = { ...s, pendingCardPick: { ...s.pendingCardPick, then: follow } };
+    const r = resumeRequest(chained, chained.pendingCardPick, 'player_t_copy', {});
+    expect(ids(r.state.playerBattlefield)).toEqual(['player_t_copy']);
+    expect(r.state.pendingCardPick).toBe(follow);
+    // Asked once: a later sweep sees no group and parks nothing new.
+    expect(legendLines(runStateBasedActions(r.state))).toEqual(legendLines(r.state));
+  });
+  it('at a four-seat table: the human\'s two groups, the head answered, the second still pending, once', () => {
+    const s = twoGroups(fourSeat({ aiBattlefield: [legendToken('t_ai', 'ai')], ai2Battlefield: [jace('ai2_j', 'ai2')] }));
+    expect(s.pendingCardPick.then).toMatchObject({ rider: { seat: 'player', name: JACE } });
+    const r = resumeRequest(s, s.pendingCardPick, null, {});
+    expect(ids(r.state.playerBattlefield)).toEqual(['player_r1', 'player_j1', 'player_j2']);
+    expect(r.state.pendingCardPick).toBe(s.pendingCardPick.then);
+    expect(chooses(r.state, JACE)).toHaveLength(1);
+    // The other seats' namesakes are untouched throughout.
+    expect(ids(r.state.aiBattlefield)).toEqual(['t_ai']);
+    expect(ids(r.state.ai2Battlefield)).toEqual(['ai2_j']);
   });
 });
 
