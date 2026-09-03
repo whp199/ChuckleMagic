@@ -159,12 +159,18 @@ describe('0.6.3 H7 — a swallowed clause still refuses whole', () => {
     const MASS = [
       ['Blasphemous Act', 'Sorcery', 'Blasphemous Act deals 13 damage to each creature.'],
       ['Piru, the Volatile', 'Legendary Creature — Dragon Spirit',
-        'Flying, lifelink\nAt the beginning of each upkeep, Piru deals 7 damage to each nonlegendary creature.'],
-      ['Plague Spitter', 'Creature — Horror',
-        'At the beginning of your upkeep, this creature deals 1 damage to each creature and each player.']
+        'Flying, lifelink\nAt the beginning of each upkeep, Piru deals 7 damage to each nonlegendary creature.']
     ];
     MASS.forEach(([n, t, r]) =>
       expect([n, muts(card(n, t, r, { power: 6, toughness: 6 }), 'someCreature')]).toEqual([n, []]));
+    // 3D — the Pestilence shape is served WHOLE now: one hit per creature on
+    // every field (none on this empty board — and never one at the stray id)
+    // and one to EVERY face, the controller's included (CR 102.1–102.3).
+    const spitter = card('Plague Spitter', 'Creature — Horror',
+      'At the beginning of your upkeep, this creature deals 1 damage to each creature and each player.', { power: 6, toughness: 6 });
+    const spat = muts(spitter, 'someCreature');
+    expect(spat.some(m => m.type === 'DAMAGE_CREATURE')).toBe(false);
+    expect(spat.map(m => [m.type, m.target, m.amount])).toEqual([['CHANGE_LIFE', 'player', -1], ['CHANGE_LIFE', 'ai', -1]]);
   });
 });
 

@@ -316,7 +316,9 @@ describe('0.7.19 — the hideaway payoffs are GATED on their printed condition',
 
   it('an absent tracker reads as zero — unknowable narrows to "condition unmet"', () => {
     const bare = { playerBattlefield: [] };
-    expect(evaluateCondition(bare, { kind: 'damageDealt', who: 'opponent', min: 1 }, 'player', null)).toBe(false);
+    // 3D — Spinerock Knoll's "AN opponent was dealt" is a set condition over
+    // every live opponent: `scope: 'each'` (additive; the answer is unchanged).
+    expect(evaluateCondition(bare, { kind: 'damageDealt', who: 'opponent', scope: 'each', min: 1 }, 'player', null)).toBe(false);
   });
 });
 

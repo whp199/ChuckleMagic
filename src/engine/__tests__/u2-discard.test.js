@@ -100,8 +100,9 @@ describe('the discard atom', () => {
   });
 
   it('reads "each opponent discards"', () => {
+    // 3D — "EACH opponent" is every live opponent: the additive `scope: 'each'`.
     expect(parseEffectAtoms('Each opponent discards a card')[0])
-      .toMatchObject({ kind: 'discard', amount: 1, who: 'opponent' });
+      .toMatchObject({ kind: 'discard', amount: 1, who: 'opponent', scope: 'each' });
   });
 
   it('reads "each player discards" as symmetrical', () => {

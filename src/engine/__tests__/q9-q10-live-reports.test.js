@@ -156,7 +156,17 @@ describe('Q10 — Syphon Mind', () => {
     const each = card('Probe Discard', 'Sorcery', 'Each player discards a card.',
       { instanceId: 'q10_each' });
     const [ability] = compiledSpellEffects(each);
+    // 3D — "each player" is every live seat in APNAP order (CR 101.4: the
+    // active player first, then each other player in turn order; the
+    // discards themselves are simultaneous), no longer "the caster first".
+    // This board has no active player, so the order is the table's: the
+    // human's seat, then the AI's — the AI cast it and still discards.
     expect(toMutations(ability, { controller: 'ai', sourceCard: each, state: withHands(2, 2) }))
+      .toEqual([
+        { type: 'DISCARD', controller: 'player', amount: 1 },
+        { type: 'DISCARD', controller: 'ai', amount: 1 }
+      ]);
+    expect(toMutations(ability, { controller: 'ai', sourceCard: each, state: { ...withHands(2, 2), activePlayer: 'ai' } }))
       .toEqual([
         { type: 'DISCARD', controller: 'ai', amount: 1 },
         { type: 'DISCARD', controller: 'player', amount: 1 }

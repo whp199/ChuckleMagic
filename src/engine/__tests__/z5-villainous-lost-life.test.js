@@ -75,7 +75,9 @@ describe('Z5 — the token sentence reads its trailing condition', () => {
 
   it('compiles as conditional + villainousChoice, neither unparsed', () => {
     expect(trig.effects.map(e => e.kind)).toEqual(['conditional', 'villainousChoice']);
-    expect(trig.effects[0].condition).toEqual({ kind: 'lifeLost', min: 3, who: 'opponent' });
+    // 3D — Davros's "if AN opponent lost 3 or more life this turn" is a set
+    // condition over every live opponent: the additive `scope: 'each'`.
+    expect(trig.effects[0].condition).toEqual({ kind: 'lifeLost', min: 3, who: 'opponent', scope: 'each' });
     expect(trig.effects[0].then.map(e => e.kind)).toEqual(['token']);
   });
 
