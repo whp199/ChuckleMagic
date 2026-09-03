@@ -51,6 +51,7 @@
 // that does exist — an equipped member — is already excluded by the attachment
 // clause below.
 
+import { IDENTITY_FIELDS } from '../engine/identity';
 import { normalizeCounters } from './rules';
 
 /**
@@ -76,11 +77,17 @@ export const stackKey = (card, battlefield = []) => {
   // lives on the OTHER card, so no field on this one would reveal it.
   if ((battlefield || []).some(c => c.attachedTo === card.instanceId)) return null;
 
-  // The denylist, all one field of it. `counters` is the single deliberate
-  // exception, normalised because `0`, `{}` and `{'+1/+1': 0}` are the same
-  // game state written three ways.
+  // The denylist is the IDENTITY FIELDS and nothing else — `instanceId`, and
+  // since 0.8.5 `enteredAt`, the entry ordinal the legend rule stamps on every
+  // arrival (it says WHEN a permanent came, never what it is; two tokens of
+  // one mint always differ in it, and the 0.8.5 gate caught every stack on the
+  // table splitting the day the ordinal appeared). The list lives in
+  // src/engine/identity.js so the legend rule's "indistinguishable" and this
+  // file's "identical" can never drift apart. `counters` is the single
+  // deliberate normalisation, because `0`, `{}` and `{'+1/+1': 0}` are the
+  // same game state written three ways.
   const rest = { ...card, counters: normalizeCounters(card) };
-  delete rest.instanceId;
+  IDENTITY_FIELDS.forEach(k => { delete rest[k]; });
   return JSON.stringify(rest);
 };
 

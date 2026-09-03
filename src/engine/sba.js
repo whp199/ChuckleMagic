@@ -24,6 +24,7 @@
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
+import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters } from '../services/rules';
 import { computeStatics, staticsFor } from './statics';
 import { effectiveTypeLine } from './replacements';
@@ -166,7 +167,9 @@ export const LEGEND_CRITERIA = Object.freeze([
 // mint differ in exactly these (the applier's id and entry ordinal). Every
 // other field is the object's state, and a difference in any of them is a
 // difference the controller may care about.
-const IDENTITY_FIELDS = Object.freeze(['instanceId', 'enteredAt']);
+// 0.8.5 — shared with the table's stacking (src/engine/identity.js): the
+// legend rule's "indistinguishable" and the stack's "identical" are one notion.
+
 
 // A canonical serialisation — keys sorted, `undefined` dropped as JSON drops
 // it — so two objects built in different key orders compare equal, and a

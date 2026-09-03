@@ -141,3 +141,55 @@ describe('0.7.13 — a stack is a VIEW', () => {
     expect(stackKey(null)).toBeNull();
   });
 });
+
+// 0.8.5 — the entry ordinal is identity, not state. The legend rule
+// (a745b3f) stamps `enteredAt` on every arrival; the 0.8.5 gate found the
+// koma-each-upkeep and multi-attacker-blocks DOM captures had lost their "×3"
+// and "×2" badges — two tokens of one mint now differed in a field this
+// file's one-field denylist did not know. The denylist is the shared
+// IDENTITY_FIELDS now, and these pins go through the REAL funnel (a mint and
+// an entry), which the older pins above never did.
+import { IDENTITY_FIELDS, withoutIdentity } from '../../engine/identity';
+import { applyMutations, enterBattlefield } from '../../engine/mutations';
+
+const bare = (over = {}) => ({
+  playerBattlefield: [], aiBattlefield: [], playerHand: [], aiHand: [], playerGraveyard: [], aiGraveyard: [],
+  playerExile: [], aiExile: [], playerLibrary: [], aiLibrary: [], playerLife: 40, aiLife: 40,
+  playerManaPool: {}, aiManaPool: {}, stack: [], logHistory: [],
+  activePlayer: 'player', priorityPlayer: 'player', currentPhase: 'main1', turnNumber: 4, ...over
+});
+
+describe('0.8.5 — the entry ordinal never splits a stack', () => {
+  it('the identity fields are exactly the id and the entry ordinal, and nothing else', () => {
+    expect([...IDENTITY_FIELDS]).toEqual(['instanceId', 'enteredAt']);
+    expect(withoutIdentity({ instanceId: 'x', enteredAt: 7, name: 'Forest' })).toEqual({ name: 'Forest' });
+  });
+
+  it('two tokens that differ only in enteredAt are one slot', () => {
+    expect(stackKey(token('a', { enteredAt: 11 }))).toBe(stackKey(token('b', { enteredAt: 12 })));
+  });
+
+  it('a mint of two tokens through the applier is ONE group of two (the gate\'s repro)', () => {
+    const s = applyMutations(bare(), [{
+      type: 'CREATE_TOKEN', controller: 'ai', name: 'Zombie Token', typeLine: 'Token Creature — Zombie',
+      power: 2, toughness: 2, color: 'black', amount: 2
+    }], { tokensData: [] });
+    const zombies = s.aiBattlefield.filter(c => /Zombie/.test(c.name));
+    expect(zombies).toHaveLength(2);
+    // the two DO carry different ordinals — that is what the stack must ignore
+    expect(zombies[0].enteredAt).not.toBe(zombies[1].enteredAt);
+    const g = stackPermanents(zombies, s.aiBattlefield);
+    expect(g).toHaveLength(1);
+    expect(g[0].count).toBe(2);
+  });
+
+  it('two Forests played on different turns through the entry funnel are one row', () => {
+    const forest = (id) => ({ instanceId: id, owner: 'player', name: 'Forest', typeLine: 'Basic Land — Forest',
+      rulesText: '({T}: Add {G}.)', tapped: false, counters: 0, cmc: 0, manaCost: '', summoningSickness: false });
+    let s = enterBattlefield(bare(), forest('player_f1'), 'player', { tokensData: [] });
+    s = enterBattlefield({ ...s, turnNumber: 6 }, forest('player_f2'), 'player', { tokensData: [] });
+    const forests = s.playerBattlefield.filter(c => c.name === 'Forest');
+    expect(forests).toHaveLength(2);
+    expect(stackPermanents(forests, s.playerBattlefield)).toHaveLength(1);
+  });
+});
