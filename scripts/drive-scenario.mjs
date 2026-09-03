@@ -2,7 +2,7 @@
 // scripts/drive-scenario.mjs — the deterministic two-player log (0.9.0 W0 0C;
 // the plan's §11.2, the gate every engine step of the seat series runs).
 //
-//   node scripts/drive-scenario.mjs --all --out <dir> [--dom]
+//   node scripts/drive-scenario.mjs --all --out <dir> [--dom] [--speed normal|instant]
 //   node scripts/drive-scenario.mjs scenarios/attack-tax.json [more…] --out <dir>
 //
 // For each scenario: the home screen with BOTH seats practice AIs (so nothing
@@ -26,6 +26,13 @@
 // deterministic condition (turn / over / trace); 1 when one failed to load,
 // resolved a placeholder card, or hit the wall clock.
 //
+// --speed (3A): the Table Speed the page runs at — `localStorage.table_speed`,
+// which Tabletop's delay shim reads from 0.9.1 on. The default is 'normal'
+// because the gate is byte-identity against a baseline: the trace and the
+// cut are timing-dependent (which timer wins a step), so a run must be
+// compared with a baseline captured at the SAME speed. 'instant' is for
+// speed, not for the diff.
+//
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
 
 import { readFile } from 'node:fs/promises';
@@ -39,18 +46,19 @@ const LIST = resolve(REPO_ROOT, 'scripts', 'drive-scenario.list');
 
 const usage = (msg) => {
   if (msg) console.log(`drive-scenario: ${msg}`);
-  console.log('usage: node scripts/drive-scenario.mjs (--all | <scenario.json>…) [--out <dir>] [--dom]');
+  console.log('usage: node scripts/drive-scenario.mjs (--all | <scenario.json>…) [--out <dir>] [--dom] [--speed normal|instant]');
   process.exit(2);
 };
 
 const parseArgs = (argv) => {
-  const flags = { all: false, out: null, dom: false, paths: [] };
+  const flags = { all: false, out: null, dom: false, speed: 'normal', paths: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => { if (i + 1 >= argv.length) usage(`${a} needs a value`); return argv[++i]; };
     if (a === '--all') flags.all = true;
     else if (a === '--out') flags.out = value();
     else if (a === '--dom') flags.dom = true;
+    else if (a === '--speed') flags.speed = value();
     else if (a === '--help' || a === '-h') usage();
     else if (a.startsWith('--')) usage(`unknown argument ${a}`);
     else flags.paths.push(a);
@@ -89,19 +97,19 @@ const HOOK = `
   window.__chuckleTrace = arr;
   return true;`;
 
-const STORAGE = {
+const storageFor = (speed) => ({
   ai_config: JSON.stringify({ provider: 'practice', apiKey: '' }),
   player_seat_ai: '1',
-  table_speed: 'instant'
-};
+  table_speed: speed
+});
 
 const listed = async () => (await readFile(LIST, 'utf8')).split('\n')
   .map(l => l.replace(/#.*$/, '').trim()).filter(Boolean);
 
-const runOne = async (cdp, path, spec, { out, dom }) => {
+const runOne = async (cdp, path, spec, { out, dom, speed }) => {
   const name = spec.name || basename(path, '.json');
   const t0 = Date.now();
-  await openApp(cdp, STORAGE);
+  await openApp(cdp, storageFor(speed));
   await startMatch(cdp);
   await cdp.evaluate(HOOK);
   const load = await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(spec)});`, { timeout: 90000 });
@@ -154,7 +162,7 @@ const main = async () => {
   try {
     for (const { path, spec } of specs) {
       try {
-        results.push(await runOne(cdp, path, spec, { out, dom: flags.dom }));
+        results.push(await runOne(cdp, path, spec, { out, dom: flags.dom, speed: flags.speed }));
       } catch (err) {
         console.log(`  FAIL ${basename(path, '.json')}: ${err.message}`);
         results.push({ name: basename(path, '.json'), ok: false, stop: 'error' });
