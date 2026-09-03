@@ -8,11 +8,11 @@
  * can ask too (REQUEST_CHOICE), because a third caller is where two
  * implementations of one idea become three.
  *
- * This module is that idea, written once. It imports nothing, so both the
- * applier (engine/mutations) and the component can depend on it — the same
- * reason engine/temporary.js is a leaf, and the same lesson: 0.7.9 W8 found
- * `freshOnEntry` and `cleanBattlefield` had drifted for six fields with the
- * whole suite green.
+ * This module is that idea, written once. It imports only the seat vocabulary
+ * (engine/seats.js, itself import-free), so both the applier (engine/mutations)
+ * and the component can depend on it — the same reason engine/temporary.js is
+ * a leaf, and the same lesson: 0.7.9 W8 found `freshOnEntry` and
+ * `cleanBattlefield` had drifted for six fields with the whole suite green.
  *
  * DELIBERATELY SMALL. Only the four actions that are pure card movement live
  * here. The ones with riders and chains (`stash`, `sacrificeThenReturn`,
@@ -20,6 +20,8 @@
  * state the enactor never sets, and dragging them in would be a refactor
  * pretending to be a fix.
  */
+
+import { DEFAULT_ORDER, seatsOf, zoneKey, parseZoneKey, labelFor } from './seats';
 
 /** Actions an enactor REQUEST_CHOICE may name, and the zones each may read. */
 export const CHOICE_ACTIONS = {
@@ -62,9 +64,24 @@ export const CHOICE_ACTIONS = {
   }
 };
 
-/** Every state key a pick may read, derived so the two halves cannot disagree. */
-export const PICK_ZONES = ['player', 'ai'].flatMap(side =>
-  ['Battlefield', 'Graveyard', 'Hand', 'Exile'].map(z => `${side}${z}`));
+/** The four piles a pick may read from, per seat. */
+const PICK_ZONE_SUFFIXES = ['Battlefield', 'Graveyard', 'Hand', 'Exile'];
+
+/**
+ * Every state key a pick may read at a TWO-SEAT table, derived so the two
+ * halves cannot disagree. Kept as the constant for legacy validation (the
+ * enactor's whitelist, aiValidation.js); a table with more seats asks
+ * `pickZonesFor(state)`.
+ */
+export const PICK_ZONES = DEFAULT_ORDER.flatMap(side =>
+  PICK_ZONE_SUFFIXES.map(z => zoneKey(side, z)));
+
+/**
+ * Every state key a pick may read at THIS table — the four piles of every
+ * seat in `seatsOf(state)`. Exactly `PICK_ZONES` for a two-seat state.
+ */
+export const pickZonesFor = (state) => seatsOf(state).flatMap(side =>
+  PICK_ZONE_SUFFIXES.map(z => zoneKey(side, z)));
 
 /**
  * The words shown over the picker when the asker supplied no prompt.
@@ -73,18 +90,35 @@ export const PICK_ZONES = ['player', 'ai'].flatMap(side =>
  * AI's hand" — correct for the request it was written for and a lie over a
  * graveyard, which is where enactor requests mostly point. A model that omits
  * `prompt` must not be able to mislabel the board.
+ *
+ * Whose pile it is reads from the VIEWER's chair: `your` for the viewer's own
+ * pile; at a two-seat table (or with no state) every other pile is `the
+ * opponent's`, as it always was; with more seats the pile is named by its
+ * seat's log label — `AI2's graveyard`.
  */
-export const defaultPickLabel = (zone, action, count = 1) => {
-  const side = String(zone || '').startsWith('ai') ? "the opponent's" : 'your';
-  const where = String(zone || '').replace(/^(player|ai)/, '').toLowerCase();
+export const defaultPickLabel = (zone, action, count = 1, { state = null, viewer = 'player' } = {}) => {
+  const parsed = parseZoneKey(zone);
+  const seat = parsed ? parsed.seat : null;
+  const twoSeats = !state || seatsOf(state).length <= 2;
+  const side = seat === viewer || (!parsed && viewer === 'player')
+    ? 'your'
+    : (twoSeats ? "the opponent's" : `${labelFor(seat)}'s`);
+  const where = parsed ? parsed.zone.toLowerCase() : String(zone || '').toLowerCase();
   const verb = CHOICE_ACTIONS[action]?.verb || 'chosen';
   return `choose ${count} card${count === 1 ? '' : 's'} in ${side} ${where} to be ${verb}`;
 };
 
-/** Is `zone` a legal source for `action`? */
-export const zoneAllowsAction = (zone, action) => {
+/**
+ * Is `zone` a legal source for `action`? With a `state`, any pick zone of any
+ * seat at that table qualifies (`ai3Graveyard` at a four-seat table); without
+ * one, the two-seat constant — the legacy validation the enactor's whitelist
+ * runs today.
+ */
+export const zoneAllowsAction = (zone, action, state = undefined) => {
   const spec = CHOICE_ACTIONS[action];
-  if (!spec || !PICK_ZONES.includes(zone)) return false;
+  if (!spec) return false;
+  const zones = state ? pickZonesFor(state) : PICK_ZONES;
+  if (!zones.includes(zone)) return false;
   return spec.from.some(z => zone.endsWith(z));
 };
 

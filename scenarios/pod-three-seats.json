@@ -1,0 +1,29 @@
+{
+  "name": "pod-three-seats",
+  "note": "The four-seat series, step 1C. A three-seat table (player, ai, ai2) mid main phase 1 with a creature and lands on every board, one card in each hand: the smallest pod. The fixture for 3A's full round (every seat a practice AI: the trace must show `loop for ai2`, ai2's pass and ai2's own turn), and the first scenario a third seat's zones are reachable from at all. Loads today; a full turn needs waves 2-3.",
+  "turn": 4,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "ai2", "personaId": "liliana" }
+  ],
+  "player": {
+    "life": 40,
+    "battlefield": ["Grizzly Bears", "Forest", "Forest"],
+    "hand": ["Llanowar Elves"],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Deathrite Shaman", "Swamp", "Swamp"],
+    "hand": ["Swamp"],
+    "library": ["Swamp", "Swamp"]
+  },
+  "ai2": {
+    "life": 40,
+    "battlefield": ["Wall of Omens", "Plains", "Plains"],
+    "hand": ["Plains"],
+    "library": ["Plains", "Plains"]
+  }
+}

@@ -39,7 +39,7 @@ d.payCost('Grizzly Bears');    // -> pays it
 d.passUntilResolved();         // -> resolves the stack
 d.log();                       // -> the last dozen game-log lines
 d.prompt();                    // -> which prompt is blocking, if any
-d.board('ai');                 // -> the AI's battlefield
+d.board('ai');                 // -> the AI's battlefield (any seat id: 'ai2')
 ```
 
 Every one of those calls the handler the UI calls. It is a remote control, not
@@ -85,6 +85,60 @@ the loader; any you write are ignored.
 which is meaningful — untap grants priority to nobody (CR 117.5) — so an
 absent key defaults to the active player rather than to null. Scenarios never
 load into the mulligan phase, which from outside looks exactly like a hang.
+
+## A pod — more than two seats
+
+A scenario with a `seats` list describes a table of three or four. The two
+default seats, `player` and `ai`, are always present; `seats` adds the extra
+ones (`ai2`, `ai3`) and may say something about any seat:
+
+```json
+{
+  "name": "pod-example",
+  "seats": [
+    { "id": "ai2", "personaId": "liliana", "life": 35 },
+    { "id": "ai3", "personaId": "chandra", "eliminated": { "reason": "life", "turn": 31, "sweep": 1, "by": null } }
+  ],
+  "firstSeat": "ai2",
+  "activePlayer": "ai2",
+  "player": { "battlefield": [{ "name": "Grizzly Bears", "attacking": "ai2", "tapped": true }] },
+  "ai":     { "battlefield": ["Wall of Omens"] },
+  "ai2":    { "battlefield": ["Deathrite Shaman"] },
+  "stack":  [{ "card": "Counterspell", "controller": "ai2", "target": "Grizzly Bears" }]
+}
+```
+
+- `seats[*]` is `{ id, kind?, personaId?, life?, eliminated? }`. `id` is a seat
+  id (`player`, `ai`, `ai2`, `ai3`, …). Only the `player` seat may be human —
+  it is human unless its entry says `"kind": "ai"` (an AI in the human's chair,
+  the 0.8.0 harness); every other seat is an AI. `eliminated` is copied onto
+  the seat record as the engine would write it (CR 800.4a) — its zones should
+  be empty and its life 0. `life` is the starting life of a seat that has no
+  section of its own.
+- One section per seat, `"ai2": { … }`, in exactly the `player`/`ai` shape.
+  A seat with no section has empty zones and 40 life.
+- `firstSeat` is the seat that took the first turn (default `player`); turn
+  order is the seats in the order above, rotated so that seat leads. A
+  capture writes `turnOrder` outright instead (every seat exactly once), and
+  the loader honours it as written.
+- `activePlayer`, `priority` and a stack item's `controller` may name any seat
+  of the spec.
+- The card mod `attacking` is `true` or **a seat id** — the defending player
+  that creature attacks (CR 508.1b). In a pod every attacker should name one;
+  a bare `true` is read as attacking the first live opponent in turn order,
+  with a loader warning. In a two-seat scenario `true` is all there is to
+  say, and nothing extra is stamped: the sole opponent is the defender.
+- A spec with no `seats` list is the two-seat game exactly as before — no
+  `turnOrder`, no seat records — and `save` captures it exactly as before.
+  A pod captures with `seats`, `turnOrder`, one section per seat, and
+  `attacking: "<seat>"` on every stamped attacker.
+
+Three pod fixtures live here: `pod-three-seats.json` (the smallest pod, mid
+main phase), `pod-three-seats-combat.json` (the player's declared attack at a
+three-seat table, one creature aimed at each opponent, a potential blocker on
+each) and `pod-four-seats.json` (four seats, `ai3` already eliminated). They
+load today; playing them to a full turn arrives with the later waves of the
+four-seat series.
 
 ## Capturing one
 

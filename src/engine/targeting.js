@@ -134,10 +134,18 @@ export const canTarget = (source, sourceController, target, targetController, st
  * Legal targets for a targeting session: every battlefield permanent the
  * spec accepts AND that passes canTarget. Returns { legalIds: Set, wardBy: Map } —
  * wardBy maps a legal target's instanceId → its ward cost (0 when no ward).
+ *
+ * `fields` is `{ [seat]: card[] }` — one battlefield per seat, walked in the
+ * order given (the four-seat series, step 1C). `playerField` / `aiField` is
+ * the two-seat form every existing caller and test uses; it builds the same
+ * `fields` for the two seats, player first, so the answer is unchanged.
  */
-export const legalTargets = ({ spec, source, sourceController, playerField, aiField, staticsMap = null }) => {
+export const legalTargets = ({ spec, source, sourceController, fields, playerField, aiField, staticsMap = null }) => {
   const legalIds = new Set();
   const wardBy = new Map();
+  const piles = fields && typeof fields === 'object'
+    ? fields
+    : { player: playerField || [], ai: aiField || [] };
   const consider = (card, controller) => {
     if (spec && !spec.legal(card)) return;
     // 0.7.19 review — a spec that says its target is controller-only
@@ -149,7 +157,6 @@ export const legalTargets = ({ spec, source, sourceController, playerField, aiFi
     legalIds.add(card.instanceId);
     wardBy.set(card.instanceId, wardCost(card, staticsMap));
   };
-  (playerField || []).forEach(c => consider(c, 'player'));
-  (aiField || []).forEach(c => consider(c, 'ai'));
+  Object.entries(piles).forEach(([seat, cards]) => (cards || []).forEach(c => consider(c, seat)));
   return { legalIds, wardBy };
 };

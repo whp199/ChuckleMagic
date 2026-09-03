@@ -44,26 +44,36 @@
 // state, so applying a mode to a throwaway copy and diffing the result uses the
 // REAL appliers — it cannot drift from them, and it sees an empty wipe for what
 // it is. Modes are at most five and boards are small.
+//
+// SEATS (the four-seat series, step 1C). "Them" in the trade below is every
+// LIVE opponent of the controller, summed — a veto asks whether the mode costs
+// me more than it costs the table, and a wipe that clears three boards is
+// three boards' worth. At a two-seat table that sum is the one opponent, so
+// every answer below is the 0.7.14 answer.
 
 import { applyMutations } from '../engine/mutations';
 import { getStats } from './rules';
+import { asSeat, seatsOf, opponentsOf, zoneKey } from '../engine/seats';
 
-const FIELD = (side) => (side === 'player' ? 'playerBattlefield' : 'aiBattlefield');
-const HAND = (side) => (side === 'player' ? 'playerHand' : 'aiHand');
-const LIFE = (side) => (side === 'player' ? 'playerLife' : 'aiLife');
+// The fallback bias of the ternaries these replace: an unknown side token
+// read as the AI's keys.
+const FIELD = (side) => zoneKey(asSeat(side, 'ai'), 'Battlefield');
+const HAND = (side) => zoneKey(asSeat(side, 'ai'), 'Hand');
+const LIFE = (side) => zoneKey(asSeat(side, 'ai'), 'Life');
 
 // A permanent is worth one card plus its power. That is the whole valuation,
 // and it exists for exactly one question: is an 8/8 worth trading for a 1/1?
 // Bodies alone said yes. Anything finer would be a weight to argue about.
 const worth = (card) => 1 + Math.max(0, Number(getStats(card).power) || 0);
 
-const ZONES = ['playerBattlefield', 'aiBattlefield', 'playerHand', 'aiHand',
-  'playerGraveyard', 'aiGraveyard', 'playerExile', 'aiExile', 'stack'];
+const PILES = ['Battlefield', 'Hand', 'Graveyard', 'Exile'];
+
+/** Every pile of every seat at this table, plus the stack. */
+const zonesOf = (state) => [...seatsOf(state).flatMap(s => PILES.map(z => zoneKey(s, z))), 'stack'];
 
 const boardChanged = (before, after) =>
-  ZONES.some(z => JSON.stringify(before[z] || []) !== JSON.stringify(after[z] || [])) ||
-  (before.playerLife ?? 0) !== (after.playerLife ?? 0) ||
-  (before.aiLife ?? 0) !== (after.aiLife ?? 0);
+  zonesOf(before).some(z => JSON.stringify(before[z] || []) !== JSON.stringify(after[z] || [])) ||
+  seatsOf(before).some(s => (before[LIFE(s)] ?? 0) !== (after[LIFE(s)] ?? 0));
 
 const byId = (cards) => new Map((cards || []).map(c => [c.instanceId, c]));
 
@@ -77,6 +87,16 @@ const sideDelta = (before, after) => {
   });
   return { lostWorth: lost.reduce((n, c) => n + worth(c), 0), lost: lost.length, buffed: buffed.length };
 };
+
+/** `sideDelta` summed over several seats' battlefields. */
+const seatsDelta = (state, after, seats) => seats.reduce((acc, seat) => {
+  const d = sideDelta(state[FIELD(seat)], after[FIELD(seat)]);
+  return { lostWorth: acc.lostWorth + d.lostWorth, lost: acc.lost + d.lost, buffed: acc.buffed + d.buffed };
+}, { lostWorth: 0, lost: 0, buffed: 0 });
+
+const lifeLost = (state, after, seat) => (state[LIFE(seat)] ?? 0) - (after[LIFE(seat)] ?? 0);
+const handLost = (state, after, seat) =>
+  Math.max(0, (state[HAND(seat)] || []).length - (after[HAND(seat)] || []).length);
 
 /**
  * Should `controller` refuse this mode on this board?
@@ -96,7 +116,8 @@ const sideDelta = (before, after) => {
  */
 export const modeVeto = (state, mutations, controller, ctx = {}) => {
   const none = { blank: false, selfHarm: false, reason: null };
-  const opponent = controller === 'player' ? 'ai' : 'player';
+  const me = asSeat(controller, 'ai');
+  const opponents = opponentsOf(state, me);
   if (!Array.isArray(mutations) || mutations.length === 0) {
     return { blank: true, selfHarm: false, reason: 'emits nothing' };
   }
@@ -113,12 +134,12 @@ export const modeVeto = (state, mutations, controller, ctx = {}) => {
     return { blank: true, selfHarm: false, reason: 'changes nothing on this board' };
   }
 
-  const mine = sideDelta(state[FIELD(controller)], after[FIELD(controller)]);
-  const theirs = sideDelta(state[FIELD(opponent)], after[FIELD(opponent)]);
-  const myLife = (state[LIFE(controller)] ?? 0) - (after[LIFE(controller)] ?? 0);
-  const theirLife = (state[LIFE(opponent)] ?? 0) - (after[LIFE(opponent)] ?? 0);
-  const myHandLost = Math.max(0, (state[HAND(controller)] || []).length - (after[HAND(controller)] || []).length);
-  const theirHandLost = Math.max(0, (state[HAND(opponent)] || []).length - (after[HAND(opponent)] || []).length);
+  const mine = sideDelta(state[FIELD(me)], after[FIELD(me)]);
+  const theirs = seatsDelta(state, after, opponents);
+  const myLife = lifeLost(state, after, me);
+  const theirLife = opponents.reduce((n, o) => n + lifeLost(state, after, o), 0);
+  const myHandLost = handLost(state, after, me);
+  const theirHandLost = opponents.reduce((n, o) => n + handLost(state, after, o), 0);
 
   const costToMe = mine.lostWorth + 0.25 * myLife + myHandLost;
   const costToThem = theirs.lostWorth + 0.25 * theirLife + theirHandLost;

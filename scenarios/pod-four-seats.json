@@ -1,0 +1,36 @@
+{
+  "name": "pod-four-seats",
+  "note": "The four-seat series, step 1C. A full pod (player, ai, ai2, ai3) in ai's main phase 1, ai3 already out of the game (`eliminated` on its seat record — it left to life loss on turn ordinal 31; its zones are empty and its life is 0, exactly what CR 800.4a leaves behind). Three live seats each with a creature and lands. The fixture for every 'an eliminated seat is invisible to every read but the standings' check (3A: never `loop for ai3`). Loads today; a full round needs waves 2-3.",
+  "turn": 9,
+  "phase": "main1",
+  "activePlayer": "ai",
+  "priority": "ai",
+  "seats": [
+    { "id": "ai2", "personaId": "liliana" },
+    { "id": "ai3", "personaId": "chandra", "eliminated": { "reason": "life", "turn": 31, "sweep": 1, "by": null } }
+  ],
+  "player": {
+    "life": 34,
+    "battlefield": ["Grizzly Bears", "Forest", "Forest", "Forest"],
+    "hand": ["Llanowar Elves"],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Deathrite Shaman", "Swamp", "Swamp", "Swamp"],
+    "hand": ["Swamp"],
+    "library": ["Swamp", "Swamp"]
+  },
+  "ai2": {
+    "life": 28,
+    "battlefield": ["Wall of Omens", "Plains", "Plains", "Plains"],
+    "hand": ["Plains"],
+    "library": ["Plains", "Plains"]
+  },
+  "ai3": {
+    "life": 0,
+    "battlefield": [],
+    "hand": [],
+    "library": []
+  }
+}
