@@ -1,0 +1,41 @@
+// Resumers — the registry a parked multi-audience request resumes through
+// (four-seat series, step 1F; plan §9.4, §0.4 M26).
+//
+// A request that parks a walk mid-way ("each opponent sacrifices a creature",
+// the human asked after two AI seats already answered) carries a `resumeKey`
+// STRING — never a function — because the request lives in game state and
+// has to survive JSON: the autosave, the debug capture, the transposition.
+// This map turns the key back into the walk's callbacks. Each rung module
+// registers its keys AT LOAD (resolution.js for its rungs, abilityTriggers.js
+// for `'compiledAudience'`), Tabletop imports both before any answer can
+// arrive, and a test that imports the rung module registers the same way —
+// so a key is always registered before the first `resumeRequest`, in the app
+// and under vitest. An unknown key is still not an exception: requests.js
+// pops the item with a log line, because a game must never park on a
+// request nothing can answer.
+//
+// A LEAF: imports nothing.
+
+/** key → factory. Exported so a test can inspect or clear it. */
+export const RESUMERS = new Map();
+
+/**
+ * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`
+ * rebuilds the walk's callbacks from the SERIALISABLE request (its payload,
+ * source name, filter …) and the caller's context (`tokensData`, …); see
+ * requests.js for the two signatures. Re-registering a key replaces the
+ * factory — a module re-imported after `vi.resetModules()` registers again
+ * on the fresh map, which is the whole point. Returns the factory.
+ */
+export const registerResumer = (key, factory) => {
+  if (typeof key !== 'string' || !key) throw new TypeError('registerResumer: the key must be a non-empty string');
+  if (typeof factory !== 'function') throw new TypeError(`registerResumer("${key}"): the factory must be a function`);
+  RESUMERS.set(key, factory);
+  return factory;
+};
+
+/** The factory registered for `key`, or null. */
+export const resumerFor = (key) => (typeof key === 'string' && RESUMERS.get(key)) || null;
+
+/** Forget one key (tests). True when something was removed. */
+export const unregisterResumer = (key) => RESUMERS.delete(key);

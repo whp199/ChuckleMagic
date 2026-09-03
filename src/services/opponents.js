@@ -22,6 +22,10 @@ export const OPPONENTS = [
     tagline: 'Draws, counters, and knows what you drew.',
     greeting: "Shall we begin? I have already considered most of the ways this goes.",
     style: 'Control · card advantage',
+    // 1F — the threat knobs (see `PERSONA_KNOB_DEFAULTS`): Jace holds no
+    // grudges and never provokes the table's leader before he has to.
+    grudge: 0.2,
+    politics: 0.8,
     prompt: 'You are playing as Jace Beleren, the Mind Sculptor — a brilliant, composed telepath. You analyse the battlefield logically, value card advantage and information above tempo, hold up answers, and speak in calm, precise, faintly condescending sentences. You are sporting but never impressed.',
     banter: [
       'I read that line three turns ago. Do continue.',
@@ -68,6 +72,10 @@ export const OPPONENTS = [
     tagline: 'Burns first, does the math never.',
     greeting: "Finally! Let's light this up. You can go first, I don't mind.",
     style: 'Aggro · direct damage',
+    // 1F — the threat knobs: Chandra hits back at whoever hit her last and
+    // does not care who is winning.
+    grudge: 0.9,
+    politics: 0.1,
     prompt: 'You are playing as Chandra Nalaar — impulsive, loud, grinning, and permanently on fire. You attack at every opportunity, point burn at faces rather than creatures when the maths is even close, and talk in short, hot, exclamation-heavy bursts. Patience is for people who cannot make fire.',
     banter: [
       'Great plan! Mine is on fire. Mine wins.',
@@ -189,6 +197,25 @@ const CUSTOM = new Map();
 
 const DEFAULT_ACCENT = '#c084fc';
 
+// 1F (the four-seat series) — the two THREAT KNOBS a persona carries, each
+// 0..1, read by `engine/threat.js` through its caller (the leaf never reads
+// this roster): `grudge` favours the seat that last attacked this persona,
+// `politics` avoids provoking the table's current leader. A record without
+// them plays at these defaults, which equal threat.js's `DEFAULT_KNOBS` — the
+// threat test pins the two equal. Two built-ins (Jace, Chandra) set their own.
+export const PERSONA_KNOB_DEFAULTS = Object.freeze({ grudge: 0.5, politics: 0.5 });
+
+const knob = (v, fallback) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
+};
+
+/** The threat knobs of any persona record (built-in, custom, or bare), defaults filled in. */
+export const personaKnobs = (persona) => ({
+  grudge: knob(persona?.grudge, PERSONA_KNOB_DEFAULTS.grudge),
+  politics: knob(persona?.politics, PERSONA_KNOB_DEFAULTS.politics)
+});
+
 /**
  * A persona with every field the roster promises, from whatever a card or
  * the editor supplied. Missing flavour falls back to neutral text rather than
@@ -223,6 +250,9 @@ export const normalizePersona = (raw = {}) => {
       lowLife: raw.taunts?.lowLife || ''
     },
     portrait: typeof raw.portrait === 'string' && raw.portrait.startsWith('data:image/') ? raw.portrait : null,
+    // 1F — the threat knobs, clamped to 0..1, at the roster defaults when the
+    // card says nothing.
+    ...personaKnobs(raw),
     custom: true
   };
 };
