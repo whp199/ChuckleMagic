@@ -32,7 +32,7 @@ import {
 } from '../abilities';
 import { applyMutations } from '../mutations';
 import { resolveScriptedItem } from '../resolution';
-import { computeStatics, hasLostAllAbilities } from '../statics';
+import { computeStatics, hasLostAllAbilities, effectiveStats } from '../statics';
 import { cardColors, canTarget } from '../targeting';
 import { getStats, hasKeyword, hasKeywordWithStatics, canDeclareAttacker } from '../../services/rules';
 import { validateAiAction } from '../../services/aiValidation';
@@ -40,6 +40,8 @@ import { generateDummyActions } from '../../services/dummyAi';
 import { applyAiAction } from '../aiExecutor';
 import { atomPolarity, POLARITY } from '../polarity';
 import { applyVanillaCreature, restorePrinted, isVanillaStamped } from '../vanilla';
+import { runStateBasedActions } from '../sba';
+import { sweepOrphanedEquipment, unattachReason } from '../equipment';
 import {
   sequencedTargetLegal, legalSequencedTargets, aiVanillaTarget, aiSequencedTargets, aiPolicyTargetsFor
 } from '../sequencedTargets';
@@ -232,7 +234,7 @@ describe('S19 — the +1 stamp, applied (two seats)', () => {
     expect(hasLostAllAbilities(computeStatics(s), elk)).toBe(false);
   });
 
-  it('a legendary commander turned into an Elk is still a legendary commander; Equipment on it stays attached; an elkified Equipment has no Equip', () => {
+  it('a legendary commander turned into an Elk is still a legendary commander; Equipment on it stays attached; an elkified Equipment has no Equip and detaches (CR 704.5p)', () => {
     const walker = oko('p_oko', 'player');
     const { plus1 } = abilitiesOf(walker);
     const cmd = creature('ai_cmd', 'ai', 'Kefka', 4, 4, {
@@ -246,11 +248,19 @@ describe('S19 — the +1 stamp, applied (two seats)', () => {
     expect(elk.typeLine).toBe('Legendary Creature — Elk');
     expect(elk.isCommander).toBe(true);
     expect(s1.aiBattlefield.find(c => c.instanceId === 'ai_boots').attachedTo).toBe('ai_cmd');
-    // Now the Equipment itself: attached stays, Equip is gone, its grant is gone.
+    // Now the Equipment itself: Equip is gone, its grant is gone, and it is
+    // NO LONGER ATTACHED. This pin used to assert `attachedTo === 'ai_cmd'`
+    // as the intended state, and the verifier of the first cut caught it: an
+    // Elk is neither an Aura, an Equipment nor a Fortification, so CR 704.5p
+    // unattaches it as a state-based action (an Equipment that is also a
+    // creature could not equip either, CR 301.5c) — and while it stayed, the
+    // legend rule and "for each Equipment attached to it" both counted it.
     const s2 = applyMutations(s1, toMutations(plus1, { controller: 'player', sourceCard: walker, targetId: 'ai_boots' }), 'player', {});
     const elkBoots = s2.aiBattlefield.find(c => c.instanceId === 'ai_boots');
     expect(elkBoots.typeLine).toBe('Creature — Elk');
-    expect(elkBoots.attachedTo).toBe('ai_cmd');
+    expect(elkBoots).not.toHaveProperty('attachedTo');
+    expect(elkBoots).not.toHaveProperty('attachedToName');
+    expect(log(s2)).toMatch(/\[Equipment\] "Swiftfoot Boots" detaches — it is neither an Aura, an Equipment nor a Fortification, so it can't be attached \(CR 704\.5p\)\./);
     expect(activatableAbilities(elkBoots)).toEqual([]);
     expect(hasKeywordWithStatics(elk, 'haste', computeStatics(s2))).toBe(false);
   });
@@ -557,5 +567,168 @@ describe('S19 — four seats', () => {
     expect(h.handled).toBe(true);
     expect(names(h.state.playerBattlefield)).toEqual(['Oko, Thief of Crowns', 'Food']);
     expect(log(h.state)).toMatch(/\[Fizzle\] "Oko, Thief of Crowns": no targets were chosen — no exchange, it does nothing\./);
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// The verifier's three findings on the first cut, pinned.
+// ---------------------------------------------------------------------------
+describe('S19 — an elkified Equipment is unattached as a state-based action (CR 704.5p, 301.5c)', () => {
+  const equipment = (id, owner, host, over = {}) => ({
+    instanceId: id, name: 'Bonesplitter', typeLine: 'Artifact — Equipment', owner, cmc: 1, counters: {}, tapped: false,
+    rulesText: 'Equipped creature gets +2/+0.\nEquip {1}', keywords: ['Equip'],
+    attachedTo: host.instanceId, attachedToName: host.name, ...over
+  });
+
+  it('two seats: the Elk leaves its host, the host loses the grant, the sweep names the rule; a second SBA pass is a no-op', () => {
+    const walker = oko('p_oko', 'player');
+    const { plus1 } = abilitiesOf(walker);
+    const host = creature('ai_host', 'ai', 'Host', 2, 2);
+    const s0 = twoSeat({ playerBattlefield: [walker], aiBattlefield: [host, equipment('ai_split', 'ai', host)] });
+    expect(effectiveStats(s0, s0.aiBattlefield[0])).toEqual({ power: 4, toughness: 2 });
+    const s1 = applyMutations(s0, toMutations(plus1, { controller: 'player', sourceCard: walker, targetId: 'ai_split' }), 'player', {});
+    const elk = s1.aiBattlefield.find(c => c.instanceId === 'ai_split');
+    expect(elk).toMatchObject({ typeLine: 'Creature — Elk', rulesText: '' });
+    expect(elk).not.toHaveProperty('attachedTo');
+    expect(elk).not.toHaveProperty('attachedToName');
+    expect(effectiveStats(s1, s1.aiBattlefield[0])).toEqual({ power: 2, toughness: 2 });
+    expect(log(s1)).toMatch(/"Bonesplitter" loses all abilities and becomes a green Elk creature/);
+    expect(log(s1)).toMatch(/\[Equipment\] "Bonesplitter" detaches — it is neither an Aura, an Equipment nor a Fortification, so it can't be attached \(CR 704\.5p\)\./);
+    // Already unattached: the sweep has nothing to say and returns the same state.
+    expect(sweepOrphanedEquipment(s1)).toBe(s1);
+    expect(runStateBasedActions(s1).aiBattlefield.find(c => c.instanceId === 'ai_split')).not.toHaveProperty('attachedTo');
+  });
+
+  it('the rule itself: an Equipment that is also a creature detaches unless it has reconfigure; a bestowed Aura creature and an Equipment on a live host stay', () => {
+    const host = creature('p_host', 'player', 'Host', 2, 2);
+    const hostIds = new Set(['p_host']);
+    expect(unattachReason(equipment('e1', 'player', host), hostIds)).toBeNull();
+    expect(unattachReason(equipment('e2', 'player', host, { typeLine: 'Artifact Creature — Equipment', power: '2', toughness: '2' }), hostIds))
+      .toBe("an Equipment that is also a creature can't equip (CR 301.5c)");
+    expect(unattachReason(equipment('e3', 'player', host, {
+      name: 'Lizard Blades', typeLine: 'Artifact Creature — Equipment Lizard', power: '1', toughness: '1',
+      rulesText: 'Double strike\nEquipped creature has double strike.\nReconfigure {2}', keywords: ['Double strike', 'Reconfigure']
+    }), hostIds)).toBeNull();
+    expect(unattachReason(equipment('e4', 'player', host, { typeLine: 'Enchantment Creature — Aura', rulesText: 'Bestow {2}{B}{B}', keywords: ['Bestow'] }), hostIds)).toBeNull();
+    expect(unattachReason(equipment('e5', 'player', host), new Set())).toBe('the creature it equipped left the battlefield');
+    expect(unattachReason(creature('c1', 'player', 'Loose', 1, 1), hostIds)).toBeNull();
+    // Through the sweep: the animated Equipment detaches and its log names the rule.
+    const s = twoSeat({ playerBattlefield: [host, equipment('e2', 'player', host, { typeLine: 'Artifact Creature — Equipment', power: '2', toughness: '2' })] });
+    const out = sweepOrphanedEquipment(s);
+    expect(out.playerBattlefield[1]).not.toHaveProperty('attachedTo');
+    expect(out.logHistory).toEqual(['[Equipment] "Bonesplitter" detaches — an Equipment that is also a creature can\'t equip (CR 301.5c).']);
+  });
+
+  it("four seats: ai2's Oko elkifies ai3's Equipment through the rung; it detaches on ai3's field and ai3's host loses the grant", () => {
+    const walker = oko('ai2_oko', 'ai2');
+    const { plus1 } = abilitiesOf(walker);
+    const host = creature('ai3_host', 'ai3', 'Host', 2, 2);
+    const s = fourSeat({ activePlayer: 'ai2', priorityPlayer: 'ai2',
+      ai2Battlefield: [walker], ai3Battlefield: [host, equipment('ai3_split', 'ai3', host)] });
+    const item = abilityItem(walker, plus1, 'ai2', { targetCardId: 'ai3_split' });
+    const r = resolveScriptedItem({ ...s, stack: [item] }, item, {});
+    expect(r.handled).toBe(true);
+    const elk = r.state.ai3Battlefield.find(c => c.instanceId === 'ai3_split');
+    expect(elk).toMatchObject({ typeLine: 'Creature — Elk', owner: 'ai3' });
+    expect(elk).not.toHaveProperty('attachedTo');
+    expect(effectiveStats(r.state, r.state.ai3Battlefield[0])).toEqual({ power: 2, toughness: 2 });
+    expect(log(r.state)).toMatch(/\[Equipment\] "Bonesplitter" detaches — it is neither an Aura, an Equipment nor a Fortification/);
+  });
+});
+
+describe('S19 — a granted keyword flag does not survive "loses all abilities"', () => {
+  it('a creature taken with haste (GAIN_CONTROL) and then elkified has no haste and is summoning sick; a grant AFTER the stamp still applies', () => {
+    const walker = oko('p_oko', 'player');
+    const { plus1 } = abilitiesOf(walker);
+    const s0 = twoSeat({ activePlayer: 'player', playerBattlefield: [walker],
+      aiBattlefield: [creature('ai_bear', 'ai', 'Their Bear', 2, 2, { keywords: [], rulesText: '' })] });
+    // Act of Treason: untap, haste, until end of turn.
+    const taken = applyMutations(s0, [{ type: 'GAIN_CONTROL', cardId: 'ai_bear', controller: 'player', untap: true, haste: true, duration: 'endOfTurn' }], 'player', {});
+    const bear = taken.playerBattlefield.find(c => c.instanceId === 'ai_bear');
+    expect(bear).toMatchObject({ haste: true, summoningSickness: false, controlUntilEndOfTurn: true });
+    expect(hasKeyword(bear, 'haste')).toBe(true);
+    expect(canDeclareAttacker(bear).ok).toBe(true);
+    // A pre-stamp grant, too: flying and protection from red until end of turn.
+    const pumped = applyMutations(taken, [{ type: 'GRANT_TEMP', cardIds: ['ai_bear'], tempPower: 1, tempToughness: 1, flags: ['flying'], protection: ['red'] }], 'player', {});
+    expect(pumped.playerBattlefield.find(c => c.instanceId === 'ai_bear')).toMatchObject({ flying: true, tempGrants: ['flying'], tempProtection: ['red'] });
+    // The stamp: every granted ability goes with the printed ones (all earlier timestamps).
+    const s1 = applyMutations(pumped, toMutations(plus1, { controller: 'player', sourceCard: walker, targetId: 'ai_bear' }), 'player', {});
+    const elk = s1.playerBattlefield.find(c => c.instanceId === 'ai_bear');
+    expect(elk.typeLine).toBe('Creature — Elk');
+    expect(elk).not.toHaveProperty('haste');
+    expect(elk).not.toHaveProperty('flying');
+    expect(elk).not.toHaveProperty('tempGrants');
+    expect(elk).not.toHaveProperty('tempProtection');
+    expect(hasKeyword(elk, 'haste')).toBe(false);
+    expect(hasKeywordWithStatics(elk, 'haste', computeStatics(s1))).toBe(false);
+    expect(hasKeyword(elk, 'flying')).toBe(false);
+    // Without the haste it is a creature that changed control this turn (CR 302.6).
+    expect(elk.summoningSickness).toBe(true);
+    expect(canDeclareAttacker(elk).ok).toBe(false);
+    expect(getStats(elk)).toEqual({ power: 4, toughness: 4 });   // the +1/+1 pump is not an ability and stays
+    expect(elk.controlUntilEndOfTurn).toBe(true);                 // the control effect itself is untouched
+    // A later grant has a later timestamp and applies to the Elk.
+    const s2 = applyMutations(s1, [{ type: 'GRANT_TEMP', cardIds: ['ai_bear'], flags: ['haste'] }], 'player', {});
+    const hasty = s2.playerBattlefield.find(c => c.instanceId === 'ai_bear');
+    expect(hasKeyword(hasty, 'haste')).toBe(true);
+    expect(canDeclareAttacker(hasty).ok).toBe(true);
+  });
+
+  it('a creature the controller has had all along keeps attacking after its granted haste is stripped: only the take is summoning sick', () => {
+    const walker = oko('p_oko', 'player');
+    const { plus1 } = abilitiesOf(walker);
+    const own = creature('ai_bear', 'ai', 'Their Bear', 2, 2, { haste: true, tempGrants: ['haste'] });
+    const s1 = applyMutations(twoSeat({ playerBattlefield: [walker], aiBattlefield: [own] }),
+      toMutations(plus1, { controller: 'player', sourceCard: walker, targetId: 'ai_bear' }), 'player', {});
+    const elk = s1.aiBattlefield[0];
+    expect(elk).not.toHaveProperty('haste');
+    expect(elk.summoningSickness).toBe(false);
+    expect(canDeclareAttacker(elk).ok).toBe(true);
+  });
+
+  it('four seats: ai3\'s creature taken by ai2 with haste, elkified by the human — no haste, summoning sick on ai2\'s field', () => {
+    const walker = oko('p_oko', 'player');
+    const { plus1 } = abilitiesOf(walker);
+    const s0 = fourSeat({ playerBattlefield: [walker], ai3Battlefield: [creature('ai3_bear', 'ai3', 'Bear', 2, 2)] });
+    const taken = applyMutations(s0, [{ type: 'GAIN_CONTROL', cardId: 'ai3_bear', controller: 'ai2', haste: true, duration: 'endOfTurn' }], 'ai2', {});
+    expect(taken.ai2Battlefield[0]).toMatchObject({ haste: true, summoningSickness: false });
+    const s1 = applyMutations(taken, toMutations(plus1, { controller: 'player', sourceCard: walker, targetId: 'ai3_bear' }), 'player', {});
+    const elk = s1.ai2Battlefield[0];
+    expect(elk).toMatchObject({ typeLine: 'Creature — Elk', owner: 'ai3', summoningSickness: true });
+    expect(elk).not.toHaveProperty('haste');
+    expect(hasKeyword(elk, 'haste')).toBe(false);
+  });
+});
+
+describe('S19 — the practice opponent\'s loyalty floor', () => {
+  const board = (loyalty) => twoSeat({
+    activePlayer: 'ai', priorityPlayer: 'ai', currentPhase: 'main1', landsPlayedThisTurn: 1,
+    aiBattlefield: [oko('ai_oko', 'ai', { counters: { loyalty } }), food('ai_food', 'ai')],
+    playerBattlefield: [creature('p_bear', 'player', 'Best', 3, 3, { isToken: true, typeLine: 'Token Creature — Bear', cmc: 0 })]
+  });
+
+  it('at exactly 5 loyalty the gainful −5 is held (it would kill Oko) and the +2 is taken; at 6 the −5 fires', () => {
+    const walker = oko('ai_oko', 'ai');
+    const { plus2, minus5 } = abilitiesOf(walker);
+    const atFive = generateDummyActions(board(5)).actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(atFive).toMatchObject({ cardId: 'ai_oko', abilityId: plus2.id });
+    expect(atFive).not.toHaveProperty('targetCardIds');
+    const atSix = generateDummyActions(board(6)).actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(atSix).toMatchObject({ cardId: 'ai_oko', abilityId: minus5.id, targetCardIds: ['ai_food', 'p_bear'] });
+    // Legality is not what holds it: the −5 at 5 loyalty is a legal activation.
+    expect(validateAiAction(board(5), { type: 'ACTIVATE_ABILITY', cardId: 'ai_oko', abilityId: minus5.id, targetCardIds: ['ai_food', 'p_bear'] }).ok).toBe(true);
+  });
+
+  it('four seats: the floor holds for a walker on the practice seat with two opponents to take from', () => {
+    const walker = oko('ai_oko', 'ai', { counters: { loyalty: 5 } });
+    const s = fourSeat({
+      activePlayer: 'ai', priorityPlayer: 'ai', landsPlayedThisTurn: 1,
+      aiBattlefield: [walker, food('ai_food', 'ai')],
+      ai3Battlefield: [creature('ai3_bear', 'ai3', 'Best', 3, 3, { isToken: true, typeLine: 'Token Creature — Bear', cmc: 0 })]
+    });
+    expect(aiSequencedTargets(s, 'ai', abilitiesOf(walker).minus5, walker)).toEqual(['ai_food', 'ai3_bear']);
+    const activate = generateDummyActions(s).actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(activate).toMatchObject({ cardId: 'ai_oko', abilityId: abilitiesOf(walker).plus2.id });
   });
 });

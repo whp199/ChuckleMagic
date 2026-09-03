@@ -8,6 +8,11 @@
 //     the move site; here as a safety sweep for stray token cards).
 //   - Orphaned auras follow their host to the graveyard (delegates to the
 //     0.2.1 sweepOrphanedAuras).
+//   - An Equipment whose host left, an Equipment that is also a creature, and
+//     an attached permanent that is no longer an Aura, Equipment or
+//     Fortification become unattached and stay (CR 704.5n, 301.5c, 704.5p —
+//     equipment.js `unattachReason`; 0.8.5 S19 for the last two, when Oko's
+//     +1 turned an attached Equipment into an Elk that stayed on its host).
 //   - The legend rule (CR 704.5j, 0.8.5 S19): a player who controls two or
 //     more legendary permanents with the same name keeps one; the rest go to
 //     their owners' graveyards (tokens cease to exist). The AI keeps by a

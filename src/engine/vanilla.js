@@ -24,10 +24,24 @@
 // graveyard, not a "creature card" a reanimation spell may see) and again on
 // entry (mutations.js freshOnEntry) for any path that skipped the funnel.
 //
-// Imports only seats.js, like temporary.js: mutations.js and events.js both
-// import this leaf.
+// Losing all abilities takes the granted ones too. Every ability the object
+// has when the stamp lands has an EARLIER timestamp than Oko's (CR 613.7), so
+// the keyword FLAGS a durational grant writes on the card — `card[kw] ===
+// true`, which hasKeyword reads: GRANT_TEMP's and an animation's `flags`,
+// recorded in `tempGrants`, and the bare `haste` GAIN_CONTROL writes for a
+// Threaten effect — are deleted here with the protection colours
+// (`tempProtection`), by the ONE vocabulary a grant can express
+// (GRANTABLE_KEYWORDS). A grant that lands AFTER the stamp writes its flag
+// afresh and applies, which is exactly layer 6's timestamp order. What is
+// still approximated: a static grant (an anthem, an Equipment's "has haste")
+// is derived at read time with no timestamp and survives, as it does under
+// the 0.7.21 transform Auras.
+//
+// Imports seats.js and the grant vocabulary from abilities.js, which reaches
+// neither mutations.js nor events.js (the two importers of this leaf).
 
 import { seatsOf, zoneKey } from './seats';
+import { GRANTABLE_KEYWORDS } from './abilities';
 
 const COLOR_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 const SUPERTYPES = ['Legendary', 'Snow', 'World'];
@@ -96,6 +110,16 @@ export const applyVanillaCreature = (card, { color, subtype, power, toughness })
     vanillaOf: record
   };
   SUPERSEDED_STAMPS.forEach(k => { delete next[k]; });
+  // The granted abilities go with the printed ones (the header says why).
+  // GAIN_CONTROL's haste arm also wrote `summoningSickness: false` for the
+  // creature it took (CR 302.6 read at the take): with the haste gone the
+  // creature is summoning sick under its controller again, and the control
+  // markers are what tell that take from a creature controlled all along.
+  const stolenWithHaste = next.haste === true && !!(next.controlUntilEndOfTurn || next.controlSourceId);
+  GRANTABLE_KEYWORDS.forEach(kw => { if (next[kw] === true) delete next[kw]; });
+  delete next.tempProtection;
+  delete next.tempGrants;
+  if (stolenWithHaste) next.summoningSickness = true;
   return next;
 };
 

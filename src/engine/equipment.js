@@ -14,12 +14,19 @@
 // Four-seat series, step 1D: the sweep walks every seat's battlefield and the
 // AI heuristic takes the seat it equips for (`'ai'` by default, as always).
 
-import { getStats } from '../services/rules';
+import { getStats, hasKeyword } from '../services/rules';
 import { seatsOf, zoneKey, allOf, labelFor } from './seats';
+import { isAura } from './auras';
 
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
 export const isEquipment = (card) => type(card).includes('equipment');
+// The third attaching type (CR 301.6). Nothing in this engine fortifies a
+// land yet, so a Fortification never carries `attachedTo`; it is named here so
+// the CR 704.5p sweep below does not treat it as a permanent that cannot be
+// attached the day one does.
+export const isFortification = (card) => type(card).includes('fortification');
+const isCreatureLine = (card) => /\bcreature\b/.test(type(card));
 
 // The bespoke "Equip {N}" cost parser that lived here was subsumed by the
 // 0.3.0 R1 ability compiler: equip is now an ordinary IR ability with
@@ -48,9 +55,44 @@ export const detachEquipment = (equipment) => {
 };
 
 /**
- * State-based fork vs auras: equipment whose host is gone DETACHES and
- * stays on the battlefield. Called from runStateBasedActions.
- * Returns the same state object when nothing changed.
+ * Why a permanent attached to an object must become unattached as a
+ * state-based action, or null when it may stay. Three rules, in the order
+ * the CR states them; every one of them keeps the permanent on the
+ * battlefield (the Aura rule, CR 704.5m, is the Aura sweep's):
+ *
+ *   - CR 704.5p — a permanent that is neither an Aura, an Equipment nor a
+ *     Fortification cannot be attached to anything. 0.8.5 S19: an Equipment
+ *     Oko's +1 turned into an Elk is "Creature — Elk", no longer an
+ *     Equipment, and it was staying on its host — counted as an attachment
+ *     by the legend rule and by "for each Equipment attached to it".
+ *   - CR 704.5n — an Equipment attached to an illegal or nonexistent
+ *     permanent becomes unattached (the 0.2.2 orphan sweep).
+ *   - CR 301.5c — an Equipment that is also a creature can't equip a
+ *     creature unless it has reconfigure. Read off the card's own type line,
+ *     which is where the crew and animation stamps write; a creature type a
+ *     static derives (March of the Machines) is not seen here, the same
+ *     approximation the rest of the attachment model makes.
+ *
+ * `hostIds` is every permanent on any battlefield.
+ */
+export const unattachReason = (card, hostIds) => {
+  if (!card?.attachedTo) return null;
+  if (isAura(card)) return null;
+  if (!isEquipment(card) && !isFortification(card)) {
+    return "it is neither an Aura, an Equipment nor a Fortification, so it can't be attached (CR 704.5p)";
+  }
+  if (!hostIds.has(card.attachedTo)) return 'the creature it equipped left the battlefield';
+  if (isEquipment(card) && isCreatureLine(card) && !hasKeyword(card, 'reconfigure')) {
+    return "an Equipment that is also a creature can't equip (CR 301.5c)";
+  }
+  return null;
+};
+
+/**
+ * State-based fork vs auras: an Equipment whose host is gone DETACHES and
+ * stays on the battlefield (CR 704.5n) — and so does any attached permanent
+ * `unattachReason` names (CR 704.5p, CR 301.5c). Called from
+ * runStateBasedActions. Returns the same state object when nothing changed.
  */
 export const sweepOrphanedEquipment = (state) => {
   const hostIds = new Set(allOf(state, 'Battlefield').map(c => c.instanceId));
@@ -59,16 +101,17 @@ export const sweepOrphanedEquipment = (state) => {
 
   seatsOf(state).forEach(side => {
     const fKey = zoneKey(side, 'Battlefield');
-    const orphans = (updated[fKey] || []).filter(c =>
-      isEquipment(c) && c.attachedTo && !hostIds.has(c.attachedTo));
-    if (orphans.length > 0) {
+    const detaching = (updated[fKey] || [])
+      .map(c => ({ card: c, why: unattachReason(c, hostIds) }))
+      .filter(d => d.why);
+    if (detaching.length > 0) {
       changed = true;
-      const orphanIds = new Set(orphans.map(o => o.instanceId));
+      const ids = new Set(detaching.map(d => d.card.instanceId));
       updated[fKey] = updated[fKey].map(c =>
-        orphanIds.has(c.instanceId) ? detachEquipment(c) : c);
+        ids.has(c.instanceId) ? detachEquipment(c) : c);
       updated.logHistory = [
         ...updated.logHistory,
-        ...orphans.map(o => `[Equipment] "${o.name}" detaches — the creature it equipped left the battlefield.`)
+        ...detaching.map(d => `[Equipment] "${d.card.name}" detaches — ${d.why}.`)
       ];
     }
   });

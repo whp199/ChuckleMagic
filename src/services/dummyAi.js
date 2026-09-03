@@ -131,6 +131,14 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       const value = abilityValue(ability);
       if (value === 0) return;
       if (ability.kind === 'loyalty' && !canActivateLoyalty(card).ok) return;
+      // 0.8.5 S19 — the loyalty floor. A minus ability that would leave the
+      // walker at 0 loyalty sends it to the graveyard (CR 704.5i), and this
+      // opponent keeps its walkers: the plus it can tick every turn from now
+      // on is worth more than any one-shot the values above can weigh, so a
+      // minus is only ever paid from loyalty that survives it. Paying exactly
+      // what the walker has is legal (the cost check below allows it); this is
+      // policy, not legality.
+      if (ability.kind === 'loyalty' && loyaltyOf(card) + (ability.costs[0]?.amount ?? 0) <= 0) return;
       const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
       if (!check.ok) return;
       // 0.7.0 P7 — crewing TAPS creatures that could have attacked instead, so
