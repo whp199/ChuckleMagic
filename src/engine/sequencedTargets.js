@@ -11,7 +11,9 @@
 // session, the AI validator, the compiled rung at resolution — asks the ONE
 // legality question below, so they cannot drift. Each target is bound by the
 // same rules a single target is: the spec's type and power, the side it
-// names, shroud / hexproof / protection through canTarget.
+// names, shroud / hexproof / protection through canTarget. Ward is a TAX,
+// not a legality question: the human's session charges it per target, so a
+// warded creature stays a legal candidate here.
 //
 // THE POLICY (both AI seats, and the AI-played human chair through the
 // mirror): the +1 turns the opponent's most valuable permanent into a 3/3 —
@@ -20,12 +22,17 @@
 // the Elk would improve (a vanilla 2/2, a Food). The −5 gives away the AI's
 // least valuable artifact or creature (a Food token is the classic) and takes
 // the most valuable creature with power 3 or less the opponents control, and
-// only when the trade is a gain.
+// only when the trade is a gain. A WARDED cross-side creature is WITHHELD
+// from both aims (`aiMayAim`): the AI's activation flow has no channel that
+// charges ward, and the engine's convention (resolution.js, the Demonic
+// Junker rung) is under-powered, never cheaty — the practice AI aims
+// elsewhere or holds. Own-side gives owe no ward (CR 702.21: it triggers on
+// an opponent's spell or ability only).
 
 import { findPermanent, opponentsOf, zoneKey } from './seats';
 import { computeStatics, staticsFor } from './statics';
 import { getStats } from '../services/rules';
-import { canTarget } from './targeting';
+import { canTarget, wardCost } from './targeting';
 import { sequencedTargetSpecs, triggerTargetSpec } from './abilities';
 
 const isCreature = (c) => /\bcreature\b/i.test(String(c?.typeLine || ''));
@@ -70,6 +77,16 @@ export const legalSequencedTargets = (state, spec, source, controller, staticsMa
 };
 
 /**
+ * May an AI seat aim at this candidate without a channel to pay ward? Its
+ * own permanents always (ward never triggers on its controller's abilities);
+ * an opponent's only when it has no ward, printed or granted. 0.8.5 S19
+ * (verifier): the first cut aimed the +1 and the −5's take at a warded
+ * creature and nothing charged it.
+ */
+export const aiMayAim = (card, seat, controller, staticsMap = null) =>
+  seat === controller || wardCost(card, staticsMap) === 0;
+
+/**
  * What a permanent is worth on its controller's side: a creature's power plus
  * its mana value, a noncreature's mana value, a bonus for having abilities,
  * a discount for being a token. The one scale both policies read.
@@ -81,8 +98,9 @@ export const permanentValue = (card, staticsMap = null) => {
 };
 
 /**
- * Oko's +1 for an AI seat: the opponents' permanent that loses the most by
- * becoming a vanilla 3/3, or null when every legal choice would be a gift.
+ * Oko's +1 for an AI seat: the opponents' unwarded permanent that loses the
+ * most by becoming a vanilla 3/3, or null when every legal choice would be a
+ * gift (or is warded).
  * A creature loses (its value − 3); a noncreature artifact loses its whole
  * function and hands its owner a 3/3 body, so it loses (value − 1). An Elk
  * already is one.
@@ -96,6 +114,7 @@ export const aiVanillaTarget = (state, seat, spec, source, staticsMap = null) =>
     for (const card of state[zoneKey(opp, 'Battlefield')] || []) {
       if (card.vanillaOf) continue;
       if (!sequencedTargetLegal(state, spec, card.instanceId, source, seat, statics)) continue;
+      if (!aiMayAim(card, opp, seat, statics)) continue;   // ward: withheld, not charged
       const gain = permanentValue(card, statics) - (isCreature(card) ? 3 : 1);
       if (gain > bestGain) { best = card; bestGain = gain; }
     }
@@ -105,8 +124,8 @@ export const aiVanillaTarget = (state, seat, spec, source, staticsMap = null) =>
 
 /**
  * Oko's −5 for an AI seat: `[give, take]` — the AI's least valuable legal
- * artifact or creature and the opponents' most valuable legal creature — or
- * null when there is no legal pair or the trade is not a gain.
+ * artifact or creature and the opponents' most valuable legal UNWARDED
+ * creature — or null when there is no such pair or the trade is not a gain.
  */
 export const aiSequencedTargets = (state, seat, ability, source, staticsMap = null) => {
   const specs = sequencedTargetSpecs(ability);
@@ -115,7 +134,8 @@ export const aiSequencedTargets = (state, seat, ability, source, staticsMap = nu
   const [giveSpec, takeSpec] = specs;
   const gives = legalSequencedTargets(state, giveSpec, source, seat, statics)
     .filter(({ card }) => card.instanceId !== source?.instanceId && !card.isCommander && (isArtifact(card) || isCreature(card)));
-  const takes = legalSequencedTargets(state, takeSpec, source, seat, statics);
+  const takes = legalSequencedTargets(state, takeSpec, source, seat, statics)
+    .filter(({ card, seat: at }) => aiMayAim(card, at, seat, statics));   // ward: withheld, not charged
   if (gives.length === 0 || takes.length === 0) return null;
   const give = gives.reduce((lo, x) => (permanentValue(x.card, statics) < permanentValue(lo.card, statics) ? x : lo));
   const take = takes.reduce((hi, x) => (permanentValue(x.card, statics) > permanentValue(hi.card, statics) ? x : hi));

@@ -32,7 +32,11 @@ export const enchantScope = (card) => {
   return m[1] === 'opponent' ? 'player' : m[1];
 };
 
-/** Legality of a host permanent for this aura's scope. */
+/** "an artifact" / "a creature" — the scope word with its article, for a log line. */
+const anOf = (scope) => `${/^[aeiou]/.test(String(scope)) ? 'an' : 'a'} ${scope}`;
+
+/** Legality of a host permanent for this aura's scope, read off the host's
+ *  OWN type line (see `sweepOrphanedAuras` for why not a derived one). */
 export const canEnchant = (aura, host) => {
   const scope = enchantScope(aura);
   if (!scope || scope === 'player') return false;
@@ -74,9 +78,26 @@ export const attachAuraOnResolve = (card, item, state) => {
 };
 
 /**
- * State-based cleanup (CR 704.5m): an aura attached to nothing, or to something
- * that is gone, goes to its OWNER's graveyard. Player-attached auras never
- * orphan this way. Returns the same state object when nothing changed.
+ * State-based cleanup (CR 704.5m): an aura attached to nothing, to something
+ * that is gone, or to a permanent it can no longer legally enchant goes to
+ * its OWNER's graveyard. Player-attached auras never orphan this way. Returns
+ * the same state object when nothing changed.
+ *
+ * 0.8.5 S19 (verifier) — the ILLEGAL-object arm is new. Oko's +1 turns an
+ * enchanted Sol Ring into a Creature — Elk that is no longer an artifact, and
+ * the Relic Bind on it ("Enchant artifact") stayed attached: this sweep asked
+ * only whether the host was still on a battlefield, never `canEnchant`. It
+ * asks now, through the ONE predicate the cast-time pick, the AI's aim and
+ * the validator already ask, so what was legal to attach stays attached until
+ * the host's own type line changes. That line is the card's OWN (`typeLine`),
+ * which is where a stamp — the Elk, a crewed Vehicle, an animated land — is
+ * written and where the attach-time check reads; a line a static DERIVES
+ * (`typeLineOverride`: a transform Aura's "is a colorless land") is not
+ * consulted, so a transform Aura is not binned by its own effect and an Aura
+ * on a host a static animates is judged exactly as it was when it attached.
+ * `enchantScope` reads the type word only ("Enchant artifact an opponent
+ * controls" is `artifact`): a controller clause is not re-checked here, as it
+ * is not at attach time.
  *
  * 0.7.0 P3 — "attached to nothing" is new here, and the omission was load-
  * bearing in the wrong direction. The filter required `c.attachedTo` to be SET,
@@ -91,23 +112,37 @@ export const attachAuraOnResolve = (card, item, state) => {
  * attachment step at all: reanimation, a scenario load, an enactor mutation.
  */
 export const sweepOrphanedAuras = (state) => {
-  const hostIds = new Set(allOf(state, 'Battlefield').map(c => c.instanceId));
+  const hosts = new Map(allOf(state, 'Battlefield').map(c => [c.instanceId, c]));
+  // Why an Aura goes, or null while it is legally attached — the one question
+  // the filter and the log line below both ask.
+  const orphanReason = (c) => {
+    if (!isAura(c)) return null;
+    // 0.8.4 S18 — a Curse whose player had protection from everything
+    // when it resolved never attached (attachAuraOnResolve says so on the
+    // card): it is attached to nothing, and goes.
+    if (c.attachRefused === 'protection') return 'the player it would enchant has protection from everything';
+    if (c.attachRefused) return 'it is not attached to anything';
+    // An "Enchant player" aura is attached to a player and never orphans.
+    if (c.attachedToPlayer) return null;
+    if (enchantScope(c) === 'player') return null;
+    if (!c.attachedTo) return 'it is not attached to anything';   // CR 704.5m
+    const host = hosts.get(c.attachedTo);
+    if (!host) return 'the permanent it enchanted left the battlefield';
+    // CR 704.5m, the illegal-object arm (header): the host is on a
+    // battlefield but is no longer what this Aura can enchant.
+    if (!canEnchant(c, host)) return `"${host.name}" is no longer ${anOf(enchantScope(c))} it can enchant (CR 704.5m)`;
+    return null;
+  };
   let changed = false;
   const updated = { ...state };
 
   seatsOf(state).forEach(side => {
     const fKey = zoneKey(side, 'Battlefield');
+    const whys = new Map();
     const orphans = (updated[fKey] || []).filter(c => {
-      if (!isAura(c)) return false;
-      // 0.8.4 S18 — a Curse whose player had protection from everything
-      // when it resolved never attached (attachAuraOnResolve says so on the
-      // card): it is attached to nothing, and goes.
-      if (c.attachRefused) return true;
-      // An "Enchant player" aura is attached to a player and never orphans.
-      if (c.attachedToPlayer) return false;
-      if (enchantScope(c) === 'player') return false;
-      if (!c.attachedTo) return true;          // attached to nothing (CR 704.5m)
-      return !hostIds.has(c.attachedTo);       // host has left
+      const why = orphanReason(c);
+      if (why) whys.set(c, why);
+      return !!why;
     });
     if (orphans.length > 0) {
       changed = true;
@@ -132,9 +167,7 @@ export const sweepOrphanedAuras = (state) => {
       updated.logHistory = [
         ...updated.logHistory,
         ...orphans.map(o => {
-          const why = o.attachRefused === 'protection'
-            ? 'the player it would enchant has protection from everything'
-            : o.attachedTo ? 'the permanent it enchanted left the battlefield' : 'it is not attached to anything';
+          const why = whys.get(o);
           return o.isToken
             ? `[Aura] Token "${o.name}" ceases to exist — ${why}.`
             : `[Aura] "${o.name}" is put into the graveyard — ${why}.`;

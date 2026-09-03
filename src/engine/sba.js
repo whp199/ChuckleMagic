@@ -6,8 +6,11 @@
 //     `dies` event fires for Blood Artist-class observers).
 //   - Tokens that leave the battlefield cease to exist (already handled at
 //     the move site; here as a safety sweep for stray token cards).
-//   - Orphaned auras follow their host to the graveyard (delegates to the
-//     0.2.1 sweepOrphanedAuras).
+//   - Orphaned auras follow their host to the graveyard, and an Aura whose
+//     host is no longer something it can enchant goes there too (CR 704.5m,
+//     both arms — the 0.2.1 sweepOrphanedAuras; the illegal-object arm is
+//     0.8.5 S19, when Oko's +1 turned an enchanted Sol Ring into an Elk and
+//     the "Enchant artifact" Aura on it stayed).
 //   - An Equipment whose host left, an Equipment that is also a creature, and
 //     an attached permanent that is no longer an Aura, Equipment or
 //     Fortification become unattached and stay (CR 704.5n, 301.5c, 704.5p —

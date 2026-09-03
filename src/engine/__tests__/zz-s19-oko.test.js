@@ -33,7 +33,7 @@ import {
 import { applyMutations } from '../mutations';
 import { resolveScriptedItem } from '../resolution';
 import { computeStatics, hasLostAllAbilities, effectiveStats } from '../statics';
-import { cardColors, canTarget } from '../targeting';
+import { cardColors, canTarget, wardCost } from '../targeting';
 import { getStats, hasKeyword, hasKeywordWithStatics, canDeclareAttacker } from '../../services/rules';
 import { validateAiAction } from '../../services/aiValidation';
 import { generateDummyActions } from '../../services/dummyAi';
@@ -43,8 +43,9 @@ import { applyVanillaCreature, restorePrinted, isVanillaStamped } from '../vanil
 import { runStateBasedActions } from '../sba';
 import { sweepOrphanedEquipment, unattachReason } from '../equipment';
 import {
-  sequencedTargetLegal, legalSequencedTargets, aiVanillaTarget, aiSequencedTargets, aiPolicyTargetsFor
+  sequencedTargetLegal, legalSequencedTargets, aiVanillaTarget, aiSequencedTargets, aiPolicyTargetsFor, aiMayAim
 } from '../sequencedTargets';
+import { sweepOrphanedAuras } from '../auras';
 
 const OKO_TEXT = '+2: Create a Food token. (It\'s an artifact with "{2}, {T}, Sacrifice this token: You gain 3 life.")\n' +
   '+1: Target artifact or creature loses all abilities and becomes a green Elk creature with base power and toughness 3/3.\n' +
@@ -730,5 +731,176 @@ describe('S19 — the practice opponent\'s loyalty floor', () => {
     expect(aiSequencedTargets(s, 'ai', abilitiesOf(walker).minus5, walker)).toEqual(['ai_food', 'ai3_bear']);
     const activate = generateDummyActions(s).actions.find(a => a.type === 'ACTIVATE_ABILITY');
     expect(activate).toMatchObject({ cardId: 'ai_oko', abilityId: abilitiesOf(walker).plus2.id });
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// The second verifier's two findings, pinned.
+// ---------------------------------------------------------------------------
+
+describe('S19 — an Aura whose host is no longer what it enchants goes to the graveyard (CR 704.5m)', () => {
+  // Relic Bind and Rancor: the printings in .scryfall-cache / Scryfall.
+  const RELIC_BIND_TEXT = 'Enchant artifact an opponent controls\nWhenever enchanted artifact becomes tapped, choose one —\n' +
+    '• This Aura deals 1 damage to target player or planeswalker.\n• Target player gains 1 life.';
+  const RANCOR_TEXT = "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\n" +
+    "When this Aura is put into a graveyard from the battlefield, return it to its owner's hand.";
+  const aura = (id, owner, name, host, text, over = {}) => ({
+    instanceId: id, name, typeLine: 'Enchantment — Aura', rulesText: text, keywords: ['Enchant'],
+    manaCost: '{2}{U}', cmc: 3, owner, counters: {}, tapped: false, attachedTo: host.instanceId, attachedToName: host.name, ...over
+  });
+  const relicBind = (id, owner, host) => aura(id, owner, 'Relic Bind', host, RELIC_BIND_TEXT);
+  const rancor = (id, owner, host) => aura(id, owner, 'Rancor', host, RANCOR_TEXT, { manaCost: '{G}', cmc: 1 });
+  const RELIC_LINE = /\[Aura\] "Relic Bind" is put into the graveyard — "Sol Ring" is no longer an artifact it can enchant \(CR 704\.5m\)\./;
+
+  it("two seats: the human's Relic Bind on the AI's Sol Ring is binned when the Ring becomes an Elk; Rancor on an elkified bear stays and still pumps", () => {
+    const walker = oko('p_oko', 'player');
+    const { plus1 } = abilitiesOf(walker);
+    const ring = solRing('ai_ring', 'ai');
+    const bear = creature('ai_bear', 'ai', 'Bear', 2, 2, { rulesText: 'Trample', keywords: ['Trample'] });
+    const s0 = twoSeat({ playerBattlefield: [walker, relicBind('p_bind', 'player', ring)], aiBattlefield: [ring, bear, rancor('ai_rancor', 'ai', bear)] });
+    expect(sweepOrphanedAuras(s0)).toBe(s0);   // both legally attached: the sweep has nothing to say
+    const s1 = applyMutations(s0, toMutations(plus1, { controller: 'player', sourceCard: walker, targetId: 'ai_ring' }), 'player', {});
+    expect(find(s1, 'ai_ring')).toMatchObject({ typeLine: 'Creature — Elk' });
+    // The Aura went to ITS OWNER's graveyard (the human's), unattached, and the log names the rule.
+    expect(names(s1.playerBattlefield)).toEqual(['Oko, Thief of Crowns']);
+    expect(names(s1.playerGraveyard)).toEqual(['Relic Bind']);
+    expect(s1.playerGraveyard[0]).not.toHaveProperty('attachedTo');
+    expect(s1.playerGraveyard[0]).not.toHaveProperty('attachedToName');
+    expect(log(s1)).toMatch(RELIC_LINE);
+    expect(sweepOrphanedAuras(s1)).toBe(s1);   // a second pass is a no-op
+    // Rancor's host is a creature still: it stays, and the Elk is a 5/3 under it.
+    const s2 = applyMutations(s1, toMutations(plus1, { controller: 'player', sourceCard: walker, targetId: 'ai_bear' }), 'player', {});
+    expect(find(s2, 'ai_bear')).toMatchObject({ typeLine: 'Creature — Elk' });
+    expect(find(s2, 'ai_rancor')).toMatchObject({ attachedTo: 'ai_bear' });
+    expect(effectiveStats(s2, find(s2, 'ai_bear'))).toEqual({ power: 5, toughness: 3 });
+    expect(names(s2.aiGraveyard)).toEqual([]);
+    expect(log(s2)).not.toMatch(/"Rancor" is put into the graveyard/);
+  });
+
+  it('the rule itself, through the sweep: "Enchant permanent" stays on an Elk, "Enchant creature" leaves a Vehicle whose crew ended, a Curse never orphans, a token Aura ceases to exist', () => {
+    const elk = creature('ai_elk', 'ai', 'Sol Ring', 3, 3, { typeLine: 'Creature — Elk' });
+    // Smuggler's Copter between crews: its OWN type line is the printed one again.
+    const copter = { instanceId: 'ai_copter', name: "Smuggler's Copter", typeLine: 'Artifact — Vehicle', owner: 'ai', cmc: 2, counters: {}, tapped: false,
+      rulesText: 'Flying\nWhenever this Vehicle attacks or blocks, you may draw a card. If you do, discard a card.\nCrew 1', keywords: ['Flying', 'Crew'] };
+    const s = twoSeat({
+      aiBattlefield: [elk, copter],
+      playerBattlefield: [
+        aura('p_perm', 'player', 'Blanchwood Armor', elk, 'Enchant permanent\nEnchanted permanent gets +1/+1.'),
+        aura('p_flight', 'player', 'Flight', copter, 'Enchant creature\nEnchanted creature has flying.'),
+        { ...aura('p_curse', 'player', 'Curse of Opulence', elk, 'Enchant player\n…'), attachedTo: undefined, attachedToName: 'AI', attachedToPlayer: 'ai' },
+        aura('p_token', 'player', 'Relic Bind', elk, RELIC_BIND_TEXT, { isToken: true, typeLine: 'Token Enchantment — Aura' })
+      ]
+    });
+    const out = sweepOrphanedAuras(s);
+    expect(names(out.playerBattlefield)).toEqual(['Blanchwood Armor', 'Curse of Opulence']);
+    expect(names(out.playerGraveyard)).toEqual(['Flight']);   // the token reached no pile (CR 704.5d)
+    expect(out.logHistory).toEqual([
+      '[Aura] "Flight" is put into the graveyard — "Smuggler\'s Copter" is no longer a creature it can enchant (CR 704.5m).',
+      '[Aura] Token "Relic Bind" ceases to exist — "Sol Ring" is no longer an artifact it can enchant (CR 704.5m).'
+    ]);
+    expect(sweepOrphanedAuras(out)).toBe(out);
+  });
+
+  it("four seats: ai3's Relic Bind on ai2's Sol Ring — the human's +1 through the rung bins it into ai3's graveyard", () => {
+    const walker = oko('p_oko', 'player');
+    const { plus1 } = abilitiesOf(walker);
+    const ring = solRing('ai2_ring', 'ai2');
+    const s = fourSeat({ playerBattlefield: [walker], ai2Battlefield: [ring], ai3Battlefield: [relicBind('ai3_aura', 'ai3', ring)] });
+    const item = abilityItem(walker, plus1, 'player', { targetCardId: 'ai2_ring' });
+    const r = resolveScriptedItem({ ...s, stack: [item] }, item, {});
+    expect(r.handled).toBe(true);
+    expect(find(r.state, 'ai2_ring')).toMatchObject({ typeLine: 'Creature — Elk', owner: 'ai2' });
+    expect(names(r.state.ai3Battlefield)).toEqual([]);
+    expect(names(r.state.ai3Graveyard)).toEqual(['Relic Bind']);
+    expect(r.state.ai3Graveyard[0]).not.toHaveProperty('attachedTo');
+    expect(names(r.state.ai2Graveyard)).toEqual([]);
+    expect(log(r.state)).toMatch(RELIC_LINE);
+  });
+});
+
+describe("S19 — a warded creature is withheld from the practice AI's aims (ward is a tax it has no channel to pay)", () => {
+  const warded = (id, owner, name, p, t, over = {}) =>
+    creature(id, owner, name, p, t, { rulesText: 'Ward {2}\nDeathtouch', keywords: ['Ward', 'Deathtouch'], ...over });
+  const unwarded = (id, owner, name, p, t) => creature(id, owner, name, p, t, { rulesText: 'Trample', keywords: ['Trample'] });
+
+  it('two seats: the +1 is not aimed at a warded Titan (the +2 is proposed instead), goes to an unwarded creature beside it, and a GRANTED ward counts', () => {
+    const walker = oko('ai_oko', 'ai');
+    const { plus2, plus1 } = abilitiesOf(walker);
+    const spec = triggerTargetSpec(plus1);
+    const titan = warded('p_titan', 'player', 'Grave Titan', 6, 6);
+    const s = twoSeat({ activePlayer: 'ai', priorityPlayer: 'ai', landsPlayedThisTurn: 1, aiBattlefield: [walker], playerBattlefield: [titan] });
+    // A legal target — the human's session charges the {2} — that the AI may not aim at.
+    expect(sequencedTargetLegal(s, spec, 'p_titan', walker, 'ai')).toBe(true);
+    expect(aiMayAim(titan, 'player', 'ai', computeStatics(s))).toBe(false);
+    expect(aiMayAim(titan, 'ai', 'ai', computeStatics(s))).toBe(true);   // its own: ward never triggers on its controller
+    expect(aiVanillaTarget(s, 'ai', spec, walker)).toBeNull();
+    expect(aiPolicyTargetsFor(s, 'ai', plus1, walker)).toBeNull();
+    const activate = generateDummyActions(s).actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(activate).toMatchObject({ cardId: 'ai_oko', abilityId: plus2.id });
+    expect(activate).not.toHaveProperty('targetCardId');
+    // An unwarded, less valuable creature beside it: the +1 goes there, through the whole proposal.
+    const withBear = { ...s, playerBattlefield: [titan, unwarded('p_bear', 'player', 'Bear', 3, 3)] };
+    expect(aiVanillaTarget(withBear, 'ai', spec, walker)).toBe('p_bear');
+    expect(generateDummyActions(withBear).actions.find(a => a.type === 'ACTIVATE_ABILITY')).toMatchObject({ abilityId: plus1.id, targetCardId: 'p_bear' });
+    // Winged Boots' ward {4} arrives through the statics layer (0.7.0 P6): the Giant is withheld, the Boots themselves are the aim.
+    const giant = creature('p_giant', 'player', 'Giant', 6, 6, { rulesText: 'Deathtouch', keywords: ['Deathtouch'] });
+    const boots = { instanceId: 'p_boots', name: 'Winged Boots', typeLine: 'Artifact — Equipment', owner: 'player', manaCost: '{1}{U}', cmc: 2, counters: {}, tapped: false,
+      rulesText: 'Equipped creature has flying and ward {4}. (Whenever equipped creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {4}.)\nEquip {1}',
+      keywords: ['Equip'], attachedTo: 'p_giant', attachedToName: 'Giant' };
+    const granted = { ...s, playerBattlefield: [giant, boots] };
+    expect(wardCost(giant, computeStatics(granted))).toBe(4);
+    expect(aiVanillaTarget(granted, 'ai', spec, walker)).toBe('p_boots');
+  });
+
+  it('the −5 never takes a warded creature: held when it is the only take, the unwarded one taken beside it; a warded OWN creature is still a give', () => {
+    const walker = oko('ai_oko', 'ai');
+    const { plus2, minus5 } = abilitiesOf(walker);
+    const [giveSpec, takeSpec] = sequencedTargetSpecs(minus5);
+    const wardedBear = warded('p_wbear', 'player', 'Warded Bear', 3, 3);
+    const s = twoSeat({ activePlayer: 'ai', priorityPlayer: 'ai', landsPlayedThisTurn: 1,
+      aiBattlefield: [walker, food('ai_food', 'ai'), warded('ai_wall', 'ai', 'Warded Wall', 0, 4)],
+      playerBattlefield: [wardedBear] });
+    // Legal per spec — the human would be charged — but not for the AI: held, and the +2 is proposed.
+    expect(legalSequencedTargets(s, takeSpec, walker, 'ai').map(x => x.card.instanceId)).toEqual(['p_wbear']);
+    expect(aiSequencedTargets(s, 'ai', minus5, walker)).toBeNull();
+    expect(aiPolicyTargetsFor(s, 'ai', minus5, walker)).toBeNull();
+    expect(generateDummyActions(s).actions.find(a => a.type === 'ACTIVATE_ABILITY')).toMatchObject({ abilityId: plus2.id });
+    // An unwarded 2/2 with abilities beside the warded 3/3: the 2/2 is taken, the 3/3 left alone.
+    const both = { ...s, playerBattlefield: [wardedBear, unwarded('p_bear', 'player', 'Bear', 2, 2)] };
+    expect(aiSequencedTargets(both, 'ai', minus5, walker)).toEqual(['ai_food', 'p_bear']);
+    // (The proposal itself ranks the aimed +1 at the same bear above the aimed −5 — pickAbility's
+    // plus-over-minus order, not a ward matter; whichever it proposes, the warded bear is not in it.)
+    const proposed = generateDummyActions(both).actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(proposed).toMatchObject({ cardId: 'ai_oko' });
+    expect([proposed.targetCardId, ...(proposed.targetCardIds || [])]).not.toContain('p_wbear');
+    // Own side owes no ward: the warded Wall is a legal give, and IS the give once the Food is gone.
+    expect(legalSequencedTargets(both, giveSpec, walker, 'ai').map(x => x.card.instanceId)).toEqual(['ai_food', 'ai_wall']);
+    const noFood = { ...both, aiBattlefield: [walker, both.aiBattlefield[2]] };
+    expect(aiSequencedTargets(noFood, 'ai', minus5, walker)).toEqual(['ai_wall', 'p_bear']);
+  });
+
+  it("four seats: ai2's policy passes over ai3's warded bear for ai's unwarded one on both aims, and the rung's policy arm agrees", () => {
+    const walker = oko('ai2_oko', 'ai2');
+    const { plus1, minus5 } = abilitiesOf(walker);
+    const s = fourSeat({ activePlayer: 'ai2', priorityPlayer: 'ai2',
+      ai2Battlefield: [walker, food('ai2_food', 'ai2')],
+      ai3Battlefield: [warded('ai3_wbear', 'ai3', 'Warded Bear', 3, 3)],
+      aiBattlefield: [unwarded('ai_bear', 'ai', 'AI Bear', 2, 2)] });
+    expect(aiVanillaTarget(s, 'ai2', triggerTargetSpec(plus1), walker)).toBe('ai_bear');
+    expect(aiSequencedTargets(s, 'ai2', minus5, walker)).toEqual(['ai2_food', 'ai_bear']);
+    // The rung's policy arm, for an AI seat's item that carries no ids.
+    const item = abilityItem(walker, minus5, 'ai2');
+    const r = resolveScriptedItem({ ...s, stack: [item] }, item, {});
+    expect(r.handled).toBe(true);
+    expect(names(r.state.ai2Battlefield)).toEqual(['Oko, Thief of Crowns', 'AI Bear']);
+    expect(names(r.state.aiBattlefield)).toEqual(['Food']);
+    expect(names(r.state.ai3Battlefield)).toEqual(['Warded Bear']);
+    // Only the warded bear to take: the policy arm holds — nothing moves, nothing is charged.
+    const only = { ...s, aiBattlefield: [] };
+    const h = resolveScriptedItem({ ...only, stack: [item] }, item, {});
+    expect(h.handled).toBe(true);
+    expect(names(h.state.ai3Battlefield)).toEqual(['Warded Bear']);
+    expect(names(h.state.ai2Battlefield)).toEqual(['Oko, Thief of Crowns', 'Food']);
   });
 });
