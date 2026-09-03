@@ -2715,6 +2715,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       //
       // The log line reads the PLACED card, never `enterTapped` — the request
       // is what we asked for, the card is what happened.
+      // 0.8.5 — the stack is settled BEFORE the lands enter. Step 4 below used
+      // to overwrite `updated.stack` with the snapshot taken when the search
+      // opened (`newStack`, the searching ability already popped) AFTER the
+      // entry funnel had run — so every trigger a fetched land pushed (a
+      // landfall trigger, a fetched land's own ETB) was wiped off the stack.
+      // Reported: Sakura-Tribe Elder fetched an Island, Tireless Provisioner's
+      // landfall trigger was logged as pushed and never resolved. Seeding the
+      // stack first lets the funnel push on top of it, which is the order the
+      // rules give (CR 603.3: triggers are put on the stack the next time a
+      // player would receive priority, above what is already there).
+      updated = { ...updated, stack: librarySearch.newStack || prev.stack };
       battlefieldLands.forEach(land => {
         const handoff = logs.splice(0, logs.length);
         updated = enterBattlefield(
@@ -2821,8 +2832,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logs.push(`[Stack Resolve] "${card.name}" resolves and is removed from the Stack.`);
       }
 
-      // 4. Update the stack (already popped in resolveTopStackItem)
-      updated.stack = librarySearch.newStack || prev.stack;
+      // 4. The stack was seeded before the lands entered (above); anything the
+      // entry funnel pushed on top of it stays there.
 
       // 5. Landfall is fired by `enterBattlefield` itself, once per land, now
       // that the placement above goes through the funnel — firing it again
