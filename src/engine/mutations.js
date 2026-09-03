@@ -11,6 +11,9 @@ import { computeStatics, effectiveStats } from './statics';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft } from './events';
 import { runStateBasedActions } from './sba';
+// 2D — "you win the game" / "loses the game" at a table of N seats (the
+// import is reachable through sba.js already; the cycle is function-body only).
+import { resolveGameEffect } from './elimination';
 import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
 import { ownerOf } from './ownership';
 // Four-seat series, step 1A — every zone is reached through the seat
@@ -20,7 +23,7 @@ import { ownerOf } from './ownership';
 // replaced read anything that was not 'player' as the AI's), `seatIsAi` /
 // `seatIsHuman` for "who decides" (PROJECT_STATE §2aj rule 1 — never
 // `=== 'player'`), `labelFor` for the log token (the same string).
-import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf } from './seats';
+import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated } from './seats';
 // The pure two-seat helper, kept only as the fallback of the two "the one
 // opponent" rows below until wave 3 replaces them with a chooser.
 import { opponentOf } from './priorityCore';
@@ -1266,6 +1269,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             if (!normalizedTypeLine) normalizedTypeLine = predefined.typeLine;
           }
           const destController = asSeat(tokenController || controller, 'ai');
+          // 2D / CR 800.4a's sub-rule on objects for a departed player: no
+          // object is created for a seat that has left the game — "each
+          // opponent creates", a Forbidden Orchard Spirit, an enactor's
+          // token for a dead seat all create nothing, out loud.
+          if (isEliminated(updated, destController)) {
+            logs.push(`${labelFor(destController)} has left the game — no "${name || 'Token'}" token is created.`);
+            break;
+          }
           const count = amount !== undefined ? amount : 1;
           const fieldKey = zoneKey(destController, 'Battlefield');
 
@@ -1523,21 +1534,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'WIN_GAME':
         case 'LOSE_GAME': {
           if (updated.gameOver) break;
-          // wave-2 2D: a seat that loses LEAVES the game (CR 800.4a) and the
-          // game ends only when one seat remains. Until elimination lands
-          // this is the two-seat reading — the one other seat is the winner
-          // or the loser — with the named seat read through the vocabulary.
+          // 2D — a win ends the game for the table (CR 104.1); a seat that
+          // loses LEAVES the game (CR 800.4a) and the game ends only when one
+          // seat remains. elimination.js writes the record (today's shape
+          // plus `standings`) or the departure, and the two lines — at two
+          // players byte-identical to S18's; the named seat is read through
+          // the vocabulary here, as every other mutation reads its seat.
           const named = asSeat((mut.type === 'WIN_GAME' ? mut.winner : mut.loser) || controller, 'player');
-          const other = opponentsOf(updated, named)[0] || opponentOf(named);
-          const winner = mut.type === 'WIN_GAME' ? named : other;
-          const loser = mut.type === 'WIN_GAME' ? other : named;
-          const source = mut.sourceName ? `"${mut.sourceName}"` : 'an effect';
-          const detail = mut.type === 'WIN_GAME'
-            ? `${source}: ${labelFor(winner)} wins the game.`
-            : `${source}: ${labelFor(loser)} loses the game.`;
-          updated.gameOver = { over: true, winner, reason: 'effect', detail };
-          logs.push(`[Game] ${detail}`);
-          logs.push(`=== GAME OVER: ${labelFor(winner)} wins (effect) ===`);
+          const currentLogs = logs.splice(0, logs.length);
+          updated = resolveGameEffect({ ...updated, logHistory: currentLogs },
+            { type: mut.type, seat: named, sourceName: mut.sourceName }, ctx);
+          logs.push(...updated.logHistory);
+          updated = { ...updated, logHistory: [] };
           break;
         }
 
@@ -3337,7 +3345,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     // ahead of the graveyard branch, which would bin a phantom. This is one
     // of the disposal sites the 0.7.9 X6 comment names; every other one
     // reads `isCopy` the same way.
-    const asToken = isPermanentCard(resolvingCard)
+    // 2D — a copy whose controller left the game mid-resolution ceases to
+    // exist (CR 800.4a: its non-card stack objects cease; the 800.4 sub-rule
+    // on objects: nothing is created for a departed player).
+    const asToken = isPermanentCard(resolvingCard) && !isEliminated(updated, asSeat(controller, 'player'))
       ? tokenCopySpec(resolvingCard, { controller, amount: 1 }) : null;
     if (asToken) {
       // An AURA copy's attachment — stamped by attachAuraOnResolve in the
@@ -3368,7 +3379,28 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       logs.push(`The copy of "${resolvingCard.name}" resolves and ceases to exist.`);
     }
   } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId)) {
-    if (isPermanentCard(resolvingCard)) {
+    // 2D / CR 800.4a — a seat that LEFT THE GAME while this spell resolved
+    // (its own "you lose the game", a "target player loses the game" aimed
+    // at the card's owner) took its cards with it, and a spell it controlled
+    // but did not own is exiled to that owner (elimination.js, clause 4).
+    // The card is not on the stack any more when the departure runs — the
+    // applier holds it here — so the departure cannot reach it and this
+    // disposal reads the record instead: nothing is put into a departed
+    // seat's zones and nothing enters a battlefield for it (the verifier's
+    // find: a Glorious End of the loser's landed back in its graveyard, a
+    // Demonic Pact entered under it). No `cardsExiled` event, as the
+    // departure's own exiles fire none.
+    const owner = ownerOf(resolvingCard, controller);
+    const caster = asSeat(controller, 'player');
+    if (isEliminated(updated, owner)) {
+      logs.push(`"${resolvingCard.name}" leaves the game with ${labelFor(owner)} — it is put nowhere.`);
+    } else if (isEliminated(updated, caster)) {
+      const exKey = zoneKey(owner, 'Exile');
+      const exiled = { ...resolvingCard };
+      delete exiled.castPermission;
+      updated[exKey] = [...(updated[exKey] || []), exiled];
+      logs.push(`"${resolvingCard.name}" is exiled to ${labelFor(owner)}'s exile — ${labelFor(caster)} controlled it and has left the game.`);
+    } else if (isPermanentCard(resolvingCard)) {
       const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
       // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
       updated = enterBattlefield(withLogs, resolvingCard, controller, { ...ctx, castEntry: true });

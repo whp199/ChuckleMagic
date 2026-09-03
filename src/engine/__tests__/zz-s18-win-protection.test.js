@@ -89,7 +89,10 @@ describe('S18 — winning the game', () => {
     const muts = toMutations(trig, { controller: 'player', sourceCard: tyrant, state: enough });
     expect(muts).toEqual([{ type: 'WIN_GAME', winner: 'player', sourceName: 'Hellkite Tyrant' }]);
     const after = applyMutations(enough, muts, 'player', ctx);
-    expect(after.gameOver).toEqual({ over: true, winner: 'player', reason: 'effect', detail: '"Hellkite Tyrant": PLAYER wins the game.' });
+    // 2D: the record carries `standings` like every other game-over record
+    // (additive; the four old fields are byte-identical).
+    expect(after.gameOver).toEqual({ over: true, winner: 'player', reason: 'effect', detail: '"Hellkite Tyrant": PLAYER wins the game.', standings: expect.any(Array) });
+    expect(after.gameOver.standings.map(r => [r.seat, r.place])).toEqual([['player', 1], ['ai', 2]]);
     expect(log(after)).toMatch(/=== GAME OVER: PLAYER wins \(effect\) ===/);
     // through the event bus, on the controller's upkeep
     const fired = emitEvent(enough, { type: 'upkeep', controller: 'player' }, ctx);
