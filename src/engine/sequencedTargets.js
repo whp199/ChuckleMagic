@@ -1,0 +1,146 @@
+// 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
+// order (Oko, Thief of Crowns' −5: "target artifact or creature you control"
+// and then "target creature an opponent controls with power 3 or less"), and
+// the AI's stated policy for Oko's two aimed abilities.
+//
+// The 0.8.1 X-target session (Curse of the Swine) collects N targets of ONE
+// spec on the cast flow; this is its sibling for a fixed SEQUENCE of specs
+// on an activated ability. The compiler says which abilities are shaped so
+// (`sequencedTargetSpecs`), the stack item carries the ids as
+// `targetCardIds` in spec order, and every surface — the player's click
+// session, the AI validator, the compiled rung at resolution — asks the ONE
+// legality question below, so they cannot drift. Each target is bound by the
+// same rules a single target is: the spec's type and power, the side it
+// names, shroud / hexproof / protection through canTarget.
+//
+// THE POLICY (both AI seats, and the AI-played human chair through the
+// mirror): the +1 turns the opponent's most valuable permanent into a 3/3 —
+// a creature by power and mana value, a noncreature artifact by mana value
+// and the abilities it loses — and never the AI's own, and never a permanent
+// the Elk would improve (a vanilla 2/2, a Food). The −5 gives away the AI's
+// least valuable artifact or creature (a Food token is the classic) and takes
+// the most valuable creature with power 3 or less the opponents control, and
+// only when the trade is a gain.
+
+import { findPermanent, opponentsOf, zoneKey } from './seats';
+import { computeStatics, staticsFor } from './statics';
+import { getStats } from '../services/rules';
+import { canTarget } from './targeting';
+import { sequencedTargetSpecs, triggerTargetSpec } from './abilities';
+
+const isCreature = (c) => /\bcreature\b/i.test(String(c?.typeLine || ''));
+const isArtifact = (c) => /\bartifact\b/i.test(String(c?.typeLine || ''));
+const hasAbilities = (c) => String(c?.rulesText || '').trim() !== '' || (Array.isArray(c?.keywords) && c.keywords.length > 0);
+const isToken = (c) => !!c?.isToken || /^token\b/i.test(String(c?.typeLine || ''));
+
+/**
+ * Is `id` a legal choice for `spec` RIGHT NOW: on a battlefield, the spec's
+ * type and power (read through the statics map), the side the spec names,
+ * and targetable by `source` from `controller`'s seat?
+ */
+export const sequencedTargetLegal = (state, spec, id, source, controller, staticsMap = null) => {
+  if (!spec || !id) return false;
+  const found = findPermanent(state, id);
+  if (!found) return false;
+  const statics = staticsMap || computeStatics(state);
+  if (!spec.legal(found.card, statics)) return false;
+  if (spec.ownSideOnly && found.seat !== controller) return false;
+  if (spec.opponentOnly && found.seat === controller) return false;
+  return canTarget(source, controller, found.card, found.seat, statics);
+};
+
+/**
+ * The legal candidates for ONE spec of a sequence, `{ card, seat }` in seat
+ * order — what the activation flows count before a cost is paid (CR 601.2c)
+ * and what the policy below chooses from.
+ */
+export const legalSequencedTargets = (state, spec, source, controller, staticsMap = null) => {
+  if (!spec) return [];
+  const statics = staticsMap || computeStatics(state);
+  const out = [];
+  const walk = spec.ownSideOnly ? [controller]
+    : spec.opponentOnly ? opponentsOf(state, controller)
+      : [controller, ...opponentsOf(state, controller)];
+  for (const seat of walk) {
+    for (const card of state[zoneKey(seat, 'Battlefield')] || []) {
+      if (sequencedTargetLegal(state, spec, card.instanceId, source, controller, statics)) out.push({ card, seat });
+    }
+  }
+  return out;
+};
+
+/**
+ * What a permanent is worth on its controller's side: a creature's power plus
+ * its mana value, a noncreature's mana value, a bonus for having abilities,
+ * a discount for being a token. The one scale both policies read.
+ */
+export const permanentValue = (card, staticsMap = null) => {
+  const power = isCreature(card) ? Math.max(0, getStats(card, staticsMap ? staticsFor(staticsMap, card) : undefined).power) : 0;
+  const mv = Math.max(0, Number(card?.cmc) || 0);
+  return power + mv + (hasAbilities(card) ? 2 : 0) - (isToken(card) ? 2 : 0);
+};
+
+/**
+ * Oko's +1 for an AI seat: the opponents' permanent that loses the most by
+ * becoming a vanilla 3/3, or null when every legal choice would be a gift.
+ * A creature loses (its value − 3); a noncreature artifact loses its whole
+ * function and hands its owner a 3/3 body, so it loses (value − 1). An Elk
+ * already is one.
+ */
+export const aiVanillaTarget = (state, seat, spec, source, staticsMap = null) => {
+  if (!spec) return null;
+  const statics = staticsMap || computeStatics(state);
+  let best = null;
+  let bestGain = 0;
+  for (const opp of opponentsOf(state, seat)) {
+    for (const card of state[zoneKey(opp, 'Battlefield')] || []) {
+      if (card.vanillaOf) continue;
+      if (!sequencedTargetLegal(state, spec, card.instanceId, source, seat, statics)) continue;
+      const gain = permanentValue(card, statics) - (isCreature(card) ? 3 : 1);
+      if (gain > bestGain) { best = card; bestGain = gain; }
+    }
+  }
+  return best ? best.instanceId : null;
+};
+
+/**
+ * Oko's −5 for an AI seat: `[give, take]` — the AI's least valuable legal
+ * artifact or creature and the opponents' most valuable legal creature — or
+ * null when there is no legal pair or the trade is not a gain.
+ */
+export const aiSequencedTargets = (state, seat, ability, source, staticsMap = null) => {
+  const specs = sequencedTargetSpecs(ability);
+  if (!specs || specs.length !== 2) return null;
+  const statics = staticsMap || computeStatics(state);
+  const [giveSpec, takeSpec] = specs;
+  const gives = legalSequencedTargets(state, giveSpec, source, seat, statics)
+    .filter(({ card }) => card.instanceId !== source?.instanceId && !card.isCommander && (isArtifact(card) || isCreature(card)));
+  const takes = legalSequencedTargets(state, takeSpec, source, seat, statics);
+  if (gives.length === 0 || takes.length === 0) return null;
+  const give = gives.reduce((lo, x) => (permanentValue(x.card, statics) < permanentValue(lo.card, statics) ? x : lo));
+  const take = takes.reduce((hi, x) => (permanentValue(x.card, statics) > permanentValue(hi.card, statics) ? x : hi));
+  if (take.card.instanceId === give.card.instanceId) return null;
+  if (permanentValue(take.card, statics) <= permanentValue(give.card, statics)) return null;
+  return [give.card.instanceId, take.card.instanceId];
+};
+
+/**
+ * The AI's targets for an activated ability, by policy: `{ targetCardIds }`
+ * for a sequenced ability, `{ targetCardId }` for the +1 shape, `{}` for an
+ * ability this policy has no opinion on (the caller keeps its own answer),
+ * and NULL when a policy exists and finds nothing worth aiming at — the
+ * practice opponent then holds the ability rather than proposing an
+ * activation the validator refuses.
+ */
+export const aiPolicyTargetsFor = (state, seat, ability, source) => {
+  const specs = sequencedTargetSpecs(ability);
+  if (specs) {
+    const ids = aiSequencedTargets(state, seat, ability, source);
+    return ids ? { targetCardIds: ids } : null;
+  }
+  if (!(ability?.effects || []).some(e => e.kind === 'becomeVanillaCreature')) return {};
+  const spec = triggerTargetSpec(ability);
+  if (!spec) return {};
+  const id = aiVanillaTarget(state, seat, spec, source);
+  return id ? { targetCardId: id } : null;
+};

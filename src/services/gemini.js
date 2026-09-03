@@ -5,7 +5,7 @@ import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, norma
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
-import { activatableAbilities, handActivatableAbilities, describeCost } from '../engine/abilities';
+import { activatableAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs } from '../engine/abilities';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics } from '../engine/statics';
@@ -180,9 +180,17 @@ ${(() => {
       activatableAbilities(card).forEach(ability => {
         const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
         if (!check.ok) return; // don't offer what the rules already forbid
+        // 0.8.5 S19 — say what an aimed ability targets and how to name it:
+        // a two-target ability (Oko's −5) takes `targetCardIds` in printed
+        // order; a one-target ability takes `targetCardId`.
+        const seq = sequencedTargetSpecs(ability);
+        const single = seq ? null : triggerTargetSpec(ability);
+        const aimHint = seq
+          ? ` (targets ${seq.map(s => s.label).join(', then ')} — pass targetCardIds: [first, second] in that order)`
+          : (single ? ` (targets ${single.label || single.hint} — pass targetCardId)` : '');
         rows.push(
           `[abilityId: ${ability.id}] on [ID: ${card.instanceId}] "${card.name}" — Cost: ${describeCost(ability) || 'none'} → ${ability.effectText || ability.raw}` +
-          (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '')
+          (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint
         );
       });
     });
@@ -362,7 +370,8 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
       "cardId": "instance_id_of_permanent_you_control",
       "abilityId": "exact_abilityId_from_the_ACTIVATABLE_ABILITIES_list",
       "costChoices": { "0": ["instance_id_to_sacrifice_or_discard"] }, // optional; omit when the cost needs no choice
-      "targetCardId": "optional_target_instance_id"
+      "targetCardId": "optional_target_instance_id",
+      "targetCardIds": ["first_target_id", "second_target_id"] // ONLY for an ability the list marks as taking two targets, in the printed order
     },
     {
       "type": "CYCLE_CARD",

@@ -19,7 +19,7 @@
 // (see aiValidation.js) rather than a new one, per the standing architecture
 // rule: there stays exactly one state applier.
 
-import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber } from '../services/rules';
+import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed,
   parseCountPhrase, evaluateCount, countMatching
@@ -29,7 +29,7 @@ import { isPlayerProtected } from './playerProtection';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
-import { manaBonusServed, manaMultiplierServed, manaEchoServed } from './statics';
+import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { attachTransformServed } from './statics';
 import { zoneKey, asSeat, seatsOf, liveSeats, allOf, seatOfPermanent, labelFor } from './seats';
 
@@ -786,6 +786,11 @@ const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
     ...(mv ? { xBinding: 'targetMv' } : {})
   };
 };
+
+// 0.8.5 S19 — the closed vocabulary of an exchange-control target filter
+// (Oko, Thief of Crowns' −5). A filter outside it refuses the whole sentence:
+// a permanent moved on a half-read filter has no way back.
+const EXCHANGE_FILTER_RE = /^(?:artifact or creature|creature or artifact|creature|artifact|permanent|nonland permanent)(?: you control| an opponent controls| you don't control)?(?: with power \d+ or (?:less|greater))?$/i;
 
 const EFFECT_TEMPLATES = [
   // 0.7.19 — THE INLINE DICE CONSUMERS.
@@ -2359,6 +2364,38 @@ const EFFECT_TEMPLATES = [
     build: (m) => /\b(?:for as long as|as long as|until|unless|instead)\b/i.test(m[1])
       ? { kind: 'unparsed' }
       : { kind: 'gainControl', target: m[1].trim() }
+  },
+  // 0.8.5 S19 — Oko, Thief of Crowns' +1: "Target artifact or creature loses
+  // all abilities and becomes a green Elk creature with base power and
+  // toughness 3/3." A PERMANENT characteristic-setting effect (CR 613 layers
+  // 4, 5, 6 and 7b at once, no duration): the applier stamps the new base
+  // values and records the pre-stamp ones for the zone change that ends the
+  // effect (CR 400.7; engine/vanilla.js). Anchored at both ends, so the
+  // until-end-of-turn siblings (Turn to Frog, Ovinize) refuse honestly rather
+  // than strand a permanent as a Frog for good.
+  {
+    re: /^target (artifact or creature|creature or artifact|creature|artifact|nonland permanent|permanent) loses all abilities and becomes an? (colorless|white|blue|black|red|green) ([A-Z][\w-]*) creature with base power and toughness (\d+)\/(\d+)$/i,
+    build: (m) => ({
+      kind: 'becomeVanillaCreature', target: m[1].trim(), color: m[2].toLowerCase(),
+      subtype: m[3], power: parseInt(m[4], 10), toughness: parseInt(m[5], 10)
+    })
+  },
+  // 0.8.5 S19 — Oko's −5: "Exchange control of target artifact or creature
+  // you control and target creature an opponent controls with power 3 or
+  // less." TWO targets with DIFFERENT specs, so the atom carries `targets` (a
+  // list) and deliberately NOT `target`: the single-target machinery
+  // (hasTargetedEffect, triggerTargetSpec, the polarity aim) must not see one
+  // target where the card prints two. `sequencedTargetSpecs` is the one
+  // reader of the list. Each filter must be in EXCHANGE_FILTER_RE, or the
+  // sentence refuses whole.
+  {
+    re: /^exchange control of target (.+?) and target (.+?)$/i,
+    build: (m) => {
+      const targets = [m[1].trim(), m[2].trim()];
+      return targets.every(t => EXCHANGE_FILTER_RE.test(t))
+        ? { kind: 'exchangeControl', targets }
+        : { kind: 'unparsed' };
+    }
   },
   // Act of Treason's follow-up sentences. They are separate sentences in the
   // oracle text, so they parse as their own atoms and fold into the preceding
@@ -5787,6 +5824,22 @@ export const compiledSpellEffects = (card) => {
   return abilities;
 };
 
+/**
+ * 0.8.5 S19 — a target filter named for a person: "artifact or creature you
+ * control" reads "your artifact or creature", "creature an opponent controls
+ * with power 3 or less" reads "their creature with power 3 or less". The
+ * two-target session's toasts and the AI validator's refusals say which
+ * target is being chosen in these words.
+ */
+const targetLabelFor = (filter) => {
+  const f = String(filter || '').trim();
+  const own = f.match(/^(.+?) you control\b(.*)$/i);
+  if (own) return `your ${own[1]}${own[2]}`;
+  const theirs = f.match(/^(.+?) (?:an opponent controls|you don'?t control)\b(.*)$/i);
+  if (theirs) return `their ${theirs[1]}${theirs[2]}`;
+  return f;
+};
+
 /** Effect kinds that need a target chosen before the spell can resolve. */
 const specFor = (e) => ({
   legal: legalForFilter(e.target),
@@ -5804,7 +5857,8 @@ const specFor = (e) => ({
   // Veil is "Put a +1/+1 counter on target creature you control", and offering
   // the opponent's board would have let the player buff the AI's blocker.
   ownSideOnly: /\byou control\b/i.test(String(e.target || '')) &&
-    !/\byou don'?t control\b/i.test(String(e.target || ''))
+    !/\byou don'?t control\b/i.test(String(e.target || '')),
+  label: targetLabelFor(e.target)
 });
 
 /**
@@ -5825,6 +5879,10 @@ const targetedSpecFor = (e) =>
 
 const TARGETING_KINDS = {
   gainControl: specFor,
+  // 0.8.5 S19 — Oko's +1 ("Target artifact or creature loses all abilities and
+  // becomes a green Elk creature …"). The emitter refuses an unaimed atom, so
+  // this is the P4 case: aimed, it emits the whole effect.
+  becomeVanillaCreature: specFor,
   destroy: specFor,
   // 0.7.5 U3 — the thresholded wipe carries a real target ref. Plain wipes
   // (Day of Judgment) compile with NO e.target field, and the `!e.target`
@@ -5927,7 +5985,14 @@ const legalForFilter = (filter) => {
   // you control"). A token is read off the object, not the type line —
   // "Token Artifact — Treasure" contains "artifact" and passed. Narrowing only.
   const nontoken = /\bnontoken\b/.test(want);
-  const scan = want.replace(/\bnonland\b/g, ' ');
+  // 0.8.5 S19 — "with power N or less" / "or greater" (Oko's −5: "target
+  // creature an opponent controls with power 3 or less"). Read through the
+  // statics map when the caller has one, so an anthem's +1/+1 counts — the
+  // printed clause asks about the creature's power NOW; a caller with no map
+  // reads counters and pumps only. Stripped before the type scan so its "or"
+  // does not read as an or-list of types.
+  const powerCap = want.match(/\bwith power (\d+) or (less|greater)\b/);
+  const scan = want.replace(/\bnonland\b/g, ' ').replace(/\bwith power \d+ or (?:less|greater)\b/g, ' ');
   // 0.8.4 S16 — a filter that names a SPELL ("target instant or sorcery
   // spell", Dualcaster Mage) is asked of the stack, where the types that
   // matter are the two the battlefield never carries. Added only for spell
@@ -5948,10 +6013,16 @@ const legalForFilter = (filter) => {
   // qualifier chain and must satisfy ALL of them.
   const types = TYPES.filter(t => scan.includes(t));
   const anyOf = /\bor\b/.test(scan);
-  return (c) => {
+  return (c, staticsMap = null) => {
     const tl = (c?.typeLine || '').toLowerCase();
     if (nonland && tl.includes('land')) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
+    if (powerCap) {
+      const withMap = !!staticsMap && typeof staticsMap.get === 'function';
+      const power = getStats(c, withMap ? staticsFor(staticsMap, c) : undefined).power;
+      const n = parseInt(powerCap[1], 10);
+      if (powerCap[2] === 'less' ? power > n : power < n) return false;
+    }
     if (types.length === 0) return true;         // "target permanent"
     return anyOf ? types.some(t => tl.includes(t)) : types.every(t => tl.includes(t));
   };
@@ -5991,6 +6062,8 @@ export const solePayGateShape = (ability) => {
   // an empty payoff.
   const undeliverable = (e) => ['unparsed', 'payGate', 'ifYouDo', 'chooseOne', 'search', 'reorderTop', 'putLandFromHand', 'drawAndRepeat'].includes(e.kind) ||
     RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+    // 0.8.5 S19 — a two-target atom needs the sequenced session no gate opens.
+    needsSequencedTargets(e) ||
     !!(TARGETING_KINDS[e.kind] && e.target);
   if (pre.some(undeliverable)) return null;
   if ((rest[0].then || []).some(undeliverable)) return null;
@@ -6753,6 +6826,7 @@ export const solePutLandShape = (ability) => {
     'reorderTop', 'putLandFromHand', 'drawAndRepeat'
   ].includes(e.kind) ||
     RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+    needsSequencedTargets(e) ||
     // E9a review — a TARGETED pre-atom would resolve with targetId null
     // and silently ignore the player's chosen target. No corpus card
     // pairs one with a put-land today; refuse whole if one ever does.
@@ -7031,6 +7105,30 @@ export const triggerTargetSpec = (ability) => {
   const spec = TARGETING_KINDS[targeted[0].kind](targeted[0]);
   if (!spec) return null;
   return { ...spec, optional: !!targeted[0].optional };
+};
+
+/** 0.8.5 S19 — does this atom name several targets with DIFFERENT filters? */
+export const needsSequencedTargets = (e) => Array.isArray(e?.targets) && e.targets.length > 1;
+
+/**
+ * 0.8.5 S19 — the target specs of an ability that names two (or more)
+ * targets with DIFFERENT filters, in printed order (Oko, Thief of Crowns'
+ * −5: "target artifact or creature you control" then "target creature an
+ * opponent controls with power 3 or less"), or null. Exactly one such atom
+ * and no single-target atom beside it: the stack item carries the ids as
+ * `targetCardIds` in this order, the activation flows ask for them one at a
+ * time (the player click by click with a toast naming each, the AI by the
+ * policy in engine/sequencedTargets.js), and the compiled rung re-checks
+ * every one against ITS spec at resolution — CR 701.10b: if either is an
+ * illegal target then, no exchange happens at all.
+ */
+export const sequencedTargetSpecs = (ability) => {
+  const effects = ability?.effects || [];
+  const seq = effects.filter(needsSequencedTargets);
+  if (seq.length !== 1) return null;
+  if (effects.some(e => TARGETING_KINDS[e.kind] && e.target)) return null;
+  const specs = seq[0].targets.map(t => specFor({ target: t }));
+  return specs.every(Boolean) ? specs : null;
 };
 
 /**
@@ -8000,6 +8098,30 @@ export const toMutations = (ability, ctx = {}) => {
         });
         break;
       }
+
+      // 0.8.5 S19 — Oko's +1. The applier stamps the permanent
+      // (engine/vanilla.js has the mechanism and the reasons); an unaimed
+      // atom is silence, like every targeted kind here.
+      case 'becomeVanillaCreature':
+        if (targetId) {
+          out.push({
+            type: 'BECOME_VANILLA_CREATURE', cardId: targetId,
+            color: e.color, subtype: e.subtype, power: e.power, toughness: e.toughness,
+            sourceName: sourceCard?.name || null
+          });
+        }
+        break;
+
+      // 0.8.5 S19 — Oko's −5. Two DISTINCT ids in printed order (the
+      // sequenced session's `targetCardIds`), or nothing: a one-target
+      // exchange is not an exchange, and the applier refuses a pair under
+      // one seat (CR 701.10b). Legality per target is the rung's question,
+      // asked of the board at resolution.
+      case 'exchangeControl':
+        if (targetIds.length === 2 && targetIds[0] !== targetIds[1]) {
+          out.push({ type: 'EXCHANGE_CONTROL', cardIds: [targetIds[0], targetIds[1]], sourceName: sourceCard?.name || null });
+        }
+        break;
 
       // 0.3.2 T3. An untargeted control effect has nowhere to put the
       // permanent, so it emits nothing and the enactor sees the raw text.

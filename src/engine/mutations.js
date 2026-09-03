@@ -28,6 +28,9 @@ import { isAura } from './auras';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
+// 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
+// stamp (Oko's +1) and its restore; imports only seats.js.
+import { applyVanillaCreature, restorePrinted } from './vanilla';
 import { distinctCardTypes } from './cardTypes';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
 // component's player half share ONE definition of what a pick does.
@@ -368,7 +371,10 @@ const freshOnEntry = (card) => {
   // shared list, because these two used to be separate and drifted for six
   // fields. Runs FIRST so a crewed Vehicle's printed type line is restored
   // before the entry stamps below read `typeLine`.
-  const clean = stripUntilEndOfTurn(card);
+  // 0.8.5 S19 — and a vanilla-creature stamp (Oko's +1) ends with the zone
+  // change too (CR 400.7). The departure funnel restores it where the card
+  // landed; this is the belt for any path that skipped the funnel.
+  const clean = restorePrinted(stripUntilEndOfTurn(card));
 
   // ONLY battlefield residue. Deliberately NOT scrubbed, each with a reason
   // the suite proved: `squadCount`, `isKicked` and `xValue` are CAST-time
@@ -3067,6 +3073,58 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         //
         // Both markers are inert on their own: nothing here schedules the
         // reversion, the existing sweeps notice the marker and act.
+        // 0.8.5 S19 — Oko, Thief of Crowns' +1: the permanent loses all
+        // abilities and becomes a <colour> <Type> creature with base P/T N/N,
+        // for good. engine/vanilla.js owns the stamp and the reasons a stamp
+        // (not a statics record) is the mechanism. Found on whichever seat's
+        // field holds it; a permanent not in play is silence.
+        case 'BECOME_VANILLA_CREATURE': {
+          const found = findPermanent(updated, mut.cardId);
+          if (!found) break;
+          const key = zoneKey(found.seat, 'Battlefield');
+          const shape = { color: mut.color, subtype: mut.subtype, power: mut.power, toughness: mut.toughness };
+          updated[key] = updated[key].map(c => (c.instanceId === mut.cardId ? applyVanillaCreature(c, shape) : c));
+          logs.push(`"${found.card.name}" loses all abilities and becomes a ${mut.color} ${mut.subtype} creature with base power and toughness ${mut.power}/${mut.toughness}.`);
+          break;
+        }
+
+        // 0.8.5 S19 — Oko's −5 (CR 701.10b): both permanents change hands at
+        // once, each with the stamp GAIN_CONTROL gives a taken permanent —
+        // summoning sick under its new controller (CR 302.6), out of combat,
+        // tapped state, counters and attachments kept, the old control
+        // markers cleared (this is a new, permanent control effect). If
+        // either is gone, or both sit under one seat, nothing moves: an
+        // exchange is atomic or it is not an exchange.
+        case 'EXCHANGE_CONTROL': {
+          const [idA, idB] = Array.isArray(mut.cardIds) ? mut.cardIds : [];
+          const a = findPermanent(updated, idA);
+          const b = findPermanent(updated, idB);
+          if (!a || !b) {
+            const stays = a || b;
+            logs.push(stays
+              ? `[Control] No exchange — "${stays.card.name}" has no counterpart on the battlefield.`
+              : '[Control] No exchange — neither permanent is on the battlefield.');
+            break;
+          }
+          if (a.seat === b.seat) {
+            logs.push(`[Control] No exchange — "${a.card.name}" and "${b.card.name}" are controlled by the same player.`);
+            break;
+          }
+          const handedOver = (c) => {
+            const next = { ...c, summoningSickness: true, attacking: false, blocking: null, blockedBy: [] };
+            delete next.controlUntilEndOfTurn;
+            delete next.controlSourceId;
+            delete next.attackingWalkerId;
+            return next;
+          };
+          const keyA = zoneKey(a.seat, 'Battlefield');
+          const keyB = zoneKey(b.seat, 'Battlefield');
+          updated[keyA] = [...updated[keyA].filter(c => c.instanceId !== idA), handedOver(b.card)];
+          updated[keyB] = [...updated[keyB].filter(c => c.instanceId !== idB), handedOver(a.card)];
+          logs.push(`${labelFor(a.seat)} and ${labelFor(b.seat)} exchange control of "${a.card.name}" and "${b.card.name}".`);
+          break;
+        }
+
         case 'GAIN_CONTROL': {
           const { cardId, controller: newController, untap, haste, duration, sourceId } = mut;
           const taker = asSeat(newController, null);

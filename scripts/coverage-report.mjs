@@ -95,6 +95,18 @@ const probeTargetFor = (card, ability, engine) => {
   return null;
 };
 
+// 0.8.5 S19 — an ability naming TWO targets with different specs (Oko's −5)
+// resolves with `targetCardIds` in spec order, gathered by the sequenced
+// session. Asked of the ENGINE (sequencedTargetSpecs), like the single-target
+// probe above; the ids are the own-side probe permanent and the opponent's,
+// which the exchange emitter carries blind — legality is the rung's question
+// at resolution, not the emitter's.
+const PROBE_TARGET_OWN = '__probe_target_own__';
+const probeTargetIdsFor = (ability, engine) => {
+  const specs = ability ? engine.abilities.sequencedTargetSpecs?.(ability) : null;
+  return specs ? specs.map((_, i) => (i === 0 ? PROBE_TARGET_OWN : PROBE_TARGET)) : null;
+};
+
 // 0.7.19 — a spell whose mana cost contains {X} resolves with the cast's
 // chosen X stamped on the stack card; the probe stamps one for the same
 // reason PROBE_STATE holds turn trackers — the question is "would this emit
@@ -249,7 +261,7 @@ const classify = (card, engine) => {
         // stamped, or Blue Sun's Zenith scores refused over a value the game
         // always supplies.
         sourceCard: probeSourceFor(card),
-        targetId: probeTargetFor(card, ability, engine), state: probeStateFor(ability, PROBE_STATE),
+        targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE),
         // 0.7.1 Q7b — see the sibling probe in classifyPerAbility.
         damage: 3, subject: card,
         // 0.7.19 — a payment record, ONLY for an ability whose cost list
@@ -737,7 +749,7 @@ const classifyPerAbility = (card, engine) => {
   const emits = (ability) => {
     try {
       return A.toMutations(ability, {
-        controller: 'player', sourceCard: probeSourceFor(card), targetId: probeTargetFor(card, ability, engine), state: probeStateFor(ability, PROBE_STATE),
+        controller: 'player', sourceCard: probeSourceFor(card), targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE),
         // 0.7.1 Q7b — the EVENT facts a clause may be sized by, supplied for
         // the same reason `lifeLostThisTurn` is in PROBE_STATE (0.6.7 M3): the
         // question is "would this emit once the GAME hands it what it needs",

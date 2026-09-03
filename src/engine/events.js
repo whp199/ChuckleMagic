@@ -34,6 +34,8 @@ import { afterStackPush } from './priorityCore';
 import { applyMutations, sweepAtNextEndStep } from './mutations';
 // 0.8.4 S16 fix — the leaf that owns until-end-of-turn residue; imports nothing.
 import { restoreDepartedCopy } from './temporary';
+// 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
+import { restoreDepartedVanilla } from './vanilla';
 import { zoneKey, asSeat, seatsOf, labelFor } from './seats';
 import {
   isLand, isShockLand, isCheckLand, isRevealLand, isKarooLand,
@@ -193,6 +195,14 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     ? { ...departed.state, logHistory: [...(departed.state.logHistory || []),
       `[Copy] "${card.name}" leaves the battlefield and is "${departed.restored.name}" again.`] }
     : state;
+  // 0.8.5 S19 — an Elk (Oko's +1) is its printed card again in the zone it
+  // landed in, for the same CR 400.7 reason: a dead Elk in the graveyard is
+  // not a "creature card" for a reanimation spell to find.
+  const unstamped = restoreDepartedVanilla(updated, card);
+  if (unstamped.restored) {
+    updated = { ...unstamped.state, logHistory: [...(unstamped.state.logHistory || []),
+      `[Vanilla] "${card.name}" leaves the battlefield and has its printed characteristics again.`] };
+  }
   const fired = [];
   const stacked = [];
   if (toGraveyard) {

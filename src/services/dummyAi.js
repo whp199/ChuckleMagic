@@ -14,6 +14,8 @@ import { respondableOptions } from '../engine/priority';
 import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
+// 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
+import { aiPolicyTargetsFor } from '../engine/sequencedTargets';
 import { aimFieldKeys } from '../engine/polarity';
 
 /**
@@ -97,7 +99,8 @@ const heldForResponse = (card) => {
 // Effects the practice opponent understands well enough to want. Equip is
 // included because a free +X/+X on its best creature is always fine; anything
 // it can't read is skipped rather than fired blindly.
-const WANTED = new Set(['draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip']);
+// 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
+const WANTED = new Set(['draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl']);
 
 const abilityValue = (ability) => {
   if (ability.keyword === 'equip') return 3;
@@ -155,7 +158,16 @@ const pickAbility = (gameState, battlefield, availableSources) => {
           });
         if (!payment.ok) return;
       }
-      options.push({ card, ability, value });
+      // 0.8.5 S19 — an ability aimed by policy carries its targets from
+      // here; a policy that finds nothing worth aiming at HOLDS the ability
+      // rather than proposing an activation the validator refuses.
+      const aim = aiPolicyTargetsFor(gameState, 'ai', ability, card);
+      if (aim === null) return;
+      // An aimed ability the policy found a WORTHWHILE target for (the policy
+      // returns none otherwise) outranks a bare plus: elkifying their Titan
+      // or trading a Food for their best creature beats making a Food.
+      const aimed = Object.keys(aim).length > 0 ? 2 : 0;
+      options.push({ card, ability, value: value + aimed, aim });
     });
   });
   options.sort((a, b) => b.value - a.value);
@@ -383,7 +395,7 @@ export const generateDummyActions = (gameState) => {
     if (!actions.some(a => a.type === 'CAST_SPELL')) {
       const ability = pickAbility(gameState, virtualBattlefield, availableSources);
       if (ability) {
-        actions.push({ type: 'ACTIVATE_ABILITY', cardId: ability.card.instanceId, abilityId: ability.ability.id });
+        actions.push({ type: 'ACTIVATE_ABILITY', cardId: ability.card.instanceId, abilityId: ability.ability.id, ...(ability.aim || {}) });
         thoughts.push(`Activating ${ability.card.name}: ${ability.ability.effectText || ability.ability.raw}`);
       }
     }

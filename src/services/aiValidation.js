@@ -4,7 +4,8 @@
 
 import { canDeclareAttacker, getManaProduction, hasKeyword, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment } from './rules';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
-import { activatableAbilities, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS } from '../engine/abilities';
+import { activatableAbilities, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs } from '../engine/abilities';
+import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { validateCosts } from '../engine/abilityCosts';
@@ -390,11 +391,46 @@ export const validateAiAction = (state, action) => {
       // action.targetCardId onto the stack item and nothing checked it. An
       // ability with a spec and NO target is refused outright — CR 601.2c, and
       // it is also what stops the AI paying a cost for nothing.
+      // 0.8.5 S19 — an ability naming two targets with DIFFERENT specs (Oko's
+      // −5): `targetCardIds` in printed order, each checked against ITS spec,
+      // the side it names and canTarget through the one question every
+      // surface asks (engine/sequencedTargets.js), and distinct (CR 601.2c).
+      // A sequenced ability with the wrong count is refused outright, so the
+      // AI never pays loyalty for an exchange the rung will not make.
+      const seqSpecs = sequencedTargetSpecs(ability);
+      if (seqSpecs) {
+        const ids = Array.isArray(action.targetCardIds) ? action.targetCardIds : [];
+        const want = seqSpecs.map(s => s.label).join(', then ');
+        if (ids.length !== seqSpecs.length) {
+          return {
+            ok: false,
+            reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${want} — pass targetCardIds with ${seqSpecs.length} battlefield instance ids in that order.`,
+            action
+          };
+        }
+        if (new Set(ids).size !== ids.length) {
+          return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s targets must be different permanents.`, action };
+        }
+        const seqStatics = computeStatics(state);
+        for (let i = 0; i < ids.length; i += 1) {
+          if (!sequencedTargetLegal(state, seqSpecs[i], ids[i], found.card, 'ai', seqStatics)) {
+            const hit = findOnBattlefield(state, ids[i]);
+            return {
+              ok: false,
+              reason: `ACTIVATE_ABILITY: "${found.card.name}"'s target ${i + 1} must be ${seqSpecs[i].label}, and ${hit ? `"${hit.card.name}"` : ids[i]} is not one (or can't be targeted).`,
+              action
+            };
+          }
+        }
+        return { ok: true, action: { ...action, abilityId: ability.id, targetCardIds: ids } };
+      }
+
       const abilitySpec = triggerTargetSpec(ability);
       if (abilitySpec) {
         const tid = action.targetCardId || null;
         const hit = tid ? findOnBattlefield(state, tid) : null;
-        if (!hit || !abilitySpec.legal(hit.card)) {
+        // 0.8.5 S19 — with the statics map: a spec may carry a power cap.
+        if (!hit || !abilitySpec.legal(hit.card, computeStatics(state))) {
           return {
             ok: false,
             reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint}, and ${tid ? `"${hit?.card?.name || tid}" is not one` : 'no target was named'}.`,
@@ -756,6 +792,17 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      The layer emits it, nobody else may — a model
       //                      naming it would be smuggling any mutation list
       //                      past this validator inside `then`.
+      //   BECOME_VANILLA_CREATURE  added by 0.8.5 S19 for Oko, Thief of
+      //                      Crowns' +1. It rewrites a permanent's type line,
+      //                      colour, base P/T and abilities in place, for good
+      //                      (engine/vanilla.js); the compiled rung serves the
+      //                      printing, and a model naming it would be turning
+      //                      any permanent into a 3/3 with no abilities.
+      //   EXCHANGE_CONTROL   added by 0.8.5 S19 for Oko's −5. A two-way
+      //                      control change the sequenced target session aims
+      //                      and the compiled rung re-checks per target (CR
+      //                      701.10b); a model naming it would be swapping any
+      //                      two permanents it liked.
 
       // 0.7.10 Y1 — ANIMATE_PERMANENT. Bounded the way DAMAGE_CREATURE below
       // is: every id must be a real permanent on a real battlefield, and the

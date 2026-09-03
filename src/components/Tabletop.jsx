@@ -27,7 +27,8 @@ import { runStateBasedActions } from '../engine/sba';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, attachEquipment } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
+import { legalSequencedTargets } from '../engine/sequencedTargets';
 import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
@@ -1779,6 +1780,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         beginAbilityActivation(t.card, t.ability, chosen || {}, 0, null, targetCard.instanceId);
         return;
       }
+      // 0.8.5 S19 — a SEQUENCED session (Oko's −5: "your artifact or
+      // creature", then "their creature with power 3 or less"): one accepted
+      // click per spec, the toast naming the next, and every id riding the
+      // stack item as `targetCardIds` in spec order once the last is in.
+      // Nothing has been spent, so Esc still backs out clean.
+      if (t.seq) {
+        const collected = [...t.seq.collected, targetCard.instanceId];
+        if (collected.length < t.seq.specs.length) {
+          const next = t.seq.specs[collected.length];
+          setTargeting({ ...t, spec: next, seq: { ...t.seq, collected } });
+          toast(`${t.card.name}: choose a target — ${next.label} (${collected.length + 1}/${t.seq.specs.length}).`, 'info');
+          return;
+        }
+        finalizeAbilityActivation(t.card, t.ability, {
+          payment, cost, chosen, targetCardIds: collected
+        });
+        return;
+      }
       finalizeAbilityActivation(t.card, t.ability, {
         payment, cost, chosen, targetCardId: targetCard.instanceId
       });
@@ -1895,8 +1914,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.6.3 H6 — the ABILITY's spec, not the source permanent's. Reading
       // getTargetSpec(targeting.card) here would ask what the source would
       // target if it were cast as a spell, which is a different question.
-      if (targeting.spec && !targeting.spec.legal(targetCard)) {
+      // 0.8.5 S19 — with the statics map: a spec may carry a power cap
+      // ("with power 3 or less"), read as the creature is now.
+      if (targeting.spec && !targeting.spec.legal(targetCard, targetStatics)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${targeting.spec.hint}.`);
+        return;
+      }
+      // 0.8.5 S19 — the same permanent can't be both targets of one ability
+      // (CR 601.2c, the Casualties of War ruling the modal session applies).
+      if (targeting.seq?.collected?.includes(targetCard.instanceId)) {
+        notifyRule(`"${targetCard.name}" is already the first target — choose a different permanent.`);
         return;
       }
       // 0.8.4 S16 — and the SIDE the spec names ("target nontoken artifact
@@ -4617,6 +4644,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // choices — so Esc backs out clean. Until this existed the ability went
     // straight to the stack with targetCardId: null and either did nothing or,
     // worse, aimed at its own source.
+    // 0.8.5 S19 — an ability naming two targets with DIFFERENT specs (Oko's
+    // −5) opens the sequenced session: each spec must have a legal target
+    // BEFORE anything is charged (CR 601.2c), then the clicks come one spec
+    // at a time through completeTargeting, the toast naming which.
+    const seqSpecs = sequencedTargetSpecs(ability);
+    if (seqSpecs && !targetCardId) {
+      const short = seqSpecs.find(spec => legalSequencedTargets(state, spec, card, 'player').length === 0);
+      if (short) {
+        notifyRule(`"${card.name}": there is no legal target for that ability — it needs ${short.label}.`);
+        return;
+      }
+      setTargeting({ card, ability, abilityActivation: { payment, cost, chosen }, spec: seqSpecs[0], seq: { specs: seqSpecs, collected: [] } });
+      toast(`${card.name}: choose a target — ${seqSpecs[0].label} (1/${seqSpecs.length}).`, 'info');
+      return;
+    }
+
     const abilitySpec = triggerTargetSpec(ability);
     if (abilitySpec && !targetCardId) {
       // CR 601.2c: an ability with no legal target cannot be activated at all,
@@ -4700,7 +4743,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     });
   };
 
-  const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, xValue = null } = {}) => {
+  const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null } = {}) => {
     // 0.4.2 Y1c — a mana ability uses no stack and resolves immediately
     // (CR 605.3). "Add one mana of any color" needs the colour picked before
     // anything is paid: guessing it would be a confident wrong answer, and
@@ -4779,6 +4822,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
         // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.
         targetCardId,
+        // 0.8.5 S19 — every target of a sequenced session, in spec order.
+        ...(Array.isArray(targetCardIds) && targetCardIds.length > 0 ? { targetCardIds } : {}),
         // 0.8.4 S16 — the X charged, where the activation recorded one (The
         // Mycosynth Gardens binds it to the target's mana value); the compiled
         // ability rung hands it to the emitter.

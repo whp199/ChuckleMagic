@@ -39,7 +39,9 @@ import {
   soleInlineDiceShape, soleRollTwoChoose, soleBecomeCopyFromGraveyard,
   // 0.8.4 S16 — the copy-a-spell shapes and the spell spec the retarget ask
   // is validated against.
-  soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec } from './abilities';
+  soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec,
+  // 0.8.5 S19 — an ability naming two targets with different specs (Oko's −5).
+  sequencedTargetSpecs } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
 import { audienceFor } from './decisions';
@@ -55,6 +57,9 @@ import { shuffle } from '../services/gameEngine';
 import { performRoll, rollLogLines } from './dice';
 import { attachAuraOnResolve, isAura, enchantScope, canEnchant } from './auras';
 import { canTarget, wardCost } from './targeting';
+// 0.8.5 S19 — the sequenced (two-spec) target session's one legality question
+// and the AI's policy for it.
+import { sequencedTargetLegal, aiSequencedTargets } from './sequencedTargets';
 import { isPlayerProtected } from './playerProtection';
 // 0.3.2 T2 / CR 400.3. A cast spell's controller IS its owner today — you
 // cannot yet cast another player's card — but routing through ownerOf keeps
@@ -220,7 +225,7 @@ export const legalTargetsForSpec = (state, spec, source, controller) => {
   // targeting restriction and not just a printed one.
   const statics = computeStatics(state);
   return sides.flatMap(side => (state[zoneKey(side, 'Battlefield')] || [])
-    .filter(c => spec.legal(c) && canTarget(source, controller, c, side, statics)));
+    .filter(c => spec.legal(c, statics) && canTarget(source, controller, c, side, statics)));
 };
 
 /** Applies a modal ability's chosen modes; one place, both sides. */
@@ -3704,10 +3709,47 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // LLM at all. An ability whose effect produced no mutations (unparsed, or a
   // UI-driven effect like search) falls through to the enactor as before.
   if (card.isAbility && card.ability) {
+    // 0.8.5 S19 — an ability naming two targets with DIFFERENT specs (Oko's
+    // −5). Every id is re-checked against ITS spec on the board as it is now:
+    // CR 701.10b — if either permanent is an illegal target when the ability
+    // resolves, no exchange happens at all (allTargetsInvalid above fizzles
+    // only when EVERY target is gone). An AI item that reached here with no
+    // ids takes the policy pick; a human's always carries them, and one that
+    // somehow does not is an honest nothing rather than the enactor's guess.
+    const seqSpecs = sequencedTargetSpecs(card.ability);
+    let seqIds = null;
+    if (seqSpecs) {
+      const sourceName = card.originalCard?.name || card.name;
+      seqIds = Array.isArray(item.targetCardIds) && item.targetCardIds.length === seqSpecs.length
+        ? item.targetCardIds : null;
+      if (!seqIds && seatIsAi(state, controller)) {
+        seqIds = aiSequencedTargets(state, controller, card.ability, card.originalCard);
+      }
+      const seqStatics = computeStatics(state);
+      const illegalAt = seqIds
+        ? seqIds.findIndex((id, i) => !sequencedTargetLegal(state, seqSpecs[i], id, card.originalCard, controller, seqStatics))
+        : -1;
+      if (!seqIds || illegalAt !== -1) {
+        const popped = popStack(state);
+        const culprit = seqIds ? findPermanent(state, seqIds[illegalAt])?.card?.name : null;
+        const why = !seqIds ? 'no targets were chosen'
+          : culprit ? `"${culprit}" is no longer a legal target (${seqSpecs[illegalAt].label})`
+            : 'one of its targets has left the battlefield';
+        return {
+          handled: true,
+          state: {
+            ...popped,
+            logHistory: [...popped.logHistory, `[Fizzle] "${sourceName}": ${why} — no exchange, it does nothing.`]
+          }
+        };
+      }
+    }
     const mutations = toMutations(card.ability, {
       controller,
       sourceCard: card.originalCard,
       targetId: item.targetCardIds?.[0] || item.targetCardId || null,
+      // 0.8.5 S19 — every target of a sequenced session, in spec order.
+      targetIds: seqIds || (Array.isArray(item.targetCardIds) ? item.targetCardIds : null),
       // 0.3.3 U4: board conditionals are evaluated against the board as it
       // stands at resolution, so the state has to travel with the context.
       state,

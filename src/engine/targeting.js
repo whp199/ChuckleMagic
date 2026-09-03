@@ -60,6 +60,14 @@ const COLOR_LETTERS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' 
 /** The set of colors a card is (lowercase words). */
 export const cardColors = (card) => {
   const colors = new Set();
+  // 0.8.5 S19 — a colour-SETTING effect (CR 613 layer 5: "becomes a green Elk
+  // creature", Oko's +1) writes `setColors`, an array of colour letters, and
+  // that is the whole answer: the mana cost still on the card is no longer
+  // what its colour is. Written by engine/vanilla.js and by nothing else.
+  if (Array.isArray(card?.setColors)) {
+    card.setColors.forEach(l => { const w = COLOR_LETTERS[String(l).toUpperCase()]; if (w) colors.add(w); });
+    return colors;
+  }
   const cost = card?.manaCost || '';
   const pips = cost.match(/\{[^}]+\}/g) || [];
   pips.forEach(p => {

@@ -654,6 +654,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // for whichever side activated it, or the rule binds one side only.
           costPaid: abilityPaid.paid,
           targetCardId: action.targetCardId || null,
+          // 0.8.5 S19 — every target of a sequenced session (Oko's −5), in
+          // spec order, as the validator accepted them.
+          ...(Array.isArray(action.targetCardIds) && action.targetCardIds.length > 0
+            ? { targetCardIds: action.targetCardIds } : {}),
           // 0.8.4 S16 — the X charged, for an effect that reads it back.
           ...(abilityCost?.x > 0 ? { xValue: abilityX } : {}),
           countered: false,
