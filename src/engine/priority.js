@@ -14,7 +14,7 @@ import { stepGrantsPriority } from './phases';
 // 0.6.6 L1 — the pure grant primitives live in a leaf so this module can import
 // sba.js without the cycle priority → sba → events → priority. Re-exported below
 // so every existing import path keeps working.
-import { opponentOf, grantPriority, afterStackPush } from './priorityCore';
+import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './priorityCore';
 import { runStateBasedActions } from './sba';
 import { hasKeyword, parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
 import { activatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
@@ -22,7 +22,7 @@ import { validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
-import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, activeSeatForPriority, isEliminated } from './seats';
+import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated } from './seats';
 
 /**
  * What `passPriority` decided the caller should do next.
@@ -59,7 +59,7 @@ export const PASS_RESULT = {
 // needs it without pulling in the ability compiler. Re-exported so callers
 // can reach it from whichever module they already import.
 export { stepGrantsPriority };
-export { opponentOf, grantPriority, afterStackPush };
+export { opponentOf, grantPriority, afterStackPush, activeForPriority };
 
 export const hasPriority = (state, side) => state?.priorityPlayer === side;
 
@@ -80,19 +80,19 @@ export const hasPriority = (state, side) => state?.priorityPlayer === side;
 export const beginStepPriority = (state) => {
   const checked = runStateBasedActions(state);
   return stepGrantsPriority(state?.currentPhase)
-    ? grantPriority(checked, activeSeatForPriority(checked))
+    ? grantPriority(checked, activeForPriority(checked))
     : { ...checked, priorityPlayer: null, passedInSuccession: 0 };
 };
 
 /**
  * CR 117.3b — the active player receives priority after an object resolves.
- * "The active player" is read through `activeSeatForPriority` (2A, CR 800.4):
+ * "The active player" is read through `activeForPriority` (2A, CR 800.4):
  * the active seat while it is live, else the next live seat — a turn whose
  * active player has left continues without one.
  */
 export const afterResolution = (state) => {
   const checked = runStateBasedActions(state);
-  return grantPriority(checked, activeSeatForPriority(checked));
+  return grantPriority(checked, activeForPriority(checked));
 };
 
 /**
@@ -126,14 +126,14 @@ export const passPriority = (state) => {
   if (passes >= liveSeats(state).length) {
     // 0.6.6 L1 / CR 704.3 — everyone has passed, so the game is about to either
     // resolve the top of the stack or end the step. Both hand priority back
-    // to the active player (`activeSeatForPriority`: the next live seat when
+    // to the active player (`activeForPriority`: the next live seat when
     // the active one has left), and this is the check the engine was missing:
     // 0.6.5 K4 measured a Saga that had finished its final chapter sitting on
     // the battlefield through a full turn cycle, because nothing had applied
     // a mutation since the stack emptied and `applyMutations` was the only
     // place SBAs ran.
     const checked = runStateBasedActions(state);
-    const settled = grantPriority(checked, activeSeatForPriority(checked));
+    const settled = grantPriority(checked, activeForPriority(checked));
     return {
       state: settled,
       action: (state.stack || []).length > 0

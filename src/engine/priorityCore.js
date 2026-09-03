@@ -34,6 +34,20 @@ export const opponentOf = (side) =>
   side === 'player' ? 'ai' : side === 'ai' ? 'player' : null;
 
 /**
+ * The seat "the active player" means for a grant (CR 117.3a/b): `activePlayer`
+ * as the state names it — a probe's `undefined`, a fixture's odd token, and
+ * every real seat included, exactly as every grant read it before the
+ * four-seat series — unless that seat has LEFT the game, when it is the next
+ * live seat in turn order (`activeSeatForPriority`, CR 800.4: the turn
+ * continues without an active player). Only the departed case is redirected,
+ * so a degenerate two-seat state gets the value it always got; seats.js's
+ * helper alone would grant `'player'` to a state whose active player is not a
+ * seat id at all.
+ */
+export const activeForPriority = (state) =>
+  isEliminated(state, state?.activePlayer) ? activeSeatForPriority(state) : state?.activePlayer;
+
+/**
  * Hand priority to `side` and clear the pass count.
  *
  * Clearing the count is the whole point and the easiest thing to get wrong: a
@@ -65,8 +79,8 @@ export const grantPriority = (state, side) => ({
  * no possible change.
  *
  * The fallback for a push with no controller is "the active player" read
- * through `activeSeatForPriority` (2A): the active seat while it is live,
- * else the next live seat — the turn continues without an active player.
+ * through `activeForPriority` (2A): the active seat while it is live, else
+ * the next live seat — the turn continues without an active player.
  */
 export const afterStackPush = (state, controller) =>
-  grantPriority(state, controller || activeSeatForPriority(state));
+  grantPriority(state, controller || activeForPriority(state));

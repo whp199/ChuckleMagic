@@ -15,7 +15,7 @@
 import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive} from './abilities';
 import { zoneKey, asSeat } from './seats';
 // 2A — the positional turn clock the once-per-turn latch is keyed by.
-import { turnOrdinal } from './phases';
+import { turnOrdinal, hasSeating } from './phases';
 
 const lower = (s) => String(s || '').toLowerCase();
 const typeOf = (card) => lower(card?.typeLine);
@@ -308,17 +308,32 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
 /** Every compiled triggered ability on `card` that fires for this event. */
 /**
- * 0.7.20 ZE — "This ability triggers only once each turn." The turn is keyed
- * by the POSITIONAL turn ordinal (phases.js `turnOrdinal`, the four-seat
- * series step 2A) — a turn number alone would let Morbid Opportunist draw
- * once on each player's turn of the same number, and the old
- * `${turnNumber}:${activePlayer}` was neither unique in a pod nor invariant
- * under the transposition (a stamp written in an AI seat's view named the
- * view's chair, and the mirror never relabelled it). A state with no turn is
- * a probe, not a game, and never suppresses.
+ * 0.7.20 ZE — "This ability triggers only once each turn." A turn number
+ * alone would let Morbid Opportunist draw once on each player's turn of the
+ * same number, so the key names the turn — in one of two spellings, by the
+ * rule phases.js's clock header states (the four-seat series, step 2A):
+ *
+ *   - a state that carries its seating (`hasSeating`: every pod) is keyed by
+ *     the POSITIONAL turn ordinal, `String(turnOrdinal(state))` — unique per
+ *     turn in a pod, where `4:ai` could not tell the seats apart from a third
+ *     chair, and seat-invariant under the transposition because `turnOrder`
+ *     and `activePlayer` are swapped together;
+ *   - a seatless state (every two-seat game, save, scenario and fixture)
+ *     keeps the 0.7.20 key `${turnNumber}:${activePlayer}` — byte-identical
+ *     to the tree before this step. The mirror does not relabel that string
+ *     (a latch stamped in the AI-played player seat's view names the view's
+ *     chair), which is a standing 0.7.20 limit of the two-seat harness this
+ *     step leaves as it found it: the bare ordinal would not fix it — without
+ *     a `turnOrder` the mirror cannot rotate the seating, so the ordinal
+ *     drifts by one between the chairs instead — and the fix is the state
+ *     carrying its seating.
+ *
+ * A state with no turn is a probe, not a game, and never suppresses.
  */
-export const turnKeyOf = (state) =>
-  (state && state.turnNumber != null) ? String(turnOrdinal(state)) : null;
+export const turnKeyOf = (state) => {
+  if (!state || state.turnNumber == null) return null;
+  return hasSeating(state) ? String(turnOrdinal(state)) : `${state.turnNumber}:${state.activePlayer || ''}`;
+};
 
 const oncePerTurnSpent = (card, ability, state) => {
   if (!ability?.oncePerTurn) return false;

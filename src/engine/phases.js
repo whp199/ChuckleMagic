@@ -242,24 +242,50 @@ export const phaseTriggerEventFor = (step) => {
 // (which expires the windows) and `engine/abilities` (which reads them) can
 // both depend on it.
 //
-// THE CLOCK IS POSITIONAL (the four-seat series, step 2A; PROJECT_STATE rule
-// "turn-scoped stamps are positional"). Every stamp derived from it —
-// `expiresAfterTurn`, `endStepKeyOf`, `abilityTriggers.turnKeyOf`, the
-// once-per-turn latches — is a count of turns from the start of the game,
-// never `${turnNumber}:${side}`. Two properties follow:
+// THE CLOCK IS POSITIONAL (the four-seat series, step 2A — the series' rule
+// "turn-scoped stamps are positional"; it reaches PROJECT_STATE §4 with the
+// release). `turnOrdinal` is `round * N + the active seat's index in turn
+// order`, and every stamp derived from it — `expiresAfterTurn`, the
+// once-per-turn latches, `endStepKeyOf` and `abilityTriggers.turnKeyOf` in a
+// state that carries its seating — is a count of turns from the start of the
+// game, never `${turnNumber}:${side}`. Two properties follow:
 //
 //   - it is unaffected by eliminations: a departed seat's would-be turns are
 //     simply skipped ordinals, so a duration keyed to "the end of your next
 //     turn" keeps the ordinal that turn has, whoever sits between; and
 //     `activePlayer` keeps naming a seat that left mid-turn until the wrap,
 //     so nothing stamped in that turn moves;
-//   - it is seat-invariant under the transposition (engine/mirror.js) when
-//     the state carries its seating: `turnOrder` and `activePlayer` are
+//   - it is seat-invariant under the transposition (engine/mirror.js) WHEN
+//     THE STATE CARRIES ITS SEATING: `turnOrder` and `activePlayer` are
 //     swapped together, so the active seat's index — and the ordinal — read
-//     the same from every chair. (A two-seat state with no `turnOrder` reads
-//     the default seating, which the mirror cannot rotate; its view is one
-//     ordinal ahead, as `turnOrdinal` has always been in the mirror.)
+//     the same from every chair.
+//
+// THE SEATLESS STATE. A state with no `turnOrder` — every two-seat game
+// `initializeGame` writes, every 0.8.x save, every two-section scenario and
+// fixture — reads the default seating, which the mirror cannot rotate: its
+// view (the AI-in-the-human-seat harness, `mirrorState`) swaps `activePlayer`
+// but not the index it is looked up at, so the view is one ordinal ahead, as
+// `turnOrdinal` and `windowExpiry` have always been in the mirror. A stamp
+// keyed on the bare ordinal would therefore drift by one between the two
+// chairs of a two-seat game — a token minted in the mirrored chair's end
+// step would survive one extra end step. So the two STRING stamps take the
+// positional key only when `hasSeating(state)` and keep their pre-series
+// spelling otherwise (`endStepKeyOf`: `${turnNumber}:${ordinal}:own|opp`,
+// relative to the owner and so invariant under the swap; `turnKeyOf`:
+// `${turnNumber}:${activePlayer}`). The two-seat game is byte-identical to
+// the tree before this step, the harness keeps the invariance it had, and
+// every pod — a state with `turnOrder` — gets the positional key it needs.
+// The fix that makes the seatless state positional too is the state carrying
+// its seating (or the mirror materialising the default order before it
+// swaps, which is mirror.js's decision, not this module's).
 // ---------------------------------------------------------------------------
+
+/**
+ * Does the state carry its seating? The predicate `seatsOf` reads — a usable
+ * `turnOrder` — so a state either names its seats or is the two-seat game
+ * with the default order, and the two string stamps branch on exactly that.
+ */
+export const hasSeating = (state) => Array.isArray(state?.turnOrder) && state.turnOrder.length >= 2;
 
 /**
  * A monotonically increasing ordinal for the turn in progress:
@@ -286,24 +312,40 @@ export const turnOrdinal = (state) => {
  * following turn's. So the stamp records the end step it was written in, and
  * the sweep skips a permanent whose stamp names the step being begun.
  *
- * The key is `${turnOrdinal}:${endStepOrdinal}` (2A) — positional, unique per
- * end step in a pod, and seat-invariant under the transposition for the
- * reason the clock's header gives. It used to be `${turnNumber}:${ordinal}:
- * own|opp`, which was seat-invariant at two seats but COLLIDES at four: two
- * opponents' end steps in the same round both read `4:1:opp` from a third
- * seat's chair, so a token minted during the first would have survived the
- * second. The `owner` argument is kept for the callers (mutations.js passes
- * the card's owner) and IGNORED: the position of the active seat, not its
- * relation to an owner, is what names the step. `endStepOrdinal` re-keys an
- * additional end step (Y'shtola Rhul), which IS the next end step after the
- * first. A stamp in the old format (a mid-turn 0.8.x save) never equals a
- * new key, so the sweep reads it as "not this step" and takes the permanent
- * at the next end step — one turn of one unreleased feature.
+ * Two spellings, one rule (the clock's header):
+ *
+ *   - a state that carries its seating (`hasSeating` — every pod, and a
+ *     two-seat game led by the `ai` seat) is keyed `${turnOrdinal}:
+ *     ${endStepOrdinal}` (2A): positional, unique per end step in a pod, and
+ *     seat-invariant under the transposition because `turnOrder` and
+ *     `activePlayer` are swapped together. The `owner` argument is IGNORED
+ *     here: the position of the active seat, not its relation to an owner,
+ *     names the step;
+ *   - a seatless state — every two-seat game `initializeGame` writes, every
+ *     0.8.x save and two-section scenario — keeps the 0.8.4 key
+ *     `${turnNumber}:${endStepOrdinal}:own|opp`: `turnNumber` is shared by
+ *     the two turns of one round, so the side must be part of it, and "is
+ *     the active player this permanent's owner?" is what the mirror keeps
+ *     (it swaps `activePlayer` and every `owner` together) while a bare side
+ *     name — or the bare ordinal, which the mirror cannot rotate without a
+ *     `turnOrder` — would not. Byte-identical to the tree before this step.
+ *
+ * The relative key is what COLLIDES at four seats — two opponents' end steps
+ * in the same round both read `4:1:opp` from a third chair, so a token minted
+ * during the first would have survived the second — which is why a state
+ * with a third seat never uses it. `endStepOrdinal` re-keys an additional end
+ * step (Y'shtola Rhul), which IS the next end step after the first. A key is
+ * only ever compared with a key written in the same state's spelling (no
+ * game gains or loses its `turnOrder` mid-way), and a stamp that somehow
+ * carries the other spelling never equals the current key, so the sweep
+ * reads it as "not this step" and takes the permanent at the next end step.
  */
-// eslint-disable-next-line no-unused-vars
 export const endStepKeyOf = (state, owner) => {
   if (normalizeStep(state?.currentPhase) !== 'end') return null;
-  return `${turnOrdinal(state)}:${state?.endStepOrdinal || 1}`;
+  const ordinal = state?.endStepOrdinal || 1;
+  if (hasSeating(state)) return `${turnOrdinal(state)}:${ordinal}`;
+  const turn = parseInt(state?.turnNumber, 10) || 1;
+  return `${turn}:${ordinal}:${state?.activePlayer === owner ? 'own' : 'opp'}`;
 };
 
 /**

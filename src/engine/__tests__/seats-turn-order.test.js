@@ -15,7 +15,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  passPriority, PASS_RESULT, beginStepPriority, afterResolution, afterStackPush, grantPriority, opponentOf
+  passPriority, PASS_RESULT, beginStepPriority, afterResolution, afterStackPush, grantPriority, opponentOf, activeForPriority
 } from '../priority';
 import {
   turnOrdinal, windowExpiry, endStepKeyOf, permissionLapsed, canDeclareAttackersIn, declarationPending
@@ -196,6 +196,19 @@ describe('2A — priority passes around the table (CR 117.4)', () => {
     expect(afterResolution(s).priorityPlayer).toBe('ai3');
     // the untap step still grants none
     expect(beginStepPriority({ ...s, currentPhase: 'untap' }).priorityPlayer).toBeNull();
+  });
+
+  it('a grant to "the active player" is the state\'s activePlayer verbatim unless that seat has left — a probe keeps its undefined', () => {
+    // priorityCore.activeForPriority: only the departed case is redirected,
+    // so a degenerate two-seat state (no active player; a token that is not
+    // a seat id) gets the value every grant gave it before the series.
+    expect(activeForPriority({ activePlayer: undefined })).toBeUndefined();
+    expect(activeForPriority({ activePlayer: 'Player' })).toBe('Player');
+    expect(afterStackPush({ stack: [] }).priorityPlayer).toBeUndefined();
+    expect(afterStackPush({ stack: [], activePlayer: 'Player' }).priorityPlayer).toBe('Player');
+    expect(afterResolution(twoSeat({ activePlayer: 'ai', priorityPlayer: 'player' })).priorityPlayer).toBe('ai');
+    expect(activeForPriority(fourSeat({ activePlayer: 'ai2' }))).toBe('ai2');
+    expect(activeForPriority(eliminated(fourSeat({ activePlayer: 'ai2' }), 'ai2'))).toBe('ai3');
   });
 
   it('two seats (no turnOrder): the second pass settles, exactly as before', () => {
@@ -382,9 +395,36 @@ describe('2A — the round counter and the positional clock', () => {
     expect(mirrored.turnOrder).toEqual(['ai', 'player', 'ai2', 'ai3']);
     expect(endStepKeyOf(mirrored, 'ai3')).toBe('5:1');
     expect(turnKeyOf(mirrored)).toBe(turnKeyOf(atEnd('ai')));
-    // two seats: the old ordinals, spelled positionally
-    expect(endStepKeyOf(twoSeat({ currentPhase: 'end', turnNumber: 4 }), 'player')).toBe('8:1');
-    expect(turnKeyOf(twoSeat({ turnNumber: 4, activePlayer: 'ai' }))).toBe('9');
+  });
+
+  it('a seatless two-seat state keeps the pre-series spellings byte for byte, and the relative end-step key survives the mirror', () => {
+    // No `turnOrder`: every two-seat game, save, scenario and fixture. The
+    // end-step key is the 0.8.4 `${turnNumber}:${ordinal}:own|opp` and the
+    // once-per-turn key the 0.7.20 `${turnNumber}:${activePlayer}`.
+    const two = twoSeat({ currentPhase: 'end', turnNumber: 4 });
+    expect(endStepKeyOf(two, 'player')).toBe('4:1:own');
+    expect(endStepKeyOf(two, 'ai')).toBe('4:1:opp');
+    expect(endStepKeyOf({ ...two, endStepOrdinal: 2 }, 'player')).toBe('4:2:own');
+    expect(turnKeyOf(twoSeat({ turnNumber: 4, activePlayer: 'ai' }))).toBe('4:ai');
+    expect(turnKeyOf(twoSeat({ turnNumber: 4, activePlayer: 'player' }))).toBe('4:player');
+    // the relative key reads the same from the mirrored chair (the mirror
+    // swaps activePlayer and owner together) — the bare ordinal would not:
+    // the mirror cannot rotate a seating it is not given, so the view's
+    // ordinal is one ahead, as it always has been for the impulse windows
+    const view = mirrorState(two);
+    expect(view.activePlayer).toBe('ai');
+    expect('turnOrder' in view).toBe(false);
+    expect(endStepKeyOf(view, 'ai')).toBe(endStepKeyOf(two, 'player'));
+    expect(endStepKeyOf(view, 'player')).toBe(endStepKeyOf(two, 'ai'));
+    expect(turnOrdinal(view)).toBe(turnOrdinal(two) + 1);
+    // a two-seat state that CARRIES its seating is positional, and invariant
+    const seated = twoSeat({ currentPhase: 'end', turnNumber: 4, turnOrder: ['player', 'ai'] });
+    expect(endStepKeyOf(seated, 'player')).toBe('8:1');
+    expect(endStepKeyOf(seated, 'ai')).toBe('8:1');
+    expect(endStepKeyOf(mirrorState(seated), 'ai')).toBe('8:1');
+    expect(turnKeyOf(seated)).toBe('8');
+    expect(turnKeyOf(mirrorState(seated))).toBe('8');
+    expect(turnOrdinal(mirrorState(seated))).toBe(turnOrdinal(seated));
   });
 });
 
@@ -463,10 +503,14 @@ describe('2A — the untap step, the sweeps and the identity guards', () => {
     expect(next.spellsCastThisTurn).toEqual({
       player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 }, ai2: { all: 0, noncreature: 0 }, ai3: { all: 0, noncreature: 0 }
     });
-    // two seats: the two entries, as always
+    // two seats: the two entries, as always — and the counter is never
+    // minted by the wrap (a two-seat save keeps its key set); one the table
+    // minted on an increment is reset like any other
     const two = progressPhase(twoSeat({ currentPhase: 'end' }));
     expect(two.lifeLostThisTurn).toEqual({ player: 0, ai: 0 });
     expect(two.spellsCastThisTurn).toEqual({ player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } });
+    expect('spellStopsThisTurn' in two).toBe(false);
+    expect(progressPhase(twoSeat({ currentPhase: 'end', spellStopsThisTurn: 2 })).spellStopsThisTurn).toBe(0);
   });
 
   it('beginCombat resets every seat\'s field, including the stored defender of an attack and a proposal', () => {
@@ -483,8 +527,15 @@ describe('2A — the untap step, the sweeps and the identity guards', () => {
     expect(next.playerBattlefield[0].proposedDefender).toBeUndefined();
     expect(next.ai2Battlefield[0].blocking).toBeNull();
     expect(next).toMatchObject({ attackersDeclared: false, blocksDeclared: false, blocksDeclaredBy: {} });
-    // a two-seat state never gains the per-defender record
-    expect('blocksDeclaredBy' in progressPhase(twoSeat({ currentPhase: 'main1' }))).toBe(false);
+    expect('attackingPlayer' in next.playerBattlefield[0]).toBe(false);
+    expect('proposedDefender' in next.playerBattlefield[0]).toBe(false);
+    // a two-seat state never gains the per-defender record, and a two-seat
+    // card gains no key: the reset's key set is exactly the pre-series one
+    // (`proposedWalkerId: undefined` included — it always wrote that)
+    const plain = progressPhase(twoSeat({ currentPhase: 'main1', playerBattlefield: [card('player_bear', 'Bear')] }));
+    expect('blocksDeclaredBy' in plain).toBe(false);
+    expect(Object.keys(plain.playerBattlefield[0]).sort()).toEqual(
+      [...Object.keys(card('player_bear', 'Bear')), 'attacking', 'proposedAttack', 'proposedWalkerId', 'blocking', 'blockedBy'].sort());
   });
 
   it('drawCards and moveCardBetweenZones reach a third seat\'s zones', () => {

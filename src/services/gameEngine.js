@@ -18,11 +18,12 @@ import { computeStatics, hasLostAllAbilities } from '../engine/statics';
 import { staysTappedInUntap, untapsDuringOthersUntap } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
 // seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
-// seat, and priority opens for `activeSeatForPriority`.
+// seat, and priority opens for `activeForPriority` (engine/priorityCore.js).
 import {
-  DEFAULT_ORDER, seatsOf, liveSeats, nextSeatAfter, activeSeatForPriority,
+  DEFAULT_ORDER, seatsOf, liveSeats, nextSeatAfter,
   isEliminated, isSeatId, asSeat, zoneKey, labelFor
 } from '../engine/seats';
+import { activeForPriority } from '../engine/priorityCore';
 
 /**
  * Generates a unique instance ID for a card.
@@ -436,7 +437,7 @@ export const progressPhase = (state) => {
       currentPhase: 'end',
       extraEndSteps: state.extraEndSteps - 1,
       endStepOrdinal: (state.endStepOrdinal || 1) + 1,
-      priorityPlayer: stepGrantsPriority('end') ? activeSeatForPriority(state) : null,
+      priorityPlayer: stepGrantsPriority('end') ? activeForPriority(state) : null,
       passedInSuccession: 0,
       logHistory: [...state.logHistory,
         '--- Additional end step ---',
@@ -592,8 +593,11 @@ export const progressPhase = (state) => {
     updatedState.extraEndSteps = 0;
     updatedState.endStepOrdinal = undefined;
     // 2A / §0.4 M11 — the human's opponent-spell stops are counted per turn
-    // (the table increments `spellStopsThisTurn`, engine/stops.js reads it).
-    updatedState.spellStopsThisTurn = 0;
+    // (the table increments `spellStopsThisTurn`, engine/stops.js reads it
+    // with `|| 0`). Reset where the counter EXISTS — a pod seeds it, the
+    // table mints it on the first increment — and never minted here for a
+    // two-seat state that has none, so a two-seat save keeps its key set.
+    if (seats.length > 2 || 'spellStopsThisTurn' in updatedState) updatedState.spellStopsThisTurn = 0;
 
     newLogs.push(`--- Turn ${nextTurnNumber}: ${labelFor(nextActivePlayer)}'s Turn ---`);
   }
@@ -620,16 +624,22 @@ export const progressPhase = (state) => {
     // declare attackers step owes its turn-based action again (CR 508.1).
     // 2A — every seat's field; the stored defender of an attack and of a
     // proposal (`attackingPlayer`, `proposedDefender` — step 2C stamps them)
-    // die with the declaration they belonged to.
+    // die with the declaration they belonged to. Removed only where a card
+    // carries them: a two-seat card, which never does, keeps exactly the key
+    // set this reset always gave it.
+    const withoutDefender = (card) => {
+      if (!('attackingPlayer' in card) && !('proposedDefender' in card)) return card;
+      // eslint-disable-next-line no-unused-vars
+      const { attackingPlayer, proposedDefender, ...rest } = card;
+      return rest;
+    };
     seats.forEach(seat => {
       const key = zoneKey(seat, 'Battlefield');
       updatedState[key] = (updatedState[key] || []).map(card => ({
-        ...card,
+        ...withoutDefender(card),
         attacking: false,
-        attackingPlayer: undefined,
         proposedAttack: false,
         proposedWalkerId: undefined,
-        proposedDefender: undefined,
         blocking: null,
         blockedBy: []
       }));
@@ -708,12 +718,12 @@ export const progressPhase = (state) => {
   // 0.4.0 W2: the active player receives priority at the start of each step
   // (CR 117.3a), and the pass count starts over. A new step is by definition
   // not "in succession" with anything that happened in the last one.
-  // 2A / CR 800.4 — "the active player" is `activeSeatForPriority`: the
+  // 2A / CR 800.4 — "the active player" is `activeForPriority`: the
   // active seat while it is live, else the next live seat, so a turn whose
   // active player has left continues to completion without one.
   const openPriority = (s) => ({
     ...s,
-    priorityPlayer: stepGrantsPriority(nextPhaseName) ? activeSeatForPriority(s) : null,
+    priorityPlayer: stepGrantsPriority(nextPhaseName) ? activeForPriority(s) : null,
     passedInSuccession: 0
   });
 
