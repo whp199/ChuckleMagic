@@ -13,8 +13,11 @@
 // every log label is `labelFor(seat)`.
 //
 // WHAT IS PINNED WHERE. The applier (mutations.js) is step 1A's file in this
-// wave and routes a third seat's DISCARD / MOVE_CARD / EXILE_TOP / DRAW by
-// the two-seat template until 1A merges. So this file pins three things:
+// wave and routes a third seat's DISCARD / MOVE_CARD / EXILE_TOP by the
+// two-seat template until 1A merges; a third seat's DRAW goes through
+// gameEngine.js `drawCards`, which is wave-2 step 2A's file and stays
+// `side === 'player' ? 'playerLibrary' : 'aiLibrary'` on the WHOLE
+// integrated wave-1 tree. So this file pins three things:
 //
 //   1. what resolution.js WRITES itself — the pool, the taps, the look-pick
 //      and tutor moves, the log lines, the requests — on applied state;
@@ -23,7 +26,9 @@
 //      pass-through spy on `applyMutations`;
 //   3. the fully applied four-seat state, in a block that runs only once the
 //      applier routes seats (probed at load, never assumed) — green on the
-//      integrated wave-1 tree, skipped on this step's branch alone.
+//      integrated wave-1 tree, skipped on this step's branch alone — with the
+//      DRAW-dependent pins behind a SECOND probe of their own, so they wait
+//      for 2A instead of failing the wave-1 merge.
 //
 // Every oracle string is real Scryfall text. The two-seat regressions at the
 // end deep-equal results captured from the pre-step module.
@@ -53,6 +58,26 @@ const APPLIER_ROUTES_SEATS = (() => {
       aiHand: [], ai2Graveyard: [], aiGraveyard: [], logHistory: [] },
     [{ type: 'DISCARD', controller: 'ai2', amount: 1 }], 'ai2', {});
   return (probe.ai2Hand || []).length === 0;
+})();
+
+/**
+ * Does the applier route a third seat's DRAW yet? DRAW_CARDS is applied
+ * through gameEngine.js `drawCards` (wave-2 step 2A's file, not 1A's), so on
+ * the integrated wave-1 tree `ai2`'s draw still comes off `aiLibrary` into
+ * `aiHand`. Probed on its own: a one-card `ai2Library` that reaches `ai2Hand`.
+ * Guarded because the two-seat template is asked to draw from an EMPTY
+ * `aiLibrary` here (a decking log line, never a throw — but never assumed).
+ */
+const APPLIER_ROUTES_DRAWS = (() => {
+  try {
+    const probe = applyMutations(
+      { ai2Library: [{ instanceId: 'ai2_probe_top', owner: 'ai2', name: 'Probe', typeLine: 'Instant', rulesText: '' }],
+        ai2Hand: [], aiLibrary: [], aiHand: [], playerLibrary: [], playerHand: [], logHistory: [] },
+      [{ type: 'DRAW_CARDS', controller: 'ai2', amount: 1 }], 'ai2', {});
+    return (probe.ai2Hand || []).length === 1 && (probe.ai2Library || []).length === 0;
+  } catch {
+    return false;
+  }
 })();
 
 // ───────────────────────────────────────────────────────────────── fixtures
@@ -470,6 +495,18 @@ describe('1E — the any-target menu writes LOWERCASE seat ids (§0.4 M6)', () =
     expect(req.optionMutations[2][0]).toMatchObject({ type: 'CHANGE_LIFE', target: 'player', amount: -3, isDamage: true });
   });
 
+  it('the menu order is keyed on the seat id, not on turnOrder\'s direction: the AI\'s board first, whichever seat took the first turn', () => {
+    const boards = {
+      aiBattlefield: [creature('Bear a', { owner: 'ai', instanceId: 'ai_a' })],
+      playerBattlefield: [creature('Bear p', { owner: 'player', instanceId: 'player_p' })]
+    };
+    const labelsFor = (state) => resolve(state, spellItem(bolt('player'), 'player')).requests[0].labels;
+    const pinned = ['Deal 3 to the AI', 'Deal 3 to "Bear a"', 'Deal 3 to "Bear p"', 'Deal 3 to yourself'];
+    expect(labelsFor(twoSeatState(boards))).toEqual(pinned);                                   // no turnOrder — today's state
+    expect(labelsFor(twoSeatState({ ...boards, turnOrder: ['player', 'ai'] }))).toEqual(pinned);
+    expect(labelsFor(twoSeatState({ ...boards, turnOrder: ['ai', 'player'] }))).toEqual(pinned);   // the AI took the first turn
+  });
+
   it('ai2\'s Bolt: the life target is a seat id, never a capitalised token', () => {
     // At this wave "the opponent" is still the one-opponent collapse (3E makes
     // it chooseOpponent); what is pinned here is the SPELLING of the target.
@@ -584,15 +621,36 @@ describe.skipIf(!APPLIER_ROUTES_SEATS)('1E ⨯ 1A — the batches applied throug
   // state after every test.
   beforeEach(() => { applyMutations.mockClear(); });
 
-  it('the discard pay-gate: ai2 discards two of its own and draws three of its own', () => {
-    const state = fourSeatState({ ai2Hand: filler('ai2', 3, 'Instant'), ai2Library: filler('ai2', 3), aiHand: filler('ai', 3, 'Instant'), aiLibrary: filler('ai', 3) });
-    const res = resolve(state, thrillingFor('ai2'));
-    expect(res.state.ai2Hand).toHaveLength(4);
-    expect(res.state.ai2Library).toHaveLength(0);
-    expect(res.state.aiHand).toHaveLength(3);
-    expect(res.state.aiLibrary).toHaveLength(3);
+  // Distinct ids for a seat's hand and library, so a card that moved between
+  // them can be told from one that never moved.
+  const lib = (seat, n) => filler(seat, n).map((c, i) => ({ ...c, name: `${seat} lib ${i}`, instanceId: `${seat}_l${i}` }));
+  const ids = (cards) => cards.map(c => c.instanceId);
+  const discardState = () => fourSeatState({
+    ai2Hand: filler('ai2', 3, 'Instant'), ai2Library: lib('ai2', 3),
+    aiHand: filler('ai', 3, 'Instant'), aiLibrary: lib('ai', 3)
+  });
+
+  it('the discard pay-gate: ai2 discards two of ITS OWN into ITS OWN graveyard; ai\'s hand is untouched', () => {
+    const res = resolve(discardState(), thrillingFor('ai2'));
+    // Two of ai2's three instants left its hand for its graveyard (the spell
+    // itself lands there too — resolution.js's own `toGrave`).
+    expect(ids(res.state.ai2Graveyard).filter(id => /^ai2_f\d$/.test(id))).toHaveLength(2);
+    expect(ids(res.state.ai2Hand).filter(id => /^ai2_f\d$/.test(id))).toHaveLength(1);
+    expect(ids(res.state.ai2Graveyard)).toContain('ai2_td');
+    expect(ids(res.state.aiHand).filter(id => /^ai_f\d$/.test(id))).toHaveLength(3);
+    expect(res.state.aiGraveyard).toEqual([]);
+    expect(res.state.playerHand).toEqual([]);
     // (The gain's target is the compiler's — abilities.js, step 1B — so the
     // life totals are not pinned here.)
+  });
+
+  it.skipIf(!APPLIER_ROUTES_DRAWS)('… and draws three of ITS OWN — once a third seat\'s draw is routed (gameEngine.js drawCards, step 2A)', () => {
+    const res = resolve(discardState(), thrillingFor('ai2'));
+    expect(res.state.ai2Hand).toHaveLength(4);
+    expect(ids(res.state.ai2Hand).filter(id => /^ai2_l\d$/.test(id))).toEqual(['ai2_l0', 'ai2_l1', 'ai2_l2']);
+    expect(res.state.ai2Library).toEqual([]);
+    expect(res.state.aiHand).toHaveLength(3);
+    expect(res.state.aiLibrary).toHaveLength(3);
   });
 
   it('a `player` seat an AI plays discards by the shed heuristic, no picker', () => {
@@ -604,13 +662,26 @@ describe.skipIf(!APPLIER_ROUTES_SEATS)('1E ⨯ 1A — the batches applied throug
     expect(res.state.playerLibrary).toHaveLength(0);
   });
 
+  const putLandState = () => fourSeatState({
+    ai2Hand: [card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { owner: 'ai2', instanceId: 'ai2_forest', cmc: 0 })],
+    ai2Library: lib('ai2', 2), aiLibrary: lib('ai', 2)
+  });
+  const spiral = () => spellItem(card('Growth Spiral', 'Instant', SPIRAL, { owner: 'ai2', instanceId: 'ai2_spiral' }), 'ai2');
+
   it('put-land: the Forest leaves ai2\'s hand for ai2\'s battlefield', () => {
-    const forest = card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { owner: 'ai2', instanceId: 'ai2_forest', cmc: 0 });
-    const state = fourSeatState({ ai2Hand: [forest], ai2Library: filler('ai2', 2), aiLibrary: filler('ai', 2) });
-    const res = resolve(state, spellItem(card('Growth Spiral', 'Instant', SPIRAL, { owner: 'ai2', instanceId: 'ai2_spiral' }), 'ai2'));
-    expect(res.state.ai2Battlefield.map(c => c.instanceId)).toEqual(['ai2_forest']);
-    expect(res.state.ai2Hand.map(c => c.instanceId)).toEqual(['ai2_f0']);   // the pre-atom draw
+    const res = resolve(putLandState(), spiral());
+    expect(ids(res.state.ai2Battlefield)).toEqual(['ai2_forest']);
+    expect(ids(res.state.ai2Hand)).not.toContain('ai2_forest');
     expect(res.state.aiBattlefield).toEqual([]);
+    expect(res.state.playerBattlefield).toEqual([]);
+  });
+
+  it.skipIf(!APPLIER_ROUTES_DRAWS)('put-land: the pre-atom draw comes off ai2\'s library into ai2\'s hand — once a third seat\'s draw is routed (2A)', () => {
+    const res = resolve(putLandState(), spiral());
+    expect(ids(res.state.ai2Hand)).toEqual(['ai2_l0']);
+    expect(ids(res.state.ai2Library)).toEqual(['ai2_l1']);
+    expect(ids(res.state.aiLibrary)).toEqual(['ai_l0', 'ai_l1']);
+    expect(res.state.aiHand).toEqual([]);
   });
 
   it('the graveyard gate: five of ai2\'s cards to ai2\'s exile, the creature to ai2\'s battlefield', () => {

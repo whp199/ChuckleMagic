@@ -498,9 +498,14 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
   const faceOk = (side) => !isPlayerProtected(state, side);
   const sideOf = (c) => seatOfPermanent(state, c.instanceId);
   // The two-seat menu listed the AI's board before the player's, and the
-  // option labels are pinned in that order — so the boards are walked in
-  // REVERSE seat order (identical at N=2); 3E re-orders the menu per seat.
-  const permanents = [...seatsOf(state)].reverse()
+  // option labels are pinned in that order — so the `player` seat's board is
+  // walked LAST and every other seat's in seat order. Keyed on the seat ID,
+  // not on `turnOrder`'s direction or the seat's kind: a two-seat state that
+  // carries `turnOrder: ['ai','player']`, or an AI in the human's chair,
+  // still lists the AI's board first. 3E re-orders the menu per seat.
+  const seated = seatsOf(state);
+  const menuOrder = [...seated.filter(s => s !== 'player'), ...seated.filter(s => s === 'player')];
+  const permanents = menuOrder
     .flatMap(seat => state[zoneKey(seat, 'Battlefield')] || [])
     .filter(c => {
     const type = String(c.typeLine || '').toLowerCase();
@@ -1198,7 +1203,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // being dealt damage (Vrondiss's enrage feeds his Dragon Spirits;
       // declining would be the AI refusing its own commander's engine).
       // Wave-1 1E — "its own side" is the CONTROLLER's board and life, whichever
-      // seat that is; a legacy capitalised life target still reads as its seat.
+      // seat that is; a legacy capitalised life target still reads as its seat
+      // ('AI' → 'ai', 'Player' → 'player'). Until the compiler lowercases its
+      // self-targets (step 1B) a THIRD seat's own life loss still arrives as
+      // 'AI' and is not read as self here — correct at N=2, healed at the
+      // wave-1 merge, never by a second collapse in this file.
       const ownField = state[zoneKey(controller, 'Battlefield')] || [];
       const enragePays = (m) => m.type === 'DAMAGE_CREATURE' &&
         ownField.some(c => c.instanceId === m.cardId &&
@@ -3001,7 +3010,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": each player exiles the top card of their library; ${labelFor(controller)} may cast them free this turn.`] },
         // Wave-1 1E — "each player" is every LIVE seat (a departed seat has no
-        // library to exile from, CR 800.4a); at N=2 the same two mutations.
+        // library to exile from, CR 800.4a): `liveSeats`, not the step
+        // record's literal `seatsOf` — the §3 rule that an audience is live
+        // seats. Identical at N=2 and on any state with no elimination.
         liveSeats(state).map(seat => ({ type: 'EXILE_TOP', from: seat, amount: shape.amount, castPermission: permission })),
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
