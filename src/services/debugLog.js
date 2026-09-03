@@ -12,6 +12,14 @@
 // Electron bridge (or downloads it in a browser).
 //
 // It NEVER records the API key. Config is recorded as provider + model only.
+//
+// SEATS (the four-seat series, step 1C). The `{player, ai}` maps below are the
+// shape every capture ever saved has, and they stay exactly that. A table with
+// more than two seats adds ONE block, `seats: { ai2: {…}, ai3: {…} }`, for the
+// extra seats only — an old `latest.json` reads as before, and a two-seat
+// capture never carries the key.
+
+import { DEFAULT_ORDER, seatsOf, zoneKey, isEliminated } from '../engine/seats';
 
 const MAX_ENTRIES = 4000;
 
@@ -63,9 +71,15 @@ const poolOf = (pool) => {
   return out;
 };
 
+/** The seats beyond the default two, in turn order — empty at a two-seat table. */
+const extraSeatsOf = (s) => seatsOf(s).filter(seat => !DEFAULT_ORDER.includes(seat));
+
+const boardOf = (field) => (field || []).map(c => `${c.name}${c.tapped ? ' (T)' : ''}`);
+
 /** A compact, serialisable view of the game state — not the whole board. */
 export const summarizeState = (s) => {
   if (!s) return null;
+  const extra = extraSeatsOf(s);
   return {
     turn: s.turnNumber,
     phase: s.currentPhase,
@@ -102,9 +116,21 @@ export const summarizeState = (s) => {
     // The board, by name only — enough to see a card vanish without dumping
     // every field of every card.
     board: {
-      player: (s.playerBattlefield || []).map(c => `${c.name}${c.tapped ? ' (T)' : ''}`),
-      ai: (s.aiBattlefield || []).map(c => `${c.name}${c.tapped ? ' (T)' : ''}`)
-    }
+      player: boardOf(s.playerBattlefield),
+      ai: boardOf(s.aiBattlefield)
+    },
+    // The extra seats of a pod, the same names-only view per seat. Absent at
+    // a two-seat table, so every existing capture and reader is untouched.
+    ...(extra.length > 0 ? {
+      seats: Object.fromEntries(extra.map(seat => [seat, {
+        life: s[zoneKey(seat, 'Life')],
+        hand: names(s[zoneKey(seat, 'Hand')]),
+        board: boardOf(s[zoneKey(seat, 'Battlefield')]),
+        graveyard: names(s[zoneKey(seat, 'Graveyard')]),
+        mana: poolOf(s[zoneKey(seat, 'ManaPool')]),
+        eliminated: isEliminated(s, seat)
+      }]))
+    } : {})
   };
 };
 
@@ -126,7 +152,13 @@ export const recordDecks = (s) => {
     ai: {
       library: names(s.aiLibrary),
       commander: s.aiCommandZone?.commander?.name || null
-    }
+    },
+    ...(extraSeatsOf(s).length > 0 ? {
+      seats: Object.fromEntries(extraSeatsOf(s).map(seat => [seat, {
+        library: names(s[zoneKey(seat, 'Library')]),
+        commander: s[zoneKey(seat, 'CommandZone')]?.commander?.name || null
+      }]))
+    } : {})
   });
 };
 

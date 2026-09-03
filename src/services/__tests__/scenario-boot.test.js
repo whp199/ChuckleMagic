@@ -51,31 +51,56 @@ describe('0A — every scenario boots and round-trips as a two-seat game', () =>
     const spec = JSON.parse(readFileSync(path.join(DIR, file), 'utf8'));
     const { state } = await loadScenario(spec);
 
-    // The loaded state is the seatless two-seat game: no turnOrder, no seats.
-    expect(state.turnOrder).toBeUndefined();
-    expect(state.seats).toBeUndefined();
-    expect(seatsOf(state)).toEqual(['player', 'ai']);
-    expect(liveSeats(state)).toEqual(['player', 'ai']);
-    expect(allOf(state, 'Battlefield')).toEqual([...state.playerBattlefield, ...state.aiBattlefield]);
-    expect(['player', 'ai']).toContain(state.activePlayer);
+    // Step 1C — a POD spec (one with a `seats` list) is the one shape this
+    // corpus holds that is not the two-seat game: it loads with its seating
+    // in state and captures with `seats` and `turnOrder`. The two-section
+    // assertions below are exactly what every other spec still meets.
+    const pod = Array.isArray(spec.seats);
+    const expectedSeats = pod
+      ? ['player', 'ai', ...spec.seats.map(s => s.id).filter(id => id !== 'player' && id !== 'ai')]
+      : ['player', 'ai'];
+    const seated = seatsOf(state);
 
-    // The capture has the two sections and, at N=2, no seats key.
+    if (pod) {
+      expect(state.turnOrder).toBeDefined();
+      expect(state.seats).toBeDefined();
+      expect([...seated].sort()).toEqual([...expectedSeats].sort());
+    } else {
+      // The loaded state is the seatless two-seat game: no turnOrder, no seats.
+      expect(state.turnOrder).toBeUndefined();
+      expect(state.seats).toBeUndefined();
+      expect(seated).toEqual(['player', 'ai']);
+      expect(liveSeats(state)).toEqual(['player', 'ai']);
+    }
+    expect(allOf(state, 'Battlefield')).toEqual(seated.flatMap(s => state[`${s}Battlefield`]));
+    expect(seated).toContain(state.activePlayer);
+
+    // The capture has one section per seat and, at N=2, no seats key.
     const captured = toScenario(state, { name: spec.name });
-    expect(captured).toHaveProperty('player');
-    expect(captured).toHaveProperty('ai');
-    expect(captured).not.toHaveProperty('seats');
-    expect(captured).not.toHaveProperty('turnOrder');
+    seated.forEach(s => expect(captured).toHaveProperty(s));
+    if (pod) {
+      expect(captured.turnOrder).toEqual(seated);
+      expect(captured.seats.map(s => s.id)).toEqual(seated);
+    } else {
+      expect(captured).not.toHaveProperty('seats');
+      expect(captured).not.toHaveProperty('turnOrder');
+    }
 
-    // Reloading the capture puts the same cards on the same battlefields, in order.
+    // Reloading the capture puts the same cards on the same battlefields, in
+    // order, for every seat — and, in a pod, the same seating.
     const { state: again } = await loadScenario(captured);
-    expect(names(again.playerBattlefield)).toEqual(names(state.playerBattlefield));
-    expect(names(again.aiBattlefield)).toEqual(names(state.aiBattlefield));
-    expect(names(again.playerHand)).toEqual(names(state.playerHand));
-    expect(names(again.aiHand)).toEqual(names(state.aiHand));
-    expect(names(again.playerGraveyard)).toEqual(names(state.playerGraveyard));
-    expect(names(again.aiGraveyard)).toEqual(names(state.aiGraveyard));
-    expect(again.playerCommandZone?.commander?.name).toBe(state.playerCommandZone?.commander?.name);
-    expect(again.aiCommandZone?.commander?.name).toBe(state.aiCommandZone?.commander?.name);
+    expect(seatsOf(again)).toEqual(seated);
+    seated.forEach(s => {
+      expect(names(again[`${s}Battlefield`])).toEqual(names(state[`${s}Battlefield`]));
+      expect(names(again[`${s}Hand`])).toEqual(names(state[`${s}Hand`]));
+      expect(names(again[`${s}Graveyard`])).toEqual(names(state[`${s}Graveyard`]));
+      expect(again[`${s}CommandZone`]?.commander?.name).toBe(state[`${s}CommandZone`]?.commander?.name);
+      expect(again[`${s}Life`]).toBe(state[`${s}Life`]);
+      // A stamped defender survives the round trip (`attacking: '<seat>'`).
+      expect(again[`${s}Battlefield`].map(c => c.attackingPlayer ?? null))
+        .toEqual(state[`${s}Battlefield`].map(c => c.attackingPlayer ?? null));
+    });
+    if (pod) expect(again.seats).toEqual(state.seats);
     expect(again.activePlayer).toBe(state.activePlayer);
     expect(again.currentPhase).toBe(state.currentPhase);
   });

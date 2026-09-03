@@ -1,0 +1,34 @@
+{
+  "name": "pod-three-seats-combat",
+  "note": "The four-seat series, step 1C. The player's declare-attackers step at a three-seat table with the declaration made: Grizzly Bears attacks ai2 and Yavimaya Elder attacks ai (`attacking` names the defending player, CR 508.1b), and each attacked seat has an untapped creature that could block. The fixture for 3A's round (ai2 declares its own blocks; the human's seat blocks only what is aimed at it), 4A's DOM-driven E2E, 4B's tests and 5A's screenshot. Loads today; the per-defender blocks need waves 2-4.",
+  "turn": 5,
+  "phase": "declareAttackers",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "ai2", "personaId": "liliana" }
+  ],
+  "player": {
+    "life": 40,
+    "battlefield": [
+      { "name": "Grizzly Bears", "attacking": "ai2", "tapped": true },
+      { "name": "Yavimaya Elder", "attacking": "ai", "tapped": true },
+      "Forest",
+      "Forest"
+    ],
+    "hand": ["Llanowar Elves"],
+    "library": ["Forest", "Forest"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Deathrite Shaman", "Swamp", "Swamp"],
+    "hand": [],
+    "library": ["Swamp", "Swamp"]
+  },
+  "ai2": {
+    "life": 40,
+    "battlefield": ["Wall of Omens", "Plains", "Plains"],
+    "hand": [],
+    "library": ["Plains", "Plains"]
+  }
+}

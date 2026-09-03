@@ -40,7 +40,7 @@
     "capitalised": 1
   },
   "src/engine/cardPick.js": {
-    "ternaries": 2,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/decisions.js": {
@@ -140,7 +140,7 @@
     "capitalised": 2
   },
   "src/services/modeChoice.js": {
-    "ternaries": 5,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/services/rules.js": {
@@ -148,7 +148,7 @@
     "capitalised": 0
   },
   "src/services/scenario.js": {
-    "ternaries": 8,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/services/triggers.js": {

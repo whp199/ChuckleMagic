@@ -55,14 +55,60 @@
 // `etbTrigger: true` builds the entry as that card's enters trigger (the
 // events.js buildStackItem shape), so trigger-rung scenarios can start with
 // an AI-controlled trigger already waiting.
+//
+// A POD (the four-seat series, step 1C) is the same document with a `seats`
+// list naming the extra seats, and one optional section per extra seat:
+//
+//   {
+//     "seats": [
+//       { "id": "ai2", "personaId": "liliana" },
+//       { "id": "ai3", "personaId": "chandra", "eliminated": { "reason": "life", "turn": 9 } }
+//     ],
+//     "firstSeat": "ai2",          // who took the first turn; default "player"
+//     "ai2": { ... same shape as "player" / "ai" ... },
+//     ...
+//   }
+//
+// The two default seats are always present; `seats` adds to them (an entry for
+// `player` or `ai` overrides that seat's record — `{ "id": "player", "kind":
+// "ai" }` seats an AI in the human's chair). A seat with no section has empty
+// zones and 40 life (or the `life` on its seat entry). `turnOrder` may be
+// given outright (every seat exactly once) — it is what a capture writes —
+// otherwise it is the seats in the order above, rotated so `firstSeat` leads.
+// A spec with no `seats` list mints EXACTLY the two-seat state it always has:
+// no `turnOrder`, no `seats` (the seatless defaults of engine/seats.js).
+//
+// The card mod `attacking` is `true` or a seat id. A seat id stamps
+// `attackingPlayer` — the defender that creature attacks (CR 508.1b; in a pod
+// every attacker names one). In a pod spec a bare `true` is read as attacking
+// the first live opponent in turn order, with a warning; in a two-seat spec
+// nothing is stamped, because the sole opponent IS the defender (§0.4 M10 —
+// no two-seat scenario, save or capture ever needs the stamp).
 
 import { fetchCardDetails } from './scryfall';
 import { generateInstanceId, createEmptyManaPool } from './gameEngine';
 import { STEPS, normalizeStep } from '../engine/phases';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf } from '../engine/asEnters';
 import { withStartingLoyalty } from '../engine/planeswalkers';
+import {
+  DEFAULT_ORDER, DEFAULT_SEATS, isSeatId, seatsOf, seatOf, isEliminated, opponentsOf,
+  zoneKey, allOf, labelFor
+} from '../engine/seats';
 
-const SIDES = ['player', 'ai'];
+/** Is this a pod spec — one that names extra seats? */
+const isPodSpec = (spec) => Array.isArray(spec?.seats);
+
+/**
+ * The seats a spec describes: the default two, then every extra seat its
+ * `seats` list names, in that order. Ids that are not seat ids, and repeats,
+ * are dropped (the loader warns about them once, in `seatRecordsOf`).
+ */
+const sidesOf = (spec) => [
+  ...DEFAULT_ORDER,
+  ...(isPodSpec(spec) ? spec.seats : [])
+    .map(s => s?.id)
+    .filter((id, i, ids) => isSeatId(id) && !DEFAULT_ORDER.includes(id) && ids.indexOf(id) === i)
+];
 
 /** A zone entry is either a bare name or `{ name, ...modifiers }`. */
 const entryName = (entry) => (typeof entry === 'string' ? entry : entry?.name);
@@ -73,10 +119,10 @@ const entryMods = (entry) => (typeof entry === 'string' ? {} : { ...entry, name:
  * and in parallel rather than per-zone. Scryfall is rate-limited and
  * `fetchCardDetails` caches in localStorage, so a repeat load is free.
  */
-const namesIn = (spec) => {
+const namesIn = (spec, sides) => {
   const names = new Set();
   const add = (n) => { if (n) names.add(n); };
-  SIDES.forEach(side => {
+  sides.forEach(side => {
     const s = spec[side] || {};
     ['hand', 'battlefield', 'graveyard', 'exile', 'library'].forEach(zone =>
       (s[zone] || []).forEach(e => add(entryName(e))));
@@ -103,6 +149,9 @@ const mintCard = (data, owner, mods = {}) => {
     // Anything testing summoning sickness says so explicitly.
     summoningSickness: mods.summoningSickness ?? false
   };
+  // `attacking: true | '<seatId>'` — the seat-id half is stamped by the loader
+  // once the table's seats are known (the defender pass in `loadScenario`);
+  // here the creature is simply an attacker either way.
   if (mods.attacking) card.attacking = true;
   if (mods.blocking) card.blocking = mods.blocking;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
@@ -137,6 +186,69 @@ const mintCard = (data, owner, mods = {}) => {
 const poolFrom = (mana) => ({ ...createEmptyManaPool(), ...(mana || {}) });
 
 /**
+ * The seat records of a pod spec: the default two, a fresh AI record for every
+ * extra seat, and then whatever `spec.seats` says about each — `kind` (only
+ * the `player` seat may be human, and only it may be flipped to an AI),
+ * `personaId`, `eliminated`. Never a frozen record: the elimination sweep
+ * spreads over these later.
+ */
+const seatRecordsOf = (spec, sides, warnings) => {
+  const records = {};
+  sides.forEach(id => {
+    records[id] = DEFAULT_SEATS[id] ? { ...DEFAULT_SEATS[id] } : { kind: 'ai', personaId: null };
+  });
+  spec.seats.forEach(entry => {
+    const id = entry?.id;
+    if (!isSeatId(id)) {
+      warnings.push(`Seat "${id}" is not a seat id (player, ai, ai2, …) — ignored.`);
+      return;
+    }
+    if (id !== 'player' && entry.kind === 'human') {
+      warnings.push(`Seat "${id}" cannot be human — the human, when there is one, is always "player". Seated as an AI.`);
+    }
+    const aiPlayed = entry.kind === 'ai';
+    const record = {
+      kind: id === 'player' && !aiPlayed ? 'human' : 'ai',
+      personaId: entry.personaId || null
+    };
+    if (entry.eliminated && typeof entry.eliminated === 'object') record.eliminated = { ...entry.eliminated };
+    records[id] = record;
+  });
+  return records;
+};
+
+/**
+ * Turn order for a pod spec. An explicit `turnOrder` (every seat exactly once)
+ * is honoured as written — it is what `toScenario` emits, so a capture
+ * reloads to the same seating. Otherwise the seats in spec order. Either way
+ * `firstSeat`, when given, rotates the list so that seat leads; with neither
+ * `turnOrder` nor `firstSeat`, `player` leads.
+ */
+const turnOrderOf = (spec, sides, warnings) => {
+  let order = null;
+  if (Array.isArray(spec.turnOrder)) {
+    const valid = spec.turnOrder.length === sides.length &&
+      sides.every(s => spec.turnOrder.includes(s)) &&
+      new Set(spec.turnOrder).size === spec.turnOrder.length;
+    if (valid) order = [...spec.turnOrder];
+    else warnings.push(`\`turnOrder\` must name every seat of the spec exactly once (${sides.join(', ')}) — ignored.`);
+  }
+  const explicit = !!order;
+  if (!order) order = [...sides];
+  let lead = explicit ? order[0] : 'player';
+  if (spec.firstSeat !== undefined) {
+    if (sides.includes(spec.firstSeat)) lead = spec.firstSeat;
+    else warnings.push(`\`firstSeat\` "${spec.firstSeat}" is not a seat of this scenario — ${labelFor(lead)} leads.`);
+  }
+  const idx = order.indexOf(lead);
+  return idx <= 0 ? order : [...order.slice(idx), ...order.slice(0, idx)];
+};
+
+/** The life a seat with no section starts on: its seat entry's `life`, else 40. */
+const seatEntryLife = (spec, side) =>
+  (isPodSpec(spec) ? spec.seats : []).find(s => s?.id === side)?.life;
+
+/**
  * spec → gameState. Async because card data is resolved through the real
  * Scryfall path; every name in the scenario is fetched once, in parallel.
  *
@@ -150,7 +262,9 @@ export const loadScenario = async (spec) => {
     throw new Error('Scenario must be an object.');
   }
   const warnings = [];
-  const names = namesIn(spec);
+  const sides = sidesOf(spec);
+  const pod = isPodSpec(spec);
+  const names = namesIn(spec, sides);
   const resolved = {};
   await Promise.all(names.map(async (n) => {
     const data = await fetchCardDetails(n);
@@ -161,7 +275,7 @@ export const loadScenario = async (spec) => {
   }));
 
   const phase = STEPS.includes(normalizeStep(spec.phase)) ? normalizeStep(spec.phase) : 'main1';
-  const activePlayer = SIDES.includes(spec.activePlayer) ? spec.activePlayer : 'player';
+  const activePlayer = sides.includes(spec.activePlayer) ? spec.activePlayer : 'player';
 
   const state = {
     stack: [],
@@ -172,7 +286,7 @@ export const loadScenario = async (spec) => {
     // stamp the step would still owe its turn-based action and refuse every
     // instant the scenario was built to test.
     attackersDeclared: (spec[activePlayer]?.battlefield || []).some(entry =>
-      entry && typeof entry === 'object' && entry.attacking === true),
+      entry && typeof entry === 'object' && (entry.attacking === true || isSeatId(entry.attacking))),
     ...(spec.attackersDeclared !== undefined ? { attackersDeclared: !!spec.attackersDeclared } : {}),
     // `priority: null` is legal and meaningful (untap grants none, CR 117.5),
     // so only an ABSENT key defaults to the active player.
@@ -181,60 +295,103 @@ export const loadScenario = async (spec) => {
     turnNumber: spec.turn ?? 1,
     hasPlayedLandThisTurn: !!spec.hasPlayedLandThisTurn,
     landsPlayedThisTurn: spec.landsPlayedThisTurn ?? 0,
-    commanderDamage: { player: {}, ai: {} },
-    playerDeckedOut: false,
-    aiDeckedOut: false,
+    // The four side-keyed trackers `initializeGame` writes, one entry per
+    // seat (seeded in the seat loop below). Every reader defaults an absent
+    // entry to 0 / {}, so seeding changes no answer; it keeps a loaded board
+    // the same shape as a played one.
+    commanderDamage: {},
+    lifeLostThisTurn: {},
+    damageToPlayersThisTurn: {},
+    spellsCastThisTurn: {},
     gameOver: null,
     // Load straight into play. The phase automation halts entirely while
     // `mulliganPhase` is true, which from outside looks exactly like a hang —
     // a scenario that started there would waste the first minute of every run.
     mulliganPhase: false,
-    playerMulliganCount: 0,
-    aiMulliganCount: 0,
-    playerMulliganState: 'kept',
-    aiMulliganState: 'kept',
     logHistory: [`Scenario "${spec.name || 'unnamed'}" loaded.`]
   };
 
-  SIDES.forEach(side => {
+  // A pod carries its seating in state; a two-section spec carries nothing,
+  // so `seatsOf(state)` reads the seatless default and every stored two-seat
+  // fixture, save and capture keeps its shape.
+  if (pod) {
+    state.turnOrder = turnOrderOf(spec, sides, warnings);
+    state.seats = seatRecordsOf(spec, sides, warnings);
+  }
+
+  sides.forEach(side => {
     const s = spec[side] || {};
-    const cap = side === 'player' ? 'player' : 'ai';
     const zone = (key) => (s[key] || []).map(e => mintCard(resolved[entryName(e)], side, entryMods(e)));
 
-    state[`${cap}Hand`] = zone('hand');
-    state[`${cap}Battlefield`] = zone('battlefield');
-    state[`${cap}Graveyard`] = zone('graveyard');
-    state[`${cap}Exile`] = zone('exile');
-    state[`${cap}Library`] = zone('library');
-    state[`${cap}Life`] = s.life ?? 40;
-    state[`${cap}ManaPool`] = poolFrom(s.mana);
-    state[`${cap}CommandZone`] = {
+    state[zoneKey(side, 'Hand')] = zone('hand');
+    state[zoneKey(side, 'Battlefield')] = zone('battlefield');
+    state[zoneKey(side, 'Graveyard')] = zone('graveyard');
+    state[zoneKey(side, 'Exile')] = zone('exile');
+    state[zoneKey(side, 'Library')] = zone('library');
+    state[zoneKey(side, 'Life')] = s.life ?? seatEntryLife(spec, side) ?? 40;
+    state[zoneKey(side, 'ManaPool')] = poolFrom(s.mana);
+    state[zoneKey(side, 'CommandZone')] = {
       commander: s.commander
         ? mintCard(resolved[s.commander], side, { isCommander: true, summoningSickness: true })
         : null,
       taxCount: s.commanderTax ?? 0,
       inZone: s.commanderInZone ?? true
     };
+    state[zoneKey(side, 'DeckedOut')] = false;
+    state[zoneKey(side, 'MulliganCount')] = 0;
+    state[zoneKey(side, 'MulliganState')] = 'kept';
+    state.commanderDamage[side] = {};
+    state.lifeLostThisTurn[side] = 0;
+    state.damageToPlayersThisTurn[side] = 0;
+    state.spellsCastThisTurn[side] = { all: 0, noncreature: 0 };
+  });
+
+  // The defending player, per attacker (the four-seat series, step 1C). A
+  // seat id in `attacking` is the defender that creature attacks; in a pod a
+  // bare `true` defaults to the first LIVE opponent in turn order — with a
+  // warning, because in a pod "attacking" without "whom" is an authoring gap,
+  // not a rule. A two-section spec stamps nothing: the sole opponent is the
+  // defender by construction (§0.4 M10), and every y2 round-trip pin stays
+  // byte-identical.
+  sides.forEach(side => {
+    const field = state[zoneKey(side, 'Battlefield')];
+    (spec[side]?.battlefield || []).forEach((entry, i) => {
+      const wanted = entryMods(entry).attacking;
+      const card = field[i];
+      if (!wanted || !card) return;
+      if (isSeatId(wanted)) {
+        if (wanted !== side && sides.includes(wanted)) { card.attackingPlayer = wanted; return; }
+        warnings.push(`"${card.name}" attacks "${wanted}", which is ${wanted === side ? 'its own seat' : 'not a seat of this scenario'} — ` +
+          (pod ? 'read as attacking the first live opponent in turn order.' : 'the stamp is dropped.'));
+      }
+      if (!pod) return;
+      const defender = opponentsOf(state, side)[0];
+      if (!defender) return;
+      card.attackingPlayer = defender;
+      if (wanted === true) {
+        warnings.push(`"${card.name}" attacks with no defending player named — read as attacking ${labelFor(defender)} (write \`"attacking": "${defender}"\` to say whom).`);
+      }
+    });
   });
 
   // The stack is built last so `target` can be resolved against the minted
   // battlefield ids — a scenario refers to targets by NAME, like everything
   // else, and never by an id it would have had to invent.
-  const findByName = (name) => [...state.playerBattlefield, ...state.aiBattlefield]
+  const findByName = (name) => allOf(state, 'Battlefield')
     .find(c => c.name === name || c.name?.toLowerCase() === String(name).toLowerCase());
 
   // 0.6.0 E6 — attachments, by NAME like blocks: `attachedToName` on an aura
   // or equipment entry resolves to the SAME side's minted id, so a scenario
   // can state "Aqueous Form on Grizzly Bears" and the statics scan sees it.
-  SIDES.forEach(side => {
-    const cap = side === 'player' ? 'player' : 'ai';
+  sides.forEach(side => {
+    const fieldKey = zoneKey(side, 'Battlefield');
     const entries = (spec[side]?.battlefield || []);
     entries.forEach((entry, i) => {
       const hostName = entryMods(entry).attachedToName;
       if (!hostName) return;
-      const host = state[`${cap}Battlefield`].find(c =>
+      const host = state[fieldKey].find(c =>
         c.name?.toLowerCase() === String(hostName).toLowerCase());
-      if (host) state[`${cap}Battlefield`][i] = { ...state[`${cap}Battlefield`][i], attachedTo: host.instanceId };
+      if (host) state[fieldKey][i] = { ...state[fieldKey][i], attachedTo: host.instanceId };
     });
   });
 
@@ -244,13 +401,12 @@ export const loadScenario = async (spec) => {
   // so it has to be resolved here rather than in mintCard. Without it a
   // multi-block board can only be reached by driving the AI's blocker
   // heuristic, which is exactly the nondeterminism scenarios exist to remove.
-  SIDES.forEach(side => {
-    const cap = side === 'player' ? 'player' : 'ai';
+  sides.forEach(side => {
     const entries = (spec[side]?.battlefield || []);
     entries.forEach((entry, i) => {
       const names = entryMods(entry).blockedBy;
       if (!Array.isArray(names) || names.length === 0) return;
-      const attacker = state[`${cap}Battlefield`][i];
+      const attacker = state[zoneKey(side, 'Battlefield')][i];
       const ids = [];
       names.forEach(n => {
         const hit = findByName(n);
@@ -263,7 +419,7 @@ export const loadScenario = async (spec) => {
 
   state.stack = (spec.stack || []).map(item => {
     const data = resolved[item.card];
-    const controller = SIDES.includes(item.controller) ? item.controller : 'player';
+    const controller = sides.includes(item.controller) ? item.controller : 'player';
     let targetCardId = null;
     if (item.target) {
       const hit = findByName(item.target);
@@ -284,7 +440,7 @@ export const loadScenario = async (spec) => {
       // freshly minted ghost breaks riders addressed by instanceId
       // (Demonic Junker's counters, found driving).
       const eventType = item.triggerEvent || 'etb';
-      const onField = (state[`${controller}Battlefield`] || []).find(c => c.name === item.card);
+      const onField = (state[zoneKey(controller, 'Battlefield')] || []).find(c => c.name === item.card);
       const original = onField || { ...data, instanceId: generateInstanceId(controller), owner: controller };
       return {
         instanceId: generateInstanceId('stack'),
@@ -338,8 +494,8 @@ export const loadScenario = async (spec) => {
   // `damagePlaneswalker` is now defensive about it too, in the layer that owns
   // the answer; this closes the door it came through, so the walker's own
   // loyalty abilities and the HUD read correctly as well.
-  ['player', 'ai'].forEach(side => {
-    const fieldKey = `${side}Battlefield`;
+  sides.forEach(side => {
+    const fieldKey = zoneKey(side, 'Battlefield');
     state[fieldKey] = (state[fieldKey] || []).map(card => {
       const stamped = withStartingLoyalty(card);
       const choice = asEntersChoice(stamped);
@@ -358,6 +514,11 @@ export const loadScenario = async (spec) => {
  * scenario" — deliberately lossy: it records names and the handful of
  * modifiers the loader understands, not the whole card object. A scenario
  * that round-trips through Scryfall is the point.
+ *
+ * A two-seat state captures to the two-section document it always has —
+ * exactly these keys, no `seats`, no `turnOrder`. A state with more than two
+ * seats captures its seating (`seats`, `turnOrder`) and one section per seat,
+ * and a stamped attacker writes `attacking: '<seat>'`.
  */
 export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
   if (!state) return null;
@@ -365,7 +526,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     const mods = {};
     if (card.tapped) mods.tapped = true;
     if (card.counters) mods.counters = card.counters;
-    if (card.attacking) mods.attacking = true;
+    if (card.attacking) mods.attacking = isSeatId(card.attackingPlayer) ? card.attackingPlayer : true;
     if (card.summoningSickness) mods.summoningSickness = true;
     // 0.5.1 — the round trip must keep an as-enters choice (CR 614.12), or
     // capturing a correctly-stamped Cavern and reloading it reproduces the
@@ -379,18 +540,28 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     return Object.keys(mods).length > 0 ? { name: card.name, ...mods } : card.name;
   };
   const side = (key) => ({
-    life: state[`${key}Life`],
-    commander: state[`${key}CommandZone`]?.commander?.name || undefined,
-    commanderTax: state[`${key}CommandZone`]?.taxCount || undefined,
-    mana: Object.fromEntries(Object.entries(state[`${key}ManaPool`] || {}).filter(([, v]) => v > 0)),
-    hand: (state[`${key}Hand`] || []).map(describe),
-    battlefield: (state[`${key}Battlefield`] || []).map(describe),
-    graveyard: (state[`${key}Graveyard`] || []).map(describe),
-    exile: (state[`${key}Exile`] || []).map(describe),
+    life: state[zoneKey(key, 'Life')],
+    commander: state[zoneKey(key, 'CommandZone')]?.commander?.name || undefined,
+    commanderTax: state[zoneKey(key, 'CommandZone')]?.taxCount || undefined,
+    mana: Object.fromEntries(Object.entries(state[zoneKey(key, 'ManaPool')] || {}).filter(([, v]) => v > 0)),
+    hand: (state[zoneKey(key, 'Hand')] || []).map(describe),
+    battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(describe),
+    graveyard: (state[zoneKey(key, 'Graveyard')] || []).map(describe),
+    exile: (state[zoneKey(key, 'Exile')] || []).map(describe),
     // Libraries are long and rarely the point; the first few are enough to
     // make draws deterministic, which is what a scenario actually needs.
-    library: (state[`${key}Library`] || []).slice(0, 10).map(describe)
+    library: (state[zoneKey(key, 'Library')] || []).slice(0, 10).map(describe)
   });
+
+  const seatIds = seatsOf(state);
+  const pod = seatIds.length > 2;
+  const seatEntry = (id) => {
+    const record = seatOf(state, id);
+    return {
+      id, kind: record.kind, personaId: record.personaId || null,
+      ...(isEliminated(state, id) ? { eliminated: { ...record.eliminated } } : {})
+    };
+  };
 
   return {
     name,
@@ -400,8 +571,8 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     activePlayer: state.activePlayer,
     priority: state.priorityPlayer,
     passedInSuccession: state.passedInSuccession || 0,
-    player: side('player'),
-    ai: side('ai'),
+    ...(pod ? { seats: seatIds.map(seatEntry), turnOrder: [...seatIds] } : {}),
+    ...Object.fromEntries(seatIds.map(id => [id, side(id)])),
     stack: (state.stack || []).map(i => ({
       card: i.card?.name,
       controller: i.controller,

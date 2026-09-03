@@ -22,6 +22,7 @@ import { validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
+import { asSeat, seatsOf, zoneKey } from './seats';
 
 /** What `passPriority` decided the caller should do next. */
 export const PASS_RESULT = {
@@ -120,9 +121,20 @@ export const passPriority = (state) => {
 // act right now": a sorcery in your main phase is a legal play but never a
 // response, and playing a land is a special action, not a priority response.
 
-const zonesFor = (side) => side === 'player'
-  ? { hand: 'playerHand', field: 'playerBattlefield', pool: 'playerManaPool', cmd: 'playerCommandZone' }
-  : { hand: 'aiHand', field: 'aiBattlefield', pool: 'aiManaPool', cmd: 'aiCommandZone' };
+// The four keys `side` acts from — any seat's (the four-seat series, step 1C).
+// The fallback bias of the ternary this replaces: an unknown token read as
+// the AI's zones.
+const zonesFor = (side) => {
+  const seat = asSeat(side, 'ai');
+  return {
+    hand: zoneKey(seat, 'Hand'), field: zoneKey(seat, 'Battlefield'),
+    pool: zoneKey(seat, 'ManaPool'), cmd: zoneKey(seat, 'CommandZone')
+  };
+};
+
+/** Every seat's battlefield, keyed by seat — the `fields` a target walk reads. */
+const fieldsOf = (state) => Object.fromEntries(
+  seatsOf(state).map(seat => [seat, state?.[zoneKey(seat, 'Battlefield')] || []]));
 
 const isInstantSpeed = (card) =>
   (card?.typeLine || '').toLowerCase().includes('instant') || hasKeyword(card, 'flash');
@@ -169,8 +181,7 @@ const ruledOutByTargeting = (card, state, side) => {
     spec,
     source: card,
     sourceController: side,
-    playerField: state.playerBattlefield || [],
-    aiField: state.aiBattlefield || [],
+    fields: fieldsOf(state),
     // 0.6.3 H4 — granted shroud/hexproof narrows what the AI thinks it can
     // respond to, exactly as a printed one does.
     staticsMap: computeStatics(state)
@@ -256,7 +267,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       if (abilitySpec && abilitySpec.zone !== 'stack') {
         const { legalIds } = legalTargets({
           spec: abilitySpec, source: card, sourceController: side,
-          playerField: state.playerBattlefield || [], aiField: state.aiBattlefield || [],
+          fields: fieldsOf(state),
           staticsMap: computeStatics(state)
         });
         if (legalIds.size === 0) continue;
