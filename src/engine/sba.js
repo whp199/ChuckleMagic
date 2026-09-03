@@ -21,9 +21,11 @@ import { sweepOrphanedEquipment } from './equipment';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
 import { sweepFinishedSagas } from './sagas';
 import { ownerOf, revertControlWhere } from './ownership';
-
-const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-const graveKeyFor = (controller) => controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+// Four-seat series, step 1A — every battlefield at the table, through the
+// seat vocabulary: the toughness sweep walks `seatsOf`, the control-revert
+// predicate asks which SEAT holds a permanent, and "still in play" is a
+// question over every field (`allOf`). At N=2 every read is the two-key one.
+import { seatsOf, zoneKey, allOf, seatOfPermanent } from './seats';
 
 // 0.7.21 ZH — through the derived line, so a creature a transform Aura turned
 // into a land (Imprisoned in the Moon) is not checked for lethal toughness,
@@ -52,8 +54,8 @@ const sbaPass = (state) => {
   const statics = computeStatics(state);
   const statsOf = (card) => getStats(card, staticsFor(statics, card));
 
-  ['player', 'ai'].forEach(side => {
-    const fieldKey = fieldKeyFor(side);
+  seatsOf(state).forEach(side => {
+    const fieldKey = zoneKey(side, 'Battlefield');
     const field = updated[fieldKey] || [];
     const dying = [];
     const staying = [];
@@ -81,7 +83,7 @@ const sbaPass = (state) => {
       } else {
         // 0.3.2 T2 / CR 400.3: to its OWNER's graveyard, not the graveyard of
         // whoever happened to control it when it died.
-        const graveKey = graveKeyFor(ownerOf(card, side));
+        const graveKey = zoneKey(ownerOf(card, side), 'Graveyard');
         updated[graveKey] = [...(updated[graveKey] || []), card];
       }
       // The `dies` event still names the CONTROLLER — Blood Artist watches the
@@ -113,15 +115,16 @@ export const runStateBasedActions = (state) => {
     // inside the fixed-point loop: the aura may itself have died this pass.
     const control = revertControlWhere(updated, (card) => {
       if (!card.controlSourceId) return false;
-      const stillInPlay = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
-        .some(c => c.instanceId === card.controlSourceId);
+      const stillInPlay = allOf(updated, 'Battlefield').some(c => c.instanceId === card.controlSourceId);
       if (!stillInPlay) return true;
       // 0.7.4 T3 — the "you control this creature" half of the condition:
       // presence in play is not enough — the SOURCE must still sit on the
       // same battlefield side as the permanent it took. If Mind Flayer is
-      // itself stolen, its dominated creature goes home.
-      const takenSide = (updated.playerBattlefield || []).some(c => c.instanceId === card.instanceId) ? 'player' : 'ai';
-      const sourceSide = (updated.playerBattlefield || []).some(c => c.instanceId === card.controlSourceId) ? 'player' : 'ai';
+      // itself stolen, its dominated creature goes home. Both are the SEAT
+      // whose battlefield holds the object (the taken permanent is on a
+      // field by construction; the source is, `stillInPlay` just said so).
+      const takenSide = seatOfPermanent(updated, card.instanceId);
+      const sourceSide = seatOfPermanent(updated, card.controlSourceId);
       return takenSide !== sourceSide;
     });
     if (control.changed) {
@@ -135,7 +138,7 @@ export const runStateBasedActions = (state) => {
           // a departure that visibly had not happened — in the project
           // whose log is the verification substrate.
           ...control.reverted.map(({ card }) => {
-            const sourceStillInPlay = [...(control.state.playerBattlefield || []), ...(control.state.aiBattlefield || [])]
+            const sourceStillInPlay = allOf(control.state, 'Battlefield')
               .some(c => c.instanceId === card.controlSourceId);
             return sourceStillInPlay
               ? `[Control] "${card.name}" returns to its owner — the permanent controlling it changed sides.`

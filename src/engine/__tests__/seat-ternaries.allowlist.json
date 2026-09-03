@@ -68,8 +68,8 @@
     "capitalised": 0
   },
   "src/engine/mutations.js": {
-    "ternaries": 61,
-    "capitalised": 1
+    "ternaries": 3,
+    "capitalised": 0
   },
   "src/engine/ownership.js": {
     "ternaries": 3,
@@ -108,10 +108,6 @@
     "capitalised": 6
   },
   "src/engine/sagas.js": {
-    "ternaries": 5,
-    "capitalised": 0
-  },
-  "src/engine/sba.js": {
     "ternaries": 5,
     "capitalised": 0
   },
