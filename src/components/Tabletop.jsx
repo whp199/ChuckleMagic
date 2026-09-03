@@ -3218,7 +3218,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // `then` rule — a second name group asked in the same sweep) is put
       // back by the engine's settle itself, BEFORE its re-sweep, so that
       // group is neither asked nor logged twice; nothing to restore here.
-      if (req.action === 'keepLegend') {
+      // Wave-3 3E — ANY pick parked with a `resumeKey` is the engine's to
+      // settle (Chaos Defiler's one-pick-per-opponent chain rides
+      // `pendingCardPick` this way); the answer is the id, or null.
+      if (req.action === 'keepLegend' || typeof req.resumeKey === 'string') {
         return resumeAiQueueIfIdle(resumeRequest(prev, req, picked[0]?.instanceId ?? null, { tokensData }).state);
       }
       if (picked.length === 0) {
@@ -3345,7 +3348,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           muts.push(req.rider?.walkerId
             ? { type: 'DAMAGE_CREATURE', cardId: req.rider.walkerId, amount: dmg, sourceName: req.sourceCardName,
                 sourceCard: srcSnap, sourceSide: 'player' }
-            : { type: 'CHANGE_LIFE', target: 'ai', amount: -dmg, isDamage: true,
+            // Wave-3 3E — the seat it is attacking rides the rider in a pod;
+            // absent (every two-seat request) it is the one opponent.
+            : { type: 'CHANGE_LIFE', target: req.rider?.defender || 'ai', amount: -dmg, isDamage: true,
                 sourceCard: srcSnap, sourceSide: 'player' });
         }
         notes.push(`tapped — "${req.sourceCardName}" gets +${pump}/+0 and deals ${dmg} damage`);

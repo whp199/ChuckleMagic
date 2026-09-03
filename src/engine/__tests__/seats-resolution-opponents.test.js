@@ -30,6 +30,28 @@
 // rule on the compiler's own vocabulary (auras.js reads `enchant opponent`).
 // Fixtures are hand-built (§11.5); the shared `aim-seats` / `choose-player`
 // fixtures of 3C / 3D land in the same wave and are wired by the integrator.
+//
+// DEVIATIONS FROM THE PLAN'S TEXT, recorded on purpose (§12 step 3E):
+//   · Burning-Rune Demon's "an opponent chooses" for a HUMAN controller does
+//     not ask a `choosePlayer` for the deciding opponent: every opponent of
+//     the human is an AI seat applying ONE policy (the lower mana value
+//     reaches the hand), so the answer cannot depend on which seat is named;
+//     the deciding seat is `chooseOpponent(librarySteal)`'s pick, stamped on
+//     the `search` request as `decidingSeat` (registered in mirror.js) for
+//     the completion line. An AI controller does choose, then that seat's arm
+//     runs (a modal when the decider is the human).
+//   · Sign in Blood / Bloodgift Demon for the human stay a `chooseOne` whose
+//     rows are the live seats (self first, persona-labelled in a pod) rather
+//     than a `choosePlayer` request: the two-seat request is byte-identical
+//     and the table renders `choosePlayer` as the same `chooseOne` until 5A.
+//   · A rung-carried `choosePlayer` leaves the item ON THE STACK while it is
+//     open; the answer re-resolves it inline, and a re-resolution that asks
+//     something further (Gonti's look, Oildeep's pick) leaves the STAMPED
+//     item for the table's next resolution pass and says so in the log.
+//   · The applier's parked CHOOSE_PLAYER carries the applier's own
+//     `resumeKey` (`CHOOSE_PLAYER_KEY`); the compiler's key rides
+//     `payload.innerResumeKey`, and `payload.rest` is applied by the applier's
+//     resumer — never by the compiler's (which is handed `rest: []`).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -49,7 +71,9 @@ vi.mock('../../services/gameEngine', async (importOriginal) => {
 const loadRolls = (...values) => { queue.length = 0; queue.push(...values); };
 
 import { resolveScriptedItem, legalTargetsForSpec } from '../resolution';
-import { applyMutations, applyTapPlanSacrifices } from '../mutations';
+import { applyMutations, applyTapPlanSacrifices, CHOOSE_PLAYER_KEY } from '../mutations';
+import { poolFor } from '../cardPick';
+import { matchEffect } from '../effects';
 import { resumeRequest } from '../requests';
 import { registerResumer, unregisterResumer } from '../resumers';
 import { fireTriggers } from '../../services/triggers';
@@ -57,6 +81,7 @@ import { aimSeats, aimOrder, aimFieldKeys } from '../polarity';
 import { attachAuraOnResolve, enchantAudience } from '../auras';
 import { emitEvent } from '../events';
 import { compileAbilities } from '../abilities';
+import { turnOrdinal } from '../phases';
 import { DEFAULT_SEATS } from '../seats';
 
 // ───────────────────────────────────────────────────────────────── fixtures
@@ -826,57 +851,73 @@ describe('3E — Forbidden Orchard: the Spirit goes where the payer chooses', ()
 // ═══════════════════════════════════════════════ the CHOOSE_PLAYER applier
 
 describe('3E — the CHOOSE_PLAYER pseudo-mutation: the human parks with the rest, an AI answers inline', () => {
-  // A stand-in for 3D's 'compiledAudience' resumer: the atom becomes a life
-  // change for the chosen seat, then `payload.rest` applies.
+  // Two stand-ins for 3D's 'compiledAudience' resumer, one per reading of
+  // the plan: `KEY` applies the atom AND `payload.rest` (§9.3's wording),
+  // `ATOM_ONLY` applies the atom alone (3D's step text). The applier's
+  // contract makes them indistinguishable: it hands the inner resumer an
+  // EMPTY `rest` and applies the batch's rest itself, exactly once.
   const KEY = 'testCompiledAudience';
-  beforeEach(() => {
-    registerResumer(KEY, (request, ctx) => ({
-      decide: () => null,
-      settle: (state, answers) => {
-        const chosen = answers[0].answer;
-        return applyMutations(
-          { ...state, logHistory: [...state.logHistory, `[test] ${request.sourceCardName}: ${chosen} chosen`] },
-          [{ type: 'CHANGE_LIFE', target: chosen, amount: request.payload.atom.amount }, ...(request.payload.rest || [])],
-          request.controller, ctx || {});
-      }
-    }));
+  const ATOM_ONLY = 'testAtomOnly';
+  const stub = (applyRest) => (request, ctx) => ({
+    decide: () => null,
+    settle: (state, answers) => {
+      const chosen = answers[0].answer;
+      return applyMutations(
+        { ...state, logHistory: [...state.logHistory, `[test] ${request.sourceCardName}: ${chosen} chosen (rest seen: ${(request.payload.rest || []).length})`] },
+        [{ type: 'CHANGE_LIFE', target: chosen, amount: request.payload.atom.amount }, ...(applyRest ? (request.payload.rest || []) : [])],
+        request.controller, ctx || {});
+    }
   });
-  afterEach(() => unregisterResumer(KEY));
+  beforeEach(() => {
+    registerResumer(KEY, stub(true));
+    registerResumer(ATOM_ONLY, stub(false));
+  });
+  afterEach(() => { unregisterResumer(KEY); unregisterResumer(ATOM_ONLY); });
   const choose = (controller, over = {}) => ({
     type: 'CHOOSE_PLAYER', controller, purpose: 'drain', among: SEATS.filter(s => s !== controller),
     resumeKey: KEY, sourceCardName: 'Test Drain', payload: { atom: { kind: 'life', amount: -2 } }, ...over
   });
   const gain = (seat) => ({ type: 'CHANGE_LIFE', target: seat, amount: 2 });
 
-  it('the human parks pendingPlayerChoice carrying the REST of the batch, applies nothing after it', () => {
+  it('the human parks pendingPlayerChoice carrying the REST of the batch under the applier\'s own key, applies nothing after it', () => {
     const s = applyMutations(fourSeatState(), [choose('player'), gain('player'), { type: 'LOG_MESSAGE', message: 'after' }], 'player', {});
     expect(s.playerLife).toBe(40);
     const parked = s.pendingPlayerChoice;
     expect(parked).toMatchObject({
       type: 'choosePlayer', who: 'player', controller: 'player', purpose: 'drain', among: ['ai', 'ai2', 'ai3'],
-      sourceCardName: 'Test Drain', resumeKey: KEY, audience: 'player', remainingSeats: [], answers: [], mode: 'simultaneous'
+      sourceCardName: 'Test Drain', resumeKey: CHOOSE_PLAYER_KEY, audience: 'player', remainingSeats: [], answers: [], mode: 'simultaneous'
     });
-    expect(parked.payload).toEqual({ atom: { kind: 'life', amount: -2 }, rest: [gain('player'), { type: 'LOG_MESSAGE', message: 'after' }] });
+    expect(CHOOSE_PLAYER_KEY).toBe('choosePlayerBatch');
+    expect(parked.payload).toEqual({
+      atom: { kind: 'life', amount: -2 }, rest: [gain('player'), { type: 'LOG_MESSAGE', message: 'after' }], innerResumeKey: KEY
+    });
     expect(s.logHistory).toEqual(['"Test Drain": PLAYER chooses a player.']);
     expect(JSON.parse(JSON.stringify(parked))).toEqual(parked);
   });
 
-  it("resumed with 'ai3', the atom applies to ai3 and then the rest", () => {
-    const s = applyMutations(fourSeatState(), [choose('player'), gain('player')], 'player', {});
-    const resumed = resumeRequest(s, s.pendingPlayerChoice, 'ai3', {});
-    expect(resumed.request).toBeNull();
-    expect(resumed.state.pendingPlayerChoice).toBeNull();
-    expect(resumed.state.ai3Life).toBe(38);
-    expect(resumed.state.playerLife).toBe(42);
-    expect(resumed.state.aiLife).toBe(40);
-    expect(resumed.state.logHistory).toContain('[test] Test Drain: ai3 chosen');
+  it("resumed with 'ai3', the atom applies to ai3 and then the rest — once, whichever reading the inner resumer took", () => {
+    for (const inner of [KEY, ATOM_ONLY]) {
+      const s = applyMutations(fourSeatState(), [choose('player', { resumeKey: inner }), gain('player'), { type: 'LOG_MESSAGE', message: 'after' }], 'player', {});
+      const resumed = resumeRequest(s, s.pendingPlayerChoice, 'ai3', {});
+      expect(resumed.request).toBeNull();
+      expect(resumed.state.pendingPlayerChoice).toBeNull();
+      expect(resumed.state.ai3Life).toBe(38);
+      expect(resumed.state.playerLife, `${inner}: the rest applied exactly once`).toBe(42);
+      expect(resumed.state.aiLife).toBe(40);
+      // The inner resumer never saw the rest; the applier's resumer applied it after the atom.
+      expect(resumed.state.logHistory).toContain('[test] Test Drain: ai3 chosen (rest seen: 0)');
+      expect(resumed.state.logHistory.indexOf('[test] Test Drain: ai3 chosen (rest seen: 0)'))
+        .toBeLessThan(resumed.state.logHistory.indexOf('after'));
+    }
   });
 
-  it('an AI controller never parks: the policy answers and the rest applies in the same call', () => {
-    const s = applyMutations(fourSeatState({ playerLife: 25, aiLife: 40, ai3Life: 30 }), [choose('ai2'), gain('ai2')], 'ai2', {});
-    expect(s.pendingPlayerChoice).toBeUndefined();
-    expect(s.playerLife).toBe(23);   // the lowest life
-    expect(s.ai2Life).toBe(42);
+  it('an AI controller never parks: the policy answers and the rest applies in the same call, once', () => {
+    for (const inner of [KEY, ATOM_ONLY]) {
+      const s = applyMutations(fourSeatState({ playerLife: 25, aiLife: 40, ai3Life: 30 }), [choose('ai2', { resumeKey: inner }), gain('ai2')], 'ai2', {});
+      expect(s.pendingPlayerChoice).toBeUndefined();
+      expect(s.playerLife).toBe(23);   // the lowest life
+      expect(s.ai2Life, inner).toBe(42);
+    }
   });
 
   it('one live candidate answers inline for the human; an eliminated seat is never among the candidates', () => {
@@ -886,11 +927,20 @@ describe('3E — the CHOOSE_PLAYER pseudo-mutation: the human parks with the res
     expect(s.playerLife).toBe(42);
   });
 
-  it('no resumer registered: the choice is discarded with a line and the rest still applies', () => {
+  it('no inner resumer registered: the choice is discarded with a line and the rest still applies', () => {
     const s = applyMutations(fourSeatState(), [choose('player', { resumeKey: 'nobodyRegisteredThis' }), gain('player')], 'player', {});
     expect(s.pendingPlayerChoice).toBeUndefined();
     expect(s.playerLife).toBe(42);
     expect(s.logHistory).toContain('[Request] no resumer for nobodyRegisteredThis — the choice is discarded.');
+  });
+
+  it('a parked choice whose inner resumer is gone by resume time (a module reset) discards the choice and still applies the rest', () => {
+    const s = applyMutations(fourSeatState(), [choose('player'), gain('player')], 'player', {});
+    unregisterResumer(KEY);
+    const resumed = resumeRequest(s, s.pendingPlayerChoice, 'ai3', {});
+    expect(resumed.state.ai3Life).toBe(40);
+    expect(resumed.state.playerLife).toBe(42);
+    expect(resumed.state.logHistory).toContain(`[Request] no resumer for ${KEY} — the choice is discarded.`);
   });
 });
 
@@ -957,5 +1007,444 @@ describe('3E — compileAbilities still reads the four rung shapes it always did
     expect(compileAbilities(junker('player')).some(a => a.kind === 'triggered')).toBe(true);
     expect(compileAbilities(gonti('player')).some(a => a.kind === 'triggered')).toBe(true);
     expect(compileAbilities(kotis('player')).some(a => a.kind === 'triggered')).toBe(true);
+  });
+});
+
+// ═══════════════════ the rungs the verifier found unpinned (§11.5), pinned
+
+// Real oracle text, as above.
+const NOXIOUS = 'Menace\nWhen this creature enters, you may destroy another target creature. If a creature is destroyed this way, you gain life equal to its toughness.';
+const FIEND = 'Flying\nWhenever this creature deals combat damage to a player, that player exiles a card from their hand. You may play that card for as long as it remains exiled.\nSacrifice a Human: Regenerate this creature.';
+const BRAINSTEALER = "Flying\nAt the beginning of your end step, exile the top card of each opponent's library. You may play those cards for as long as they remain exiled. If you cast a spell this way, you may spend mana as though it were mana of any color to cast it.\nWhenever a nonland permanent an opponent owns enters the battlefield under your control, they lose life equal to its mana value.";
+const CHAOS_WAND = "{4}, {T}: Target opponent exiles cards from the top of their library until they exile an instant or sorcery card. You may cast that card without paying its mana cost. Then put the exiled cards that weren't cast this way on the bottom of that library in a random order.";
+const NGHATHROD = "Horrors you control have menace.\nWhenever a Horror you control deals combat damage to a player, that player mills that many cards.\nAt the beginning of your end step, choose target artifact or creature card in an opponent's graveyard that was put there from their library this turn. Put it onto the battlefield under your control.";
+const WEALTH = 'Target opponent exiles the top X cards of their library. You may cast any number of spells with mana value X or less from among them without paying their mana costs.';
+const CASUALTIES = 'Choose one or more —\n• Destroy target artifact.\n• Destroy target creature.\n• Destroy target enchantment.\n• Destroy target land.\n• Destroy target planeswalker.';
+const UNDERDARK_RIFT = "{T}: Add {C}.\n{5}, {T}, Exile this land: Roll a d10. Put target artifact, creature, or planeswalker into its owner's library just beneath the top X cards of that library, where X is the result. Activate only as a sorcery.";
+const ENTRAPMENT = "Target player sacrifices an attacking creature of their choice. You create X 1/1 white Soldier creature tokens, where X is that creature's toughness.";
+const GARRUKS_WAKE = "Destroy all creatures you don't control and all planeswalkers you don't control.";
+const PUTREFY = "Destroy target artifact or creature. It can't be regenerated.";
+
+const noxious = (seat) => card('Noxious Gearhulk', 'Artifact Creature — Construct', NOXIOUS, { owner: seat, instanceId: `${seat}_noxious`, cmc: 6, power: '5', toughness: '4' });
+const fiend = (seat) => card('Fiend of the Shadows', 'Creature — Vampire Wizard', FIEND, { owner: seat, instanceId: `${seat}_fiend`, cmc: 5, power: '3', toughness: '3' });
+const dragon = (seat) => card('Brainstealer Dragon', 'Creature — Dragon Horror', BRAINSTEALER, { owner: seat, instanceId: `${seat}_bsd`, cmc: 7, power: '5', toughness: '5' });
+const wand = (seat) => card('Chaos Wand', 'Artifact', CHAOS_WAND, { owner: seat, instanceId: `${seat}_wand`, cmc: 3 });
+const captain = (seat) => card("Captain N'ghathrod", 'Legendary Creature — Horror Pirate', NGHATHROD, { owner: seat, instanceId: `${seat}_captain`, cmc: 5, power: '3', toughness: '4' });
+const wealth = (seat, xValue) => card('Villainous Wealth', 'Sorcery', WEALTH, { owner: seat, instanceId: `${seat}_wealth`, manaCost: '{X}{B}{G}{U}', cmc: 3, xValue });
+const casualties = (seat) => card('Casualties of War', 'Sorcery', CASUALTIES, { owner: seat, instanceId: `${seat}_cow`, manaCost: '{2}{B}{B}{G}{G}', cmc: 6 });
+const rift = (seat) => card('Underdark Rift', 'Land', UNDERDARK_RIFT, { owner: seat, instanceId: `${seat}_rift`, cmc: 0 });
+const entrapment = (seat) => card('Entrapment Maneuver', 'Instant', ENTRAPMENT, { owner: seat, instanceId: `${seat}_entrap`, manaCost: '{3}{W}', cmc: 4 });
+const garruk = (seat) => card("In Garruk's Wake", 'Sorcery', GARRUKS_WAKE, { owner: seat, instanceId: `${seat}_wake`, cmc: 9 });
+const putrefy = (seat) => card('Putrefy', 'Instant', PUTREFY, { owner: seat, instanceId: `${seat}_putrefy`, manaCost: '{1}{B}{G}', cmc: 3 });
+/** A vanilla creature of one size — power and toughness both `size`. */
+const bear = (seat, name, size, over = {}) => creature(seat, name, { power: String(size), toughness: String(size), ...over });
+const library = (seat, rows) => rows.map(([name, typeLine, cmc], i) =>
+  card(name, typeLine, '', { owner: seat, instanceId: `${seat}_lib${i}`, cmc: cmc ?? 1 }));
+const activated = (source, re = null) => compileAbilities(source).find(a => a.kind === 'activated' && (!re || re.test(a.raw || '')));
+const abilityItem = (source, ability, controller) => ({
+  instanceId: `${source.instanceId}_ability_item`,
+  card: {
+    name: `${source.name} Ability`, typeLine: 'Activated Ability', manaCost: '', cmc: 0,
+    rulesText: ability.effectText || ability.raw, instanceId: `${source.instanceId}_ability`,
+    isAbility: true, originalCard: source, ability
+  },
+  controller, targetCardId: null, countered: false, isAbility: true
+});
+
+describe("3E — Fiend of the Shadows: the damaged player is the payload's defender", () => {
+  const hands = () => ({ playerHand: filler('player', 2), aiHand: filler('ai', 2), ai2Hand: filler('ai2', 2), ai3Hand: filler('ai3', 2) });
+
+  it("payload.defender: 'ai3' — ai3 exiles a card from its hand under ai's permission; nobody else's hand moves", () => {
+    const res = resolve(fourSeatState(hands()), trigger(fiend('ai'), 'ai', 'combatDamageToPlayer', { payload: { damage: 3, defender: 'ai3' } }));
+    expect(res.requests).toBeUndefined();
+    expect(res.state.ai3Hand).toHaveLength(1);
+    expect(res.state.ai3Exile).toHaveLength(1);
+    expect(res.state.ai3Exile[0].castPermission).toEqual({ by: 'ai', maxMv: null, free: false, includeLands: true, sourceName: 'Fiend of the Shadows' });
+    expect(res.state.ai2Hand).toHaveLength(2);
+    expect(res.state.playerHand).toHaveLength(2);
+    expect(log(res)).toMatch(/"Fiend of the Shadows": AI3 exiles a card from their hand\./);
+  });
+
+  it('the damaged human is asked through pendingDiscardRequest (destination exile, the stamp on it)', () => {
+    const res = resolve(fourSeatState(hands()), trigger(fiend('ai2'), 'ai2', 'combatDamageToPlayer', { payload: { damage: 1, defender: 'player' } }));
+    expect(res.state.pendingDiscardRequest).toMatchObject({ side: 'player', count: 1, destination: 'exile' });
+    expect(res.state.pendingDiscardRequest.castPermission).toMatchObject({ by: 'ai2', free: false, includeLands: true });
+    expect(res.state.playerHand).toHaveLength(2);
+  });
+
+  it('a defender that has left the game refuses with the log line', () => {
+    const res = resolve(withEliminated(fourSeatState(hands()), 'ai3'), trigger(fiend('ai'), 'ai', 'combatDamageToPlayer', { payload: { damage: 3, defender: 'ai3' } }));
+    expect(log(res)).toMatch(/"Fiend of the Shadows": AI3 has left the game — nothing is exiled\./);
+    expect(res.state.ai3Hand).toHaveLength(2);
+    expect(res.state.stack).toEqual([]);
+  });
+
+  it("no payload seat at several opponents outside combat: refused; two seats: the sole opponent, today's request", () => {
+    const pod = resolve(fourSeatState(hands()), trigger(fiend('ai'), 'ai', 'combatDamageToPlayer', { payload: { damage: 3 } }));
+    expect(log(pod)).toMatch(/"Fiend of the Shadows": there is no defending player — nothing is exiled\./);
+    const two = resolve(twoSeatState({ playerHand: filler('player', 2), aiHand: filler('ai', 2) }), trigger(fiend('ai'), 'ai', 'combatDamageToPlayer', { payload: { damage: 3 } }));
+    expect(two.state.pendingDiscardRequest).toMatchObject({ side: 'player', count: 1, destination: 'exile' });
+    expect(two.state.aiHand).toHaveLength(2);
+  });
+});
+
+describe('3E — Brainstealer Dragon: "each opponent\'s library" is a SET — one card off every live opponent, no chooser', () => {
+  const libs = () => ({ playerLibrary: filler('player', 2), aiLibrary: filler('ai', 2), ai2Library: filler('ai2', 2), ai3Library: filler('ai3', 2) });
+  const stamp = (by) => ({ by, maxMv: null, free: false, includeLands: true, sourceName: 'Brainstealer Dragon', anyColor: true });
+
+  it("ai's end step: ai2, ai3 and the human each exile their top card under ai's permission; ai's own library is untouched", () => {
+    const res = resolve(fourSeatState({ ...libs(), activePlayer: 'ai', currentPhase: 'end' }), trigger(dragon('ai'), 'ai', 'endStep'));
+    expect(res.requests).toBeUndefined();
+    expect(res.state.pendingPlayerChoice).toBeUndefined();
+    for (const seat of ['player', 'ai2', 'ai3']) {
+      expect(res.state[`${seat}Library`], seat).toHaveLength(1);
+      expect(res.state[`${seat}Exile`], seat).toHaveLength(1);
+      expect(res.state[`${seat}Exile`][0].castPermission).toEqual(stamp('ai'));
+    }
+    expect(res.state.aiLibrary).toHaveLength(2);
+    expect(log(res)).toMatch(/"Brainstealer Dragon": each opponent \(AI2, AI3, PLAYER\) exiles the top card of their library\./);
+  });
+
+  it('a departed seat is simply absent, and the human controller is never asked', () => {
+    const res = resolve(withEliminated(fourSeatState({ ...libs(), activePlayer: 'player', currentPhase: 'end' }), 'ai3'), trigger(dragon('player'), 'player', 'endStep'));
+    expect(res.requests).toBeUndefined();
+    expect(res.state.pendingPlayerChoice).toBeUndefined();
+    expect(res.state.ai3Library).toHaveLength(2);
+    expect(res.state.aiExile.map(c => c.castPermission)).toEqual([stamp('player')]);
+    expect(res.state.ai2Exile).toHaveLength(1);
+    expect(log(res)).toMatch(/each opponent \(AI, AI2\) exiles the top card of their library\./);
+  });
+
+  it("two seats: the one opponent's card and today's line, no \"each opponent\"", () => {
+    const res = resolve(twoSeatState({ aiLibrary: filler('ai', 2), currentPhase: 'end', activePlayer: 'player' }), trigger(dragon('player'), 'player', 'endStep'));
+    expect(res.state.aiExile).toHaveLength(1);
+    expect(res.state.aiExile[0].castPermission).toEqual(stamp('player'));
+    expect(log(res)).toMatch(/"Brainstealer Dragon": AI exiles the top card of their library\./);
+    expect(log(res)).not.toMatch(/each opponent/);
+  });
+});
+
+describe("3E — Captain N'ghathrod: every live opponent's graveyard, the human's pick spanning them", () => {
+  const milled = (seat, name, typeLine, cmc, state) =>
+    card(name, typeLine, '', { owner: seat, instanceId: `${seat}_gy_${name.replace(/\W/g, '')}`, cmc, milledTurn: turnOrdinal(state) });
+  const board = (controller) => {
+    const base = fourSeatState({ activePlayer: controller, currentPhase: 'end' });
+    return {
+      ...base,
+      aiGraveyard: [milled('ai', 'Ponder', 'Sorcery', 1, base)],
+      ai2Graveyard: [milled('ai2', 'Steel Overseer', 'Artifact Creature — Myr', 2, base)],
+      ai3Graveyard: [milled('ai3', 'Sheoldred', 'Legendary Creature — Praetor', 4, base)],
+      playerGraveyard: [milled('player', 'Wurmcoil Engine', 'Artifact Creature — Phyrexian Wurm', 6, base)]
+    };
+  };
+
+  it("the human's pick names `zones` for every live opponent's graveyard, its candidates across them", () => {
+    const s = board('player');
+    const req = resolve(s, trigger(captain('player'), 'player', 'endStep')).requests[0];
+    expect(req).toMatchObject({
+      type: 'cardPick', zone: 'aiGraveyard', zones: ['aiGraveyard', 'ai2Graveyard', 'ai3Graveyard'],
+      count: 1, min: 1, action: 'returnToBattlefield', sourceCardName: "Captain N'ghathrod"
+    });
+    expect(req.candidateIds).toEqual(['ai2_gy_SteelOverseer', 'ai3_gy_Sheoldred']);
+    expect(poolFor(s, req).map(c => c.instanceId)).toEqual(['ai2_gy_SteelOverseer', 'ai3_gy_Sheoldred']);
+  });
+
+  it("the table's intake copies a fixed field list and drops `zones`: the pool still finds every candidate by its seat's pile", () => {
+    const s = board('player');
+    const req = resolve(s, trigger(captain('player'), 'player', 'endStep')).requests[0];
+    const stripped = { zone: req.zone, candidateIds: req.candidateIds, count: req.count, min: req.min, action: req.action };
+    expect(poolFor(s, stripped).map(c => c.instanceId)).toEqual(['ai2_gy_SteelOverseer', 'ai3_gy_Sheoldred']);
+    // A candidate that has since left every pile is simply absent, as before.
+    expect(poolFor({ ...s, ai3Graveyard: [] }, stripped).map(c => c.instanceId)).toEqual(['ai2_gy_SteelOverseer']);
+  });
+
+  it("an eliminated opponent's graveyard is not a zone of the pick", () => {
+    const req = resolve(withEliminated(board('player'), 'ai3'), trigger(captain('player'), 'player', 'endStep')).requests[0];
+    expect(req.zones).toEqual(['aiGraveyard', 'ai2Graveyard']);
+    expect(req.candidateIds).toEqual(['ai2_gy_SteelOverseer']);
+  });
+
+  it("ai takes the best across every opponent's graveyard and names whose it was", () => {
+    const res = resolve(board('ai'), trigger(captain('ai'), 'ai', 'endStep'));
+    expect(res.requests).toBeUndefined();
+    expect(res.state.aiBattlefield.map(c => c.name)).toEqual(['Wurmcoil Engine']);
+    expect(res.state.aiBattlefield[0].owner).toBe('player');
+    expect(res.state.playerGraveyard).toEqual([]);
+    expect(res.state.ai3Graveyard).toHaveLength(1);
+    expect(log(res)).toMatch(/"Captain N'ghathrod": AI takes "Wurmcoil Engine" from PLAYER's graveyard\./);
+  });
+
+  it("two seats: today's request carries no `zones` and the pool is the one graveyard", () => {
+    const base = twoSeatState({ currentPhase: 'end', activePlayer: 'player' });
+    const s = { ...base, aiGraveyard: [milled('ai', 'Sol Ring', 'Artifact', 1, base)] };
+    const req = resolve(s, trigger(captain('player'), 'player', 'endStep')).requests[0];
+    expect(req.zones).toBeUndefined();
+    expect(req.zone).toBe('aiGraveyard');
+    expect(poolFor(s, req).map(c => c.name)).toEqual(['Sol Ring']);
+  });
+});
+
+describe('3E — Chaos Wand: "target opponent" is the controller\'s choice at a pod', () => {
+  const libs = () => ({
+    aiLibrary: library('ai', [['Mountain', 'Basic Land — Mountain', 0], ['Lightning Bolt', 'Instant', 1]]),
+    ai2Library: library('ai2', [['Sol Ring', 'Artifact', 1], ['Doom Blade', 'Instant', 2], ['Swamp', 'Basic Land — Swamp', 0]]),
+    ai3Library: library('ai3', [['Wrath of God', 'Sorcery', 4]])
+  });
+  const wandItem = (controller) => { const w = wand(controller); return abilityItem(w, activated(w), controller); };
+
+  it("the human parks a choosePlayer (librarySteal) among three; answered 'ai2' it digs ai2's library and pops", () => {
+    const item = wandItem('player');
+    const res = resolve(fourSeatState(libs()), item);
+    expect(res.requests).toBeUndefined();
+    expect(res.state.pendingPlayerChoice).toMatchObject({
+      purpose: 'librarySteal', among: ['ai', 'ai2', 'ai3'], sourceCardName: 'Chaos Wand', payload: { itemId: item.instanceId, stamp: 'chosenSeat' }
+    });
+    const resumed = resumeRequest(res.state, res.state.pendingPlayerChoice, 'ai2', {});
+    expect(resumed.state.stack).toEqual([]);
+    expect(resumed.state.ai2Exile.map(c => c.name)).toEqual(['Doom Blade']);
+    expect(resumed.state.ai2Exile[0].castPermission).toMatchObject({ by: 'player', free: true, includeLands: false, onLapse: 'bottomLibrary' });
+    expect(resumed.state.ai2Library.map(c => c.name).sort()).toEqual(['Sol Ring', 'Swamp']);
+    expect(resumed.state.aiLibrary).toHaveLength(2);
+    expect(resumed.state.ai3Library).toHaveLength(1);
+    expect(log(resumed)).toMatch(/"Chaos Wand": AI2 digs for an instant or sorcery\./);
+  });
+
+  it("ai3 digs the largest library (ai2's) by policy, no request", () => {
+    const res = resolve(fourSeatState(libs()), wandItem('ai3'));
+    expect(res.requests).toBeUndefined();
+    expect(res.state.pendingPlayerChoice).toBeUndefined();
+    expect(res.state.ai2Exile.map(c => c.name)).toEqual(['Doom Blade']);
+    expect(res.state.ai2Exile[0].castPermission.by).toBe('ai3');
+    expect(res.state.aiLibrary).toHaveLength(2);
+  });
+
+  it('a stamped seat that has left refuses with the line; two seats: the one opponent, nothing asked', () => {
+    const gone = resolve(withEliminated(fourSeatState(libs()), 'ai2'), { ...wandItem('player'), chosenSeat: 'ai2' });
+    expect(log(gone)).toMatch(/"Chaos Wand": AI2 has left the game — nothing happens\./);
+    expect(gone.state.ai2Library).toHaveLength(3);
+    const two = resolve(twoSeatState({ aiLibrary: library('ai', [['Lightning Bolt', 'Instant', 1]]) }), wandItem('player'));
+    expect(two.state.pendingPlayerChoice).toBeUndefined();
+    expect(two.state.aiExile.map(c => c.name)).toEqual(['Lightning Bolt']);
+  });
+});
+
+describe('3E — Villainous Wealth: "target opponent" is the controller\'s choice at a pod', () => {
+  const libs = () => ({ aiLibrary: filler('ai', 3), ai2Library: filler('ai2', 5), ai3Library: filler('ai3', 2) });
+
+  it("the human parks a choosePlayer (exileTop); answered 'ai2' it exiles ai2's top X, stamped, and the spell is spent", () => {
+    const spell = spellItem(wealth('player', 2), 'player');
+    const res = resolve(fourSeatState(libs()), spell);
+    expect(res.requests).toBeUndefined();
+    expect(res.state.pendingPlayerChoice).toMatchObject({ purpose: 'exileTop', among: ['ai', 'ai2', 'ai3'], sourceCardName: 'Villainous Wealth' });
+    const resumed = resumeRequest(res.state, res.state.pendingPlayerChoice, 'ai2', {});
+    expect(resumed.state.stack).toEqual([]);
+    expect(resumed.state.ai2Library).toHaveLength(3);
+    expect(resumed.state.ai2Exile).toHaveLength(2);
+    expect(resumed.state.ai2Exile.map(c => c.castPermission)).toEqual([
+      { by: 'player', maxMv: 2, free: true, sourceName: 'Villainous Wealth' },
+      { by: 'player', maxMv: 2, free: true, sourceName: 'Villainous Wealth' }
+    ]);
+    expect(resumed.state.aiLibrary).toHaveLength(3);
+    expect(resumed.state.playerGraveyard.map(c => c.name)).toEqual(['Villainous Wealth']);
+    expect(log(resumed)).toMatch(/"Villainous Wealth" resolves \(X=2\)\./);
+  });
+
+  it("ai3 exiles from the largest library (ai2's) by policy; two seats: the one opponent, nothing asked", () => {
+    const res = resolve(fourSeatState(libs()), spellItem(wealth('ai3', 2), 'ai3'));
+    expect(res.state.pendingPlayerChoice).toBeUndefined();
+    expect(res.state.ai2Exile).toHaveLength(2);
+    expect(res.state.aiLibrary).toHaveLength(3);
+    const two = resolve(twoSeatState({ aiLibrary: filler('ai', 3) }), spellItem(wealth('player', 2), 'player'));
+    expect(two.state.pendingPlayerChoice).toBeUndefined();
+    expect(two.state.aiExile).toHaveLength(2);
+  });
+});
+
+describe("3E — E7: an AI seat's targeted trigger scans every live opponent's field, the largest board first", () => {
+  // Boards two apart at least: the `politics` knob docks the table's leader
+  // (highest life + board) by 2 in the board families, so a one-point edge
+  // would not be "the largest board" to the policy.
+  const boards = () => ({
+    playerBattlefield: [bear('player', 'Sprite', 1)],
+    aiBattlefield: [bear('ai', 'Bruiser', 8)],
+    ai2Battlefield: [bear('ai2', 'Cub', 4)]
+  });
+
+  it("ai3's Noxious Gearhulk destroys the creature on the largest board (ai's) and gains its toughness", () => {
+    const res = resolve(fourSeatState(boards()), trigger(noxious('ai3'), 'ai3', 'etb'));
+    expect(res.requests).toBeUndefined();
+    expect(res.state.aiBattlefield).toEqual([]);
+    expect(res.state.aiGraveyard.map(c => c.name)).toEqual(['Bruiser']);
+    expect(res.state.ai3Life).toBe(48);
+    expect(res.state.playerBattlefield).toHaveLength(1);
+    expect(res.state.ai2Battlefield).toHaveLength(1);
+  });
+
+  it("an eliminated seat's board is never scanned", () => {
+    const res = resolve(withEliminated(fourSeatState(boards()), 'ai'), trigger(noxious('ai3'), 'ai3', 'etb'));
+    expect(res.state.aiBattlefield).toHaveLength(1);
+    expect(res.state.ai2Graveyard.map(c => c.name)).toEqual(['Cub']);
+  });
+
+  it("two seats: the AI aims at the player's creature, as today", () => {
+    const res = resolve(twoSeatState({ playerBattlefield: [bear('player', 'Sprite', 1)] }), trigger(noxious('ai'), 'ai', 'etb'));
+    expect(res.state.playerBattlefield).toEqual([]);
+    expect(res.state.aiLife).toBe(41);
+  });
+});
+
+describe("3E — V4: an AI seat's modeless modal spell aims each mode across every opponent's field", () => {
+  const solRing = (seat) => card('Sol Ring', 'Artifact', '', { owner: seat, instanceId: `${seat}_solring`, cmc: 1 });
+  const forest = (seat) => card('Forest', 'Basic Land — Forest', '', { owner: seat, instanceId: `${seat}_forest`, cmc: 0 });
+
+  it("ai2's Casualties of War: the artifact and creature modes take ai's (the largest board), the enchantment ai3's, the land the human's", () => {
+    const s = fourSeatState({
+      aiBattlefield: [bear('ai', 'Titan', 6), solRing('ai')],
+      ai3Battlefield: [card('Rhystic Study', 'Enchantment', '', { owner: 'ai3', instanceId: 'ai3_rhystic', cmc: 3 })],
+      playerBattlefield: [forest('player')]
+    });
+    const res = resolve(s, spellItem(casualties('ai2'), 'ai2'));
+    expect(res.requests).toBeUndefined();
+    expect(res.state.aiGraveyard.map(c => c.name).sort()).toEqual(['Sol Ring', 'Titan']);
+    expect(res.state.ai3Graveyard.map(c => c.name)).toEqual(['Rhystic Study']);
+    expect(res.state.playerGraveyard.map(c => c.name)).toEqual(['Forest']);
+    expect(res.state.ai2Graveyard.map(c => c.name)).toEqual(['Casualties of War']);
+    expect(log(res)).toMatch(/\[Modal\] "Casualties of War": AI2 chooses “Destroy target artifact\.” and “Destroy target creature\.” and “Destroy target enchantment\.” and “Destroy target land\.”\./);
+  });
+
+  it("two seats: the AI's modes aim at the player's permanents, as today", () => {
+    const res = resolve(twoSeatState({ playerBattlefield: [bear('player', 'Titan', 6), forest('player')] }), spellItem(casualties('ai'), 'ai'));
+    expect(res.state.playerGraveyard.map(c => c.name).sort()).toEqual(['Forest', 'Titan']);
+    expect(res.state.playerBattlefield).toEqual([]);
+  });
+});
+
+describe("3E — the inline dice tuck: an AI seat aims Underdark Rift across every opponent's field", () => {
+  it("ai's Rift with no target tucks the creature on the largest board (ai2's Serra) beneath the top N of ai2's library", () => {
+    const source = rift('ai');
+    const s = fourSeatState({
+      aiBattlefield: [source],
+      playerBattlefield: [bear('player', 'Sprite', 1)],
+      ai2Battlefield: [bear('ai2', 'Serra Angel', 5)],
+      ai3Battlefield: [bear('ai3', 'Cub', 2)],
+      ai2Library: filler('ai2', 5)
+    });
+    loadRolls(3);
+    const res = resolve(s, abilityItem(source, activated(source, /^\{5\}/), 'ai'));
+    expect(res.handled).toBe(true);
+    expect(res.state.ai2Battlefield).toEqual([]);
+    expect(res.state.ai2Library.map(c => c.instanceId)).toEqual(['ai2_f0', 'ai2_f1', 'ai2_f2', 'ai2_SerraAngel', 'ai2_f3', 'ai2_f4']);
+    expect(res.state.playerBattlefield).toHaveLength(1);
+    expect(res.state.ai3Battlefield).toHaveLength(1);
+    expect(log(res)).toMatch(/rolls a d10 for "Underdark Rift": 3\./);
+  });
+
+  it("two seats: the AI tucks the player's creature, as today", () => {
+    const source = rift('ai');
+    loadRolls(2);
+    const res = resolve(
+      twoSeatState({ aiBattlefield: [source], playerBattlefield: [bear('player', 'Sprite', 1)], playerLibrary: filler('player', 4) }),
+      abilityItem(source, activated(source, /^\{5\}/), 'ai'));
+    expect(res.state.playerBattlefield).toEqual([]);
+    expect(res.state.playerLibrary.map(c => c.instanceId)).toEqual(['player_f0', 'player_f1', 'player_Sprite', 'player_f2', 'player_f3']);
+  });
+});
+
+describe('3E — Entrapment Maneuver: a registry effect that cannot ask decides by policy and says so only in a pod', () => {
+  const entry = () => matchEffect(entrapment('player'));
+
+  it('among the opponents WITH attackers the largest board is the victim, its cheapest attacker goes, and the line names the policy', () => {
+    const s = fourSeatState({
+      aiBattlefield: [bear('ai', 'Idle', 6)],
+      ai2Battlefield: [bear('ai2', 'Knight', 3, { attacking: true }), bear('ai2', 'Squire', 2, { attacking: true })],
+      ai3Battlefield: [bear('ai3', 'Ogre', 4, { attacking: true })]
+    });
+    const { mutations, requests } = entry().resolve({ state: s, item: { card: entrapment('player') }, controller: 'player' });
+    expect(requests).toBeUndefined();
+    expect(mutations.find(m => m.type === 'MOVE_CARD')).toMatchObject({ cardId: 'ai2_Squire', to: 'graveyard', controller: 'ai2' });
+    expect(mutations.find(m => m.type === 'CREATE_TOKEN')).toMatchObject({ amount: 2, controller: 'player' });
+    expect(mutations[0].message).toBe('"Entrapment Maneuver": AI2 (policy: largest board) sacrifices "Squire" (toughness 2) — 2 Soldier token(s) for the caster.');
+  });
+
+  it("one opponent with attackers: that one and no policy note; a human victim is asked; two seats: today's line", () => {
+    const one = entry().resolve({ state: fourSeatState({ ai3Battlefield: [bear('ai3', 'Ogre', 4, { attacking: true })] }), item: { card: entrapment('ai') }, controller: 'ai' });
+    expect(one.mutations[0].message).toBe('"Entrapment Maneuver": AI3 sacrifices "Ogre" (toughness 4) — 4 Soldier token(s) for the caster.');
+    const human = entry().resolve({
+      state: fourSeatState({ playerBattlefield: [bear('player', 'Mine', 8, { attacking: true })], ai3Battlefield: [bear('ai3', 'Ogre', 4, { attacking: true })] }),
+      item: { card: entrapment('ai2') }, controller: 'ai2'
+    });
+    expect(human.requests[0]).toMatchObject({ type: 'cardPick', zone: 'playerBattlefield', action: 'sacrificeForTokens', candidateIds: ['player_Mine'], rider: { tokensFor: 'ai2' } });
+    const two = entry().resolve({ state: twoSeatState({ aiBattlefield: [bear('ai', 'Ogre', 4, { attacking: true })] }), item: { card: entrapment('player') }, controller: 'player' });
+    expect(two.mutations[0].message).toBe('"Entrapment Maneuver": AI sacrifices "Ogre" (toughness 4) — 4 Soldier token(s) for the caster.');
+  });
+});
+
+describe("3E — In Garruk's Wake: `side: 'opponents'` is every live opponent's field", () => {
+  it("ai2's Wake destroys the human's, ai's and ai3's creatures and keeps its own", () => {
+    const s = fourSeatState({
+      playerBattlefield: [bear('player', 'Sprite', 1)], aiBattlefield: [bear('ai', 'Bruiser', 6)],
+      ai2Battlefield: [bear('ai2', 'Mine', 3)], ai3Battlefield: [bear('ai3', 'Cub', 2)]
+    });
+    const res = resolve(s, spellItem(garruk('ai2'), 'ai2'));
+    expect(res.state.ai2Battlefield.map(c => c.name)).toEqual(['Mine']);
+    for (const seat of ['player', 'ai', 'ai3']) {
+      expect(res.state[`${seat}Battlefield`], seat).toEqual([]);
+      expect(res.state[`${seat}Graveyard`], seat).toHaveLength(1);
+    }
+  });
+
+  it("two seats: only the opponent's, as today", () => {
+    const two = resolve(twoSeatState({ playerBattlefield: [bear('player', 'Mine', 3)], aiBattlefield: [bear('ai', 'Theirs', 2)] }), spellItem(garruk('player'), 'player'));
+    expect(two.state.playerBattlefield.map(c => c.name)).toEqual(['Mine']);
+    expect(two.state.aiBattlefield).toEqual([]);
+  });
+});
+
+describe("3E — bestOpposingTarget: a registry removal with no target on the item values every live opponent's field", () => {
+  it("ai3's Putrefy with no stamped target destroys the most valuable creature or artifact across three fields, never its own", () => {
+    const s = fourSeatState({
+      playerBattlefield: [bear('player', 'Sprite', 1)],
+      aiBattlefield: [card('Sol Ring', 'Artifact', '', { owner: 'ai', instanceId: 'ai_solring', cmc: 1 })],
+      ai2Battlefield: [bear('ai2', 'Titan', 6, { cmc: 6 })],
+      ai3Battlefield: [bear('ai3', 'Mine', 9, { cmc: 9 })]
+    });
+    const res = resolve(s, spellItem(putrefy('ai3'), 'ai3'));
+    expect(res.state.ai2Battlefield).toEqual([]);
+    expect(res.state.ai2Graveyard.map(c => c.name)).toEqual(['Titan']);
+    expect(res.state.ai3Battlefield).toHaveLength(1);
+    expect(res.state.playerBattlefield).toHaveLength(1);
+    expect(res.state.aiBattlefield).toHaveLength(1);
+    expect(log(res)).toMatch(/"Putrefy" destroys "Titan"\./);
+  });
+
+  it("an eliminated seat's field is never a candidate; two seats: the opponent's best, as today", () => {
+    const s = withEliminated(fourSeatState({ playerBattlefield: [bear('player', 'Sprite', 1)], ai2Battlefield: [bear('ai2', 'Titan', 6, { cmc: 6 })] }), 'ai2');
+    const res = resolve(s, spellItem(putrefy('ai3'), 'ai3'));
+    expect(res.state.playerBattlefield).toEqual([]);
+    expect(res.state.ai2Battlefield).toHaveLength(1);
+    const two = resolve(twoSeatState({ playerBattlefield: [bear('player', 'Sprite', 1), bear('player', 'Titan', 6, { cmc: 6 })] }), spellItem(putrefy('ai'), 'ai'));
+    expect(two.state.playerBattlefield.map(c => c.name)).toEqual(['Sprite']);
+  });
+});
+
+describe("3E — the rung resumer says when the stamped item waits for the table's next pass", () => {
+  it('Gonti answered: the stamp is written, the look is asked on re-entry, and the log names the seat and the nested request', () => {
+    const item = trigger(gonti('player'), 'player', 'etb');
+    const parkedRes = resolve(fourSeatState({ ai3Library: filler('ai3', 5) }), item);
+    const resumed = resumeRequest(parkedRes.state, parkedRes.state.pendingPlayerChoice, 'ai3', {});
+    expect(resumed.state.stack.map(s => s.chosenSeat)).toEqual(['ai3']);
+    expect(log(resumed)).toMatch(/\[Request\] "Gonti, Lord of Luxury": PLAYER chose AI3 — it asks PLAYER something further \(lookPick\) and resolves on the table's next pass\./);
+    // The next pass reads the stamp and asks; nothing was consumed in between.
+    expect(resolveScriptedItem(resumed.state, resumed.state.stack[0], {}).requests[0]).toMatchObject({ type: 'lookPick', libraryOwner: 'ai3' });
+    expect(resumed.state.ai3Library).toHaveLength(5);
+  });
+
+  it('a re-resolution that completes logs nothing extra (Chaos Wand answered digs and pops)', () => {
+    const w = wand('player');
+    const item = abilityItem(w, activated(w), 'player');
+    const parkedRes = resolve(fourSeatState({ ai2Library: library('ai2', [['Doom Blade', 'Instant', 2]]), ai3Library: filler('ai3', 1) }), item);
+    const resumed = resumeRequest(parkedRes.state, parkedRes.state.pendingPlayerChoice, 'ai2', {});
+    expect(resumed.state.stack).toEqual([]);
+    expect(log(resumed)).not.toMatch(/next pass/);
   });
 });

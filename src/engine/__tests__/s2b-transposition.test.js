@@ -112,7 +112,9 @@ const fourSeatState = () => ({
     mutations: [{ type: 'CHANGE_LIFE', target: 'ai3', amount: -2 }, { type: 'DESTROY_ALL', filter: { side: 'ai3' } }],
     tokensFor: 'ai2', thenController: 'ai', affected: ['ai', 'ai3'], duringTurnOf: 'ai2', sourceSide: 'ai2',
     castBy: 'ai2', defender: 'ai3', attacker: 'player', attackerSeat: 'player', defenderSeat: 'ai3', who: 'ai2',
-    facing: 'ai3', from: 'ai2Graveyard', by: 'ai2', loser: 'ai3'
+    facing: 'ai3', from: 'ai2Graveyard', by: 'ai2', loser: 'ai3',
+    // wave-3 3E — the split search's deciding opponent (a `search` request field).
+    decidingSeat: 'ai'
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],
@@ -452,7 +454,8 @@ describe('0B — the ai2 view, field by field', () => {
     expect(v.stack[0]).toMatchObject({
       controller: 'ai', targetCardId: 'player_k', tokensFor: 'ai', thenController: 'ai2', affected: ['ai2', 'ai3'],
       duringTurnOf: 'ai', sourceSide: 'ai', castBy: 'ai', defender: 'ai3', attacker: 'player', attackerSeat: 'player',
-      defenderSeat: 'ai3', who: 'ai', facing: 'ai3', from: 'aiGraveyard', by: 'ai', loser: 'ai3'
+      defenderSeat: 'ai3', who: 'ai', facing: 'ai3', from: 'aiGraveyard', by: 'ai', loser: 'ai3',
+      decidingSeat: 'ai2'
     });
     expect(v.stack[0].card.instanceId).toBe('ai_fp');
     expect(v.stack[0].triggerContext).toEqual({ eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's') });

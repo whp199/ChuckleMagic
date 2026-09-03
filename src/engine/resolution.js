@@ -455,9 +455,16 @@ const defendingSeatFor = (state, item, controller, { scope = 'damaged', sourceCa
 // The resumer for `playerChoiceRequest`: stamp the answer on the item and
 // resolve it again. A re-resolution that completes returns its state; one
 // that asks something further (Gonti's look, Oildeep's pick) leaves the
-// stamped item on the stack — the table's next resolution pass takes the
-// nested request through its ordinary intake. `resolveScriptedItem` is
-// hoisted by call time; the registry only holds the factory.
+// STAMPED item on the stack and says so in the log — a resumer's settle
+// returns a state, and the nested request's slot may be component state
+// (`lookPick`, `chooseOne`, `search`) that only the table's intake can
+// open. THE TABLE'S CONTRACT (3A): after `resumeRequest` answers a
+// `pendingPlayerChoice`, if the item is still on the stack and no request
+// is open, run the top-of-stack resolver again — the stamp is read on
+// re-entry, the nested request comes out through the ordinary intake, and
+// no die or random pick is made twice (the rung settles the seat BEFORE it
+// rolls or asks). `resolveScriptedItem` is hoisted by call time; the
+// registry only holds the factory.
 registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
   decide: () => null,
   settle: (state, answers) => {
@@ -475,7 +482,11 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
     const item = { ...state.stack[idx], [stamp]: chosen };
     const stamped = { ...state, stack: state.stack.map((s, i) => (i === idx ? item : s)) };
     const result = resolveScriptedItem(stamped, item, ctx || {});
-    return result.handled && result.state ? result.state : stamped;
+    if (result.handled && result.state) return result.state;
+    const nested = Array.isArray(result.requests) && result.requests.length > 0
+      ? ` — it asks ${labelFor(request.controller)} something further (${result.requests.map(r => r.type).join(', ')}) and resolves on the table's next pass`
+      : '';
+    return withLine(stamped, `[Request] "${name}": ${labelFor(request.controller)} chose ${labelFor(chosen)}${nested}.`);
   }
 }));
 
@@ -3351,9 +3362,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // printed card and a strictly better one.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
-    // 3E — "the opponent" is decided PER SHAPE below: a chooser for "target
-    // opponent" (Brainstealer, Gonti), the damaged player for Fiend, every
-    // live opponent's graveyard for N'ghathrod.
+    // 3E — "the opponent" is decided PER SHAPE below: every live opponent
+    // for "each opponent's library" (Brainstealer — a set, like Etali's
+    // "each player"), the damaged player for Fiend, every live opponent's
+    // graveyard for N'ghathrod; Gonti's "target opponent" chooser lives in
+    // the G2 look-pick rung.
     const clusterAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
       controller, subjectController: controller, subject: original, state
     });
@@ -3410,25 +3423,27 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return { handled: true, state: next };
     }
 
-    // Brainstealer Dragon — the opponent's top card, playable for as long as it
-    // stays exiled. NOT free (the card grants permission and waives nothing),
-    // `includeLands` because it says PLAY, and NO expiry: this is E12a's
-    // unbounded shape, and `castableFromExile` re-checks the zone at every read
-    // so the stamp dies with the card leaving exile.
+    // Brainstealer Dragon — EACH opponent's top card, playable for as long as
+    // it stays exiled. NOT free (the card grants permission and waives
+    // nothing), `includeLands` because it says PLAY, and NO expiry: this is
+    // E12a's unbounded shape, and `castableFromExile` re-checks the zone at
+    // every read so the stamp dies with the card leaving exile.
+    // 3E — "each opponent's library" is a SET (§9.4: an emitter loop, never
+    // a chooser and never a walk): one EXILE_TOP per live opponent in turn
+    // order after the controller, a departed seat simply absent. The
+    // two-seat line names the one opponent as it always did.
     const bsAbility = served(soleOpponentImpulse);
     if (bsAbility) {
       const shape = soleOpponentImpulse(bsAbility);
-      const bsPick = chosenSeatFor(state, item, controller, {
-        purpose: 'exileTop', among: opponentsOf(state, controller), sourceCardName: original.name,
-        prompt: `"${original.name}" — choose an opponent`
-      });
-      if (bsPick.state) return { handled: true, state: bsPick.state };
-      if (bsPick.refused) return declineWith(`[Trigger] "${original.name}": ${bsPick.refused} — nothing is exiled.`);
-      const opponent = bsPick.seat;
+      const opponents = opponentsOf(state, controller);
+      if (opponents.length === 0) return declineWith(`[Trigger] "${original.name}": there is no opponent — nothing is exiled.`);
       const popped = popStack(state);
+      const line = opponents.length === 1
+        ? `[Trigger] "${original.name}": ${labelFor(opponents[0])} exiles the top card of their library.`
+        : `[Trigger] "${original.name}": each opponent (${opponents.map(labelFor).join(', ')}) exiles the top card of their library.`;
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(opponent)} exiles the top card of their library.`] },
-        [{
+        { ...popped, logHistory: [...popped.logHistory, line] },
+        opponents.map(opponent => ({
           type: 'EXILE_TOP', from: opponent, amount: shape.amount,
           castPermission: {
             by: controller, maxMv: null, free: false, includeLands: true,
@@ -3437,7 +3452,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             // bit-identical to every stamp that came before this release.
             ...(shape.anyColor ? { anyColor: true } : {})
           }
-        }],
+        })),
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }

@@ -111,7 +111,11 @@ export const SIDE_VALUE_KEYS = new Set([
   // stamps (`pendingTurnDrawEvent: <seat>`), which was never swapped before.
   'turnOrder', 'attackingPlayer', 'proposedDefender', 'listenerController', 'seat', 'audience',
   'remainingSeats', 'among', 'chosenSeat', 'facing', 'libraryOwner', 'stepOwner', 'attackerSeat',
-  'defenderSeat', 'spectator', 'pendingTurnDrawEvent'
+  'defenderSeat', 'spectator', 'pendingTurnDrawEvent',
+  // wave-3 3E — the opponent a split search names as its decider ("an
+  // opponent chooses one of them": the `search` request's `decidingSeat`,
+  // stamped only in a pod). Registered the day it is born (§13.3 rule 3).
+  'decidingSeat'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

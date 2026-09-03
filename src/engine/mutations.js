@@ -60,6 +60,15 @@ import { turnOrdinal, windowExpiry, endStepKeyOf } from './phases';
 // battlefield applies to it. engine/dice imports only services/gameEngine.
 import { diceEntrySeed, performRoll, rollLogLines } from './dice';
 
+/**
+ * Wave-3 3E — the `resumeKey` a parked CHOOSE_PLAYER carries: the APPLIER's
+ * own, whose resumer (registered beside the Orchard one at the foot of this
+ * file) runs the compiler's resumer for the atom and then applies
+ * `payload.rest` itself. Exported for the table and the tests; the
+ * compiler's key travels as `payload.innerResumeKey`.
+ */
+export const CHOOSE_PLAYER_KEY = 'choosePlayerBatch';
+
 export const isPermanentCard = (card) => {
   const typeLower = (card?.typeLine || '').toLowerCase();
   return typeLower.includes('creature') ||
@@ -1950,18 +1959,23 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // chosen" carrier: `{ type: 'CHOOSE_PLAYER', controller, purpose,
         // among, resumeKey, payload: { atom, rest } }`, emitted (3D) for a
         // human controller with several candidates and no chosen seat. Here:
-        //   · the rest of THIS batch becomes `payload.rest` — the resumer
-        //     re-runs the atom for the chosen seat and then applies `rest`,
-        //     so nothing after this mutation is applied in this call;
+        //   · the rest of THIS batch becomes `payload.rest` and nothing after
+        //     this mutation is applied in this call; the parked request's
+        //     `resumeKey` is the APPLIER's own (`CHOOSE_PLAYER_KEY`), whose
+        //     resumer runs the compiler's (`payload.innerResumeKey` — the
+        //     mutation's `resumeKey`, 'compiledAudience') for the atom and
+        //     then applies `rest` ITSELF, exactly once — see the registration
+        //     below the applier;
         //   · a human controller with ≥2 live candidates PARKS the request in
         //     `pendingPlayerChoice` (the item's card is disposed of by this
         //     call's tail as usual); Tabletop answers it through
         //     `resumeRequest(state, request, seatId)`;
         //   · an AI controller, or a single candidate, is answered INLINE —
-        //     `chooseOpponent(purpose, candidates: among)` — and the resumer's
-        //     settle runs here, so it never parks;
-        //   · no live candidate, or no registered resumer, logs and applies
-        //     `rest` here so the batch is not lost (the atom itself declines).
+        //     `chooseOpponent(purpose, candidates: among)` — and the same
+        //     resumer settles here, so it never parks;
+        //   · no live candidate, or no registered inner resumer, logs and
+        //     applies `rest` here so the batch is not lost (the atom itself
+        //     declines).
         // A second open `pendingPlayerChoice` takes the policy (the Esix
         // rule): at most one human request is ever open.
         case 'CHOOSE_PLAYER': {
@@ -1973,7 +1987,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const request = {
             type: 'choosePlayer', who: chooser, controller: chooser, purpose: mut.purpose || 'target',
             among, sourceCardName: sourceName, prompt: mut.prompt || null,
-            resumeKey: mut.resumeKey, payload: { ...(mut.payload || {}), rest },
+            resumeKey: CHOOSE_PLAYER_KEY,
+            payload: { ...(mut.payload || {}), rest, innerResumeKey: mut.resumeKey },
             audience: chooser, remainingSeats: [], answers: [], mode: 'simultaneous'
           };
           halted = true;
@@ -1991,10 +2006,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             applyRest();
             break;
           }
-          const factory = resumerFor(request.resumeKey);
-          const built = factory ? factory(request, ctx) : null;
-          if (!built || typeof built.settle !== 'function') {
-            logs.push(`[Request] no resumer for ${request.resumeKey} — the choice is discarded.`);
+          if (!resumerFor(mut.resumeKey)) {
+            logs.push(`[Request] no resumer for ${mut.resumeKey} — the choice is discarded.`);
             applyRest();
             break;
           }
@@ -2006,6 +2019,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const chosen = among.length === 1 ? among[0]
             : chooseOpponent(updated, chooser, { purpose: request.purpose, candidates: among }) || among[0];
           const answers = [{ seat: chooser, answer: chosen }];
+          const built = resumerFor(CHOOSE_PLAYER_KEY)(request, ctx);
           nested(s => built.settle(s, answers, { mode: 'simultaneous', complete: true, answers }));
           break;
         }
@@ -3616,6 +3630,36 @@ registerResumer(ORCHARD_KEY, (request, ctx) => ({
     const muts = (request.payload?.mutations || []).map(m => ({ ...m, controller: chosen }));
     const lines = muts.map(m => `[Mana] "${m.riderSource || name}": ${labelFor(chosen)} creates a ${m.name}.`);
     return applyMutations({ ...state, logHistory: [...(state.logHistory || []), ...lines] }, muts, request.controller, { ...(ctx || {}), resolvingCard: null });
+  }
+}));
+
+// The resumer for a CHOOSE_PLAYER the applier parked or answered inline
+// (§9.3, §0.4 M18): the compiler's resumer (`payload.innerResumeKey` —
+// 'compiledAudience', registered by abilityTriggers.js) re-runs the atom for
+// the chosen seat; THIS one applies `payload.rest` — the mutations of the
+// batch the choice halted — AFTER it, exactly once. The inner resumer is
+// handed a request whose `payload.rest` is EMPTY, so whether it applies
+// `payload.rest` (the plan's §9.3 wording) or only the atom (3D's step text)
+// the rest of the batch is neither lost nor applied twice: the contract is
+// the applier's, not a promise the compiler's resumer has to keep. No inner
+// resumer (a module graph reset, an unregistered key) discards the choice
+// with the same line the applier logs and still applies `rest`.
+registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
+  decide: () => null,
+  settle: (state, answers, meta) => {
+    const innerKey = request?.payload?.innerResumeKey;
+    const rest = Array.isArray(request?.payload?.rest) ? request.payload.rest : [];
+    const controller = asSeat(request?.controller, 'player');
+    const factory = resumerFor(innerKey);
+    const innerRequest = { ...request, resumeKey: innerKey, payload: { ...(request?.payload || {}), rest: [] } };
+    delete innerRequest.payload.innerResumeKey;
+    const built = factory ? factory(innerRequest, ctx) : null;
+    const settled = built && typeof built.settle === 'function'
+      ? built.settle(state, answers, meta)
+      : { ...state, logHistory: [...(state.logHistory || []), `[Request] no resumer for ${innerKey} — the choice is discarded.`] };
+    return rest.length > 0
+      ? applyMutations(settled, rest, controller, { ...(ctx || {}), resolvingCard: null })
+      : settled;
   }
 }));
 
