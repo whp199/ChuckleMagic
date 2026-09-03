@@ -111,6 +111,64 @@ export const twoSeatState = (over = {}) => ({
   ...over
 });
 
+const MULDROTHA = 'During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard. (If a card has multiple permanent types, choose one as you play it.)';
+export const muldrotha = (id, owner) =>
+  card(id, owner, 'Muldrotha, the Gravetide', 'Legendary Creature — Elemental Avatar',
+    { manaCost: '{3}{B}{G}{U}', cmc: 6, power: '6', toughness: '6', rulesText: MULDROTHA, isCommander: true });
+
+const gone = (seat, eliminated) =>
+  (eliminated.includes(seat) ? { eliminated: { reason: 'life', turn: 9, sweep: 1, by: null } } : {});
+
+/**
+ * A four-seat table — `player` (human), `ai` (Jace), `ai2` (Liliana), `ai3`
+ * (Chandra) in turn order — as `initializeGameFromSeats` writes it; `over`
+ * lays boards on it and `eliminated` names the seats that have left.
+ */
+export const fourSeatState = (over = {}, { eliminated = [] } = {}) => ({
+  ...emptySeat('player'), ...emptySeat('ai'), ...emptySeat('ai2'), ...emptySeat('ai3'),
+  turnOrder: ['player', 'ai', 'ai2', 'ai3'],
+  seats: {
+    player: { kind: 'human', personaId: null },
+    ai: { kind: 'ai', personaId: 'jace' },
+    ai2: { kind: 'ai', personaId: 'liliana', ...gone('ai2', eliminated) },
+    ai3: { kind: 'ai', personaId: 'chandra', ...gone('ai3', eliminated) }
+  },
+  opponentId: 'jace',
+  stack: [], logHistory: ['Turn 5: AI', 'AI plays "Island".'],
+  activePlayer: 'ai', priorityPlayer: 'ai', passedInSuccession: 0,
+  currentPhase: 'main1', turnNumber: 5, hasPlayedLandThisTurn: false, landsPlayedThisTurn: 0,
+  spellsCastThisTurn: {
+    player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 },
+    ai2: { all: 0, noncreature: 0 }, ai3: { all: 0, noncreature: 0 }
+  },
+  lifeLostThisTurn: { player: 0, ai: 0, ai2: 0, ai3: 0 },
+  damageToPlayersThisTurn: { player: 0, ai: 0, ai2: 0, ai3: 0 },
+  commanderDamage: { player: {}, ai: {}, ai2: {}, ai3: {} },
+  ...over
+});
+
+/**
+ * The pod the prompt tests render, seen from Jace's chair: the human at 31
+ * with an angel, Liliana at 18 holding four cards, seven commander damage
+ * from Jace and a free card of Jace's in her exile, Chandra with her walker.
+ */
+export const podState = (over = {}, opts = {}) => fourSeatState({
+  aiHand: [bears('ai_h1', 'ai'), counterspell('ai_h2', 'ai')],
+  aiBattlefield: [island('ai_l1', 'ai'), forest('ai_l2', 'ai'), bears('ai_bear', 'ai')],
+  aiCommandZone: { commander: rhys('ai_cmd_1', 'ai'), taxCount: 0, inZone: true },
+  playerHand: [bolt('player_h1', 'player')], playerLife: 31,
+  playerBattlefield: [plains('player_l1', 'player'), serra('player_serra', 'player')],
+  playerCommandZone: { commander: muldrotha('player_cmd_1', 'player'), taxCount: 1, inZone: true },
+  ai2Hand: [bears('ai2_h1', 'ai2'), bears('ai2_h2', 'ai2'), bears('ai2_h3', 'ai2'), bears('ai2_h4', 'ai2')], ai2Life: 18,
+  ai2Battlefield: [swamp('ai2_l1', 'ai2'), knight('ai2_knight', 'ai2')],
+  ai2Graveyard: [murder('ai2_g1', 'ai2')],
+  ai2Exile: [bears('ai2_x1', 'ai2', { castPermission: { by: 'ai', free: true } })],
+  ai2Library: [forest('ai2_lib1', 'ai2')],
+  ai3Battlefield: [plains('ai3_l1', 'ai3'), chandraWalker('ai3_chandra', 'ai3', 4)],
+  commanderDamage: { player: {}, ai: {}, ai2: { ai_cmd_1: 7 }, ai3: {} },
+  ...over
+}, opts);
+
 /** The player's spell on the stack, the AI's Murder aimed at the angel, and the AI's modal Rip Apart. */
 export const twoSeatStackItems = () => ({
   search: { instanceId: 'stack_1', controller: 'player', card: cultivate('player_s1', 'player') },

@@ -16,13 +16,43 @@ import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 import { aiPolicyTargetsFor } from '../engine/sequencedTargets';
-import { aimFieldKeys } from '../engine/polarity';
+import { aimOrder } from '../engine/polarity';
+// 3C (the four-seat series, plan §8.1) — whom to attack, whose exile to read,
+// whose attackers to remove. The module keeps thinking as `ai` on its VIEW;
+// only its opponent reads changed, from "the one other side" to every live
+// opponent, and the seat it attacks is the threat policy's answer.
+import { chooseOpponent } from '../engine/threat';
+import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor } from '../engine/seats';
+import { attackersAimedAt, canAttackSeat } from '../engine/attackers';
+
+/**
+ * 3C INTERIM SHIM — `aimSeats(spec, effects, controller, state) → seatId[]`,
+ * the seat form of polarity.js's `aimFieldKeys` (plan Appendix C; §0.4 M17).
+ * Step 3E lands the real export in engine/polarity.js, and this definition is
+ * then replaced by `import { aimSeats } from '../engine/polarity'` — nothing
+ * else changes, because both answer the contract the shared fixture
+ * (engine/__tests__/aim-seats.fixture.js) pins from both ends.
+ *
+ * The ORDER is `aimOrder`'s — a printed restriction first, then the polarity
+ * of the aimed atoms — with "the opponent" expanded to every LIVE opponent
+ * in turn order after `controller`. At two seats that is exactly
+ * `aimFieldKeys`' keys through `parseZoneKey`.
+ */
+export const aimSeats = (spec, effects, controller, state) =>
+  aimOrder(spec, effects, controller).flatMap(side =>
+    (side === controller ? [controller] : opponentsOf(state, controller)));
+
+// The legacy attack token for the human's chair: every reader of
+// `DECLARE_ATTACK.target` accepts it, and the two-seat list is pinned on it.
+// Any other seat is named by its id.
+const ATTACK_TOKEN = Object.freeze({ player: 'Player' });
 
 /**
  * 0.7.0 P3 — which permanent the practice AI puts an Aura on.
  *
- * Hosts are searched across BOTH battlefields, because that is what "Enchant
- * creature" means and because a Control-Magic-shaped Aura is useless otherwise.
+ * Hosts are searched across EVERY battlefield (3C: every live opponent's, not
+ * only the one across the table), because that is what "Enchant creature"
+ * means and because a Control-Magic-shaped Aura is useless otherwise.
  * `canEnchant` is the engine's own legality answer, already used by the
  * player's path, so the two sides cannot disagree about what is a legal host.
  *
@@ -38,7 +68,7 @@ const DETRIMENTAL_AURA =
 const bestAuraHost = (gameState, aura) => {
   const detrimental = DETRIMENTAL_AURA.test(aura.rulesText || '');
   const own = gameState.aiBattlefield || [];
-  const theirs = gameState.playerBattlefield || [];
+  const theirs = opponentsOf(gameState, 'ai').flatMap(s => gameState[zoneKey(s, 'Battlefield')] || []);
   const order = detrimental ? [theirs, own] : [own, theirs];
   for (const side of order) {
     const legal = side.filter(c => canEnchant(aura, c));
@@ -187,7 +217,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
  */
 export const generateDummyActions = (gameState) => {
   const {
-    aiHand = [], aiBattlefield = [], playerBattlefield = [],
+    aiHand = [], aiBattlefield = [],
     aiCommandZone, currentPhase, activePlayer, turnNumber = 1,
     landsPlayedThisTurn = 0, aiManaPool
   } = gameState || {};
@@ -244,8 +274,8 @@ export const generateDummyActions = (gameState) => {
     // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
     // owner-keyed, so the opponent's pile counts too (that is where
     // Villainous Wealth puts them). A free cast sorts to the front below
-    // because its cost is empty.
-    [...(gameState.aiExile || []), ...(gameState.playerExile || [])]
+    // because its cost is empty. 3C — every live opponent's pile.
+    [...(gameState.aiExile || []), ...opponentsOf(gameState, 'ai').flatMap(s => gameState[zoneKey(s, 'Exile')] || [])]
       .filter(c => c.castPermission?.by === 'ai' && c.castPermission.free)
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => !heldForResponse(c))
@@ -312,10 +342,14 @@ export const generateDummyActions = (gameState) => {
           // holding Rip Apart against a hexproof artifact and a plain one aimed
           // at the hexproof, the validator rejected the whole cast, and the
           // turn was wasted with a legal target sitting next to it.
-          const aimAt = (spec, i) => aimFieldKeys(spec, modal.modes?.[i]?.effects, 'ai')
-            .flatMap(key => [...(gameState[key] || [])]
+          //
+          // 3C — `aimSeats` answers in SEAT IDS: every live opponent's board
+          // where `aimFieldKeys` said "the player's", so a pod's removal reaches
+          // all three tables and `canTarget` is asked about the real seat.
+          const aimAt = (spec, i) => aimSeats(spec, modal.modes?.[i]?.effects, 'ai', gameState)
+            .flatMap(seat => [...(gameState[zoneKey(seat, 'Battlefield')] || [])]
               .sort((a, b) => getStats(b).power - getStats(a).power)
-              .map(c => ({ card: c, side: key === 'playerBattlefield' ? 'player' : 'ai' })))
+              .map(c => ({ card: c, side: seat })))
             // Biggest first WITHIN each side: the best thing to buff and the
             // best thing to neutralise are the same creature.
             .find(({ card: c, side }) => !taken.has(c.instanceId) && spec.legal(c)
@@ -419,31 +453,67 @@ export const generateDummyActions = (gameState) => {
     const attackStatics = computeStatics(gameState);
     const legalAttackers = aiBattlefield.filter(c => canDeclareAttacker(c, attackStatics).ok);
     const myPower = legalAttackers.reduce((n, c) => n + getStats(c).power, 0);
-    const theirBlockPotential = playerBattlefield
+    // 3C — "the defense" is the LEAST defended live opponent. At two seats
+    // that is the one opponent, as it always was; at four the practice
+    // opponent swings when SOME seat is open and picks that seat per creature
+    // below. A creature's candidates are the seats it CAN attack (2C's
+    // `canAttackSeat` — nothing narrows it yet; goad or a "can't attack you"
+    // static will, and a creature with no attackable seat is not declared).
+    const opponents = opponentsOf(gameState, 'ai');
+    const blockPotentialOf = (seat) => (gameState[zoneKey(seat, 'Battlefield')] || [])
       .filter(c => (c.typeLine || '').toLowerCase().includes('creature') && !c.tapped)
       .reduce((n, c) => n + getStats(c).toughness, 0);
+    const theirBlockPotential = opponents.length > 0 ? Math.min(...opponents.map(blockPotentialOf)) : 0;
+    const candidatesFor = (c) => opponents.filter(s => canAttackSeat(c, s, attackStatics));
+    const attackers = legalAttackers.filter(c => candidatesFor(c).length > 0);
 
     // Attack when we out-muscle the defense, or late-game regardless
-    if (legalAttackers.length > 0 && (myPower >= theirBlockPotential || turnNumber >= 6)) {
+    if (attackers.length > 0 && (myPower >= theirBlockPotential || turnNumber >= 6)) {
       // 0.3.0 R5: send exactly enough power at the lowest-loyalty walker to
       // kill it, and the rest at the player. Chipping a walker for less than
       // lethal mostly wastes the attack.
-      const walker = planeswalkersOn(playerBattlefield)
-        .sort((a, b) => loyaltyOf(a) - loyaltyOf(b))[0];
-      let budget = walker ? loyaltyOf(walker) : 0;
-      let atWalker = 0;
-      legalAttackers.forEach(c => {
-        if (walker && budget > 0) {
-          actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: walker.instanceId });
-          budget -= getStats(c).power;
-          atWalker += 1;
-        } else {
-          actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: 'Player' });
+      //
+      // 3C — one walker budget PER CHOSEN SEAT. Each creature attacks the seat
+      // `chooseOpponent` names for it (the seat whose untapped blockers cannot
+      // profitably block it, then the one closest to lethal — plan §8.4), and
+      // its target is that seat's lowest walker while the budget lasts, else
+      // the seat itself: the legacy `"Player"` token for the human's chair,
+      // the seat id for any other. At two seats the one candidate is the
+      // player and the list is byte-identical to the pre-step one (pinned).
+      const budgets = new Map();
+      const budgetFor = (seat) => {
+        if (!budgets.has(seat)) {
+          const walker = planeswalkersOn(gameState[zoneKey(seat, 'Battlefield')] || [])
+            .sort((a, b) => loyaltyOf(a) - loyaltyOf(b))[0] || null;
+          budgets.set(seat, { walker, budget: walker ? loyaltyOf(walker) : 0 });
         }
+        return budgets.get(seat);
+      };
+      const perSeat = new Map();
+      let atWalker = 0;
+      let namedWalker = null;
+      attackers.forEach(c => {
+        const seat = chooseOpponent(gameState, 'ai', {
+          purpose: 'attack', attacker: c, staticsMap: attackStatics, candidates: candidatesFor(c)
+        });
+        const plan = budgetFor(seat);
+        if (plan.walker && plan.budget > 0) {
+          actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: plan.walker.instanceId });
+          plan.budget -= getStats(c).power;
+          atWalker += 1;
+          namedWalker = namedWalker || plan.walker;
+        } else {
+          actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: ATTACK_TOKEN[seat] || seat });
+        }
+        perSeat.set(seat, (perSeat.get(seat) || 0) + 1);
       });
       thoughts.push(atWalker > 0
-        ? `Attacking with ${legalAttackers.length} creature(s); ${atWalker} sent at "${walker.name}" (${loyaltyOf(walker)} loyalty).`
-        : `Attacking with ${legalAttackers.length} creature(s) totaling ${myPower} power.`);
+        ? `Attacking with ${attackers.length} creature(s); ${atWalker} sent at "${namedWalker.name}" (${loyaltyOf(namedWalker)} loyalty).`
+        : `Attacking with ${attackers.length} creature(s) totaling ${myPower} power.`);
+      // Said only at a table with a choice, so the two-seat thought is unchanged.
+      if (opponents.length > 1) {
+        thoughts.push(`Attacking ${[...perSeat].map(([s, n]) => `${labelFor(s)} with ${n}`).join(', ')}.`);
+      }
     } else {
       thoughts.push('Holding my creatures back this turn.');
     }
@@ -495,9 +565,11 @@ export const generateDummyResponse = (gameState) => {
   const top = stack[stack.length - 1];
   const text = (c) => (c?.rulesText || '').toLowerCase();
 
-  // 1. Counter the player's spell. Only a real spell — countering a trigger
-  //    or an ability is a different (and usually wrong) thing to spend on.
-  if (top && top.controller === 'player' && !top.isAbility && !top.card?.isAbility && !top.countered) {
+  // 1. Counter an opponent's spell (3C: any seat but this one — the spell of
+  //    a third seat is as worth countering as the human's). Only a real spell
+  //    — countering a trigger or an ability is a different (and usually
+  //    wrong) thing to spend on.
+  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility && !top.countered) {
     const counter = options.spells.find(({ card }) => /counter target/.test(text(card)));
     if (counter) {
       return {
@@ -515,9 +587,13 @@ export const generateDummyResponse = (gameState) => {
   // 2. Instant-speed removal, aimed at the biggest attacker. Held until
   //    something is actually attacking — burning removal on a creature that
   //    is sitting still is how a practice game becomes unwinnable for nobody.
-  const attackers = (gameState.playerBattlefield || [])
-    .filter(c => c.attacking)
-    .sort((a, b) => getStats(b).power - getStats(a).power);
+  //    3C — the creatures attacking THIS seat (CR 509.1a), from whichever
+  //    opponent declared them; a creature attacking another opponent is not
+  //    this seat's problem and the removal is kept. `canTarget` below is
+  //    asked about the attacker's real seat.
+  const attackers = attackersAimedAt(gameState, 'ai')
+    .map(card => ({ card, seat: seatOfPermanent(gameState, card.instanceId) }))
+    .sort((a, b) => getStats(b.card).power - getStats(a.card).power);
   if (attackers.length > 0) {
     const removal = options.spells.find(({ card }) =>
       /destroy target|exile target/.test(text(card)));
@@ -532,11 +608,11 @@ export const generateDummyResponse = (gameState) => {
       // targeting legality and drops the whole cast. Taking the biggest one it
       // may LAWFULLY aim at is the same policy, correctly applied.
       //
-      // No polarity question arises here: the pool is `attacking` creatures on
-      // the player's board and the spell was chosen for saying "destroy
+      // No polarity question arises here: the pool is `attacking` creatures
+      // aimed at this seat and the spell was chosen for saying "destroy
       // target"/"exile target".
       const respStatics = computeStatics(gameState);
-      const aimable = attackers.find(a => canTarget(removal.card, 'ai', a, 'player', respStatics));
+      const aimable = attackers.find(a => canTarget(removal.card, 'ai', a.card, a.seat, respStatics))?.card;
       const modal = soleModalClause(removal.card);
       if (!aimable) return pass('Holding my instants for a better moment.');
       if (modal) {
