@@ -17,6 +17,21 @@
 // Returns { state, shouldPause, toasts }. `toasts` exists because two branches
 // need to surface fired trigger names to the UI; the executor stays pure by
 // reporting them rather than calling toast() itself.
+//
+// FOUR-SEAT SERIES, STEP 3B (plan §8.1). This module keeps thinking as `ai`.
+// Tabletop hands it `viewFor(state, seat)` — the transposition in which the
+// acting seat IS `ai` and every other seat keeps its id — and un-swaps the
+// result with `fromView`. So every SELF read and every `'ai'` stamp below is
+// what it always was; only the OPPONENT reads changed, from "the one other
+// side" to "every live opponent" (`opponentsOf(view, 'ai')`): the mana
+// solver's opponent boards, the castable search over every opponent's exile,
+// the modal-target and X-bound lookups over every battlefield (`allOf`), a
+// validated seat id wherever a side is named (`asSeat`/`zoneKey`), and a
+// Curse's player chosen at CAST time (`chooseOpponent`, §0.4 M16/R17) so the
+// resolution rung never has to ask an AI seat. At two seats each of these is
+// byte-identical to the two-key expression it replaced. `applyTapPlanSacrifices`
+// already takes a side and is passed `'ai'` on the view; mutations.js is not
+// touched.
 
 import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '../services/gameEngine';
 import {
@@ -38,6 +53,64 @@ import { payNonManaCosts, autoCostChoices, manaSourcesFor } from './abilityCosts
 import { markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
+import { zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, labelFor } from './seats';
+import { chooseOpponent } from './threat';
+import { isAura, enchantScope } from './auras';
+
+// Every live opponent's battlefield, one array per seat — what the mana
+// solver counts "for each … on the battlefield" over (rules.js unions the
+// arrays). At two seats this is `[playerBattlefield]`, the one board the
+// solver was handed before.
+const opponentBoards = (state) =>
+  opponentsOf(state, 'ai').map(seat => state[zoneKey(seat, 'Battlefield')] || []);
+
+// The zones a cast may come from besides the hand and the command zone, in
+// the order they have always been searched: the AI's own exile, every live
+// opponent's exile (exile is owner-keyed, and Villainous Wealth exiles THEIR
+// cards for the caster to play), then its own graveyard (Emry's window). The
+// permission ON the card is the authority, never the zone it sits in.
+const castableZoneKeys = (state) => [
+  zoneKey('ai', 'Exile'),
+  ...opponentsOf(state, 'ai').map(seat => zoneKey(seat, 'Exile')),
+  zoneKey('ai', 'Graveyard')
+];
+
+// The player a Curse names when an AI seat casts it (plan §0.4 M16, R17;
+// CR 303.4a — an Aura with "enchant player" targets the player as it is
+// cast). Chosen HERE, at cast time, and stamped on the stack item as
+// `attachedToPlayer`, which `attachAuraOnResolve` only reads — so the
+// resolution rung never has to ask an AI seat. "Enchant opponent" may name a
+// live opponent only; "enchant player" may name any live seat, the caster
+// included, and the policy prefers an opponent (self is chosen only when no
+// opponent is live). At two seats the answer is the sole opponent, exactly the
+// default the resolver fell back to. Null when the card is not such an Aura
+// or nobody can be named.
+const auraPlayerFor = (state, card) => {
+  if (!isAura(card) || enchantScope(card) !== 'player') return null;
+  const opponentOnly = /\benchant\s+opponent\b/i.test(String(card.rulesText || ''));
+  const candidates = opponentOnly ? opponentsOf(state, 'ai') : liveSeats(state);
+  return chooseOpponent(state, 'ai', { purpose: 'curse', candidates }) || null;
+};
+
+// The life line's label: the two-seat tokens the line has always printed,
+// the seat's log label for any other seat.
+const LIFE_LABEL = Object.freeze({ player: 'Player', ai: 'AI' });
+
+// MOVE_ZONE's zone words → the AI's own per-seat key suffixes.
+const MOVE_ZONE_SUFFIX = Object.freeze({ hand: 'Hand', battlefield: 'Battlefield', graveyard: 'Graveyard', exile: 'Exile' });
+
+// One attack entry for `declareAttackers`. The validator resolved the model's
+// `target` to `{ defender, walkerId }` (a seat id, and a planeswalker id or
+// null) and set `target` to the walker id when there is one, else the
+// defender's seat id — so the queue's batch fold, which carries `target`
+// alone, reads the same way. A raw (unvalidated) entry keeps the old shape:
+// its `target` is a walker id or the legacy `'Player'`, which the declaration
+// resolves to the sole opponent at two seats as it always did.
+const attackEntryOf = (a) => ({
+  cardId: a.cardId,
+  walkerId: a.walkerId || (isSeatId(a.target) ? undefined : (a.target || undefined)),
+  defender: isSeatId(a.defender) ? a.defender : (isSeatId(a.target) ? a.target : undefined)
+});
 
 /**
  * Applies one validated AI action to the game state.
@@ -78,7 +151,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // actually paid for, and 1 stays the answer when we cannot tell.
         const production = getManaProduction(land, {
           battlefield: updated.aiBattlefield,
-          opponentBattlefield: updated.playerBattlefield,
+          opponentBattlefields: opponentBoards(updated),
           // 0.8.5 S19 — so a tap under the AI's own Nyxbloom Ancient floats
           // the tripled amount the solver will later count on.
           staticsMap: computeStatics(updated)
@@ -141,11 +214,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // is owner-keyed, so the opponent's pile is searched too: Villainous
       // Wealth exiles THEIR cards for the caster to play.
       // 0.7.21 ZJ — and the AI's own graveyard, for Emry's cast window.
+      // 3B — every live opponent's exile, not the one other side's.
       if (!card) {
-        for (const zoneKey of ['aiExile', 'playerExile', 'aiGraveyard']) {
-          const hit = (updated[zoneKey] || []).find(c =>
+        for (const key of castableZoneKeys(updated)) {
+          const hit = (updated[key] || []).find(c =>
             c.instanceId === cardId && c.castPermission?.by === 'ai');
-          if (hit) { card = hit; fromZone = zoneKey; break; }
+          if (hit) { card = hit; fromZone = key; break; }
         }
       }
 
@@ -215,7 +289,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             : parseManaCost(card.manaCost), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
-            opponentBattlefield: updated.playerBattlefield,
+            opponentBattlefields: opponentBoards(updated),
             // 0.8.2 S14 — so a Phyrexian pip may be paid with life, and never
             // with the last of it.
             life: updated.aiLife,
@@ -402,11 +476,17 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // spell was cast from your hand" reads it off the stack item, so both
           // sides answer that question the same way or the AI silently gets a
           // different card.
+          // 3B — ANY seat's exile reads as `'exile'` (`parseZoneKey`).
           castFrom: fromZone === 'aiCommandZone' ? 'command'
-            : (fromZone === 'aiExile' || fromZone === 'playerExile') ? 'exile'
+            : parseZoneKey(fromZone)?.zone === 'Exile' ? 'exile'
               : 'hand',
           isCommander: fromZone === 'aiCommandZone'
         };
+        // 3B — a Curse names its player as it is cast (see `auraPlayerFor`).
+        // The stamp rides the stack item only for such an Aura, so every
+        // other item's shape is untouched.
+        const cursed = auraPlayerFor(updated, castCard);
+        if (cursed) stackItem.attachedToPlayer = cursed;
 
         // Single stack-push path: emits the 'cast' event so the
         // PLAYER's Rhystic-class permanents trigger on AI casts too
@@ -428,7 +508,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // targets went unlogged, and the log is what bug reports are read
         // out of (0.4.4 rule 4).
         if (isModalCast) {
-          const everywhere = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])];
+          const everywhere = allOf(updated, 'Battlefield');
           const names = (modalFields.modeTargets || [])
             .filter(t => t.targetId)
             .map(t => `"${everywhere.find(c => c.instanceId === t.targetId)?.name || t.targetId}"`);
@@ -493,11 +573,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
     // engine/attackers.js, shared with the player's handlers. `DECLARE_ATTACK`
     // stays the model's verb; Tabletop's queue folds consecutive ones into a
     // `DECLARE_ATTACKERS` batch before it reaches here.
+    // 3B — the validator resolved whom each creature attacks (`defender`,
+    // `walkerId`); the entries carry both through to the declaration, which
+    // stamps `attackingPlayer` (plan §6.2). See `attackEntryOf`.
     case 'DECLARE_ATTACK':
     case 'DECLARE_ATTACKERS': {
       const entries = action.type === 'DECLARE_ATTACKERS'
-        ? (action.attackers || []).map(a => ({ cardId: a.cardId, walkerId: a.target }))
-        : [{ cardId: action.cardId, walkerId: action.target }];
+        ? (action.attackers || []).map(attackEntryOf)
+        : [attackEntryOf(action)];
       const currentLogs = logs.splice(0, logs.length);
       const res = declareAttackers({ ...updated, logHistory: currentLogs }, 'ai', entries, { tokensData });
       updated = res.state;
@@ -510,20 +593,22 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
     case 'CHANGE_LIFE': {
       const amount = action.amount;
-      if (action.target === 'Player') {
-        updated.playerLife = Math.max(0, updated.playerLife + amount);
-        logs.push(`AI action damages/heals Player life by ${amount}. Total: ${updated.playerLife} HP`);
-      } else {
-        updated.aiLife = Math.max(0, updated.aiLife + amount);
-        logs.push(`AI action damages/heals AI life by ${amount}. Total: ${updated.aiLife} HP`);
-      }
+      // 3B — any seat. The validator emits a lowercase seat id; the two
+      // legacy capitalised tokens are still read (`asSeat`), and an
+      // unreadable one charges the human, the applier's own bias.
+      const seat = asSeat(action.target, 'player');
+      const lifeKey = zoneKey(seat, 'Life');
+      updated[lifeKey] = Math.max(0, (updated[lifeKey] || 0) + amount);
+      logs.push(`AI action damages/heals ${LIFE_LABEL[seat] || labelFor(seat)} life by ${amount}. Total: ${updated[lifeKey]} HP`);
       break;
     }
 
     case 'ADD_COUNTER': {
       const cardId = action.cardId;
-      // Validator resolved which battlefield the card is on (action.side)
-      const counterFieldKey = action.side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      // Validator resolved which battlefield the card is on (action.side) —
+      // any seat's, since 3B; an unreadable side reads as the AI's own, the
+      // bias this key ternary always had.
+      const counterFieldKey = zoneKey(asSeat(action.side, 'ai'), 'Battlefield');
       const counterType = action.counterType || '+1/+1';
       // 0.5.1: this inline applier predates the CR 614 layer, which sits in
       // front of applyMutations' switch and therefore never saw this verb —
@@ -534,7 +619,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         updated, { type: 'ADD_COUNTER', cardId, counterType, amount: action.amount || 1 }, 'ai');
       const counterAmount = replaced.amount;
       let counteredName = cardId;
-      updated[counterFieldKey] = updated[counterFieldKey].map(c => {
+      updated[counterFieldKey] = (updated[counterFieldKey] || []).map(c => {
         if (c.instanceId === cardId) {
           counteredName = c.name;
           const counters = { ...normalizeCounters(c) };
@@ -568,7 +653,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // An unbound {X} keeps the standing X = 0.
       let abilityX = 0;
       if (abilityCost?.x > 0 && xBoundToTargetMv(ability)) {
-        const boundTarget = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
+        const boundTarget = allOf(updated, 'Battlefield')
           .find(c => c.instanceId === action.targetCardId);
         if (!boundTarget) {
           logs.push(`[Validator] Blocked AI activating "${source.name}": its X is the target's mana value and no target was named.`);
@@ -580,7 +665,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         abilityPayment = solveManaPayment(abilityCost, updated.aiManaPool,
           manaSourcesFor(updated.aiBattlefield, ability, source), abilityX, {
           battlefield: updated.aiBattlefield,
-          opponentBattlefield: updated.playerBattlefield,
+          opponentBattlefields: opponentBoards(updated),
           commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
           staticsMap: computeStatics(updated),
           allowTokenSelfSac: true   // 0.7.3 S5 — second pass only, like the player
@@ -707,7 +792,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const cyclePayment = solveManaPayment(cycleCost, updated.aiManaPool,
           manaSourcesFor(updated.aiBattlefield, ability, source), 0, {
             battlefield: updated.aiBattlefield,
-            opponentBattlefield: updated.playerBattlefield,
+            opponentBattlefields: opponentBoards(updated),
             commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
             staticsMap: computeStatics(updated),
             allowTokenSelfSac: true
@@ -789,16 +874,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const from = action.from || 'hand';
       const to = action.to || 'graveyard';
 
-      const getZoneKey = (zoneName) => {
-        if (zoneName === 'hand') return 'aiHand';
-        if (zoneName === 'battlefield') return 'aiBattlefield';
-        if (zoneName === 'graveyard') return 'aiGraveyard';
-        if (zoneName === 'exile') return 'aiExile';
-        return null;
-      };
-
-      const zoneKey = getZoneKey(from);
-      const cardObj = zoneKey ? updated[zoneKey]?.find(c => c.instanceId === cardId) : null;
+      // The AI's own zones, through the seat vocabulary (3B).
+      const fromKey = MOVE_ZONE_SUFFIX[from] ? zoneKey('ai', MOVE_ZONE_SUFFIX[from]) : null;
+      const cardObj = fromKey ? updated[fromKey]?.find(c => c.instanceId === cardId) : null;
       const cardName = cardObj ? `"${cardObj.name}"` : `card ID ${cardId}`;
 
       updated = moveCardBetweenZones(updated, cardId, from, to, 'ai');

@@ -11,10 +11,18 @@ import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { validateCosts } from '../engine/abilityCosts';
 import { isMainPhase, normalizeStep, labelOf, canDeclareAttackersIn } from '../engine/phases';
 import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
-import { PICK_ZONES, zoneAllowsAction } from '../engine/cardPick';
+import { pickZonesFor, zoneAllowsAction } from '../engine/cardPick';
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
+import {
+  zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
+} from '../engine/seats';
+import { chooseOpponent } from '../engine/threat';
 
 const VALID_ZONES = new Set(['hand', 'battlefield', 'graveyard', 'exile', 'library']);
+// MOVE_ZONE's zone words → the AI's own per-seat key suffixes.
+const MOVE_ZONE_SUFFIX = Object.freeze({
+  hand: 'Hand', battlefield: 'Battlefield', graveyard: 'Graveyard', exile: 'Exile', library: 'Library'
+});
 const MAX_LIFE_SWING = 40;
 const MAX_COUNTERS = 20;
 const MAX_TOKENS = 20;
@@ -38,6 +46,95 @@ const PROTECTION_COLORS = ['white', 'blue', 'black', 'red', 'green'];
 const grantableFlags = (flags) => (Array.isArray(flags) ? flags : [])
   .map(f => String(f).toLowerCase())
   .filter(f => GRANTABLE_KEYWORDS.has(f));
+
+// ---------------------------------------------------------------------------
+// Seats (four-seat series, step 3B; plan §8.1)
+// ---------------------------------------------------------------------------
+//
+// This validator runs on `viewFor(state, seat)` — the transposition in which
+// the acting seat IS `ai` — so every SELF check below (`aiHand`, `aiBattlefield`,
+// `found.side !== 'ai'`, "the opponent's turn" as `activePlayer !== 'ai'`) is
+// what it always was, and only the OPPONENT reads changed: lookups walk every
+// seat (`findAnyZone`; `findOnBattlefield` returns a real seat id), a cast may
+// come from any live opponent's exile, an attack's target resolves to
+// `{ defender, walkerId }` among the live opponents with the tax solved for
+// THAT defender, and every side a mutation names must be a seat at THIS table
+// (a hallucinated `ai4Graveyard` is refused exactly as `foo` is).
+//
+// IT EMITS LOWERCASE SEAT IDS ONLY. This is the one place the two legacy
+// capitalised tokens (`'Player'`, `'AI'` — the actor prompt's own vocabulary
+// until 3C rewrites it) are still accepted as INPUT, through `asSeat`. The
+// mirror un-swaps a lowercase id under any pair of seats and a capitalised one
+// only under (player, ai), so a `'Player'` written in ai2's view would land
+// on the wrong seat: nothing capitalised may leave here (§0.4 M6, graft 3;
+// `seats-ai-validation.test.js` pins it).
+
+/** `token` as a LIVE seat id at this table, else null. Reads the two legacy capitalised tokens. */
+const liveSeatToken = (state, token) => {
+  const seat = asSeat(token, null);
+  return seat && liveSeats(state).includes(seat) ? seat : null;
+};
+
+/** A side whitelist value: a live seat id, or `'all'` (`'both'`, the two-seat alias, kept verbatim). */
+const sideToken = (state, token) => {
+  const lower = String(token || '').toLowerCase();
+  if (lower === 'both' || lower === 'all') return lower;
+  return liveSeatToken(state, token);
+};
+
+/** `mut` with a legacy capitalised token under `field` lowercased; anything else untouched. */
+const lowercaseSeatField = (mut, field) => {
+  const v = mut[field];
+  if (typeof v !== 'string' || isSeatId(v)) return mut;
+  const seat = asSeat(v, null);
+  return seat ? { ...mut, [field]: seat } : mut;
+};
+
+/**
+ * Whom an attack aims at (plan §8.1, §6.2): `{ defender, walkerId, note? }`,
+ * or `{ reason }` when the model named a seat it cannot attack.
+ *
+ *   - a planeswalker id on ANY live opponent's field → that walker and its
+ *     controller;
+ *   - a seat id → that seat, which must be a live opponent — an explicit id
+ *     that is not (`'ai9'`, a seat that has left the game, the AI itself) is
+ *     refused, because the prompt listed the live opponents and this is a
+ *     hallucination, not a stale board;
+ *   - the legacy `'Player'` → the human's seat when it is a live opponent,
+ *     else the policy (the token means "the human", and the human may have
+ *     left);
+ *   - nothing, or anything else (0.3.0 R5: a bad id degrades into a legal
+ *     attack rather than a rejected action) → `chooseOpponent(purpose:
+ *     'attack')`, which at two seats is the sole opponent.
+ *
+ * `note` says when the policy DECIDED — a named target was unusable, or more
+ * than one opponent was live. At two seats with nothing named there is no
+ * decision and no note, exactly the silent default there always was.
+ */
+const resolveAttackTarget = (state, attacker, target) => {
+  const opponents = opponentsOf(state, 'ai');
+  if (opponents.length === 0) return { reason: `"${attacker.name}" has no opponent to attack.` };
+  const policy = (why) => {
+    const defender = chooseOpponent(state, 'ai', { purpose: 'attack', candidates: opponents, attacker });
+    return (why || opponents.length > 1)
+      ? { defender, walkerId: null, note: `${why || 'no target was named'} — attacking ${labelFor(defender)}` }
+      : { defender, walkerId: null };
+  };
+  if (target === undefined || target === null || target === '') return policy(null);
+  const named = asSeat(target, null);
+  if (named) {
+    if (opponents.includes(named)) return { defender: named, walkerId: null };
+    if (!isSeatId(target) && named === 'player') return policy("the human's seat is not a live opponent");
+    return {
+      reason: `"${attacker.name}" can't attack ${labelFor(named)} — ${isEliminated(state, named) ? 'that player has left the game' : 'not an opponent at this table'}.`
+    };
+  }
+  const walker = findPermanent(state, target);
+  if (walker && isPlaneswalker(walker.card) && opponents.includes(walker.seat)) {
+    return { defender: walker.seat, walkerId: walker.card.instanceId };
+  }
+  return policy(`"${target}" is not a planeswalker an opponent controls`);
+};
 
 /**
  * CR 307.1 timing, for the AI. Returns a reason string when a cast is at the
@@ -83,19 +180,19 @@ const castTimingProblem = (state, card) => {
  * The prompt now carries ids; this makes a bad one a visible rejection
  * rather than a silent no-op.
  */
-const findAnyZone = (state, cardId) => {
-  const zones = ['playerBattlefield', 'aiBattlefield', 'playerGraveyard', 'aiGraveyard',
-    'playerHand', 'aiHand', 'playerExile', 'aiExile', 'playerLibrary', 'aiLibrary'];
-  return zones.some(z => (state[z] || []).some(c => c.instanceId === cardId)) ||
-    (state.stack || []).some(i => i.card?.instanceId === cardId || i.instanceId === cardId);
-};
+// 3B — every seat's five piles (`allOf`), not two seats' ten keys.
+const ANY_ZONE_SUFFIXES = ['Battlefield', 'Graveyard', 'Hand', 'Exile', 'Library'];
+const findAnyZone = (state, cardId) =>
+  ANY_ZONE_SUFFIXES.some(z => allOf(state, z).some(c => c.instanceId === cardId)) ||
+  (state.stack || []).some(i => i.card?.instanceId === cardId || i.instanceId === cardId);
 
+// `{ card, side }` with a REAL seat id (3B): the AI's own field first, then
+// every other seat's in turn order.
 const findOnBattlefield = (state, cardId) => {
-  const onAi = (state.aiBattlefield || []).find(c => c.instanceId === cardId);
-  if (onAi) return { card: onAi, side: 'ai' };
-  const onPlayer = (state.playerBattlefield || []).find(c => c.instanceId === cardId);
-  if (onPlayer) return { card: onPlayer, side: 'player' };
-  return null;
+  const own = (state[zoneKey('ai', 'Battlefield')] || []).find(c => c.instanceId === cardId);
+  if (own) return { card: own, side: 'ai' };
+  const hit = findPermanent(state, cardId);
+  return hit ? { card: hit.card, side: hit.seat } : null;
 };
 
 /**
@@ -155,9 +252,13 @@ export const validateAiAction = (state, action) => {
       // 0.7.21 ZJ — and its OWN graveyard, for a card Emry's window stamped:
       // the stamp is the authority there too, and it is re-checked for its
       // turn window by castTimingProblem's caller path (castableFromExile).
+      // 3B — its own exile, every LIVE opponent's exile, its own graveyard.
       const fromExile = (!fromHand && !isCommander)
-        ? [...(state.aiExile || []), ...(state.playerExile || []), ...(state.aiGraveyard || [])]
-          .find(c => c.instanceId === action.cardId && c.castPermission?.by === 'ai')
+        ? [
+          ...(state.aiExile || []),
+          ...opponentsOf(state, 'ai').flatMap(seat => state[zoneKey(seat, 'Exile')] || []),
+          ...(state.aiGraveyard || [])
+        ].find(c => c.instanceId === action.cardId && c.castPermission?.by === 'ai')
         : null;
       if (!fromHand && !isCommander && !fromExile) {
         return { ok: false, reason: `CAST_SPELL: card ${action.cardId} is not in the AI's hand, castable command zone, or exiled with a cast permission.`, action };
@@ -277,12 +378,22 @@ export const validateAiAction = (state, action) => {
       if (!legality.ok) {
         return { ok: false, reason: `DECLARE_ATTACK: ${legality.reason}`, action };
       }
+      // 3B — WHOM it attacks, resolved before the tax (see `resolveAttackTarget`):
+      // a walker on any live opponent's field, a live opponent's seat id, the
+      // legacy 'Player', or the policy's pick. 0.3.0 R5's posture stands — a
+      // bad id degrades into a legal attack rather than a rejected action;
+      // only an explicit seat id that is not a live opponent is refused.
+      const aim = resolveAttackTarget(state, found.card, action.target);
+      if (aim.reason) {
+        return { ok: false, reason: `DECLARE_ATTACK: ${aim.reason}`, action };
+      }
       // 0.4.2 Y4 — attack taxes bind the AI exactly as they bind the player
       // (Propaganda, Ghostly Prison). Refused here rather than silently
       // executed for free: the whole point of the card is that attacking
-      // costs mana, and an AI that ignores it is cheating.
+      // costs mana, and an AI that ignores it is cheating. Per DEFENDER
+      // (§0.4 R9): Propaganda taxes creatures attacking ITS controller.
       {
-        const tax = attackTaxFor(state, 'player');
+        const tax = attackTaxFor(state, aim.defender);
         if (tax > 0) {
           const sources = (state.aiBattlefield || []).filter(c => c.instanceId !== action.cardId);
           const pay = solveManaPayment(parseManaCost(`{${tax}}`), state.aiManaPool, sources, 0,
@@ -292,17 +403,19 @@ export const validateAiAction = (state, action) => {
           }
         }
       }
-      // 0.3.0 R5: a walker target must be a real planeswalker the PLAYER
-      // controls. Anything else falls back to attacking the player, so a bad
-      // id degrades into a legal attack rather than a rejected action.
-      if (action.target && action.target !== 'Player') {
-        const walker = (state.playerBattlefield || [])
-          .find(c => c.instanceId === action.target && isPlaneswalker(c));
-        if (!walker) {
-          return { ok: true, action: { ...action, target: 'Player' } };
+      // `target` is the walker id when there is one, else the defender's seat
+      // id — the one field the queue's batch fold carries (Tabletop) — beside
+      // the resolved pair the executor reads. Never a capitalised token.
+      return {
+        ok: true,
+        action: {
+          ...action,
+          target: aim.walkerId || aim.defender,
+          defender: aim.defender,
+          walkerId: aim.walkerId,
+          ...(aim.note ? { note: aim.note } : {})
         }
-      }
-      return { ok: true, action };
+      };
     }
 
     case 'CHANGE_LIFE': {
@@ -311,7 +424,14 @@ export const validateAiAction = (state, action) => {
         return { ok: false, reason: 'CHANGE_LIFE: missing or zero amount.', action };
       }
       const bounded = Math.max(-MAX_LIFE_SWING, Math.min(MAX_LIFE_SWING, amount));
-      const target = action.target === 'Player' ? 'Player' : 'AI';
+      // 3B — any live seat, EMITTED lowercase. The legacy 'Player'/'AI' tokens
+      // are read here and nowhere downstream (see the seats note above); an
+      // unreadable target is refused rather than silently charged to the AI,
+      // as it used to be.
+      const target = liveSeatToken(state, action.target);
+      if (!target) {
+        return { ok: false, reason: `CHANGE_LIFE: "${action.target}" is not a player at this table.`, action };
+      }
       return { ok: true, action: { ...action, amount: bounded, target } };
     }
 
@@ -467,11 +587,8 @@ export const validateAiAction = (state, action) => {
       if (!VALID_ZONES.has(from) || !VALID_ZONES.has(to)) {
         return { ok: false, reason: `MOVE_ZONE: invalid zone "${from}" → "${to}".`, action };
       }
-      const zoneKey = {
-        hand: 'aiHand', battlefield: 'aiBattlefield', graveyard: 'aiGraveyard',
-        exile: 'aiExile', library: 'aiLibrary'
-      }[from];
-      const exists = (state[zoneKey] || []).some(c => c.instanceId === action.cardId);
+      const fromKey = zoneKey('ai', MOVE_ZONE_SUFFIX[from]);
+      const exists = (state[fromKey] || []).some(c => c.instanceId === action.cardId);
       if (!exists) {
         return { ok: false, reason: `MOVE_ZONE: card ${action.cardId} is not in the AI's ${from}.`, action };
       }
@@ -528,8 +645,13 @@ export const validateEnactorMutations = (state, mutations) => {
 
     switch (mut.type) {
       case 'LOG_MESSAGE':
-      case 'SHUFFLE_LIBRARY':
         accepted.push(mut);
+        break;
+
+      // 3B — the verbs that pass through verbatim still lowercase a legacy
+      // capitalised side, so nothing capitalised leaves the validator.
+      case 'SHUFFLE_LIBRARY':
+        accepted.push(lowercaseSeatField(mut, 'controller'));
         break;
 
       case 'MOVE_CARD': {
@@ -551,7 +673,7 @@ export const validateEnactorMutations = (state, mutations) => {
             break;
           }
         }
-        accepted.push(mut);
+        accepted.push(lowercaseSeatField(mut, 'controller'));
         break;
       }
 
@@ -562,7 +684,7 @@ export const validateEnactorMutations = (state, mutations) => {
           break;
         }
         // The applier reads `amount`; keep both fields consistent
-        accepted.push({ ...mut, amount: Math.min(count, MAX_TOKENS), count: Math.min(count, MAX_TOKENS) });
+        accepted.push({ ...lowercaseSeatField(mut, 'controller'), amount: Math.min(count, MAX_TOKENS), count: Math.min(count, MAX_TOKENS) });
         break;
       }
 
@@ -572,7 +694,19 @@ export const validateEnactorMutations = (state, mutations) => {
           rejected.push({ mutation: mut, reason: 'CHANGE_LIFE with missing/zero amount.' });
           break;
         }
-        accepted.push({ ...mut, amount: Math.max(-MAX_LIFE_SWING, Math.min(MAX_LIFE_SWING, amount)) });
+        // 3B — a named target must be a live seat and leaves lowercase; an
+        // unnamed one keeps the applier's own default.
+        const named = mut.target !== undefined && mut.target !== null;
+        const target = named ? liveSeatToken(state, mut.target) : null;
+        if (named && !target) {
+          rejected.push({ mutation: mut, reason: `CHANGE_LIFE: "${mut.target}" is not a player at this table.` });
+          break;
+        }
+        accepted.push({
+          ...mut,
+          ...(named ? { target } : {}),
+          amount: Math.max(-MAX_LIFE_SWING, Math.min(MAX_LIFE_SWING, amount))
+        });
         break;
       }
 
@@ -605,7 +739,15 @@ export const validateEnactorMutations = (state, mutations) => {
           rejected.push({ mutation: mut, reason: 'DISCARD with non-positive amount.' });
           break;
         }
-        accepted.push({ ...mut, amount: Math.min(amount, MAX_DRAWS) });
+        // 3B — a named controller must be a live seat at this table; an
+        // unnamed one keeps the applier's default (the resolving controller).
+        const named = mut.controller !== undefined && mut.controller !== null;
+        const controller = named ? liveSeatToken(state, mut.controller) : null;
+        if (named && !controller) {
+          rejected.push({ mutation: mut, reason: `DISCARD: "${mut.controller}" is not a player at this table.` });
+          break;
+        }
+        accepted.push({ ...mut, ...(named ? { controller } : {}), amount: Math.min(amount, MAX_DRAWS) });
         break;
       }
 
@@ -615,7 +757,7 @@ export const validateEnactorMutations = (state, mutations) => {
           rejected.push({ mutation: mut, reason: 'DRAW_CARDS with non-positive amount.' });
           break;
         }
-        accepted.push({ ...mut, amount: Math.min(amount, MAX_DRAWS) });
+        accepted.push({ ...lowercaseSeatField(mut, 'controller'), amount: Math.min(amount, MAX_DRAWS) });
         break;
       }
 
@@ -635,8 +777,9 @@ export const validateEnactorMutations = (state, mutations) => {
       // narrated mills across Cemetery Tampering and Overlord of the
       // Balemurk, and the library count never moved once.
       case 'MILL': {
-        const side = String(mut.controller || '').toLowerCase();
-        if (side !== 'player' && side !== 'ai') {
+        // 3B — any live seat at this table (the legacy tokens read through asSeat).
+        const side = liveSeatToken(state, mut.controller);
+        if (!side) {
           rejected.push({ mutation: mut, reason: 'MILL without a valid controller.' });
           break;
         }
@@ -861,11 +1004,13 @@ export const validateEnactorMutations = (state, mutations) => {
       // So the empty-pool answer belongs to the applier, which sees live
       // state — and it already refuses to open a picker over nothing.
       case 'REQUEST_CHOICE': {
-        if (!PICK_ZONES.includes(mut.zone)) {
+        // 3B — any seat's pick zone at THIS table (`pickZonesFor` walks
+        // `seatsOf`; `ai4Graveyard` at a four-seat table is refused as `foo` is).
+        if (!pickZonesFor(state).includes(mut.zone)) {
           rejected.push({ mutation: mut, reason: `REQUEST_CHOICE: "${mut.zone}" is not a zone that can be picked from.` });
           break;
         }
-        if (!zoneAllowsAction(mut.zone, mut.action)) {
+        if (!zoneAllowsAction(mut.zone, mut.action, state)) {
           rejected.push({ mutation: mut, reason: `REQUEST_CHOICE: "${mut.action}" cannot be done to a card in ${mut.zone}.` });
           break;
         }
@@ -877,7 +1022,8 @@ export const validateEnactorMutations = (state, mutations) => {
           // Zombify's pick to the human, who then GAINED the reanimated card
           // — the applier's fallback to the resolving item's controller is
           // the right default, and it can only fire if this stays undefined.
-          controller: (mut.controller === 'ai' || mut.controller === 'player') ? mut.controller : undefined,
+          // 3B — any live seat at this table.
+          controller: liveSeatToken(state, mut.controller) || undefined,
           zone: mut.zone, action: mut.action, count,
           min: Math.max(0, Math.min(parseInt(mut.min, 10) || 0, count)),
           filterTypes: Array.isArray(mut.filterTypes)
@@ -939,8 +1085,9 @@ export const validateEnactorMutations = (state, mutations) => {
       }
 
       case 'EXILE_TOP': {
-        const from = String(mut.from || mut.controller || '').toLowerCase();
-        if (from !== 'player' && from !== 'ai') {
+        // 3B — any live seat at this table.
+        const from = liveSeatToken(state, mut.from || mut.controller);
+        if (!from) {
           rejected.push({ mutation: mut, reason: 'EXILE_TOP without a valid side.' });
           break;
         }
@@ -961,8 +1108,9 @@ export const validateEnactorMutations = (state, mutations) => {
           rejected.push({ mutation: mut, reason: 'EXILE_ZONE: only graveyards can be exiled this way.' });
           break;
         }
-        const side = String(mut.side || 'both').toLowerCase();
-        if (!['player', 'ai', 'both'].includes(side)) {
+        // 3B — a live seat, or 'all' ('both' the two-seat alias the applier keeps).
+        const side = sideToken(state, mut.side || 'both');
+        if (!side) {
           rejected.push({ mutation: mut, reason: 'EXILE_ZONE without a valid side.' });
           break;
         }
@@ -978,8 +1126,11 @@ export const validateEnactorMutations = (state, mutations) => {
         if (Array.isArray(filter.types) && filter.types.length > 0) {
           clean.types = filter.types.map(t => String(t).toLowerCase()).slice(0, 4);
         }
-        if (filter.side && ['player', 'ai', 'both'].includes(String(filter.side).toLowerCase())) {
-          clean.side = String(filter.side).toLowerCase();
+        // 3B — a live seat, or 'all' ('both' kept); anything else is dropped
+        // from the filter, as an unreadable side always was.
+        if (filter.side) {
+          const side = sideToken(state, filter.side);
+          if (side) clean.side = side;
         }
         if (filter.mvMax !== undefined) {
           const n = parseInt(filter.mvMax, 10);
@@ -1007,14 +1158,17 @@ export const validateEnactorMutations = (state, mutations) => {
           rejected.push({ mutation: mut, reason: `GAIN_CONTROL: card ${mut.cardId} is not on any battlefield.` });
           break;
         }
-        if (mut.controller !== 'player' && mut.controller !== 'ai') {
+        // 3B — any LIVE seat at this table: a permanent never changes hands
+        // to a seat that has left the game (CR 800.4a).
+        const controller = liveSeatToken(state, mut.controller);
+        if (!controller) {
           rejected.push({ mutation: mut, reason: 'GAIN_CONTROL without a valid controller.' });
           break;
         }
         accepted.push({
           type: 'GAIN_CONTROL',
           cardId: mut.cardId,
-          controller: mut.controller,
+          controller,
           untap: mut.untap === true,
           haste: mut.haste === true,
           duration: mut.duration === 'endOfTurn' ? 'endOfTurn' : undefined
