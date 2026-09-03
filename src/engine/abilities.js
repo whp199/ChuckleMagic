@@ -29,7 +29,7 @@ import { isPlayerProtected } from './playerProtection';
 import { audienceFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
-import { manaBonusServed } from './statics';
+import { manaBonusServed, manaMultiplierServed, manaEchoServed } from './statics';
 import { attachTransformServed } from './statics';
 import { zoneKey, asSeat, seatsOf, liveSeats, allOf, seatOfPermanent, labelFor } from './seats';
 
@@ -4626,6 +4626,15 @@ const classifyClause = (clause, card, index) => {
   // as a STATIC bonus on the enchanted land (statics.js manaBonusOf), so it
   // is claimed here, ahead of the trigger classification.
   if (manaBonusServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // 0.8.5 S19 — a mana multiplier ("If you tap a permanent for mana, it
+  // produces three times as much of that mana instead") and a land echo
+  // ("Whenever you tap a land for mana, add one mana of any type that land
+  // produced") are statics of the tapping seat's permanents (statics.js
+  // manaMultiplierOf / manaEchoOf, read by getManaProduction). Claimed here,
+  // ahead of the trigger classification, only where that rung reads them.
+  if (manaMultiplierServed(clause) || manaEchoServed(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   const triggerText = stripAbilityWord(clause);

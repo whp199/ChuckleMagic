@@ -1067,6 +1067,33 @@ const computeStaticsUncached = (state) => {
       Object.entries(bonus).forEach(([c, n]) => { rec.manaBonus[c] = (rec.manaBonus[c] || 0) + n; });
     });
 
+    // ---- 0.8.5 S19 — mana multipliers and land echoes on this side ----
+    // The factor is the PRODUCT over every multiplier this seat controls
+    // (CR 616.1) and lands on every permanent of the seat — "you tap a
+    // permanent" — while an echo lands on the seat's lands. Both are read by
+    // getManaProduction, and only stamped when there is one, so a board
+    // without them serialises exactly as before (see manaMultiplierOf).
+    {
+      const factor = field.reduce((f, source) =>
+        staticClauses(source).reduce((g, s) => g * (manaMultiplierOf(s) || 1), f), 1);
+      let echoAny = 0;
+      const echoColors = {};
+      field.forEach(source => {
+        const echo = manaEchoOf(source);
+        if (!echo) return;
+        echoAny += echo.any;
+        Object.entries(echo.colors).forEach(([c, n]) => { echoColors[c] = (echoColors[c] || 0) + n; });
+      });
+      const echoes = echoAny > 0 || Object.keys(echoColors).length > 0;
+      field.forEach(target => {
+        if (factor > 1) ensure(target.instanceId).manaMultiplier = factor;
+        if (!echoes || !/\bland\b/i.test(String(target.typeLine || ''))) return;
+        const rec = ensure(target.instanceId);
+        if (echoAny > 0) rec.manaEcho = echoAny;
+        if (Object.keys(echoColors).length > 0) rec.manaEchoColors = { ...echoColors };
+      });
+    }
+
     // ---- Attached auras / equipment on this side ----
     field.forEach(source => {
       if (!source.attachedTo) return;
@@ -2033,6 +2060,9 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(mustAttackServed)) return true;
   // 0.8.2 S13 — the mana-bonus Aura sentence, stamped on the host above.
   if (manaBonusServed(card?.rulesText)) return true;
+  // 0.8.5 S19 — a mana multiplier or a land echo, asked of the scan on a
+  // probe board (the card beside a Forest) rather than of the phrase.
+  if (manaScaleServed(card)) return true;
   // 0.8.3 S15 — a clone's entry sentence, served by the entry funnel.
   if (cloneShapeOf(card)) return true;
   // 0.8.0 S5 — a count-scaled attach clause ("for each land you control"),
@@ -2188,6 +2218,86 @@ export const manaBonusOf = (source) => {
   const out = {};
   (m[1].match(/\{([WUBRGC])\}/gi) || []).forEach(sym => { const c = sym.slice(1, -1).toUpperCase(); out[c] = (out[c] || 0) + 1; });
   return out;
+};
+
+// ---------------------------------------------------------------------------
+// 0.8.5 S19 — mana multipliers and land echoes. Reported from a game: Nyxbloom
+// Ancient resolved and did nothing.
+//
+// "If you tap a permanent for mana, it produces three times as much of that
+// mana instead" (Nyxbloom Ancient; Mana Reflection is "twice") is a
+// replacement effect (CR 616.1) on the mana a PERMANENT's tap produces. The
+// engine has no tap event and no mana-ability stack — every tap is a
+// getManaProduction option that the solvers, the autotapper, the AI's
+// validator and the manual float path all read — so the factor is stamped on
+// every permanent of the multiplier's controller ("you tap") and rules.js
+// scales each option's bundle where the option is minted. One implementation,
+// every consumer. Two multipliers multiply (two Reflections = ×4, Nyxbloom
+// under a Reflection = ×6): CR 616.1 lets the tapping player order them and
+// the product is the same either way.
+//
+// A Treasure is tapped AND sacrificed for its mana, so it IS tapped for mana
+// and is multiplied (CR 106.12, the Nyxbloom rulings); Lion's Eye Diamond
+// sacrifices without tapping, getManaProduction never mints it, and it is
+// not. Mana a TRIGGERED ability adds (the Wild Growth bonus, the echoes
+// below) is the trigger's mana, not the tap's, and is not multiplied — the
+// Mana Reflection rulings.
+//
+// The ECHO is the triggered sibling: "Whenever you tap a land for mana, add
+// one mana of any type that land produced" (Mirari's Wake; Zendikar Resurgent
+// says "one additional mana") and "Whenever a land's ability causes you to
+// add one or more mana of the chosen color, add an additional one mana of
+// that color" (Caged Sun). A mana trigger resolves at once, off the stack
+// (CR 605.1b), so — exactly as 0.8.2 S13 serves Wild Growth — it is a bonus
+// on the land's own option: one more of a colour that option already
+// carries. Stamped on the controller's LANDS only ("you tap a land", "a
+// land's ability causes YOU to add"); a Sun with no chosen colour echoes
+// nothing. The every-player forms (Mana Flare, Vernal Bloom, Zhur-Taa
+// Ancient, Gauntlet of Power) are a different scope and stay refused.
+// ---------------------------------------------------------------------------
+const MANA_MULTIPLIER_RE = /^if you tap a permanent for mana, it produces (twice|two times|three times|thrice) as much of that mana instead\.?$/i;
+const MANA_MULTIPLIER_WORDS = { twice: 2, 'two times': 2, 'three times': 3, thrice: 3 };
+export const manaMultiplierOf = (sentence) => {
+  const m = String(sentence || '').trim().match(MANA_MULTIPLIER_RE);
+  return m ? MANA_MULTIPLIER_WORDS[m[1].toLowerCase()] : null;
+};
+export const manaMultiplierServed = (sentence) => manaMultiplierOf(sentence) !== null;
+
+const MANA_ECHO_RE = /^whenever you tap a land for mana, add one (?:additional )?mana of any type that land produced\.?$/i;
+const MANA_ECHO_CHOSEN_RE = /^whenever a land's ability causes you to add one or more mana of the chosen colou?r, add an additional one mana of that colou?r\.?$/i;
+export const manaEchoServed = (sentence) => {
+  const s = String(sentence || '').trim();
+  return MANA_ECHO_RE.test(s) || MANA_ECHO_CHOSEN_RE.test(s);
+};
+/** `{ any, colors }` — echoes of any produced type, and per chosen colour — or null. */
+export const manaEchoOf = (source) => {
+  let any = 0;
+  const colors = {};
+  String(source?.rulesText || '').split(/\n/).forEach(rawLine => {
+    const line = rawLine.trim();
+    if (MANA_ECHO_RE.test(line)) { any += 1; return; }
+    if (!MANA_ECHO_CHOSEN_RE.test(line)) return;
+    const letter = COLOR_WORD_TO_LETTER[String(source.chosenColor || '').toLowerCase()];
+    if (letter) colors[letter] = (colors[letter] || 0) + 1;
+  });
+  return (any > 0 || Object.keys(colors).length > 0) ? { any, colors } : null;
+};
+
+/**
+ * Does the scan stamp a multiplier or an echo from THIS card? Asked of the
+ * scan itself on a probe board — the card beside a Forest, the Forest's record
+ * read back — never of the phrase. The probe wears a chosen colour so a Caged
+ * Sun's SENTENCE is judged expressible (the probeHost rule); in play an
+ * unchosen Sun echoes nothing.
+ */
+const manaScaleServed = (card) => {
+  const forest = { instanceId: '__probe_forest__', name: 'Probe Forest', typeLine: 'Basic Land — Forest', rulesText: '', counters: 0 };
+  const source = { ...card, instanceId: '__probe_scale__', attachedTo: null, chosenColor: card?.chosenColor || 'green' };
+  const rec = computeStatics({
+    [zoneKey('player', 'Battlefield')]: [source, forest], [zoneKey('ai', 'Battlefield')]: []
+  }).get(forest.instanceId);
+  return (rec?.manaMultiplier || 1) > 1 || (rec?.manaEcho || 0) > 0 ||
+    Object.values(rec?.manaEchoColors || {}).some(n => n > 0);
 };
 
 /**

@@ -78,7 +78,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // actually paid for, and 1 stays the answer when we cannot tell.
         const production = getManaProduction(land, {
           battlefield: updated.aiBattlefield,
-          opponentBattlefield: updated.playerBattlefield
+          opponentBattlefield: updated.playerBattlefield,
+          // 0.8.5 S19 — so a tap under the AI's own Nyxbloom Ancient floats
+          // the tripled amount the solver will later count on.
+          staticsMap: computeStatics(updated)
         });
         const free = (production?.options || []).filter(o =>
           !o.cost && !o.sacrifice && !o.restriction);

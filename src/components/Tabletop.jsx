@@ -5531,9 +5531,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // solver may still convert it to another of this land's colors.
           const producible = MANA_COLORS.filter(color => freeOptions.some(o => (o.bundle[color] || 0) > 0));
           const chosen = (chosenColor && producible.includes(chosenColor)) ? chosenColor : producible[0];
-          newManaPool[chosen] = (newManaPool[chosen] || 0) + 1;
-          newFloatingFrom = { ...createEmptyManaPool(), [chosen]: 1 };
-          manaNote = ` and floats {${chosen}} (multi-color — convertible when paying)`;
+          // 0.8.5 S19 — the WHOLE bundle of the option that makes the most of
+          // the chosen colour, not a hardcoded 1: a dual under Nyxbloom
+          // Ancient floats {G}{G}{G}. The solver re-assigns a pre-float to any
+          // bundle the source can produce, so the conversion note still holds.
+          const bundle = freeOptions
+            .filter(o => (o.bundle[chosen] || 0) > 0)
+            .sort((a, b) => (b.bundle[chosen] || 0) - (a.bundle[chosen] || 0))[0]?.bundle || { [chosen]: 1 };
+          MANA_COLORS.forEach(color => {
+            newManaPool[color] = (newManaPool[color] || 0) + (bundle[color] || 0);
+          });
+          newFloatingFrom = { ...createEmptyManaPool(), ...bundle };
+          manaNote = ` and floats ${formatBundle(bundle)} (multi-color — convertible when paying)`;
         } else {
           manaNote = ' (activation cost — used automatically when paying a cost)';
         }

@@ -384,9 +384,51 @@ export const getManaProduction = (card, ctx = {}) => {
   // card, which is the conservative side for a permanent that lost a tap.
   const transformed = ctx.staticsMap && typeof ctx.staticsMap.get === 'function'
     ? ctx.staticsMap.get(card.instanceId) : null;
+  // 0.8.5 S19 — the controller's mana MULTIPLIER (Nyxbloom Ancient, Mana
+  // Reflection: "If you tap a permanent for mana, it produces three times as
+  // much of that mana instead") and the land ECHO (Mirari's Wake, Caged Sun:
+  // "Whenever you tap a land for mana, add one mana of any type that land
+  // produced"), both stamped on this permanent by the statics scan for its
+  // controller and applied HERE, where every option is minted — so the
+  // solver on either side, the autotapper, the AI's validator and the manual
+  // float path all see the same yield without a second implementation.
+  // Reported live: Nyxbloom Ancient resolved and did nothing.
+  //
+  // The multiplier scales what the TAP produces (a sacrifice-for-mana Treasure
+  // is tapped too — CR 106.12); a triggered addition — the Wild Growth bonus,
+  // an echo — is the trigger's mana, added AFTER scaling and never scaled
+  // (the Mana Reflection rulings). "Any type that land produced" is a type in
+  // the tap's own bundle, one variant per type when the tap makes several.
+  const factor = Math.max(1, Number(transformed?.manaMultiplier) || 1);
+  const echoAny = Math.max(0, Number(transformed?.manaEcho) || 0);
+  const echoColors = transformed?.manaEchoColors || null;
+  // 0.8.2 S13 — Wild Growth, Utopia Sprawl, Overgrowth: an Aura's "whenever
+  // enchanted land is tapped for mana, its controller adds an additional
+  // {G}" is a bonus stamped on the host by the statics scan and added to
+  // every option this permanent produces.
+  const bonus = transformed?.manaBonus || null;
+  /** The bundle(s) one tap for `bundle` really yields: scaled, then the triggered additions. */
+  const yieldsOf = (bundle) => {
+    const scaled = factor > 1
+      ? MANA_COLORS.reduce((b, c) => ({ ...b, [c]: (bundle[c] || 0) * factor }), { ...bundle })
+      : bundle;
+    const withBonus = (bonus || echoColors)
+      ? MANA_COLORS.reduce((b, c) => ({
+        ...b,
+        [c]: (scaled[c] || 0) + (bonus?.[c] || 0) + ((bundle[c] || 0) > 0 ? (echoColors?.[c] || 0) : 0)
+      }), { ...scaled })
+      : scaled;
+    const produced = MANA_COLORS.filter(c => (bundle[c] || 0) > 0);
+    return echoAny > 0 && produced.length > 0
+      ? produced.map(c => ({ ...withBonus, [c]: (withBonus[c] || 0) + echoAny }))
+      : [withBonus];
+  };
   if (transformed?.losesAbilities) {
     if (!transformed.manaGrant) return null;
-    return { options: [{ bundle: { ...emptyBundle(), [transformed.manaGrant]: 1 }, cost: 0 }], usableWhileSick: true };
+    return {
+      options: yieldsOf({ ...emptyBundle(), [transformed.manaGrant]: 1 }).map(bundle => ({ bundle, cost: 0 })),
+      usableWhileSick: true
+    };
   }
   const typeLine = (card.typeLine || '').toLowerCase();
   // 0.7.21 ZL — Chromatic Lantern: "Lands you control have '{T}: Add one mana
@@ -410,19 +452,12 @@ export const getManaProduction = (card, ctx = {}) => {
   const cardPain = Number((String(card.rulesText || '').match(/\bwhenever this land becomes tapped, it deals (\d+) damage to you\b/i) || [])[1] || 0);
   const orchard = String(card.rulesText || '').match(/\bwhenever you tap this land for mana, target opponent creates (?:a|an) (.+? token)\b/i);
   const riders = orchard ? [{ kind: 'opponentToken', text: orchard[1] }] : [];
-  // 0.8.2 S13 — Wild Growth, Utopia Sprawl, Overgrowth: an Aura's "whenever
-  // enchanted land is tapped for mana, its controller adds an additional
-  // {G}" is a bonus stamped on the host by the statics scan and added to
-  // every option this permanent produces.
-  const bonus = transformed?.manaBonus || null;
   const pushOption = (bundle, cost = 0, restriction = null) => {
-    const withBonus = bonus
-      ? MANA_COLORS.reduce((b, c) => ({ ...b, [c]: (bundle[c] || 0) + (bonus[c] || 0) }), { ...bundle })
-      : bundle;
-    if (bundleTotal(withBonus) > 0) {
-      const pain = Math.max(linePain, cardPain);
-      options.push({ bundle: withBonus, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(pain > 0 ? { pain } : {}), ...(riders.length > 0 ? { riders } : {}) });
-    }
+    const pain = Math.max(linePain, cardPain);
+    yieldsOf(bundle).forEach(yielded => {
+      if (bundleTotal(yielded) <= 0) return;
+      options.push({ bundle: yielded, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(pain > 0 ? { pain } : {}), ...(riders.length > 0 ? { riders } : {}) });
+    });
   };
 
   // Basic land types (incl. dual-typed shocks: "Land — Swamp Forest" = choice)
