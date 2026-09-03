@@ -7,8 +7,12 @@
 // nowhere to go. Splitting combat into its five CR steps gives priority
 // somewhere to live (0.4.0 W2).
 //
-// This module is pure and imports nothing, so both `services/` and `engine/`
-// can depend on it without cycling.
+// This module is pure and imports nothing but the seats leaf (engine/seats.js,
+// which itself imports nothing), so both `services/` and `engine/` can depend
+// on it without cycling. The seats leaf is what makes the turn clock below
+// positional (the four-seat series, step 2A).
+
+import { seatsOf, isEliminated } from './seats';
 
 /** Every step of a turn, in order. */
 export const STEPS = [
@@ -90,7 +94,11 @@ export const stepGrantsPriority = (step) => normalizeStep(step) !== 'untap';
  */
 export const canDeclareAttackersIn = (state, side) =>
   normalizeStep(state?.currentPhase) === 'declareAttackers' &&
-  state?.activePlayer === side;
+  state?.activePlayer === side &&
+  // 2A / CR 800.4: a seat that left the game mid-turn stays named as
+  // `activePlayer` (the positional stamps depend on it) but owes no
+  // turn-based action and declares nothing.
+  !isEliminated(state, side);
 
 /**
  * 0.7.20 ZC / CR 508.1 — is `side`'s declaration of attackers still owed?
@@ -225,26 +233,47 @@ export const phaseTriggerEventFor = (step) => {
 // durations the impulse-exile shape uses (Prosper, Light Up the Stage, Ignite
 // the Future). Expressing them needs an ordering over turns, and
 // `state.turnNumber` is NOT one: it counts ROUNDS. It increments only when the
-// turn passes back to the player (`gameEngine.progressPhase`), so the player's
-// turn 3 and the AI's turn 3 share a number and cannot be compared.
+// turn wraps past the first seat in turn order (`gameEngine.progressPhase`),
+// so the player's turn 3 and the AI's turn 3 share a number and cannot be
+// compared.
 //
 // These live here because the turn structure has exactly one definition, and
-// because this module imports nothing — `services/gameEngine` (which expires
-// the windows) and `engine/abilities` (which reads them) can both depend on it.
+// because this module imports only the seats leaf — `services/gameEngine`
+// (which expires the windows) and `engine/abilities` (which reads them) can
+// both depend on it.
+//
+// THE CLOCK IS POSITIONAL (the four-seat series, step 2A; PROJECT_STATE rule
+// "turn-scoped stamps are positional"). Every stamp derived from it —
+// `expiresAfterTurn`, `endStepKeyOf`, `abilityTriggers.turnKeyOf`, the
+// once-per-turn latches — is a count of turns from the start of the game,
+// never `${turnNumber}:${side}`. Two properties follow:
+//
+//   - it is unaffected by eliminations: a departed seat's would-be turns are
+//     simply skipped ordinals, so a duration keyed to "the end of your next
+//     turn" keeps the ordinal that turn has, whoever sits between; and
+//     `activePlayer` keeps naming a seat that left mid-turn until the wrap,
+//     so nothing stamped in that turn moves;
+//   - it is seat-invariant under the transposition (engine/mirror.js) when
+//     the state carries its seating: `turnOrder` and `activePlayer` are
+//     swapped together, so the active seat's index — and the ordinal — read
+//     the same from every chair. (A two-seat state with no `turnOrder` reads
+//     the default seating, which the mirror cannot rotate; its view is one
+//     ordinal ahead, as `turnOrdinal` has always been in the mirror.)
 // ---------------------------------------------------------------------------
 
 /**
- * A monotonically increasing ordinal for the turn in progress.
+ * A monotonically increasing ordinal for the turn in progress:
+ * `round * N + index of the active seat in turn order`, with N the number of
+ * seats at the table (eliminated seats included — they keep their index).
  *
- * Turns alternate player → ai → player, with `turnNumber` ticking on the way
- * back to the player, so `n*2 + (ai ? 1 : 0)` orders them: (1,player)=2,
- * (1,ai)=3, (2,player)=4. This is a TWO-PLAYER derivation and says so — the
- * app seats exactly two players, and a third would need a real turn counter
- * in state rather than a bigger multiplier here.
+ * At two seats this is exactly the old `n*2 + (ai ? 1 : 0)`: (1,player)=2,
+ * (1,ai)=3, (2,player)=4. At four: (1,player)=4, (1,ai)=5, (1,ai2)=6,
+ * (1,ai3)=7, (2,player)=8. An active player that is not a seat reads index 0.
  */
 export const turnOrdinal = (state) => {
   const round = Math.max(1, parseInt(state?.turnNumber, 10) || 1);
-  return round * 2 + (state?.activePlayer === 'ai' ? 1 : 0);
+  const seats = seatsOf(state);
+  return round * seats.length + Math.max(0, seats.indexOf(state?.activePlayer));
 };
 
 /**
@@ -257,33 +286,47 @@ export const turnOrdinal = (state) => {
  * following turn's. So the stamp records the end step it was written in, and
  * the sweep skips a permanent whose stamp names the step being begun.
  *
- * The key is deliberately SEAT-INVARIANT: `turnNumber` is shared by the two
- * consecutive turns of one round (gameEngine increments it only when the
- * player becomes active), so the side must be part of it — but the state
- * mirror (engine/mirror.js) swaps `activePlayer` and every `owner` together,
- * so "is the active player this permanent's owner?" reads the same from
- * either chair while a bare side name would not. `endStepOrdinal` re-keys an
+ * The key is `${turnOrdinal}:${endStepOrdinal}` (2A) — positional, unique per
+ * end step in a pod, and seat-invariant under the transposition for the
+ * reason the clock's header gives. It used to be `${turnNumber}:${ordinal}:
+ * own|opp`, which was seat-invariant at two seats but COLLIDES at four: two
+ * opponents' end steps in the same round both read `4:1:opp` from a third
+ * seat's chair, so a token minted during the first would have survived the
+ * second. The `owner` argument is kept for the callers (mutations.js passes
+ * the card's owner) and IGNORED: the position of the active seat, not its
+ * relation to an owner, is what names the step. `endStepOrdinal` re-keys an
  * additional end step (Y'shtola Rhul), which IS the next end step after the
- * first.
+ * first. A stamp in the old format (a mid-turn 0.8.x save) never equals a
+ * new key, so the sweep reads it as "not this step" and takes the permanent
+ * at the next end step — one turn of one unreleased feature.
  */
+// eslint-disable-next-line no-unused-vars
 export const endStepKeyOf = (state, owner) => {
   if (normalizeStep(state?.currentPhase) !== 'end') return null;
-  const turn = parseInt(state?.turnNumber, 10) || 1;
-  return `${turn}:${state?.endStepOrdinal || 1}:${state?.activePlayer === owner ? 'own' : 'opp'}`;
+  return `${turnOrdinal(state)}:${state?.endStepOrdinal || 1}`;
 };
 
 /**
  * The last turn ordinal on which a window granted NOW is still open.
  *
  * `endOfTurn` closes at the end of the turn in progress, whoever is taking it.
- * `endOfNextTurn` closes at the end of the CONTROLLER's next turn — two turns
- * out when they are the active player (their turn, the opponent's, then
- * theirs), one turn out when the window opened on the opponent's turn.
+ * `endOfNextTurn` closes at the end of the CONTROLLER's next turn — a full
+ * round out (N turns) when they are the active player, else the forward
+ * distance in turn order from the active seat to the controller. At two
+ * seats that is `+2 / +1`. Exact under elimination: the ordinal of "the
+ * controller's next turn" does not move when a seat between them leaves,
+ * because departed seats keep their index (see `turnOrdinal`).
  */
 export const windowExpiry = (state, controller, duration) => {
   const now = turnOrdinal(state);
   if (duration !== 'endOfNextTurn') return now;
-  return now + (state?.activePlayer === controller ? 2 : 1);
+  const seats = seatsOf(state);
+  const n = seats.length;
+  if (state?.activePlayer === controller) return now + n;
+  const active = seats.indexOf(state?.activePlayer);
+  const idx = seats.indexOf(controller);
+  const distance = active >= 0 && idx >= 0 ? (idx - active + n) % n : 1;
+  return now + distance;
 };
 
 /**

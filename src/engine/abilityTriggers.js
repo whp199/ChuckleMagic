@@ -14,6 +14,8 @@
 
 import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive} from './abilities';
 import { zoneKey, asSeat } from './seats';
+// 2A — the positional turn clock the once-per-turn latch is keyed by.
+import { turnOrdinal } from './phases';
 
 const lower = (s) => String(s || '').toLowerCase();
 const typeOf = (card) => lower(card?.typeLine);
@@ -307,12 +309,16 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 /** Every compiled triggered ability on `card` that fires for this event. */
 /**
  * 0.7.20 ZE — "This ability triggers only once each turn." The turn is keyed
- * by number AND active player (a turn number alone would let Morbid
- * Opportunist draw once on each player's turn of the same number). A state
- * with no turn is a probe, not a game, and never suppresses.
+ * by the POSITIONAL turn ordinal (phases.js `turnOrdinal`, the four-seat
+ * series step 2A) — a turn number alone would let Morbid Opportunist draw
+ * once on each player's turn of the same number, and the old
+ * `${turnNumber}:${activePlayer}` was neither unique in a pod nor invariant
+ * under the transposition (a stamp written in an AI seat's view named the
+ * view's chair, and the mirror never relabelled it). A state with no turn is
+ * a probe, not a game, and never suppresses.
  */
 export const turnKeyOf = (state) =>
-  (state && state.turnNumber != null) ? `${state.turnNumber}:${state.activePlayer || ''}` : null;
+  (state && state.turnNumber != null) ? String(turnOrdinal(state)) : null;
 
 const oncePerTurnSpent = (card, ability, state) => {
   if (!ability?.oncePerTurn) return false;

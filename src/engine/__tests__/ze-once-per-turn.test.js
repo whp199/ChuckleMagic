@@ -5,8 +5,17 @@
 // on was otherwise readable. The rider is hoisted onto the ability
 // (`oncePerTurn`), abilityTriggers.js filters an ability already stamped for
 // this turn, and events.js stamps the permanent when the ability fires or
-// stacks. The stamp is keyed by turn number AND active player, and
+// stacks. The stamp is keyed by the POSITIONAL turn ordinal, and
 // freshOnEntry scrubs it on a zone change (CR 400.7).
+//
+// Four-seat series, step 2A — the key changed format ON PURPOSE, from
+// `${turnNumber}:${activePlayer}` to `String(turnOrdinal(state))`
+// (phases.js): the old key was not relabelled by the mirror (a stamp written
+// in an AI seat's view named the view's chair, so the latch never matched
+// from the other chair), and in a pod `4:ai` cannot tell the seats apart
+// from a third chair. `{turnNumber: 4, activePlayer: 'player'}` is ordinal
+// 8 at two seats, `'ai'` is 9 — the old values of `turnOrdinal`, so nothing
+// stored two-seat changes meaning beyond the spelling.
 
 import { describe, it, expect } from 'vitest';
 import { compileAbilities } from '../abilities';
@@ -36,9 +45,12 @@ describe('ZE — the rider folds onto the ability', () => {
     expect(a).toMatchObject({ kind: 'triggered', oncePerTurn: true, confidence: 'parsed' });
     expect(a.effects.map(e => e.kind)).toEqual(['draw']);
   });
-  it('turnKeyOf keys on number and active player, and a probe state has none', () => {
-    expect(turnKeyOf({ turnNumber: 4, activePlayer: 'player' })).toBe('4:player');
-    expect(turnKeyOf({ turnNumber: 4, activePlayer: 'ai' })).toBe('4:ai');
+  it('turnKeyOf is the positional turn ordinal (2A), and a probe state has none', () => {
+    // (4, player) = 4*2 + 0, (4, ai) = 4*2 + 1 — one key per TURN, not per round
+    expect(turnKeyOf({ turnNumber: 4, activePlayer: 'player' })).toBe('8');
+    expect(turnKeyOf({ turnNumber: 4, activePlayer: 'ai' })).toBe('9');
+    // a pod: four seats to the round, the active seat's index after them
+    expect(turnKeyOf({ turnNumber: 4, activePlayer: 'ai2', turnOrder: ['player', 'ai', 'ai2', 'ai3'] })).toBe('18');
     expect(turnKeyOf({})).toBeNull();
   });
 });
@@ -48,7 +60,7 @@ describe('ZE — one draw per turn, however many creatures die', () => {
     let s = state();
     s = dies(s, bear('a'));
     expect(s.playerHand).toHaveLength(1);
-    expect(s.playerBattlefield[0].oncePerTurnFired).toEqual({ [compileAbilities(OPPORTUNIST)[0].id]: '4:player' });
+    expect(s.playerBattlefield[0].oncePerTurnFired).toEqual({ [compileAbilities(OPPORTUNIST)[0].id]: '8' });
     s = dies(s, bear('b'));
     expect(s.playerHand).toHaveLength(1);
   });
@@ -72,7 +84,7 @@ describe('ZE — one draw per turn, however many creatures die', () => {
   });
 
   it('a permanent that changes zones is a new object: the stamp does not follow it (CR 400.7)', () => {
-    const spent = { ...OPPORTUNIST, oncePerTurnFired: { [compileAbilities(OPPORTUNIST)[0].id]: '4:player' } };
+    const spent = { ...OPPORTUNIST, oncePerTurnFired: { [compileAbilities(OPPORTUNIST)[0].id]: '8' } };
     const s = enterBattlefield(state({ playerBattlefield: [] }), spent, 'player', {});
     expect(s.playerBattlefield[0].oncePerTurnFired).toBeUndefined();
   });

@@ -75,21 +75,31 @@ describe('S16 — The Fire Crystal: a copy of your own creature, sacrificed at t
   });
 
   it('minted during an end step, the token lives until the FOLLOWING end step, on either side\'s turn', () => {
-    const during = base({ currentPhase: 'end', playerBattlefield: [crystal(), bear()], aiBattlefield: [ogre()] });
-    expect(endStepKeyOf(during, 'player')).toBe('4:1:own');
+    // Four-seat series, step 2A — the key changed format ON PURPOSE, from
+    // `${turnNumber}:${ordinal}:own|opp` to `${turnOrdinal}:${ordinal}`
+    // (phases.js endStepKeyOf): the old key COLLIDED in a pod — two
+    // opponents' end steps of the same round both read `4:1:opp` from a third
+    // chair, so a token minted during the first would have survived the
+    // second — and the positional ordinal is seat-invariant under the
+    // transposition when the state carries its seating (`turnOrder` and
+    // `activePlayer` are swapped together), which is what the mirrored check
+    // below relies on. `{turnNumber: 4, activePlayer: 'player'}` is ordinal 8.
+    const during = base({ currentPhase: 'end', turnOrder: ['player', 'ai'], playerBattlefield: [crystal(), bear()], aiBattlefield: [ogre()] });
+    expect(endStepKeyOf(during, 'player')).toBe('8:1');
     const muts = toMutations(activated(crystal()), { controller: 'player', sourceCard: crystal(), targetId: 'p_bear', state: during });
     const after = applyMutations(during, muts, 'player', ctx);
     const token = after.playerBattlefield.find(c => c.isToken);
-    expect(token.atNextEndStep).toEqual({ action: 'sacrifice', after: '4:1:own' });
+    expect(token.atNextEndStep).toEqual({ action: 'sacrifice', after: '8:1' });
     // the beginning of THIS end step has passed: nothing happens to it here
     const same = fireUpkeepEndTriggers(after, 'endStep', 'player', ctx);
     expect(same.state.playerBattlefield.some(c => c.isToken)).toBe(true);
     // ... and the same answer from the other chair (the seat mirror swaps
-    // activePlayer and owner together, so the key reads the same)
+    // activePlayer and turnOrder together, so the positional key reads the
+    // same: in the view the active seat `ai` sits at index 0 of `turnOrder`)
     const mirrored = sweepAtNextEndStep(mirrorState(after), ctx);
     expect(mirrored.names).toEqual([]);
     // cleanup keeps the stamp — it is a delayed trigger, not an until-end-of-turn effect
-    expect(stripUntilEndOfTurn(token).atNextEndStep).toEqual({ action: 'sacrifice', after: '4:1:own' });
+    expect(stripUntilEndOfTurn(token).atNextEndStep).toEqual({ action: 'sacrifice', after: '8:1' });
     // the opponent's end step of the same round is the next one
     const next = fireUpkeepEndTriggers({ ...after, activePlayer: 'ai', priorityPlayer: 'ai' }, 'endStep', 'ai', ctx);
     expect(next.fired).toContain('Bear');

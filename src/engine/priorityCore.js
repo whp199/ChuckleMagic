@@ -18,12 +18,14 @@
 // statics.js to rules.js for the identical reason, and is re-exported from its
 // old path. One tested copy, two import paths.
 //
-// Four-seat series, step 0A: the turn-order words priority will need —
+// Four-seat series, step 0A: the turn-order words priority needs —
 // `nextSeatAfter`, `liveSeats`, `apnapOrder`, `activeSeatForPriority` — are
 // re-exported from engine/seats.js so priority.js and events.js can reach
-// them from the path they already import. Re-exports only: `grantPriority`
-// and `afterStackPush` are untouched until the rules core generalises them
-// (step 2A), and `opponentOf` stays the pure two-seat helper the tests pin.
+// them from the path they already import. Step 2A: the two grants read them.
+// `opponentOf` stays the pure two-seat helper the tests pin; no engine site
+// other than those tests should still call it.
+
+import { nextSeatAfter, isEliminated, activeSeatForPriority } from './seats';
 
 export { nextSeatAfter, liveSeats, apnapOrder, activeSeatForPriority } from './seats';
 
@@ -39,10 +41,15 @@ export const opponentOf = (side) =>
  * succession* (CR 117.4). Anything happening in between — a spell cast, an
  * ability resolving — starts the count over, which is what lets a counter war
  * happen instead of the stack emptying the moment two passes accumulate.
+ *
+ * Four-seat series, step 2A / CR 800.4a: a seat that has left the game never
+ * receives priority — a grant addressed to it goes to the next live seat in
+ * turn order. At a two-seat table nobody is ever eliminated mid-game (the
+ * game ends instead), so this is the identity there.
  */
 export const grantPriority = (state, side) => ({
   ...state,
-  priorityPlayer: side,
+  priorityPlayer: isEliminated(state, side) ? nextSeatAfter(state, side) : side,
   passedInSuccession: 0
 });
 
@@ -56,6 +63,10 @@ export const grantPriority = (state, side) => ({
  * and `applyMutations` ends in `runStateBasedActions` — so they have already
  * been checked, and checking again here would be a second sweep per push for
  * no possible change.
+ *
+ * The fallback for a push with no controller is "the active player" read
+ * through `activeSeatForPriority` (2A): the active seat while it is live,
+ * else the next live seat — the turn continues without an active player.
  */
 export const afterStackPush = (state, controller) =>
-  grantPriority(state, controller || state?.activePlayer);
+  grantPriority(state, controller || activeSeatForPriority(state));
