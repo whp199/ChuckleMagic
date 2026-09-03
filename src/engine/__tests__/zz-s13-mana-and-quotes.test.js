@@ -95,8 +95,10 @@ describe('S13 — the Swords', () => {
   it('its trigger discards for the damaged player and untaps every land', () => {
     const sword = card('p_sword', 'Sword of Feast and Famine', 'Artifact — Equipment', SWORD);
     const trig = compileAbilities(sword).find(a => a.kind === 'triggered');
+    // 3D — the Sword's "THAT player discards a card" is the seat the combat
+    // damage was dealt to: the additive `scope: 'damaged'`.
     expect(trig.effects).toEqual([
-      expect.objectContaining({ kind: 'discard', amount: 1, who: 'opponent' }),
+      expect.objectContaining({ kind: 'discard', amount: 1, who: 'opponent', scope: 'damaged' }),
       expect.objectContaining({ kind: 'untapLands', amount: 'all' })
     ]);
     const s = base({ playerBattlefield: [sword, card('p_l1', 'Forest', 'Basic Land — Forest', '', { tapped: true }), card('p_l2', 'Island', 'Basic Land — Island', '', { tapped: true })] });

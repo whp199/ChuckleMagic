@@ -95,13 +95,25 @@ describe('Q8 — "each player" includes the caster, and that is the difference',
     expect(after.aiLibrary).toHaveLength(18);
   });
 
-  it('"defending player" folds into the opponent — this engine is two-player', () => {
+  it('"defending player" is the seat the attack is aimed at — the one opponent at two seats', () => {
+    // 3D (plan §9.2, §0.4 R10) — the atom is `scope: 'defending'`: the
+    // stamped defender, else the seat the attacking creature is aimed at
+    // (the sole opponent at two seats). It used to fold into "the opponent"
+    // whether or not anything was attacking.
     const nemesis = card('Nemesis of Reason', 'Creature — Leviathan Horror',
       'Whenever this creature attacks, defending player mills ten cards.',
-      { power: '3', toughness: '3' });
+      { power: '3', toughness: '3', instanceId: 'q8_nemesis' });
     const trig = compileAbilities(nemesis).find(a => a.kind === 'triggered');
-    expect(toMutations(trig, { controller: 'player', sourceCard: nemesis, state: board() }))
+    const attacking = board();
+    attacking.playerBattlefield = [{ ...nemesis, attacking: true }];
+    expect(toMutations(trig, { controller: 'player', sourceCard: nemesis, state: attacking }))
       .toEqual([{ type: 'MILL', controller: 'ai', amount: 10 }]);
+    expect(toMutations(trig, { controller: 'player', sourceCard: nemesis, state: board(), defender: 'ai' }))
+      .toEqual([{ type: 'MILL', controller: 'ai', amount: 10 }]);
+    // Outside combat there is no defending player: refused out loud, never
+    // defaulted (CR 802.3a names one specific defending player).
+    expect(toMutations(trig, { controller: 'player', sourceCard: nemesis, state: board() }))
+      .toEqual([{ type: 'LOG_MESSAGE', message: 'Nemesis of Reason: there is no defending player — no effect.' }]);
   });
 });
 

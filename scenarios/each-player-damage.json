@@ -1,0 +1,20 @@
+{
+  "name": "each-player-damage",
+  "note": "0.9.1 W3 3D, the named two-player rules fix. 'Each player' is every player at the table, its controller included (CR 102.1-102.3: a player is anyone in the game; an OPPONENT is another player) - and the compiled damage emitter's face phrase had sent 'each player' to the one opponent only, so the caster was never hit. Plague Spitter (the N'ghathrod precon) prints the Pestilence shape, 'deals 1 damage to each creature and each player', at its controller's upkeep and when it dies. Loaded at the AI's second main phase so the very next upkeep is the player's: expected, deterministically, at that upkeep both faces take 1 (PLAYER -1 is the fix's own line; AI -1), the two 1/1 Elves die and the 2/2 Bears survives with damage; before this step the card had no rung at all and the upkeep passed in silence. The seventh entry of scripts/drive-scenario.list, so the wave-3 gate names this line instead of reading an empty diff.",
+  "turn": 5,
+  "phase": "main2",
+  "activePlayer": "ai",
+  "priority": "ai",
+  "player": {
+    "life": 40,
+    "battlefield": ["Plague Spitter", "Llanowar Elves", "Swamp", "Swamp", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Swamp", "Island"]
+  },
+  "ai": {
+    "life": 40,
+    "battlefield": ["Elvish Mystic", "Grizzly Bears", "Forest", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Forest", "Island"]
+  }
+}

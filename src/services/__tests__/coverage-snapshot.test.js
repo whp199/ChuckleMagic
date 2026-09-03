@@ -32,10 +32,17 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+// Step 3D — re-measured on the 0.9.0 tree plus this step (the merged and
+// top-1000 totals below are the 0.9.0 tree's own — NEXT_SESSION §0's — which
+// this step leaves untouched: 0 regressions, 0 gains in either corpus); the
+// presets moved by the one card the "each player" fix reaches, Plague
+// Spitter (Mind Flayarrrs): silent → executes, both of its "deals 1 damage
+// to each creature and each player" triggers served — 426 → 427 cards,
+// 764 → 766 abilities.
 export const COVERAGE_SNAPSHOT = Object.freeze({
-  merged:  { cards: '269/310', abilities: '468/577' },     // deck-playtest.txt --merge
-  presets: { cards: '426/553', abilities: '764/1015' },    // --presets (the seven decks summed)
-  top1000: { cards: '735/1000', abilities: '1317/1781' }   // --top 1000
+  merged:  { cards: '270/310', abilities: '471/577' },     // deck-playtest.txt --merge
+  presets: { cards: '427/553', abilities: '766/1015' },    // --presets (the seven decks summed)
+  top1000: { cards: '736/1000', abilities: '1319/1781' }   // --top 1000
 });
 
 /** The report's `--json` output is one entry per deck; a corpus total is the sum over its entries. */
@@ -53,9 +60,9 @@ const JSON_FILES = { merged: 'merged.json', presets: 'presets.json', top1000: 't
 describe('0A — the coverage-report totals are a snapshot that only 3D may move', () => {
   it('the three corpora, as literals (measured on the tree this step lands in)', () => {
     expect(COVERAGE_SNAPSHOT).toEqual({
-      merged:  { cards: '269/310', abilities: '468/577' },
-      presets: { cards: '426/553', abilities: '764/1015' },
-      top1000: { cards: '735/1000', abilities: '1317/1781' }
+      merged:  { cards: '270/310', abilities: '471/577' },
+      presets: { cards: '427/553', abilities: '766/1015' },
+      top1000: { cards: '736/1000', abilities: '1319/1781' }
     });
   });
 

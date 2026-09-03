@@ -160,7 +160,9 @@ describe('0.7.19 — the hideaway lands, condition-aware', () => {
     const hide = abilities.find(a => a.keyword === 'hideaway');
     expect(soleLookPick(hide)).toMatchObject({ amount: 4, to: 'exile', hideaway: true });
     const payoff = abilities.find(a => kinds(a).includes('playHideaway'));
-    expect(payoff.effects[0].condition).toEqual({ kind: 'damageDealt', who: 'opponent', min: 7 });
+    // 3D — "if AN opponent was dealt 7 or more damage this turn" is a set
+    // condition over every live opponent: the additive `scope: 'each'`.
+    expect(payoff.effects[0].condition).toEqual({ kind: 'damageDealt', who: 'opponent', scope: 'each', min: 7 });
   });
 
   it('Mosswort Bridge expands, and its payoff carries a total-power condition', () => {

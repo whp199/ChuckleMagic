@@ -16,6 +16,13 @@ import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive} from '
 import { zoneKey, asSeat } from './seats';
 // 2A — the positional turn clock the once-per-turn latch is keyed by.
 import { turnOrdinal, hasSeating } from './phases';
+// 3D — the 'compiledAudience' resumer (plan §9.3): a parked CHOOSE_PLAYER
+// answers through it. `applyMutations` is reached ONLY when a parked choice
+// is answered — never at load — so the import closes a cycle (mutations →
+// events → this file → mutations) that no module-time code ever walks;
+// a caller that hands `ctx.applyMutations` to `resumeRequest` is preferred.
+import { registerResumer } from './resumers';
+import { applyMutations as applyMutationsModule } from './mutations';
 
 const lower = (s) => String(s || '').toLowerCase();
 const typeOf = (card) => lower(card?.typeLine);
@@ -488,7 +495,11 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // "that many cards", and neither the number nor the victim is anywhere in
       // its text. Absent here, the emitter refuses rather than guessing a count.
       damage: ctx.damage,
-      subject: ctx.subject || null
+      subject: ctx.subject || null,
+      // 3D — the seat the event was aimed at (events.js stamps the attack
+      // and combat-damage payloads' `defender`), for "defending player" and
+      // "that player" atoms; null when the event carried none.
+      defender: ctx.defender ?? null
     });
     if (muts.length > 0) {
       out.push(
@@ -499,3 +510,47 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
   });
   return out;
 };
+
+// ---------------------------------------------------------------------------
+// 3D — the 'compiledAudience' resumer (plan §9.2, §9.3, §0.4 M18)
+// ---------------------------------------------------------------------------
+//
+// A "target opponent" (or a multi-defender "defending player") atom whose
+// controller is the human at a table of three or more cannot be resolved by
+// the emitter: it emits the CHOOSE_PLAYER pseudo-mutation instead
+// (`choose-player.fixture.js` is the shape), the applier parks it in
+// `pendingPlayerChoice` with `payload.rest` = the rest of its batch, and the
+// answer arrives through `resumeRequest(state, request, seatId, ctx)`. The
+// factory below is what that call finds under the request's `resumeKey`:
+// a single-audience walk (nothing left to `decide`) whose `settle` re-runs
+// the emitter for `payload.atoms` — the parked atom and every atom after it
+// in its sentence, so one choice serves all of them — with `chosenSeat`,
+// and applies the result followed by `payload.rest` in ONE batch.
+export const COMPILED_AUDIENCE_RESUME_KEY = 'compiledAudience';
+
+const chosenSeatOf = (request, batch) => {
+  const answered = (batch || []).slice().reverse().find(a => a && a.answer !== null && a.answer !== undefined)?.answer;
+  const seat = typeof answered === 'string' ? answered : (answered?.seat ?? answered?.instanceId ?? null);
+  return seat || request?.chosenSeat || null;
+};
+
+const settleCompiledAudience = (state, request, batch, ctx = {}) => {
+  const payload = request?.payload || {};
+  const atoms = Array.isArray(payload.atoms) && payload.atoms.length > 0 ? payload.atoms : (payload.atom ? [payload.atom] : []);
+  const controller = asSeat(request?.controller ?? payload.ctx?.controller, 'player');
+  const chosenSeat = chosenSeatOf(request, batch);
+  const emitCtx = { ...(payload.ctx || {}), controller, state, chosenSeat };
+  const muts = chosenSeat ? toMutations({ effects: atoms }, emitCtx) : [];
+  const rest = Array.isArray(payload.rest) ? payload.rest : [];
+  const apply = typeof ctx.applyMutations === 'function' ? ctx.applyMutations : applyMutationsModule;
+  const withLog = !chosenSeat
+    ? { ...state, logHistory: [...(state?.logHistory || []), `[Request] "${request?.sourceCardName || 'ability'}" — no player was chosen; the clause is dropped.`] }
+    : state;
+  return apply(withLog, [...muts, ...rest], controller, { tokensData: ctx.tokensData || {}, resolvingCard: null });
+};
+
+registerResumer(COMPILED_AUDIENCE_RESUME_KEY, (request, ctx) => ({
+  // Never asked: the parked choice IS the only audience of this walk.
+  decide: () => null,
+  settle: (state, batch) => settleCompiledAudience(state, request, batch, ctx)
+}));

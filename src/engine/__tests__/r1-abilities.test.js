@@ -129,7 +129,9 @@ describe('R1 — activated abilities', () => {
     const activated = abilities.find(a => a.kind === 'activated');
     expect(costKinds(activated)).toEqual(['tap', 'tapOther']);
     expect(activated.costs[1]).toMatchObject({ amount: 10, filter: 'Elves' });
-    expect(activated.effects[0]).toMatchObject({ kind: 'life', amount: -10, who: 'opponent' });
+    // 3D — Lathril's "EACH opponent loses 10 life" is every live opponent:
+    // the additive `scope: 'each'` (and "you gain 10 life" stays ONE gain).
+    expect(activated.effects[0]).toMatchObject({ kind: 'life', amount: -10, who: 'opponent', scope: 'each' });
   });
 
   it('parses a generic mana cost with no pips', () => {

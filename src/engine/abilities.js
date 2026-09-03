@@ -25,15 +25,43 @@ import {
   parseCountPhrase, evaluateCount, countMatching
 } from './statics';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { isPlayerProtected } from './playerProtection';
-import { audienceFor } from './decisions';
+import { isPlayerProtected, isLifeLocked } from './playerProtection';
+import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { attachTransformServed } from './statics';
-import { zoneKey, asSeat, seatsOf, liveSeats, allOf, seatOfPermanent, labelFor } from './seats';
+import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor } from './seats';
+// Step 3D — the AI controller's chooser for a "target opponent" atom (plan
+// §8.4), and the replacement layer the gain-equal-to-life-lost shape reads
+// its opponents' RECORDED losses through (§0.4 R13). threat.js reaches
+// statics.js, which this file already trades imports with; neither is called
+// at load.
+import { chooseOpponent } from './threat';
+import { replaceMutation } from './replacements';
 
 const text = (card) => String(card?.rulesText || '');
+
+/**
+ * Step 3D (plan §9.1) — the audience SCOPE a subject phrase names. Every
+ * template that folds a phrase into `who: 'opponent'` stamps it beside the
+ * `who`, so the emitters (and `audiencesFor`) know WHICH opponents: every
+ * live one, a chosen one, the seat an attack was aimed at, the seat a damage
+ * clause named. "Each player" is `scope: 'all'` — the caster included (CR
+ * 102.1–102.3: a player is anyone in the game; an OPPONENT is another
+ * player). Null for a phrase that names no audience (the caller keeps its
+ * own reading); the tag is ADDITIVE, so every atom pinned before this step
+ * still matches with `scope` added.
+ */
+const subjectScopeOf = (phrase) => {
+  const p = String(phrase || '').toLowerCase().trim();
+  if (/^each player$/.test(p)) return 'all';
+  if (/^(?:each opponent|each other player|your opponents?|an opponent)$/.test(p)) return 'each';
+  if (/^target (?:opponent|player)$/.test(p)) return 'target';
+  if (/^defending player$/.test(p)) return 'defending';
+  if (/^that player$/.test(p)) return 'damaged';
+  return null;
+};
 const name = (card) => String(card?.name || '');
 
 // ---------------------------------------------------------------------------
@@ -721,7 +749,8 @@ const SELF_REF_FILTER = /^(this|it|that|these|those)$/i;
 const parseHideawayCondition = (text) => {
   const t = String(text || '').trim().replace(/\.$/, '');
   const dealt = t.match(/^an opponent was dealt (\d+) or more damage this turn$/i);
-  if (dealt) return { kind: 'damageDealt', who: 'opponent', min: parseInt(dealt[1], 10) };
+  // "AN opponent" is a set condition — any live opponent (step 3D, scope:each).
+  if (dealt) return { kind: 'damageDealt', who: 'opponent', scope: 'each', min: parseInt(dealt[1], 10) };
   const power = t.match(/^creatures you control have total power (\d+) or greater$/i);
   if (power) return { kind: 'totalPower', min: parseInt(power[1], 10) };
   return null;
@@ -1019,18 +1048,21 @@ const EFFECT_TEMPLATES = [
   },
   {
     re: new RegExp(`^each opponent draws ${COUNT_RE} cards?`, 'i'),
-    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'opponent' })
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'opponent', scope: 'each' })
   },
   {
-    // Symmetrical draw (Jace Beleren's +2, Howling Mine-style abilities)
+    // Symmetrical draw (Jace Beleren's +2, Howling Mine-style abilities).
+    // Step 3D — `scope: 'all'`: every live seat, the caster included.
     re: new RegExp(`^each player draws ${COUNT_RE} cards?`, 'i'),
-    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'each' })
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'each', scope: 'all' })
   },
   {
     // 0.8.0 S9 — Loran of the Third Path: "You and target opponent each draw
-    // a card." Two players: you and the one opponent is each player.
-    re: new RegExp(`^you and (?:target opponent|each opponent) each draw ${COUNT_RE} cards?\\.?$`, 'i'),
-    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'each' })
+    // a card." Two players: you and the one opponent is each player. Step 3D
+    // — at a wider table "you and target opponent" is the caster plus ONE
+    // chosen seat (`selfAndTarget`); "you and each opponent" is everyone.
+    re: new RegExp(`^you and (target opponent|each opponent) each draw ${COUNT_RE} cards?\\.?$`, 'i'),
+    build: (m) => ({ kind: 'draw', amount: toCount(m[2]) ?? 1, who: 'each', scope: /^each/i.test(m[1]) ? 'all' : 'selfAndTarget' })
   },
   // 0.6.0 E7b — Bloodgift Demon: "target player draws a card and loses 1
   // life." Must sit ABOVE the unanchored target-player-draws template, which
@@ -1054,7 +1086,7 @@ const EFFECT_TEMPLATES = [
   },
   {
     re: new RegExp(`^target player draws ${COUNT_RE} cards?`, 'i'),
-    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'target' })
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'target', scope: 'player' })
   },
   // 0.6.0 E8c — the punisher's penalty, one atom on purpose: the damage
   // amount is the milled cards' total mana value, known only to the rung
@@ -1101,7 +1133,7 @@ const EFFECT_TEMPLATES = [
     build: (m) => {
       const amount = toCount(m[2]);
       return typeof amount === 'number'
-        ? { kind: 'millPlayers', who: m[1].toLowerCase(), amount }
+        ? { kind: 'millPlayers', who: m[1].toLowerCase(), scope: /opponent/i.test(m[1]) ? 'each' : 'all', amount }
         : { kind: 'unparsed' };
     }
   },
@@ -1110,7 +1142,7 @@ const EFFECT_TEMPLATES = [
     build: (m) => {
       const amount = toCount(m[1]);
       return typeof amount === 'number'
-        ? { kind: 'millPlayers', who: 'opponent', amount }
+        ? { kind: 'millPlayers', who: 'opponent', scope: 'defending', amount }
         : { kind: 'unparsed' };
     }
   },
@@ -1208,14 +1240,17 @@ const EFFECT_TEMPLATES = [
     re: new RegExp(`^each (?:other )?(?:opponent|player) discards ${COUNT_RE} cards?$`, 'i'),
     build: (m, sentence) => ({
       kind: 'discard', amount: toCount(m[1]) ?? 1,
-      who: /each player/i.test(sentence) ? 'each' : 'opponent'
+      who: /each player/i.test(sentence) ? 'each' : 'opponent',
+      scope: /each player/i.test(sentence) ? 'all' : 'each'
     })
   },
   {
     // 0.8.2 S13 — "that player discards a card" (the Swords' damaged player):
-    // two players, the damaged one is the opponent.
-    re: new RegExp(`^(?:target (?:opponent|player)|that player) discards ${COUNT_RE} cards?$`, 'i'),
-    build: (m) => ({ kind: 'discard', amount: toCount(m[1]) ?? 1, who: 'opponent' })
+    // two players, the damaged one is the opponent. Step 3D — the scope says
+    // which: a chosen seat (`target`) or the seat the damage clause named
+    // (`damaged`).
+    re: new RegExp(`^(target (?:opponent|player)|that player) discards ${COUNT_RE} cards?$`, 'i'),
+    build: (m) => ({ kind: 'discard', amount: toCount(m[2]) ?? 1, who: 'opponent', scope: subjectScopeOf(m[1]) })
   },
   // 0.6.0 E8c — Oildeep's payoff clause: "that card" is the pick the request
   // channel carries, so this stays one atom with the draw folded in.
@@ -1624,22 +1659,24 @@ const EFFECT_TEMPLATES = [
     }
   },
   {
-    re: new RegExp(`^(?:each opponent|target opponent|target player|defending player) loses ${COUNT_RE} life for each (.+)$`, 'i'),
+    // Step 3D — the subject phrase is captured for its SCOPE (each / target /
+    // defending); the count moves one group along.
+    re: new RegExp(`^(each opponent|target opponent|target player|defending player) loses ${COUNT_RE} life for each (.+)$`, 'i'),
     build: (m) => {
-      const per = toCount(m[1]);
-      const count = parseCountPhrase(m[2]);
+      const per = toCount(m[2]);
+      const count = parseCountPhrase(m[3]);
       return (typeof per === 'number' && count)
-        ? { kind: 'life', who: 'opponent', sign: -1, per, xFrom: count }
+        ? { kind: 'life', who: 'opponent', scope: subjectScopeOf(m[1]), sign: -1, per, xFrom: count }
         : { kind: 'unparsed' };
     }
   },
   {
     // Shaman of the Pack.
-    re: /^(?:each opponent|target opponent|target player) loses life equal to the number of (.+)$/i,
+    re: /^(each opponent|target opponent|target player) loses life equal to the number of (.+)$/i,
     build: (m) => {
-      const count = parseCountPhrase(m[1]);
+      const count = parseCountPhrase(m[2]);
       return count
-        ? { kind: 'life', who: 'opponent', sign: -1, per: 1, xFrom: count }
+        ? { kind: 'life', who: 'opponent', scope: subjectScopeOf(m[1]), sign: -1, per: 1, xFrom: count }
         : { kind: 'unparsed' };
     }
   },
@@ -1650,7 +1687,7 @@ const EFFECT_TEMPLATES = [
     build: (m) => {
       const count = parseCountPhrase(m[1]);
       return count
-        ? { kind: 'life', who: 'opponent', sign: -1, per: 1, xFrom: count }
+        ? { kind: 'life', who: 'opponent', scope: 'each', sign: -1, per: 1, xFrom: count }
         : { kind: 'unparsed' };
     }
   },
@@ -1668,8 +1705,8 @@ const EFFECT_TEMPLATES = [
     // Marionette Master. `selfPower` reads the LIVE board through
     // effectiveStats, so the three +1/+1 counters Fabricate put on her are in
     // the number — and so is the anthem that was not there at compile time.
-    re: /^(?:target opponent|each opponent|target player) loses life equal to this creature's power$/i,
-    build: () => ({ kind: 'life', who: 'opponent', sign: -1, per: 1, xFrom: { kind: 'selfPower' } })
+    re: /^(target opponent|each opponent|target player) loses life equal to this creature's power$/i,
+    build: (m) => ({ kind: 'life', who: 'opponent', scope: subjectScopeOf(m[1]), sign: -1, per: 1, xFrom: { kind: 'selfPower' } })
   },
 
   // Life
@@ -1690,10 +1727,12 @@ const EFFECT_TEMPLATES = [
       : { kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'you' })
   },
   {
-    re: new RegExp(`^(?:each opponent|target player|target opponent) loses ${COUNT_RE} life`, 'i'),
-    build: (m) => (toCount(m[1]) === 'X'
-      ? { kind: 'life', amount: 'X', sign: -1, who: 'opponent' }
-      : { kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'opponent' })
+    // Step 3D — the subject is captured for its scope; "defending player
+    // loses N life" joins the alternation (the same audience, one scope on).
+    re: new RegExp(`^(each opponent|target player|target opponent|defending player) loses ${COUNT_RE} life`, 'i'),
+    build: (m) => (toCount(m[2]) === 'X'
+      ? { kind: 'life', amount: 'X', sign: -1, who: 'opponent', scope: subjectScopeOf(m[1]) }
+      : { kind: 'life', amount: -(toCount(m[2]) ?? 1), who: 'opponent', scope: subjectScopeOf(m[1]) })
   },
 
   // 0.8.4 S18 — winning and losing the game. "You win the game" sits at
@@ -1703,7 +1742,7 @@ const EFFECT_TEMPLATES = [
   // record checkGameEnd does.
   { re: /^you win the game\.?$/i, build: () => ({ kind: 'winGame' }) },
   { re: /^you lose the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'you' }) },
-  { re: /^each opponent loses the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'opponent' }) },
+  { re: /^each opponent loses the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'opponent', scope: 'each' }) },
   // 0.8.4 S18 — a PLAYER's protection from everything (The One Ring). The
   // duration is part of the match: "until your next turn" is the only one
   // the stamp knows how to end.
@@ -1749,7 +1788,7 @@ const EFFECT_TEMPLATES = [
     re: new RegExp(`^target player gains ${COUNT_RE} life`, 'i'),
     build: (m) => {
       const n = toCount(m[1]);
-      return typeof n === 'number' ? { kind: 'life', amount: n, who: 'target' } : { kind: 'unparsed' };
+      return typeof n === 'number' ? { kind: 'life', amount: n, who: 'target', scope: 'player' } : { kind: 'unparsed' };
     }
   },
 
@@ -2225,7 +2264,7 @@ const EFFECT_TEMPLATES = [
   // graveyard and nothing else.
   {
     re: /^exile target (?:player|opponent)['’]s graveyard\.?$/i,
-    build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent' })
+    build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent', scope: 'target' })
   },
   // 0.6.0 E8c-2 review — the captured noun must be a PERMANENT. "Exile
   // target player's graveyard" (Nautiloid Ship) is a ZONE, which
@@ -2280,7 +2319,7 @@ const EFFECT_TEMPLATES = [
   // because that is how the oracle prints them; delivered as one action.
   {
     re: /^tap all (nonland permanents|creatures|permanents|artifacts) target opponent controls\.?$/i,
-    build: (m) => ({ kind: 'tapAllTargetOpponent', filter: m[1].toLowerCase() })
+    build: (m) => ({ kind: 'tapAllTargetOpponent', filter: m[1].toLowerCase(), scope: 'target' })
   },
   {
     // The possessive is the fiddly part and it is worth spelling out: Scryfall
@@ -2881,7 +2920,7 @@ function parseWipeFilter(raw) {
       if (!TYPES.includes(one)) return null;
       types.push(one);
     }
-    return { kind: 'wipe', filter: types, side };
+    return { kind: 'wipe', filter: types, side, ...(side === 'opponent' ? { scope: 'each' } : {}) };
   }
 
   // 0.6.0 E4 — type EXCLUSIONS. "nonartifact creatures" (Their Name Is
@@ -2902,8 +2941,10 @@ function parseWipeFilter(raw) {
   if (!TYPES.includes(singular)) return null; // adjectives, subtypes
 
   // 'self'/'opponent' are relative to the spell's controller, which toMutations
-  // resolves — the filter itself only speaks 'player'/'ai'/'both'.
-  return { kind: 'wipe', filter: singular, side, ...(notTypes.length > 0 ? { notTypes } : {}) };
+  // resolves — the filter itself only speaks 'player'/'ai'/'both'. Step 3D —
+  // 'opponent' is EVERY live opponent ("your opponents control", "each
+  // opponent controls"): the emitter resolves it to the seat list.
+  return { kind: 'wipe', filter: singular, side, ...(side === 'opponent' ? { scope: 'each' } : {}), ...(notTypes.length > 0 ? { notTypes } : {}) };
 }
 
 /**
@@ -3325,7 +3366,10 @@ const parseGraveyardCondition = (text, whose) => {
   if (!m) return null;
   const n = toCount(m[1]);
   if (n === null || n === 'X') return null;
-  return { kind: 'graveyardCount', min: n, who: /opponent/i.test(whose || '') ? 'opponent' : 'you' };
+  // "AN opponent's graveyard" is a set condition — any live opponent's (step 3D).
+  return /opponent/i.test(whose || '')
+    ? { kind: 'graveyardCount', min: n, who: 'opponent', scope: 'each' }
+    : { kind: 'graveyardCount', min: n, who: 'you' };
 };
 
 /**
@@ -3512,9 +3556,11 @@ export const castableFromExile = (card, state, controller) => {
   // "IF AN OPPONENT LOST LIFE THIS TURN". Read off the M3 tracker, which the
   // one life applier and the combat writer both maintain. No tracker at all is
   // unknowable, and unknowable narrows to false — the `lifeLost` precedent.
+  // Step 3D — ANY live opponent of the permission's holder (the sole one at
+  // two seats); a departed seat's row is not read (§0.4 R14).
   if (p.requiresOpponentLostLife) {
-    const opponent = p.by === 'player' ? 'ai' : 'player';
-    if (!((state?.lifeLostThisTurn?.[opponent] || 0) >= 1)) return false;
+    const lost = state?.lifeLostThisTurn || {};
+    if (!opponentsOf(state || {}, asSeat(p.by, 'ai')).some(seat => (lost[seat] || 0) >= 1)) return false;
   }
   // "…exiled with THIS ENCHANTMENT" — the permission dies with its source. A
   // linked permission whose permanent has left the battlefield grants nothing,
@@ -3760,10 +3806,15 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // condition never arrives there — a free-cast gated on graveyard size would
   // need that arm widened too. The conditional atom's emitter is the real
   // consumer today. No shape helper calls this at all.
+  // Step 3D — "an opponent's graveyard" is ANY live opponent's (the sole
+  // one at two seats); a departed seat's pile is not read (§0.4 R14).
   if (condition.kind === 'graveyardCount') {
-    const mine = zoneKey(asSeat(controller, 'ai'), 'Graveyard');
-    const theirs = controller === 'player' ? 'aiGraveyard' : 'playerGraveyard';
-    return (state?.[condition.who === 'opponent' ? theirs : mine] || []).length >= (condition.min ?? 1);
+    const min = condition.min ?? 1;
+    if (condition.who === 'opponent') {
+      return opponentsOf(state || {}, asSeat(controller, 'ai'))
+        .some(seat => (state?.[zoneKey(seat, 'Graveyard')] || []).length >= min);
+    }
+    return (state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')] || []).length >= min;
   }
   // 0.7.12 Z5 — "if an opponent lost 3 or more life this turn" (Davros, Dalek
   // Creator). The tracker this waited on shipped in 0.6.7 M3 —
@@ -3776,8 +3827,12 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     // not false — but the caller treats false as "condition not met", and for
     // this atom that is the narrowing direction: nothing happens.
     if (!lost) return false;
-    const opponent = controller === 'player' ? 'ai' : 'player';
-    return (lost[condition.who === 'opponent' ? opponent : controller] || 0) >= (condition.min ?? 1);
+    // Step 3D — "an opponent" is ANY live opponent (the sole one at two seats);
+    // a departed seat's row is not read (§0.4 R14).
+    if (condition.who === 'opponent') {
+      return opponentsOf(state || {}, asSeat(controller, 'ai')).some(seat => (lost[seat] || 0) >= (condition.min ?? 1));
+    }
+    return (lost[asSeat(controller, 'ai')] || 0) >= (condition.min ?? 1);
   }
   // 0.7.19 — Spinerock Knoll's "an opponent was dealt 7 or more damage this
   // turn". DAMAGE, not life loss: paying 7 life to Necropotence must not open
@@ -3787,8 +3842,10 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'damageDealt') {
     const dealt = state?.damageToPlayersThisTurn;
     if (!dealt) return false;
-    const opponent = controller === 'player' ? 'ai' : 'player';
-    return (dealt[condition.who === 'opponent' ? opponent : controller] || 0) >= (condition.min ?? 1);
+    if (condition.who === 'opponent') {
+      return opponentsOf(state || {}, asSeat(controller, 'ai')).some(seat => (dealt[seat] || 0) >= (condition.min ?? 1));
+    }
+    return (dealt[asSeat(controller, 'ai')] || 0) >= (condition.min ?? 1);
   }
   // 0.7.19 — Mosswort Bridge's "creatures you control have total power 10 or
   // greater". Summed through `effectiveStats`, the one formulation, so an
@@ -3989,7 +4046,7 @@ const parseSentence = (sentence, depth = 0) => {
     if (then && then.length > 0 && !then.some(a => a.kind === 'unparsed')) {
       return [{
         kind: 'conditional',
-        condition: { kind: 'lifeLost', min: n, who: 'opponent' },
+        condition: { kind: 'lifeLost', min: n, who: 'opponent', scope: 'each' },
         then, raw: sentence
       }];
     }
@@ -4124,7 +4181,15 @@ const parseSentence = (sentence, depth = 0) => {
     // confident guess about who loses the life is worse than delegating.
     if (restAtoms.some(a => a.kind === 'unparsed') && SUBJECT_PREFIX[atom.who]) {
       const retried = parseSentence(SUBJECT_PREFIX[atom.who] + rest, depth + 1);
-      if (!retried.some(a => a.kind === 'unparsed')) restAtoms = retried;
+      // Step 3D — the prefix re-reads a "target opponent" tail as "each
+      // opponent"; the head's SCOPE is the sentence's, so it is carried onto
+      // every re-read atom that shares the head's subject (§14.1 risk 7): a
+      // targeted drain's "and discards a card" stays targeted.
+      if (!retried.some(a => a.kind === 'unparsed')) {
+        restAtoms = atom.scope
+          ? retried.map(a => (a.who === atom.who ? { ...a, scope: atom.scope } : a))
+          : retried;
+      }
     }
 
     if (restAtoms.some(a => a.kind === 'unparsed')) {
@@ -7358,8 +7423,119 @@ export const toMutations = (ability, ctx = {}) => {
   // 0.8.1 — every target of a multi-target spell (Curse of the Swine's X
   // creatures); single-target atoms keep reading `targetId`.
   const targetIds = Array.isArray(ctx.targetIds) && ctx.targetIds.length > 0 ? ctx.targetIds : (targetId ? [targetId] : []);
-  const opponent = controller === 'player' ? 'ai' : 'player';
   const out = [];
+
+  // -------------------------------------------------------------------------
+  // Step 3D — the audiences (plan §9.2). "The opponent" is never a value
+  // here any more: it is the LIST of live seats `audiencesFor` returns for
+  // the atom's `who`/`scope` and the context (a chosen seat, the stamped
+  // defender, the attacked seats), an AI controller's open choice is
+  // answered by `chooseOpponent`, a human controller's is PARKED as the
+  // CHOOSE_PLAYER pseudo-mutation the applier fills and asks (§9.3, §0.4
+  // M18), and a refusal is a LOG_MESSAGE, so "deliberately nothing" never
+  // reads as "unread" (the conditional arm's rule). At two seats every list
+  // is the one other seat and nothing is ever asked.
+  // -------------------------------------------------------------------------
+  const seat = asSeat(controller, 'player');
+  const othersOf = () => opponentsOf(state || {}, seat);
+  const humanController = !seatIsAi(state || {}, seat);
+  const chooserFor = (purpose) => (among, meta = {}) => (humanController
+    ? null
+    : chooseOpponent(state || {}, seat, {
+      purpose: /defending/i.test(String(meta.purpose || '')) ? 'defender' : purpose,
+      candidates: among
+    }));
+  const audienceOf = (spec, purpose) => audiencesFor(spec, {
+    controller, state,
+    chosenSeat: ctx.chosenSeat ?? null,
+    // A parked "defending player" choice comes back as `chosenSeat` too; the
+    // stamped defender, when the event carried one, is what it names.
+    defender: ctx.defender ?? ctx.chosenSeat ?? null,
+    damaged: ctx.damaged ?? ctx.chosenSeat ?? null,
+    attackedSeats: Array.isArray(ctx.attackedSeats) ? ctx.attackedSeats : null,
+    choose: chooserFor(purpose)
+  });
+  // The emit context the carrier re-runs this emitter with: every plain
+  // value of `ctx` (`state` travels with the resume; `chosenSeat` IS the
+  // answer; a function cannot live in game state).
+  const emitCtxSnapshot = () => {
+    const snap = { controller, sourceCard, targetId };
+    Object.entries(ctx).forEach(([k, v]) => {
+      if (k === 'state' || k === 'choose' || k === 'chosenSeat' || typeof v === 'function' || v === undefined) return;
+      snap[k] = v;
+    });
+    return snap;
+  };
+  // The CHOOSE_PLAYER this list parked on, if any: `emit` stops at it and
+  // hands every later atom to the carrier, so ONE choice serves the whole
+  // sentence ("target opponent discards a card and loses 2 life").
+  let parked = null;
+  const refuse = (reason) => {
+    out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'This ability'}: ${reason} — no effect.` });
+    return null;
+  };
+  /**
+   * The seats an atom addresses, or null once the atom has been REFUSED (a
+   * LOG_MESSAGE is on `out`) or PARKED (the CHOOSE_PLAYER is on `out`).
+   * `spec` is the `{ who, scope }` to resolve — usually the atom itself;
+   * `purpose` the threat.js purpose an AI controller chooses by.
+   */
+  const seatsFor = (e, spec, purpose) => {
+    let res;
+    if (spec.scope === 'selfAndTarget') {
+      // "You and target opponent each draw": the caster plus ONE chosen seat.
+      const target = audienceOf({ who: 'opponent', scope: 'target' }, purpose);
+      res = (target.needsChoice || target.seats.length === 0) ? target : { seats: [controller, ...target.seats] };
+    } else {
+      res = audienceOf(spec, purpose);
+    }
+    // "That player" with nothing to read it from — no stamp, no attacker on
+    // the board — at a TWO-seat table is the one other seat, as it always was
+    // (the refusal is for "defending player" outside combat, §0.4 R10).
+    if (res.seats.length === 0 && !res.needsChoice && spec.scope === 'damaged' && othersOf().length === 1) {
+      res = { seats: othersOf() };
+    }
+    if (res.needsChoice) {
+      const label = String(res.reason || '').replace(/^a\s+/, '').replace(/\s+must be chosen$/, '') || 'player';
+      // A targeted choice never offers a protected seat (CR 702.16h).
+      const targeted = spec.scope === 'target' || spec.who === 'target';
+      const among = (targeted && state) ? res.among.filter(s => !isPlayerProtected(state, s)) : res.among;
+      if (among.length === 0) return refuse(`no ${label} can be targeted`);
+      const pick = among.length === 1 ? among : null;
+      if (pick) return spec.scope === 'selfAndTarget' ? [controller, ...pick] : pick;
+      parked = {
+        mutation: {
+          type: 'CHOOSE_PLAYER', controller,
+          purpose: /defending/i.test(label) ? 'defender' : purpose,
+          among,
+          resumeKey: 'compiledAudience',
+          sourceCardName: sourceCard?.name || null,
+          prompt: `"${sourceCard?.name || 'This ability'}" — choose a ${label}`,
+          payload: { atom: e, atoms: [e], rest: [], ctx: emitCtxSnapshot() }
+        },
+        claimed: new Set()
+      };
+      out.push(parked.mutation);
+      return null;
+    }
+    if (res.seats.length === 0) return refuse(res.reason || 'there is nobody to address');
+    return res.seats;
+  };
+  /**
+   * §0.4 R13 — how much of a loss in THIS list will actually be recorded
+   * when it applies: nothing for a seat that is not at the table, has left,
+   * or whose life total can't change (Teferi's Protection), and a
+   * damage-typed loss through the CR 614.6 replacement layer — the same
+   * state and the same layer the applier reads, so the prediction and the
+   * ledger agree. Without a board, the printed amount.
+   */
+  const recordedLossOf = (m) => {
+    const who = asSeat(m.target, 'player');
+    if (!state) return Math.max(0, -(m.amount || 0));
+    if (!seatsOf(state).includes(who) || isEliminated(state, who) || isLifeLocked(state, who)) return 0;
+    const replaced = replaceMutation(state, m, controller)?.mutation || m;
+    return Math.max(0, -(replaced.amount || 0));
+  };
   // 0.7.19 — everything resolveXAmount may need, in one place, so every
   // X-carrying emitter and the pre-scan below read the same answer.
   const xctx = {
@@ -7400,7 +7576,13 @@ export const toMutations = (ability, ctx = {}) => {
   // addresses. Used by both the pre-scan and the emitters, so "can this X be
   // resolved?" and "what is it?" can never be answered against different
   // subjects.
-  const xctxFor = (e) => ({ ...xctx, subjectSide: sideFor(e || {}) });
+  // Step 3D — at three or more seats `sideFor` has no SINGLE opponent to
+  // name; the pre-scan asks "can this X be resolved at all?", which any live
+  // opponent answers, and the life emitter sizes each seat by its own board.
+  const xctxFor = (e) => ({
+    ...xctx,
+    subjectSide: sideFor(e || {}) ?? (e?.who === 'opponent' ? (othersOf()[0] || null) : null)
+  });
 
   // 0.6.0 E11a review — a RUNG-ONLY decision atom emits nothing here, so a
   // MIXED list containing one must refuse WHOLE: emitting the readable
@@ -7495,15 +7677,20 @@ export const toMutations = (ability, ctx = {}) => {
     const raw = String(e.raw || '');
     const aimsOpponent = /\btarget opponent\b/i.test(raw) ||
       (/\btarget player\b/i.test(raw) && e.who === 'opponent');
-    if (!aimsOpponent || !isPlayerProtected(state, opponent)) return false;
+    if (!aimsOpponent) return false;
+    // Step 3D — the aimed seat is the chosen one, else the sole live
+    // opponent; a choice still to be made is checked as it is made (the
+    // CHOOSE_PLAYER's `among` never offers a protected seat).
+    const aimed = ctx.chosenSeat ? [ctx.chosenSeat] : othersOf();
+    if (aimed.length !== 1 || !isPlayerProtected(state, aimed[0])) return false;
     out.push({
       type: 'LOG_MESSAGE',
-      message: `${sourceCard?.name || 'This ability'}: ${opponent.toUpperCase()} has protection from everything and can't be targeted — no effect.`
+      message: `${sourceCard?.name || 'This ability'}: ${labelFor(aimed[0])} has protection from everything and can't be targeted — no effect.`
     });
     return true;
   };
 
-  const emit = (atoms) => atoms.forEach((e, idx, effects) => {
+  const emitOne = (e, idx, effects) => {
     if (refusedByProtection(e)) return;
     switch (e.kind) {
       // 0.3.3 U4 — board conditionals. Evaluated HERE because this is the
@@ -7605,15 +7792,24 @@ export const toMutations = (ability, ctx = {}) => {
         if (!Number.isFinite(Number(amount))) break;
         // The applier reads `controller` here, not `target` (mutations.js:398)
         if (e.who === 'each') {
-          out.push({ type: 'DRAW_CARDS', controller, amount });
-          out.push({ type: 'DRAW_CARDS', controller: opponent, amount });
+          // Step 3D — every live seat, the caster included (CR 102.1–102.3),
+          // in APNAP order; "you and target opponent" is the caster plus the
+          // chosen seat.
+          const seats = seatsFor(e, { who: 'each', scope: e.scope || 'all' }, 'draw');
+          if (!seats) break;
+          seats.forEach(s => out.push({ type: 'DRAW_CARDS', controller: s, amount }));
         } else if (e.who === 'target') {
-          // No targeting UI for players yet — default to the opponent, which
-          // is what a "target player draws" ability is nearly always aimed at
-          // when its controller chose to activate it for value.
-          out.push({ type: 'DRAW_CARDS', controller, amount });
+          // No targeting UI for players yet — the seat the rung chose when it
+          // supplied one, else the controller, which is what a "target player
+          // draws" ability is nearly always aimed at when its controller chose
+          // to activate it for value.
+          out.push({ type: 'DRAW_CARDS', controller: ctx.chosenSeat || controller, amount });
+        } else if (e.who === 'opponent') {
+          const seats = seatsFor(e, e, 'draw');
+          if (!seats) break;
+          seats.forEach(s => out.push({ type: 'DRAW_CARDS', controller: s, amount }));
         } else {
-          out.push({ type: 'DRAW_CARDS', controller: e.who === 'opponent' ? opponent : controller, amount });
+          out.push({ type: 'DRAW_CARDS', controller, amount });
         }
         break;
       }
@@ -7630,66 +7826,76 @@ export const toMutations = (ability, ctx = {}) => {
         // 0.7.19 — the AUDIENCE is resolved first, because a count scoped to
         // "their graveyard" is sized by whoever the atom addresses, and there
         // is no amount to compute until that player is known.
-        const side = e.who === 'opponent' ? opponent : sideFor(e);
-        if (!side) break;
-        let amount = e.amount;
-        if (amount === 'X') {
-          // 0.7.20 ZF — the spell's own X, off the stack item (the draw case's
-          // 0.7.19 rule, one atom over). The pre-scan refused the list if it
-          // is not there; re-checked because a NaN life total costs a game.
-          const n = resolveXAmount({ kind: 'spellX' }, xctxFor(e));
-          if (n === null) break;
-          amount = (e.sign ?? 1) * n + 0;
-        } else if (e.xFrom) {
-          // 0.7.19 — sized by a board count or by the source's power. The
-          // pre-scan above has already refused the whole ability if this is
-          // unresolvable, so a null here would be a contradiction; it is
-          // re-checked anyway because a `break` costs nothing and a NaN life
-          // total costs a game (0.4.2 Y10).
-          const n = resolveXAmount(e.xFrom, xctxFor(e));
-          if (n === null) break;
-          // A resolved ZERO is emitted rather than skipped: it is a real
-          // answer, not a refusal, and the applier ignores a zero amount, so
-          // the mutation is a true no-op. Anyone tempted to "fix" that guard
-          // in mutations.js should know this line leans on it.
-          amount = (e.sign ?? 1) * (e.per ?? 1) * n + 0;
-        } else if (e.amountRef) {
-          const mv = mvOfTarget(e);
-          if (mv === null) break;
-          // `+ 0` normalises -0, which JS produces for -1 * 0 and which reads
-          // as "loses -0 life" in a game log.
-          amount = (e.sign ?? 1) * mv + 0;
+        // Step 3D — the LIST of seats the atom addresses (every live opponent,
+        // the chosen one, the defending one — or the caster), each sized by
+        // its OWN board when the amount is scoped to "their" side.
+        const sides = e.who === 'opponent' ? seatsFor(e, e, 'drain') : [sideFor(e)];
+        if (!sides || !sides[0]) break;
+        const amountFor = (side) => {
+          let amount = e.amount;
+          if (amount === 'X') {
+            // 0.7.20 ZF — the spell's own X, off the stack item (the draw
+            // case's 0.7.19 rule, one atom over). The pre-scan refused the
+            // list if it is not there; re-checked because a NaN life total
+            // costs a game.
+            const n = resolveXAmount({ kind: 'spellX' }, { ...xctxFor(e), subjectSide: side });
+            if (n === null) return null;
+            amount = (e.sign ?? 1) * n + 0;
+          } else if (e.xFrom) {
+            // 0.7.19 — sized by a board count or by the source's power. The
+            // pre-scan above has already refused the whole ability if this is
+            // unresolvable, so a null here would be a contradiction; it is
+            // re-checked anyway because a refusal costs nothing and a NaN
+            // life total costs a game (0.4.2 Y10).
+            const n = resolveXAmount(e.xFrom, { ...xctxFor(e), subjectSide: side });
+            if (n === null) return null;
+            // A resolved ZERO is emitted rather than skipped: it is a real
+            // answer, not a refusal, and the applier ignores a zero amount,
+            // so the mutation is a true no-op. Anyone tempted to "fix" that
+            // guard in mutations.js should know this line leans on it.
+            amount = (e.sign ?? 1) * (e.per ?? 1) * n + 0;
+          } else if (e.amountRef) {
+            const mv = mvOfTarget(e);
+            if (mv === null) return null;
+            // `+ 0` normalises -0, which JS produces for -1 * 0 and which
+            // reads as "loses -0 life" in a game log.
+            amount = (e.sign ?? 1) * mv + 0;
+          }
+          return (typeof amount === 'number' && Number.isFinite(amount)) ? amount : null;
+        };
+        for (const side of sides) {
+          const amount = amountFor(side);
+          if (amount === null) break;
+          out.push({ type: 'CHANGE_LIFE', target: side, amount });
         }
-        if (typeof amount !== 'number' || !Number.isFinite(amount)) break;
-        out.push({ type: 'CHANGE_LIFE', target: side, amount });
         break;
       }
 
       // 0.3.3 U2. Who discards is resolved here, exactly as `draw` does.
-      case 'discard':
-        if (e.who === 'each') {
-          out.push({ type: 'DISCARD', controller, amount: e.amount });
-          out.push({ type: 'DISCARD', controller: opponent, amount: e.amount });
-        } else {
-          out.push({
-            type: 'DISCARD',
-            controller: e.who === 'opponent' ? opponent : controller,
-            amount: e.amount
-          });
-        }
+      case 'discard': {
+        // Step 3D — "each player" is every live seat, the caster included;
+        // "each opponent" / "target opponent" / "that player" the seats the
+        // scope names.
+        const seats = e.who === 'each' ? seatsFor(e, { who: 'each', scope: e.scope || 'all' }, 'discard')
+          : e.who === 'opponent' ? seatsFor(e, e, 'discard')
+            : [controller];
+        if (!seats) break;
+        seats.forEach(s => out.push({ type: 'DISCARD', controller: s, amount: e.amount }));
         break;
+      }
 
       // 0.7.1 Q10 — "You draw a card for each card discarded this way."
       // Counted from the board BEFORE the discard resolves, which is sound
-      // here and only here: this engine is two-player, so "each other player"
-      // is exactly one opponent and the count is 1 if they hold a card and 0 if
-      // they do not. Without `state` there is no count to read, and an amount
-      // nobody can compute must not become a mutation.
+      // here and only here: "each other player" discards ONE card, so the
+      // count is the number of live opponents holding a card (Syphon Mind —
+      // step 3D; one opponent, one card, at two seats). Without `state` there
+      // is no count to read, and an amount nobody can compute must not
+      // become a mutation.
       case 'drawPerDiscarded': {
         if (!state) break;
-        const oppHand = state[opponent === 'player' ? 'playerHand' : 'aiHand'] || [];
-        if (oppHand.length === 0) break;
-        out.push({ type: 'DRAW_CARDS', controller, amount: 1 });
+        const discarding = othersOf().filter(s => (state[zoneKey(s, 'Hand')] || []).length > 0);
+        if (discarding.length === 0) break;
+        out.push({ type: 'DRAW_CARDS', controller, amount: discarding.length });
         break;
       }
 
@@ -7707,13 +7913,17 @@ export const toMutations = (ability, ctx = {}) => {
         break;
 
       // 0.7.20 ZF — sized by the life THIS list has already taken from the
-      // other side: the CHANGE_LIFE mutations emitted before this atom, for
-      // the opponent, with a negative amount. Nothing lost means nothing
+      // other seats: the CHANGE_LIFE mutations emitted before this atom, for
+      // an opponent, with a negative amount. Nothing lost means nothing
       // gained, and that is emitted as a zero (a real answer, like `life`).
+      // Step 3D (§0.4 R13) — ONE gain, the SUM over every opponent's loss as
+      // it will be RECORDED (`recordedLossOf`): Exsanguinate at four seats is
+      // three losses and one gain of their total, and an opponent whose loss
+      // does not happen contributes nothing.
       case 'gainLifeLostThisWay': {
         const lost = out
-          .filter(m => m.type === 'CHANGE_LIFE' && String(m.target || '').toLowerCase() === opponent && m.amount < 0)
-          .reduce((n, m) => n - m.amount, 0);
+          .filter(m => m.type === 'CHANGE_LIFE' && asSeat(m.target, 'player') !== seat && m.amount < 0)
+          .reduce((n, m) => n + recordedLossOf(m), 0);
         out.push({ type: 'CHANGE_LIFE', target: controller, amount: lost });
         break;
       }
@@ -7722,15 +7932,21 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SHUFFLE_LIBRARY', controller });
         break;
 
-      case 'exileZone':
+      case 'exileZone': {
         // 0.7.13 — the symbolic 'opponent' is resolved HERE, so every emitted
-        // mutation carries a concrete 'player'/'ai' and neither the applier nor
-        // the enactor validator ever sees a side it has to interpret.
-        out.push({
-          type: 'EXILE_ZONE', zone: e.zone,
-          side: e.side === 'opponent' ? opponent : (e.side || 'both')
-        });
+        // mutation carries a concrete seat and neither the applier nor the
+        // enactor validator ever sees a side it has to interpret. Step 3D —
+        // "target player's graveyard" is the CHOSEN seat's (the sole
+        // opponent's at two seats; the AI policy's, or a parked choice, wider).
+        let side = e.side || 'both';
+        if (e.side === 'opponent') {
+          const seats = seatsFor(e, { who: 'opponent', scope: e.scope || 'target' }, 'exileGraveyard');
+          if (!seats) break;
+          side = seats.length === 1 ? seats[0] : seats;
+        }
+        out.push({ type: 'EXILE_ZONE', zone: e.zone, side });
         break;
+      }
 
       // 0.3.4 V4 — mass grants and pumps. The set of affected permanents is a
       // board read, so like conditionals these need state; without it they
@@ -7958,13 +8174,41 @@ export const toMutations = (ability, ctx = {}) => {
           // half stays unreachable and is recorded in docs/milestones/granted-keywords-063.md.
           const FACE_PHRASE =
             /^(you|each opponent|each player|that player|its controller|target opponent|target player)( or planeswalker)?$/i;
+          // `isDamage` is what lets the CR 614.6 damage-replacement layer
+          // tell this apart from plain life loss (abilities.js's "loses N
+          // life" emission stays untagged and untouchable).
+          const faceHit = (s) => out.push({ type: 'CHANGE_LIFE', target: s, amount: -e.amount,
+            isDamage: true, sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
+          // Step 3D — the Pestilence shape (Plague Spitter): "each creature
+          // and each player" is a target LIST the parser keeps as one effect,
+          // and it is served WHOLE — one hit per creature on every live
+          // field, then every live face — or not at all (rule 9). Bare "each
+          // creature" stays refused below: mass damage is not this step's.
+          if (/^each creature and each player$/i.test(phrase)) {
+            if (!state) break;
+            const faces = seatsFor(e, { who: 'each', scope: 'all' }, 'damage');
+            if (!faces) break;
+            liveSeats(state).forEach(s => (state[zoneKey(s, 'Battlefield')] || []).forEach(c => {
+              if (!/creature/i.test(String(c.typeLine || ''))) return;
+              out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: e.amount, sourceName: sourceCard?.name,
+                sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
+            }));
+            faces.forEach(faceHit);
+            break;
+          }
           if (FACE_PHRASE.test(phrase)) {
             const ownFace = /^you$/i.test(phrase) || /its controller/i.test(phrase);
-            // `isDamage` is what lets the CR 614.6 damage-replacement layer
-            // tell this apart from plain life loss (abilities.js's "loses N
-            // life" emission stays untagged and untouchable).
-            out.push({ type: 'CHANGE_LIFE', target: ownFace ? controller : opponent, amount: -e.amount,
-              isDamage: true, sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
+            if (ownFace) { faceHit(controller); break; }
+            // Step 3D — the phrase names an AUDIENCE: every live opponent,
+            // every live player — the caster INCLUDED, the named two-player
+            // rules fix: this arm had sent "each player" to the one opponent
+            // and never hit the caster (CR 102.1–102.3) — the chosen seat,
+            // or the seat the damage clause named.
+            const scope = subjectScopeOf(phrase.replace(/ or planeswalker$/i, ''));
+            const spec = scope === 'all' ? { who: 'each', scope: 'all' } : { who: 'opponent', scope };
+            const faces = seatsFor(e, spec, 'damage');
+            if (!faces) break;
+            faces.forEach(faceHit);
             break;
           }
           // Everything else needs a permanent to point at — and only a phrase
@@ -8083,7 +8327,10 @@ export const toMutations = (ability, ctx = {}) => {
       // control"), so the two modes cannot describe different sets of cards.
       case 'massBounce': {
         const f = String(e.filter || '').toLowerCase();
-        const side = /you don'?t control/.test(f) ? opponent
+        // Step 3D — "you don't control" is every live opponent: a seat list,
+        // or the sole opponent as the scalar it always was at two seats.
+        const others = othersOf();
+        const side = /you don'?t control/.test(f) ? (others.length === 1 ? others[0] : others)
           : /you control/.test(f) ? controller
             : 'both';
         const TYPE_WORDS = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land'];
@@ -8443,9 +8690,12 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       case 'wipe': {
-        // 'self'/'opponent' are relative to whoever is resolving this.
+        // 'self'/'opponent' are relative to whoever is resolving this. Step
+        // 3D — 'opponent' is every live opponent: a seat list, or the sole
+        // opponent as the scalar it always was at two seats.
+        const others = othersOf();
         const side = e.side === 'self' ? controller
-          : e.side === 'opponent' ? opponent
+          : e.side === 'opponent' ? (others.length === 1 ? others[0] : others)
             : 'both';
         // 0.7.5 U3 — a threshold read off the CHOSEN target (Fell the
         // Mighty: "power greater than target creature's power"). The stat is
@@ -8555,8 +8805,14 @@ export const toMutations = (ability, ctx = {}) => {
       // player` includes the caster, which is the whole difference between
       // Fractured Sanity and Breach the Multiverse and is why the subject is
       // carried rather than assumed.
+      // Step 3D — "each player" is every live seat (the caster included);
+      // "each opponent" / "defending player" the seats the scope names — a
+      // defending player OUTSIDE combat is refused, never defaulted (§0.4 R10).
       case 'millPlayers': {
-        const sides = e.who === 'opponent' ? [opponent] : ['player', 'ai'];
+        const sides = e.who === 'opponent'
+          ? seatsFor(e, e, 'mill')
+          : seatsFor(e, { who: 'each', scope: 'all' }, 'mill');
+        if (!sides) break;
         sides.forEach(side => out.push({ type: 'MILL', controller: side, amount: e.amount }));
         break;
       }
@@ -8564,7 +8820,10 @@ export const toMutations = (ability, ctx = {}) => {
       case 'millDamagedPlayer': {
         const dealt = toNumber(ctx.damage);
         if (!Number.isFinite(dealt) || dealt <= 0) break;
-        out.push({ type: 'MILL', controller: opponent, amount: dealt });
+        // Step 3D — the seat the damage was dealt to (the event's defender).
+        const sides = seatsFor(e, { who: 'opponent', scope: 'damaged' }, 'mill');
+        if (!sides) break;
+        sides.forEach(side => out.push({ type: 'MILL', controller: side, amount: dealt }));
         break;
       }
       // 0.6.7 M4 — tap them all, and if the NEXT atom is the skip-untap rider,
@@ -8572,7 +8831,11 @@ export const toMutations = (ability, ctx = {}) => {
       // without the rider would be a half-resolution that logs success, which
       // is what 0.6.0 E1's whole-sentence rule exists to prevent.
       case 'tapAllTargetOpponent': {
-        const oppKey = opponent === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+        // Step 3D — the CHOSEN seat's field (the sole opponent's at two
+        // seats; the AI's largest-board pick, or a parked choice, wider).
+        const seats = seatsFor(e, { who: 'opponent', scope: e.scope || 'target' }, 'tapAll');
+        if (!seats) break;
+        const oppKey = zoneKey(seats[0], 'Battlefield');
         const wantsNonland = /nonland/.test(e.filter || '');
         const noun = (e.filter || '').replace('nonland ', '').replace(/s$/, '');
         const victims = (state?.[oppKey] || []).filter(c => {
@@ -8597,9 +8860,13 @@ export const toMutations = (ability, ctx = {}) => {
       case 'winGame':
         out.push({ type: 'WIN_GAME', winner: controller, sourceName: sourceCard?.name });
         break;
-      case 'loseGame':
-        out.push({ type: 'LOSE_GAME', loser: e.who === 'opponent' ? opponent : controller, sourceName: sourceCard?.name });
+      case 'loseGame': {
+        // Step 3D — "each opponent loses the game" is one LOSE_GAME per live opponent.
+        const losers = e.who === 'opponent' ? seatsFor(e, e, 'damage') : [controller];
+        if (!losers) break;
+        losers.forEach(loser => out.push({ type: 'LOSE_GAME', loser, sourceName: sourceCard?.name }));
         break;
+      }
       // 0.8.4 S18 — a player's protection from everything until their next
       // turn (The One Ring), with Teferi's Protection's life lock riding it.
       case 'playerProtection':
@@ -8629,10 +8896,16 @@ export const toMutations = (ability, ctx = {}) => {
       // guessing zero: a silent 0 reads as executable, which is exactly what
       // 0.6.2 paid for learning.
       case 'drainEqualLifeLost': {
-        const lost = state?.lifeLostThisTurn?.[opponent];
-        if (!Number.isFinite(lost) || lost <= 0) break;
-        // The lowercase seat id (step 1B); which opponents drain is step 3D's.
-        out.push({ type: 'CHANGE_LIFE', target: opponent, amount: -lost });
+        // Step 3D — every live opponent, each by its OWN row of the tracker;
+        // a seat that lost nothing is skipped, and nothing at all is emitted
+        // when nobody did (the 0.6.7 M3 rule, per seat).
+        const seats = seatsFor(e, { who: 'opponent', scope: e.scope || 'each' }, 'drain');
+        if (!seats) break;
+        seats.forEach(s => {
+          const lost = state?.lifeLostThisTurn?.[s];
+          if (!Number.isFinite(lost) || lost <= 0) return;
+          out.push({ type: 'CHANGE_LIFE', target: s, amount: -lost });
+        });
         break;
       }
 
@@ -8653,7 +8926,22 @@ export const toMutations = (ability, ctx = {}) => {
       default:
         break; // unparsed / mana / search — handled elsewhere
     }
-  });
+  };
+
+  // Step 3D — a list stops at the atom that PARKED a player choice: every
+  // atom after it, in this list and (as the calls unwind) in each enclosing
+  // list, rides the carrier and is re-run once the seat is chosen.
+  const emit = (atoms) => {
+    for (let idx = 0; idx < atoms.length; idx += 1) {
+      if (parked) break;
+      emitOne(atoms[idx], idx, atoms);
+      if (parked && !parked.claimed.has(atoms)) {
+        parked.mutation.payload.atoms.push(...atoms.slice(idx + 1));
+        parked.claimed.add(atoms);
+        break;
+      }
+    }
+  };
 
   emit(ability?.effects || []);
   return out;

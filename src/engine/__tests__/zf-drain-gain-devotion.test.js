@@ -46,7 +46,10 @@ describe('ZF — Gray Merchant', () => {
   it('compiles whole: a devotion-sized drain and the gain', () => {
     const [t] = compileAbilities(GARY);
     expect(t.effects.map(e => e.kind)).toEqual(['life', 'gainLifeLostThisWay']);
-    expect(t.effects[0]).toMatchObject({ who: 'opponent', sign: -1, xFrom: { metric: 'devotion', color: 'B' } });
+    // 3D — Gray Merchant's "EACH opponent loses X life" is every live
+    // opponent (`scope: 'each'`); "you gain life equal to the life lost this
+    // way" is ONE gain of their sum (§0.4 R13).
+    expect(t.effects[0]).toMatchObject({ who: 'opponent', scope: 'each', sign: -1, xFrom: { metric: 'devotion', color: 'B' } });
   });
 
   it('drains for devotion and gains exactly that much', () => {

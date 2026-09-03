@@ -53,7 +53,7 @@
 // reaches statics.js and abilities.js, and abilities.js imports this file.
 
 import {
-  seatsOf, liveSeats, opponentsOf, apnapOrder, isEliminated, isSeatId, zoneKey,
+  seatsOf, liveSeats, opponentsOf, apnapOrder, isEliminated, isSeatId, asSeat, zoneKey,
   defaultDefender, seatOfPermanent, labelFor
 } from './seats';
 
@@ -172,9 +172,16 @@ export const audienceFor = (who, { controller = 'player', state = null, targetId
  * `attackingPlayer`, else the attacked walker's controller, else the sole
  * opponent of the attacking seat — and no attacker at all is "outside combat".
  */
-export const audiencesFor = (e, ctx = {}) => {
+export const audiencesFor = (e, rawCtx = {}) => {
+  // Step 3D (the wave-2 carried item) — the controller is a SEAT ID here
+  // whatever token the caller held: a legacy 'Player'/'AI' from an older
+  // stack item, or a view-built 'AI', reads as its seat with the player
+  // fallback every audience read has always had, so "every live opponent"
+  // never lists the controller under its own capitalised name.
+  const controller = asSeat(rawCtx.controller, 'player');
+  const ctx = { ...rawCtx, controller };
   const {
-    controller = 'player', state = null, chosenSeat = null, defender = null, damaged = null,
+    state = null, chosenSeat = null, defender = null, damaged = null,
     attackedSeats = null, choose = null
   } = ctx;
   const s = state || {};
