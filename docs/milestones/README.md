@@ -41,3 +41,23 @@ nothing was rewritten in the move.
 | 0.7.9 | [0.7.9 — "Say So"](say-so-079.md) |
 | 0.7.10 | [0.7.10 — "Asked, Not Told"](asked-not-told-0710.md) |
 | 0.7.11 | [0.7.11 — "The Reframing"](reframing-0711.md) |
+| 0.7.12 | [0.7.12 — "Read the Card"](read-the-card-0712.md) |
+| 0.7.13 | [0.7.13 — "Stacked"](stacked-0713.md) |
+| 0.7.14 | [0.7.14 — "Played It"](played-it-0714.md) |
+| 0.7.15 | [0.7.15 — "Read the Log"](read-the-log-0715.md) |
+| 0.7.16 | [0.7.16 — "Say When It Breaks"](say-when-it-breaks-0716.md) |
+| 0.7.17 | [0.7.17 — "Said in the Log"](said-in-the-log-0717.md) |
+| 0.7.18 | [0.7.18 — "What It Covers"](what-it-covers-0718.md) |
+| 0.7.19 | [0.7.19 — "What It Deals"](what-it-deals-0719.md) |
+| 0.7.20 | [0.7.20 — "Declared"](declared-0720.md) |
+| 0.7.21 | [0.7.21 — "Silenced"](silenced-0721.md) |
+| 0.7.22 | [0.7.22 — "Your Turn"](your-turn-0722.md) |
+| 0.7.23 | [0.7.23 — "Fractal"](fractal-0723.md) |
+| 0.8.0 | [0.8.0 — "Seats"](seats-0800.md) |
+| 0.8.1 | [0.8.1 — "Pain"](pain-0801.md) |
+| 0.8.2 | [0.8.2 — "Riders"](riders-0802.md) |
+| 0.8.3 | [0.8.3 — "Copies"](copies-0803.md) |
+| 0.8.4 | [0.8.4 — "Ceases to Exist"](ceases-to-exist-0804.md) |
+| 0.8.5 | [0.8.5 — "Legends"](legends-0805.md) |
+| 0.9.0 | [0.9.0 — "Around the Table"](around-the-table-0900.md) |
+| 0.9.1 | [0.9.1 — "Every Seat"](every-seat-0901.md) |

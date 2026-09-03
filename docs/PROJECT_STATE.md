@@ -29,11 +29,11 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **4041 passed** + 1 expected-fail, 267 files in the main checkout (measured 2026-09-03 on the wave-2 merge `f2dac0c`, the 0.9.0 tree, not recalled). On a fresh worktree add **15 skipped**: `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured. History: 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
-| `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
+| `npm test` | **4358 passed** + 1 expected-fail, 275 files in the main checkout (measured 2026-09-03 on the wave-3 merge `0edcba6`, the 0.9.1 tree, not recalled). On a fresh worktree add **15 skipped**: `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured. History: 4041 + 1 / 267 at 0.9.0; 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
+| `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason; 0.9.1's 3A rewrite retired one) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **270/310 cards (87.1%) · 471/577 abilities (81.6%)** |
-| `coverage-report --presets` (the seven shipping decks) | **426/553 cards · 764/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 65/82, Mind Flayarrrs 55/82, Forces 59/83 |
+| `coverage-report --presets` (the seven shipping decks) | **427/553 cards · 766/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 65/82, Mind Flayarrrs 56/82, Forces 59/83 |
 | `coverage-report --top 2000` (play-rate corpus) | **736/1000 cards (73.6%) · 1319/1781 abilities (74.1%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
@@ -2133,6 +2133,46 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2aq. 0.9.1 — "Every Seat" — SHIPPED 2026-09-03 (v0.9.1)
+
+Record in `docs/milestones/every-seat-0901.md`. Seat-model wave 3 (the
+series plan's §13 tag after wave 3), steps 3A–3F: **the table routes every
+seat through the transposition** — one priority loop with two branches
+keyed on the seat's kind, phase automation, blocks per attacked seat, the
+pod mulligan, the auto-answer addressing any AI seat through a lens, a
+seat-TAGGED AI queue with one resume path (a tutor or Brainstorm had resumed
+an AI-played player's queue on the wrong view since 0.8.0), every fixed AI
+delay from one table (`services/tableSeats.js`) with Table Speed `instant`
+live, and rule 11's stale-pass guard for pods; **the executor and the
+validator** see every opponent and address seats by id; **the practice
+actor** picks whom to attack and **the prompts** seat every opponent, every
+query taking `{seat, persona, responsePolicy}` and every `ai-request`
+recording its seat; **the compiler's four audiences** (`scope` on every
+`who: 'opponent'`; "each player" includes the caster — CR 102.1; the
+`CHOOSE_PLAYER` carrier for a human's "target opponent"; the two gain
+shapes); **resolution asks or decides per seat** ("the opponent" is a set,
+a choice, or the defender off the payload; Chaos Defiler and Demonic
+Junker chain their picks; a Curse hops; a departed chosen seat refuses);
+and **the programmatic seat entry** (`window.__chuckleSeatPod`, DEV-only)
+through which `scripts/drive-aivai.mjs --seats 4` seats a pod. The named
+two-player fix: "each creature and each player" damage now hits the caster
+(Plague Spitter: presets 426 → 427 cards, 764 → 766 abilities); the six
+existing deterministic scenario logs are byte-identical to 0.9.0. **The
+four-seat practice pod played headless to GAME OVER with every §11.4
+criterion held — twice — a wave before the plan expected it.** Suite 4041 →
+4358 (275 files); the seat-ternary allowlist 118 → 47, capitalised 0.
+
+### The rules this release adds
+
+- "The opponent" is never a value: a set of live seats, a choice, or the stored defender — and a chosen seat that has left makes the effect refuse.
+- "Each player" includes the caster; "each opponent loses N and you gain N" is N losses and one gain; "life lost this way" is one gain of the sum as recorded.
+- A multi-seat question for the human parks the batch's remainder and resumes it in one batch; an AI seat decides inline.
+- Every AI request records its seat and persona; every fixed table delay comes from one table.
+- The AI queue is tagged with the seat it plays for and resumes through one path.
+- A pass is decided on the state its timer saw and dropped when the table has moved.
+
+---
+
 ## 2ap. 0.9.0 — "Around the Table" — SHIPPED 2026-09-03 (v0.9.0)
 
 Record in `docs/milestones/around-the-table-0900.md`. Seat-model waves 0, 1
@@ -2430,6 +2470,23 @@ Each of these was live in 0.2.2 and none had a failing test:
   A card that triggers at cleanup would need the real step.
 - **Interventions stay registry-driven.** "Unless that player pays" needs a choice
   UI, so Rhystic Study and friends remain hand-written entries.
+- **The pod's deliberate limits (0.9.1, the series plan's §14.2).** The pod
+  is seated only through the DEV-only `window.__chuckleSeatPod` — no home
+  screen controls, no table for four, no table talk for `ai2`/`ai3` until
+  waves 4–5. Table Speed `instant` is 50 ms, not 0: the loop's pass, the
+  queue's resume and the auto-answer read refs synced after a commit, and
+  at 0 ms three of six deterministic scenarios stalled. **The first mulligan
+  is free at every table size** (`count − 1` bottomed) — the two-player game
+  has bottomed `count − 1` since 0.1, so a CR-exact two-player rule must
+  gate on `seatsOf(state).length === 2` at game start, like the first-turn
+  draw. Under `practice-for-responses` (the default when more than two seats
+  are live) a non-active AI seat's response window is answered by the
+  practice actor, not the model. The auto-answer lens is REFUSED for the tax
+  and the ward for any AI seat but the player's chair (their handlers solve
+  on the real table before their functional update; unreachable until a
+  pod — 5A). Target players are chosen at resolution, not at casting (no
+  player hexproof yet); registry "target player" effects (Blood Artist)
+  decide by policy for every controller.
 
 ---
 
@@ -2534,6 +2591,19 @@ time to find.
    spelling, because its mirror cannot rotate a seating it does not have.
 
 ## 5. Roadmap
+
+**0.9.1 "Every Seat" — SHIPPED 2026-09-03. Record in
+`docs/milestones/every-seat-0901.md`.** Seat-model wave 3: every AI seat is
+served by one code path, the compiler knows four audiences, the table routes
+every seat, and the four-seat practice pod plays headless to a result through
+the dev entry. **Next: wave 4 → 0.9.2 "Pods (practice)"** (combat per
+defender and elimination in the UI, the rungs that walk in APNAP order, the
+pacing table and the table-talk digest as modules), then wave 5 → 0.10.0
+"The Pod" (the home screen seats 2–4, three lanes, an LLM in every AI seat,
+table talk across the table), wave 6 → 0.10.1 "Table Manners". Wave 4 begins
+by adversarially verifying the last fix passes of 3A and 3E (`d9f862d`,
+`98a8816`), which merged on the integrator's review alone; the four-seat
+drive (§6) is a GATE from wave 4.
 
 **0.9.0 "Around the Table" — SHIPPED 2026-09-03. Record in
 `docs/milestones/around-the-table-0900.md`.** Seat-model waves 0–2: the
@@ -3548,7 +3618,11 @@ opponent" / "target opponent" / "defending player" becoming real questions
 each opponent in turn). The AI executor already runs one queue per decision;
 it would run one per AI seat. The UI needs three opponent lanes and a table
 layout. This is the largest change since 0.4.0's priority machine and should
-be planned as its own series, not a milestone.
+be planned as its own series, not a milestone. **Status (2026-09-03):
+seat-model waves 0–3 shipped in 0.8.5, 0.9.0 and 0.9.1 — the engine plays N
+seats and a four-seat practice pod plays headless to a result through the
+DEV-only `window.__chuckleSeatPod`; the home screen, the table for four and
+table talk across the pod are waves 4–5 (0.9.2, 0.10.0).**
 
 **2. An AI in the human seat — AI-vs-AI games. SHIPPED in 0.8.0 (S1–S4).**
 The home screen's "Let an AI play my seat" starts a two-AI match; a headless

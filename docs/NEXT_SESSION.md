@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-03 at v0.9.0 "Around the Table".**
+**Written 2026-09-03 at v0.9.1 "Every Seat".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -19,11 +19,40 @@ npm test && npm run lint && npm run build
 ```
 
 **Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
-(81.6%); presets **426**/553 cards · **764**/1015 abilities; top-1000
-**736**/1000 cards · **1319**/1781 abilities. Suite: **4041 + 1 expected
-fail, 267 files**. Lint: 0 errors, 3 standing warnings. Measured on the
-0.9.0 tree, not recalled. **Diff per card** with `scripts/coverage-diff.mjs`
+(81.6%); presets **427**/553 cards · **766**/1015 abilities; top-1000
+**736**/1000 cards · **1319**/1781 abilities. Suite: **4358 + 1 expected
+fail, 275 files**. Lint: 0 errors, 2 standing warnings. Measured on the
+0.9.1 tree, not recalled. **Diff per card** with `scripts/coverage-diff.mjs`
 against the JSON you saved before touching anything.
+
+**What 0.9.1 shipped:** seat-model wave 3 — every AI seat served by one code
+path (the table routes every seat through the transposition, a seat-tagged
+AI queue, every fixed delay from one table, Table Speed `instant` live), the
+executor and validator addressing seats by id, the practice actor picking
+whom to attack and the prompts seating every opponent, the compiler's four
+audiences ("each player" includes the caster — the one visible two-player
+fix, Plague Spitter), resolution asking or deciding per seat, and the
+DEV-only `window.__chuckleSeatPod` entry through which the four-seat
+practice pod already plays headless to GAME OVER (every §11.4 criterion, a
+wave before the plan expected it) — `docs/milestones/every-seat-0901.md`.
+**Wave 4 is next** (PROJECT_STATE §5): it starts by adversarially verifying
+wave 3's last two fix passes (`d9f862d` 3A — the queue tag, the model-call
+count, the lens refusal, the funnel keys; `98a8816` 3E — `aimSeats` as the
+shared contract, a stale answer naming a departed seat, the pod-only
+cross-seat pick lookup, the Burning-Rune harness case), which merged on the
+integrator's review alone, and the four-seat drive is a GATE from wave 4.
+Wave 3's carried items: Tabletop's remaining 26 two-seat collapses are the
+combat UI, the sandbox and the dev verbs (4A/5A); `handleTaxChoice`/
+`handleWardChoice` are not lens-safe (5A; the lens refuses those slots);
+the GAME OVER `record('session', …)` summary is missing from both drive
+captures (4C/6B); `requests.js:76`'s "unused until then" comment is stale;
+the parked choice's `resumeKey` is `'choosePlayerBatch'` with
+`payload.innerResumeKey: 'compiledAudience'` (Appendix C amended); the
+practice actor's `ATTACK_TOKEN` keeps `'Player'` for the human chair in a
+pod (3B maps it); the pod fixtures are not in `drive-scenario.list`;
+`vraska` is not a persona (use `nissa`). The plan's §14.2 limits 3A
+declared are in PROJECT_STATE §3 (instant = 50 ms; the free first
+mulligan at every N; `drive-scenario.mjs --speed` defaults to `normal`).
 
 **What 0.9.0 shipped:** seat-model waves 0–2 — the engine plays N seats
 (priority and the turn pass around the table, APNAP walks on the event bus,
@@ -93,12 +122,23 @@ and `google-chrome-stable --headless=new --remote-debugging-port=9222
   line per state change, the trace and the blocking prompt on a stall;
   `--capture` writes `window.__chuckle.debug.snapshot()` to
   `tmp/drives/<stamp>/latest.json` (git-ignored). About five minutes.
-- `node scripts/drive-scenario.mjs --all --out <dir> [--dom]` — the six
-  scenarios in `scripts/drive-scenario.list`, both seats practice AIs, each run
-  until the turn advanced by 2 (or the game ended, 300 loop decisions, 120 s),
-  written as `<scenario>.log` (game log, then `--- trace ---`). Two runs
-  `diff -r` EMPTY; a step's diff against the wave baseline must be empty or
-  exactly the lines its record enumerates — an unexplained line is a misroute.
+- `node scripts/drive-scenario.mjs --all --out <dir> [--dom] [--speed normal|instant]`
+  — the seven scenarios in `scripts/drive-scenario.list`, both seats practice
+  AIs, each run until the turn advanced by 2 (or the game ended, 300 loop
+  decisions, 120 s), written as `<scenario>.log` (game log, then
+  `--- trace ---`). The default speed is `normal` since 0.9.1 (the wave
+  baselines are captured at today's timings; `instant` is for the pod
+  fixtures). Two runs `diff -r` EMPTY; a step's diff against the wave
+  baseline must be empty or exactly the lines its record enumerates — an
+  unexplained line is a misroute. Single fixtures by path:
+  `node scripts/drive-scenario.mjs scenarios/pod-three-seats.json --out <dir>`.
+- `MAX_MS=900000 node scripts/drive-aivai.mjs --seats 4 --personas jace,liliana,chandra --my-seat-persona nissa`
+  — the four-seat practice pod through the DEV-only `window.__chuckleSeatPod`
+  (0.9.1 3F): seats four presets, polls every seat from `turnOrder`, prints
+  standings at GAME OVER, and asserts the series plan's §11.4 criteria
+  (every seat kept and took a turn, an AI attacked an AI, a departed seat's
+  zones empty within one transition, no pass count above the live count, no
+  chat line for `ai2`/`ai3`). About 75 s at Table Speed instant.
 - `node scripts/coverage-diff.mjs before.json after.json` — per-card and
   per-ability regressions and gains between two `coverage-report --json`
   files; exits 1 on any regression.
