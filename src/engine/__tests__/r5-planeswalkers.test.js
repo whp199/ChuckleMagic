@@ -274,12 +274,19 @@ describe('R5 — the AI side', () => {
     expect(res.reason).toMatch(/declare attackers step/i);
   });
 
+  // Four-seat series, step 3B: the validator EMITS lowercase seat ids only
+  // (`'player'`, the human's seat), never the legacy capitalised token, because
+  // the mirror un-swaps a capitalised token only under the (player, ai) pair
+  // (plan §0.4 M6, graft 3). The degrade itself is unchanged: a bad id still
+  // becomes a legal attack on the sole opponent, now carried as
+  // `{ defender: 'player', walkerId: null }` beside `target`.
   it('degrades a bogus walker target into an attack on the player', () => {
     // A hallucinated id must not reject the attack outright — it becomes legal.
     const state = attackState({ aiBattlefield: [aiBear], playerBattlefield: [] });
     const res = validateAiAction(state, { type: 'DECLARE_ATTACK', cardId: 'ab1', target: 'not-a-walker' });
     expect(res.ok).toBe(true);
-    expect(res.action.target).toBe('Player');
+    expect(res.action.target).toBe('player');
+    expect(res.action).toMatchObject({ defender: 'player', walkerId: null });
   });
 
   it('will not let the AI target its OWN planeswalker', () => {
@@ -288,7 +295,8 @@ describe('R5 — the AI side', () => {
       playerBattlefield: []
     });
     const res = validateAiAction(state, { type: 'DECLARE_ATTACK', cardId: 'ab1', target: 'pw1' });
-    expect(res.action.target).toBe('Player');
+    expect(res.action.target).toBe('player');
+    expect(res.action.walkerId).toBeNull();
   });
 
   it('blocks a second loyalty activation in the same turn', () => {
