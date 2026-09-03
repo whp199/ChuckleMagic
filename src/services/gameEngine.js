@@ -131,7 +131,8 @@ const rotateToLead = (order, lead) => {
  * rotated so `firstSeat` sits at index 0 (a random first player is a
  * rotation — `turnNumber` counts rounds from that seat and never ticks
  * mid-round), and the first seat is the active player. `opponentId` falls
- * back to the `ai` seat's persona.
+ * back to the `ai` seat's persona in a pod of three or more (at two seats:
+ * `'jace'`, the fallback `initializeGame` has always written).
  *
  * TWO SEATS IS THE SPECIAL CASE: for a `player` + `ai` pod led by `player`
  * the output has EXACTLY the key set and values `initializeGame` has always
@@ -264,8 +265,11 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   // Which planeswalker the AI is playing as (0.6.1). Lives in gameState so
   // a resumed match faces the same opponent it was started against — the
   // save slot is the whole state, and nothing else survives a reload. In a
-  // pod it falls back to the `ai` seat's persona.
-  state.opponentId = opponentId || seatsObject.ai?.personaId || 'jace';
+  // POD (three seats or more) it falls back to the `ai` seat's persona; at
+  // two seats the fallback is `'jace'` as it has always been — the persona
+  // is NOT consulted, so `initializeGame(…, { seats: { ai: { personaId } } })`
+  // with no `opponentId` keeps its pre-series `'jace'` (pinned).
+  state.opponentId = opponentId || (n > 2 ? seatsObject.ai?.personaId : null) || 'jace';
   // 0.8.0 S2 — who sits where. A human at `player` and an AI at `ai` unless
   // the setup says otherwise (an AI in the player's seat is the AI-vs-AI
   // harness); one record per extra seat. Lives in gameState for the same

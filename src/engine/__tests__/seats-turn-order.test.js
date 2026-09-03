@@ -555,6 +555,30 @@ describe('2A — the untap step, the sweeps and the identity guards', () => {
     expect(moved.ai3Battlefield).toEqual([]);
     expect(moved.ai3Graveyard).toEqual([expect.objectContaining({ instanceId: 'ai3_bear', tapped: false, counters: 0, summoningSickness: true })]);
   });
+
+  it('a capitalised side token reads as the player\'s seat and an unknown token as the AI\'s — the seat vocabulary\'s reading, pinned', () => {
+    // 2A replaced `side === 'player' ? 'playerX' : 'aiX'` in `drawCards` and
+    // `moveCardBetweenZones` with `zoneKey(asSeat(side, 'ai'), 'X')` — the
+    // plan's one sanctioned pattern (§3). The old ternary routed a
+    // capitalised 'Player' to the AI's zones; `asSeat` reads it as the
+    // player's, the way every other reader of the legacy tokens does. No
+    // caller passes a capitalised token to either helper — this pin makes the
+    // reading a decision rather than an accident. An unknown token keeps the
+    // AI bias the ternary had.
+    const s = fourSeat({
+      playerLibrary: [card('player_l1', 'Mine')], aiLibrary: [card('ai_l1', 'Theirs')],
+      playerBattlefield: [card('player_bear', 'Bear')]
+    });
+    expect(drawCards(s, 'Player', 1).playerHand.map(c => c.name)).toEqual(['Mine']);
+    expect(drawCards(s, 'PLAYER', 1).playerHand.map(c => c.name)).toEqual(['Mine']);
+    expect(drawCards(s, 'AI', 1).aiHand.map(c => c.name)).toEqual(['Theirs']);
+    expect(drawCards(s, 'bogus', 1).aiHand.map(c => c.name)).toEqual(['Theirs']);
+    const moved = moveCardBetweenZones(s, 'player_bear', 'battlefield', 'graveyard', 'Player');
+    expect(moved.playerBattlefield).toEqual([]);
+    expect(moved.playerGraveyard.map(c => c.instanceId)).toEqual(['player_bear']);
+    // lowercase ids, the callers' spelling, unchanged
+    expect(moveCardBetweenZones(s, 'player_bear', 'battlefield', 'graveyard', 'player')).toEqual(moved);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -741,6 +765,38 @@ describe('2A — initializeGameFromSeats: a game seated from a pod', () => {
       expect(after.opponentId).toBe('jace');
       expect(after.seats).toEqual({ player: { kind: 'human', personaId: null }, ai: { kind: 'ai', personaId: null } });
       expect(after.logHistory).toEqual(['Game Started!', 'Both players draw 7 cards.']);
+    });
+
+    it('the ai seat\'s persona with NO opponentId: the adapter keeps jace, byte for byte (the verifier\'s corner)', () => {
+      // The pre-series `initializeGame` wrote `options.opponentId || 'jace'`
+      // and never read the seat records for it. The pod's persona fallback is
+      // therefore gated on three seats or more, so the adapter is
+      // byte-identical for EVERY input — including this one, which the app
+      // never sends (HomeScreen always passes `opponentId` = the ai seat's
+      // persona) and the two pins above did not cover.
+      const { before, after } = pinned([deck('P', 12), deck('A', 12), null, null, { seats: { ai: { personaId: 'liliana' } } }]);
+      expect(Object.keys(after)).toEqual(Object.keys(before));
+      expect(after).toEqual(before);
+      expect(after.opponentId).toBe('jace');
+      expect(after.seats).toEqual({ player: { kind: 'human', personaId: null }, ai: { kind: 'ai', personaId: 'liliana' } });
+    });
+
+    it('the AI-in-the-human-seat harness with NO opponentId: jace as well, byte for byte', () => {
+      const { before, after } = pinned([deck('P', 12), deck('A', 12), null, null,
+        { seats: { player: { kind: 'ai', personaId: 'vraska' }, ai: { kind: 'ai', personaId: 'liliana' } } }]);
+      expect(after).toEqual(before);
+      expect(after.opponentId).toBe('jace');
+      expect(after.seats).toEqual({ player: { kind: 'ai', personaId: 'vraska' }, ai: { kind: 'ai', personaId: 'liliana' } });
+    });
+
+    it('the persona fallback is the POD\'s: a two-seat pod led by ai keeps jace, a pod of four takes the ai seat\'s persona, an explicit opponentId wins', () => {
+      const withLiliana = (seats) => seats.map(e => (e.id === 'ai' ? { ...e, personaId: 'liliana' } : e));
+      const twoLedByAi = initializeGameFromSeats({ pod: { seats: withLiliana(podOf().seats.slice(0, 2)), firstSeat: 'ai' } });
+      expect(twoLedByAi.opponentId).toBe('jace');
+      expect(twoLedByAi.seats.ai.personaId).toBe('liliana');
+      const four = initializeGameFromSeats({ pod: { seats: withLiliana(podOf().seats) } });
+      expect(four.opponentId).toBe('liliana');
+      expect(initializeGameFromSeats({ pod: { seats: withLiliana(podOf().seats) }, opponentId: 'chandra' }).opponentId).toBe('chandra');
     });
 
     it('a two-seat pod led by ai carries its rotated seating — the one two-seat shape that needs turnOrder', () => {
