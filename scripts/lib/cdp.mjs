@@ -141,6 +141,34 @@ export const startMatch = async (cdp, { deckTimeoutMs = 120000 } = {}) => {
 };
 
 /**
+ * Seat a POD through the DEV-only programmatic entry HomeScreen installs
+ * (`window.__chuckleSeatPod`, four-seat series step 3F — plan §10.5, §0.4
+ * M5) — never through the home screen's DOM. `config` is the entry's
+ * argument: `{ seats: [{ id, kind, personaId, presetKey | decklist,
+ * startingLife }], firstSeat }`. The entry resolves every seat's deck
+ * through the home screen's one fetch path and calls `onStart`; this waits
+ * for it (the promise is parked on `window` so a slow deck resolution never
+ * trips CDP's evaluate timeout), then for Tabletop's DEV state mirror.
+ * Returns `{ seated, seats }`: the entry's answer (`{ ok, seats, firstSeat }`)
+ * and the seat records the game started with.
+ */
+export const seatPod = async (cdp, config, { deckTimeoutMs = 300000 } = {}) => {
+  await cdp.until(`return typeof window.__chuckleSeatPod === 'function';`, 30000,
+    'the programmatic seat entry window.__chuckleSeatPod (is this the DEV build?)');
+  await cdp.evaluate(`window.__chuckleSeatPodResult = null;
+    window.__chuckleSeatPod(${JSON.stringify(config)}).then(
+      v => { window.__chuckleSeatPodResult = { ok: true, value: v }; },
+      e => { window.__chuckleSeatPodResult = { ok: false, error: String((e && e.message) || e) }; });
+    return true;`);
+  await cdp.until(`return !!window.__chuckleSeatPodResult;`, deckTimeoutMs, 'the pod\'s decks to resolve');
+  const result = await cdp.evaluate(`return window.__chuckleSeatPodResult;`);
+  if (!result.ok) throw new Error(`__chuckleSeatPod refused the pod: ${result.error}`);
+  await cdp.until(`return !!window.__chuckle?.state;`, 30000, 'the game state (is this the DEV build?)');
+  const seats = await cdp.evaluate(`return window.__chuckle.state.seats || null;`);
+  return { seated: result.value, seats };
+};
+
+/**
  * Instance ids are minted per session — `generateInstanceId` (gameEngine.js)
  * is timestamp + counter + random: `player_<ts><n>_<rand>`, `token_…`,
  * `stack_…`, `ai_cmd_…` — and a few log lines print one ("Targeting spell
@@ -157,10 +185,13 @@ export const normalizeIds = (text) => String(text || '')
  *   - React's useId tokens (`:r1:` / `«r1»`) → `RID`
  *   - inline transition / animation declarations (mid-flight values)
  *   - blob: URLs
+ *   - vite's HMR cache-buster on the entry script (`/src/main.jsx?t=…`,
+ *     stamped after any edit while the dev server runs — 3F)
  */
 export const normalizeDom = (html) => normalizeIds(html)
   .replace(/«r[0-9a-z]+»/g, 'RID')
   .replace(/:r[0-9a-z]+:/g, 'RID')
+  .replace(/(src="\/src\/main\.jsx)\?t=\d+"/g, '$1"')
   .replace(/\b(transition|animation|transition-delay|animation-delay|transition-duration|animation-duration)\s*:[^;"]*;?\s*/g, '')
   .replace(/blob:[a-z]+:\/\/[^"'\s)]+/g, 'blob:URL');
 
