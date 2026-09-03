@@ -620,7 +620,7 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
     expect(log(s)).toMatch(/"Contagion": proliferate — "Cursed" \(-1\/-1\), "Walker" \(\+1\/\+1\)\./);
   });
 
-  it("PROLIFERATE for ai2 at four seats reads its own field and, until 3E, the one next opponent's", () => {
+  it("PROLIFERATE for ai2 at four seats reads its own field and EVERY live opponent's", () => {
     const own = creature('ai2_c', 'ai2', 'Mine', { counters: { '+1/+1': 1 } });
     // 3/3s, so a second -1/-1 counter leaves a 1/1 for the SBA to keep.
     const next = creature('ai3_c', 'ai3', 'Next', { counters: { '-1/-1': 1 }, power: '3', toughness: '3' });
@@ -630,7 +630,9 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
     expect(s.pendingCardPick).toBeUndefined();
     expect(s.ai2Battlefield[0].counters).toEqual({ '+1/+1': 2 });
     expect(s.ai3Battlefield[0].counters).toEqual({ '-1/-1': 2 });
-    expect(s.playerBattlefield[0].counters).toEqual({ '-1/-1': 1 });   // wave-3 3E widens this to every opponent
+    // Wave-3 3E: "their" permanents are every live opponent's (the wave-1 pin
+    // read the one next opponent's and said 3E would widen it).
+    expect(s.playerBattlefield[0].counters).toEqual({ '-1/-1': 2 });
   });
 
   it("Forbidden Orchard's Spirit still goes to the one opponent at N=2, with the old log line", () => {
@@ -802,13 +804,21 @@ describe('1A — an eliminated seat (ai3 has left the game)', () => {
     expect(s.ai3Battlefield[0].counters).toEqual({ '-1/-1': 1 });
   });
 
-  it('Forbidden Orchard tapped by ai2 hands the Spirit to the next live opponent, never the departed seat', () => {
+  it('Forbidden Orchard tapped by ai2 hands the Spirit to a live opponent of its choosing, never the departed seat', () => {
+    // Wave-3 3E: an AI payer's "target opponent" is `chooseOpponent`'s pick
+    // among the LIVE opponents (the wave-1 pin read the next live seat in turn
+    // order). Both live opponents sit at 40 here, so the policy's own
+    // tie-breaks decide between them — what this pins is that the Spirit lands
+    // on exactly one LIVE opponent's field, never on the departed seat's, and
+    // that the log names that seat.
     const plan = [{ instanceId: 'ai2_orch', name: 'Forbidden Orchard', riders: [{ kind: 'opponentToken', text: '1/1 colorless Spirit creature token' }] }];
     const s = applyTapPlanSacrifices(eliminated(), plan, 'ai2', {});
-    expect(s.playerBattlefield).toHaveLength(1);
-    expect(s.playerBattlefield[0]).toMatchObject({ owner: 'player', isToken: true });
+    const landed = ['player', 'ai'].filter(seat => s[`${seat}Battlefield`].length === 1);
+    expect(landed).toHaveLength(1);
+    expect(s[`${landed[0]}Battlefield`][0]).toMatchObject({ owner: landed[0], isToken: true });
     expect(s.ai3Battlefield).toEqual([]);
-    expect(s.logHistory[0]).toBe('[Mana] "Forbidden Orchard": PLAYER creates a Spirit Token.');
+    expect(s.pendingPlayerChoice).toBeUndefined();
+    expect(s.logHistory[0]).toBe(`[Mana] "Forbidden Orchard": ${landed[0].toUpperCase()} creates a Spirit Token.`);
   });
 
   it('LOSE_GAME by ai2 makes ai2 leave the game while the two other live seats play on', () => {

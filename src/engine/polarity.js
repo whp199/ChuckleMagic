@@ -22,6 +22,15 @@
 // `target` across all 760 cached cards was enumerated; the shapes that can
 // reach a spec are exactly the ones below. That is what makes this an IR
 // classifier rather than another closed prose list like `DETRIMENTAL_AURA`.
+//
+// Wave-3 3E (§0.4 M17) — `aimSeats(spec, effects, controller, state)` is the
+// N-seat form: LIVE seats in the aim order, the opponents ranked by
+// `chooseOpponent` (the largest board first for harm — the `wipe` family).
+// `aimOrder` stays the two-seat preference every existing pin reads, and
+// `aimFieldKeys` is a thin wrapper over `aimSeats` returning battlefield keys.
+
+import { opponentsOf, zoneKey } from './seats';
+import { chooseOpponent } from './threat';
 
 export const POLARITY = Object.freeze({ GIFT: 'gift', HARM: 'harm', UNKNOWN: 'unknown' });
 
@@ -82,21 +91,36 @@ export const aimedPolarity = (effects) => {
 };
 
 /**
- * The battlefields to consider, best first. Never fewer than the caller had
- * before — see the header. A caller with no veto behind it should take only
- * the FIRST entry and say so.
+ * The LIVE seats to consider, best first — the N-seat form of `aimOrder`.
+ * Never fewer than the caller had before — see the header. The opponents come
+ * in `chooseOpponent`'s order for a wipe-shaped purpose (the largest board
+ * first); at one opponent that opponent, with the policy never consulted, so
+ * a two-seat state (seated or not) reads exactly `aimOrder`. Printed
+ * restrictions are RULES and outrank the preference entirely. A caller with
+ * no veto behind it should take only the FIRST entry and say so.
  */
-export const aimOrder = (spec, effects, controller) => {
-  const opponent = controller === 'player' ? 'ai' : 'player';
-  // Printed restrictions are RULES and outrank the preference entirely.
-  if (spec?.opponentOnly) return [opponent];
+export const aimSeats = (spec, effects, controller, state = null) => {
+  const opponents = opponentsOf(state, controller);
+  const ranked = opponents.length > 1
+    ? (() => {
+      const first = chooseOpponent(state, controller, { purpose: 'wipe', candidates: opponents });
+      return first ? [first, ...opponents.filter(s => s !== first)] : opponents;
+    })()
+    : opponents;
+  if (spec?.opponentOnly) return ranked;
   if (spec?.ownSideOnly) return [controller];
   return aimedPolarity(effects) === POLARITY.GIFT
-    ? [controller, opponent]
-    : [opponent, controller];
+    ? [controller, ...ranked]
+    : [...ranked, controller];
 };
 
-/** `aimOrder` as battlefield state keys, in the same order. */
-export const aimFieldKeys = (spec, effects, controller) =>
-  aimOrder(spec, effects, controller)
-    .map(side => (side === 'player' ? 'playerBattlefield' : 'aiBattlefield'));
+/**
+ * The battlefields to consider, best first — the two-seat preference (the
+ * one opponent is the other side of the pair). Kept for its pins and its
+ * state-less callers; `aimSeats` is the same answer over a table.
+ */
+export const aimOrder = (spec, effects, controller) => aimSeats(spec, effects, controller, null);
+
+/** `aimSeats` as battlefield state keys, in the same order. */
+export const aimFieldKeys = (spec, effects, controller, state = null) =>
+  aimSeats(spec, effects, controller, state).map(seat => zoneKey(seat, 'Battlefield'));

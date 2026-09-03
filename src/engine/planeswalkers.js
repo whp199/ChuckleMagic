@@ -101,7 +101,12 @@ export const markLoyaltyActivated = (card) => ({ ...card, loyaltyActivatedThisTu
 export const clearLoyaltyActivations = (battlefield) =>
   (battlefield || []).map(c => c.loyaltyActivatedThisTurn ? { ...c, loyaltyActivatedThisTurn: false } : c);
 
-/** Planeswalkers a side controls — the legal attack targets for the opponent. */
+/**
+ * Planeswalkers a seat controls — the legal attack targets for every OTHER
+ * seat's attackers. A caller with several opponents asks once per opponent's
+ * battlefield (the attack modal's rows, `chooseOpponent`'s walker budget);
+ * the walker's controller is the seat the attack is aimed at (wave-3 3E).
+ */
 export const planeswalkersOn = (battlefield) => (battlefield || []).filter(isPlaneswalker);
 
 /**

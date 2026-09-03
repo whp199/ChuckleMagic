@@ -730,6 +730,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      and the compiled rung serves every printing of the
       //                      sentence; a model naming it would be turning any
       //                      permanent into any other, permanently.
+      //   CHOOSE_PLAYER      added by the four-seat series (wave 3, 3E) as the
+      //                      compiler's "a player must be chosen" carrier: it
+      //                      opens a player REQUEST (LOOK_TOP's reasoning) and
+      //                      carries a resumer key the engine registers, which
+      //                      no model can name.
       //   COPY_SPELL         added by 0.8.4 S16 for Dualcaster Mage, Reflections
       //                      of Littjara, Twincast and Narset's Reversal. The
       //                      copy rung in resolution.js serves every printing

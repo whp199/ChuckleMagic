@@ -24,15 +24,15 @@
     "capitalised": 0
   },
   "src/engine/auras.js": {
-    "ternaries": 1,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/effects.js": {
-    "ternaries": 3,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/mutations.js": {
-    "ternaries": 2,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/ownership.js": {
@@ -40,7 +40,7 @@
     "capitalised": 0
   },
   "src/engine/polarity.js": {
-    "ternaries": 3,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/priorityCore.js": {
@@ -48,7 +48,7 @@
     "capitalised": 0
   },
   "src/engine/resolution.js": {
-    "ternaries": 38,
+    "ternaries": 8,
     "capitalised": 0
   },
   "src/engine/seats.js": {
@@ -72,7 +72,7 @@
     "capitalised": 2
   },
   "src/services/triggers.js": {
-    "ternaries": 2,
+    "ternaries": 0,
     "capitalised": 0
   }
 }
