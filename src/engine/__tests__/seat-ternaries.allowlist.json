@@ -64,12 +64,12 @@
     "capitalised": 0
   },
   "src/services/dummyAi.js": {
-    "ternaries": 1,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/services/gemini.js": {
-    "ternaries": 3,
-    "capitalised": 2
+    "ternaries": 0,
+    "capitalised": 0
   },
   "src/services/triggers.js": {
     "ternaries": 2,

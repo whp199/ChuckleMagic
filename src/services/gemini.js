@@ -10,8 +10,15 @@ import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics } from '../engine/statics';
 import { record } from './debugLog';
-import { getOpponent } from './opponents';
+import { getOpponent, personaKnobs } from './opponents';
 import { personaPromptOf } from './personas';
+// 3C (the four-seat series, plan §8.2) — the prompts seat every opponent.
+// The actor builder runs on the acting seat's VIEW (in which that seat IS
+// `ai`); the judge and the enactor run on the real state. Every new section,
+// label and line a pod adds is emitted only when more than one opponent is
+// live, so the two-seat prompts are byte-identical (seats-prompts pins them).
+import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman, seatPersonaId } from '../engine/seats';
+import { chooseOpponent, threatScores } from '../engine/threat';
 
 // 0.7.12 Z4 — what the three LLM rungs can SEE about a permanent's counters and
 // its real power and toughness. Both were wrong, at all three prompt builders.
@@ -52,6 +59,31 @@ const statNote = (c, staticsMap = null) => {
   return `${printed} (currently ${eff.power}/${eff.toughness})`;
 };
 
+// 3C — the seat labels the three builders print. `Player` and `AI` are the
+// two tokens every 0.8.x prompt carried; any other seat is its log token
+// (`AI2`), the same word the game log and `swapLogLine` use for it.
+const SEAT_LABEL = Object.freeze({ player: 'Player', ai: 'AI' });
+const seatLabel = (seat) => SEAT_LABEL[seat] || labelFor(seat);
+
+// The display order of the judge's and the enactor's per-seat sections —
+// player, ai, ai2, ai3, or the AI first where today's enactor text puts it
+// first — so the two-seat text keeps its order whatever `turnOrder` says.
+const SEAT_RANK = Object.freeze({ player: 0, ai: 1 });
+const seatRank = (seat) => (seat in SEAT_RANK ? SEAT_RANK[seat] : 1 + (Number(String(seat).slice(2)) || 0));
+const playerFirst = (seats) => [...seats].sort((a, b) => seatRank(a) - seatRank(b));
+const aiFirst = (seats) => [...seats].sort((a, b) => (a === 'ai' ? -1 : b === 'ai' ? 1 : seatRank(a) - seatRank(b)));
+
+// The name the actor prompt gives a seat: the human's chair by its seat, an
+// AI seat by its persona's short name, a seat with no persona by its log
+// token. `getOpponent` falls back to the default persona for an unknown id,
+// which must not name a stranger's seat after it — hence the id check.
+const seatShortOf = (state, seat) => {
+  if (seatIsHuman(state, seat)) return 'Player';
+  const personaId = seatPersonaId(state, seat);
+  const persona = personaId ? getOpponent(personaId) : null;
+  return persona && persona.id === personaId ? persona.short : labelFor(seat);
+};
+
 
 /**
  * Builds the comprehensive prompt detailing the current game state and instructions
@@ -67,9 +99,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
     aiCommandZone,
     playerCommandZone,
     aiGraveyard,
-    playerGraveyard,
     aiExile,
-    playerExile,
     currentPhase,
     activePlayer,
     stack,
@@ -77,14 +107,40 @@ export const compileGameStatePrompt = (gameState, personality) => {
     hasPlayedLandThisTurn
   } = gameState;
 
-  // 0.7.12 Z4 — one statics map over BOTH battlefields, so `statNote` can show
+  // 0.7.12 Z4 — one statics map over EVERY battlefield, so `statNote` can show
   // the P/T an anthem is actually granting. The mana-source block below builds
   // its own AI-only map for a different question (granted haste); this one has
-  // to see the player's side too, because the prompt lists it.
-  const boardStatics = computeStatics({
-    playerBattlefield: playerBattlefield || [],
-    aiBattlefield: aiBattlefield || []
-  });
+  // to see the other seats too, because the prompt lists them. 3C: the view
+  // itself, so a third seat's board is in the map.
+  const boardStatics = computeStatics(gameState);
+
+  // 3C — the live opponents in turn order after the acting seat, and the
+  // threat policy's view of them. `legacy` is the two-seat prompt: the sole
+  // live opponent is the `player` seat, and every section below renders the
+  // exact text a 0.8.x game rendered (pinned byte for byte by seats-prompts).
+  // Everything a pod adds — persona-labelled sections, seat ids, every seat's
+  // life, the suggested target — is emitted only outside `legacy`.
+  const opponents = opponentsOf(gameState, 'ai');
+  const legacy = opponents.length === 1 && opponents[0] === 'player';
+  const knobs = personaKnobs(getOpponent(personality));
+  const rows = legacy ? [] : threatScores(gameState, 'ai', { purpose: 'damage', staticsMap: boardStatics, knobs });
+  const rowOf = (seat) => rows.find(r => r.seat === seat) || {};
+  const seatTag = (seat) => `${seatShortOf(gameState, seat)} (seat "${seat}")`;
+  const seatIdList = opponents.map(s => `"${s}"`).join(', ');
+  const zoneOf = (seat, suffix) => gameState[zoneKey(seat, suffix)] || [];
+  // The policy's suggestion, printed as advice the model may override.
+  const suggested = legacy ? null : chooseOpponent(gameState, 'ai', { purpose: 'damage', staticsMap: boardStatics, knobs });
+  const suggestionReason = (() => {
+    if (!suggested) return '';
+    const row = rowOf(suggested);
+    const reasons = [rows.every(r => r.life >= row.life) ? `lowest life, ${row.life}` : `life ${row.life}`];
+    if (row.cmdFromMe > 0) reasons.push(`${row.cmdFromMe} commander damage from you`);
+    if (row.attackedMe) reasons.push('attacked you last');
+    if (row.leader) reasons.push('leads the table');
+    return reasons.join('; ');
+  })();
+  let activeLabel = 'YOU (AI)';
+  if (activePlayer !== 'ai') activeLabel = legacy ? 'OPPONENT (Player)' : `OPPONENT (${seatShortOf(gameState, activePlayer)}, seat "${activePlayer}")`;
 
   // Format Helper: list cards in a zone
   const formatZone = (cards, hideOracle = false) => {
@@ -129,7 +185,9 @@ export const compileGameStatePrompt = (gameState, personality) => {
   const personalityPrompt = getPersonalityPrompt(personality);
 
   return `
-You are playing Magic: The Gathering (Commander format) against a human player. 
+${legacy
+    ? 'You are playing Magic: The Gathering (Commander format) against a human player. '
+    : `You are playing Magic: The Gathering (Commander format) at a ${liveSeats(gameState).length}-player table against ${opponents.map(s => (seatIsHuman(gameState, s) ? `a human player (seat "${s}")` : seatTag(s))).join(', ')}. Every other seat is your opponent; each of them can attack you and any of the others, and the last seat standing wins.`}
 ${personalityPrompt}
 
 Your objective is to play your cards strategically, manage your mana correctly, execute legal moves, and win the match!
@@ -137,7 +195,7 @@ Your objective is to play your cards strategically, manage your mana correctly, 
 =========================
 CURRENT GAME STATE
 =========================
-Active Player: ${activePlayer === 'ai' ? 'YOU (AI)' : 'OPPONENT (Player)'}
+Active Player: ${activeLabel}
 Current Phase: ${currentPhase.toUpperCase()}
 Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
 
@@ -146,7 +204,11 @@ ${formatStack(stack)}
 
 -- LIFE TOTALS --
 Your Life (AI): ${aiLife} HP
-Player Life: ${playerLife} HP
+${legacy
+    ? `Player Life: ${playerLife} HP`
+    : opponents.map(s => `${seatTag(s)} Life: ${gameState[zoneKey(s, 'Life')]} HP`).join('\n')}${suggested
+    ? `\nSuggested target this turn: ${suggested} (${suggestionReason}) — the threat policy's advice; you may attack or target whom you like.`
+    : ''}
 
 -- YOUR MANA POOL (AI) --
 White: ${aiManaPool.W} | Blue: ${aiManaPool.U} | Black: ${aiManaPool.B} | Red: ${aiManaPool.R} | Green: ${aiManaPool.G} | Colorless: ${aiManaPool.C}
@@ -245,7 +307,8 @@ ${(() => {
   // Listed separately because they are NOT in hand: the model must name
   // their ids to cast them, and the validator re-derives the permission.
   // 0.7.21 ZJ — and the AI's own graveyard, for a card Emry's window stamped.
-  const castable = [...(gameState.aiExile || []), ...(gameState.playerExile || []), ...(gameState.aiGraveyard || [])]
+  // 3C — and every live opponent's exile, not only the one across the table.
+  const castable = [...(gameState.aiExile || []), ...opponents.flatMap(s => zoneOf(s, 'Exile')), ...(gameState.aiGraveyard || [])]
     .filter(c => c.castPermission?.by === 'ai');
   if (castable.length === 0) return '';
   return `
@@ -280,29 +343,34 @@ ${formatZone([top], false)}${playable ? '\nIt is a land you may PLAY_LAND from t
 -- YOUR BATTLEFIELD (AI) --
 ${formatZone(aiBattlefield, false)}
 
--- PLAYER BATTLEFIELD (Opponent) --
-${formatZone(playerBattlefield, false)}
+${legacy
+    ? `-- PLAYER BATTLEFIELD (Opponent) --\n${formatZone(playerBattlefield, false)}`
+    : opponents.map(s =>
+      `-- ${seatShortOf(gameState, s).toUpperCase()} BATTLEFIELD (${seatIsHuman(gameState, s) ? 'the human player' : 'opponent'}, seat "${s}", life ${rowOf(s).life}, cmdr dmg from you ${rowOf(s).cmdFromMe || 0}, hand ${rowOf(s).hand || 0}) --\n${formatZone(zoneOf(s, 'Battlefield'), false)}`
+    ).join('\n\n')}
 
 -- OPPONENT PLANESWALKERS (attackable) --
 ${(() => {
-    const walkers = (playerBattlefield || []).filter(isPlaneswalker);
+    const walkers = opponents.flatMap(s => zoneOf(s, 'Battlefield').filter(isPlaneswalker).map(w => ({ w, s })));
     if (walkers.length === 0) return 'None.';
-    return walkers.map(w =>
-      `[ID: ${w.instanceId}] "${w.name}" — ${loyaltyOf(w)} loyalty. Attack it with DECLARE_ATTACK target: "${w.instanceId}".`
+    return walkers.map(({ w, s }) =>
+      `[ID: ${w.instanceId}] "${w.name}" — ${loyaltyOf(w)} loyalty${legacy ? '' : `, controlled by ${seatTag(s)}`}. Attack it with DECLARE_ATTACK target: "${w.instanceId}".`
     ).join('\n');
   })()}
 
--- COMMAND ZONE (Player) --
-Commander: "${playerCommandZone.commander?.name || 'None'}"
-Times Cast: ${playerCommandZone.taxCount}
+${legacy
+    ? `-- COMMAND ZONE (Player) --\nCommander: "${playerCommandZone.commander?.name || 'None'}"\nTimes Cast: ${playerCommandZone.taxCount}`
+    : opponents.map(s =>
+      `-- COMMAND ZONE (${seatTag(s)}) --\nCommander: "${gameState[zoneKey(s, 'CommandZone')]?.commander?.name || 'None'}"\nTimes Cast: ${gameState[zoneKey(s, 'CommandZone')]?.taxCount ?? 0}`
+    ).join('\n\n')}
 
 -- GRAVEYARDS --
 Your Graveyard (AI): ${aiGraveyard.map(c => c.name).join(', ') || 'Empty'}
-Player Graveyard: ${playerGraveyard.map(c => c.name).join(', ') || 'Empty'}
+${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Graveyard: ${zoneOf(s, 'Graveyard').map(c => c.name).join(', ') || 'Empty'}`).join('\n')}
 
 -- EXILE ZONE --
 Your Exile: ${aiExile.map(c => c.name).join(', ') || 'Empty'}
-Player Exile: ${playerExile.map(c => c.name).join(', ') || 'Empty'}
+${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exile').map(c => c.name).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
 ${logHistory.slice(-5).join('\n') || 'No actions recorded yet.'}
@@ -325,8 +393,11 @@ To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your 
    - When countering a spell, you MUST specify \`targetCardId\` as the instance ID of the card currently on the Stack that you want to counter, e.g.: \`{"type": "CAST_SPELL", "cardId": "your_counterspell_id", "payMana": {"U": 2}, "targetCardId": "player_spell_stack_id"}\`.
    - **Modal spells** ("Choose one —", "Choose one or more —"): pass \`chosenModes\` as the 0-based indices of the bullet modes you pick, and \`targetCardIds\` as one battlefield instance ID per chosen mode that says "target", in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: \`{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}\`. Illegal mode counts or targets are rejected outright, so match each target to its mode's type — and each target must be a DIFFERENT permanent (the same permanent can't be chosen for two modes). Do not also set \`targetCardId\` on a modal cast.
 3. **Attacking**: During the DECLARE ATTACKERS step on your turn, you can declare attackers by tapping untapped creatures you control. Creatures suffer summoning sickness and cannot attack the turn they are cast unless they have Haste.
-   - Set \`target\` to "Player" to attack the opponent's life total, or to the instance ID of one of THEIR planeswalkers to attack that walker instead. Damage dealt to a planeswalker removes that much loyalty; at 0 loyalty it is destroyed. A walker left alone will keep generating value every turn, so weigh killing it against pushing damage.
-   - Any \`target\` that isn't "Player" and isn't one of their planeswalkers is treated as an attack on the player.
+${legacy
+    ? `   - Set \`target\` to "Player" to attack the opponent's life total, or to the instance ID of one of THEIR planeswalkers to attack that walker instead. Damage dealt to a planeswalker removes that much loyalty; at 0 loyalty it is destroyed. A walker left alone will keep generating value every turn, so weigh killing it against pushing damage.
+   - Any \`target\` that isn't "Player" and isn't one of their planeswalkers is treated as an attack on the player.`
+    : `   - Each attacking creature attacks ONE opponent or ONE planeswalker; you may split your attackers across opponents. Set \`target\` to the seat id of the opponent whose life total it attacks (${seatIdList}; "Player" also means the human's seat), or to the instance ID of one of an opponent's planeswalkers to attack that walker instead. Damage dealt to a planeswalker removes that much loyalty; at 0 loyalty it is destroyed. A walker left alone will keep generating value every turn, so weigh killing it against pushing damage.
+   - A \`target\` that is neither a seat id nor an opponent's planeswalker is aimed by the engine's own threat policy.`}
 4. **Counters**: You can place +1/+1 counters or charge counters on cards if an ability instructs you to.
 5. **Activated Abilities**: Permanents you control may have activated abilities — mana sinks, sacrifice outlets, pump effects, equip costs, tap-to-draw engines. The section "YOUR ACTIVATABLE ABILITIES" above lists every one you can legally use right now, each with an \`abilityId\` and its real cost. Use them: a board full of unused abilities is a wasted turn.
    - You MUST pass the exact \`abilityId\` from that list. You cannot invent an ability, a cost, or an effect — the engine re-reads the ability from the card's own oracle text and will reject anything that doesn't match.
@@ -380,7 +451,9 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
     {
       "type": "DECLARE_ATTACK",
       "cardId": "instance_id_of_creature",
-      "target": "Player" // or the instance ID of one of the opponent's planeswalkers
+      "target": ${legacy
+    ? '"Player" // or the instance ID of one of the opponent\'s planeswalkers'
+    : `"${opponents[0]}" // a seat id (${seatIdList}) or the instance ID of one of an opponent's planeswalkers`}
     },
     {
       "type": "MOVE_ZONE",
@@ -391,7 +464,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
     },
     {
       "type": "CHANGE_LIFE",
-      "target": "Player", // "AI" or "Player"
+      "target": ${legacy ? '"Player", // "AI" or "Player"' : `"${opponents[0]}", // a seat id: "ai" (you), ${seatIdList}`}
       "amount": -3 // negative for damage, positive for lifegain
     },
     {
@@ -644,20 +717,29 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
  */
 const callLlmForJson = async (apiKey, prompt, opts = {}) => {
   const purpose = opts.purpose || 'unknown';
+  // 3C — which seat asked, and as whom. Every query function threads its
+  // `options.seat`/`options.persona` here (the actor's persona defaults to
+  // the personality it was called with), so a pod's capture can be read per
+  // seat; a call with no seat (the judge, a caller that predates the
+  // argument) records null rather than guessing.
+  const seat = opts.seat ?? null;
+  const persona = opts.persona ?? null;
   const startedAt = Date.now();
   record('ai-request', {
     purpose,
     provider: getAiConfig()?.provider,
     model: getActiveModel(),
     promptChars: prompt.length,
-    prompt
+    prompt,
+    seat,
+    persona
   });
   try {
     const parsed = await callLlmRaw(apiKey, prompt, opts);
-    record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed });
+    record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed, seat, persona });
     return parsed;
   } catch (err) {
-    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message });
+    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona });
     throw err;
   }
 };
@@ -731,11 +813,16 @@ export const RESPONSE_ACTION_TYPES = new Set([
  * with actions filtered to what is legal at instant speed. An empty actions
  * array means "no response" — the caller passes priority.
  */
-export const queryAiResponse = async (apiKey, gameState, personality) => {
+// 3C — the fourth argument `options = { seat, persona, responsePolicy }`
+// (plan §0.4 M12, Appendix C) on every query function: `seat` is the REAL
+// seat the view was taken for and `persona` the id it plays as — both go on
+// the debug record; `responsePolicy` is accepted and unused here (4C reads
+// it). Every call that predates the argument behaves exactly as before.
+export const queryAiResponse = async (apiKey, gameState, personality, options = {}) => {
   if (getAiConfig()?.provider === 'practice') {
     return generateDummyResponse(gameState);
   }
-  const res = await queryGeminiAi(apiKey, gameState, personality);
+  const res = await queryGeminiAi(apiKey, gameState, personality, options);
   return {
     ...res,
     actions: (res.actions || []).filter(a => a && RESPONSE_ACTION_TYPES.has(a.type))
@@ -746,7 +833,7 @@ export const queryAiResponse = async (apiKey, gameState, personality) => {
  * Calls the active AI backend (Gemini or OpenAI-Compatible) with the compiled prompt.
  * Always returns a usable actor object — falls back to PASS_PHASE on any failure.
  */
-export const queryGeminiAi = async (apiKey, gameState, personality) => {
+export const queryGeminiAi = async (apiKey, gameState, personality, options = {}) => {
   // Practice Mode: the built-in scripted opponent, zero network
   if (getAiConfig()?.provider === 'practice') {
     return generateDummyActions(gameState);
@@ -756,7 +843,8 @@ export const queryGeminiAi = async (apiKey, gameState, personality) => {
   try {
     const parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are playing Magic: The Gathering Commander tabletop against a human player. Return strictly valid JSON conforming exactly to the requested MtG format instruction.',
-      temperature: 0.7, purpose: 'actor'
+      temperature: 0.7, purpose: 'actor',
+      seat: options.seat, persona: options.persona ?? personality
     });
 
     // Schema check: actions must be an array of known types; unknown ones are dropped
@@ -813,26 +901,29 @@ export const queryGeminiAi = async (apiKey, gameState, personality) => {
  * Builds the comprehensive rules and battlefield context prompt for the AI Judge
  */
 export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
+  const state = gameState || {};
   const {
-    aiBattlefield = [],
-    playerBattlefield = [],
-    aiLife = 40,
-    playerLife = 40,
-    aiGraveyard = [],
-    playerGraveyard = [],
     currentPhase = 'main1',
     activePlayer = 'player',
     stack = []
-  } = gameState || {};
+  } = state;
+
+  // 3C — every live seat, the human's chair first, then ai, ai2, ai3: the
+  // two-seat text in its old order whatever `turnOrder` says, and one section
+  // per extra seat in a pod. A seat's missing zone reads as empty and a
+  // missing life as 40, as the destructured defaults did.
+  const shown = playerFirst(liveSeats(state));
+  const zone = (seat, suffix) => state[zoneKey(seat, suffix)] || [];
+  const lifeOf = (seat) => state[zoneKey(seat, 'Life')] ?? 40;
+  const legacy = seatsOf(state).length === 2;
+  const aiSeats = shown.filter(s => !seatIsHuman(state, s)).length;
 
   // 0.7.13 — the statics map, which 0.7.12 Z4 gave the ACTOR builder and left
   // off the other two. Without it `statNote` folds counters and until-end-of-turn
   // buffs but not the anthem or Equipment delta, so under a lord — or beside an
   // animated manland — this prompt prints a number the engine disagrees with.
-  const boardStatics = computeStatics({
-    playerBattlefield: playerBattlefield || [],
-    aiBattlefield: aiBattlefield || []
-  });
+  // 3C: the whole state, so a third seat's board is in the map.
+  const boardStatics = computeStatics(state);
 
   // Format Helper: list cards in a zone
   const formatZone = (cards) => {
@@ -860,7 +951,7 @@ export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
   };
 
   return `
-You are a highly skilled, certified Level 3 Magic: The Gathering Tournament Rules Judge officiating a Commander match between a Human Player and a Strategic AI Opponent.
+You are a highly skilled, certified Level 3 Magic: The Gathering Tournament Rules Judge officiating a Commander match between ${legacy ? 'a Human Player and a Strategic AI Opponent' : `a Human Player and ${aiSeats} Strategic AI Opponents (seats ${shown.map(s => `"${s}"`).join(', ')}; the seat labels below are the game log's)`}.
 
 Your job is to:
 1. Impartially review the current battlefield state and the recent game log entries.
@@ -872,23 +963,18 @@ Your job is to:
 =========================
 CURRENT BATTLEFIELD STATE
 =========================
-Active Player: ${activePlayer === 'ai' ? 'AI' : 'Player'}
+Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
 Current Phase: ${currentPhase.toUpperCase()}
 Stack (top resolving first):
 ${formatStack(stack)}
 
 -- LIFE TOTALS --
-Player Life: ${playerLife} HP | AI Life: ${aiLife} HP
+${shown.map(s => `${seatLabel(s)} Life: ${lifeOf(s)} HP`).join(' | ')}
 
--- PLAYER BATTLEFIELD --
-${formatZone(playerBattlefield)}
-
--- AI BATTLEFIELD --
-${formatZone(aiBattlefield)}
+${shown.map(s => `-- ${labelFor(s)} BATTLEFIELD --\n${formatZone(zone(s, 'Battlefield'))}`).join('\n\n')}
 
 -- GRAVEYARDS --
-Player Graveyard: ${playerGraveyard.map(c => c.name).join(', ') || 'Empty'}
-AI Graveyard: ${aiGraveyard.map(c => c.name).join(', ') || 'Empty'}
+${shown.map(s => `${seatLabel(s)} Graveyard: ${zone(s, 'Graveyard').map(c => c.name).join(', ') || 'Empty'}`).join('\n')}
 
 =========================
 RECENT GAME ACTIONS LOG
@@ -970,35 +1056,37 @@ export const queryAiJudge = async (apiKey, gameState, recentLogs, playerQuestion
  */
 export const compileEnactResolutionPrompt = (gameState, stackItem) => {
   const {
-    aiHand,
-    aiBattlefield,
-    playerBattlefield,
-    aiLife,
-    playerLife,
-    aiGraveyard,
-    playerGraveyard,
-    aiExile,
-    playerExile,
     currentPhase,
     activePlayer,
     stack,
-    logHistory,
-    playerLibrary,
-    aiLibrary
+    logHistory
   } = gameState;
 
   const card = stackItem.card;
   const controller = stackItem.controller;
   const targetCardId = stackItem.targetCardId;
 
+  // 3C — the seats. Every zone lookup and every section walks them: the
+  // target search over every seat's zones (an eliminated seat's are empty
+  // after the sweep), the board sections over the LIVE seats — the AI first,
+  // then the player, then ai2, ai3, which is today's order at two seats
+  // whatever `turnOrder` says — and the mutation schema listing the live
+  // seat ids verbatim, `player|ai` at two seats.
+  const zone = (seat, suffix) => gameState[zoneKey(seat, suffix)] || [];
+  const everySeat = playerFirst(seatsOf(gameState));
+  const shown = aiFirst(liveSeats(gameState));
+  const ids = playerFirst(liveSeats(gameState));
+  const legacy = seatsOf(gameState).length === 2;
+  const idList = ids.join('|');
+  const sideList = legacy ? 'player|ai|both' : `${idList}|all`;
+  const zoneList = ['Graveyard', 'Hand', 'Battlefield', 'Exile'].flatMap(suffix => ids.map(s => `${s}${suffix}`)).join('|');
+
   // 0.7.13 — the statics map, which 0.7.12 Z4 gave the ACTOR builder and left
   // off the other two. Without it `statNote` folds counters and until-end-of-turn
   // buffs but not the anthem or Equipment delta, so under a lord — or beside an
   // animated manland — this prompt prints a number the engine disagrees with.
-  const boardStatics = computeStatics({
-    playerBattlefield: playerBattlefield || [],
-    aiBattlefield: aiBattlefield || []
-  });
+  // 3C: the whole state, so a third seat's board is in the map.
+  const boardStatics = computeStatics(gameState);
 
   // Format Helper: list cards in a zone
   const formatZoneShort = (cards) => {
@@ -1023,14 +1111,8 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
   let targetDetails = 'None';
   if (targetCardId) {
     const allZones = [
-      { name: 'Player Battlefield', cards: playerBattlefield || [], controller: 'player' },
-      { name: 'AI Battlefield', cards: aiBattlefield || [], controller: 'ai' },
-      { name: 'Player Hand', cards: gameState.playerHand || [], controller: 'player' },
-      { name: 'AI Hand', cards: aiHand || [], controller: 'ai' },
-      { name: 'Player Graveyard', cards: playerGraveyard || [], controller: 'player' },
-      { name: 'AI Graveyard', cards: aiGraveyard || [], controller: 'ai' },
-      { name: 'Player Exile', cards: playerExile || [], controller: 'player' },
-      { name: 'AI Exile', cards: aiExile || [], controller: 'ai' },
+      ...['Battlefield', 'Hand', 'Graveyard', 'Exile'].flatMap(suffix =>
+        everySeat.map(seat => ({ name: `${seatLabel(seat)} ${suffix}`, cards: zone(seat, suffix), controller: seat }))),
       { name: 'Stack', cards: (stack || []).map(s => s.card).filter(Boolean), controller: 'unknown' }
     ];
 
@@ -1065,8 +1147,8 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     const modeLines = (card.rulesText || '').split('\n')
       .filter(l => l.trim().startsWith('•'));
     const everywhere = [
-      ...(playerBattlefield || []), ...(aiBattlefield || []),
-      ...(playerGraveyard || []), ...(aiGraveyard || [])
+      ...everySeat.flatMap(s => zone(s, 'Battlefield')),
+      ...everySeat.flatMap(s => zone(s, 'Graveyard'))
     ];
     const byMode = {};
     (stackItem.modeTargets || []).forEach(t => { byMode[t.mode] = t.targetId; });
@@ -1087,7 +1169,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
 
   let librarySection = '';
   if (isSearchSpell) {
-    const searchLibrary = controller === 'player' ? playerLibrary : aiLibrary;
+    const searchLibrary = zone(asSeat(controller, 'ai'), 'Library');
     librarySection = `
 -- RESOLVING PLAYER'S LIBRARY (Available for search effects) --
 ${formatZoneShort(searchLibrary || [])}
@@ -1122,32 +1204,21 @@ ${targetDetails}
 =========================
 CURRENT GAME STATE
 =========================
-Active Player: ${activePlayer === 'ai' ? 'AI' : 'Player'}
+Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
 Current Phase: ${currentPhase.toUpperCase()}
 
 -- LIFE TOTALS --
-AI Life: ${aiLife} HP
-Player Life: ${playerLife} HP
+${shown.map(s => `${seatLabel(s)} Life: ${gameState[zoneKey(s, 'Life')]} HP`).join('\n')}
 
--- AI BATTLEFIELD --
-${formatZoneShort(aiBattlefield)}
+${shown.map(s => `-- ${labelFor(s)} BATTLEFIELD --\n${formatZoneShort(zone(s, 'Battlefield'))}`).join('\n\n')}
 
--- PLAYER BATTLEFIELD --
-${formatZoneShort(playerBattlefield)}
-
--- AI HAND --
-${formatZoneShort(aiHand)}
-
--- PLAYER HAND --
-${formatZoneShort(gameState.playerHand)}
+${shown.map(s => `-- ${labelFor(s)} HAND --\n${formatZoneShort(zone(s, 'Hand'))}`).join('\n\n')}
 
 -- GRAVEYARDS (use these IDs for MOVE_CARD; a card you cannot see the ID of cannot be moved) --
-AI Graveyard: ${aiGraveyard.map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}
-Player Graveyard: ${playerGraveyard.map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}
+${shown.map(s => `${seatLabel(s)} Graveyard: ${zone(s, 'Graveyard').map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}`).join('\n')}
 
 -- EXILE ZONE --
-AI Exile: ${aiExile.map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}
-Player Exile: ${playerExile.map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}
+${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
 ${logHistory.slice(-5).join('\n') || 'None'}
@@ -1171,18 +1242,18 @@ INSTRUCTIONS FOR RESOLUTION
 
 SUPPORTED MUTATION ACTIONS:
 - MOVE_CARD: Move a card between zones.
-  Schema: {"type": "MOVE_CARD", "cardId": "card_id", "from": "hand|battlefield|graveyard|exile|library|stack", "to": "hand|battlefield|graveyard|exile|library", "controller": "player|ai", "tapped": false, "summoningSickness": true, "position": "top|bottom"}
+  Schema: {"type": "MOVE_CARD", "cardId": "card_id", "from": "hand|battlefield|graveyard|exile|library|stack", "to": "hand|battlefield|graveyard|exile|library", "controller": "${idList}", "tapped": false, "summoningSickness": true, "position": "top|bottom"}
   *Note: "controller" ONLY applies to "to": "battlefield" — it is who gains control. Cards moving to a hand, library, graveyard or exile ALWAYS go to their owner's zone (CR 400.3) and "controller" is ignored there. "position" is optional for "to": "library" and defaults to "top".*
 - GAIN_CONTROL: Change who controls a permanent already on the battlefield (Mind Control, Act of Treason).
-  Schema: {"type": "GAIN_CONTROL", "cardId": "card_id", "controller": "player|ai", "untap": false, "haste": false, "duration": "endOfTurn"}
+  Schema: {"type": "GAIN_CONTROL", "cardId": "card_id", "controller": "${idList}", "untap": false, "haste": false, "duration": "endOfTurn"}
   *Note: omit "duration" for indefinite control. The card's OWNER never changes — it still returns to its owner's graveyard/hand when it leaves the battlefield.*
 - DISCARD: A player discards cards from hand.
-  Schema: {"type": "DISCARD", "controller": "player|ai", "amount": 2}
+  Schema: {"type": "DISCARD", "controller": "${idList}", "amount": 2}
   *Note: do NOT name which cards. The discarding player chooses — the AI picks heuristically, the human is prompted.*
 - CREATE_TOKEN: Generate a standard MTG token.
-  Schema: {"type": "CREATE_TOKEN", "controller": "player|ai", "name": "Beast", "typeLine": "Token Creature - Beast", "power": 3, "toughness": 3, "color": "G", "amount": 1, "rulesText": "optional rules"}
+  Schema: {"type": "CREATE_TOKEN", "controller": "${idList}", "name": "Beast", "typeLine": "Token Creature - Beast", "power": 3, "toughness": 3, "color": "G", "amount": 1, "rulesText": "optional rules"}
 - CHANGE_LIFE: Modify life total.
-  Schema: {"type": "CHANGE_LIFE", "target": "player|ai", "amount": -3, "isDamage": true} // negative for damage/loss, positive for gain
+  Schema: {"type": "CHANGE_LIFE", "target": "${idList}", "amount": -3, "isDamage": true} // negative for damage/loss, positive for gain
   *Set "isDamage": true ONLY when the negative amount is DAMAGE dealt by a source ("deals N damage to..."). Leave it out for life loss, life payments and costs ("loses N life", "pay N life") — those are not damage and no damage modifier may touch them.*
 - ADD_COUNTER: Add counters to a card on the battlefield.
   Schema: {"type": "ADD_COUNTER", "cardId": "card_id", "counterType": "+1/+1", "amount": 1}
@@ -1191,29 +1262,29 @@ SUPPORTED MUTATION ACTIONS:
   Schema: {"type": "REMOVE_COUNTER", "cardId": "card_id", "counterType": "+1/+1", "amount": 1}
   *Same counter names as ADD_COUNTER. Only remove counters the card actually has — check its counters in the board state first.*
 - DRAW_CARDS: Draw cards from library to hand.
-  Schema: {"type": "DRAW_CARDS", "controller": "player|ai", "amount": 2}
+  Schema: {"type": "DRAW_CARDS", "controller": "${idList}", "amount": 2}
 - MILL: Put cards from the top of a library into its owner's graveyard.
-  Schema: {"type": "MILL", "controller": "player|ai", "amount": 3}
+  Schema: {"type": "MILL", "controller": "${idList}", "amount": 3}
   *"Mill N cards" ALWAYS means this mutation. Never describe milling in a LOG_MESSAGE without emitting it.*
 - DAMAGE_CREATURE: Deal damage to one creature or planeswalker on a battlefield.
   Schema: {"type": "DAMAGE_CREATURE", "cardId": "card_id", "amount": 3}
   *For ALL damage (this and CHANGE_LIFE with isDamage): emit the PRINTED amount. The ENGINE applies every replacement effect (doubling, prevention, "would deal damage ... instead" — Gisela, Doubling Season, and the like) after your mutations. NEVER pre-apply that arithmetic yourself — a pre-halved or pre-doubled number gets replaced a second time and lands wrong.*
 - EXILE_TOP: Exile cards from the top of a library, face up, into that player's exile.
-  Schema: {"type": "EXILE_TOP", "from": "player|ai", "amount": 2}
+  Schema: {"type": "EXILE_TOP", "from": "${idList}", "amount": 2}
   *This does NOT grant permission to play the exiled cards; a card that lets them be played is not something you can grant.*
 - EXILE_ZONE: Exile every card in a graveyard.
-  Schema: {"type": "EXILE_ZONE", "zone": "graveyard", "side": "player|ai|both"}
+  Schema: {"type": "EXILE_ZONE", "zone": "graveyard", "side": "${sideList}"}
 - SHUFFLE_LIBRARY: Shuffle the library.
-  Schema: {"type": "SHUFFLE_LIBRARY", "controller": "player|ai"}
+  Schema: {"type": "SHUFFLE_LIBRARY", "controller": "${idList}"}
 - TAP_UNTAP_CARD: Tap or untap a permanent on the battlefield.
   Schema: {"type": "TAP_UNTAP_CARD", "cardId": "card_id", "tapped": true}
 - DESTROY_ALL: Board wipe — destroy permanents matching a filter. Indestructible survive; tokens cease to exist.
-  Schema: {"type": "DESTROY_ALL", "filter": {"types": ["creature"], "side": "player|ai|both", "toughnessMax": 13, "mvMax": 3}}
-  *All filter keys optional. "side" defaults to both. Omit "types" to hit all permanent types.*
+  Schema: {"type": "DESTROY_ALL", "filter": {"types": ["creature"], "side": "${sideList}", "toughnessMax": 13, "mvMax": 3}}
+  *All filter keys optional. "side" defaults to ${legacy ? 'both' : 'all'}. Omit "types" to hit all permanent types.*
 - REQUEST_CHOICE: Hand a choice back to the player who has to make it. USE THIS instead of describing a choice you cannot make.
-  Schema: {"type": "REQUEST_CHOICE", "controller": "player|ai", "zone": "playerGraveyard|aiGraveyard|playerHand|aiHand|playerBattlefield|aiBattlefield|playerExile|aiExile", "action": "returnToBattlefield|toHand|exileCards|destroy", "count": 1, "min": 1, "filterTypes": ["creature", "planeswalker"], "sourceName": "Card Name", "prompt": "Choose a creature card to return to the battlefield"}
+  Schema: {"type": "REQUEST_CHOICE", "controller": "${idList}", "zone": "${zoneList}", "action": "returnToBattlefield|toHand|exileCards|destroy", "count": 1, "min": 1, "filterTypes": ["creature", "planeswalker"], "sourceName": "Card Name", "prompt": "Choose a creature card to return to the battlefield"}
   *"controller" is who CHOOSES, and who gains control of anything put onto the battlefield. The human gets a picker; the AI chooses on its own.*
-  *"zone" names the pile being chosen FROM — use aiGraveyard to choose from the opponent's. "For each player, choose a card in that player's graveyard" is TWO of these mutations, one per zone.*
+  *"zone" names the pile being chosen FROM — ${legacy ? "use aiGraveyard to choose from the opponent's" : 'use that seat\'s own key (ai2Graveyard for the seat "ai2") to choose from another player\'s pile'}. "For each player, choose a card in that player's graveyard" is ${legacy ? 'TWO' : 'ONE PER SEAT'} of these mutations, one per zone.*
   *Each action reads only sensible zones: destroy is battlefield-only; returnToBattlefield reads a graveyard, exile or hand.*
   *A zone with no matching card is rejected, so emit this only when you can see a legal candidate in the board state above.*
 - GRANT_TEMP: Give permanents +N/+N, keywords, and/or protection UNTIL END OF TURN.
@@ -1251,7 +1322,7 @@ Conforming to this exact schema:
 /**
  * Calls the active AI backend to resolve a stack item as the AI Resolution Enactor
  */
-export const queryAiEnactor = async (apiKey, gameState, stackItem) => {
+export const queryAiEnactor = async (apiKey, gameState, stackItem, options = {}) => {
   if (getAiConfig()?.provider === 'practice') {
     // No LLM in practice mode: callers fall back to standard resolution
     throw new Error('Smart card resolution needs a connected AI provider (Practice Mode uses standard resolution).');
@@ -1261,7 +1332,8 @@ export const queryAiEnactor = async (apiKey, gameState, stackItem) => {
   try {
     const parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are a certified Level 3 Magic: The Gathering Tournament Rules Judge officiating a match. Return strictly valid JSON containing game mutations.',
-      temperature: 0.1, purpose: 'enactor'
+      temperature: 0.1, purpose: 'enactor',
+      seat: options.seat, persona: options.persona
     });
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.mutations)) {
       throw new Error('Enactor response missing a valid "mutations" array.');
@@ -1340,7 +1412,8 @@ export const queryAiChat = async (apiKey, gameState, history, playerMessage, per
   try {
     const parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are a Magic: The Gathering opponent engaged in playful table banter. Return strictly valid JSON with a "reply" string. You have ZERO authority over the game state.',
-      temperature: 0.9, purpose: 'chat'
+      temperature: 0.9, purpose: 'chat',
+      seat: options.seat, persona: options.persona ?? personality
     });
     if (!parsed || typeof parsed.reply !== 'string') {
       throw new Error('Chat response missing a "reply" string.');

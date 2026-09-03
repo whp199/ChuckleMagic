@@ -1,0 +1,104 @@
+{
+  "ripApartMain": {
+    "thoughtProcess": "Casting Rip Apart (2 mana), 1 mode(s).",
+    "dialogue": "Watch closely — this one matters.",
+    "actions": [
+      {
+        "type": "CAST_SPELL",
+        "cardId": "ai_rip",
+        "chosenModes": [
+          1
+        ],
+        "targetCardIds": [
+          "player_rock"
+        ]
+      },
+      {
+        "type": "PASS_PHASE"
+      }
+    ]
+  },
+  "auraMain": {
+    "thoughtProcess": "Casting Pacifism (2 mana) on Serra Angel.",
+    "dialogue": "Watch closely — this one matters.",
+    "actions": [
+      {
+        "type": "CAST_SPELL",
+        "cardId": "ai_pac",
+        "targetCardId": "player_serra"
+      },
+      {
+        "type": "PASS_PHASE"
+      }
+    ]
+  },
+  "rancorMain": {
+    "thoughtProcess": "Casting Rancor (1 mana) on Silverback Knight.",
+    "dialogue": "Watch closely — this one matters.",
+    "actions": [
+      {
+        "type": "CAST_SPELL",
+        "cardId": "ai_rancor",
+        "targetCardId": "ai_knight"
+      },
+      {
+        "type": "PASS_PHASE"
+      }
+    ]
+  },
+  "attack": {
+    "thoughtProcess": "Attacking with 3 creature(s); 2 sent at \"Jace, the Mind Sculptor\" (4 loyalty).",
+    "dialogue": "Defend yourself — here they come!",
+    "actions": [
+      {
+        "type": "DECLARE_ATTACK",
+        "cardId": "ai_knight",
+        "target": "player_jace"
+      },
+      {
+        "type": "DECLARE_ATTACK",
+        "cardId": "ai_bear",
+        "target": "player_jace"
+      },
+      {
+        "type": "DECLARE_ATTACK",
+        "cardId": "ai_elf",
+        "target": "Player"
+      },
+      {
+        "type": "PASS_PHASE"
+      }
+    ]
+  },
+  "notMyTurn": {
+    "thoughtProcess": "Not my turn.",
+    "dialogue": "",
+    "actions": [
+      {
+        "type": "PASS_PHASE"
+      }
+    ]
+  },
+  "counter": {
+    "thoughtProcess": "Countering \"Cultivate\" with Counterspell.",
+    "dialogue": "Watch closely — this one matters.",
+    "actions": [
+      {
+        "type": "CAST_SPELL",
+        "cardId": "ai_counter",
+        "targetCardId": "stack_1"
+      }
+    ]
+  },
+  "removal": {
+    "thoughtProcess": "Removing \"Serra Angel\" before damage.",
+    "dialogue": "Let me put this into play.",
+    "actions": [
+      {
+        "type": "CAST_SPELL",
+        "cardId": "ai_murder",
+        "targetCardId": "player_serra"
+      }
+    ]
+  }
+}
