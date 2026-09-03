@@ -1157,33 +1157,19 @@ export const canActivateSorcerySpeed = (state, side) => {
 // ---------------------------------------------------------------------------
 
 /**
- * State-based game-over check. commanderDamage is keyed by defending side:
- * { player: { [commanderInstanceId]: total }, ai: { ... } }.
- * Returns { over: false } or { over: true, winner, reason, detail }.
+ * State-based game-over check. commanderDamage is keyed by defending seat:
+ * { player: { [commanderInstanceId]: total }, ai: { ... }, ai2: { ... } }.
+ * Returns { over: false } or { over: true, winner, reason, detail, standings }.
+ *
+ * Four-seat series, step 2D — the check runs over the LIVE seats through
+ * elimination.js's one loss predicate (`seatLoses`): `over` when at most one
+ * seat survives the check, the sole survivor the winner (CR 104.2a) or
+ * `'draw'` when the last live seats lose together (104.4a). At two players
+ * the four old fields are byte-identical — the loser's reason, `null`
+ * detail, the old draw string — and `standings` is added beside them.
+ * The header of elimination.js is the full account.
  */
-export const checkGameEnd = (state) => {
-  if (!state) return { over: false };
-  const cmdDamage = state.commanderDamage || { player: {}, ai: {} };
-  const tookLethalCommander = (side) =>
-    Object.values(cmdDamage[side] || {}).some(total => toNumber(total) >= 21);
-
-  const playerLost = state.playerLife <= 0 || state.playerDeckedOut || tookLethalCommander('player');
-  const aiLost = state.aiLife <= 0 || state.aiDeckedOut || tookLethalCommander('ai');
-
-  if (!playerLost && !aiLost) return { over: false };
-
-  const reasonFor = (side) => {
-    if ((side === 'player' ? state.playerLife : state.aiLife) <= 0) return 'life';
-    if (side === 'player' ? state.playerDeckedOut : state.aiDeckedOut) return 'decking';
-    return 'commander';
-  };
-
-  if (playerLost && aiLost) {
-    return { over: true, winner: 'draw', reason: reasonFor('player'), detail: 'Both players lost simultaneously.' };
-  }
-  const loser = playerLost ? 'player' : 'ai';
-  return { over: true, winner: playerLost ? 'ai' : 'player', reason: reasonFor(loser), detail: null };
-};
+export { checkGameEnd } from '../engine/elimination';
 
 /**
  * Whether a creature may legally be declared as an attacker right now.

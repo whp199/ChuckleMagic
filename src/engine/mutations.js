@@ -20,7 +20,7 @@ import { ownerOf } from './ownership';
 // replaced read anything that was not 'player' as the AI's), `seatIsAi` /
 // `seatIsHuman` for "who decides" (PROJECT_STATE §2aj rule 1 — never
 // `=== 'player'`), `labelFor` for the log token (the same string).
-import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf } from './seats';
+import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated } from './seats';
 // The pure two-seat helper, kept only as the fallback of the two "the one
 // opponent" rows below until wave 3 replaces them with a chooser.
 import { opponentOf } from './priorityCore';
@@ -1266,6 +1266,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             if (!normalizedTypeLine) normalizedTypeLine = predefined.typeLine;
           }
           const destController = asSeat(tokenController || controller, 'ai');
+          // 2D / CR 800.4a's sub-rule on objects for a departed player: no
+          // object is created for a seat that has left the game — "each
+          // opponent creates", a Forbidden Orchard Spirit, an enactor's
+          // token for a dead seat all create nothing, out loud.
+          if (isEliminated(updated, destController)) {
+            logs.push(`${labelFor(destController)} has left the game — no "${name || 'Token'}" token is created.`);
+            break;
+          }
           const count = amount !== undefined ? amount : 1;
           const fieldKey = zoneKey(destController, 'Battlefield');
 

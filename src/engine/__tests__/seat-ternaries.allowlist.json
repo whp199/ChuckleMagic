@@ -92,7 +92,7 @@
     "capitalised": 2
   },
   "src/services/rules.js": {
-    "ternaries": 2,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/services/triggers.js": {

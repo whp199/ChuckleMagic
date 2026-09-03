@@ -43,6 +43,10 @@ import { seatsOf, zoneKey, allOf, seatOfPermanent, seatIsAi, labelFor, isSeatId 
 // a continuation, and is answered through requests.js's one resume channel;
 // this module registers the key at load, as resolution.js does for its rungs.
 import { registerResumer } from './resumers';
+// Four-seat series, step 2D — a seat that loses leaves the game (CR 800.4a)
+// as soon as it loses, which is inside this loop: every loser of one check
+// in one sweep, and only while at least two seats remain (elimination.js).
+import { sweepEliminatedSeats } from './elimination';
 
 // 0.7.21 ZH — through the derived line, so a creature a transform Aura turned
 // into a land (Imprisoned in the Moon) is not checked for lethal toughness,
@@ -494,10 +498,17 @@ export const runStateBasedActions = (state) => {
     const equipSwept = sweepOrphanedEquipment(aurasSwept);
     const attachmentsChanged = aurasSwept !== updated || equipSwept !== aurasSwept;
     updated = equipSwept;
+    // 2D / CR 800.4a — the loss check and the departure it entails, after
+    // the other state-based actions of this pass (CR 704.3: they happen
+    // together; leaving follows losing). A departure empties fields and
+    // orphans attachments, so it keeps the fixed point running. A no-op at
+    // two players: the game then ends through `checkGameEnd`, not here.
+    const departed = sweepEliminatedSeats(updated);
+    updated = departed.state;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
     if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
-        !attachmentsChanged && !control.changed) break;
+        !attachmentsChanged && !control.changed && !departed.changed) break;
   }
   return updated;
 };

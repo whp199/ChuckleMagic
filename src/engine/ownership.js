@@ -20,7 +20,7 @@
 // ordering mistake. seats.js is a leaf that imports nothing, so this module
 // may import it without a cycle.
 
-import { isSeatId, asSeat, seatsOf, zoneKey } from './seats';
+import { isSeatId, asSeat, seatsOf, zoneKey, isEliminated, labelFor } from './seats';
 
 /** The two sides of the two-seat game, in the order zone-key helpers expect. Kept for its importers. */
 export const SIDES = ['player', 'ai'];
@@ -123,12 +123,26 @@ export const isControlledByOpponent = (card, controllingSide) =>
  * permanent whose owner is not seated at this table (a foreign fixture) is
  * cleaned and stays where it is rather than vanishing into a key nobody reads.
  *
- * Returns { state, changed, reverted: [{ card, from }] }. `state` is returned
- * untouched when nothing matched, so callers can use identity to detect work.
- * At N=2 the output is byte-identical to the two-key version this replaced.
+ * Four-seat series, step 2D — a permanent whose control would return to a
+ * seat that has LEFT THE GAME is exiled instead (the CR 800.4 sub-rule on
+ * control effects that end after a player leaves; cited by content, §14.2):
+ * it goes to that owner's exile with its markers cleared and a `[Control]`
+ * log line of its own, and is reported under `exiled`, not `reverted`, so a
+ * caller that logs "returns to its owner" over `reverted` stays truthful. By
+ * construction the departed seat's owned objects have already left the game
+ * (elimination.js clause 1), so this branch is the defensive shape of the
+ * rule, not a path a well-formed state reaches. No leaves-the-battlefield
+ * event is announced here: this module is pure state, as it always was.
+ *
+ * Returns { state, changed, reverted: [{ card, from }] } — plus
+ * `exiled: [{ card, from }]` only when something was exiled. `state` is
+ * returned untouched when nothing matched, so callers can use identity to
+ * detect work. At N=2 the output is byte-identical to the two-key version
+ * this replaced.
  */
 export const revertControlWhere = (state, shouldRevert) => {
   const reverted = [];
+  const exiled = [];
   let changed = false;
   const seats = seatsOf(state);
 
@@ -136,6 +150,7 @@ export const revertControlWhere = (state, shouldRevert) => {
   // seeing each other's output.
   const staying = Object.fromEntries(seats.map(s => [s, []]));
   const returning = Object.fromEntries(seats.map(s => [s, []]));
+  const exiles = {};
 
   seats.forEach(side => {
     (state[zoneKey(side, 'Battlefield')] || []).forEach(card => {
@@ -150,6 +165,17 @@ export const revertControlWhere = (state, shouldRevert) => {
       if (home === side) {
         // Markers cleared, but it was never anyone else's — stays put.
         staying[side].push(clean);
+        return;
+      }
+      if (isEliminated(state, home)) {
+        // 2D — the owner has left the game: exiled, never returned.
+        const exKey = zoneKey(home, 'Exile');
+        const gone = { ...clean };
+        ['tapped', 'attacking', 'attackingPlayer', 'attackingWalkerId', 'blocking', 'blockedBy',
+          'counters', 'attachedTo', 'attachedToName', 'summoningSickness', 'floatingFrom']
+          .forEach(k => delete gone[k]);
+        exiles[exKey] = [...(exiles[exKey] || []), gone];
+        exiled.push({ card, from: side });
         return;
       }
       // A permanent returning to its owner is newly under their control, so it
@@ -173,10 +199,18 @@ export const revertControlWhere = (state, shouldRevert) => {
   // Phase 2: rejoin, every seat's battlefield rebuilt in seat order.
   const fields = {};
   seats.forEach(side => { fields[zoneKey(side, 'Battlefield')] = [...staying[side], ...returning[side]]; });
+  Object.entries(exiles).forEach(([exKey, cards]) => { fields[exKey] = [...(state[exKey] || []), ...cards]; });
+  const lines = exiled.map(({ card }) =>
+    `[Control] "${card.name}" would return to ${labelFor(ownerOf(card, 'player'))}, who has left the game — it is exiled instead.`);
 
+  // `exiled` is present only when something was exiled: the result shape a
+  // caller that never meets a departed seat sees is the old three-key one.
   return {
-    state: { ...state, ...fields },
+    state: lines.length === 0
+      ? { ...state, ...fields }
+      : { ...state, ...fields, logHistory: [...(state.logHistory || []), ...lines] },
     changed: true,
-    reverted
+    reverted,
+    ...(exiled.length > 0 ? { exiled } : {})
   };
 };
