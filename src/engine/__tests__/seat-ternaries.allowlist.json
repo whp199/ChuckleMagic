@@ -75,16 +75,8 @@
     "ternaries": 3,
     "capitalised": 0
   },
-  "src/engine/phasing.js": {
-    "ternaries": 6,
-    "capitalised": 0
-  },
   "src/engine/planeswalkers.js": {
     "ternaries": 3,
-    "capitalised": 0
-  },
-  "src/engine/playerProtection.js": {
-    "ternaries": 4,
     "capitalised": 0
   },
   "src/engine/polarity.js": {

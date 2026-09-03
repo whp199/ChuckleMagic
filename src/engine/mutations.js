@@ -36,7 +36,7 @@ import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sag
 import { collectReplacements, replaceMutation, replaceCounterAmount } from './replacements';
 // 0.8.4 S18 — a player's protection from everything / a locked life total,
 // and phasing's holding zones.
-import { isLifeLocked, stampPlayerProtection, protectionLogLine } from './playerProtection';
+import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS, CARD_TYPES } from './asEnters';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
@@ -63,12 +63,24 @@ const graveyardKeys = (state) => seatsOf(state).map(s => zoneKey(s, 'Graveyard')
 /**
  * The seats a `filter.side` names: a seat id, an ARRAY of seat ids, `'all'`
  * (`'both'` kept as the two-seat alias), or nothing — every seat. An unknown
- * token names no seat rather than a key nobody reads.
+ * token, or a seat that is not at this table, names no seat rather than a
+ * key nobody reads.
  */
 const seatsNamedBy = (state, side) => {
-  if (side === undefined || side === null || side === 'all' || side === 'both') return [...seatsOf(state)];
-  return (Array.isArray(side) ? side : [side]).map(s => asSeat(s, null)).filter(Boolean);
+  const seats = seatsOf(state);
+  if (side === undefined || side === null || side === 'all' || side === 'both') return [...seats];
+  // Only seats AT THIS TABLE: a seat id with no zones here names nothing,
+  // so a wipe never writes a phantom `ai2Battlefield: []` into a two-seat game.
+  return (Array.isArray(side) ? side : [side]).map(s => asSeat(s, null)).filter(s => s && seats.includes(s));
 };
+/**
+ * Is this seat at the table? "Any seat id" means any seat AT THIS TABLE: a
+ * writer handed a seat with no zones here (an 'ai2' reaching a two-seat
+ * game) declines out loud rather than minting a phantom `ai2Life` /
+ * `ai2Battlefield` — the shape drift the transposition's structural test
+ * exists to catch.
+ */
+const atTable = (state, seat) => seatsOf(state).includes(seat);
 /** The display names a player-attached Aura has always carried for the two seats (`attachedToName`). */
 const LEGACY_PLAYER_NAMES = { player: 'Player', ai: 'AI' };
 
@@ -585,7 +597,12 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
         // `copyUntilEndOfTurn` override the entry below reads.
         const temp = !!shape.untilEndOfTurn;
         const untilNote = temp ? ' until end of turn' : '';
-        if (seatIsAi(state, controller) || state.pendingCardPick || ctx.autoClone) {
+        // The fork asks the SEAT whose zones this entry writes — the token
+        // the field key came from — so a non-seat controller (a legacy
+        // 'AI', nothing at all) takes the AI arm exactly as the old
+        // `controller === 'player'` read did, never a prompt for a card
+        // whose zones are the AI's.
+        if (seatIsAi(state, seat) || state.pendingCardPick || ctx.autoClone) {
           const best = bestCloneTarget(candidates);
           const entered = enterBattlefield(
             { ...state, logHistory: [...(state.logHistory || []), `"${card.name}" enters as a copy of "${best.name}"${untilNote}.`] },
@@ -773,7 +790,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     // The player gets to change it. The card is already stamped, so the game
     // is never in a state where the choice is missing — a default that can be
     // corrected is a different thing from the engine quietly deciding.
-    if (seatIsHuman(state, controller) && !overrides.asEntersAnswer) {
+    // Asked of the SEAT the entry writes (see the clone gate above).
+    if (seatIsHuman(state, seat) && !overrides.asEntersAnswer) {
       pendingChoice = {
         cardId: cardToInsert.instanceId,
         cardName: cardToInsert.name,
@@ -871,7 +889,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       if (evaluation.log) {
         updated.logHistory = [...updated.logHistory, evaluation.log];
       }
-      // AI auto-behaviors that mutate further zones
+      // The evaluator's policy arms for an AI seat (landEntry.js decides who
+      // takes them); they act on and are logged for the ENTERING seat — the
+      // same 'AI' line as always for the ai chair.
       if (evaluation.aiBounce) {
         const others = (updated[fieldKey] || []).filter(c =>
           (c.typeLine || '').toLowerCase().includes('land') && c.instanceId !== cardToInsert.instanceId);
@@ -880,7 +900,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
           const handKey = zoneKey(seat, 'Hand');
           updated[fieldKey] = updated[fieldKey].filter(c => c.instanceId !== cheapest.instanceId);
           updated[handKey] = [...(updated[handKey] || []), { ...cheapest, tapped: false }];
-          updated.logHistory = [...updated.logHistory, `AI returns "${cheapest.name}" to its hand.`];
+          updated.logHistory = [...updated.logHistory, `${labelFor(seat)} returns "${cheapest.name}" to its hand.`];
         }
       }
       if (evaluation.aiScry || evaluation.aiSurveil) {
@@ -893,15 +913,15 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
           const isLandCard = (top.typeLine || '').toLowerCase().includes('land');
           const keep = evaluation.aiScry ? (isLandCard && landsOnField < 4) : false;
           if (keep) {
-            updated.logHistory = [...updated.logHistory, `AI keeps "${top.name}" on top.`];
+            updated.logHistory = [...updated.logHistory, `${labelFor(seat)} keeps "${top.name}" on top.`];
           } else if (evaluation.aiScry) {
             updated[libKey] = [...lib.slice(1), top];
-            updated.logHistory = [...updated.logHistory, `AI bottoms "${top.name}".`];
+            updated.logHistory = [...updated.logHistory, `${labelFor(seat)} bottoms "${top.name}".`];
           } else {
             const graveKey = zoneKey(seat, 'Graveyard');
             updated[libKey] = lib.slice(1);
             updated[graveKey] = [...(updated[graveKey] || []), top];
-            updated.logHistory = [...updated.logHistory, `AI surveils "${top.name}" into the graveyard.`];
+            updated.logHistory = [...updated.logHistory, `${labelFor(seat)} surveils "${top.name}" into the graveyard.`];
           }
         }
       }
@@ -1390,6 +1410,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // the bias this arm always had.
           const side = asSeat(target, 'player');
           const lifeKey = zoneKey(side, 'Life');
+          if (!atTable(updated, side)) {
+            logs.push(`${labelFor(side)} is not at this table — ${amount > 0 ? '+' : ''}${amount} life does not happen.`);
+            break;
+          }
           // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
           // gain, loss, damage and payment alike land as nothing. Damage was
           // already prevented by the protection half in the replacement layer;
@@ -1497,18 +1521,21 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // can't change" riding the same stamp. Cleared by the turn advance
         // when that player's next turn begins.
         case 'GRANT_PLAYER_PROTECTION': {
+          // Any seat's own row — playerProtection.js keys it by seat id (the
+          // legacy 'AI' token and the 'player' bias read as they always did).
           const side = asSeat(mut.side || controller, 'player');
           updated = stampPlayerProtection(updated, side, {
             everything: mut.everything !== false,
             lifeLock: !!mut.lifeLock,
             source: mut.sourceName || null
           });
-          logs.push(protectionLogLine(side, updated.playerProtection[side]));
+          logs.push(protectionLogLine(side, playerProtectionFor(updated, side)));
           break;
         }
 
-        // 0.8.4 S18 — phasing. `all` names the side whose every permanent
-        // phases out (Teferi's Protection); `cardIds` names the permanents
+        // 0.8.4 S18 — phasing. `all` names the SEAT whose every permanent
+        // phases out (Teferi's Protection — any seat id; phasing.js holds
+        // them in that seat's own zone); `cardIds` names the permanents
         // (Slip Out the Back's "It phases out", Talon Gates' target). A
         // permanent that is not on a battlefield phases nothing, logged.
         case 'PHASE_OUT': {
@@ -1644,6 +1671,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               shedPermission ? { ...c, castPermission: shedPermission } : c];
           };
 
+          // Who decides is the seat RECORD's kind (PROJECT_STATE §2aj rule 1),
+          // never the id: ai2 and ai3 shed inline, and so does a `player` seat
+          // played by an AI — the 0.8.0 harness's AI-played chair, and the
+          // real ai seat when it sits at `player` inside that chair's mirrored
+          // resolution. Before wave 1 those two took the human's arm below
+          // (the whole-hand fast path, or a request Tabletop auto-answered);
+          // the one line this moves in the deterministic two-AI scenarios is
+          // enumerated in the wave-1 step record. A human at the keyboard
+          // sees no change.
           if (seatIsAi(updated, side)) {
             // Heuristic: shed the least useful first — surplus lands once it
             // has enough, then the most expensive spells (least likely to be
@@ -3021,6 +3057,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // steal between two AI seats is the same move as any other.
           const found = findPermanent(updated, cardId);
           if (!found || found.seat === taker) break; // already controlled by that seat, or not in play
+          if (!atTable(updated, taker)) {
+            logs.push(`${labelFor(taker)} is not at this table — "${found.card.name}" stays with ${labelFor(found.seat)}.`);
+            break;
+          }
           const fromKey = zoneKey(found.seat, 'Battlefield');
           const toKey = zoneKey(taker, 'Battlefield');
           const idx = updated[fromKey].findIndex(c => c.instanceId === cardId);
