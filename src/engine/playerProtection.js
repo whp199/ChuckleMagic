@@ -16,13 +16,18 @@
 // whose turn is beginning, which is also when their phased-out permanents
 // return (engine/phasing.js). Stored as
 //
-//   state.playerProtection = { player?: { everything, lifeLocked, source }, ai?: … }
+//   state.playerProtection = { player?: { everything, lifeLocked, source }, ai?: …, ai2?: … }
 //
-// keyed by side, so the seat mirror swaps it like every other side-keyed map.
+// keyed by SEAT id, so the transposition swaps it like every other seat-keyed
+// map. Four-seat series, wave 1: the side token is read through `asSeat` with
+// the bias this module always had — the legacy 'AI' token is the ai seat and
+// anything that is not a seat id is the player's — so a third seat's grant
+// lands on ITS row and a read for a third seat reads ITS row, never the
+// human's. (The applier feeds this module real seat ids from step 1A on.)
 
-const SIDES = ['player', 'ai'];
+import { asSeat, seatsOf, labelFor } from './seats';
 
-export const sideOf = (who) => (String(who || '').toLowerCase() === 'ai' ? 'ai' : 'player');
+export const sideOf = (who) => asSeat(who, 'player');
 
 export const playerProtectionFor = (state, side) => state?.playerProtection?.[sideOf(side)] || null;
 
@@ -62,16 +67,18 @@ export const clearPlayerProtection = (state, side) => {
 };
 
 export const protectionLogLine = (side, grant) => {
-  const who = sideOf(side) === 'ai' ? 'AI' : 'PLAYER';
+  const who = labelFor(sideOf(side));
   const parts = [];
   if (grant.lifeLocked) parts.push("life total can't change");
   if (grant.everything) parts.push('protection from everything');
-  return `[Protection] ${who} has ${parts.join(' and ')} until ${who === 'AI' ? 'its' : 'their'} next turn${grant.source ? ` (${grant.source})` : ''}.`;
+  // The human is "they"; every AI seat is "it" — the same two strings as
+  // always for the two seats.
+  return `[Protection] ${who} has ${parts.join(' and ')} until ${who === 'PLAYER' ? 'their' : 'its'} next turn${grant.source ? ` (${grant.source})` : ''}.`;
 };
 
 /**
  * The damage half, phrased for the CR 614.6 replacement layer: one
- * preventAll entry scoped "to you" per protected side. `collectReplacements`
+ * preventAll entry scoped "to you" per protected seat. `collectReplacements`
  * appends these, so combat (Tabletop's damage step passes the collection) and
  * every CHANGE_LIFE tagged isDamage are prevented at the one site that
  * already prevents Losheel's and halves Gisela's, with the layer's own
@@ -79,7 +86,7 @@ export const protectionLogLine = (side, grant) => {
  * dead-source filter must never drop it.
  */
 export const protectionReplacements = (state) =>
-  SIDES.filter(side => isPlayerProtected(state, side)).map(side => ({
+  seatsOf(state).filter(side => isPlayerProtected(state, side)).map(side => ({
     id: `protection:${side}`,
     source: 'Protection from everything',
     side,

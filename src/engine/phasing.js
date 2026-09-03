@@ -2,31 +2,39 @@
 // Talon Gates of Madara.
 //
 // "While phased out, it's treated as though it doesn't exist." This engine
-// has hundreds of scans over the two battlefield arrays — statics, triggers,
+// has hundreds of scans over the battlefield arrays — statics, triggers,
 // counts, SBAs, the AI's board reads — and teaching each to skip a flag is
 // exactly the kind of change that ships half done. So a phased-out permanent
-// is not flagged in place: it is MOVED to a holding zone per side
-// (`playerPhasedOut` / `aiPhasedOut`) that nothing else reads, and moved back
-// at the beginning of its controller's next untap step, before that step
-// untaps (CR 702.26b — it untaps normally). The object itself is preserved
-// whole: tapped state, counters, attachments, control stamps. Not a zone
-// change: no leaves/enters event fires, freshOnEntry never runs, summoning
-// sickness is untouched, a token survives it.
+// is not flagged in place: it is MOVED to a holding zone per seat
+// (`playerPhasedOut` / `aiPhasedOut` / `ai2PhasedOut` …) that nothing else
+// reads, and moved back at the beginning of its controller's next untap step,
+// before that step untaps (CR 702.26b — it untaps normally). The object
+// itself is preserved whole: tapped state, counters, attachments, control
+// stamps. Not a zone change: no leaves/enters event fires, freshOnEntry never
+// runs, summoning sickness is untouched, a token survives it.
 //
 // Anything attached to a phased-out permanent phases out "indirectly"
-// (702.26c) and phases in with it (702.26e) — an Aura or Equipment on either
-// side's battlefield travels in the same holding entry as its host and
+// (702.26c) and phases in with it (702.26e) — an Aura or Equipment on any
+// seat's battlefield travels in the same holding entry as its host and
 // returns to the battlefield it left, which `phasedOutFrom` records. Without
 // this the CR 704.5m sweep would bin every Aura the moment its host vanished.
 //
 // Combat flags are cleared on the way out: a permanent that phases out is
 // removed from combat (702.26d), and a stale `attacking` on the way back
 // would put it in the next combat's attacker list unasked.
+//
+// Four-seat series, wave 1: every battlefield and holding zone at the table
+// is reached through the seat vocabulary (`seatsOf`, `zoneKey`); the side
+// token is read with the 'player' bias this module always had (anything that
+// is not a seat id or the legacy 'AI' token is the player's).
 
-const fieldKeyFor = (side) => (side === 'ai' ? 'aiBattlefield' : 'playerBattlefield');
-export const phasedKeyFor = (side) => (side === 'ai' ? 'aiPhasedOut' : 'playerPhasedOut');
+import { seatsOf, zoneKey, asSeat, labelFor } from './seats';
 
-const WHO = (side) => (side === 'ai' ? 'AI' : 'PLAYER');
+const seatFor = (side) => asSeat(side, 'player');
+const fieldKeyFor = (side) => zoneKey(seatFor(side), 'Battlefield');
+export const phasedKeyFor = (side) => zoneKey(seatFor(side), 'PhasedOut');
+
+const WHO = (side) => labelFor(seatFor(side));
 
 const clearCombat = (card) => {
   const next = { ...card };
@@ -41,7 +49,7 @@ const clearCombat = (card) => {
 
 /**
  * Phase out the permanents with these ids, wherever they sit, with
- * everything attached to them. Each permanent is held by the side whose
+ * everything attached to them. Each permanent is held by the seat whose
  * battlefield it was on (its controller): that is whose untap step brings
  * it back. Returns { state, phased } — `phased` is the list of names moved,
  * empty when none of the ids was on a battlefield (nothing is invented).
@@ -49,8 +57,9 @@ const clearCombat = (card) => {
 export const phaseOutPermanents = (state, ids, { log = true } = {}) => {
   const want = new Set((ids || []).filter(Boolean));
   if (want.size === 0) return { state, phased: [] };
-  const fields = { player: [...(state.playerBattlefield || [])], ai: [...(state.aiBattlefield || [])] };
-  const all = [...fields.player.map(c => ({ c, side: 'player' })), ...fields.ai.map(c => ({ c, side: 'ai' }))];
+  const seats = seatsOf(state);
+  const fields = Object.fromEntries(seats.map(s => [s, [...(state[zoneKey(s, 'Battlefield')] || [])]]));
+  const all = seats.flatMap(s => fields[s].map(c => ({ c, side: s })));
   // The direct set, then everything attached to it, to a fixed point (an
   // Aura on an Equipment on the creature).
   const direct = new Set(all.filter(x => want.has(x.c.instanceId)).map(x => x.c.instanceId));
@@ -66,17 +75,17 @@ export const phaseOutPermanents = (state, ids, { log = true } = {}) => {
       }
     });
   }
-  // Which holding zone: a directly phased permanent's own side; an attachment
-  // follows its host's zone (its host may be on the other side's battlefield).
+  // Which holding zone: a directly phased permanent's own seat; an attachment
+  // follows its host's zone (its host may be on another seat's battlefield).
   const zoneOf = (card) => {
     if (direct.has(card.instanceId)) return all.find(x => x.c.instanceId === card.instanceId).side;
     const host = all.find(x => x.c.instanceId === card.attachedTo);
     return host ? zoneOf(host.c) : all.find(x => x.c.instanceId === card.instanceId).side;
   };
-  const held = { player: [...(state.playerPhasedOut || [])], ai: [...(state.aiPhasedOut || [])] };
+  const held = Object.fromEntries(seats.map(s => [s, [...(state[zoneKey(s, 'PhasedOut')] || [])]]));
   const phased = [];
   const logs = [];
-  ['player', 'ai'].forEach(side => {
+  seats.forEach(side => {
     fields[side] = fields[side].filter(c => {
       if (!moving.has(c.instanceId)) return true;
       held[zoneOf(c)].push({ ...clearCombat(c), phasedOut: true, phasedOutFrom: side });
@@ -89,25 +98,19 @@ export const phaseOutPermanents = (state, ids, { log = true } = {}) => {
       return false;
     });
   });
-  return {
-    state: {
-      ...state,
-      playerBattlefield: fields.player,
-      aiBattlefield: fields.ai,
-      playerPhasedOut: held.player,
-      aiPhasedOut: held.ai,
-      logHistory: [...(state.logHistory || []), ...logs]
-    },
-    phased
-  };
+  const next = { ...state };
+  seats.forEach(s => { next[zoneKey(s, 'Battlefield')] = fields[s]; });
+  seats.forEach(s => { next[zoneKey(s, 'PhasedOut')] = held[s]; });
+  next.logHistory = [...(state.logHistory || []), ...logs];
+  return { state: next, phased };
 };
 
-/** Every permanent `side` controls (both battlefields never mix here: a controlled permanent is on its controller's battlefield). */
+/** Every permanent `side` controls (battlefields never mix here: a controlled permanent is on its controller's battlefield). */
 export const phaseOutAllOf = (state, side, opts) =>
   phaseOutPermanents(state, (state?.[fieldKeyFor(side)] || []).map(c => c.instanceId), opts);
 
 /**
- * The beginning of `side`'s untap step: everything that side holds phases
+ * The beginning of `side`'s untap step: everything that seat holds phases
  * in, back onto the battlefield it left, before the untap itself runs. Same
  * object when nothing is held.
  */
@@ -115,21 +118,24 @@ export const phaseInFor = (state, side) => {
   const key = phasedKeyFor(side);
   const held = state?.[key] || [];
   if (held.length === 0) return state;
-  const fields = { player: [...(state.playerBattlefield || [])], ai: [...(state.aiBattlefield || [])] };
+  const seats = seatsOf(state);
+  const fields = Object.fromEntries(seats.map(s => [s, [...(state[zoneKey(s, 'Battlefield')] || [])]]));
   const logs = [];
   held.forEach(card => {
     const back = { ...card };
-    const from = back.phasedOutFrom === 'ai' ? 'ai' : 'player';
+    // The battlefield it left. An entry stamped with no seat reads as the
+    // player's, as it always did; one naming a seat not at this table goes
+    // back to the holder's own battlefield rather than to a key nobody reads.
+    const stamped = asSeat(back.phasedOutFrom, 'player');
+    const from = seats.includes(stamped) ? stamped : seatFor(side);
     delete back.phasedOut;
     delete back.phasedOutFrom;
     fields[from].push(back);
     logs.push(`[Phasing] "${card.name}" phases in.`);
   });
-  return {
-    ...state,
-    playerBattlefield: fields.player,
-    aiBattlefield: fields.ai,
-    [key]: [],
-    logHistory: [...(state.logHistory || []), ...logs]
-  };
+  const next = { ...state };
+  seats.forEach(s => { next[zoneKey(s, 'Battlefield')] = fields[s]; });
+  next[key] = [];
+  next.logHistory = [...(state.logHistory || []), ...logs];
+  return next;
 };
