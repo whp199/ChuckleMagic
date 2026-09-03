@@ -118,9 +118,11 @@ describe('E7b — Bloodgift Demon', () => {
     const req = res.requests?.[0];
     expect(req?.type).toBe('chooseOne');
     expect(req.labels).toHaveLength(2);
+    // Wave-1 1E (§0.4 M6): resolution.js writes the LOWERCASE seat id as the
+    // life target — the applier accepts both, so the applied state is the same.
     expect(req.optionMutations[0]).toEqual([
       { type: 'DRAW_CARDS', controller: 'player', amount: 1 },
-      { type: 'CHANGE_LIFE', target: 'Player', amount: -1 }
+      { type: 'CHANGE_LIFE', target: 'player', amount: -1 }
     ]);
   });
 

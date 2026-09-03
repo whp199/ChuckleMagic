@@ -177,7 +177,8 @@ describe('ZJ — the reported symptom: the PLAYER is asked', () => {
       .reduce((n, c) => n + c.cmc, 0);
     expect(milledIds.size).toBe(3);
     const life = punish.find(m => m.type === 'CHANGE_LIFE');
-    expect(life).toMatchObject({ target: 'Player' });
+    // Wave-1 1E (§0.4 M6): the life target is the lowercase seat id now.
+    expect(life).toMatchObject({ target: 'player' });
     expect(-life.amount).toBe(milledMv);
   });
 });
@@ -207,9 +208,11 @@ describe('ZJ — the AI side decides for itself, and Gearhulk is unchanged', () 
     const res = resolveScriptedItem({ ...st, stack: [item] }, item, 'ai', {});
     expect(res.requests[0]).toMatchObject({ type: 'chooseOne', who: 'player' });
     expect(res.requests[0].optionMutations[0]).toEqual([{ type: 'DRAW_CARDS', controller: 'ai', amount: 3 }]);
+    // Wave-1 1E (§0.4 M6): the life target is the lowercase seat id now —
+    // the only byte of this rung that moved.
     expect(res.requests[0].optionMutations[1]).toEqual([
       { type: 'MILL', controller: 'ai', amount: 3 },
-      { type: 'CHANGE_LIFE', target: 'Player', amount: -9 }
+      { type: 'CHANGE_LIFE', target: 'player', amount: -9 }
     ]);
   });
 });
