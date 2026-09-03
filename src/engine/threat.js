@@ -47,8 +47,17 @@
 // seats, never `seat` itself). Both are nudges in the family's own units,
 // never overrides: a lethal gap still wins.
 //
-// Imports seats.js (the vocabulary) and statics.js (effective stats); the
-// knobs are an option so this leaf never reads the persona roster.
+// IMPORTS — three, pinned by threat.test.js: seats.js (the vocabulary),
+// statics.js (`computeStatics`/`staticsFor`, the effective-stats map) and
+// `getStats` from services/rules.js, the one P/T reader. The step record
+// says "seats.js and statics.js only"; the third import is a recorded
+// deviation, not a wider closure — statics.js itself imports rules.js, so
+// the module graph below this leaf is unchanged — taken because statics.js
+// re-exports `hasKeywordWithStatics` but not `getStats` (and statics.js is
+// another step's file this wave), and its `effectiveStats(state, card)`
+// recomputes the whole map per card and cannot read the caller's
+// `staticsMap`. The knobs are an option so this leaf never reads the
+// persona roster.
 
 import { liveSeats, opponentsOf, seatsOf, seatOf, zoneKey, isSeatId } from './seats';
 import { computeStatics, staticsFor } from './statics';

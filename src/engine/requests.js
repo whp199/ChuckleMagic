@@ -43,9 +43,13 @@
 //     BEFORE the next seat decides (a rule that says each player's choice is
 //     carried out before the next chooses); the last call carries
 //     `complete: true`, and a sequential walk with no seat at all makes one
-//     call with an empty batch so the rung can still pop its item.
+//     call with an EMPTY batch so the rung can still pop its item. An answer
+//     is settled exactly ONCE, when it is decided — a sequential walk that is
+//     resumed or continued past a departed seat never re-settles the answers
+//     it carries, and when nothing remains to ask it settles the empty batch.
 //   Invariant: a walk that completes ends in exactly one settle whose
-//   `complete` is true; a parked walk has made no complete settle.
+//   `complete` is true; a parked walk has made no complete settle; no answer
+//   reaches `batch` twice.
 //
 // THE SLOTS. `PENDING_REQUEST_SLOTS` is the ONE list of state-carried request
 // slots — `pendingDecisionOf`, `isSafeToSave`, `closePromptsFor` (Tabletop)
@@ -65,9 +69,14 @@ const slot = (key, { list = false, addressee = [], parties = [] } = {}) =>
   Object.freeze({ key, list, addressee: Object.freeze([...addressee]), parties: Object.freeze([...parties]) });
 
 /**
- * The state-carried request slots, in the order Tabletop's `pendingDecisionOf`
- * checks them. Adding a slot means adding it HERE (and registering its
- * seat-valued fields in mirror.js) — nowhere else.
+ * The state-carried request slots. Today Tabletop's `pendingDecisionOf`
+ * checks five of them (discard, look, keepSacrifice, cardPick, landRequests —
+ * kept here in that relative order), `isSafeToSave` gates on asEnters, and
+ * the tax and ward lists are read by their own handlers and the auto-answer;
+ * `pendingPlayerChoice` is 3E's and unused until then. This list is the
+ * SUPERSET those predicates read once 3A wires them to it (M15, M20). Adding
+ * a slot means adding it HERE (and registering its seat-valued fields in
+ * mirror.js) — nowhere else.
  */
 export const PENDING_REQUEST_SLOTS = Object.freeze([
   // mutations.js DISCARD — `{ side, count, sourceName, … }`.
@@ -184,8 +193,16 @@ const walk = (state, order, { decide, settle, resumeKey, controller, mode, answe
       current = settle(current, [entry], { mode, complete: i === order.length - 1, answers: collected.map(a => ({ ...a })) });
     }
   }
-  if (mode === 'simultaneous' || order.length === 0) {
+  if (mode === 'simultaneous') {
     current = settle(current, collected, { mode, complete: true, answers: collected });
+  } else if (order.length === 0) {
+    // Sequential with nothing left to ask: every answer in `collected` was
+    // settled when it was decided — in this call or, for a walk resumed or
+    // continued past a departed seat, before it — so the one complete settle
+    // the rung needs to pop its item carries an EMPTY batch. Settling
+    // `collected` here re-applied the earlier seats' answers when the last
+    // seat of a parked sequential walk left the game.
+    current = settle(current, [], { mode, complete: true, answers: collected });
   }
   return { state: current, request: null };
 };

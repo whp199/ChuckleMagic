@@ -5,8 +5,24 @@
 // for every purpose.
 
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chooseOpponent, threatScores, candidateSeats, familyOf, DEFAULT_KNOBS } from '../threat';
 import { normalizePersona, personaKnobs, PERSONA_KNOB_DEFAULTS, OPPONENTS } from '../../services/opponents';
+
+describe('threat — the leaf imports what its header says', () => {
+  it('seats.js, statics.js and the one P/T reader in services/rules.js — nothing else', () => {
+    // The step record says "seats.js and statics.js only"; `getStats` is the
+    // recorded deviation (the header explains it). Pinned so the closure can
+    // never widen silently — statics.js already imports rules.js, so the
+    // module graph below this leaf is exactly what the record allowed.
+    const text = readFileSync(fileURLToPath(new URL('../threat.js', import.meta.url)), 'utf-8');
+    const imports = [...text.matchAll(/^import\s[^;]*?\sfrom\s+'([^']+)'/gm)].map(m => m[1]);
+    expect(imports).toEqual(['./seats', './statics', '../services/rules']);
+    const statics = readFileSync(fileURLToPath(new URL('../statics.js', import.meta.url)), 'utf-8');
+    expect(statics).toMatch(/^import\s[^;]*\bgetStats\b[^;]*\sfrom\s+'\.\.\/services\/rules'/m);
+  });
+});
 
 const creature = (id, name, power, toughness, extra = {}) => ({
   instanceId: id, name, typeLine: 'Creature — Beast', owner: id.split('_')[0],

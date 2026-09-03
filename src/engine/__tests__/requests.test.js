@@ -58,6 +58,22 @@ const recorder = (state0) => {
   return { visited, seen, settles, decide, settle, state0 };
 };
 
+/**
+ * A sequential rung whose effect is COUNTABLE: every AI seat answers
+ * `count + 1` as it sees the state, the human is asked, and the settle ADDS
+ * the batch to `count` — so an answer applied twice, or a seat deciding on a
+ * stale state, shows up as a wrong number.
+ */
+const counter = () => {
+  const settles = [];
+  const decide = (s, seat) => (s.seats?.[seat]?.kind === 'human' ? ask({ ...REQUEST }) : (s.count || 0) + 1);
+  const settle = (s, batch, info) => {
+    settles.push({ seats: batch.map(b => b.seat), complete: info.complete });
+    return { ...s, count: (s.count || 0) + batch.reduce((n, b) => n + b.answer, 0) };
+  };
+  return { settles, decide, settle };
+};
+
 describe('askEachSeat — the collecting walk', () => {
   it('visits the audience in APNAP order from the active seat, collects without applying, parks the human once', () => {
     const state = fourSeat({ activePlayer: 'ai' });
@@ -160,6 +176,21 @@ describe('askEachSeat — the collecting walk', () => {
     expect(done.state.count).toBe(23);
     expect(done.request).toBeNull();
     unregisterResumer('seq');
+  });
+
+  it("mode: 'sequential' — the LAST seat answers through resumeRequest: its settle is the complete one and nothing follows", () => {
+    const state = fourSeat({ activePlayer: 'ai', count: 0 });
+    const c = counter();
+    const out = askEachSeat(state, ['ai', 'ai2', 'player'], { decide: c.decide, settle: c.settle, resumeKey: 'seqCount', mode: 'sequential' });
+    expect(out.request).toMatchObject({ audience: 'player', remainingSeats: [], answers: [{ seat: 'ai', answer: 1 }, { seat: 'ai2', answer: 2 }], mode: 'sequential' });
+    expect(out.state.count).toBe(3);
+    registerResumer('seqCount', () => ({ decide: c.decide, settle: c.settle }));
+    const done = resumeRequest({ ...out.state, pendingKeepSacrifice: out.request }, out.request, 10);
+    expect(done.request).toBeNull();
+    expect(done.state.pendingKeepSacrifice).toBeNull();
+    expect(c.settles).toEqual([{ seats: ['ai'], complete: false }, { seats: ['ai2'], complete: false }, { seats: ['player'], complete: true }]);
+    expect(done.state.count).toBe(13);
+    unregisterResumer('seqCount');
   });
 
   it('a single-audience walk returns the rung\'s request UNCHANGED — the two-player shape, same reference', () => {
@@ -327,6 +358,60 @@ describe('dropRequestsFor — a seat leaves', () => {
     expect(after.logHistory).toEqual(['[Request] no resumer for gone — the item is discarded']);
   });
 
+  it("mode: 'sequential' — the LAST seat of a parked walk leaves: the answers already applied are not settled again", () => {
+    // The verifier's case (1F review): a sequential walk parked on its last
+    // seat, that seat scooping with its modal open. Before the fix the
+    // continuation settled the two applied answers a second time (count 4).
+    const state = fourSeat({ activePlayer: 'ai', count: 0 });
+    const c = counter();
+    const out = askEachSeat(state, ['ai', 'ai2', 'player'], { decide: c.decide, settle: c.settle, resumeKey: 'seqCount', controller: 'ai3', mode: 'sequential' });
+    expect(out.request).toMatchObject({ audience: 'player', remainingSeats: [], answers: [{ seat: 'ai', answer: 1 }, { seat: 'ai2', answer: 2 }], mode: 'sequential' });
+    expect(out.state.count).toBe(3);
+    expect(c.settles).toEqual([{ seats: ['ai'], complete: false }, { seats: ['ai2'], complete: false }]);
+    registerResumer('seqCount', () => ({ decide: c.decide, settle: c.settle }));
+    const parked = { ...out.state, pendingKeepSacrifice: out.request };
+    const after = dropRequestsFor(parked, 'player');
+    expect(after.pendingKeepSacrifice).toBeNull();
+    // Exactly one complete settle so the rung can pop its item — with an
+    // EMPTY batch: ai's and ai2's answers were applied when they were decided.
+    expect(c.settles).toEqual([
+      { seats: ['ai'], complete: false }, { seats: ['ai2'], complete: false }, { seats: [], complete: true }
+    ]);
+    expect(after.count).toBe(3);
+    expect(after.logHistory).toEqual([]);
+    unregisterResumer('seqCount');
+  });
+
+  it("mode: 'sequential' — a MIDDLE seat of a parked walk leaves: the rest decide on the applied state, nothing twice", () => {
+    const state = fourSeat({ activePlayer: 'ai', count: 0, seats: { ...SEATS(), ai2: { kind: 'human', personaId: null } } });
+    const c = counter();
+    const out = askEachSeat(state, ['ai', 'ai2', 'ai3'], { decide: c.decide, settle: c.settle, resumeKey: 'seqCount', mode: 'sequential' });
+    expect(out.request).toMatchObject({ audience: 'ai2', remainingSeats: ['ai3'], answers: [{ seat: 'ai', answer: 1 }], mode: 'sequential' });
+    expect(out.state.count).toBe(1);
+    registerResumer('seqCount', () => ({ decide: c.decide, settle: c.settle }));
+    const after = dropRequestsFor({ ...out.state, pendingKeepSacrifice: out.request }, 'ai2');
+    expect(after.pendingKeepSacrifice).toBeNull();
+    // ai3 saw count 1 (ai's answer applied once) and answered 2; 1 + 2 = 3 — a
+    // re-applied ai answer would read 4.
+    expect(c.settles).toEqual([{ seats: ['ai'], complete: false }, { seats: ['ai3'], complete: true }]);
+    expect(after.count).toBe(3);
+    unregisterResumer('seqCount');
+  });
+
+  it("mode: 'simultaneous' — the LAST seat of a parked walk leaves: the collected answers settle once, without it", () => {
+    const state = fourSeat({ activePlayer: 'ai', count: 0 });
+    const c = counter();
+    const out = askEachSeat(state, ['ai', 'ai2', 'player'], { decide: c.decide, settle: c.settle, resumeKey: 'simCount' });
+    expect(out.state.count).toBe(0);
+    expect(c.settles).toEqual([]);
+    registerResumer('simCount', () => ({ decide: c.decide, settle: c.settle }));
+    const after = dropRequestsFor({ ...out.state, pendingKeepSacrifice: out.request }, 'player');
+    expect(after.pendingKeepSacrifice).toBeNull();
+    expect(c.settles).toEqual([{ seats: ['ai', 'ai2'], complete: true }]);
+    expect(after.count).toBe(2);
+    unregisterResumer('simCount');
+  });
+
   it('a plain request addressed to the seat is dropped with a log line; the other slots are untouched', () => {
     const state = fourSeat({
       pendingDiscardRequest: { side: 'player', count: 1, sourceName: 'Mind Rot' },
@@ -386,6 +471,18 @@ describe('dropRequestsFor — a seat leaves', () => {
     expect(dropRequestsFor(two, 'ai')).toBe(two);
     expect(dropRequestsFor(two, 'player')).toBe(two);
     expect(dropRequestsFor({}, 'player')).toEqual({});
+  });
+});
+
+describe('the leaves import what their headers say', () => {
+  const importsOf = (file) => {
+    const text = readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf-8');
+    return [...text.matchAll(/^import\s[^;]*?\sfrom\s+'([^']+)'/gm)].map(m => m[1]);
+  };
+
+  it('requests.js imports seats.js and resumers.js only; resumers.js imports nothing', () => {
+    expect(importsOf('../requests.js')).toEqual(['./seats', './resumers']);
+    expect(importsOf('../resumers.js')).toEqual([]);
   });
 });
 
