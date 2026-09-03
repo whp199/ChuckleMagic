@@ -105,11 +105,37 @@ migration is planned in waves, each wave a set of disjoint work packages
 with an adversarial verifier per package and one integrator; wave 0 — the
 seat vocabulary in `src/engine/seats.js`, the mirror as a transposition
 (`swapSeats`/`viewFor`), and the headless drivers moved into `scripts/` —
-has landed (above). **Wave 1 is next**: the key templates — every
-`side === 'player' ? 'playerX' : 'aiX'` becomes `zoneKey`, every
-`['player','ai']` loop becomes `seatsOf`, every capitalised `CHANGE_LIFE`
-target in the engine files becomes the lowercase seat id — seven parallel
-steps, each gated by the deterministic log diff BEFORE it merges. Then 0.9.0
+has landed (above). **Wave 1 has landed too** (merge `6d8d94b`): every
+`side === 'player' ? 'playerX' : 'aiX'` in the engine is `zoneKey`, every
+`['player','ai']` loop is `seatsOf`, every capitalised `CHANGE_LIFE` target
+written by an engine file is the lowercase seat id (allowlist 364 → 152
+ternaries, 21 → 3 capitalised, every engine file at 0); scenarios load
+`seats`/`turnOrder` and three pod fixtures exist; `threat.js`,
+`requests.js` and `resumers.js` are new leaves; the two table rows are one
+memoised `SeatLane`. Gates: suite 3770 + 1 + 2 skipped, 257 files; coverage
+0 regressions / 0 gains; the two-AI drive GAME OVER in 342 s; five of the
+six scenario logs byte-identical. **One accepted diff:** `windfall-symmetry`
+line 51 — the AI-played human chair now takes the AI's card-by-card discard
+arm (`AI discards 3 card(s): …` instead of `AI discards their hand (3
+cards).`; same cards, graveyard order differs) — the consequence of the
+plan's own "fork on seatIsAi" rule, re-captured as the wave-2 baseline.
+**Carried into wave 2** (from the integrator): the 1A fix pass `d36bded`
+(phasing.js/playerProtection.js generalised) had no adversarial verifier —
+verify it first; `attachedToName` is spelled `PLAYER` by auras.js and
+`Player` by mutations.js (3E aligns); `defaultPickLabel` is still called
+without `{state, viewer}` in mutations.js; `checkLandSatisfied` passes the
+raw controller; `dropRequestsFor` keeps a walk whose controller left (2D);
+the pod fixtures are not in `drive-scenario.list`; Appendix A anchors are
+re-derived per step. **Before wave 2, a reported-bug cluster** (from two
+0.8.4 games; the log paths are in the session, the cards below): the
+legend rule (CR 704.5j — the engine has none; two token copies of a
+legendary commander coexisted), a mana-multiplier static ("produces three
+times as much of that mana instead" — Nyxbloom Ancient; Mana Reflection is
+the same shape), and Oko, Thief of Crowns' +1 (a permanent "loses all
+abilities, becomes a green 3/3 Elk" stamp) and −5 (a two-target
+exchange-control session). The fetched-land trigger wipe (Tireless
+Provisioner after Sakura-Tribe Elder) is already fixed on main (`77c9355`).
+Tag 0.8.5 after that cluster. Then 0.9.0
 "Around the Table" (turn order and priority around N seats), 0.9.1 "Every
 Seat", 0.9.2 "Pods (practice)", 0.10.0 "The Pod" (an LLM in every AI seat,
 table talk across the table), 0.10.1 "Table Manners". The two-player game
