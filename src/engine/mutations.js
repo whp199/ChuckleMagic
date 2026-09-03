@@ -13,6 +13,17 @@ import { emitEvent, emitPermanentLeft } from './events';
 import { runStateBasedActions } from './sba';
 import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
 import { ownerOf } from './ownership';
+// Four-seat series, step 1A — every zone is reached through the seat
+// vocabulary: `zoneKey(seat, Suffix)` for a key, `allOf` for "every
+// battlefield", `seatsOf` for "each player", `asSeat(token, bias)` to read a
+// side argument with the bias each site always had (the zone helpers this
+// replaced read anything that was not 'player' as the AI's), `seatIsAi` /
+// `seatIsHuman` for "who decides" (PROJECT_STATE §2aj rule 1 — never
+// `=== 'player'`), `labelFor` for the log token (the same string).
+import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf } from './seats';
+// The pure two-seat helper, kept only as the fallback of the two "the one
+// opponent" rows below until wave 3 replaces them with a chooser.
+import { opponentOf } from './priorityCore';
 import { isAura } from './auras';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
@@ -25,7 +36,7 @@ import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sag
 import { collectReplacements, replaceMutation, replaceCounterAmount } from './replacements';
 // 0.8.4 S18 — a player's protection from everything / a locked life total,
 // and phasing's holding zones.
-import { isLifeLocked, stampPlayerProtection, protectionLogLine, sideOf } from './playerProtection';
+import { isLifeLocked, stampPlayerProtection, protectionLogLine } from './playerProtection';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS, CARD_TYPES } from './asEnters';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
@@ -45,8 +56,21 @@ export const isPermanentCard = (card) => {
     typeLower.includes('planeswalker');
 };
 
-const fieldKeyFor = (controller) => controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-const graveKeyFor = (controller) => controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+/** Every seat's battlefield key, in seat order — the loops that used to spell out the two. */
+const battlefieldKeys = (state) => seatsOf(state).map(s => zoneKey(s, 'Battlefield'));
+/** Every seat's graveyard key, in seat order. */
+const graveyardKeys = (state) => seatsOf(state).map(s => zoneKey(s, 'Graveyard'));
+/**
+ * The seats a `filter.side` names: a seat id, an ARRAY of seat ids, `'all'`
+ * (`'both'` kept as the two-seat alias), or nothing — every seat. An unknown
+ * token names no seat rather than a key nobody reads.
+ */
+const seatsNamedBy = (state, side) => {
+  if (side === undefined || side === null || side === 'all' || side === 'both') return [...seatsOf(state)];
+  return (Array.isArray(side) ? side : [side]).map(s => asSeat(s, null)).filter(Boolean);
+};
+/** The display names a player-attached Aura has always carried for the two seats (`attachedToName`). */
+const LEGACY_PLAYER_NAMES = { player: 'Player', ai: 'AI' };
 
 /**
  * Does a stack item satisfy a counterspell's printed restriction? (0.3.3 U3)
@@ -107,7 +131,7 @@ export const fireSagaChapter = (state, card, controller, ctx = {}) =>
  * order. A turn-based action affects all of them at once.
  */
 export const advanceSagas = (state, side, ctx = {}) => {
-  const key = fieldKeyFor(side);
+  const key = zoneKey(asSeat(side, 'ai'), 'Battlefield');
   const before = (state[key] || []).filter(isSaga);
   if (before.length === 0) return state;
 
@@ -162,8 +186,8 @@ export const fireUpkeepEndTriggers = (state, event, controller, ctx = {}) =>
  */
 export const sweepAtNextEndStep = (state, ctx = {}) => {
   const due = [];
-  ['player', 'ai'].forEach(side => {
-    (state[fieldKeyFor(side)] || []).forEach(card => {
+  seatsOf(state).forEach(side => {
+    (state[zoneKey(side, 'Battlefield')] || []).forEach(card => {
       const stamp = card.atNextEndStep;
       if (!stamp || typeof stamp !== 'object' || !stamp.action) return;
       if (stamp.after && stamp.after === endStepKeyOf(state, card.owner || side)) return;
@@ -288,7 +312,7 @@ export const seedEnterCountersX = (card, state, side) => {
     /enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it,\s+where\s+x\s+is\s+the\s+greatest\s+power\s+among\s+other\s+creatures\s+you\s+control/i);
   if (!m) return card;
   const type = m[1];
-  const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  const fieldKey = zoneKey(asSeat(side, 'ai'), 'Battlefield');
   const x = ((state || {})[fieldKey] || [])
     .filter(c => c.instanceId !== card.instanceId &&
       /\bcreature\b/i.test(String(c.typeLine || '')))
@@ -425,8 +449,8 @@ const freshOnEntry = (card) => {
  * Both battlefields unless the card says "you control"; never itself.
  */
 export const cloneCandidates = (state, card, controller, shape) => {
-  const own = state?.[fieldKeyFor(controller)] || [];
-  const pool = shape.scope === 'own' ? own : [...(state?.playerBattlefield || []), ...(state?.aiBattlefield || [])];
+  const own = state?.[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
+  const pool = shape.scope === 'own' ? own : allOf(state, 'Battlefield');
   const typeOk = (c) => {
     const tl = String(c.typeLine || '').toLowerCase();
     if (shape.filter.includes('artifact or creature')) return /\bartifact\b|\bcreature\b/.test(tl);
@@ -530,7 +554,7 @@ export const applyCloneOnto = (card, source, shape) => {
 
 /** One counter of a kind on the card that just entered (Spark Double). */
 const addCounterToLast = (state, controller, instanceId, kind) => {
-  const key = fieldKeyFor(controller);
+  const key = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
   return {
     ...state,
     [key]: (state[key] || []).map(c => c.instanceId === instanceId
@@ -542,7 +566,9 @@ const bestCloneTarget = (candidates) => [...candidates].sort((a, b) =>
   ((Number(b.power) || 0) + (b.cmc || 0)) - ((Number(a.power) || 0) + (a.cmc || 0)))[0];
 
 export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
-  const fieldKey = fieldKeyFor(controller);
+  // The seat whose zones this entry writes; the bias is the zone helper's.
+  const seat = asSeat(controller, 'ai');
+  const fieldKey = zoneKey(seat, 'Battlefield');
   // 0.8.3 S15 — a clone decides what it is BEFORE it arrives. The AI takes
   // the best candidate; the player is asked through the card-pick channel,
   // the entering card riding the request until the answer comes back
@@ -559,7 +585,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
         // `copyUntilEndOfTurn` override the entry below reads.
         const temp = !!shape.untilEndOfTurn;
         const untilNote = temp ? ' until end of turn' : '';
-        if (controller === 'ai' || state.pendingCardPick || ctx.autoClone) {
+        if (seatIsAi(state, controller) || state.pendingCardPick || ctx.autoClone) {
           const best = bestCloneTarget(candidates);
           const entered = enterBattlefield(
             { ...state, logHistory: [...(state.logHistory || []), `"${card.name}" enters as a copy of "${best.name}"${untilNote}.`] },
@@ -571,7 +597,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
         return {
           ...state,
           pendingCardPick: {
-            type: 'cardPick', zone: 'playerBattlefield', zones: ['playerBattlefield', 'aiBattlefield'],
+            type: 'cardPick', zone: fieldKey, zones: battlefieldKeys(state),
             candidateIds: candidates.map(c => c.instanceId), count: 1, min: 0,
             action: 'enterAsCopy', pickId: generateInstanceId('clone'),
             label: temp
@@ -747,14 +773,14 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     // The player gets to change it. The card is already stamped, so the game
     // is never in a state where the choice is missing — a default that can be
     // corrected is a different thing from the engine quietly deciding.
-    if (controller === 'player' && !overrides.asEntersAnswer) {
+    if (seatIsHuman(state, controller) && !overrides.asEntersAnswer) {
       pendingChoice = {
         cardId: cardToInsert.instanceId,
         cardName: cardToInsert.name,
         kind: entersChoice.kind,
         chosen: answer,
         options: entersChoice.kind === 'creatureType'
-          ? creatureTypeOptions(state, 'player')
+          ? creatureTypeOptions(state, controller)
           // 0.6.5 K2 — a named mode's options come off the card itself.
           : entersChoice.kind === 'mode'
             ? entersChoice.options
@@ -839,7 +865,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
           c.instanceId === cardToInsert.instanceId ? cardToInsert : c);
       }
       if (evaluation.lifeDelta) {
-        const lifeKey = controller === 'player' ? 'playerLife' : 'aiLife';
+        const lifeKey = zoneKey(seat, 'Life');
         updated[lifeKey] = (updated[lifeKey] || 0) + evaluation.lifeDelta;
       }
       if (evaluation.log) {
@@ -851,14 +877,14 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
           (c.typeLine || '').toLowerCase().includes('land') && c.instanceId !== cardToInsert.instanceId);
         if (others.length > 0) {
           const cheapest = others[0];
-          const handKey = controller === 'player' ? 'playerHand' : 'aiHand';
+          const handKey = zoneKey(seat, 'Hand');
           updated[fieldKey] = updated[fieldKey].filter(c => c.instanceId !== cheapest.instanceId);
           updated[handKey] = [...(updated[handKey] || []), { ...cheapest, tapped: false }];
           updated.logHistory = [...updated.logHistory, `AI returns "${cheapest.name}" to its hand.`];
         }
       }
       if (evaluation.aiScry || evaluation.aiSurveil) {
-        const libKey = controller === 'player' ? 'playerLibrary' : 'aiLibrary';
+        const libKey = zoneKey(seat, 'Library');
         const lib = updated[libKey] || [];
         if (lib.length > 0) {
           const top = lib[0];
@@ -872,7 +898,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
             updated[libKey] = [...lib.slice(1), top];
             updated.logHistory = [...updated.logHistory, `AI bottoms "${top.name}".`];
           } else {
-            const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+            const graveKey = zoneKey(seat, 'Graveyard');
             updated[libKey] = lib.slice(1);
             updated[graveKey] = [...(updated[graveKey] || []), top];
             updated.logHistory = [...updated.logHistory, `AI surveils "${top.name}" into the graveyard.`];
@@ -1023,13 +1049,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           let foundCard = null;
           let foundZone = null;
           let foundIndex = -1;
-          const zones = [
-            'playerHand', 'aiHand',
-            'playerBattlefield', 'aiBattlefield',
-            'playerGraveyard', 'aiGraveyard',
-            'playerExile', 'aiExile',
-            'playerLibrary', 'aiLibrary'
-          ];
+          // Zone-major, then seat order — the search order the two-seat list
+          // had, for every seat at the table.
+          const zones = ['Hand', 'Battlefield', 'Graveyard', 'Exile', 'Library']
+            .flatMap(z => seatsOf(updated).map(s => zoneKey(s, z)));
           for (const zone of zones) {
             const idx = (updated[zone] || []).findIndex(c => c.instanceId === cardId);
             if (idx !== -1) {
@@ -1088,12 +1111,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // unknown (unprefixed test stubs, hand-built fixtures): ownerOf
           // reads `card.owner`, then the instanceId prefix, and only then
           // falls back to it. Real cards always answer before that.
-          const zoneSide = foundZone && foundZone.startsWith('player') ? 'player'
-            : foundZone && foundZone.startsWith('ai') ? 'ai'
-              : null;
+          const fromZone = parseZoneKey(foundZone);   // null for the stack / the resolving card
+          const zoneSide = fromZone ? fromZone.seat : null;
           const ownerHint = destControllerOverride || zoneSide || controller;
+          // The override read with the zone helper's bias it always had: a
+          // token that is not a seat id lands the card on the AI's side.
+          const override = destControllerOverride ? asSeat(destControllerOverride, 'ai') : null;
           const destController = to === 'battlefield'
-            ? (destControllerOverride || ownerOf(foundCard, ownerHint))
+            ? (override || ownerOf(foundCard, ownerHint))
             : ownerOf(foundCard, ownerHint);
 
           if (to === 'commandZone') {
@@ -1101,15 +1126,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             // library, hand, graveyard or exile may go to the command zone
             // instead; the zone holds its own commander instance, so the
             // battlefield copy simply leaves and the flag flips.
-            const czKey = destController === 'player' ? 'playerCommandZone' : 'aiCommandZone';
+            const czKey = zoneKey(destController, 'CommandZone');
             updated[czKey] = { ...(updated[czKey] || {}), inZone: true };
-            logs.push(`Commander "${foundCard.name}" returns to ${destController.toUpperCase()}'s Command Zone.`);
+            logs.push(`Commander "${foundCard.name}" returns to ${labelFor(destController)}'s Command Zone.`);
           } else if (to === 'battlefield') {
             const currentLogs = logs.splice(0, logs.length); // hand logs to enterBattlefield chain
             updated = enterBattlefield({ ...updated, logHistory: currentLogs }, foundCard, destController, ctx, { tapped, summoningSickness });
             logs.push(...updated.logHistory);
             updated.logHistory = [];
-            logs.push(`"${foundCard.name}" enters the Battlefield under ${destController.toUpperCase()}'s control.`);
+            logs.push(`"${foundCard.name}" enters the Battlefield under ${labelFor(destController)}'s control.`);
           } else if (foundCard.isCopy) {
             // 0.8.4 S16 — a COPY of a spell leaving the stack ceases to exist
             // (CR 707.10a): it is not a card and reaches no hand, library,
@@ -1120,18 +1145,17 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`Token "${foundCard.name}" leaves the battlefield/stack and dissolves.`);
           } else {
             let destKey = '';
-            if (to === 'hand') destKey = destController === 'player' ? 'playerHand' : 'aiHand';
-            else if (to === 'graveyard') destKey = destController === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+            if (to === 'hand') destKey = zoneKey(destController, 'Hand');
+            else if (to === 'graveyard') destKey = zoneKey(destController, 'Graveyard');
             else if (to === 'exile') {
-              destKey = destController === 'player' ? 'playerExile' : 'aiExile';
+              destKey = zoneKey(destController, 'Exile');
               // 0.7.6 V1 — Laelia watches cards put into exile FROM A LIBRARY
               // OR GRAVEYARD (Osgir's activation, graveyard hate). A permanent
               // exiled off the battlefield is not that event, so the source
               // zone decides, not the destination.
-              if (foundZone === 'playerGraveyard' || foundZone === 'playerLibrary') exiledFromZones.push('player');
-              else if (foundZone === 'aiGraveyard' || foundZone === 'aiLibrary') exiledFromZones.push('ai');
+              if (fromZone && (fromZone.zone === 'Graveyard' || fromZone.zone === 'Library')) exiledFromZones.push(fromZone.seat);
             }
-            else if (to === 'library') destKey = destController === 'player' ? 'playerLibrary' : 'aiLibrary';
+            else if (to === 'library') destKey = zoneKey(destController, 'Library');
 
             if (destKey) {
               // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
@@ -1144,16 +1168,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 const lib = updated[destKey] || [];
                 const at = Math.max(0, Math.min(Math.floor(position), lib.length));
                 updated[destKey] = [...lib.slice(0, at), foundCard, ...lib.slice(at)];
-                logs.push(`"${foundCard.name}" is put into ${destController.toUpperCase()}'s library beneath the top ${at} card(s).`);
+                logs.push(`"${foundCard.name}" is put into ${labelFor(destController)}'s library beneath the top ${at} card(s).`);
               } else if (to === 'library' && position !== 'bottom') {
                 updated[destKey] = [foundCard, ...(updated[destKey] || [])];
-                logs.push(`"${foundCard.name}" moves to top of ${destController.toUpperCase()}'s library.`);
+                logs.push(`"${foundCard.name}" moves to top of ${labelFor(destController)}'s library.`);
               } else if (to === 'library') {
                 updated[destKey] = [...(updated[destKey] || []), foundCard];
-                logs.push(`"${foundCard.name}" moves to bottom of ${destController.toUpperCase()}'s library.`);
+                logs.push(`"${foundCard.name}" moves to bottom of ${labelFor(destController)}'s library.`);
               } else {
                 updated[destKey] = [...(updated[destKey] || []), foundCard];
-                logs.push(`"${foundCard.name}" moves to ${destController.toUpperCase()}'s ${to}.`);
+                logs.push(`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);
               }
             }
           }
@@ -1173,13 +1197,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // CONSUMERS gate on type — observesDies below, the registry's
           // creature-death entries, and subjectTypeOf for compiled triggers.
           {
-            const fromBattlefield = foundZone === 'playerBattlefield' || foundZone === 'aiBattlefield';
+            const fromBattlefield = fromZone?.zone === 'Battlefield';
             // 0.6.6 L2 — this is the ONE departure site whose destination is not
             // always a graveyard, so it is the one that made `leavesBattlefield`
             // a different question from `dies`. Exiled, bounced and shuffled-away
             // permanents left too.
             if (fromBattlefield) {
-              const diedController = foundZone.startsWith('player') ? 'player' : 'ai';
+              const diedController = fromZone.seat;
               const currentLogs = logs.splice(0, logs.length);
               updated = emitPermanentLeft(
                 { ...updated, logHistory: currentLogs },
@@ -1205,9 +1229,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             rulesText = predefined.rulesText;
             if (!normalizedTypeLine) normalizedTypeLine = predefined.typeLine;
           }
-          const destController = tokenController || controller;
+          const destController = asSeat(tokenController || controller, 'ai');
           const count = amount !== undefined ? amount : 1;
-          const fieldKey = fieldKeyFor(destController);
+          const fieldKey = zoneKey(destController, 'Battlefield');
 
           const lowerName = (name || '').toLowerCase();
           let baseToken = null;
@@ -1272,13 +1296,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // what it is attached to.
           if (mut.attachedTo || mut.attachedToPlayer) {
             const host = mut.attachedTo
-              ? [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
-                .find(c => c.instanceId === mut.attachedTo) || null
+              ? allOf(updated, 'Battlefield').find(c => c.instanceId === mut.attachedTo) || null
               : null;
-            const who = mut.attachedToPlayer === 'player' || mut.attachedToPlayer === 'ai' ? mut.attachedToPlayer : null;
+            const who = isSeatId(mut.attachedToPlayer) ? mut.attachedToPlayer : null;
+            // The display name: the two legacy names the prompts and the
+            // p4-auras pins have always read for the two-seat game, the log
+            // token for any other seat (the persona-labelled name is 5A's).
             const stamp = !isAura(newTokens[0]) ? null
               : host ? { attachedTo: host.instanceId, attachedToName: host.name }
-                : who ? { attachedToPlayer: who, attachedToName: who === 'ai' ? 'AI' : 'Player' }
+                : who ? { attachedToPlayer: who, attachedToName: LEGACY_PLAYER_NAMES[who] || labelFor(who) }
                   : null;
             if (stamp) newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, ...stamp }; });
           }
@@ -1298,7 +1324,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // "creates N token(s)" would misreport it; the fallback that stamps
           // it has already said what the copy became.
           if (!mut.notCreated) {
-            logs.push(`${destController.toUpperCase()} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.${
+            logs.push(`${labelFor(destController)} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.${
               mut.atNextEndStep === 'sacrifice' ? ' Sacrificed at the beginning of the next end step.'
                 : mut.atNextEndStep === 'exile' ? ' Exiled at the beginning of the next end step.' : ''}`);
           }
@@ -1359,15 +1385,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'CHANGE_LIFE': {
           const { target, amount } = mut;
           if (!target || !amount) break;
-          const isAi = target.toLowerCase() === 'ai';
-          const lifeKey = isAi ? 'aiLife' : 'playerLife';
+          // ANY seat id charges that seat; the legacy capitalised tokens
+          // ('Player', 'AI') still read, and anything else is the player's —
+          // the bias this arm always had.
+          const side = asSeat(target, 'player');
+          const lifeKey = zoneKey(side, 'Life');
           // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
           // gain, loss, damage and payment alike land as nothing. Damage was
           // already prevented by the protection half in the replacement layer;
           // this is the rest. Said out loud so a drain that did nothing does
           // not read as a drain that was not understood.
-          if (isLifeLocked(updated, isAi ? 'ai' : 'player')) {
-            logs.push(`${isAi ? 'AI' : 'PLAYER'}'s life total can't change — ${amount > 0 ? '+' : ''}${amount} life does not happen.`);
+          if (isLifeLocked(updated, side)) {
+            logs.push(`${labelFor(side)}'s life total can't change — ${amount > 0 ? '+' : ''}${amount} life does not happen.`);
             break;
           }
           updated[lifeKey] = (updated[lifeKey] || 0) + amount;
@@ -1391,8 +1420,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // lost this turn" is a running total of losses, not a net change. A
           // player who loses 3 and gains 3 has still lost 3.
           if (amount < 0) {
-            const side = isAi ? 'ai' : 'player';
-            const lost = { ...(updated.lifeLostThisTurn || { player: 0, ai: 0 }) };
+            // A missing tracker is seeded with a zero per seat (the two-seat
+            // `{ player: 0, ai: 0 }` at N=2); a seat with no row reads 0.
+            const zeroes = () => Object.fromEntries(seatsOf(updated).map(s => [s, 0]));
+            const lost = { ...(updated.lifeLostThisTurn || zeroes()) };
             lost[side] = (lost[side] || 0) + Math.abs(amount);
             updated.lifeLostThisTurn = lost;
             // 0.7.19 — DAMAGE is a narrower question than life loss, and
@@ -1403,12 +1434,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             // so a mutation the damage layer treats as damage and this one does
             // not cannot exist. An untagged loss counts as life loss only.
             if (mut.isDamage === true) {
-              const dealt = { ...(updated.damageToPlayersThisTurn || { player: 0, ai: 0 }) };
+              const dealt = { ...(updated.damageToPlayersThisTurn || zeroes()) };
               dealt[side] = (dealt[side] || 0) + Math.abs(amount);
               updated.damageToPlayersThisTurn = dealt;
             }
           }
-          logs.push(`${isAi ? 'AI' : 'PLAYER'} life total changes by ${amount > 0 ? '+' : ''}${amount} (New: ${updated[lifeKey]} HP).`);
+          logs.push(`${labelFor(side)} life total changes by ${amount > 0 ? '+' : ''}${amount} (New: ${updated[lifeKey]} HP).`);
           break;
         }
 
@@ -1421,8 +1452,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // permanent, not a snapshot.
         case 'CONDITIONAL': {
           const who = mut.controller || controller;
-          const live = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
-            .find(c => c.instanceId === mut.sourceCardId) ||
+          const live = allOf(updated, 'Battlefield').find(c => c.instanceId === mut.sourceCardId) ||
             { instanceId: mut.sourceCardId, name: mut.sourceName };
           if (!evaluateCondition(updated, mut.condition, who, live)) {
             logs.push(`${mut.sourceName || 'This ability'}: condition not met (${conditionDescription(mut.condition)}) — no effect.`);
@@ -1444,17 +1474,21 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'WIN_GAME':
         case 'LOSE_GAME': {
           if (updated.gameOver) break;
-          const winner = mut.type === 'WIN_GAME'
-            ? sideOf(mut.winner || controller)
-            : (sideOf(mut.loser || controller) === 'player' ? 'ai' : 'player');
-          const loser = winner === 'player' ? 'ai' : 'player';
+          // wave-2 2D: a seat that loses LEAVES the game (CR 800.4a) and the
+          // game ends only when one seat remains. Until elimination lands
+          // this is the two-seat reading — the one other seat is the winner
+          // or the loser — with the named seat read through the vocabulary.
+          const named = asSeat((mut.type === 'WIN_GAME' ? mut.winner : mut.loser) || controller, 'player');
+          const other = opponentsOf(updated, named)[0] || opponentOf(named);
+          const winner = mut.type === 'WIN_GAME' ? named : other;
+          const loser = mut.type === 'WIN_GAME' ? other : named;
           const source = mut.sourceName ? `"${mut.sourceName}"` : 'an effect';
           const detail = mut.type === 'WIN_GAME'
-            ? `${source}: ${winner.toUpperCase()} wins the game.`
-            : `${source}: ${loser.toUpperCase()} loses the game.`;
+            ? `${source}: ${labelFor(winner)} wins the game.`
+            : `${source}: ${labelFor(loser)} loses the game.`;
           updated.gameOver = { over: true, winner, reason: 'effect', detail };
           logs.push(`[Game] ${detail}`);
-          logs.push(`=== GAME OVER: ${winner === 'player' ? 'PLAYER wins' : 'AI wins'} (effect) ===`);
+          logs.push(`=== GAME OVER: ${labelFor(winner)} wins (effect) ===`);
           break;
         }
 
@@ -1463,7 +1497,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // can't change" riding the same stamp. Cleared by the turn advance
         // when that player's next turn begins.
         case 'GRANT_PLAYER_PROTECTION': {
-          const side = sideOf(mut.side || controller);
+          const side = asSeat(mut.side || controller, 'player');
           updated = stampPlayerProtection(updated, side, {
             everything: mut.everything !== false,
             lifeLock: !!mut.lifeLock,
@@ -1480,7 +1514,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'PHASE_OUT': {
           const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
           const res = mut.all
-            ? phaseOutAllOf(withLogs, sideOf(mut.all))
+            ? phaseOutAllOf(withLogs, asSeat(mut.all, 'player'))
             : phaseOutPermanents(withLogs, mut.cardIds || (mut.cardId ? [mut.cardId] : []));
           updated = res.state;
           logs.push(...(updated.logHistory || []));
@@ -1503,7 +1537,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const type = counterType || '+1/+1';
           const countAmt = amount !== undefined ? amount : 1;
           let hit = false;
-          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+          for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId === cardId) {
                 hit = true;
@@ -1524,7 +1558,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const type = counterType || '+1/+1';
           const countAmt = amount !== undefined ? amount : 1;
           let hit = false;
-          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+          for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId === cardId) {
                 hit = true;
@@ -1572,14 +1606,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // — and Tabletop services it with the hand-select modal.
         case 'DISCARD': {
           const { controller: discardController, amount } = mut;
-          const side = discardController || controller;
+          const side = asSeat(discardController || controller, 'ai');
           const count = Math.max(0, amount === undefined ? 1 : amount);
           if (count === 0) break;
 
-          const handKey = side === 'player' ? 'playerHand' : 'aiHand';
+          const handKey = zoneKey(side, 'Hand');
           const hand = updated[handKey] || [];
           if (hand.length === 0) {
-            logs.push(`${side.toUpperCase()} has no cards to discard.`);
+            logs.push(`${labelFor(side)} has no cards to discard.`);
             break;
           }
           const n = Math.min(count, hand.length);
@@ -1599,23 +1633,23 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const shedVerb = toExilePile ? 'exiles' : 'discards';
           const placeShed = (c, owner) => {
             if (!toExilePile) {
-              const gKey = graveKeyFor(owner);
+              const gKey = zoneKey(owner, 'Graveyard');
               updated[gKey] = [...(updated[gKey] || []), c];
               return;
             }
             // Exile is owner-keyed (CR 400.3) exactly like the graveyard; the
             // stamp records who may play it, which is the OTHER player.
-            const eKey = owner === 'player' ? 'playerExile' : 'aiExile';
+            const eKey = zoneKey(owner, 'Exile');
             updated[eKey] = [...(updated[eKey] || []),
               shedPermission ? { ...c, castPermission: shedPermission } : c];
           };
 
-          if (side === 'ai') {
+          if (seatIsAi(updated, side)) {
             // Heuristic: shed the least useful first — surplus lands once it
             // has enough, then the most expensive spells (least likely to be
             // castable soon). Mirrors the mulligan bottoming logic.
             const isLand = (c) => (c.typeLine || '').toLowerCase().includes('land');
-            const landsInPlay = (updated.aiBattlefield || []).filter(isLand).length;
+            const landsInPlay = (updated[zoneKey(side, 'Battlefield')] || []).filter(isLand).length;
 
             // 0.4.4 A2 — surplus is measured against the HAND as well as the
             // board. The old rule was board-only ("shed lands once you have
@@ -1654,7 +1688,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             // To the OWNER's graveyard (0.3.2 T2) — the AI may be holding a
             // card it does not own once cards change hands.
             chosen.forEach(c => placeShed(c, ownerOf(c, side)));
-            logs.push(`AI ${shedVerb} ${n} card(s): ${chosen.map(c => `"${c.name}"`).join(', ')}.`);
+            logs.push(`${labelFor(side)} ${shedVerb} ${n} card(s): ${chosen.map(c => `"${c.name}"`).join(', ')}.`);
             // 0.6.2 audit — one discard event per CARD, carrying the card as
             // subject: "whenever you discard a CREATURE card" (Wharf
             // Infiltrator) is a real restriction and needs something to check.
@@ -1732,7 +1766,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const amount = Math.max(0, Number(mut.amount) || 0);
           if (amount === 0) break;
           updated.extraLandDrops = { ...(updated.extraLandDrops || {}), [who]: (updated.extraLandDrops?.[who] || 0) + amount };
-          logs.push(`${who.toUpperCase()} may play ${amount === 1 ? 'an additional land' : `${amount} additional lands`} this turn.`);
+          logs.push(`${labelFor(who)} may play ${amount === 1 ? 'an additional land' : `${amount} additional lands`} this turn.`);
           break;
         }
 
@@ -1745,14 +1779,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // the printed tokens. A busy channel creates the printed tokens too,
         // and says so: a replacement that cannot ask must not silently choose.
         case 'ESIX_REPLACE': {
-          const who = mut.controller || controller;
-          const fKey = fieldKeyFor(who);
+          const who = asSeat(mut.controller || controller, 'ai');
+          const fKey = zoneKey(who, 'Battlefield');
           const key = turnOrdinal(updated);
           updated[fKey] = (updated[fKey] || []).map(c => c.instanceId === mut.esixId ? { ...c, esixUsedTurn: key } : c);
           const esix = (updated[fKey] || []).find(c => c.instanceId === mut.esixId);
           const original = mut.original;
           const count = original?.amount !== undefined ? original.amount : 1;
-          const candidates = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
+          const candidates = allOf(updated, 'Battlefield')
             .filter(c => c.instanceId !== mut.esixId && /creature/i.test(String(c.typeLine || '')));
           const applyInner = (m) => {
             const inner = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, [m], who, { ...ctx, resolvingCard: null });
@@ -1765,12 +1799,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             applyInner(original);
             break;
           }
-          if (who === 'ai') {
+          if (seatIsAi(updated, who)) {
             const best = [...candidates].sort((a, b) =>
               (Number(b.power) || 0) - (Number(a.power) || 0) ||
               (a.isToken ? 1 : 0) - (b.isToken ? 1 : 0) ||
               (b.cmc || 0) - (a.cmc || 0))[0];
-            logs.push(`[Replacement] "${esix.name}": AI creates ${count} token ${plural} of "${best.name}" instead of ${count} "${original.name || 'Token'}".`);
+            logs.push(`[Replacement] "${esix.name}": ${labelFor(who)} creates ${count} token ${plural} of "${best.name}" instead of ${count} "${original.name || 'Token'}".`);
             applyInner({ ...tokenCopySpec(best, { controller: who, amount: count }), esixResolved: true });
             break;
           }
@@ -1780,7 +1814,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             break;
           }
           updated.pendingCardPick = {
-            type: 'cardPick', zone: 'playerBattlefield', zones: ['playerBattlefield', 'aiBattlefield'],
+            type: 'cardPick', zone: fKey, zones: battlefieldKeys(updated),
             candidateIds: candidates.map(c => c.instanceId), count: 1, min: 0,
             action: 'esixCopy', pickId: generateInstanceId('esix'),
             // 0.8.3 — said in the prompt because it was asked: this is a
@@ -1799,7 +1833,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // which reads the stamp and its window, never the pile it sits in.
         case 'GRANT_CAST_WINDOW': {
           const who = mut.controller || controller;
-          const gyKey = ['playerGraveyard', 'aiGraveyard'].find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
+          const gyKey = graveyardKeys(updated).find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
           if (!gyKey) break;
           const permission = {
             by: who, zone: 'graveyard',
@@ -1812,7 +1846,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             stampedName = c.name;
             return { ...c, castPermission: permission };
           });
-          if (stampedName) logs.push(`${who.toUpperCase()} may cast "${stampedName}" from the graveyard this turn.`);
+          if (stampedName) logs.push(`${labelFor(who)} may cast "${stampedName}" from the graveyard this turn.`);
           break;
         }
 
@@ -1830,11 +1864,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // with counters on either battlefield; a pick already open falls
         // back to the policy rather than clobbering it (the Esix rule).
         case 'PROLIFERATE': {
-          const who = mut.controller || controller;
+          const who = asSeat(mut.controller || controller, 'ai');
           const name = mut.sourceName || resolvingCard?.name || 'Proliferate';
           const hasCounters = (c) => Object.values(normalizeCounters(c)).some(n => n > 0);
-          const own = (updated[fieldKeyFor(who)] || []).filter(hasCounters);
-          const theirs = (updated[fieldKeyFor(who === 'player' ? 'ai' : 'player')] || []).filter(hasCounters);
+          const own = (updated[zoneKey(who, 'Battlefield')] || []).filter(hasCounters);
+          // wave-3 3E: chooseOpponent / every live opponent's field — until
+          // then "theirs" is the one opponent, as it always was.
+          const theirSeat = opponentsOf(updated, who)[0] || opponentOf(who);
+          const theirs = (updated[zoneKey(theirSeat, 'Battlefield')] || []).filter(hasCounters);
           const harmful = (c) => Object.entries(normalizeCounters(c)).every(([k, n]) => n === 0 || /^-\d+\/-\d+$|^(stun|finality|shield-breaking)$/i.test(k));
           const policy = [...own, ...theirs.filter(harmful)].map(c => c.instanceId);
           const proliferateIds = (ids) => {
@@ -1848,14 +1885,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`"${name}": no permanent has counters — proliferate does nothing.`);
             break;
           }
-          if (who === 'ai' || updated.pendingCardPick) {
-            if (policy.length === 0) { logs.push(`"${name}": ${who.toUpperCase()} proliferates nothing.`); break; }
+          if (seatIsAi(updated, who) || updated.pendingCardPick) {
+            if (policy.length === 0) { logs.push(`"${name}": ${labelFor(who)} proliferates nothing.`); break; }
             proliferateIds(policy);
             break;
           }
           const candidates = [...own, ...theirs];
           updated.pendingCardPick = {
-            type: 'cardPick', zone: 'playerBattlefield', zones: ['playerBattlefield', 'aiBattlefield'],
+            type: 'cardPick', zone: zoneKey(who, 'Battlefield'), zones: battlefieldKeys(updated),
             candidateIds: candidates.map(c => c.instanceId), count: candidates.length, min: 0,
             action: 'proliferate', pickId: generateInstanceId('prolif'),
             label: 'proliferate — choose any number of permanents to give another counter of each kind they already have',
@@ -1869,7 +1906,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const ids = new Set(mut.cardIds || []);
           if (ids.size === 0) break;
           const grown = [];
-          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+          for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (!ids.has(c.instanceId)) return c;
               const counters = { ...normalizeCounters(c) };
@@ -1889,7 +1926,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const { card: entering, controller: who, shape, overrides: entryOverrides } = mut;
           if (!entering) break;
           const source = mut.copyOfId
-            ? [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])].find(c => c.instanceId === mut.copyOfId)
+            ? allOf(updated, 'Battlefield').find(c => c.instanceId === mut.copyOfId)
             : null;
           // 0.8.4 S16 — the until-end-of-turn form (Cursed Mirror) is applied
           // inside entry, after the scrub; see the clone hook in enterBattlefield.
@@ -1912,9 +1949,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // enchantment that is no longer a creature. The type line loses its
         // creature half; the card keeps everything else it prints.
         case 'RETURN_AS_ENCHANTMENT': {
-          const gyKey = ['playerGraveyard', 'aiGraveyard'].find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
+          const gyKey = graveyardKeys(updated).find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
           if (!gyKey) break;
-          const who = mut.controller || (gyKey === 'playerGraveyard' ? 'player' : 'ai');
+          const who = mut.controller || parseZoneKey(gyKey).seat;
           const found = updated[gyKey].find(c => c.instanceId === mut.cardId);
           updated[gyKey] = updated[gyKey].filter(c => c.instanceId !== mut.cardId);
           const ENCHANTMENT_SUBTYPES = /^(aura|glimmer|saga|shrine|curse|cartouche|class|background|role|rune|shard|case)$/i;
@@ -1947,9 +1984,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'BECOME_COPY': {
           const { cardId, sourceId } = mut;
           if (!cardId || !sourceId) break;
-          const selfZone = ['playerBattlefield', 'aiBattlefield']
+          const selfZone = battlefieldKeys(updated)
             .find(k => (updated[k] || []).some(c => c.instanceId === cardId));
-          const srcZone = ['playerBattlefield', 'aiBattlefield', 'playerGraveyard', 'aiGraveyard']
+          const srcZone = [...battlefieldKeys(updated), ...graveyardKeys(updated)]
             .find(k => (updated[k] || []).some(c => c.instanceId === sourceId));
           if (!selfZone || !srcZone) break;
           const self = updated[selfZone].find(c => c.instanceId === cardId);
@@ -1992,7 +2029,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'LOCK_ACTIVATIONS': {
           if (!mut.cardId) break;
           let hitName = null;
-          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+          for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId !== mut.cardId) return c;
               hitName = c.name;
@@ -2006,13 +2043,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'DRAW_PER_COUNTER': {
           const who = mut.controller || controller;
           const name = mut.sourceName || resolvingCard?.name || 'This ability';
-          const live = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])]
-            .find(c => c.instanceId === mut.cardId);
+          const live = allOf(updated, 'Battlefield').find(c => c.instanceId === mut.cardId);
           const tally = live ? (normalizeCounters(live)[mut.counterType || '+1/+1'] || 0) : 0;
           const n = tally * (mut.per ?? 1);
           logs.push(n > 0
-            ? `"${name}": ${tally} ${mut.counterType} counter(s) — ${who.toUpperCase()} draws ${n}.`
-            : `"${name}": no ${mut.counterType} counters, so ${who.toUpperCase()} draws nothing.`);
+            ? `"${name}": ${tally} ${mut.counterType} counter(s) — ${labelFor(who)} draws ${n}.`
+            : `"${name}": no ${mut.counterType} counters, so ${labelFor(who)} draws nothing.`);
           if (n === 0) break;
           const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, who, n);
           logs.push(...(drawnState.logHistory || []));
@@ -2031,14 +2067,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               thenMutations: [...(req.thenMutations || []),
                 { type: 'DRAW_PER_DISCARDED_TYPES', controller: who, sourceName: name, priorDiscards: typeLines }]
             };
-            logs.push(`"${name}": ${who.toUpperCase()} will draw a card for each card type among the discarded cards once PLAYER has chosen.`);
+            logs.push(`"${name}": ${labelFor(who)} will draw a card for each card type among the discarded cards once PLAYER has chosen.`);
             break;
           }
           const types = distinctCardTypes(typeLines);
           const pretty = types.map(t => t.charAt(0).toUpperCase() + t.slice(1)).join(', ');
           logs.push(types.length > 0
-            ? `"${name}": ${types.length} card type${types.length === 1 ? '' : 's'} among the discarded cards (${pretty}) — ${who.toUpperCase()} draws ${types.length}.`
-            : `"${name}": no cards were discarded, so ${who.toUpperCase()} draws nothing.`);
+            ? `"${name}": ${types.length} card type${types.length === 1 ? '' : 's'} among the discarded cards (${pretty}) — ${labelFor(who)} draws ${types.length}.`
+            : `"${name}": no cards were discarded, so ${labelFor(who)} draws nothing.`);
           if (types.length === 0) break;
           const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, who, types.length);
           updated = drawnState;
@@ -2058,7 +2094,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // damage computes its own lethality and does not mark, so a
         // non-combat hit and a combat hit in the same turn do not stack.
         case 'DAMAGE_CREATURE': {
-          const targetInfo = ['playerBattlefield', 'aiBattlefield']
+          const targetInfo = battlefieldKeys(updated)
             .flatMap(k => (updated[k] || []).map(c => ({ c, k })))
             .find(x => x.c.instanceId === mut.cardId);
           if (!targetInfo || !(mut.amount > 0)) break;
@@ -2127,15 +2163,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             break;
           }
           if ((Number.isFinite(tough) && marked >= tough) || deathtouch) {
-            const side = vKey === 'playerBattlefield' ? 'player' : 'ai';
+            const side = parseZoneKey(vKey).seat;
             if (victim.isToken) {
               updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
               logs.push(`Token "${victim.name}" dies and ceases to exist.`);
             } else {
               const owner = ownerOf(victim, side);
               updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
-              updated[graveKeyFor(owner)] = [...(updated[graveKeyFor(owner)] || []), victim];
-              logs.push(`"${victim.name}" dies and moves to ${owner.toUpperCase()}'s Graveyard.`);
+              const graveKey = zoneKey(owner, 'Graveyard');
+              updated[graveKey] = [...(updated[graveKey] || []), victim];
+              logs.push(`"${victim.name}" dies and moves to ${labelFor(owner)}'s Graveyard.`);
             }
             const currentLogs = logs.splice(0, logs.length);
             updated = emitPermanentLeft({ ...updated, logHistory: currentLogs },
@@ -2152,13 +2189,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // 0.6.0 E5 — mill. Pure state, no decision: the top N cards are
         // public the moment they hit the graveyard, so the log names them.
         case 'MILL': {
-          const side = mut.controller || controller;
+          const side = asSeat(mut.controller || controller, 'ai');
           const n = Math.max(0, mut.amount ?? 1);
-          const libKey = side === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const libKey = zoneKey(side, 'Library');
           const lib = updated[libKey] || [];
           const milled = lib.slice(0, n);
           if (milled.length === 0) {
-            logs.push(`${side.toUpperCase()} mills nothing — the library is empty.`);
+            logs.push(`${labelFor(side)} mills nothing — the library is empty.`);
             break;
           }
           updated[libKey] = lib.slice(milled.length);
@@ -2177,10 +2214,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const ord = turnOrdinal(updated);
           // To each card's OWNER's graveyard (CR 400.3), like every other move.
           milled.forEach(c => {
-            const gKey = graveKeyFor(ownerOf(c, side));
+            const gKey = zoneKey(ownerOf(c, side), 'Graveyard');
             updated[gKey] = [...(updated[gKey] || []), { ...c, milledTurn: ord }];
           });
-          logs.push(`${side.toUpperCase()} mills ${milled.length} card(s): ${milled.map(c => `"${c.name}"`).join(', ')}.`);
+          logs.push(`${labelFor(side)} mills ${milled.length} card(s): ${milled.map(c => `"${c.name}"`).join(', ')}.`);
           break;
         }
 
@@ -2191,13 +2228,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // records who may cast them — the two are routinely different
         // (Villainous Wealth exiles THEIR cards for YOU to cast).
         case 'EXILE_TOP': {
-          const from = mut.from || controller;
-          const libKey = from === 'player' ? 'playerLibrary' : 'aiLibrary';
-          const exKey = from === 'player' ? 'playerExile' : 'aiExile';
+          const from = asSeat(mut.from || controller, 'ai');
+          const libKey = zoneKey(from, 'Library');
+          const exKey = zoneKey(from, 'Exile');
           const n = Math.max(0, mut.amount ?? 0);
           const lib = updated[libKey] || [];
           if (n === 0 || lib.length === 0) {
-            logs.push(`${from.toUpperCase()} exiles nothing${lib.length === 0 ? ' — the library is empty' : ''}.`);
+            logs.push(`${labelFor(from)} exiles nothing${lib.length === 0 ? ' — the library is empty' : ''}.`);
             break;
           }
           const taken = lib.slice(0, n);
@@ -2218,12 +2255,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               ? { ...c, castPermission: permission }
               : c)
           ];
-          logs.push(`${from.toUpperCase()} exiles ${taken.length} card(s) from the top of their library: ${taken.map(c => `"${c.name}"`).join(', ')}.`);
+          logs.push(`${labelFor(from)} exiles ${taken.length} card(s) from the top of their library: ${taken.map(c => `"${c.name}"`).join(', ')}.`);
           exiledFromZones.push(from);   // 0.7.6 V1 — batched, fired below
           if (permission) {
             const castable = updated[exKey].filter(c => c.castPermission === permission).map(c => c.name);
             logs.push(castable.length > 0
-              ? `${(permission.by || '').toUpperCase()} may cast ${castable.map(n2 => `"${n2}"`).join(', ')} from exile${permission.free ? ' without paying mana costs' : ''}.`
+              ? `${labelFor(permission.by)} may cast ${castable.map(n2 => `"${n2}"`).join(', ')} from exile${permission.free ? ' without paying mana costs' : ''}.`
               : `Nothing exiled this way may be cast.`);
           }
           break;
@@ -2242,14 +2279,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // watches cards being exiled from a library mid-resolution, and the
         // `exiledFromLibrary` event is emitted for the dig either way.
         case 'EXILE_UNTIL': {
-          const from = mut.from || controller;
-          const libKey = from === 'player' ? 'playerLibrary' : 'aiLibrary';
-          const exKey = from === 'player' ? 'playerExile' : 'aiExile';
+          const from = asSeat(mut.from || controller, 'ai');
+          const libKey = zoneKey(from, 'Library');
+          const exKey = zoneKey(from, 'Exile');
           const lib = updated[libKey] || [];
           const wanted = (mut.matchTypes || []).map(t => String(t).toLowerCase());
           const isHit = (c) => wanted.some(t => String(c.typeLine || '').toLowerCase().includes(t));
           if (lib.length === 0) {
-            logs.push(`${from.toUpperCase()} has no library to dig through — nothing is exiled.`);
+            logs.push(`${labelFor(from)} has no library to dig through — nothing is exiled.`);
             break;
           }
           let hitIndex = lib.findIndex(isHit);
@@ -2267,12 +2304,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               : null;
             updated[exKey] = [...(updated[exKey] || []),
               permission ? { ...hit, castPermission: permission } : hit];
-            logs.push(`${from.toUpperCase()} exiles ${dug.length} card(s) from the top of their library and stops on "${hit.name}"; the other ${passed.length} go to the bottom in a random order.`);
+            logs.push(`${labelFor(from)} exiles ${dug.length} card(s) from the top of their library and stops on "${hit.name}"; the other ${passed.length} go to the bottom in a random order.`);
             if (permission) {
-              logs.push(`${(permission.by || '').toUpperCase()} may cast "${hit.name}" from exile${permission.free ? ' without paying its mana cost' : ''}.`);
+              logs.push(`${labelFor(permission.by)} may cast "${hit.name}" from exile${permission.free ? ' without paying its mana cost' : ''}.`);
             }
           } else {
-            logs.push(`${from.toUpperCase()} turns over their whole library (${dug.length} card(s)) and finds nothing matching; all go back on the bottom in a random order.`);
+            logs.push(`${labelFor(from)} turns over their whole library (${dug.length} card(s)) and finds nothing matching; all go back on the bottom in a random order.`);
           }
           exiledFromZones.push(from);   // 0.7.6 V1 — batched, fired below
           break;
@@ -2286,7 +2323,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // rare but not impossible, and inferring the zone from the controller
         // would silently find nothing.
         case 'GRANT_HIDEAWAY_CAST': {
-          const side = mut.controller || controller;
+          const side = asSeat(mut.controller || controller, 'ai');
           const permission = {
             by: side,
             maxMv: null,
@@ -2296,7 +2333,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             expiresAfterTurn: mut.expiresAfterTurn
           };
           let stamped = null;
-          ['playerExile', 'aiExile'].forEach(exKey => {
+          seatsOf(updated).map(s => zoneKey(s, 'Exile')).forEach(exKey => {
             if (stamped) return;
             // 0.7.7 review — the LAST match, not the first. `instanceId` is
             // stable across zone changes (that stability is why W2's scrub has
@@ -2312,7 +2349,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               c.instanceId === hit.instanceId ? { ...c, castPermission: permission } : c);
           });
           logs.push(stamped
-            ? `${side.toUpperCase()} may play "${stamped.name}" from exile${permission.free ? ' without paying its mana cost' : ''} this turn.`
+            ? `${labelFor(side)} may play "${stamped.name}" from exile${permission.free ? ' without paying its mana cost' : ''} this turn.`
             : `"${mut.sourceName || 'Hideaway'}" has no card hidden away to play.`);
           break;
         }
@@ -2323,15 +2360,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // card being put (a rung-time precompute deployed against a hand
         // that no longer existed). AI policy: the biggest matching card.
         case 'PUT_FROM_HAND': {
-          const side = mut.controller || controller;
-          const handKey = side === 'player' ? 'playerHand' : 'aiHand';
+          const side = asSeat(mut.controller || controller, 'ai');
+          const handKey = zoneKey(side, 'Hand');
           const hand = updated[handKey] || [];
           const types = (mut.types || []).map(t => String(t).toLowerCase());
           const legal = types.length
             ? hand.filter(c => types.some(t => (c.typeLine || '').toLowerCase().includes(t)))
             : hand;
           if (legal.length === 0) {
-            logs.push(`${side.toUpperCase()} has nothing matching to put onto the battlefield.`);
+            logs.push(`${labelFor(side)} has nothing matching to put onto the battlefield.`);
             break;
           }
           const pick = [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
@@ -2341,7 +2378,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             { ...(mut.tapped ? { tapped: true } : {}), summoningSickness: true });
           logs.push(...updated.logHistory);
           updated.logHistory = [];
-          logs.push(`"${pick.name}" enters the Battlefield under ${side.toUpperCase()}'s control.`);
+          logs.push(`"${pick.name}" enters the Battlefield under ${labelFor(side)}'s control.`);
           break;
         }
 
@@ -2352,11 +2389,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // A battlefield entry goes through enterBattlefield, so landfall,
         // ETB triggers and land-entry rules all fire.
         case 'REVEAL_TOP_ROUTE': {
-          const side = mut.controller || controller;
-          const libKey = side === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const side = asSeat(mut.controller || controller, 'ai');
+          const libKey = zoneKey(side, 'Library');
           const lib = updated[libKey] || [];
           if (lib.length === 0) {
-            logs.push(`${side.toUpperCase()} reveals nothing — the library is empty.`);
+            logs.push(`${labelFor(side)} reveals nothing — the library is empty.`);
             break;
           }
           const top = lib[0];
@@ -2364,19 +2401,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const isMatch = mut.match === 'permanent'
             ? ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle'].some(t => tl.includes(t))
             : tl.includes(mut.match || 'land');
-          logs.push(`${side.toUpperCase()} reveals "${top.name}" from the top of the library.`);
+          logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
           if (isMatch && mut.matchTo === 'battlefield') {
             updated[libKey] = lib.slice(1);
             const currentLogs = logs.splice(0, logs.length);
             updated = enterBattlefield({ ...updated, logHistory: currentLogs }, top, side, ctx, { summoningSickness: true });
             logs.push(...updated.logHistory);
             updated.logHistory = [];
-            logs.push(`"${top.name}" enters the Battlefield under ${side.toUpperCase()}'s control.`);
+            logs.push(`"${top.name}" enters the Battlefield under ${labelFor(side)}'s control.`);
           } else if (!isMatch && mut.otherTo === 'hand') {
-            const handKey = side === 'player' ? 'playerHand' : 'aiHand';
+            const handKey = zoneKey(side, 'Hand');
             updated[libKey] = lib.slice(1);
             updated[handKey] = [...(updated[handKey] || []), top];
-            logs.push(`"${top.name}" goes to ${side.toUpperCase()}'s hand.`);
+            logs.push(`"${top.name}" goes to ${labelFor(side)}'s hand.`);
           } else {
             logs.push(`"${top.name}" stays on top of the library.`);
           }
@@ -2397,11 +2434,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // a silent nothing here would be indistinguishable from the mutation
         // never having run.
         case 'REVEAL_UNTIL_MV': {
-          const side = mut.controller || controller;
-          const libKey = side === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const side = asSeat(mut.controller || controller, 'ai');
+          const libKey = zoneKey(side, 'Library');
           const lib = updated[libKey] || [];
           if (lib.length === 0) {
-            logs.push(`${side.toUpperCase()} reveals nothing — the library is empty.`);
+            logs.push(`${labelFor(side)} reveals nothing — the library is empty.`);
             break;
           }
           const want = Math.max(0, parseInt(mut.cmc, 10) || 0);
@@ -2410,7 +2447,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             String(c.typeLine || '').toLowerCase().includes(type) &&
             (Number(c.cmc) || 0) === want);
           const revealed = hitIndex === -1 ? lib : lib.slice(0, hitIndex + 1);
-          logs.push(`${side.toUpperCase()} reveals ${revealed.map(c => `"${c.name}"`).join(', ')}.`);
+          logs.push(`${labelFor(side)} reveals ${revealed.map(c => `"${c.name}"`).join(', ')}.`);
           if (hitIndex === -1) {
             updated[libKey] = shuffle(lib);
             logs.push(`No ${type} card with mana value ${want} — the whole library is revealed and shuffled back in a random order.`);
@@ -2429,9 +2466,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(...updated.logHistory);
             updated.logHistory = [];
           }
-          logs.push(`"${hit.name}" enters the Battlefield under ${side.toUpperCase()}'s control.`);
+          logs.push(`"${hit.name}" enters the Battlefield under ${labelFor(side)}'s control.`);
           if (bottomed.length > 0) {
-            logs.push(`${bottomed.length} revealed card(s) go to the bottom of ${side.toUpperCase()}'s library in a random order.`);
+            logs.push(`${bottomed.length} revealed card(s) go to the bottom of ${labelFor(side)}'s library in a random order.`);
           }
           break;
         }
@@ -2467,7 +2504,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // has to be monotonic, because a level is never lost and an out-of-order
         // mutation must not walk one backwards.
         case 'LEVEL_UP': {
-          ['playerBattlefield', 'aiBattlefield'].forEach(key => {
+          battlefieldKeys(updated).forEach(key => {
             updated[key] = (updated[key] || []).map(c => {
               if (c.instanceId !== mut.cardId) return c;
               const counters = { ...normalizeCounters(c) };
@@ -2482,21 +2519,23 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         }
 
         case 'LOOK_TOP': {
-          const side = mut.controller || controller;
+          const side = asSeat(mut.controller || controller, 'ai');
           const n = Math.max(0, mut.amount ?? 1);
           if (n === 0) break;
           const verb = mut.mode === 'surveil' ? 'surveils' : 'scries';
-          if (side === 'player') {
+          if (seatIsHuman(updated, side)) {
             updated.pendingLookRequest = {
-              side: 'player', mode: mut.mode === 'surveil' ? 'surveil' : 'scry',
+              side, mode: mut.mode === 'surveil' ? 'surveil' : 'scry',
               remaining: n,
               sourceName: mut.sourceName || resolvingCard?.name || ctx.resolvingCard?.name || 'Effect'
             };
             logs.push(`PLAYER ${verb} ${n}.`);
             break;
           }
-          const libKey = 'aiLibrary';
-          const landsOnField = (updated.aiBattlefield || [])
+          // The AI arm reads the deciding SEAT's library and board — any AI
+          // seat, not the 'ai' chair.
+          const libKey = zoneKey(side, 'Library');
+          const landsOnField = (updated[zoneKey(side, 'Battlefield')] || [])
             .filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
           for (let i = 0; i < n; i++) {
             const lib = updated[libKey] || [];
@@ -2504,18 +2543,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const top = lib[0];
             const isLandCard = (top.typeLine || '').toLowerCase().includes('land');
             if (mut.mode === 'surveil') {
-              const gKey = graveKeyFor(ownerOf(top, 'ai'));
+              const gKey = zoneKey(ownerOf(top, side), 'Graveyard');
               updated[libKey] = lib.slice(1);
               updated[gKey] = [...(updated[gKey] || []), top];
-              logs.push(`AI surveils "${top.name}" into the graveyard.`);
+              logs.push(`${labelFor(side)} surveils "${top.name}" into the graveyard.`);
             } else if (isLandCard && landsOnField < 4) {
               // Keeping ends the scry: with one card examined at a time,
               // nothing beneath a kept card can be reordered.
-              logs.push(`AI keeps "${top.name}" on top.`);
+              logs.push(`${labelFor(side)} keeps "${top.name}" on top.`);
               break;
             } else {
               updated[libKey] = [...lib.slice(1), top];
-              logs.push(`AI bottoms "${top.name}".`);
+              logs.push(`${labelFor(side)} bottoms "${top.name}".`);
             }
           }
           break;
@@ -2530,8 +2569,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // this needs no expiry of its own.
         case 'ADD_MANA': {
           const { controller: manaController, mana } = mut;
-          const side = manaController || controller;
-          const poolKey = side === 'player' ? 'playerManaPool' : 'aiManaPool';
+          const side = asSeat(manaController || controller, 'ai');
+          const poolKey = zoneKey(side, 'ManaPool');
           const pool = { ...(updated[poolKey] || {}) };
           const added = [];
           Object.entries(mana || {}).forEach(([color, amount]) => {
@@ -2542,7 +2581,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           });
           if (added.length === 0) break;
           updated[poolKey] = pool;
-          logs.push(`${side.toUpperCase()} adds ${added.join(', ')} to their mana pool.`);
+          logs.push(`${labelFor(side)} adds ${added.join(', ')} to their mana pool.`);
           break;
         }
 
@@ -2552,16 +2591,17 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'EXILE_ZONE': {
           const { zone = 'graveyard', side = 'both' } = mut;
           if (zone !== 'graveyard') break;
-          const sides = side === 'both' ? ['player', 'ai'] : [side];
+          // `side`: a seat id, a list of seat ids, or 'all' ('both') — every seat.
+          const sides = seatsNamedBy(updated, side);
           let moved = 0;
           const movedSides = [];   // 0.7.6 review — per side, not a total
           sides.forEach(s => {
-            const gKey = graveKeyFor(s);
+            const gKey = zoneKey(s, 'Graveyard');
             const cards = updated[gKey] || [];
             if (cards.length === 0) return;
             movedSides.push(s);
             cards.forEach(c => {
-              const exKey = ownerOf(c, s) === 'player' ? 'playerExile' : 'aiExile';
+              const exKey = zoneKey(ownerOf(c, s), 'Exile');
               updated[exKey] = [...(updated[exKey] || []), c];
               moved += 1;
             });
@@ -2581,10 +2621,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
         case 'SHUFFLE_LIBRARY': {
           const { controller: shuffleController } = mut;
-          const destController = shuffleController || controller;
-          const libKey = destController === 'player' ? 'playerLibrary' : 'aiLibrary';
+          const destController = asSeat(shuffleController || controller, 'ai');
+          const libKey = zoneKey(destController, 'Library');
           updated[libKey] = shuffle(updated[libKey] || []);
-          logs.push(`${destController.toUpperCase()} shuffles their Library.`);
+          logs.push(`${labelFor(destController)} shuffles their Library.`);
           break;
         }
 
@@ -2592,7 +2632,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const { cardId, tapped } = mut;
           if (!cardId) break;
           let hitName = '';
-          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+          for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId === cardId) {
                 hitName = c.name;
@@ -2685,7 +2725,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const copyId = generateInstanceId('copy');
           const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier };
           delete copyCard.castPermission;
-          const everywhere = [...(updated.playerBattlefield || []), ...(updated.aiBattlefield || [])];
+          const everywhere = allOf(updated, 'Battlefield');
           const singleTarget = !src.chosenModes &&
             (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
           const newTarget = mut.newTargetId && singleTarget
@@ -2703,8 +2743,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           ['exileOnResolve', 'castFrom', 'evoked', 'isCommander', 'copyNewTargetId']
             .forEach(k => { delete copy[k]; });
           let nextStack = [...stack, copy];
-          const WHO = copier === 'player' ? 'PLAYER' : 'AI';
-          logs.push(`[Copy] ${WHO} copies "${src.card.name}"${mut.sourceName ? ` with "${mut.sourceName}"` : ''}` +
+          logs.push(`[Copy] ${labelFor(copier)} copies "${src.card.name}"${mut.sourceName ? ` with "${mut.sourceName}"` : ''}` +
             `${newTarget ? ` — the copy targets "${newTarget.name}"` : ''}. The copy is on top of the Stack.`);
           if (mut.returnToHand) {
             nextStack = nextStack.filter(s => s.instanceId !== src.instanceId);
@@ -2712,13 +2751,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               logs.push(`The original "${src.card.name}" was itself a copy and ceases to exist.`);
             } else {
               const owner = ownerOf(src.card, src.controller);
-              const handKey = owner === 'player' ? 'playerHand' : 'aiHand';
+              const handKey = zoneKey(owner, 'Hand');
               // The cast's stamps stay on the stack it left: a card back in a
               // hand is not kicked, has no X and is not overloaded.
               const back = { ...src.card };
               ['xValue', 'isKicked', 'isOverloaded', 'timesKicked', 'squadCount'].forEach(k => { delete back[k]; });
               updated[handKey] = [...(updated[handKey] || []), back];
-              logs.push(`"${src.card.name}" is returned to ${owner === 'player' ? 'PLAYER' : 'AI'}'s hand.`);
+              logs.push(`"${src.card.name}" is returned to ${labelFor(owner)}'s hand.`);
             }
           }
           updated.stack = nextStack;
@@ -2732,7 +2771,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // overwrite the ORIGINAL line with the crewed one.
         case 'BECOME_CREATURE': {
           const idSet = new Set(mut.cardIds || []);
-          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+          for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (!idSet.has(c.instanceId)) return c;
               if (/\bcreature\b/i.test(c.typeLine || '')) {
@@ -2780,7 +2819,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const flags = Array.isArray(mut.flags) ? mut.flags : [];
           const subtypes = Array.isArray(mut.subtypes) ? mut.subtypes : [];
           const named = [];
-          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+          for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (!idSet.has(c.instanceId)) return c;
               named.push(c.name);
@@ -2851,8 +2890,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // omitted the field handed the PICKER to the human and put the
           // reanimated Archon under player control — wrong chooser AND wrong
           // controller, from one missing property.
-          const side = (mut.controller === 'ai' || mut.controller === 'player')
-            ? mut.controller : (controller === 'ai' ? 'ai' : 'player');
+          // Any seat id (the capitalised legacy tokens included); the bias
+          // of both reads is the player's, as it always was.
+          const side = asSeat(mut.controller, asSeat(controller, 'player'));
           const pool = poolFor(updated, mut);
           const n = Math.max(1, Math.min(mut.count || 1, pool.length));
           if (pool.length === 0) {
@@ -2860,19 +2900,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`"${mut.sourceName || 'That effect'}": no legal card to choose in that zone.`);
             break;
           }
-          if (side === 'ai') {
+          if (seatIsAi(updated, side)) {
             // WHICH way the pick leans is the request's to say (0.6.0 E11b):
             // a destructive action on the chooser's OWN pile is a cost, and a
             // cost gives up the least. The review's repro: an AI answering
             // "each player sacrifices" fed its Archon to rankForAi's
             // biggest-first and destroyed its best permanent.
             const destructive = mut.action === 'destroy' || mut.action === 'exileCards';
-            const ownPile = String(mut.zone || '').startsWith(side);
+            const ownPile = parseZoneKey(mut.zone)?.seat === side;
             const ranked = rankForAi(pool);
             const chosen = (destructive && ownPile ? ranked.reverse() : ranked).slice(0, n);
             const moves = pickActionMutations(mut.action, chosen, { controller: side, tapped: !!mut.tapped });
             if (moves.length === 0) break;
-            logs.push(`"${mut.sourceName || 'An effect'}": AI chooses ` +
+            logs.push(`"${mut.sourceName || 'An effect'}": ${labelFor(side)} chooses ` +
               `${chosen.map(c => `"${c.name}"`).join(', ')} — ${CHOICE_ACTIONS[mut.action]?.verb || 'resolved'}.`);
             // Same re-entry shape the DISCARD case uses for its events: hand
             // the accumulated logs down, take back what the nested apply wrote.
@@ -2935,7 +2975,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Until-end-of-turn buffs/flags for a set of battlefield cards
           const { cardIds, tempPower = 0, tempToughness = 0, flags = [], protection = [] } = mut;
           const idSet = new Set(cardIds || []);
-          for (const zone of ['playerBattlefield', 'aiBattlefield']) {
+          for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (!idSet.has(c.instanceId)) return c;
               const next = {
@@ -2974,12 +3014,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // reversion, the existing sweeps notice the marker and act.
         case 'GAIN_CONTROL': {
           const { cardId, controller: newController, untap, haste, duration, sourceId } = mut;
-          if (!cardId || (newController !== 'player' && newController !== 'ai')) break;
+          const taker = asSeat(newController, null);
+          if (!cardId || !taker) break;
 
-          const fromKey = fieldKeyFor(newController === 'player' ? 'ai' : 'player');
-          const toKey = fieldKeyFor(newController);
-          const idx = (updated[fromKey] || []).findIndex(c => c.instanceId === cardId);
-          if (idx === -1) break; // already controlled by that side, or not in play
+          // The permanent is found on WHICHEVER seat's field holds it — a
+          // steal between two AI seats is the same move as any other.
+          const found = findPermanent(updated, cardId);
+          if (!found || found.seat === taker) break; // already controlled by that seat, or not in play
+          const fromKey = zoneKey(found.seat, 'Battlefield');
+          const toKey = zoneKey(taker, 'Battlefield');
+          const idx = updated[fromKey].findIndex(c => c.instanceId === cardId);
 
           const card = updated[fromKey][idx];
           const taken = { ...card };
@@ -2999,19 +3043,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
           updated[fromKey] = updated[fromKey].filter((_, i) => i !== idx);
           updated[toKey] = [...(updated[toKey] || []), taken];
-          logs.push(`${newController.toUpperCase()} gains control of "${card.name}"${duration === 'endOfTurn' ? ' until end of turn' : ''}.`);
+          logs.push(`${labelFor(taker)} gains control of "${card.name}"${duration === 'endOfTurn' ? ' until end of turn' : ''}.`);
           break;
         }
 
         // 0.4.2 Y7 — mass bounce (overloaded Cyclonic Rift).
-        // filter: { side?: 'player'|'ai'|'both', nonland?: true, types?: [...] }
+        // filter: { side?: seatId | seatId[] | 'all' ('both'), nonland?: true, types?: [...] }
         //
         // To each card's OWNER's hand, not its controller's (CR 400.3, rule 8)
         // — overloading a Rift must not launder a permanent you stole. A token
         // that leaves the battlefield ceases to exist, exactly as in a wipe.
         case 'BOUNCE_ALL': {
           const filter = mut.filter || {};
-          const sides = filter.side && filter.side !== 'both' ? [filter.side] : ['player', 'ai'];
+          const sides = seatsNamedBy(updated, filter.side);
           const matches = (c) => {
             const tl = (c.typeLine || '').toLowerCase();
             if (filter.nonland && /\bland\b/.test(tl)) return false;
@@ -3021,7 +3065,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           };
           let moved = 0;
           sides.forEach(side => {
-            const fKey = fieldKeyFor(side);
+            const fKey = zoneKey(side, 'Battlefield');
             const keep = [];
             (updated[fKey] || []).forEach(c => {
               if (!matches(c)) { keep.push(c); return; }
@@ -3031,7 +3075,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 return;
               }
               const owner = ownerOf(c, side);
-              const handKey = owner === 'player' ? 'playerHand' : 'aiHand';
+              const handKey = zoneKey(owner, 'Hand');
               // Strip battlefield-only state so it returns as a fresh card —
               // a bounced creature must not come back still tapped, still
               // attacking, or still carrying its +1/+1 counters.
@@ -3041,7 +3085,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 'controlUntilEndOfTurn', 'controlSourceId', 'floatingFrom']
                 .forEach(k => delete clean[k]);
               updated[handKey] = [...(updated[handKey] || []), clean];
-              logs.push(`"${c.name}" is returned to ${owner.toUpperCase()}'s hand.`);
+              logs.push(`"${c.name}" is returned to ${labelFor(owner)}'s hand.`);
             });
             updated[fKey] = keep;
           });
@@ -3050,11 +3094,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         }
 
         case 'DESTROY_ALL': {
-          // Board wipe. filter: { types?: ['creature'...], side?: 'player'|'ai'|'both',
+          // Board wipe. filter: { types?: ['creature'...], side?: seatId | seatId[] | 'all' ('both'),
           //   mvMax?, mvMin?, toughnessMax?, excludeIndestructible?: true }
           // Indestructible permanents survive; tokens cease to exist (no graveyard).
           const filter = mut.filter || {};
-          const sides = filter.side && filter.side !== 'both' ? [filter.side] : ['player', 'ai'];
+          const sides = seatsNamedBy(updated, filter.side);
           const matchesFilter = (c) => {
             if (filter.types && filter.types.length > 0) {
               const tl = (c.typeLine || '').toLowerCase();
@@ -3097,7 +3141,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
           const casualties = [];
           sides.forEach(side => {
-            const fKey = fieldKeyFor(side);
+            const fKey = zoneKey(side, 'Battlefield');
             const keep = [];
             (updated[fKey] || []).forEach(c => {
               if (!matchesFilter(c) || survivors(c)) { keep.push(c); return; }
@@ -3109,11 +3153,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 // 0.3.4 V4: `exile` sends it to exile instead — Farewell.
                 const owner = ownerOf(c, side);
                 const exiling = mut.exile === true;
-                const destKey = exiling
-                  ? (owner === 'player' ? 'playerExile' : 'aiExile')
-                  : graveKeyFor(owner);
+                const destKey = zoneKey(owner, exiling ? 'Exile' : 'Graveyard');
                 updated[destKey] = [...(updated[destKey] || []), c];
-                logs.push(`"${c.name}" is ${exiling ? 'exiled' : 'destroyed and moves'} to ${owner.toUpperCase()}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
+                logs.push(`"${c.name}" is ${exiling ? 'exiled' : 'destroyed and moves'} to ${labelFor(owner)}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
               }
               if ((c.typeLine || '').toLowerCase().includes('creature')) {
                 casualties.push({ card: c, side });
@@ -3126,12 +3168,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // this way." The count is knowable only HERE, so the rider rides
           // the mutation rather than a second atom guessing it.
           if (mut.lifePerDestroyed) {
-            ['player', 'ai'].forEach(side => {
+            seatsOf(updated).forEach(side => {
               const n = casualties.filter(x => x.side === side).length;
               if (n <= 0) return;
-              const lifeKey = side === 'player' ? 'playerLife' : 'aiLife';
+              const lifeKey = zoneKey(side, 'Life');
               updated[lifeKey] = Math.max(0, (updated[lifeKey] || 0) - n);
-              logs.push(`${side.toUpperCase()} loses ${n} life for creatures destroyed this way (now ${updated[lifeKey]}).`);
+              logs.push(`${labelFor(side)} loses ${n} life for creatures destroyed this way (now ${updated[lifeKey]}).`);
             });
           }
           // Fire 'dies' per creature casualty AFTER the wipe finishes, so
@@ -3228,7 +3270,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       // applyMutations would run this same disposal fallback a second time.
       // Exile is owner-keyed (CR 400.3), so it goes to the OWNER's pile.
       const owner = ownerOf(resolvingCard, controller);
-      const exKey = owner === 'player' ? 'playerExile' : 'aiExile';
+      const exKey = zoneKey(owner, 'Exile');
       updated[exKey] = [...(updated[exKey] || []), resolvingCard];
       logs.push(`"${resolvingCard.name}" resolves and is exiled${ctx.exileOnResolve ? ' (flashback)' : ' — its own text says so'}.`);
       // 0.7.6 V1 — something did just leave for exile, and the listeners for
@@ -3237,7 +3279,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
     } else {
-      const graveKey = graveKeyFor(ownerOf(resolvingCard, controller));
+      const graveKey = zoneKey(ownerOf(resolvingCard, controller), 'Graveyard');
       updated[graveKey] = [...(updated[graveKey] || []), resolvingCard];
       logs.push(`"${resolvingCard.name}" resolves and moves to Graveyard.`);
     }
@@ -3268,12 +3310,14 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   const pains = (tapPlan || []).filter(t => t.pain > 0);
   // 0.8.2 S13 — other tap riders: Forbidden Orchard's "target opponent
   // creates a 1/1 colorless Spirit creature token" (two players: the one).
+  // wave-3 3E: chooseOpponent for an AI payer, a player choice for the human
+  // — until then the one opponent, as it always was.
+  const opp = opponentsOf(state, side)[0] || opponentOf(side);
   const riderMuts = [];
   (tapPlan || []).forEach(t => (t.riders || []).forEach(r => {
     if (r.kind === 'opponentToken') {
       const spec = parseTokenSpec(`create a ${r.text}`);
       if (!spec || spec.kind === 'unparsed') return;
-      const opp = side === 'player' ? 'ai' : 'player';
       riderMuts.push({
         type: 'CREATE_TOKEN', controller: opp,
         name: spec.name || `${spec.subtype} Token`, typeLine: spec.typeLine || `Token Creature — ${spec.subtype}`,
@@ -3288,10 +3332,10 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   const lifePaid = Number(ctx.lifePaid) || 0;
   if (sacs.length === 0 && pains.length === 0 && riderMuts.length === 0 && lifePaid === 0) return state;
   const logs = [...(state.logHistory || [])];
-  if (lifePaid > 0) logs.push(`[Mana] ${side.toUpperCase()} pays ${lifePaid} life for Phyrexian mana.`);
-  if (sacs.length > 0) logs.push(`[Mana] ${side.toUpperCase()} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);
-  pains.forEach(t => logs.push(`[Mana] "${t.name}" deals ${t.pain} damage to ${side.toUpperCase()}.`));
-  riderMuts.forEach(m => logs.push(`[Mana] "${m.riderSource}": ${side === 'player' ? 'AI' : 'PLAYER'} creates a ${m.name}.`));
+  if (lifePaid > 0) logs.push(`[Mana] ${labelFor(side)} pays ${lifePaid} life for Phyrexian mana.`);
+  if (sacs.length > 0) logs.push(`[Mana] ${labelFor(side)} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);
+  pains.forEach(t => logs.push(`[Mana] "${t.name}" deals ${t.pain} damage to ${labelFor(side)}.`));
+  riderMuts.forEach(m => logs.push(`[Mana] "${m.riderSource}": ${labelFor(opp)} creates a ${m.name}.`));
   return applyMutations({ ...state, logHistory: logs }, [
     ...sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side })),
     ...pains.map(t => ({ type: 'CHANGE_LIFE', target: side, amount: -t.pain, isDamage: true,
