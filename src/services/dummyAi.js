@@ -16,7 +16,13 @@ import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 import { aiPolicyTargetsFor } from '../engine/sequencedTargets';
-import { aimOrder } from '../engine/polarity';
+// 3E landed `aimSeats` (plan Appendix C; §0.4 M17): the seat form of
+// `aimFieldKeys` — opponents in cyclic turn order after the controller, an
+// eliminated seat absent, a printed restriction outranking the polarity. 3C
+// coded against an interim shim of the same contract; the shared fixture
+// (engine/__tests__/aim-seats.fixture.js) pins both ends, so the wave-3
+// integrator swapped the shim for the real export, as 3C's note said it would.
+import { aimSeats } from '../engine/polarity';
 // 3C (the four-seat series, plan §8.1) — whom to attack, whose exile to read,
 // whose attackers to remove. The module keeps thinking as `ai` on its VIEW;
 // only its opponent reads changed, from "the one other side" to every live
@@ -24,23 +30,6 @@ import { aimOrder } from '../engine/polarity';
 import { chooseOpponent } from '../engine/threat';
 import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor } from '../engine/seats';
 import { attackersAimedAt, canAttackSeat } from '../engine/attackers';
-
-/**
- * 3C INTERIM SHIM — `aimSeats(spec, effects, controller, state) → seatId[]`,
- * the seat form of polarity.js's `aimFieldKeys` (plan Appendix C; §0.4 M17).
- * Step 3E lands the real export in engine/polarity.js, and this definition is
- * then replaced by `import { aimSeats } from '../engine/polarity'` — nothing
- * else changes, because both answer the contract the shared fixture
- * (engine/__tests__/aim-seats.fixture.js) pins from both ends.
- *
- * The ORDER is `aimOrder`'s — a printed restriction first, then the polarity
- * of the aimed atoms — with "the opponent" expanded to every LIVE opponent
- * in turn order after `controller`. At two seats that is exactly
- * `aimFieldKeys`' keys through `parseZoneKey`.
- */
-export const aimSeats = (spec, effects, controller, state) =>
-  aimOrder(spec, effects, controller).flatMap(side =>
-    (side === controller ? [controller] : opponentsOf(state, controller)));
 
 // The legacy attack token for the human's chair: every reader of
 // `DECLARE_ATTACK.target` accepts it, and the two-seat list is pinned on it.

@@ -7,40 +7,12 @@
     "ternaries": 1,
     "capitalised": 0
   },
-  "src/components/HomeScreen.jsx": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
   "src/components/Tabletop.jsx": {
     "ternaries": 26,
     "capitalised": 0
   },
-  "src/engine/abilities.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
-  "src/engine/aiExecutor.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
-  "src/engine/auras.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
-  "src/engine/effects.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
-  "src/engine/mutations.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
   "src/engine/ownership.js": {
     "ternaries": 3,
-    "capitalised": 0
-  },
-  "src/engine/polarity.js": {
-    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/priorityCore.js": {
@@ -57,22 +29,6 @@
   },
   "src/engine/stops.js": {
     "ternaries": 2,
-    "capitalised": 0
-  },
-  "src/services/aiValidation.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
-  "src/services/dummyAi.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
-  "src/services/gemini.js": {
-    "ternaries": 0,
-    "capitalised": 0
-  },
-  "src/services/triggers.js": {
-    "ternaries": 0,
     "capitalised": 0
   }
 }

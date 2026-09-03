@@ -11,11 +11,13 @@
 // it aimed at. Every oracle string below is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
-import { generateDummyActions, generateDummyResponse, aimSeats } from '../dummyAi';
+import { generateDummyActions, generateDummyResponse } from '../dummyAi';
 import { validateAiAction } from '../aiValidation';
 import { viewFor, swapAction } from '../../engine/mirror';
 import { chooseOpponent } from '../../engine/threat';
-import { aimFieldKeys } from '../../engine/polarity';
+// 3E landed the real `aimSeats`; the integrator re-pointed this import when the
+// 3C shim in dummyAi.js was replaced (the contract test below is unchanged).
+import { aimFieldKeys, aimSeats } from '../../engine/polarity';
 import { parseZoneKey } from '../../engine/seats';
 import { aimSeatsCases } from '../../engine/__tests__/aim-seats.fixture';
 import {
