@@ -26,6 +26,12 @@
 // nothing. A default that can be corrected is a very different thing from the
 // engine quietly deciding, which is what 0.4.3 existed to stop.
 
+import { zoneKey, asSeat } from './seats';
+
+// Which of a seat's piles a "what does this deck have" scan reads. Any seat
+// (four-seat series, step 1D); an unknown side reads the AI's, as before.
+const zonesOf = (side, suffixes) => suffixes.map(z => zoneKey(asSeat(side, 'ai'), z));
+
 // Architecture rule 12: match BOTH oracle templatings, forever — the offline
 // fallback and old saves carry the pre-2024 "enters the battlefield" wording.
 const CREATURE_TYPE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a creature type\b/i;
@@ -71,9 +77,7 @@ export const asEntersChoice = (card) => {
  * to name is nearly always a type already in their deck.
  */
 export const creatureTypeOptions = (state, side) => {
-  const zones = side === 'player'
-    ? ['playerBattlefield', 'playerHand', 'playerLibrary', 'playerGraveyard']
-    : ['aiBattlefield', 'aiHand', 'aiLibrary', 'aiGraveyard'];
+  const zones = zonesOf(side, ['Battlefield', 'Hand', 'Library', 'Graveyard']);
 
   const counts = new Map();
   zones.forEach(z => (state?.[z] || []).forEach(c => {
@@ -115,9 +119,7 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   // 0.8.4 S16 — the card type that side CASTS most. Lands are never cast, so
   // they are not counted; a deck that is all lands still answers.
   if (kind === 'cardType') {
-    const zones = side === 'player'
-      ? ['playerBattlefield', 'playerHand', 'playerLibrary', 'playerGraveyard']
-      : ['aiBattlefield', 'aiHand', 'aiLibrary', 'aiGraveyard'];
+    const zones = zonesOf(side, ['Battlefield', 'Hand', 'Library', 'Graveyard']);
     const counts = new Map();
     zones.forEach(z => (state?.[z] || []).forEach(c => {
       const line = String(c?.typeLine || '').toLowerCase();
@@ -129,9 +131,7 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
     return best ? best[0] : 'Creature';
   }
 
-  const zones = side === 'player'
-    ? ['playerBattlefield', 'playerHand', 'playerLibrary']
-    : ['aiBattlefield', 'aiHand', 'aiLibrary'];
+  const zones = zonesOf(side, ['Battlefield', 'Hand', 'Library']);
   const pips = { W: 0, U: 0, B: 0, R: 0, G: 0 };
   zones.forEach(z => (state?.[z] || []).forEach(c => {
     String(c?.manaCost || '').replace(/\{([WUBRG])\}/g, (_, p) => { pips[p] += 1; return ''; });

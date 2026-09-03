@@ -10,8 +10,12 @@
 // "equip mode" targeting in Tabletop; the AI equips its best creature on
 // its main phase via equipForAi. Stat/keyword grants ride the Q2 statics
 // layer ("Equipped creature gets +X/+Y [and has <kw>]").
+//
+// Four-seat series, step 1D: the sweep walks every seat's battlefield and the
+// AI heuristic takes the seat it equips for (`'ai'` by default, as always).
 
 import { getStats } from '../services/rules';
+import { seatsOf, zoneKey, allOf, labelFor } from './seats';
 
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
@@ -49,14 +53,12 @@ export const detachEquipment = (equipment) => {
  * Returns the same state object when nothing changed.
  */
 export const sweepOrphanedEquipment = (state) => {
-  const hostIds = new Set([
-    ...(state.playerBattlefield || []).map(c => c.instanceId),
-    ...(state.aiBattlefield || []).map(c => c.instanceId)
-  ]);
+  const hostIds = new Set(allOf(state, 'Battlefield').map(c => c.instanceId));
   let changed = false;
   const updated = { ...state };
 
-  ['playerBattlefield', 'aiBattlefield'].forEach(fKey => {
+  seatsOf(state).forEach(side => {
+    const fKey = zoneKey(side, 'Battlefield');
     const orphans = (updated[fKey] || []).filter(c =>
       isEquipment(c) && c.attachedTo && !hostIds.has(c.attachedTo));
     if (orphans.length > 0) {
@@ -75,12 +77,15 @@ export const sweepOrphanedEquipment = (state) => {
 };
 
 /**
- * AI heuristic: attach the AI's best unattached equipment to its best
+ * AI heuristic: attach the seat's best unattached equipment to its best
  * creature (highest effective power). Runs on the AI main phase. Mutates
  * nothing when no equipment or no creature. Returns { state, equipped }.
+ * `seat` is the AI seat equipping — `'ai'` by default, so every existing
+ * caller reads exactly as before.
  */
-export const equipForAi = (state) => {
-  const field = state.aiBattlefield || [];
+export const equipForAi = (state, seat = 'ai') => {
+  const fieldKey = zoneKey(seat, 'Battlefield');
+  const field = state[fieldKey] || [];
   const equipment = field.filter(c => isEquipment(c) && !c.attachedTo);
   const creatures = field.filter(c => (c.typeLine || '').toLowerCase().includes('creature'));
   if (equipment.length === 0 || creatures.length === 0) return { state, equipped: null };
@@ -90,10 +95,10 @@ export const equipForAi = (state) => {
 
   const updated = {
     ...state,
-    aiBattlefield: field.map(c =>
+    [fieldKey]: field.map(c =>
       c.instanceId === bestEquipment.instanceId ? attachEquipment(c, bestCreature) : c),
     logHistory: [...state.logHistory,
-      `[Equipment] AI equips "${bestEquipment.name}" to "${bestCreature.name}".`]
+      `[Equipment] ${labelFor(seat)} equips "${bestEquipment.name}" to "${bestCreature.name}".`]
   };
   return { state: updated, equipped: { equipment: bestEquipment, host: bestCreature } };
 };

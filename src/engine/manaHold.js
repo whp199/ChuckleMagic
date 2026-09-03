@@ -18,6 +18,7 @@
 import { parseManaCost, solveManaPayment, totalManaCost } from '../services/rules';
 import { effectiveCost, computeStatics } from './statics';
 import { respondableOptions } from './priority';
+import { zoneKey, asSeat } from './seats';
 
 /**
  * How many untapped sources a side needs before it starts holding mana back.
@@ -71,8 +72,9 @@ export const stillAffordsAfter = (state, side, payment, held, sources) => {
 
   const spent = new Set((payment.tapPlan || []).map(t => t.instanceId));
   const remaining = (sources || []).filter(c => !spent.has(c.instanceId));
-  const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
-  const cmdKey = side === 'player' ? 'playerCommandZone' : 'aiCommandZone';
+  const seat = asSeat(side, 'ai');
+  const fieldKey = zoneKey(seat, 'Battlefield');
+  const cmdKey = zoneKey(seat, 'CommandZone');
 
   return solveManaPayment(held.cost, payment.leftover, remaining, 0, {
     battlefield: state[fieldKey] || [],

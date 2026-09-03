@@ -16,6 +16,7 @@
 
 import { normalizeCounters } from '../services/rules';
 import { ownerOf } from './ownership';
+import { seatsOf, zoneKey } from './seats';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 
@@ -136,13 +137,14 @@ export const damagePlaneswalker = (card, amount) => {
 /**
  * State-based action: a planeswalker at 0 loyalty is put into its owner's
  * graveyard. Returns { state, changed }; the caller loops to a fixed point.
+ * Every seat's battlefield is swept (four-seat series, step 1D).
  */
 export const sweepDeadPlaneswalkers = (state) => {
   let updated = state;
   let changed = false;
 
-  ['player', 'ai'].forEach(side => {
-    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  seatsOf(state).forEach(side => {
+    const fieldKey = zoneKey(side, 'Battlefield');
     const field = updated[fieldKey] || [];
     const dead = field.filter(c =>
       isPlaneswalker(c) && hasKnownLoyalty(c) && loyaltyOf(c) <= 0);
@@ -161,7 +163,7 @@ export const sweepDeadPlaneswalkers = (state) => {
     // 0.3.2 T2 / CR 400.3: each walker goes to ITS OWNER's graveyard, so a
     // stolen walker burned to 0 returns to the deck it came from.
     dead.filter(c => !c.isToken).forEach(c => {
-      const graveKey = ownerOf(c, side) === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const graveKey = zoneKey(ownerOf(c, side), 'Graveyard');
       updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), c] };
     });
   });

@@ -362,7 +362,10 @@ describe('trigger registry', () => {
   it('Tatyova landfall gains life and draws', () => {
     const tatyova = { instanceId: 't1', name: 'Tatyova, Benthic Druid', typeLine: 'Legendary Creature' };
     const mutations = fireTriggers('landfall', { battlefield: [...land(2), tatyova], controller: 'player' });
-    expect(mutations.some(m => m.type === 'CHANGE_LIFE' && m.target === 'Player')).toBe(true);
+    // Four-seat series, step 1D: the registry writes the LOWERCASE seat id
+    // (the controller itself) — the capitalised token un-swaps onto the wrong
+    // seat in a third seat's view. The applier reads both spellings alike.
+    expect(mutations.some(m => m.type === 'CHANGE_LIFE' && m.target === 'player')).toBe(true);
     expect(mutations.some(m => m.type === 'DRAW_CARDS')).toBe(true);
   });
 

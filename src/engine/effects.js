@@ -17,6 +17,15 @@ import { matchesFilter } from './abilityCosts';
 import { ownerOf } from './ownership';
 import { canTarget } from './targeting';
 import { computeStatics } from './statics';
+import { seatsOf, zoneKey, asSeat, allOf, seatOfPermanent, opponentsOf, seatIsAi, seatIsHuman, labelFor } from './seats';
+import { opponentOf } from './priorityCore';
+
+// Four-seat series, step 1D: every zone below is reached through the seat
+// vocabulary, every human/AI fork asks the seat RECORD (`seatIsHuman`, never
+// `=== 'player'`), every AI arm stamps its own `controller` on what it moves,
+// and every CHANGE_LIFE target is a lowercase seat id (§0.4 M6). "The
+// opponent" keeps its one-opponent expression, stated through `opponentsOf`,
+// at the sites marked `3E` — the chooser lands there in wave 3.
 
 const nameIncludes = (...needles) => (card) => {
   const nameLower = (card?.name || '').toLowerCase();
@@ -39,8 +48,9 @@ const isCreature = (c) => (c.typeLine || '').toLowerCase().includes('creature');
  * auto-picked target is never re-checked anywhere else.
  */
 const bestOpposingTarget = (state, controller, predicate, source = null) => {
-  const fieldKey = controller === 'player' ? 'aiBattlefield' : 'playerBattlefield';
-  const oppSide = controller === 'player' ? 'ai' : 'player';
+  // 3E: chooseOpponent scans every live opponent's field with this heuristic.
+  const oppSide = opponentsOf(state, controller)[0] || opponentOf(controller);
+  const fieldKey = zoneKey(oppSide, 'Battlefield');
   const statics = computeStatics(state);
   const candidates = (state[fieldKey] || [])
     .filter(predicate)
@@ -61,8 +71,7 @@ const bestOpposingTarget = (state, controller, predicate, source = null) => {
 };
 
 const findTargetAnywhere = (state, targetId) =>
-  (state.playerBattlefield || []).find(c => c.instanceId === targetId) ||
-  (state.aiBattlefield || []).find(c => c.instanceId === targetId) || null;
+  allOf(state, 'Battlefield').find(c => c.instanceId === targetId) || null;
 
 // Shared resolver for simple targeted destruction
 // ---- Graveyard recursion patterns (0.3.1 S3) -------------------------------
@@ -675,7 +684,7 @@ export const EFFECT_REGISTRY = [
       // (approximated as an immediate draw)
       if ((item.card.name || '').toLowerCase().includes('arcane denial')) {
         mutations.push({ type: 'DRAW_CARDS', controller: target.controller, amount: 1 });
-        mutations.push({ type: 'LOG_MESSAGE', message: `Arcane Denial: ${target.controller.toUpperCase()} draws a card.` });
+        mutations.push({ type: 'LOG_MESSAGE', message: `Arcane Denial: ${labelFor(target.controller)} draws a card.` });
       }
       return { mutations };
     }
@@ -688,7 +697,7 @@ export const EFFECT_REGISTRY = [
       const nameLower = (item.card.name || '').toLowerCase();
       const kicked = item.card.isKicked || false;
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         // The player picks via the library-search modal
         let slotConfig;
         if (nameLower.includes('grow from the ashes')) {
@@ -725,7 +734,7 @@ export const EFFECT_REGISTRY = [
         return ['forest', 'island', 'swamp', 'mountain', 'plains'].includes(name) ||
           (type.includes('basic') && type.includes('land'));
       };
-      const basics = (state.aiLibrary || []).filter(isBasicLand);
+      const basics = (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).filter(isBasicLand);
       const toBattlefield = [];
       const toHand = [];
 
@@ -746,10 +755,10 @@ export const EFFECT_REGISTRY = [
         if (picks[1]) toHand.push(picks[1]);
       }
 
-      const mutations = [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves. AI searches its library...` }];
-      toBattlefield.forEach(land => mutations.push({ type: 'MOVE_CARD', cardId: land.instanceId, to: 'battlefield', controller: 'ai', tapped: true, summoningSickness: false }));
-      toHand.forEach(land => mutations.push({ type: 'MOVE_CARD', cardId: land.instanceId, to: 'hand', controller: 'ai' }));
-      mutations.push({ type: 'SHUFFLE_LIBRARY', controller: 'ai' });
+      const mutations = [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves. ${labelFor(controller)} searches its library...` }];
+      toBattlefield.forEach(land => mutations.push({ type: 'MOVE_CARD', cardId: land.instanceId, to: 'battlefield', controller, tapped: true, summoningSickness: false }));
+      toHand.forEach(land => mutations.push({ type: 'MOVE_CARD', cardId: land.instanceId, to: 'hand', controller }));
+      mutations.push({ type: 'SHUFFLE_LIBRARY', controller });
       return { mutations };
     }
   },
@@ -776,7 +785,7 @@ export const EFFECT_REGISTRY = [
       const pretty = subtype[0].toUpperCase() + subtype.slice(1);
       const displayName = source.name || item.card.name;
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           requests: [{
             type: 'search',
@@ -788,18 +797,18 @@ export const EFFECT_REGISTRY = [
       }
 
       // AI: find the first matching card in its library, to hand, then shuffle
-      const matches = (state.aiLibrary || []).filter(c =>
+      const matches = (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).filter(c =>
         (c.typeLine || '').toLowerCase().includes(subtype) ||
         (c.name || '').toLowerCase().includes(subtype));
       if (matches.length === 0) {
-        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${displayName}" ETB: AI searches its library but finds no ${pretty} card (fails to find).` }, { type: 'SHUFFLE_LIBRARY', controller: 'ai' }] };
+        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${displayName}" ETB: ${labelFor(controller)} searches its library but finds no ${pretty} card (fails to find).` }, { type: 'SHUFFLE_LIBRARY', controller }] };
       }
       const pick = matches[0];
       return {
         mutations: [
-          { type: 'LOG_MESSAGE', message: `"${displayName}" ETB: AI searches its library for "${pick.name}" and puts it into its hand.` },
-          { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller: 'ai' },
-          { type: 'SHUFFLE_LIBRARY', controller: 'ai' }
+          { type: 'LOG_MESSAGE', message: `"${displayName}" ETB: ${labelFor(controller)} searches its library for "${pick.name}" and puts it into its hand.` },
+          { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller },
+          { type: 'SHUFFLE_LIBRARY', controller }
         ]
       };
     }
@@ -829,10 +838,10 @@ export const EFFECT_REGISTRY = [
       });
 
       const lifeMutation = lifeCost > 0
-        ? [{ type: 'CHANGE_LIFE', target: controller === 'ai' ? 'AI' : 'Player', amount: -lifeCost }]
+        ? [{ type: 'CHANGE_LIFE', target: controller, amount: -lifeCost }]
         : [];
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           requests: [{
             type: 'fetchSearch',
@@ -852,19 +861,20 @@ export const EFFECT_REGISTRY = [
 
       // AI auto-fetch: first matching land to the battlefield (tapped for slow
       // fetches, untapped for true fetches), then shuffle.
-      const lib = state.aiLibrary || [];
+      const lib = state[zoneKey(asSeat(controller, 'ai'), 'Library')] || [];
       const found = matches(lib)[0];
+      const who = labelFor(controller);
       const mutations = [
-        { type: 'LOG_MESSAGE', message: `AI sacrifices "${source.name}" to search its library for a ${subtypeLabel} card.` },
+        { type: 'LOG_MESSAGE', message: `${who} sacrifices "${source.name}" to search its library for a ${subtypeLabel} card.` },
         ...lifeMutation
       ];
       if (found) {
-        mutations.push({ type: 'MOVE_CARD', cardId: found.instanceId, to: 'battlefield', controller: 'ai', tapped: !isTrueFetch(source), summoningSickness: false });
-        mutations.push({ type: 'LOG_MESSAGE', message: `AI puts "${found.name}" onto the battlefield${isTrueFetch(source) ? '' : ' tapped'}.` });
+        mutations.push({ type: 'MOVE_CARD', cardId: found.instanceId, to: 'battlefield', controller, tapped: !isTrueFetch(source), summoningSickness: false });
+        mutations.push({ type: 'LOG_MESSAGE', message: `${who} puts "${found.name}" onto the battlefield${isTrueFetch(source) ? '' : ' tapped'}.` });
       } else {
-        mutations.push({ type: 'LOG_MESSAGE', message: 'AI fails to find a matching land.' });
+        mutations.push({ type: 'LOG_MESSAGE', message: `${who} fails to find a matching land.` });
       }
-      mutations.push({ type: 'SHUFFLE_LIBRARY', controller: 'ai' });
+      mutations.push({ type: 'SHUFFLE_LIBRARY', controller });
       return { mutations };
     }
   },
@@ -873,14 +883,15 @@ export const EFFECT_REGISTRY = [
     id: 'brainstorm',
     match: nameIncludes('brainstorm'),
     resolve: ({ state, controller }) => {
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return { requests: [{ type: 'brainstorm' }] };
       }
       // AI: draw 3, put the 2 lowest-scoring cards back on top
-      const library = state.aiLibrary || [];
+      const seat = asSeat(controller, 'ai');
+      const library = state[zoneKey(seat, 'Library')] || [];
       const drawCount = Math.min(3, library.length);
-      const futureHand = [...(state.aiHand || []), ...library.slice(0, drawCount)];
-      const landsOnBattlefield = (state.aiBattlefield || [])
+      const futureHand = [...(state[zoneKey(seat, 'Hand')] || []), ...library.slice(0, drawCount)];
+      const landsOnBattlefield = (state[zoneKey(seat, 'Battlefield')] || [])
         .filter(x => (x.typeLine || '').toLowerCase().includes('land')).length;
 
       const scored = futureHand.map(c => {
@@ -901,10 +912,10 @@ export const EFFECT_REGISTRY = [
       const putBack = scored.slice(0, Math.min(2, futureHand.length)).map(x => x.card);
 
       const mutations = [
-        { type: 'LOG_MESSAGE', message: `AI's "Brainstorm" resolves: draw 3, put 2 back.` },
-        { type: 'DRAW_CARDS', controller: 'ai', amount: drawCount }
+        { type: 'LOG_MESSAGE', message: `${labelFor(controller)}'s "Brainstorm" resolves: draw 3, put 2 back.` },
+        { type: 'DRAW_CARDS', controller, amount: drawCount }
       ];
-      putBack.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', controller: 'ai', position: 'top' }));
+      putBack.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', controller, position: 'top' }));
       return { mutations };
     }
   },
@@ -918,7 +929,7 @@ export const EFFECT_REGISTRY = [
         return type.includes('kraken') || type.includes('leviathan') ||
           type.includes('octopus') || type.includes('serpent');
       };
-      const bounced = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+      const bounced = allOf(state, 'Battlefield')
         .filter(c => isCreature(c) && !isSeaMonster(c));
       const mutations = [{
         type: 'LOG_MESSAGE',
@@ -937,7 +948,7 @@ export const EFFECT_REGISTRY = [
     // approximated as toughness <= X (X from cast).
     match: nameIncludes('wrath of god', 'day of judgment', 'damnation',
       'blasphemous act', "in garruk's wake", 'toxic deluge'),
-    resolve: ({ item, controller }) => {
+    resolve: ({ state, item, controller }) => {
       const name = (item.card.name || '').toLowerCase();
       let filter = { types: ['creature'], excludeIndestructible: true };
       let note = 'destroys all creatures';
@@ -946,7 +957,9 @@ export const EFFECT_REGISTRY = [
         filter = { types: ['creature'], toughnessMax: 13, excludeIndestructible: true };
         note = 'deals 13 damage to each creature (toughness 13 or less dies)';
       } else if (name.includes("in garruk's wake")) {
-        filter = { types: ['creature'], side: controller === 'player' ? 'ai' : 'player', excludeIndestructible: true };
+        // 3E: `side: 'opponents'` — every seat but the caster's. Until then
+        // the one opponent, the two-seat expression through the vocabulary.
+        filter = { types: ['creature'], side: opponentsOf(state, controller)[0] || opponentOf(controller), excludeIndestructible: true };
         note = "destroys each creature you don't control";
       } else if (name.includes('toxic deluge')) {
         const x = item.card.xValue || 0;
@@ -1009,14 +1022,17 @@ export const EFFECT_REGISTRY = [
     id: 'entrapment-maneuver',
     match: nameIncludes('entrapment maneuver'),
     resolve: ({ state, item, controller }) => {
-      const victim = controller === 'player' ? 'ai' : 'player';
-      const fieldKey = victim === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      // 3E: choosePlayer / chooseOpponent — "target player" is the one
+      // opponent until the chooser lands (the two-seat expression, stated
+      // through the vocabulary).
+      const victim = opponentsOf(state, controller)[0] || opponentOf(controller);
+      const fieldKey = zoneKey(victim, 'Battlefield');
       const attackers = (state[fieldKey] || []).filter(c => c.attacking);
       if (attackers.length === 0) {
         return {
           mutations: [{
             type: 'LOG_MESSAGE',
-            message: `"${item.card.name}": the ${victim === 'ai' ? 'AI' : 'player'} controls no attacking creature — nothing is sacrificed.`
+            message: `"${item.card.name}": ${labelFor(victim)} controls no attacking creature — nothing is sacrificed.`
           }]
         };
       }
@@ -1030,20 +1046,20 @@ export const EFFECT_REGISTRY = [
         power: 1, toughness: 1, color: 'white', amount: n,
         rulesText: '1/1 white Soldier creature token.', custom: true
       });
-      if (victim === 'ai') {
+      if (seatIsAi(state, victim)) {
         const pick = [...attackers].sort((a, b) => toughnessOf(a) - toughnessOf(b))[0];
         const x = toughnessOf(pick);
         return {
           mutations: [
-            { type: 'LOG_MESSAGE', message: `"${item.card.name}": AI sacrifices "${pick.name}" (toughness ${x}) — ${x} Soldier token(s) for the caster.` },
-            { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: 'ai' },
+            { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(victim)} sacrifices "${pick.name}" (toughness ${x}) — ${x} Soldier token(s) for the caster.` },
+            { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: victim },
             ...(x > 0 ? [soldierMint(x, controller)] : [])
           ]
         };
       }
       return {
         requests: [{
-          type: 'cardPick', zone: 'playerBattlefield',
+          type: 'cardPick', zone: fieldKey,
           candidateIds: attackers.map(c => c.instanceId),
           count: 1, min: 1, action: 'sacrificeForTokens',
           // Cancel gives up the LEAST — this pick costs its own controller.
@@ -1052,7 +1068,7 @@ export const EFFECT_REGISTRY = [
             tokensFor: controller,
             toughnessOf: Object.fromEntries(attackers.map(c => [c.instanceId, toughnessOf(c)]))
           },
-          label: `sacrifice an attacking creature — the AI gets Soldier tokens equal to its toughness`,
+          label: `sacrifice an attacking creature — ${labelFor(controller)} gets Soldier tokens equal to its toughness`,
           sourceCardName: item.card.name
         }]
       };
@@ -1069,25 +1085,25 @@ export const EFFECT_REGISTRY = [
     id: 'victimize',
     match: nameIncludes('victimize'),
     resolve: ({ state, item, controller }) => {
-      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
-      const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      const gyKey = zoneKey(asSeat(controller, 'ai'), 'Graveyard');
+      const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
       const isCreatureCard = (c) => (c.typeLine || '').toLowerCase().includes('creature');
       const gyCreatures = (state[gyKey] || []).filter(isCreatureCard);
       const fieldCreatures = (state[fieldKey] || []).filter(isCreatureCard);
       if (gyCreatures.length === 0 || fieldCreatures.length === 0) {
         return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}": ${gyCreatures.length === 0 ? 'no creature card in the graveyard' : 'no creature to sacrifice'} — the spell does nothing.` }] };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         const wantN = Math.min(2, gyCreatures.length);
         return {
           requests: [{
-            type: 'cardPick', zone: 'playerGraveyard',
+            type: 'cardPick', zone: gyKey,
             filterTypes: ['creature'], count: wantN, min: wantN,
             action: 'stash',
             label: `choose ${wantN === 2 ? 'two creature cards' : 'a creature card'} in your graveyard — they return tapped after the sacrifice`,
             sourceCardName: item.card.name,
             then: {
-              zone: 'playerBattlefield', filterTypes: ['creature'],
+              zone: fieldKey, filterTypes: ['creature'],
               count: 1, min: 1, action: 'sacrificeThenReturn', tapped: true,
               // Cancel gives up the CHEAPEST — this pick costs its own
               // controller, unlike the opponent-facing destroys.
@@ -1102,7 +1118,7 @@ export const EFFECT_REGISTRY = [
       const back = [...gyCreatures].sort((a, b) => (b.cmc || 0) - (a.cmc || 0)).slice(0, 2);
       return {
         mutations: [
-          { type: 'LOG_MESSAGE', message: `"${item.card.name}": AI sacrifices "${sac.name}" and returns ${back.map(c => `"${c.name}"`).join(', ')} tapped.` },
+          { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(controller)} sacrifices "${sac.name}" and returns ${back.map(c => `"${c.name}"`).join(', ')} tapped.` },
           { type: 'MOVE_CARD', cardId: sac.instanceId, to: 'graveyard' },
           ...back.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller, tapped: true }))
         ]
@@ -1127,8 +1143,7 @@ export const EFFECT_REGISTRY = [
       // Ownership is answered in ONE place (rule 8): the same ownerOf the
       // MOVE_CARD below consults, or the shuffle and the reveal could run
       // on a different library than the tuck (review-caught drift).
-      const onPlayer = (state.playerBattlefield || []).some(c => c.instanceId === targetId);
-      const ownerSide = ownerOf(target, onPlayer ? 'player' : 'ai');
+      const ownerSide = ownerOf(target, seatOfPermanent(state, targetId) || 'ai');
       // CR 903.9b — a commander headed for the library may go to the
       // command zone instead, and this engine cannot recover a commander
       // from a library at all. Policy: the owner always takes the zone
@@ -1161,10 +1176,10 @@ export const EFFECT_REGISTRY = [
     resolve: (args) => {
       const result = destroyTargetResolve(() => true, 'any permanent')(args);
       if (result.destroyedTarget) {
-        const owner = (args.state.playerBattlefield || []).some(c => c.instanceId === result.destroyedTarget.instanceId)
-          ? 'player' : 'ai';
+        // "That permanent's controller creates" — the seat whose field it sat on.
+        const holder = seatOfPermanent(args.state, result.destroyedTarget.instanceId) || 'ai';
         result.mutations.push({
-          type: 'CREATE_TOKEN', controller: owner, name: 'Beast',
+          type: 'CREATE_TOKEN', controller: holder, name: 'Beast',
           typeLine: 'Token Creature — Beast', power: 3, toughness: 3, amount: 1,
           rulesText: '3/3 green Beast creature token.'
         });
@@ -1201,11 +1216,11 @@ export const EFFECT_REGISTRY = [
     id: 'heroic-intervention',
     match: nameIncludes('heroic intervention'),
     resolve: ({ state, item, controller }) => {
-      const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
       const ids = (state[fieldKey] || []).map(c => c.instanceId);
       return {
         mutations: [
-          { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${controller.toUpperCase()}'s permanents gain hexproof and indestructible until end of turn.` },
+          { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(controller)}'s permanents gain hexproof and indestructible until end of turn.` },
           { type: 'GRANT_TEMP', cardIds: ids, flags: ['hexproof', 'indestructible', 'hasHeroicStatus'] }
         ]
       };
@@ -1216,12 +1231,12 @@ export const EFFECT_REGISTRY = [
     id: 'overwhelming-stampede',
     match: nameIncludes('overwhelming stampede'),
     resolve: ({ state, item, controller }) => {
-      const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
       const creatures = (state[fieldKey] || []).filter(isCreature);
       const greatestPower = creatures.reduce((max, c) => Math.max(max, effectiveStats(state, c).power), 0);
       return {
         mutations: [
-          { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${controller.toUpperCase()}'s creatures get +${greatestPower}/+${greatestPower} and trample until end of turn.` },
+          { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(controller)}'s creatures get +${greatestPower}/+${greatestPower} and trample until end of turn.` },
           {
             type: 'GRANT_TEMP',
             cardIds: creatures.map(c => c.instanceId),
@@ -1238,11 +1253,11 @@ export const EFFECT_REGISTRY = [
     id: 'elvish-promenade',
     match: nameIncludes('elvish promenade'),
     resolve: ({ state, item, controller }) => {
-      const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
       const elfCount = (state[fieldKey] || [])
         .filter(c => (c.typeLine || '').toLowerCase().includes('elf')).length;
       if (elfCount === 0) {
-        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves, but ${controller.toUpperCase()} controls no Elves.` }] };
+        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves, but ${labelFor(controller)} controls no Elves.` }] };
       }
       return {
         mutations: [
@@ -1331,16 +1346,18 @@ export const EFFECT_REGISTRY = [
       // The Cruelty of Gix III, Coalstoke Gearhulk, From the Catacombs,
       // Captain N'ghathrod, Extract from Darkness, Breach the Multiverse.
       const anyGraveyard = /from (?:a|its owner's) graveyard/.test(text);
-      const ownKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
-      const foeKey = controller === 'player' ? 'aiGraveyard' : 'playerGraveyard';
-      const pools = anyGraveyard ? [ownKey, foeKey] : [ownKey];
+      // An ANY-graveyard effect reads EVERY seat's pile (four-seat series, 1D):
+      // own pile first so the default pick is unchanged for every card that was
+      // already working; the others follow in seat order, not interleaved.
+      const own = asSeat(controller, 'ai');
+      const piles = anyGraveyard ? [own, ...seatsOf(state).filter(s => s !== own)] : [own];
       const isCreature = (c) => (c.typeLine || '').toLowerCase().includes('creature');
-      // Own pile first so the default pick is unchanged for every card that
-      // was already working; the opponent's is appended, not interleaved.
-      const creatures = pools.flatMap(k => (state[k] || []).filter(isCreature));
+      const pileOf = (seat) => (state[zoneKey(seat, 'Graveyard')] || []);
+      const creatures = piles.flatMap(seat => pileOf(seat).filter(isCreature));
 
       if (creatures.length === 0) {
-        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves, but there ${anyGraveyard ? 'is no creature card in either graveyard' : `is no creature card in ${controller.toUpperCase()}'s graveyard`}.` }] };
+        const where = piles.length > 2 ? 'any' : 'either';
+        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves, but there ${anyGraveyard ? `is no creature card in ${where} graveyard` : `is no creature card in ${labelFor(controller)}'s graveyard`}.` }] };
       }
 
       // Life cost: "you lose life equal to that card's mana value" (Reanimate)
@@ -1360,7 +1377,7 @@ export const EFFECT_REGISTRY = [
       // the pick.
       const attachSource = /attach (?:this enchantment|it) to (?:it|that creature)/i.test(text);
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           requests: [{
             type: 'graveyardPick',
@@ -1382,18 +1399,19 @@ export const EFFECT_REGISTRY = [
       // allows it — the AI reads the same pool the player is offered, so the
       // two sides cannot disagree about what the card can reach.
       const best = [...creatures].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
-      const fromFoe = (state[foeKey] || []).some(c => c.instanceId === best.instanceId);
+      const fromSeat = piles.find(seat => pileOf(seat).some(c => c.instanceId === best.instanceId));
+      const fromFoe = fromSeat !== own;
       const mutations = [
-        { type: 'LOG_MESSAGE', message: `"${source.name}": AI returns "${best.name}" from ${fromFoe ? "PLAYER's" : 'its'} graveyard to the battlefield.` },
-        { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller: 'ai' }
+        { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} returns "${best.name}" from ${fromFoe ? `${labelFor(fromSeat)}'s` : 'its'} graveyard to the battlefield.` },
+        { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller }
       ];
       if (lifePerMv && (best.cmc || 0) > 0) {
-        mutations.push({ type: 'CHANGE_LIFE', target: 'AI', amount: -(best.cmc || 0) });
+        mutations.push({ type: 'CHANGE_LIFE', target: controller, amount: -(best.cmc || 0) });
       }
       if (gainPerMv && (best.cmc || 0) > 0) {
         mutations.push(
-          { type: 'CHANGE_LIFE', target: 'AI', amount: (best.cmc || 0) },
-          { type: 'LOG_MESSAGE', message: `"${source.name}": AI gains ${best.cmc || 0} life.` });
+          { type: 'CHANGE_LIFE', target: controller, amount: (best.cmc || 0) },
+          { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} gains ${best.cmc || 0} life.` });
       }
       return { mutations };
     }
@@ -1418,7 +1436,7 @@ export const EFFECT_REGISTRY = [
         ? `To Battlefield (Basic land${spec.tapped ? ', tapped' : ''})`
         : `To Battlefield (${spec.subtype}${spec.tapped ? ', tapped' : ''})`;
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           requests: [{
             type: 'search',
@@ -1444,7 +1462,7 @@ export const EFFECT_REGISTRY = [
       }
 
       // AI resolves programmatically against its own library
-      const lib = state.aiLibrary || [];
+      const lib = state[zoneKey(asSeat(controller, 'ai'), 'Library')] || [];
       const matches = lib.filter(c => {
         const tl = (c.typeLine || '').toLowerCase();
         if (!tl.includes('land')) return false;
@@ -1455,14 +1473,14 @@ export const EFFECT_REGISTRY = [
       const mutations = [{
         type: 'LOG_MESSAGE',
         message: found.length > 0
-          ? `"${source.name}": AI searches its library and puts ${found.map(c => `"${c.name}"`).join(', ')} onto the battlefield${spec.tapped ? ' tapped' : ''}.`
-          : `"${source.name}": AI searches its library but finds no matching land.`
+          ? `"${source.name}": ${labelFor(controller)} searches its library and puts ${found.map(c => `"${c.name}"`).join(', ')} onto the battlefield${spec.tapped ? ' tapped' : ''}.`
+          : `"${source.name}": ${labelFor(controller)} searches its library but finds no matching land.`
       }];
       found.forEach(c => mutations.push({
         type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield',
-        controller: 'ai', tapped: spec.tapped, summoningSickness: false
+        controller, tapped: spec.tapped, summoningSickness: false
       }));
-      mutations.push({ type: 'SHUFFLE_LIBRARY', controller: 'ai' });
+      mutations.push({ type: 'SHUFFLE_LIBRARY', controller });
       return { mutations };
     }
   },
@@ -1522,8 +1540,7 @@ export const EFFECT_REGISTRY = [
     resolve: ({ state, item }) => {
       const source = item.card?.originalCard || item.card;
       const targetId = item.targetCardIds?.[0] || item.targetCardId;
-      const all = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
-      const target = all.find(c => c.instanceId === targetId);
+      const target = findTargetAnywhere(state, targetId);
       if (!target) {
         return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no target to blink.` }] };
       }
@@ -1531,8 +1548,7 @@ export const EFFECT_REGISTRY = [
       // being returned to the thief permanently. Battlefield side survives
       // only as the fallback hint for unstamped fixtures (the chaos-warp
       // pattern).
-      const currentSide = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
-      const owner = ownerOf(target, currentSide);
+      const owner = ownerOf(target, seatOfPermanent(state, targetId) || 'ai');
       const firstEndStep = (state.endStepOrdinal || 1) === 1;
       return {
         mutations: [
@@ -1586,16 +1602,14 @@ export const EFFECT_REGISTRY = [
     resolve: ({ state, item }) => {
       const source = item.card?.originalCard || item.card;
       const targetId = item.targetCardIds?.[0] || item.targetCardId;
-      const all = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
-      const target = all.find(c => c.instanceId === targetId);
+      const target = findTargetAnywhere(state, targetId);
       if (!target) {
         return { mutations: [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no target to blink.` }] };
       }
       // "under its OWNER's control" — battlefield side is the CONTROLLER,
       // and returning a stolen creature to the thief made a temporary steal
       // permanent (0.7.19 review). Side survives only as the owner hint.
-      const currentSide = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
-      const owner = ownerOf(target, currentSide);
+      const owner = ownerOf(target, seatOfPermanent(state, targetId) || 'ai');
       return {
         mutations: [
           { type: 'LOG_MESSAGE', message: `"${source.name}" blinks "${target.name}" — it leaves and returns.` },
@@ -1646,7 +1660,7 @@ export const EFFECT_REGISTRY = [
         return { mutations: [conditionNotMetLine(source, gate.condition)] };
       }
       const filter = recursionHandFilter(source.rulesText || '');
-      const graveKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const graveKey = zoneKey(asSeat(controller, 'ai'), 'Graveyard');
       // 0.7.7 O1 — `matchesFilter`, not a substring test: the filter can now be
       // a disjunction with a negated half, and `.includes('non-avatar creature
       // or planeswalker')` is false for every card ever printed.
@@ -1687,11 +1701,11 @@ export const EFFECT_REGISTRY = [
       if (matches.length === 0) {
         return { mutations: [...notes, {
           type: 'LOG_MESSAGE',
-          message: `"${source.name}" resolves, but ${controller.toUpperCase()} has no ${filter || 'card'} in their graveyard.`
+          message: `"${source.name}" resolves, but ${labelFor(controller)} has no ${filter || 'card'} in their graveyard.`
         }] };
       }
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           mutations: notes,
           requests: [{
@@ -1711,8 +1725,8 @@ export const EFFECT_REGISTRY = [
       // AI: take back the most expensive matching card
       const best = [...matches].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       return { mutations: [...notes,
-        { type: 'LOG_MESSAGE', message: `"${source.name}": AI returns "${best.name}" from its graveyard to ${destination === 'hand' ? 'its hand' : 'the battlefield'}.` },
-        { type: 'MOVE_CARD', cardId: best.instanceId, to: destination, controller: 'ai' }
+        { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} returns "${best.name}" from its graveyard to ${destination === 'hand' ? 'its hand' : 'the battlefield'}.` },
+        { type: 'MOVE_CARD', cardId: best.instanceId, to: destination, controller }
       ] };
     }
   },

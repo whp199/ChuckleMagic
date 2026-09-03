@@ -1267,6 +1267,7 @@ export const emitEvent = (state, event, ctx = {}) => {
 
     if (hasRegisteredTrigger(event.type, card)) {
       const mutations = fireTriggers(event.type, {
+        state: updated,
         battlefield: field, controller, card, damage: event.payload?.damage
       });
       updated = applyTriggerTimes(updated, card, controller, mutations, ctx, event);
@@ -1304,6 +1305,7 @@ export const emitEvent = (state, event, ctx = {}) => {
           // `payload`, so moving combatDamageToPlayer over here silently
           // starved every registry entry that counts it — Lathril made zero
           // Elf Warriors, and its own test was the only thing that said so.
+          state: updated,
           battlefield: field, controller, card: subject, subject,
           subjectController: controller, payload: event.payload,
           damage: event.payload?.damage
@@ -1438,6 +1440,7 @@ export const emitEvent = (state, event, ctx = {}) => {
             // 0.7.1 Q7 — the observer half needs it for the same reason: a
             // listener that mills "that many cards" is counting the subject's
             // damage, not its own.
+            state: updated,
             battlefield: sideField, controller: side, card: listener, subject,
             subjectController: controller, payload: event.payload,
             damage: event.payload?.damage
@@ -1481,6 +1484,7 @@ export const emitEvent = (state, event, ctx = {}) => {
   // `copies` = n, so the trigger-count replacement multiplies THERE: a
   // replaced listener contributes 1 + extra to its entry's copies.
   const mutations = fireTriggers(event.type, {
+    state: updated,
     battlefield: scanField, controller,
     extraCopies: (c) => extraTriggerTimes(updated, c, controller, event)
   });

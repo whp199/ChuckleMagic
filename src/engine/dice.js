@@ -23,6 +23,7 @@
 // how two answers drift.
 
 import { rollDice } from '../services/gameEngine';
+import { zoneKey, asSeat, labelFor } from './seats';
 
 // Barbarian Class, level 1, verbatim. Matched on RAW rules text rather than on
 // a compiled atom because a level-1 Class line is a static replacement that is
@@ -52,7 +53,9 @@ export const ownsDiceModifier = (card) => DICE_PLUS_ONE.test(String(card?.rulesT
  * both say "plus one and ignore the lowest").
  */
 export const diceModifiersFor = (state, controller) => {
-  const key = controller === 'ai' ? 'aiBattlefield' : 'playerBattlefield';
+  // Any seat's field; an unknown controller reads the player's, as it always
+  // did here (this site's fallback bias, stated in the `asSeat` call).
+  const key = zoneKey(asSeat(controller, 'player'), 'Battlefield');
   return ((state || {})[key] || []).filter(ownsDiceModifier).length;
 };
 
@@ -99,7 +102,7 @@ export const performRoll = (state, controller, sides, count = 1) => {
  * the same roll three ways — the player checks the engine against these lines.
  */
 export const rollLogLines = (roll, { controller, sides, label }) => {
-  const who = String(controller || 'player').toUpperCase();
+  const who = labelFor(controller || 'player');
   const lines = [];
   if (roll.results.length === 0) {
     lines.push(`[Dice] ${who} rolls no dice for "${label}".`);

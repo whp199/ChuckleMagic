@@ -57,7 +57,11 @@ describe('P4 attachAuraOnResolve', () => {
     const item = { card: curse, controller: 'ai', targetCardId: null };
     const out = attachAuraOnResolve(curse, item, baseState());
     expect(out.attachedToPlayer).toBe('player');
-    expect(out.attachedToName).toBe('Player');
+    // Four-seat series, step 1D: the badge is the seat's LOG TOKEN
+    // (`labelFor` — PLAYER / AI / AI2), the same token every log line uses, so
+    // the transposition can relabel it; the capitalised 'Player' was a
+    // two-seat spelling nothing could swap.
+    expect(out.attachedToName).toBe('PLAYER');
   });
 
   it('no/vanished target: enters unattached', () => {

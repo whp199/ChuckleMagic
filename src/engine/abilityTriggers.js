@@ -13,6 +13,7 @@
 // to the enactor exactly as before. Silence is the safe answer.
 
 import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive} from './abilities';
+import { zoneKey, asSeat } from './seats';
 
 const lower = (s) => String(s || '').toLowerCase();
 const typeOf = (card) => lower(card?.typeLine);
@@ -330,7 +331,8 @@ export const stampOncePerTurn = (state, listener, side, abilities) => {
   const key = turnKeyOf(state);
   const once = (abilities || []).filter(a => a?.oncePerTurn);
   if (!key || once.length === 0 || !listener) return state;
-  const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  // Any seat's field; an unknown side reads the AI's, as this site always did.
+  const fieldKey = zoneKey(asSeat(side, 'ai'), 'Battlefield');
   const field = state[fieldKey] || [];
   if (!field.some(c => c.instanceId === listener.instanceId)) return state;
   return {
