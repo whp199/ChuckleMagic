@@ -14,7 +14,7 @@ import { rememberDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
 import { describeProvider } from '../services/aiConfig';
 import { VERSION_LABEL, SOURCE_URL } from '../services/appInfo';
-import { isSeatId } from '../engine/seats';
+import { normalizePodConfig, startPayload, podStartPayload } from '../services/podSetup';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 
 // The home screen (0.6.1). Everything that used to be spread over a splash
@@ -39,67 +39,8 @@ const freshSide = (name, text) => ({
   deck: [], commanders: [], commanderName: '', error: ''
 });
 
-const PRESET_KEYS = Object.keys(PRESETS);
-// A seat's kind when the config leaves it out: the human's chair is `player`
-// (plan §1 — at most one human, always at `player`); every other seat an AI.
-const DEFAULT_KIND = { player: 'human' };
 // The deck slot's caption per seat — yours at `player`, theirs anywhere else.
 const DECK_LABEL = { player: 'Your deck' };
-
-/** The chosen commander of a resolved side record, else its first card. */
-const commanderOf = (s) => s.deck.find(c => c.name === s.commanderName) || s.deck[0];
-
-// ------------------------------------------------------ the pod config
-// The argument of the DEV-only `window.__chuckleSeatPod` entry (four-seat
-// series, step 3F — plan §10.5, §0.4 M4/M5), checked and filled in:
-//
-//   { seats: [{ id, kind, personaId, presetKey | decklist, name, startingLife }, …], firstSeat }
-//
-// 3 or 4 seats; `player` and `ai` required; every id a seat id and unique;
-// at most one human and it sits at `player` (the one-human invariant the
-// single request slot rests on). `presetKey` names a preset by KEY (elves,
-// lands, prosper, vrondiss, osgir, nghathrod, greyfax); absent → the first
-// key no other seat uses; `decklist` is a decklist text instead. A persona
-// must exist (an unknown id would silently become the default opponent) and
-// no two AI seats share one (the log and the chat name seats by persona).
-// Throws on the first problem, so a driver sees a message and not a stall.
-const normalizePodConfig = (config) => {
-  const fail = (msg) => { throw new Error(`__chuckleSeatPod: ${msg}`); };
-  const entries = Array.isArray(config?.seats) ? config.seats : null;
-  if (!entries || entries.length < 3 || entries.length > 4) fail('`seats` must list 3 or 4 seats');
-  const ids = entries.map(e => e?.id);
-  ids.forEach(id => { if (!isSeatId(id)) fail(`"${id}" is not a seat id (player, ai, ai2, ai3)`); });
-  if (new Set(ids).size !== ids.length) fail(`duplicate seat ids: ${ids.join(', ')}`);
-  if (!ids.includes('player') || !ids.includes('ai')) fail('the pod must seat "player" and "ai"');
-  const usedPresets = new Set(entries.map(e => e?.presetKey).filter(Boolean));
-  const personas = new Set();
-  const seats = entries.map(e => {
-    const kind = e.kind || DEFAULT_KIND[e.id] || 'ai';
-    if (kind !== 'human' && kind !== 'ai') fail(`seat ${e.id}: kind must be "human" or "ai"`);
-    if (kind === 'human' && e.id !== 'player') fail(`seat ${e.id}: the human, when present, sits at "player"`);
-    let decklist, name;
-    if (typeof e.decklist === 'string' && e.decklist.trim()) {
-      decklist = e.decklist;
-      name = e.name || 'Custom deck';
-    } else {
-      let key = e.presetKey;
-      if (key == null) { key = PRESET_KEYS.find(k => !usedPresets.has(k)); usedPresets.add(key); }
-      if (!PRESETS[key]) fail(`seat ${e.id}: unknown preset "${key}" (${PRESET_KEYS.join(', ')})`);
-      decklist = PRESETS[key].decklist;
-      name = e.name || PRESETS[key].commander;
-    }
-    const personaId = kind === 'human' ? null : (e.personaId || DEFAULT_OPPONENT_ID);
-    if (personaId !== null) {
-      if (getOpponent(personaId).id !== personaId) fail(`seat ${e.id}: unknown persona "${personaId}"`);
-      if (personas.has(personaId)) fail(`seat ${e.id}: persona "${personaId}" is already seated`);
-      personas.add(personaId);
-    }
-    return { id: e.id, kind, personaId, decklist, name, startingLife: Math.max(1, parseInt(e.startingLife, 10) || 40) };
-  });
-  const firstSeat = config.firstSeat == null ? 'player' : config.firstSeat;
-  if (!ids.includes(firstSeat)) fail(`firstSeat "${firstSeat}" is not a seated id`);
-  return { seats, firstSeat };
-};
 
 // ------------------------------------------------------------------ deck slot
 // Hoisted out of HomeScreen: a component declared inside render is a NEW type
@@ -269,8 +210,16 @@ export default function HomeScreen({
   // rather than overwriting the newer selection. THE one fetch path: every
   // seat — the two on screen and a pod's extra seats — resolves through it,
   // keyed by seat id; a seat not yet in `sides` is minted on its first run.
+  //
+  // Resolves to THIS run's outcome — `{ status: 'ready', deck, commanders,
+  // commanderName }`, `{ status: 'error', error }`, `{ status: 'fixing' }`
+  // (the fix-names modal is up) or `{ status: 'stale' }` (a newer run for
+  // the seat superseded it) — so a caller that must wait on its own run (the
+  // programmatic seat entry below) never reads another run's record out of
+  // `sides`. `interactive: false` is for a seat nobody is at: names that do
+  // not match become the slot's error instead of the modal.
   const runRef = useRef({});
-  const resolve = useCallback(async (side, source, name) => {
+  const resolve = useCallback(async (side, source, name, { interactive = true } = {}) => {
     const run = (runRef.current[side] = (runRef.current[side] || 0) + 1);
     setSides(prev => ({
       ...prev,
@@ -287,22 +236,29 @@ export default function HomeScreen({
       if (runRef.current[side] !== run) return;
       patch(side, { progress: percent, currentCard: cardName });
     });
-    if (runRef.current[side] !== run) return;
+    if (runRef.current[side] !== run) return { status: 'stale' };
 
     if (result.status === 'ok') {
-      patch(side, {
+      const ready = {
         status: 'ready',
         deck: result.deck,
         commanders: result.commanders,
         commanderName: result.commanders[0]?.name || result.deck[0]?.name || '',
         error: ''
-      });
-    } else if (result.status === 'fix') {
+      };
+      patch(side, ready);
+      return ready;
+    }
+    if (result.status === 'fix' && interactive) {
       patch(side, { status: 'fixing' });
       setFix({ side, names: result.names, unresolved: result.unresolved });
-    } else {
-      patch(side, { status: 'error', error: result.error });
+      return { status: 'fixing' };
     }
+    const error = result.status === 'fix'
+      ? `Some card names could not be matched: ${result.unresolved.map(u => u.original).join(', ')}`
+      : result.error;
+    patch(side, { status: 'error', error });
+    return { status: 'error', error };
   }, []);
 
   // Resolve whatever both sides start on, so the commander pickers are
@@ -340,7 +296,6 @@ export default function HomeScreen({
 
   const handleStart = async () => {
     if (!ready) return;
-    const pick = (side) => commanderOf(sides[side]);
     try {
       localStorage.setItem('last_player_deck_v2', sides.player.text);
       localStorage.setItem('last_ai_deck_v2', sides.ai.text);
@@ -359,18 +314,9 @@ export default function HomeScreen({
     await rememberDeck({ name: sides.player.commanderName || sides.player.name, decklistText: sides.player.text });
     await rememberDeck({ name: sides.ai.commanderName || sides.ai.name, decklistText: sides.ai.text });
 
-    onStart({
-      playerDeck: sides.player.deck,
-      aiDeck: sides.ai.deck,
-      playerCommander: pick('player'),
-      aiCommander: pick('ai'),
-      startingLife: life,
-      opponentId,
-      seats: {
-        player: seatAi ? { kind: 'ai', personaId: seatPersonaId } : { kind: 'human', personaId: null },
-        ai: { kind: 'ai', personaId: opponentId }
-      }
-    });
+    // The one builder of the setup contract (services/podSetup.js) — the
+    // programmatic entry below emits the same legacy fields through it.
+    onStart(startPayload({ sides, life, opponentId, seatAi, seatPersonaId }));
   };
 
   // ---------------------------------------------- the programmatic seat entry
@@ -384,18 +330,25 @@ export default function HomeScreen({
   //     firstSeat
   //   })
   //
-  // The config is checked by `normalizePodConfig` (above). Every seat's deck
-  // resolves through the ONE `resolve` path; once every seat is `ready` it
-  // calls `onStart` with today's legacy fields (`seats` STAYS the two-seat
-  // OBJECT the engine's `normalizeSeats` and the greeting read; `opponentId`
-  // is the `ai` seat's persona) PLUS `pod: { seats: [{ id, kind, personaId,
-  // deck, commander, startingLife }], firstSeat }` — the payload
-  // `initializeGameFromSeats` takes (App passes it through; Tabletop reads
-  // it from 3A on). Resolves to `{ ok, seats: [ids], firstSeat }` once the
-  // match has started; rejects with the first seat's error when a deck does
-  // not resolve, or when the config is wrong. Nothing is remembered in
-  // localStorage and nothing lands in the deck box: a drive must not change
-  // what the owner sees next time. One pod at a time.
+  // The config is checked by `normalizePodConfig` (services/podSetup.js).
+  // Every seat's deck resolves through the ONE `resolve` path, and the entry
+  // waits on ITS OWN runs' outcomes — never on whatever record `sides` holds
+  // for an id (a remembered deck that failed at boot, an earlier pod's
+  // failure) — then calls `onStart` with `podStartPayload`: today's legacy
+  // fields (`seats` STAYS the two-seat OBJECT the engine's `normalizeSeats`
+  // and the greeting read; `opponentId` is the `ai` seat's persona) PLUS
+  // `pod: { seats: [{ id, kind, personaId, deck, commander, startingLife }],
+  // firstSeat }` — the payload `initializeGameFromSeats` takes (App passes it
+  // through; Tabletop reads it from 3A on). Resolves to `{ ok, seats: [ids],
+  // firstSeat }` once the match has started; rejects with the first seat's
+  // error when a deck does not resolve (no fix-names modal for a seat nobody
+  // is at), or when the config is wrong. A rejected pod puts the screen back
+  // as it was: its extra seats leave `sides` (a stale `ai2` record would
+  // keep Start disabled behind "Preparing decks…"), its runs still in flight
+  // are dropped, and the two slots re-resolve the decks they showed before —
+  // so the entry can be called again. Nothing is remembered in localStorage
+  // and nothing lands in the deck box: a drive must not change what the
+  // owner sees next time. One pod at a time.
   const podRef = useRef(null);
   useEffect(() => {
     if (!import.meta.env.DEV) return undefined;
@@ -403,38 +356,34 @@ export default function HomeScreen({
       if (podRef.current) throw new Error('__chuckleSeatPod: a pod is already being seated');
       const pod = normalizePodConfig(config);
       podRef.current = pod;
+      const ids = pod.seats.map(s => s.id);
+      const before = sidesRef.current;
+      // A fix-names modal open for a seat the pod re-resolves would apply its
+      // corrections onto the pod's deck.
+      setFix(prev => (prev && ids.includes(prev.side) ? null : prev));
       try {
-        pod.seats.forEach(s => { resolve(s.id, s.decklist, s.name); });
-        await new Promise((res, rej) => {
-          const tick = () => {
-            const now = sidesRef.current;
-            const bad = pod.seats.find(s => now[s.id]?.status === 'error' || now[s.id]?.status === 'fixing');
-            if (bad) return rej(new Error(`__chuckleSeatPod: seat ${bad.id}: ${now[bad.id].error || 'some card names could not be matched'}`));
-            if (pod.seats.every(s => now[s.id]?.status === 'ready')) return res();
-            setTimeout(tick, 100);
-          };
-          tick();
-        });
-        const now = sidesRef.current;
-        const byId = Object.fromEntries(pod.seats.map(s => [s.id, s]));
-        const record = (s) => ({ kind: s.kind, personaId: s.personaId });
-        onStartRef.current({
-          playerDeck: now.player.deck,
-          aiDeck: now.ai.deck,
-          playerCommander: commanderOf(now.player),
-          aiCommander: commanderOf(now.ai),
-          startingLife: { player: byId.player.startingLife, ai: byId.ai.startingLife },
-          opponentId: byId.ai.personaId,
-          seats: { player: record(byId.player), ai: record(byId.ai) },
-          pod: {
-            seats: pod.seats.map(s => ({
-              id: s.id, kind: s.kind, personaId: s.personaId,
-              deck: now[s.id].deck, commander: commanderOf(now[s.id]), startingLife: s.startingLife
-            })),
-            firstSeat: pod.firstSeat
+        const resolved = Object.fromEntries(await Promise.all(pod.seats.map(async (s) => {
+          const outcome = await resolve(s.id, s.decklist, s.name, { interactive: false });
+          if (outcome.status !== 'ready') {
+            const why = outcome.status === 'stale' ? 'another deck was picked for this seat meanwhile' : outcome.error;
+            throw new Error(`__chuckleSeatPod: seat ${s.id}: ${why}`);
           }
+          return [s.id, outcome];
+        })));
+        onStartRef.current(podStartPayload(pod, resolved));
+        return { ok: true, seats: ids, firstSeat: pod.firstSeat };
+      } catch (err) {
+        // Drop the runs still in flight first (an arrival for a seat that is
+        // no longer in `sides` would mint a half record), then the extra
+        // seats, then re-resolve the two slots from what they showed before.
+        ids.forEach(id => { runRef.current[id] = (runRef.current[id] || 0) + 1; });
+        setSides(prev => {
+          const next = { ...prev };
+          ids.forEach(id => { if (!(id in before)) delete next[id]; });
+          return next;
         });
-        return { ok: true, seats: pod.seats.map(s => s.id), firstSeat: pod.firstSeat };
+        ids.filter(id => id in before).forEach(id => { resolve(id, before[id].text, before[id].name); });
+        throw err;
       } finally {
         podRef.current = null;
       }
