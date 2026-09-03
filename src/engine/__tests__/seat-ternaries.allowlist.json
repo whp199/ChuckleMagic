@@ -104,8 +104,8 @@
     "capitalised": 0
   },
   "src/engine/resolution.js": {
-    "ternaries": 71,
-    "capitalised": 6
+    "ternaries": 38,
+    "capitalised": 0
   },
   "src/engine/sagas.js": {
     "ternaries": 5,

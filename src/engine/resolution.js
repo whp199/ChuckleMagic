@@ -60,6 +60,18 @@ import { isPlayerProtected } from './playerProtection';
 // cannot yet cast another player's card — but routing through ownerOf keeps
 // this correct when 0.4.0 adds cast-from-exile and cast-from-opponent's-deck.
 import { ownerOf } from './ownership';
+// Wave-1 1E — the seat vocabulary. Every zone key here is `zoneKey(seat, …)`,
+// every "is this the human?" fork is `seatIsHuman(state, controller)` (the
+// human is always `player`, but a `player` seat an AI plays takes the policy
+// arm — PROJECT_STATE §2aj rule 1), every AI arm reads the CONTROLLER's zones
+// rather than `ai*`, and every log label is `labelFor(seat)` (`'AI'` for
+// `ai`, so the two-seat log is byte-identical). The opponent expressions
+// marked `// 3E` and `// 4B` are the one-opponent collapse kept ON PURPOSE
+// until those steps replace them with a set, a choice, or the defender.
+import {
+  seatsOf, liveSeats, seatIsHuman, seatIsAi, zoneKey, allOf, findPermanent, seatOfPermanent,
+  labelFor, asSeat, isSeatId
+} from './seats';
 import { computeStatics } from './statics';
 import { windowExpiry, turnOrdinal } from './phases';
 
@@ -101,18 +113,15 @@ const selfImpulseMutation = (shape, state, controller, sourceName, amount) => {
  * does) would destroy any order a scry had just set up.
  */
 const resolveLookPick = (state, shape, side, sourceName) => {
-  const Z = side === 'player'
-    ? { lib: 'playerLibrary', hand: 'playerHand', field: 'playerBattlefield', label: 'PLAYER' }
-    : { lib: 'aiLibrary', hand: 'aiHand', field: 'aiBattlefield', label: 'AI' };
+  const Z = { lib: zoneKey(side, 'Library'), hand: zoneKey(side, 'Hand'), field: zoneKey(side, 'Battlefield'), label: labelFor(side) };
   // 0.7.19 — WHOSE library is looked at. Absent (`libraryOwner` undefined) means
   // the controller's own, which is every request written before this release —
   // so Harald, Elvish Rejuvenator, Belisarius Cawl and hideaway all take the
   // identical path they took at 0.7.18. Gonti, Lord of Luxury is the first
   // shape that looks at somebody else's.
-  const owner = shape.libraryOwner || side;
-  const L = owner === 'player'
-    ? { lib: 'playerLibrary', exile: 'playerExile', label: 'PLAYER' }
-    : { lib: 'aiLibrary', exile: 'aiExile', label: 'AI' };
+  // Wave-1 1E — any seat's library: the owner is a seat id, never a side.
+  const owner = asSeat(shape.libraryOwner, side);
+  const L = { lib: zoneKey(owner, 'Library'), exile: zoneKey(owner, 'Exile'), label: labelFor(owner) };
   const library = [...(state[L.lib] || [])];
   const looked = library.slice(0, shape.amount);
   const rest = library.slice(looked.length);
@@ -164,7 +173,7 @@ const resolveLookPick = (state, shape, side, sourceName) => {
     // library owner's pile while the stamp records who may cast it — routinely
     // two different people, which is exactly why `castableFromExile` scans both
     // piles rather than inferring one from the controller.
-    const exKey = shape.grantPermission ? L.exile : (side === 'player' ? 'playerExile' : 'aiExile');
+    const exKey = shape.grantPermission ? L.exile : zoneKey(side, 'Exile');
     logs.push(shape.grantPermission
       ? `${Z.label} exiles "${pick.name}" from ${L.label}'s library and may cast it for as long as it remains exiled; the rest go to the bottom in a random order.`
       : `${Z.label} hides "${pick.name}" away in exile; the rest go to the bottom in a random order.`);
@@ -192,7 +201,7 @@ const resolveLookPick = (state, shape, side, sourceName) => {
  */
 export const legalTargetsForSpec = (state, spec, source, controller) => {
   if (!spec) return [];
-  const opponent = controller === 'player' ? 'ai' : 'player';
+  const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: opponentsOf(state, controller)
   if (spec.zone === 'stack') {
     return (state.stack || [])
       .filter(entry => entry.card && !entry.card.isAbility && !entry.card.isTrigger)
@@ -206,11 +215,11 @@ export const legalTargetsForSpec = (state, spec, source, controller) => {
   // narrowed — and 0.5.0's rule is that an unread qualifier must never widen.
   const sides = spec.opponentOnly ? [opponent]
     : spec.ownSideOnly ? [controller]
-    : ['player', 'ai'];
+    : seatsOf(state);
   // 0.6.3 H4 — with the statics map, so granted shroud/hexproof is a real
   // targeting restriction and not just a printed one.
   const statics = computeStatics(state);
-  return sides.flatMap(side => (state[side === 'player' ? 'playerBattlefield' : 'aiBattlefield'] || [])
+  return sides.flatMap(side => (state[zoneKey(side, 'Battlefield')] || [])
     .filter(c => spec.legal(c) && canTarget(source, controller, c, side, statics)));
 };
 
@@ -229,6 +238,16 @@ const applyModalAbility = (state, modal, chosen, targetsByMode, original, contro
 // colour, so {C} is not an option; MANA_COLORS carries it for cost arithmetic
 // and this list is the five the card actually offers.
 const APEX_COLORS = MANA_COLORS.filter(c => c !== 'C');
+
+/**
+ * Wave-1 1E — prose that names a seat. The (player, ai) pair keeps its
+ * two-seat phrasing so every existing log line and label is byte-identical;
+ * any other seat reads by its stable log token (`AI2`), which `swapLogLine`
+ * handles exactly as it handles `PLAYER`. Not a two-seat collapse: a third
+ * seat gets its own name, never one of the two.
+ */
+const theSeat = (seat) => seat === 'player' ? 'the player' : seat === 'ai' ? 'the AI' : labelFor(seat);
+const possessive = (seat) => `${theSeat(seat)}'s`;
 
 /** The player-facing half of the same thing: what the window actually is. */
 const selfImpulseLog = (shape, amount) => {
@@ -261,9 +280,10 @@ const SEARCH_SLOT_LABELS = {
 // its own owner's graveyard (`finishAiSearch` already routes through ownerOf).
 const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   const card = item.card;
-  const Z = searcher === 'player'
-    ? { library: 'playerLibrary', hand: 'playerHand', graveyard: 'playerGraveyard', battlefield: 'playerBattlefield', life: 'playerLife', label: 'PLAYER' }
-    : { library: 'aiLibrary', hand: 'aiHand', graveyard: 'aiGraveyard', battlefield: 'aiBattlefield', life: 'aiLife', label: 'AI' };
+  const Z = {
+    library: zoneKey(searcher, 'Library'), hand: zoneKey(searcher, 'Hand'), graveyard: zoneKey(searcher, 'Graveyard'),
+    battlefield: zoneKey(searcher, 'Battlefield'), life: zoneKey(searcher, 'Life'), label: labelFor(searcher)
+  };
   let popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
   const library = popped[Z.library] || [];
   const legal = library.filter(c => matchesSearchFilter(c, spec.filter));
@@ -278,7 +298,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   }
 
   if (legal.length === 0) {
-    logs.push(`"${card.name}" resolves, but ${Z.label === 'AI' ? "the AI's" : "the player's"} library has no legal card to find.`);
+    logs.push(`"${card.name}" resolves, but ${possessive(searcher)} library has no legal card to find.`);
     return finishAiSearch(popped, item, logs, ctx);
   }
 
@@ -333,7 +353,7 @@ const finishAiSearch = (state, item, logs, ctx) => {
   const card = item.card;
   let updated = { ...state, logHistory: logs };
   if (!card.isAbility && !card.isTrigger) {
-    const graveKey = ownerOf(card, item.controller) === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+    const graveKey = zoneKey(ownerOf(card, item.controller), 'Graveyard');
     updated[graveKey] = [...(updated[graveKey] || []), card];
     updated.logHistory = [...updated.logHistory, `"${card.name}" resolves and moves to Graveyard.`];
   }
@@ -361,7 +381,7 @@ const finishAiSearch = (state, item, logs, ctx) => {
  * discarding from an EMPTY hand is free, so take it.
  */
 const villainousCostToFacing = (atoms, facing, state) => {
-  const handKey = facing === 'player' ? 'playerHand' : 'aiHand';
+  const handKey = zoneKey(facing, 'Hand');
   const handSize = (state?.[handKey] || []).length;
   return (atoms || []).reduce((cost, a) => {
     const onFacing = a.who === 'facingOpponent';
@@ -389,24 +409,19 @@ const allTargetsInvalid = (state, item) => {
     ? item.targetCardIds
     : (item.targetCardId ? [item.targetCardId] : []);
   if (ids.length === 0) return false;
-  const onField = (id) =>
-    (state.playerBattlefield || []).some(c => c.instanceId === id) ||
-    (state.aiBattlefield || []).some(c => c.instanceId === id);
   const onStack = (id) =>
     (state.stack || []).some(s => s.instanceId !== item.instanceId &&
       (s.instanceId === id || s.card?.instanceId === id));
-  const controllerOf = (id) =>
-    (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player' : 'ai';
   return ids.every(id => {
     if (onStack(id)) return false; // counterspell targets live on the stack
-    if (!onField(id)) return true;
+    // Wave-1 1E — on ANY seat's battlefield, with the seat that holds it.
+    const found = findPermanent(state, id);
+    if (!found) return true;
     // Illegal-now (hexproof/shroud granted since cast, protection) also fizzles.
     // 0.6.3 H4 — computed from the board AS IT IS NOW, which is the whole point
     // of this check: an Equipment bolted onto the target in response is exactly
     // the case "granted since cast" was written for, and until the map was
     // threaded it was the one case it could not see.
-    const target = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
-      .find(c => c.instanceId === id);
     // 0.6.3 H6b — the SOURCE, not the stack item's card. For an ability the
     // item wraps a synthetic "<source> Ability" with `manaCost: ''`, so
     // cardColors() reads [] and protection from a colour never bit at
@@ -415,7 +430,7 @@ const allTargetsInvalid = (state, item) => {
     // Chameleon Colossus, which has protection from black. CR 608.2b: this is
     // exactly where protection GRANTED after activation has to fizzle it.
     const source = item.card?.originalCard || item.card;
-    return !canTarget(source, item.controller, target, controllerOf(id), computeStatics(state));
+    return !canTarget(source, item.controller, found.card, found.seat, computeStatics(state));
   });
 };
 
@@ -457,7 +472,7 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
   if (!shape) return null;
   if (Number.isFinite(shape.amount)) return shape.amount;
   if (shape.xCount) {
-    const field = controller === 'player' ? state.playerBattlefield : state.aiBattlefield;
+    const field = state[zoneKey(controller, 'Battlefield')];
     return countXPermanents(shape.xCount, field || []);
   }
   // 0.6.4 J3b — sized by what the COST consumed (Bosh, Iron Golem). The stack
@@ -473,7 +488,7 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
 };
 
 const anyTargetDamageOptions = (state, { source, controller, amount }) => {
-  const opponent = controller === 'player' ? 'ai' : 'player';
+  const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: every live opponent's face, by persona
   const statics = computeStatics(state);
   // 0.8.4 S18 — a player with protection from everything can't be targeted
   // (CR 702.16h): that face is not on the menu, for the human's chooser
@@ -481,12 +496,13 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
   // `aiAnyTargetPick` can prefer the face, then a permanent, and only then
   // the AI's own face — never "itself" merely because it came first.
   const faceOk = (side) => !isPlayerProtected(state, side);
-  const sideOf = (c) =>
-    (state.playerBattlefield || []).some(x => x.instanceId === c.instanceId) ? 'player' : 'ai';
-  const permanents = [
-    ...(state.aiBattlefield || []),
-    ...(state.playerBattlefield || [])
-  ].filter(c => {
+  const sideOf = (c) => seatOfPermanent(state, c.instanceId);
+  // The two-seat menu listed the AI's board before the player's, and the
+  // option labels are pinned in that order — so the boards are walked in
+  // REVERSE seat order (identical at N=2); 3E re-orders the menu per seat.
+  const permanents = [...seatsOf(state)].reverse()
+    .flatMap(seat => state[zoneKey(seat, 'Battlefield')] || [])
+    .filter(c => {
     const type = String(c.typeLine || '').toLowerCase();
     if (!type.includes('creature') && !type.includes('planeswalker')) return false;
     return canTarget(source, controller, c, sideOf(c), statics);
@@ -498,9 +514,11 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
     : null;
   return [
     ...(faceOk(opponent) ? [{
-      label: `Deal ${amount} to the ${opponent === 'ai' ? 'AI' : 'player'}`,
+      label: `Deal ${amount} to ${theSeat(opponent)}`,
       face: 'opponent', who: 'the player',
-      muts: [{ type: 'CHANGE_LIFE', target: opponent === 'player' ? 'Player' : 'AI', amount: -amount,
+      // Wave-1 1E — a LOWERCASE seat id (§0.4 M6): the capitalised token in a
+      // third seat's view charged the human.
+      muts: [{ type: 'CHANGE_LIFE', target: opponent, amount: -amount,
         isDamage: true, sourceCard: srcSnap, sourceSide: controller }]
     }] : []),
     // ONE mutation for both permanent types: DAMAGE_CREATURE dispatches on the
@@ -514,7 +532,7 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
     ...(faceOk(controller) ? [{
       label: `Deal ${amount} to yourself`,
       face: 'self', who: 'itself',
-      muts: [{ type: 'CHANGE_LIFE', target: controller === 'player' ? 'Player' : 'AI', amount: -amount,
+      muts: [{ type: 'CHANGE_LIFE', target: controller, amount: -amount,
         isDamage: true, sourceCard: srcSnap, sourceSide: controller }]
     }] : [])
   ];
@@ -569,7 +587,7 @@ const copyRetargetPlan = (state, spellItem, copier) => {
   if (!originalTargetId) return null;
   // The original target must be a permanent: a spell aimed at another stack
   // object (a counterspell) is not re-aimed by a click on the board.
-  const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+  const everywhere = allOf(state, 'Battlefield');
   if (!everywhere.some(c => c.instanceId === originalTargetId) &&
       (state.stack || []).some(s => s.instanceId === originalTargetId || s.card?.instanceId === originalTargetId)) return null;
   // An AURA spell's target is its host, which no compiled or registry spec
@@ -589,7 +607,7 @@ const copyRetargetPlan = (state, spellItem, copier) => {
   } : null);
   if (!spec || spec.zone !== 'battlefield') return null;
   const statics = computeStatics(state);
-  const sideOf = (id) => (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player' : 'ai';
+  const sideOf = (id) => seatOfPermanent(state, id) || 'ai';
   const candidates = everywhere.filter(c => spec.legal(c) &&
     !(spec.ownSideOnly && sideOf(c.instanceId) !== copier) &&
     !(spec.opponentOnly && sideOf(c.instanceId) === copier) &&
@@ -605,7 +623,7 @@ const aiCopyNewTarget = (state, spellItem, copier, plan) => {
   const harmful = compiledSpellEffects(spellItem.card)
     .some(a => (a.effects || []).some(e => HARMFUL_TARGET_KINDS.includes(e.kind) && e.target));
   if (!harmful) return null;
-  const onCopier = (copier === 'player' ? state.playerBattlefield : state.aiBattlefield) || [];
+  const onCopier = state[zoneKey(copier, 'Battlefield')] || [];
   if (!onCopier.some(c => c.instanceId === plan.originalTargetId)) return null;
   const theirs = rankForAi(plan.candidates.filter(c => plan.sideOf(c.instanceId) !== copier));
   return theirs[0]?.instanceId || null;
@@ -618,13 +636,13 @@ const resolveCopySpell = ({ state, item, ability, spellItem, controller, ctx, po
   if (atom?.mayRetarget && plan) {
     if (item.copyNewTargetId) {
       newTargetId = plan.candidates.some(c => c.instanceId === item.copyNewTargetId) ? item.copyNewTargetId : null;
-    } else if (controller !== 'player') {
+    } else if (seatIsAi(state, controller)) {
       newTargetId = aiCopyNewTarget(state, spellItem, controller, plan);
     } else if (!ctx.skipTargeting) {
       // The Tabletop ask-flow opens click-to-target on the board with the
       // original target named; a click stamps copyNewTargetId on the item and
       // re-enters, Esc arrives as ctx.skipTargeting and keeps the targets.
-      const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+      const everywhere = allOf(state, 'Battlefield');
       return {
         handled: false,
         copyRetarget: {
@@ -685,10 +703,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // unbounded loop by a quieter route.
     const owner = ownerOf(card, controller);
     if (item.exileOnResolve) {
-      const exKey = owner === 'player' ? 'playerExile' : 'aiExile';
+      const exKey = zoneKey(owner, 'Exile');
       return { [exKey]: [...(popped[exKey] || []), card] };
     }
-    const graveKey = owner === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+    const graveKey = zoneKey(owner, 'Graveyard');
     return { [graveKey]: [...(popped[graveKey] || []), card] };
   };
   const graveNote = card?.isCopy ? ' The copy ceases to exist.'
@@ -734,8 +752,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const spec = getEffectTargetSpec(card);
       if (spec) {
         const original = card.originalCard || card;
-        const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
-        const sideOfId = (id) => (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player' : 'ai';
+        const everywhere = allOf(state, 'Battlefield');
+        const sideOfId = (id) => seatOfPermanent(state, id) || 'ai';
         let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
         if (targetId) {
           const target = everywhere.find(c => c.instanceId === targetId);
@@ -745,16 +763,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             targetId = null;
           }
         }
-        if (!targetId && controller !== 'player') {
+        if (!targetId && seatIsAi(state, controller)) {
           const pool = spec.side === 'own'
-            ? (controller === 'player' ? state.playerBattlefield : state.aiBattlefield) || []
+            ? state[zoneKey(controller, 'Battlefield')] || []
             : everywhere;
           const trigStatics = computeStatics(state);
           const pick = pool.find(c => spec.legal(c) &&
             canTarget(original, controller, c, sideOfId(c.instanceId), trigStatics));
           if (pick) targetId = pick.instanceId;
         }
-        if (!targetId && controller === 'player' && !ctx.skipTargeting) {
+        if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting) {
           // The Tabletop ask-flow owns the question: it arms click-to-target,
           // stamps targetCardId on the item, and re-enters this rung. Esc
           // arrives as ctx.skipTargeting and falls through to an honest
@@ -805,8 +823,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         let spellItem = targetId ? findStackSpell(state, targetId, item.instanceId) : null;
         if (spellItem && (!isSpellEntry(spellItem) || !spec.legal(spellItem.card))) spellItem = null;
         const candidates = stackSpellCandidates(state, spec, item.instanceId);
-        if (!spellItem && controller !== 'player') spellItem = candidates[candidates.length - 1] || null;
-        if (!spellItem && controller === 'player' && !targetId && !ctx.skipTargeting && candidates.length > 0) {
+        if (!spellItem && seatIsAi(state, controller)) spellItem = candidates[candidates.length - 1] || null;
+        if (!spellItem && seatIsHuman(state, controller) && !targetId && !ctx.skipTargeting && candidates.length > 0) {
           return { handled: false };
         }
         if (!spellItem) {
@@ -827,13 +845,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         });
       }
       if (targetId) {
-        const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+        const everywhere = allOf(state, 'Battlefield');
         const target = everywhere.find(c => c.instanceId === targetId);
-        const tSide = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+        const tSide = seatOfPermanent(state, targetId) || 'ai';
         if (!target || !spec.legal(target) ||
             !canTarget(original, controller, target, tSide, computeStatics(state))) targetId = null;
       }
-      if (!targetId && controller !== 'player') {
+      if (!targetId && seatIsAi(state, controller)) {
         // 0.7.19 — WHICH SIDE the AI looks at. This scanned the player's
         // battlefield unconditionally, which is right for "destroy target
         // creature" and exactly wrong for "target creature YOU CONTROL":
@@ -843,13 +861,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // trigger it can always take. `ownSideOnly` is the spec field 0.7.0 P4
         // added for precisely this narrowing; the same choice `legalTargetsForSpec`
         // and the E7b rung already make.
-        const pickSide = spec.ownSideOnly ? controller : (controller === 'player' ? 'ai' : 'player');
-        const pickField = (pickSide === 'player' ? state.playerBattlefield : state.aiBattlefield) || [];
+        const pickSide = spec.ownSideOnly ? controller : (controller === 'player' ? 'ai' : 'player');   // 3E: chooseOpponent
+        const pickField = state[zoneKey(pickSide, 'Battlefield')] || [];
         const trigStatics = computeStatics(state);
         const pick = pickField.find(c => spec.legal(c) && canTarget(original, controller, c, pickSide, trigStatics));
         if (pick) targetId = pick.instanceId;
       }
-      if (!targetId && controller === 'player' && !ctx.skipTargeting) {
+      if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting) {
         // The Tabletop ask-flow owns the question — it enters click-to-target
         // and re-resolves with targetCardId on the item (Esc arrives here as
         // ctx.skipTargeting, which for an optional target means declined).
@@ -921,7 +939,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const anyAmount = anyShape ? anyTargetDamageAmount(anyShape, state, controller, item) : null;
     if (anyShape && anyAmount > 0) {
       const options = anyTargetDamageOptions(state, { source: card, controller, amount: anyAmount });
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -934,7 +952,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-          ? `[Stack Resolve] "${card.name}": AI deals ${anyAmount} to ${aiAnyTargetPick(options).who}.`
+          ? `[Stack Resolve] "${card.name}": ${labelFor(controller)} deals ${anyAmount} to ${aiAnyTargetPick(options).who}.`
           : `[Stack Resolve] "${card.name}": no legal target — no damage is dealt.`] },
         aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
@@ -943,9 +961,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (drawLose) {
       const drawLoseFor = (side) => [
         { type: 'DRAW_CARDS', controller: side, amount: drawLose.draw },
-        { type: 'CHANGE_LIFE', target: side === 'player' ? 'Player' : 'AI', amount: -drawLose.lose }
+        { type: 'CHANGE_LIFE', target: side, amount: -drawLose.lose }
       ];
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -955,14 +973,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
               `The AI draws ${drawLose.draw} and loses ${drawLose.lose} life`
             ],
             min: 1, max: 1,
-            optionMutations: [drawLoseFor('player'), drawLoseFor('ai')]
+            optionMutations: [drawLoseFor('player'), drawLoseFor('ai')]   // 3E: choosePlayer among every live seat
           }]
         };
       }
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}": AI targets itself.`] },
-        drawLoseFor('ai'), controller, { ...ctx, resolvingCard: card });
+        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}": ${labelFor(controller)} targets itself.`] },
+        drawLoseFor(controller), controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }
@@ -1013,7 +1031,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         ? `pay ${shape.gate.manaCost}`
         : `discard ${shape.gate.discard} card(s)`;
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -1036,39 +1054,42 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
       // AI: pay when it can. Mana comes from pool + untapped sources; the
       // taps land directly, the way every mana payment outside a cast does.
+      // Wave-1 1E — the CONTROLLER's pool, board and hand, whichever seat it is.
       const popped = popStack(state);
+      const poolKey = zoneKey(controller, 'ManaPool');
+      const fieldKey = zoneKey(controller, 'Battlefield');
       let updated = popped;
       let paid = false;
       if (gateCost) {
-        const payment = solveManaPayment(gateCost, state.aiManaPool, state.aiBattlefield || [], 0,
-          { battlefield: state.aiBattlefield || [], staticsMap: computeStatics(state),
+        const payment = solveManaPayment(gateCost, state[poolKey], state[fieldKey] || [], 0,
+          { battlefield: state[fieldKey] || [], staticsMap: computeStatics(state),
             allowTokenSelfSac: true });   // 0.7.3 S5 — second pass only
         if (payment.ok) {
           paid = true;
           const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
-          const newPool = { ...popped.aiManaPool };
+          const newPool = { ...popped[poolKey] };
           MANA_COLORS.forEach(color => {
             newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
           });
           updated = applyTapPlanSacrifices({
             ...popped,
-            aiBattlefield: (popped.aiBattlefield || []).map(c =>
+            [fieldKey]: (popped[fieldKey] || []).map(c =>
               tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c),
-            aiManaPool: newPool,
-            logHistory: [...popped.logHistory, `AI pays ${formatManaCost(gateCost)} for "${sourceCard.name}".`]
-          }, payment.tapPlan, 'ai', ctx);
+            [poolKey]: newPool,
+            logHistory: [...popped.logHistory, `${labelFor(controller)} pays ${formatManaCost(gateCost)} for "${sourceCard.name}".`]
+          }, payment.tapPlan, controller, ctx);
         }
       } else if (shape.gate.discard) {
-        paid = (state.aiHand || []).length >= shape.gate.discard;
+        paid = (state[zoneKey(controller, 'Hand')] || []).length >= shape.gate.discard;
       }
       const muts = [...preMutations];
       if (paid && shape.gate.discard) {
-        muts.push({ type: 'DISCARD', controller: 'ai', amount: shape.gate.discard });
+        muts.push({ type: 'DISCARD', controller, amount: shape.gate.discard });
       }
       if (paid) muts.push(...toMutations({ effects: shape.then }, mctx));
       const line = paid
-        ? `[Pay-gate] "${sourceCard.name}": AI pays (${costLabel}).`
-        : `[Pay-gate] "${sourceCard.name}": AI declines (${costLabel}).`;
+        ? `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} pays (${costLabel}).`
+        : `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} declines (${costLabel}).`;
       const next = applyMutations(
         { ...updated, logHistory: [...updated.logHistory, line] },
         muts, controller, { ...ctx, resolvingCard: card });
@@ -1122,7 +1143,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // and the completion handler opens the pick — the 0.7.4 T2 rider shape.
       const pickerAtom = shape.may.find(e => MAY_GATE_PICKER_KINDS.includes(e.kind)) || null;
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -1145,12 +1166,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (pickerAtom) {
         const popped = popStack(state);
         const milled = applyMutations(popped, preMutations, controller, { ...ctx, resolvingCard: card });
-        const graveKey = 'aiGraveyard';
+        const graveKey = zoneKey(controller, 'Graveyard');
         const filter = pickerAtom.filter && pickerAtom.filter !== 'card' ? pickerAtom.filter : null;
         const pool = (milled[graveKey] || []).filter(c => !filter || matchesFilter(c, filter, original));
         if (pool.length === 0) {
           return { handled: true, state: { ...milled, logHistory: [...milled.logHistory,
-            `[May] "${original.name}": AI declines — nothing in its graveyard matches ${filter || 'the clause'}.`] } };
+            `[May] "${original.name}": ${labelFor(controller)} declines — nothing in its graveyard matches ${filter || 'the clause'}.`] } };
         }
         const best = [...pool].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
         const toBattlefield = pickerAtom.kind === 'reanimate';
@@ -1158,8 +1179,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           handled: true,
           state: applyMutations(
             { ...milled, logHistory: [...milled.logHistory,
-              `[May] "${original.name}": AI takes it — returns "${best.name}" from its graveyard to its ${toBattlefield ? 'battlefield' : 'hand'}.`] },
-            [{ type: 'MOVE_CARD', cardId: best.instanceId, to: toBattlefield ? 'battlefield' : 'hand', controller: 'ai' }],
+              `[May] "${original.name}": ${labelFor(controller)} takes it — returns "${best.name}" from its graveyard to its ${toBattlefield ? 'battlefield' : 'hand'}.`] },
+            [{ type: 'MOVE_CARD', cardId: best.instanceId, to: toBattlefield ? 'battlefield' : 'hand', controller }],
             controller, { ...ctx, resolvingCard: card })
         };
       }
@@ -1176,19 +1197,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // violation) — EXCEPT when the damaged creature's own text pays for
       // being dealt damage (Vrondiss's enrage feeds his Dragon Spirits;
       // declining would be the AI refusing its own commander's engine).
+      // Wave-1 1E — "its own side" is the CONTROLLER's board and life, whichever
+      // seat that is; a legacy capitalised life target still reads as its seat.
+      const ownField = state[zoneKey(controller, 'Battlefield')] || [];
       const enragePays = (m) => m.type === 'DAMAGE_CREATURE' &&
-        (state.aiBattlefield || []).some(c => c.instanceId === m.cardId &&
+        ownField.some(c => c.instanceId === m.cardId &&
           /when(?:ever)?\s.{0,40}(?:is\s)?dealt\s\S{0,10}\s?damage/i.test(c.rulesText || ''));
       const harmsSelf = muts.some(m =>
-        (m.type === 'DAMAGE_CREATURE' && !enragePays(m) && (state.aiBattlefield || []).some(c => c.instanceId === m.cardId)) ||
-        (m.type === 'CHANGE_LIFE' && String(m.target || '').toLowerCase() === 'ai' && (m.amount || 0) < 0) ||
+        (m.type === 'DAMAGE_CREATURE' && !enragePays(m) && ownField.some(c => c.instanceId === m.cardId)) ||
+        (m.type === 'CHANGE_LIFE' && asSeat(m.target, null) === controller && (m.amount || 0) < 0) ||
         // an untargeted counter counters the item below this trigger; with
         // nothing below, or the AI's own spell below, taking it is a blunder
-        (m.type === 'COUNTER_STACK_ITEM' && !m.stackItemId && (!itemBelow || itemBelow.controller === 'ai')));
+        (m.type === 'COUNTER_STACK_ITEM' && !m.stackItemId && (!itemBelow || itemBelow.controller === controller)));
       const popped = popStack(state);
       const line = harmsSelf
-        ? `[May] "${original.name}": AI declines — ${effectText}`
-        : `[May] "${original.name}": AI takes it — ${effectText}`;
+        ? `[May] "${original.name}": ${labelFor(controller)} declines — ${effectText}`
+        : `[May] "${original.name}": ${labelFor(controller)} takes it — ${effectText}`;
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, line] },
         harmsSelf ? preMutations : [...preMutations, ...muts],
@@ -1213,15 +1237,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // An "each opponent's …" trigger was stacked on the OPPONENT's step: the
     // step owner (subjectController, per the D2 per-ability scoping) is the
     // opponent of the trigger's controller, who is also the audience.
-    const stepOwner = controller === 'player' ? 'ai' : 'player';
+    const stepOwner = controller === 'player' ? 'ai' : 'player';   // 4B: triggerContext.subjectController
     const abilities = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
       controller, subjectController: stepOwner, subject: card.originalCard, state
     });
     const ksAbility = abilities.find(a => soleKeepSacrifice(a));
     if (ksAbility) {
       const ks = soleKeepSacrifice(ksAbility);
-      const audience = controller === 'player' ? 'ai' : 'player';
-      const fieldKey = audience === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      const audience = controller === 'player' ? 'ai' : 'player';   // 4B: the step owner, or askEachSeat's walk
+      const fieldKey = zoneKey(audience, 'Battlefield');
       // 0.6.7 M2 — the shared pool answer, and the filter is not always
       // `creature`: Earth-Cult Elemental says `permanent`.
       const filter = ks.filter || 'creature';
@@ -1237,12 +1261,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (going <= 0) {
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${card.originalCard.name}": ${audience.toUpperCase()} controls ${pool.length} ${filter}(s) — nothing is sacrificed.`] },
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${card.originalCard.name}": ${labelFor(audience)} controls ${pool.length} ${filter}(s) — nothing is sacrificed.`] },
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
 
-      if (audience === 'player') {
+      if (audience === 'player') {   // 4B: seatIsHuman(state, audience) inside the collecting walk
         return {
           handled: true,
           requests: [{
@@ -1268,7 +1292,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         .map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: audience }));
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${card.originalCard.name}": AI sacrifices ${doomed.map(c => `"${c.name}"`).join(', ')}.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${card.originalCard.name}": ${labelFor(audience)} sacrifices ${doomed.map(c => `"${c.name}"`).join(', ')}.`] },
         muts, controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -1312,7 +1336,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           label: `Add ${n}×{${sym}} (${name})`,
           muts: [{ type: 'ADD_MANA', controller, mana: { [sym]: n } }]
         }));
-        if (controller === 'player') {
+        if (seatIsHuman(state, controller)) {
           return {
             handled: true,
             requests: [{
@@ -1327,7 +1351,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const pick = preferredManaColor(state, controller);
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI adds ${n}×{${pick}}.`] },
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} adds ${n}×{${pick}}.`] },
           [{ type: 'ADD_MANA', controller, mana: { [pick]: n } }],
           controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
@@ -1351,7 +1375,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const options = anyTargetDamageOptions(state, {
           source: original, controller, amount: anyAmount
         });
-        if (controller === 'player') {
+        if (seatIsHuman(state, controller)) {
           return {
             handled: true,
             requests: [{
@@ -1364,7 +1388,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const popped = popStack(state);
         const next = applyMutations(
           { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-            ? `[Trigger] "${original.name}": AI deals ${anyAmount} to ${aiAnyTargetPick(options).who}.`
+            ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${anyAmount} to ${aiAnyTargetPick(options).who}.`
             : `[Trigger] "${original.name}": no legal target — no damage is dealt.`] },
           aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
@@ -1384,7 +1408,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const options = anyTargetDamageOptions(state, {
           source: subj || original, controller, amount
         });
-        if (controller === 'player') {
+        if (seatIsHuman(state, controller)) {
           return {
             handled: true,
             requests: [{
@@ -1397,7 +1421,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const popped = popStack(state);
         const next = applyMutations(
           { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-            ? `[Trigger] "${original.name}": AI deals ${amount} to ${aiAnyTargetPick(options).who}.`
+            ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${amount} to ${aiAnyTargetPick(options).who}.`
             : `[Trigger] "${original.name}": no legal target — no damage is dealt.`] },
           aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
@@ -1406,10 +1430,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // targetPlayerDrawLose — Bloodgift Demon.
       const drawLoseFor = (side) => [
         { type: 'DRAW_CARDS', controller: side, amount: atom.draw },
-        { type: 'CHANGE_LIFE', target: side === 'player' ? 'Player' : 'AI', amount: -atom.lose }
+        { type: 'CHANGE_LIFE', target: side, amount: -atom.lose }
       ];
       // 0.8.4 S18 — a protected player is not a legal target (CR 702.16h).
-      const legal = ['player', 'ai'].filter(side => !isPlayerProtected(state, side));
+      const legal = ['player', 'ai'].filter(side => !isPlayerProtected(state, side));   // 3E: choosePlayer among every live seat
       if (legal.length === 0) {
         const popped = popStack(state);
         const next = applyMutations(
@@ -1417,7 +1441,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -1430,12 +1454,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           }]
         };
       }
-      const aiPick = legal.includes('ai') ? 'ai' : 'player';
+      // Itself when it may; else the one other legal seat.   3E: chooseOpponent(purpose:'drain')-or-self
+      const aiPick = legal.includes(controller) ? controller : legal.find(side => side !== controller);
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, aiPick === 'ai'
-          ? `[Trigger] "${original.name}": AI targets itself.`
-          : `[Trigger] "${original.name}": AI has protection from everything and targets the player.`] },
+        { ...popped, logHistory: [...popped.logHistory, aiPick === controller
+          ? `[Trigger] "${original.name}": ${labelFor(controller)} targets itself.`
+          : `[Trigger] "${original.name}": ${labelFor(controller)} has protection from everything and targets ${theSeat(aiPick)}.`] },
         drawLoseFor(aiPick), controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -1457,7 +1482,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const dsAbility = dsAbilities.find(a => soleDamageScryX(a) && decisionServedTrigger(a));
     if (dsAbility) {
       const shape = soleDamageScryX(dsAbility);
-      const ctlField = controller === 'player' ? state.playerBattlefield : state.aiBattlefield;
+      const ctlField = state[zoneKey(controller, 'Battlefield')];
       const x = countXPermanents(shape.xCount, ctlField || []);
       if (!(x > 0)) {
         const popped = popStack(state);
@@ -1469,7 +1494,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const scryMut = { type: 'LOOK_TOP', mode: 'scry', controller, amount: x, sourceName: original.name };
       const options = anyTargetDamageOptions(state, { source: original, controller, amount: x })
         .map(o => ({ ...o, label: `${o.label} and scry ${x}`, muts: [...o.muts, scryMut] }));
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -1482,8 +1507,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-          ? `[Trigger] "${original.name}": AI deals ${x} to ${aiAnyTargetPick(options).who} and scries ${x}.`
-          : `[Trigger] "${original.name}": no legal target — no damage; AI scries ${x}.`] },
+          ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${x} to ${aiAnyTargetPick(options).who} and scries ${x}.`
+          : `[Trigger] "${original.name}": no legal target — no damage; ${labelFor(controller)} scries ${x}.`] },
         aiAnyTargetPick(options)?.muts || [scryMut], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -1503,21 +1528,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const hpAbility = hpAbilities.find(a => soleHandPeekPick(a) && decisionServedTrigger(a));
     if (hpAbility) {
       const shape = soleHandPeekPick(hpAbility);
-      const opponent = controller === 'player' ? 'ai' : 'player';
-      const oppHand = opponent === 'player' ? (state.playerHand || []) : (state.aiHand || []);
+      const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent(purpose:'handPeek') / choosePlayer
+      const oppHand = state[zoneKey(opponent, 'Hand')] || [];
       if (oppHand.length === 0) {
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": the ${opponent === 'ai' ? 'AI' : 'player'}'s hand is empty — nothing to choose.`] },
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${possessive(opponent)} hand is empty — nothing to choose.`] },
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
             type: 'cardPick',
-            zone: 'aiHand',
+            zone: zoneKey(opponent, 'Hand'),
             count: 1, min: 0,
             action: 'discardThenDraw', draw: shape.draw,
             sourceCardName: original.name
@@ -1533,7 +1558,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         ? `; you draw ${shape.draw === 1 ? 'a card' : `${shape.draw} cards`}` : '';
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI looks at your hand and chooses "${pick.name}" — discarded${drawNote}.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} looks at your hand and chooses "${pick.name}" — discarded${drawNote}.`] },
         muts, controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -1553,7 +1578,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const punAbility = punAbilities.find(a => solePunisher(a) && decisionServedTrigger(a));
     if (punAbility) {
       const shape = solePunisher(punAbility);
-      const opponent = controller === 'player' ? 'ai' : 'player';
+      const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: the facing seat, any seat
 
       // 0.7.15 ZJ — the PRE-ATOMS, and they must land before anything is
       // measured. The card's own "Then" says so: Palantír of Orthanc puts an
@@ -1568,8 +1593,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const mctx = { controller, sourceCard: original, targetId: null, state };
       const pre = shape.pre?.length ? toMutations({ effects: shape.pre }, mctx) : [];
       const staged = pre.length ? applyMutations(state, pre, controller, ctx) : state;
-      const liveSource = (controller === 'ai' ? staged.aiBattlefield : staged.playerBattlefield)
-        ?.find(c => c.instanceId === original.instanceId) || original;
+      const liveSource = (staged[zoneKey(controller, 'Battlefield')] || [])
+        .find(c => c.instanceId === original.instanceId) || original;
       const millN = shape.millFromCounters
         ? (normalizeCounters(liveSource)[shape.millFromCounters] || 0)
         : shape.mill;
@@ -1577,17 +1602,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // a refusal, not a zero — the card drops to the enactor intact.
       if (!Number.isFinite(millN)) return { handled: false };
 
-      const ctlLib = controller === 'player' ? (staged.playerLibrary || []) : (staged.aiLibrary || []);
+      const ctlLib = staged[zoneKey(controller, 'Library')] || [];
       const milled = ctlLib.slice(0, millN);
       const mv = milled.reduce((s, c) => s + (c.cmc || 0), 0);
       const drawMuts = [{ type: 'DRAW_CARDS', controller, amount: shape.draw }];
       const punishMuts = [
         { type: 'MILL', controller, amount: millN },
-        ...(mv > 0 ? [{ type: 'CHANGE_LIFE', target: opponent === 'player' ? 'Player' : 'AI', amount: -mv }] : [])
+        ...(mv > 0 ? [{ type: 'CHANGE_LIFE', target: opponent, amount: -mv }] : [])
       ];
-      const who = controller === 'ai' ? 'the AI' : 'you';
+      const who = controller === 'ai' ? 'the AI' : 'you';   // 3E: the labels name the facing seat by persona
       const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-      if (opponent === 'player') {
+      if (opponent === 'player') {   // 3E: seatIsHuman(state, facing)
         return {
           handled: true,
           requests: [{
@@ -1609,12 +1634,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // The AI decides. Policy: deny the draw unless its life is low enough
       // that unknown damage (three cards at ~3 mana value each) could
       // matter more than the opponent's cards.
-      const allowDraw = (state.aiLife || 0) <= 9;
+      const allowDraw = (state[zoneKey(opponent, 'Life')] || 0) <= 9;
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, allowDraw
-          ? `[Trigger] "${original.name}": AI allows the draw — you draw ${plural(shape.draw, 'card')}.`
-          : `[Trigger] "${original.name}": AI declines the draw — you mill ${millN} and lose life equal to their total mana value.`] },
+          ? `[Trigger] "${original.name}": ${labelFor(opponent)} allows the draw — you draw ${plural(shape.draw, 'card')}.`
+          : `[Trigger] "${original.name}": ${labelFor(opponent)} declines the draw — you mill ${millN} and lose life equal to their total mana value.`] },
         [...pre, ...(allowDraw ? drawMuts : punishMuts)], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -1634,8 +1659,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const cdAbility = cdAbilities.find(a => soleChooseDestroy(a) && decisionServedTrigger(a));
     if (cdAbility) {
       const shape = soleChooseDestroy(cdAbility);
-      const opponent = controller === 'player' ? 'ai' : 'player';
-      const oppField = opponent === 'player' ? (state.playerBattlefield || []) : (state.aiBattlefield || []);
+      const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: one pick per live opponent, APNAP-chained
+      const oppField = state[zoneKey(opponent, 'Battlefield')] || [];
       const want = String(shape.filter || '').toLowerCase();
       const typeWord = ['creature', 'artifact', 'enchantment', 'planeswalker'].find(t => want.includes(t));
       const legal = (c) => {
@@ -1647,15 +1672,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (candidates.length === 0) {
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": the ${opponent === 'ai' ? 'AI' : 'player'} controls no ${shape.filter} — nothing to destroy.`] },
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${theSeat(opponent)} controls no ${shape.filter} — nothing to destroy.`] },
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: 'aiBattlefield',
+            type: 'cardPick', zone: zoneKey(opponent, 'Battlefield'),
             candidateIds: candidates.map(c => c.instanceId),
             count: 1, min: 1, action: 'destroy',
             label: `choose a ${shape.filter} the AI controls — it is destroyed`,
@@ -1666,7 +1691,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const pick = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI chooses your "${pick.name}" — destroyed.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} chooses your "${pick.name}" — destroyed.`] },
         [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' }],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
@@ -1690,7 +1715,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const txAbility = txAbilities.find(a => soleTapXPump(a) && decisionServedTrigger(a));
     if (txAbility) {
       const shape = soleTapXPump(txAbility);
-      const fieldKey = controller === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      const fieldKey = zoneKey(controller, 'Battlefield');
       const want = String(shape.filter || '').toLowerCase();
       // The filter word narrows by type line ("Myr"); a word matching nothing
       // yields an empty pool and an honest nothing-to-tap resolution.
@@ -1710,11 +1735,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // defender's FACE exactly when the attacker vanished (0.7.19 review).
       const liveAttacker = (state[fieldKey] || []).find(c => c.instanceId === original.instanceId);
       const walkerId = (liveAttacker || original).attackingWalkerId || null;
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: 'playerBattlefield',
+            type: 'cardPick', zone: fieldKey,
             candidateIds: pool.map(c => c.instanceId),
             count: pool.length, min: 0, action: 'tapForPump',
             rider: {
@@ -1729,7 +1754,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       // AI: tap the whole pool.
       const n = pool.length;
-      const opponentSide = controller === 'player' ? 'ai' : 'player';
+      const opponentSide = controller === 'player' ? 'ai' : 'player';   // 3E: payload.defender
       const muts = [
         ...pool.map(c => ({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: true })),
         { type: 'GRANT_TEMP', cardIds: [original.instanceId], tempPower: n * shape.pumpPer, tempToughness: 0 },
@@ -1743,7 +1768,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ];
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI taps ${n} ${shape.filter} — +${n * shape.pumpPer}/+0 and ${n * shape.damagePer} damage to the defender.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} taps ${n} ${shape.filter} — +${n * shape.pumpPer}/+0 and ${n * shape.damagePer} damage to the defender.`] },
         muts, controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -1769,13 +1794,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // free — under-powered, never cheaty, declared in the plan. Own-side
       // targets owe no ward (it triggers on opponents' abilities only).
       const dpStatics = computeStatics(state);
-      const sideCands = (side) => ((side === 'player' ? state.playerBattlefield : state.aiBattlefield) || [])
+      const sideCands = (side) => (state[zoneKey(side, 'Battlefield')] || [])
         .filter(c => isCreature(c) && canTarget(original, controller, c, side, dpStatics) &&
           (side === controller || wardCost(c, computeStatics(state)) === 0));
-      const theirsSide = controller === 'player' ? 'ai' : 'player';
+      const theirsSide = controller === 'player' ? 'ai' : 'player';   // 3E: one "up to one" pick per live seat
       const own = sideCands(controller);
       const theirs = sideCands(theirsSide);
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         if (own.length === 0 && theirs.length === 0) {
           const popped = popStack(state);
           const next = applyMutations(
@@ -1784,14 +1809,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           return { handled: true, state: next };
         }
         const reqTheirs = theirs.length > 0 ? {
-          type: 'cardPick', zone: 'aiBattlefield',
+          type: 'cardPick', zone: zoneKey(theirsSide, 'Battlefield'),
           candidateIds: theirs.map(c => c.instanceId),
           count: 1, min: 0, action: 'destroy',
           label: 'destroy up to one creature the AI controls',
           sourceCardName: original.name
         } : null;
         const reqOwn = own.length > 0 ? {
-          type: 'cardPick', zone: 'playerBattlefield',
+          type: 'cardPick', zone: zoneKey(controller, 'Battlefield'),
           candidateIds: own.map(c => c.instanceId),
           count: 1, min: 0, action: 'destroy',
           rider: { counters: shape.counters, sourceId: original.instanceId },
@@ -1813,7 +1838,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       notes.push('declines to destroy its own');
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI ${notes.join(' and ')}.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} ${notes.join(' and ')}.`] },
         muts, controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -1836,7 +1861,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (ssAbility) {
       const shape = soleSearchSplit(ssAbility);
       const notName = String(shape.notNamed || '').toLowerCase();
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -1852,29 +1877,31 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // cards. Fewer than two distinct names → the optional search is
       // declined with a log line, never silence (and no shuffle — the
       // library was never searched).
-      const legal = (state.aiLibrary || []).filter(c => String(c.name || '').toLowerCase() !== notName);
+      const legal = (state[zoneKey(controller, 'Library')] || []).filter(c => String(c.name || '').toLowerCase() !== notName);
       const sorted = [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0));
       const first = sorted[0];
       const second = sorted.find(c => first && c.name !== first.name);
       if (!first || !second) {
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI cannot find two differently named cards — the search is declined.`] },
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} cannot find two differently named cards — the search is declined.`] },
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
       const splitMuts = (toHand, toGrave) => [
-        { type: 'MOVE_CARD', cardId: toHand.instanceId, to: 'hand', controller: 'ai' },
-        { type: 'MOVE_CARD', cardId: toGrave.instanceId, to: 'graveyard', controller: 'ai' },
-        { type: 'SHUFFLE_LIBRARY', controller: 'ai' }
+        { type: 'MOVE_CARD', cardId: toHand.instanceId, to: 'hand', controller },
+        { type: 'MOVE_CARD', cardId: toGrave.instanceId, to: 'graveyard', controller },
+        { type: 'SHUFFLE_LIBRARY', controller }
       ];
+      // 3E: the deciding opponent is chosen, then that seat's arm — a modal for
+      // the human, the lower-mana-value policy for an AI.
       return {
         handled: true,
         requests: [{
           type: 'chooseOne', who: 'player', sourceCardName: original.name,
           labels: [
-            `"${first.name}" to the AI's hand — "${second.name}" to its graveyard`,
-            `"${second.name}" to the AI's hand — "${first.name}" to its graveyard`
+            `"${first.name}" to ${possessive(controller)} hand — "${second.name}" to its graveyard`,
+            `"${second.name}" to ${possessive(controller)} hand — "${first.name}" to its graveyard`
           ],
           min: 1, max: 1,
           optionMutations: [splitMuts(first, second), splitMuts(second, first)]
@@ -1921,9 +1948,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         ? toMutations({ effects: plShape.pre }, { controller, sourceCard, targetId: null, state })
         : [];
       const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
-      const handKey = controller === 'player' ? 'playerHand' : 'aiHand';
+      const handKey = zoneKey(controller, 'Hand');
       const lands = (state[handKey] || []).filter(isLand);
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         // A pre-atom draw can put a NEW land in hand (Growth Spiral's whole
         // point), so a landless pre-draw hand only short-circuits when the
         // pre cannot add cards; otherwise the pick opens and shows a live
@@ -1940,7 +1967,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: 'playerHand',
+            type: 'cardPick', zone: handKey,
             filterTypes: ['land'],
             count: 1, min: 0,
             action: plRepeat ? 'putLandRepeat' : 'putToBattlefield',
@@ -1955,30 +1982,31 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // graveyard even when pre is empty), then put — looping for the
       // Colossus, capped far above any real hand.
       let cur = popStack(state);
+      const label = labelFor(controller);
       cur = applyMutations(
-        { ...cur, logHistory: [...cur.logHistory, `[Resolve] "${sourceCard.name}": AI resolves the put-land effect.`] },
+        { ...cur, logHistory: [...cur.logHistory, `[Resolve] "${sourceCard.name}": ${label} resolves the put-land effect.`] },
         pre, controller, { ...ctx, resolvingCard: card });
       let guard = 0;
       for (;;) {
-        const handNow = (cur.aiHand || []).filter(isLand);
+        const handNow = (cur[handKey] || []).filter(isLand);
         if (handNow.length === 0) {
-          if (guard === 0) cur = { ...cur, logHistory: [...cur.logHistory, 'AI has no land in hand to put.'] };
+          if (guard === 0) cur = { ...cur, logHistory: [...cur.logHistory, `${label} has no land in hand to put.`] };
           break;
         }
         // Never draw into a deck-out: an empty library ends the loop (the
         // put is optional — declining is the sane policy, and logged).
-        if (plRepeat && (cur.aiLibrary || []).length === 0) {
-          cur = { ...cur, logHistory: [...cur.logHistory, 'AI stops — its library is empty.'] };
+        if (plRepeat && (cur[zoneKey(controller, 'Library')] || []).length === 0) {
+          cur = { ...cur, logHistory: [...cur.logHistory, `${label} stops — its library is empty.`] };
           break;
         }
-        const fielded = new Set((cur.aiBattlefield || []).map(c => c.name));
+        const fielded = new Set((cur[zoneKey(controller, 'Battlefield')] || []).map(c => c.name));
         const pick = handNow.find(c => !fielded.has(c.name)) || handNow[0];
         const muts = [
-          { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'battlefield', controller: 'ai', ...(tapped ? { tapped: true } : {}) },
-          ...(plRepeat ? [{ type: 'DRAW_CARDS', controller: 'ai', amount: plRepeat.draw }] : [])
+          { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'battlefield', controller, ...(tapped ? { tapped: true } : {}) },
+          ...(plRepeat ? [{ type: 'DRAW_CARDS', controller, amount: plRepeat.draw }] : [])
         ];
         cur = applyMutations(
-          { ...cur, logHistory: [...cur.logHistory, `AI puts "${pick.name}" onto the battlefield${tapped ? ' tapped' : ''}${plRepeat ? ' and draws a card' : ''}.`] },
+          { ...cur, logHistory: [...cur.logHistory, `${label} puts "${pick.name}" onto the battlefield${tapped ? ' tapped' : ''}${plRepeat ? ' and draws a card' : ''}.`] },
           muts, controller, { ...ctx });
         if (!plRepeat || ++guard > 30) break;
       }
@@ -2009,7 +2037,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const vlAbility = vlAbilities.find(a => soleVillainous(a) && decisionServedTrigger(a));
     if (vlAbility) {
       const shape = soleVillainous(vlAbility);
-      const facing = controller === 'player' ? 'ai' : 'player';
+      const facing = controller === 'player' ? 'ai' : 'player';   // 4B: askEachSeat over every live opponent
       const mctx = { controller, sourceCard: original, targetId: null, state };
       // 0.7.12 Z5 — Davros's qualifier: only an opponent who ACTUALLY lost that
       // much life this turn faces the choice. Checked here rather than in the
@@ -2027,8 +2055,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           const side = a.who === 'facingOpponent' ? facing : controller;
           if (a.kind === 'discard') out.push({ type: 'DISCARD', controller: side, amount: a.amount || 1 });
           else if (a.kind === 'draw') out.push({ type: 'DRAW_CARDS', controller: side, amount: a.amount || 1 });
-          else if (a.kind === 'life') out.push({ type: 'CHANGE_LIFE', target: side === 'player' ? 'Player' : 'AI', amount: a.amount });
-          else if (a.kind === 'putFromHand' && side === 'ai') {
+          else if (a.kind === 'life') out.push({ type: 'CHANGE_LIFE', target: side, amount: a.amount });   // 1E: lowercase (§0.4 M6)
+          else if (a.kind === 'putFromHand' && side === 'ai') {   // 4B: any AI-facing seat
             // The AI controller's put — resolved at APPLY time against the
             // live hand (PUT_FROM_HAND): the pre-draw riding this same
             // option list may draw the very card that gets put.
@@ -2113,7 +2141,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const ggAbility = ggAbilities.find(a => soleGraveyardGate(a) && decisionServedTrigger(a));
     if (ggAbility) {
       const shape = soleGraveyardGate(ggAbility);
-      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const gyKey = zoneKey(controller, 'Graveyard');
       const gy = state[gyKey] || [];
       if (gy.length < shape.exileCount) {
         const popped = popStack(state);
@@ -2122,18 +2150,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: 'playerGraveyard',
+            type: 'cardPick', zone: gyKey,
             count: shape.exileCount, min: 0,
             action: 'exileCards',
             thenRequiresPick: true,
             label: `exile ${shape.exileCount} cards from your graveyard — when you do, return a ${shape.filter} card from it to the battlefield`,
             sourceCardName: original.name,
             then: {
-              zone: 'playerGraveyard', filterTypes: [shape.filter],
+              zone: gyKey, filterTypes: [shape.filter],
               count: 1, min: 1, action: 'returnToBattlefield',
               label: `return a ${shape.filter} card from your graveyard to the battlefield`,
               sourceCardName: original.name
@@ -2147,18 +2175,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (!best || pool.length < shape.exileCount) {
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI declines the exile (nothing worth returning).`] },
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} declines the exile (nothing worth returning).`] },
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
       const toExile = [...pool].sort((a, b) => (a.cmc || 0) - (b.cmc || 0)).slice(0, shape.exileCount);
       const muts = [
         ...toExile.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' })),
-        { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller: 'ai' }
+        { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller }
       ];
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI exiles ${toExile.map(c => `"${c.name}"`).join(', ')} and returns "${best.name}" to the battlefield.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} exiles ${toExile.map(c => `"${c.name}"`).join(', ')} and returns "${best.name}" to the battlefield.`] },
         muts, controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -2185,7 +2213,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (glAbility) {
       const shape = soleGyToHandLesser(glAbility);
       const subjMv = item.triggerContext.subject?.cmc ?? original.cmc ?? 0;
-      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const gyKey = zoneKey(controller, 'Graveyard');
       const isMatch = (c) => (shape.filter === 'card' || (c.typeLine || '').toLowerCase().includes(shape.filter)) &&
         (c.cmc || 0) < subjMv;
       const candidates = (state[gyKey] || []).filter(isMatch);
@@ -2196,11 +2224,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: 'playerGraveyard',
+            type: 'cardPick', zone: gyKey,
             candidateIds: candidates.map(c => c.instanceId),
             count: 1, min: 1, action: 'toHand',
             label: `return a ${shape.filter} card with mana value under ${subjMv} to your hand`,
@@ -2211,8 +2239,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const pick = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI returns "${pick.name}" to its hand.`] },
-        [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller: 'ai' }],
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} returns "${pick.name}" to its hand.`] },
+        [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller }],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -2247,7 +2275,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const options = anyTargetDamageOptions(state, {
         source, controller, amount: activatedAmount
       });
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -2260,7 +2288,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-          ? `[Ability] "${source.name}": AI deals ${activatedAmount} to ${aiAnyTargetPick(options).who}.`
+          ? `[Ability] "${source.name}": ${labelFor(controller)} deals ${activatedAmount} to ${aiAnyTargetPick(options).who}.`
           : `[Ability] "${source.name}": no legal target — no damage is dealt.`] },
         aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
@@ -2276,7 +2304,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const graveWindow = soleGraveyardCastWindow({ effects: atoms });
     if (graveWindow) {
       const source = card.originalCard || card;
-      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const gyKey = zoneKey(controller, 'Graveyard');
       const matches = (c) => graveWindow.filterTypes.some(t => String(c.typeLine || '').toLowerCase().includes(t));
       const candidates = (state[gyKey] || []).filter(matches);
       const what = graveWindow.filterTypes.join(' or ');
@@ -2287,11 +2315,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: 'playerGraveyard',
+            type: 'cardPick', zone: gyKey,
             filterTypes: graveWindow.filterTypes, count: 1, min: 1,
             action: 'grantCastWindow',
             label: `choose ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} card in your graveyard — you may ${graveWindow.verb} it this turn`,
@@ -2302,7 +2330,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const pick = rankForAi(candidates)[0];
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": AI chooses "${pick.name}" in its graveyard.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": ${labelFor(controller)} chooses "${pick.name}" in its graveyard.`] },
         [{ type: 'GRANT_CAST_WINDOW', cardId: pick.instanceId, controller, sourceName: source.name }],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
@@ -2321,7 +2349,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const gyCopy = card.ability ? soleBecomeCopyFromGraveyard(card.ability) : null;
     if (gyCopy) {
       const source = card.originalCard || card;
-      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const gyKey = zoneKey(controller, 'Graveyard');
       const typeOk = gyCopy.filter === 'permanent'
         ? isPermanentCard
         : (c) => String(c.typeLine || '').toLowerCase().includes(gyCopy.filter);
@@ -2334,11 +2362,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: 'playerGraveyard',
+            type: 'cardPick', zone: gyKey,
             candidateIds: candidates.map(c => c.instanceId), count: 1, min: 1,
             action: 'becomeCopyOf',
             rider: { landId: source.instanceId, untilEndOfTurn: !!gyCopy.untilEndOfTurn, keepOwnAbilityText: gyCopy.keepOwnAbility ? (card.ability.raw || null) : null },
@@ -2350,7 +2378,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const pick = rankForAi(candidates)[0];
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": AI chooses "${pick.name}" in its graveyard.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": ${labelFor(controller)} chooses "${pick.name}" in its graveyard.`] },
         [{ type: 'BECOME_COPY', cardId: source.instanceId, sourceId: pick.instanceId, untilEndOfTurn: !!gyCopy.untilEndOfTurn,
           keepOwnAbilityText: gyCopy.keepOwnAbility ? (card.ability.raw || null) : null }],
         controller, { ...ctx, resolvingCard: card });
@@ -2359,7 +2387,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
     if (atoms.length === 1 && atoms[0].kind === 'gyToTop') {
       const filter = atoms[0].filter || 'card';
-      const gyKey = controller === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const gyKey = zoneKey(controller, 'Graveyard');
       const isMatch = (c) => filter === 'card' || (c.typeLine || '').toLowerCase().includes(filter);
       const candidates = (state[gyKey] || []).filter(isMatch);
       if (candidates.length === 0) {
@@ -2369,11 +2397,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: 'playerGraveyard',
+            type: 'cardPick', zone: gyKey,
             filterTypes: [filter], count: 1, min: 1,
             action: 'toLibraryTop',
             label: `put a ${filter} card from your graveyard on top of your library`,
@@ -2384,7 +2412,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const pick = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${card.name}": AI puts "${pick.name}" on top of its library.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Ability] "${card.name}": ${labelFor(controller)} puts "${pick.name}" on top of its library.`] },
         [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'library' }],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
@@ -2434,8 +2462,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
               }
             };
           }
-          if (controller === 'player' && !ctx.skipTargeting) return { handled: false };
-          if (controller !== 'player') {
+          if (seatIsHuman(state, controller) && !ctx.skipTargeting) return { handled: false };
+          if (seatIsAi(state, controller)) {
             const pick = candidates[0];
             return { handled: true, state: applyModalAbility(state, modal, item.chosenModes,
               { [needsTarget]: pick.instanceId }, original, controller, ctx, card, popStack) };
@@ -2448,7 +2476,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
 
       // Step 1: choose the modes.
-      if (max > 0 && controller === 'player') {
+      if (max > 0 && seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -2605,20 +2633,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (tuck) {
         const spec = triggerTargetSpec(inlineAbility);
         if (spec) {
-          const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
+          const everywhere = allOf(state, 'Battlefield');
           if (targetId) {
             const t = everywhere.find(c => c.instanceId === targetId);
-            const tSide = (state.playerBattlefield || []).some(c => c.instanceId === targetId) ? 'player' : 'ai';
+            const tSide = seatOfPermanent(state, targetId) || 'ai';
             if (!t || !spec.legal(t) || !canTarget(original, controller, t, tSide, computeStatics(state))) targetId = null;
           }
-          if (!targetId && controller !== 'player') {
-            const oppField = (controller === 'player' ? state.aiBattlefield : state.playerBattlefield) || [];
-            const oppSide = controller === 'player' ? 'ai' : 'player';
+          if (!targetId && seatIsAi(state, controller)) {
+            const oppSide = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent
+            const oppField = state[zoneKey(oppSide, 'Battlefield')] || [];
             const st = computeStatics(state);
             const pick = oppField.find(c => spec.legal(c) && canTarget(original, controller, c, oppSide, st));
             if (pick) targetId = pick.instanceId;
           }
-          if (!targetId && controller === 'player' && !ctx.skipTargeting) {
+          if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting) {
             // The ask-flow owns the question and re-enters here with the id
             // stamped. NOTHING has been rolled yet, which is the point.
             return { handled: false };
@@ -2645,7 +2673,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const describe = `"${label}" becomes a ${result}/${result} ${[...(atom.subtypes || []), 'artifact creature'].join(' ')}` +
           `${(atom.keywords || []).length > 0 ? ` with ${atom.keywords.join(' and ')}` : ''} until end of turn (rolled ${result})`;
         const rollMutations = rollLogs.map(message => ({ type: 'LOG_MESSAGE', message }));
-        if (controller === 'player') {
+        if (seatIsHuman(state, controller)) {
           return {
             handled: true,
             requests: [{
@@ -2657,7 +2685,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
               labels: [describe, `Leave "${label}" a noncreature artifact`],
               optionMutations: [
                 [animate, { type: 'DICE_ROLLED', controller }],
-                [{ type: 'LOG_MESSAGE', message: `[Dice] "${label}": PLAYER declines the animation.` },
+                [{ type: 'LOG_MESSAGE', message: `[Dice] "${label}": ${labelFor(controller)} declines the animation.` },
                   { type: 'DICE_ROLLED', controller }]
               ],
               min: 1, max: 1
@@ -2671,7 +2699,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return {
           handled: true,
           state: applyMutations(
-            { ...popped, logHistory: [...popped.logHistory, ...rollLogs, `[Dice] AI takes it — ${describe}.`] },
+            { ...popped, logHistory: [...popped.logHistory, ...rollLogs, `[Dice] ${labelFor(controller)} takes it — ${describe}.`] },
             [animate, { type: 'DICE_ROLLED', controller }],
             controller, { ...ctx, resolvingCard: card })
         };
@@ -2700,8 +2728,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // "that player" is the ENCHANTED player, a fact only the Aura's own
         // attachment knows — which is why this atom is rung-only rather than a
         // `damage` atom with an unreadable target phrase.
-        const victim = original.attachedToPlayer === 'player' || original.attachedToPlayer === 'ai'
-          ? original.attachedToPlayer : null;
+        const victim = isSeatId(original.attachedToPlayer) ? original.attachedToPlayer : null;
         if (!victim) {
           logs.push(`[Dice] "${label}" is attached to nobody — no damage is dealt.`);
         } else {
@@ -2770,7 +2797,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       let pick = Array.isArray(item.chosenModes) ? item.chosenModes[0] : null;
       if (pick !== 0 && pick !== 1) pick = null;
 
-      if (pick === null && controller === 'player') {
+      if (pick === null && seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -2810,7 +2837,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       for (const atom of shape.order) {
         const n = valueFor(atom, chosenValue, otherValue);
         if (atom.kind === 'resultDamageEachCreature') {
-          [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])]
+          allOf(state, 'Battlefield')
             .filter(c => String(c.typeLine || '').toLowerCase().includes('creature'))
             .forEach(c => muts.push({
               type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: n,
@@ -2843,7 +2870,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // Wild Endeavor's second half. `min 0` is CR 701.19b — a search for cards
       // with a stated quality may legally find fewer, and that is the ONLY
       // reason the count may come up short here.
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -2862,13 +2889,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       // The AI searches by policy: its cheapest basic lands, however many it
       // can find. Finding fewer is legal and is logged rather than passed over.
-      const basics = ((state.aiLibrary || [])
+      const basics = ((state[zoneKey(controller, 'Library')] || [])
         .filter(c => matchesSearchFilter(c, { types: ['land'], basicOnly: true })))
         .slice(0, searchCount);
       const popped = popStack(state);
       const searchLogs = basics.length > 0
-        ? [`[Dice] "${label}": AI finds ${basics.map(c => `"${c.name}"`).join(', ')}.`]
-        : [`[Dice] "${label}": AI finds no basic land to put onto the battlefield.`];
+        ? [`[Dice] "${label}": ${labelFor(controller)} finds ${basics.map(c => `"${c.name}"`).join(', ')}.`]
+        : [`[Dice] "${label}": ${labelFor(controller)} finds no basic land to put onto the battlefield.`];
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, ...logs, ...searchLogs] },
         [...muts,
@@ -2895,7 +2922,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     });
     const kkAbility = kkAbilities.find(a => soleImpulseExile(a)?.xFrom === 'damage' && decisionServedTrigger(a));
     if (kkAbility) {
-      const damaged = controller === 'player' ? 'ai' : 'player';
+      const damaged = controller === 'player' ? 'ai' : 'player';   // 3E: payload.defender / damaged
       const x = Math.max(0, parseInt(item.triggerContext.payload?.damage, 10) || 0);
       const popped = popStack(state);
       const muts = x === 0
@@ -2925,7 +2952,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // printed card and a strictly better one.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
-    const opponent = controller === 'player' ? 'ai' : 'player';
+    const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent / choosePlayer per shape
     const clusterAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
       controller, subjectController: controller, subject: original, state
     });
@@ -2972,11 +2999,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       };
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": each player exiles the top card of their library; ${controller.toUpperCase()} may cast them free this turn.`] },
-        [
-          { type: 'EXILE_TOP', from: 'player', amount: shape.amount, castPermission: permission },
-          { type: 'EXILE_TOP', from: 'ai', amount: shape.amount, castPermission: permission }
-        ],
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": each player exiles the top card of their library; ${labelFor(controller)} may cast them free this turn.`] },
+        // Wave-1 1E — "each player" is every LIVE seat (a departed seat has no
+        // library to exile from, CR 800.4a); at N=2 the same two mutations.
+        liveSeats(state).map(seat => ({ type: 'EXILE_TOP', from: seat, amount: shape.amount, castPermission: permission })),
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -2991,7 +3017,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const shape = soleOpponentImpulse(bsAbility);
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${opponent.toUpperCase()} exiles the top card of their library.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(opponent)} exiles the top card of their library.`] },
         [{
           type: 'EXILE_TOP', from: opponent, amount: shape.amount,
           castPermission: {
@@ -3019,7 +3045,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const damaged = opponent;
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${damaged.toUpperCase()} exiles a card from their hand.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(damaged)} exiles a card from their hand.`] },
         [{
           type: 'DISCARD', controller: damaged, amount: 1,
           destination: 'exile',
@@ -3044,7 +3070,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const shape = soleLinkedImpulse(thAbility);
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${controller.toUpperCase()} exiles the top card of their library — playable during their turn once an opponent has lost life.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} exiles the top card of their library — playable during their turn once an opponent has lost life.`] },
         [{
           type: 'EXILE_TOP', from: controller, amount: shape.amount,
           castPermission: {
@@ -3066,7 +3092,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const ngAbility = served(soleStealMilled);
     if (ngAbility) {
       const shape = soleStealMilled(ngAbility);
-      const gyKey = opponent === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+      const gyKey = zoneKey(opponent, 'Graveyard');   // 3E: req.zones = every live opponent's graveyard
       const now = turnOrdinal(state);
       const candidates = (state[gyKey] || []).filter(c =>
         c.milledTurn === now &&
@@ -3078,7 +3104,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -3092,7 +3118,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       const best = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": AI takes "${best.name}" from ${opponent.toUpperCase()}'s graveyard.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} takes "${best.name}" from ${labelFor(opponent)}'s graveyard.`] },
         // Control differs from ownership here on purpose; MOVE_CARD's
         // battlefield arm honours the explicit controller while `ownerOf` keeps
         // the owner stamp, so the card goes home when it dies (T2).
@@ -3112,7 +3138,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         ...(shape.anyColor ? { anyColor: true } : {})
       };
       const popped = popStack(state);
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -3158,7 +3184,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const shape = ability ? soleLookPick(ability) : null;
     if (shape) {
       const popped = popStack(state);
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -3196,7 +3222,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         [], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
-    if (controller === 'player') {
+    if (seatIsHuman(state, controller)) {
       return {
         handled: true,
         requests: [{
@@ -3229,10 +3255,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // forever: the end-of-turn sweep bottoms it instead of merely unstamping it.
   if (card.isAbility && card.ability && soleChaosDig(card.ability) && decisionServedActivated(card.ability)) {
     const original = card.originalCard || card;
-    const opponent = controller === 'player' ? 'ai' : 'player';
+    const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent / choosePlayer
     const popped = popStack(state);
     const next = applyMutations(
-      { ...popped, logHistory: [...popped.logHistory, `[Ability] "${original.name}": ${opponent.toUpperCase()} digs for an instant or sorcery.`] },
+      { ...popped, logHistory: [...popped.logHistory, `[Ability] "${original.name}": ${labelFor(opponent)} digs for an instant or sorcery.`] },
       [{
         type: 'EXILE_UNTIL', from: opponent, matchTypes: ['instant', 'sorcery'],
         castPermission: {
@@ -3326,11 +3352,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [impulseMut], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
-      if (controller !== 'player') {
+      if (seatIsAi(state, controller)) {
         const pick = preferredManaColor(state, controller);
         const next = applyMutations(
           { ...popped, logHistory: [...popped.logHistory, baseLog,
-            `AI adds ${apex.mana} {${pick}} from "${card.name}".`] },
+            `${labelFor(controller)} adds ${apex.mana} {${pick}} from "${card.name}".`] },
           [impulseMut, { type: 'ADD_MANA', controller, mana: { [pick]: apex.mana } }],
           controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
@@ -3360,7 +3386,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const impulseSpells = compiledSpellEffects(card);
     if (impulseSpells.length === 1 && soleImpulseExile(impulseSpells[0])?.xFrom === 'spellX') {
       const x = Math.max(0, parseInt(card.xValue, 10) || 0);
-      const opponent = controller === 'player' ? 'ai' : 'player';
+      const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent / choosePlayer
       const popped = popStack(state);
       const muts = x === 0
         ? [{ type: 'LOG_MESSAGE', message: `"${card.name}" resolves with X=0 — nothing is exiled.` }]
@@ -3389,9 +3415,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const specs = modalTargetSpecs(card) || [];
         const targetsByMode = {};
         (item.modeTargets || []).forEach(({ mode, targetId }) => { targetsByMode[mode] = targetId; });
-        const everywhere = [...(state.playerBattlefield || []), ...(state.aiBattlefield || [])];
-        const controllerOfId = (id) =>
-          (state.playerBattlefield || []).some(c => c.instanceId === id) ? 'player' : 'ai';
+        const everywhere = allOf(state, 'Battlefield');
+        const controllerOfId = (id) => seatOfPermanent(state, id) || 'ai';
         const live = [];
         const droppedTexts = [];
         item.chosenModes.forEach(i => {
@@ -3416,7 +3441,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       const { min, max } = modalChoiceRange(modal, state, controller);
       if (max > 0) {
-        if (controller === 'player') {
+        if (seatIsHuman(state, controller)) {
           return {
             handled: true,
             requests: [{
@@ -3437,8 +3462,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // (a modeless model cast, older saves); dummyAi and the schema now
         // supply chosenModes, which resolve in the branch above.
         const specs = modalTargetSpecs(card) || [];
-        const oppSide = controller === 'player' ? 'ai' : 'player';
-        const oppField = state[controller === 'player' ? 'aiBattlefield' : 'playerBattlefield'] || [];
+        const oppSide = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent
+        const oppField = state[zoneKey(oppSide, 'Battlefield')] || [];
         const taken = new Set();
         const chosen = [];
         const targetsByMode = {};
@@ -3467,7 +3492,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           state: {
             ...next,
             logHistory: [...next.logHistory,
-              `[Modal] "${card.name}": AI chooses ${chosen.map(i => `“${modal.modes[i].text}”`).join(' and ') || 'nothing'}.`]
+              `[Modal] "${card.name}": ${labelFor(controller)} chooses ${chosen.map(i => `“${modal.modes[i].text}”`).join(' and ') || 'nothing'}.`]
           }
         };
       }
@@ -3512,7 +3537,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // this card — decline it whole rather than exile a creature for free.
       if (riderEffects.length > 0 && riderMutations.length === 0) return { handled: false };
 
-      if (searcher === 'player') {
+      if (seatIsHuman(state, searcher)) {
         return {
           handled: true,
           requests: [{
@@ -3566,7 +3591,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { controller, sourceCard: card, state });
       const count = Math.max(0, Number(spec.amount) || 0);
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -3591,7 +3616,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         state: {
           ...next,
           logHistory: [...next.logHistory,
-            `[Library] AI looks at the top ${count} card${count === 1 ? '' : 's'} of its library and keeps the order.`]
+            `[Library] ${labelFor(controller)} looks at the top ${count} card${count === 1 ? '' : 's'} of its library and keeps the order.`]
         }
       };
     }
@@ -3628,7 +3653,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const ctxFor = { controller, sourceCard: source, targetId: null, state };
       const labels = choice.labels || choice.options.map((_, i) => `Option ${i + 1}`);
 
-      if (controller === 'player') {
+      if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
@@ -3656,7 +3681,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         handled: true,
         state: {
           ...next,
-          logHistory: [...next.logHistory, `[Trigger] "${source.name}": AI chooses “${labels[0]}”.`]
+          logHistory: [...next.logHistory, `[Trigger] "${source.name}": ${labelFor(controller)} chooses “${labels[0]}”.`]
         }
       };
     }
@@ -3860,7 +3885,7 @@ export const resolveWithFallback = (state, item, ctx = {}) => {
       logHistory: [...entered.logHistory, `[Stack Resolve] "${card.name}" resolves and enters the Battlefield.`]
     };
   }
-  const graveKey = ownerOf(card, controller) === 'player' ? 'playerGraveyard' : 'aiGraveyard';
+  const graveKey = zoneKey(ownerOf(card, controller), 'Graveyard');
   return {
     ...popped,
     [graveKey]: [...(popped[graveKey] || []), card],

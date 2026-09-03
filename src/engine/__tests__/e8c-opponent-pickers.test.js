@@ -161,7 +161,8 @@ describe('E8c — Combustible Gearhulk (the punisher)', () => {
     expect(req.labels[1]).not.toMatch(/\b6\b/);
     expect(req.optionMutations[0]).toEqual([{ type: 'DRAW_CARDS', controller: 'ai', amount: 3 }]);
     expect(req.optionMutations[1][0]).toMatchObject({ type: 'MILL', controller: 'ai', amount: 3 });
-    expect(req.optionMutations[1][1]).toMatchObject({ type: 'CHANGE_LIFE', target: 'Player', amount: -6 });
+    // Wave-1 1E (§0.4 M6): the life target is the lowercase seat id now.
+    expect(req.optionMutations[1][1]).toMatchObject({ type: 'CHANGE_LIFE', target: 'player', amount: -6 });
   });
 
   it("the player's Gearhulk at healthy AI life: the AI declines — mill and damage", () => {

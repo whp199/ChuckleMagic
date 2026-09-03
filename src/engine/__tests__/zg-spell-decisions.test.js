@@ -54,7 +54,8 @@ describe('ZG — resolution', () => {
     const req = res.requests[0];
     expect(req.type).toBe('chooseOne');
     expect(req.labels).toEqual(['Deal 3 to the AI', 'Deal 3 to "Bear a"', 'Deal 3 to yourself']);
-    expect(req.optionMutations[0][0]).toMatchObject({ type: 'CHANGE_LIFE', target: 'AI', amount: -3, isDamage: true });
+    // Wave-1 1E (§0.4 M6): the life target is the lowercase seat id now.
+    expect(req.optionMutations[0][0]).toMatchObject({ type: 'CHANGE_LIFE', target: 'ai', amount: -3, isDamage: true });
     expect(req.optionMutations[1][0]).toMatchObject({ type: 'DAMAGE_CREATURE', cardId: 'ai_a', amount: 3 });
   });
 
