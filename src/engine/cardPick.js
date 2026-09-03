@@ -178,7 +178,27 @@ export const poolFor = (state, req) => {
   const zone = Array.isArray(req?.zones)
     ? req.zones.flatMap(z => state?.[z] || [])
     : (state?.[req?.zone] || []);
-  if (req?.candidateIds) return zone.filter(c => req.candidateIds.includes(c.instanceId));
+  if (req?.candidateIds) {
+    const found = zone.filter(c => req.candidateIds.includes(c.instanceId));
+    // Wave-3 3E — a candidate set that spans several seats' piles of the
+    // same kind (N'ghathrod: every live opponent's graveyard) must stay
+    // pickable even when the request reaches here with only `zone` — the
+    // table's intake copies a fixed field list and `zones` is not on it.
+    // The missing ids are looked up in every OTHER seat's pile of the same
+    // suffix, in seat order — ONLY at a table of three or more seats: at
+    // two seats a candidate set spans one pile by construction, and a
+    // candidate that changed piles while the pick was open (unreachable in
+    // the driven game — nothing resolves while a pick is open — but easy in
+    // a hand-built state) keeps reading as "gone", exactly as before this
+    // branch existed. Byte-identical at N=2, pinned.
+    if (found.length === req.candidateIds.length || Array.isArray(req.zones) || seatsOf(state).length <= 2) return found;
+    const parsed = parseZoneKey(req?.zone);
+    if (!parsed) return found;
+    const missing = req.candidateIds.filter(id => !found.some(c => c.instanceId === id));
+    const elsewhere = seatsOf(state).filter(seat => seat !== parsed.seat)
+      .flatMap(seat => (state?.[zoneKey(seat, parsed.zone)] || []).filter(c => missing.includes(c.instanceId)));
+    return elsewhere.length > 0 ? [...found, ...elsewhere] : found;
+  }
   // Truthiness, not `length > 0`, to keep Tabletop's `cardPickPool` semantics
   // exactly: an EMPTY filter list has always meant "nothing qualifies", and
   // quietly turning it into "everything qualifies" would widen live requests

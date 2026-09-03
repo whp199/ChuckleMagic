@@ -18,14 +18,19 @@ import { ownerOf } from './ownership';
 import { canTarget } from './targeting';
 import { computeStatics } from './statics';
 import { seatsOf, zoneKey, asSeat, allOf, seatOfPermanent, opponentsOf, seatIsAi, seatIsHuman, labelFor } from './seats';
-import { opponentOf } from './priorityCore';
+import { chooseOpponent } from './threat';
 
 // Four-seat series, step 1D: every zone below is reached through the seat
 // vocabulary, every human/AI fork asks the seat RECORD (`seatIsHuman`, never
 // `=== 'player'`), every AI arm stamps its own `controller` on what it moves,
-// and every CHANGE_LIFE target is a lowercase seat id (§0.4 M6). "The
-// opponent" keeps its one-opponent expression, stated through `opponentsOf`,
-// at the sites marked `3E` — the chooser lands there in wave 3.
+// and every CHANGE_LIFE target is a lowercase seat id (§0.4 M6).
+//
+// Wave-3 3E: "the opponent" is a SET or a CHOICE here. `bestOpposingTarget`
+// scans EVERY live opponent's field with one valuation; a wipe of "creatures
+// you don't control" names `side: 'opponents'` (the applier resolves it to
+// the live opponents of the caster); a registry effect that says "target
+// player" and cannot ask (Entrapment Maneuver) decides by `chooseOpponent`
+// and says `(policy)` in its line only when there was a choice (§0.4 M14).
 
 const nameIncludes = (...needles) => (card) => {
   const nameLower = (card?.name || '').toLowerCase();
@@ -48,13 +53,13 @@ const isCreature = (c) => (c.typeLine || '').toLowerCase().includes('creature');
  * auto-picked target is never re-checked anywhere else.
  */
 const bestOpposingTarget = (state, controller, predicate, source = null) => {
-  // 3E: chooseOpponent scans every live opponent's field with this heuristic.
-  const oppSide = opponentsOf(state, controller)[0] || opponentOf(controller);
-  const fieldKey = zoneKey(oppSide, 'Battlefield');
+  // Every LIVE opponent's field, one valuation across them all (the one
+  // other field at two players).
   const statics = computeStatics(state);
-  const candidates = (state[fieldKey] || [])
-    .filter(predicate)
-    .filter(c => canTarget(source, controller, c, oppSide, statics));
+  const candidates = opponentsOf(state, controller).flatMap(oppSide =>
+    (state[zoneKey(oppSide, 'Battlefield')] || [])
+      .filter(predicate)
+      .filter(c => canTarget(source, controller, c, oppSide, statics)));
   if (candidates.length === 0) return null;
   let best = candidates[0];
   let bestValue = -1;
@@ -948,7 +953,7 @@ export const EFFECT_REGISTRY = [
     // approximated as toughness <= X (X from cast).
     match: nameIncludes('wrath of god', 'day of judgment', 'damnation',
       'blasphemous act', "in garruk's wake", 'toxic deluge'),
-    resolve: ({ state, item, controller }) => {
+    resolve: ({ item }) => {
       const name = (item.card.name || '').toLowerCase();
       let filter = { types: ['creature'], excludeIndestructible: true };
       let note = 'destroys all creatures';
@@ -957,9 +962,9 @@ export const EFFECT_REGISTRY = [
         filter = { types: ['creature'], toughnessMax: 13, excludeIndestructible: true };
         note = 'deals 13 damage to each creature (toughness 13 or less dies)';
       } else if (name.includes("in garruk's wake")) {
-        // 3E: `side: 'opponents'` — every seat but the caster's. Until then
-        // the one opponent, the two-seat expression through the vocabulary.
-        filter = { types: ['creature'], side: opponentsOf(state, controller)[0] || opponentOf(controller), excludeIndestructible: true };
+        // `'opponents'` — every live seat but the caster's, resolved by the
+        // applier against the batch's controller.
+        filter = { types: ['creature'], side: 'opponents', excludeIndestructible: true };
         note = "destroys each creature you don't control";
       } else if (name.includes('toxic deluge')) {
         const x = item.card.xValue || 0;
@@ -1022,20 +1027,28 @@ export const EFFECT_REGISTRY = [
     id: 'entrapment-maneuver',
     match: nameIncludes('entrapment maneuver'),
     resolve: ({ state, item, controller }) => {
-      // 3E: choosePlayer / chooseOpponent — "target player" is the one
-      // opponent until the chooser lands (the two-seat expression, stated
-      // through the vocabulary).
-      const victim = opponentsOf(state, controller)[0] || opponentOf(controller);
-      const fieldKey = zoneKey(victim, 'Battlefield');
-      const attackers = (state[fieldKey] || []).filter(c => c.attacking);
+      // "Target player": a registry effect cannot ask, so the controller's
+      // policy decides among the live opponents WITH an attacking creature
+      // (`wipe`: the largest board); at one opponent it is that opponent and
+      // the line is today's.
+      const opponents = opponentsOf(state, controller);
+      const withAttackers = opponents.filter(s => (state[zoneKey(s, 'Battlefield')] || []).some(c => c.attacking));
+      const victim = withAttackers.length > 1
+        ? chooseOpponent(state, controller, { purpose: 'wipe', candidates: withAttackers })
+        : (withAttackers[0] || opponents[0] || null);
+      const attackers = victim ? (state[zoneKey(victim, 'Battlefield')] || []).filter(c => c.attacking) : [];
       if (attackers.length === 0) {
         return {
           mutations: [{
             type: 'LOG_MESSAGE',
-            message: `"${item.card.name}": ${labelFor(victim)} controls no attacking creature — nothing is sacrificed.`
+            message: victim
+              ? `"${item.card.name}": ${labelFor(victim)} controls no attacking creature — nothing is sacrificed.`
+              : `"${item.card.name}": no opponent to target — nothing is sacrificed.`
           }]
         };
       }
+      const policyNote = withAttackers.length > 1 ? ' (policy: largest board)' : '';
+      const fieldKey = zoneKey(victim, 'Battlefield');
       const toughnessOf = (c) => {
         const t = effectiveStats(state, c).toughness;
         return Number.isFinite(t) ? Math.max(0, t) : 0;
@@ -1051,7 +1064,7 @@ export const EFFECT_REGISTRY = [
         const x = toughnessOf(pick);
         return {
           mutations: [
-            { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(victim)} sacrifices "${pick.name}" (toughness ${x}) — ${x} Soldier token(s) for the caster.` },
+            { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(victim)}${policyNote} sacrifices "${pick.name}" (toughness ${x}) — ${x} Soldier token(s) for the caster.` },
             { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: victim },
             ...(x > 0 ? [soldierMint(x, controller)] : [])
           ]

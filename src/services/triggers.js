@@ -5,17 +5,38 @@
 // through the generic stack-trigger + LLM enactor path.
 //
 // Four-seat series, step 1D: every CHANGE_LIFE target is a LOWERCASE seat id
-// (the controller itself for a self-target; the one opponent for an
-// opponent-target until 3E's chooser / each-opponent walk lands) — the
-// capitalised 'Player'/'AI' tokens un-swap onto the wrong seat in a third
-// seat's view (§0.4 M6). Every label in a log line or a prompt is the seat's
-// log token (`labelFor`). The effect ctx carries `state` so "the opponent"
-// can be read from the table; a caller without one gets the two-seat answer.
-// The two imports are leaves (seats.js imports nothing; priorityCore.js only
-// seats.js), so this module stays cycle-free for statics.js and the compiler.
+// (the controller itself for a self-target) — the capitalised 'Player'/'AI'
+// tokens un-swap onto the wrong seat in a third seat's view (§0.4 M6). Every
+// label in a log line or a prompt is the seat's log token (`labelFor`). The
+// effect ctx carries `state` so "the opponent" can be read from the table; a
+// caller without one gets the two-seat answer.
+//
+// Wave-3 3E (§9.3, §0.4 R13): "each opponent" (Zulaport Cutthroat) is EVERY
+// live opponent — one CHANGE_LIFE per opponent and exactly ONE gain; "target
+// player" (Blood Artist) is a registry effect that cannot ask, so it decides
+// by policy for every controller: the live opponent with the LOWEST life,
+// ties to the earlier seat in turn order after the controller — the `drain`
+// family's core, stated here rather than imported from engine/threat.js
+// because threat.js reads statics.js, which imports this module, and this
+// module stays a LEAF (seats.js imports nothing) for statics.js and the
+// compiler. The persona knobs do not reach a registry effect — a documented
+// limit (§14.2). The `(policy: lowest life)` suffix and the "each opponent"
+// wording appear only when more than one opponent is live; a two-seat table
+// reads today's lines byte for byte (§0.4 M14).
 
-import { opponentsOf, labelFor } from '../engine/seats';
-import { opponentOf } from '../engine/priorityCore';
+import { opponentsOf, labelFor, zoneKey } from '../engine/seats';
+
+/** The live opponent with the lowest life; ties to turn order after the controller. */
+const lowestLifeOpponent = (state, controller) => {
+  const opponents = opponentsOf(state, controller);
+  let best = null;
+  let bestLife = Infinity;
+  for (const seat of opponents) {
+    const life = Number.isFinite(state?.[zoneKey(seat, 'Life')]) ? state[zoneKey(seat, 'Life')] : 40;
+    if (life < bestLife) { best = seat; bestLife = life; }
+  }
+  return best;
+};
 
 const countLands = (battlefield) =>
   battlefield.filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
@@ -128,11 +149,14 @@ export const TRIGGER_REGISTRY = [
     // artifacts), so the type gate has to be stated here.
     when: ({ subject }) => (subject?.typeLine || '').toLowerCase().includes('creature'),
     effect: ({ state, controller, subject }) => {
-      // 3E: chooseOpponent — "target player" is the one opponent until the
-      // chooser lands; the two-seat expression, stated through the vocabulary.
-      const foe = opponentsOf(state, controller)[0] || opponentOf(controller);
+      // "Target player" decided by policy (see the header): the lowest-life
+      // live opponent, named with the policy only when there was a choice.
+      const opponents = opponentsOf(state, controller);
+      const foe = lowestLifeOpponent(state, controller);
+      if (!foe) return [{ type: 'LOG_MESSAGE', message: `[Trigger] Blood Artist: "${subject?.name || 'a creature'}" died — no opponent to target.` }];
+      const who = opponents.length > 1 ? `${labelFor(foe)} loses 1 life (policy: lowest life)` : 'opponent loses 1 life';
       return [
-        { type: 'LOG_MESSAGE', message: `[Trigger] Blood Artist: "${subject?.name || 'a creature'}" died — opponent loses 1 life, ${labelFor(controller)} gains 1.` },
+        { type: 'LOG_MESSAGE', message: `[Trigger] Blood Artist: "${subject?.name || 'a creature'}" died — ${who}, ${labelFor(controller)} gains 1.` },
         { type: 'CHANGE_LIFE', target: foe, amount: -1 },
         { type: 'CHANGE_LIFE', target: controller, amount: 1 }
       ];
@@ -147,12 +171,13 @@ export const TRIGGER_REGISTRY = [
       subjectController === controller &&
       (subject?.typeLine || '').toLowerCase().includes('creature'),
     effect: ({ state, controller, subject }) => {
-      // 3E: each opponent — one CHANGE_LIFE per live opponent and exactly ONE
-      // gain (§9.2); until then the one opponent, as at every two-seat table.
-      const foe = opponentsOf(state, controller)[0] || opponentOf(controller);
+      // "Each opponent loses 1 life and you gain 1 life": one loss per LIVE
+      // opponent and exactly ONE gain — the gain never scales (§0.4 R13).
+      const opponents = opponentsOf(state, controller);
+      const who = opponents.length > 1 ? 'each opponent loses 1 life' : 'opponent loses 1 life';
       return [
-        { type: 'LOG_MESSAGE', message: `[Trigger] Zulaport Cutthroat: "${subject?.name || 'a creature'}" died — opponent loses 1 life, ${labelFor(controller)} gains 1.` },
-        { type: 'CHANGE_LIFE', target: foe, amount: -1 },
+        { type: 'LOG_MESSAGE', message: `[Trigger] Zulaport Cutthroat: "${subject?.name || 'a creature'}" died — ${who}, ${labelFor(controller)} gains 1.` },
+        ...opponents.map(foe => ({ type: 'CHANGE_LIFE', target: foe, amount: -1 })),
         { type: 'CHANGE_LIFE', target: controller, amount: 1 }
       ];
     }

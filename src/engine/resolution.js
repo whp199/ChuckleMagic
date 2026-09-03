@@ -55,7 +55,7 @@ import { shuffle } from '../services/gameEngine';
 // only half executes. `rollDice` is no longer imported here for the same
 // reason — one roll function, one place replacements apply.
 import { performRoll, rollLogLines } from './dice';
-import { attachAuraOnResolve, isAura, enchantScope, canEnchant } from './auras';
+import { attachAuraOnResolve, isAura, enchantScope, canEnchant, enchantAudience } from './auras';
 import { canTarget, wardCost } from './targeting';
 // 0.8.5 S19 — the sequenced (two-spec) target session's one legality question
 // and the AI's policy for it.
@@ -75,10 +75,21 @@ import { ownerOf } from './ownership';
 // until those steps replace them with a set, a choice, or the defender.
 import {
   seatsOf, liveSeats, seatIsHuman, seatIsAi, zoneKey, allOf, findPermanent, seatOfPermanent,
-  labelFor, asSeat, isSeatId
+  labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId
 } from './seats';
 import { computeStatics } from './statics';
 import { windowExpiry, turnOrdinal } from './phases';
+// Wave-3 3E — "the opponent" is a SET (`opponentsOf`), a CHOICE (`chooseOpponent`
+// for an AI controller, a `choosePlayer` request parked in `pendingPlayerChoice`
+// for the human) or the DEFENDER (the combat payload's `defender`, else
+// `audiencesFor`'s attacked-seat rule) — plan §9.3, §0.4 R2/R10/R14/M14/M16.
+// Every rung below that used to collapse "the opponent" to the one other seat
+// now asks or decides per seat; at two seats every answer is the one opponent
+// and every string is today's — the new strings are gated on `inPod`.
+import { chooseOpponent } from './threat';
+import { registerResumer } from './resumers';
+import { audiencesFor } from './decisions';
+import { getOpponent } from '../services/opponents';
 
 /**
  * 0.6.2 G1 — one builder for the self-impulse stamp, shared by the spell rung
@@ -206,7 +217,6 @@ const resolveLookPick = (state, shape, side, sourceName) => {
  */
 export const legalTargetsForSpec = (state, spec, source, controller) => {
   if (!spec) return [];
-  const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: opponentsOf(state, controller)
   if (spec.zone === 'stack') {
     return (state.stack || [])
       .filter(entry => entry.card && !entry.card.isAbility && !entry.card.isTrigger)
@@ -218,7 +228,9 @@ export const legalTargetsForSpec = (state, spec, source, controller) => {
   // Without it "target creature you control" offered both battlefields, which
   // is the only place in the targeting vocabulary that WIDENED rather than
   // narrowed — and 0.5.0's rule is that an unread qualifier must never widen.
-  const sides = spec.opponentOnly ? [opponent]
+  // 3E — "an opponent's" is every LIVE opponent's field (the one other seat
+  // at two players).
+  const sides = spec.opponentOnly ? opponentsOf(state, controller)
     : spec.ownSideOnly ? [controller]
     : seatsOf(state);
   // 0.6.3 H4 — with the statics map, so granted shroud/hexproof is a real
@@ -253,6 +265,251 @@ const APEX_COLORS = MANA_COLORS.filter(c => c !== 'C');
  */
 const theSeat = (seat) => seat === 'player' ? 'the player' : seat === 'ai' ? 'the AI' : labelFor(seat);
 const possessive = (seat) => `${theSeat(seat)}'s`;
+
+// ── Wave-3 3E — the opponent as a set, a choice, or the defender ───────────
+
+/**
+ * More than one live opponent. EVERY new string this step adds — a
+ * persona-labelled face, a `(policy)` suffix, a seat named in a pick label —
+ * is gated on this, so a two-seat state (seated or seatless) reads today's
+ * strings byte for byte (§0.4 M14).
+ */
+const inPod = (state, controller) => opponentsOf(state, controller).length > 1;
+
+/**
+ * A face's label in the human's chooser: the seat's persona SHORT when it has
+ * one, else its log token. Only the chooser reads it — log lines keep the
+ * stable tokens (`labelFor`), never a persona name (§0.3).
+ */
+const faceLabel = (state, seat) => {
+  const personaId = seatPersonaId(state, seat);
+  const persona = personaId ? getOpponent(personaId) : null;
+  return persona && persona.id === personaId && persona.short ? persona.short : labelFor(seat);
+};
+
+/**
+ * The live opponents with the one `chooseOpponent` prefers for `purpose`
+ * FIRST — the order an AI arm scans opponents' fields in. At one opponent the
+ * list is that opponent and the policy is never consulted.
+ */
+const opponentsByPreference = (state, controller, purpose) => {
+  const opponents = opponentsOf(state, controller);
+  if (opponents.length <= 1) return opponents;
+  const first = chooseOpponent(state, controller, { purpose, candidates: opponents });
+  return first ? [first, ...opponents.filter(s => s !== first)] : opponents;
+};
+
+/** One of `list`, uniformly at random; a list of one consumes no randomness. */
+const pickRandom = (list) => (list.length <= 1 ? list[0] : list[Math.floor(Math.random() * list.length)]);
+
+const withLine = (state, line) => ({ ...state, logHistory: [...(state.logHistory || []), line] });
+
+/**
+ * Chaos Defiler in a pod (§0.4 R2): ONE chooser, N picks, ONE destroy. The
+ * human controller's picks are one `cardPick` per live opponent's field in
+ * APNAP order, parked straight in `pendingCardPick` and chained through a
+ * continuation (`resumeKey: 'chaosDefiler'`, the picks accumulating in
+ * `payload.chosen`) — never a request addressed to the picked seat. The last
+ * answer destroys one of the choices at random and the log names them all.
+ * A field with nothing legal is skipped; a seat that left is skipped; a
+ * chosen card that has since left the battlefield is not destroyed. The
+ * two-seat game never reaches this: one field is today's single request.
+ */
+const DEFILER_KEY = 'chaosDefiler';
+const defilerLegal = (filter) => {
+  const want = String(filter || '').toLowerCase();
+  const typeWord = ['creature', 'artifact', 'enchantment', 'planeswalker'].find(t => want.includes(t));
+  return (c) => {
+    const tl = String(c.typeLine || '').toLowerCase();
+    if (want.includes('nonland') && tl.includes('land')) return false;
+    return typeWord ? tl.includes(typeWord) : true;
+  };
+};
+const nextDefilerPick = (state, { sourceName, controller, fields, chosen, filter }) => {
+  const legal = defilerLegal(filter);
+  const live = liveSeats(state);
+  const rest = [...fields];
+  while (rest.length > 0) {
+    const seat = rest.shift();
+    if (!live.includes(seat)) continue;
+    const candidates = (state[zoneKey(seat, 'Battlefield')] || []).filter(legal);
+    if (candidates.length === 0) continue;
+    return {
+      type: 'cardPick', zone: zoneKey(seat, 'Battlefield'),
+      candidateIds: candidates.map(c => c.instanceId),
+      // `stash` applies nothing on its own — the continuation below is what
+      // consumes the pick.
+      count: 1, min: 1, action: 'stash',
+      label: `choose a ${filter} ${labelFor(seat)} controls — one of your choices is destroyed at random`,
+      sourceCardName: sourceName, pickId: `${sourceName}:defiler:${seat}`,
+      resumeKey: DEFILER_KEY, audience: controller, controller, remainingSeats: [], answers: [], mode: 'simultaneous',
+      // `among` — the seats still to pick among — is a REGISTERED seat-valued
+      // key (mirror.js), so the parked chain survives the transposition.
+      payload: { among: rest, chosen, filter }
+    };
+  }
+  return null;
+};
+const settleDefiler = (state, { sourceName, controller, chosen }, ctx) => {
+  const alive = chosen.filter(id => findPermanent(state, id));
+  if (alive.length === 0) return withLine(state, `[Trigger] "${sourceName}": nothing chosen is still on the battlefield — nothing to destroy.`);
+  const victimId = pickRandom(alive);
+  const named = alive.map(id => { const f = findPermanent(state, id); return `"${f.card.name}" (${labelFor(f.seat)})`; });
+  const victim = findPermanent(state, victimId).card;
+  return applyMutations(
+    withLine(state, `[Trigger] "${sourceName}": ${labelFor(controller)} chose ${named.join(', ')} — "${victim.name}" is destroyed at random.`),
+    [{ type: 'MOVE_CARD', cardId: victimId, to: 'graveyard' }], controller, { ...(ctx || {}), resolvingCard: null });
+};
+registerResumer(DEFILER_KEY, (request, ctx) => ({
+  decide: () => null,
+  settle: (state, answers) => {
+    const answer = answers.find(a => a?.seat === request.audience)?.answer;
+    const id = typeof answer === 'string' ? answer : (Array.isArray(answer) ? answer[0] : null);
+    const chosen = [...(request.payload?.chosen || []), ...(id ? [id] : [])];
+    const sourceName = request.sourceCardName;
+    const next = nextDefilerPick(state, {
+      sourceName, controller: request.controller, fields: request.payload?.among || [], chosen, filter: request.payload?.filter
+    });
+    if (next) return { ...withLine(state, `[Trigger] "${sourceName}": ${next.label}.`), pendingCardPick: next };
+    return settleDefiler(state, { sourceName, controller: request.controller, chosen }, ctx);
+  }
+}));
+
+/**
+ * The rung-carried `choosePlayer` request (§9.3, Appendix C). It parks in
+ * `pendingPlayerChoice` with the item STILL ON THE STACK; the answer comes
+ * back through `resumeRequest(state, request, seatId)`, whose resumer (below)
+ * stamps the chosen seat on the item under `payload.stamp` and re-resolves
+ * it. `audience` is the controller — the choice is the controller's, never
+ * a request addressed to the seat it names.
+ */
+const RUNG_CHOICE_KEY = 'rungChosenSeat';
+const playerChoiceRequest = (item, controller, { purpose, among, sourceCardName, prompt, stamp = 'chosenSeat' }) => ({
+  type: 'choosePlayer', who: controller, controller, purpose, among, sourceCardName, prompt,
+  resumeKey: RUNG_CHOICE_KEY, payload: { itemId: item.instanceId, stamp },
+  audience: controller, remainingSeats: [], answers: [], mode: 'simultaneous'
+});
+
+/**
+ * The seat a rung's "target opponent / player" resolves to. Returns exactly one of
+ *   { seat }      — decided: the re-entry stamp, the sole candidate, or the
+ *                   AI controller's `chooseOpponent(purpose)`;
+ *   { state }     — PARKED: the human must choose among ≥2 candidates; the
+ *                   returned state carries `pendingPlayerChoice` and the item
+ *                   stays on the stack for the resumer's re-entry;
+ *   { refused }   — a stamped seat that has left the game (§0.4 R14), or no
+ *                   live candidate at all — the rung declines with the line.
+ * `among` is the caller's candidate list (live seats only are kept). A
+ * re-entry while THIS item's own choice is still open (a caller that did
+ * not park on the slot) decides nothing and consumes nothing: the same
+ * parked state comes back and the request stays open for its answer. A
+ * second open `pendingPlayerChoice` for ANOTHER item falls back to the
+ * policy rather than clobbering it (the Esix rule), which is also what
+ * keeps "at most one open human request" true.
+ */
+const openChoiceIsFor = (state, item) => {
+  const open = state?.pendingPlayerChoice;
+  return !!open && open.resumeKey === RUNG_CHOICE_KEY && !!item?.instanceId && open.payload?.itemId === item.instanceId;
+};
+const chosenSeatFor = (state, item, controller, { purpose, among, sourceCardName, prompt, stamp = 'chosenSeat' }) => {
+  const stamped = item?.[stamp];
+  if (isSeatId(stamped)) {
+    if (!liveSeats(state).includes(stamped)) return { refused: `${labelFor(stamped)} has left the game` };
+    return { seat: stamped };
+  }
+  if (openChoiceIsFor(state, item)) return { state };
+  const live = liveSeats(state);
+  const candidates = [...new Set(among)].filter(s => live.includes(s));
+  if (candidates.length === 0) return { refused: 'there is no legal player to choose' };
+  if (candidates.length === 1) return { seat: candidates[0] };
+  if (seatIsAi(state, controller) || state.pendingPlayerChoice) {
+    const pick = chooseOpponent(state, controller, { purpose, candidates });
+    return pick ? { seat: pick } : { refused: 'there is no legal player to choose' };
+  }
+  const request = playerChoiceRequest(item, controller, { purpose, among: candidates, sourceCardName, prompt, stamp });
+  return {
+    state: {
+      ...state,
+      pendingPlayerChoice: request,
+      logHistory: [...(state.logHistory || []), `"${sourceCardName}": ${labelFor(controller)} chooses a player.`]
+    }
+  };
+};
+
+/**
+ * "The defending / damaged player" for a combat trigger (§9.2, §0.4 R10):
+ * the payload's `defender` (2C's resolver writes it per pair) — a departed
+ * seat refuses; absent → the sole live opponent (every two-seat trigger,
+ * every pre-pod save); absent at several opponents → the attacked seats on
+ * the board: one → it; several → the controller's choice (`chooseOpponent`
+ * `defender` for an AI, the parked `choosePlayer` for the human); none →
+ * refused, "there is no defending player". Same three-way result as
+ * `chosenSeatFor`.
+ */
+const defendingSeatFor = (state, item, controller, { scope = 'damaged', sourceCardName, prompt }) => {
+  if (isSeatId(item?.chosenSeat)) return chosenSeatFor(state, item, controller, { purpose: 'defender', among: [], sourceCardName, prompt });
+  const payload = item?.triggerContext?.payload || null;
+  const stamped = asSeat(payload?.defender ?? payload?.damaged, null);
+  if (!stamped) {
+    const sole = defaultDefender(state, controller);
+    if (sole) return { seat: sole };
+  }
+  const aud = audiencesFor({ who: 'opponent', scope }, { controller, state, defender: stamped });
+  if (aud.needsChoice) return chosenSeatFor(state, item, controller, { purpose: 'defender', among: aud.among, sourceCardName, prompt });
+  if (aud.seats.length === 1) return { seat: aud.seats[0] };
+  return { refused: aud.reason || 'there is no defending player' };
+};
+
+// The resumer for `playerChoiceRequest`: stamp the answer on the item and
+// resolve it again. A re-resolution that completes returns its state; one
+// that asks something further (Gonti's look, Oildeep's pick) leaves the
+// STAMPED item on the stack and says so in the log — a resumer's settle
+// returns a state, and the nested request's slot may be component state
+// (`lookPick`, `chooseOne`, `search`) that only the table's intake can
+// open. THE TABLE'S CONTRACT (3A): after `resumeRequest` answers a
+// `pendingPlayerChoice`, if the item is still on the stack and no request
+// is open, run the top-of-stack resolver again — the stamp is read on
+// re-entry, the nested request comes out through the ordinary intake, and
+// no die or random pick is made twice (the rung settles the seat BEFORE it
+// rolls or asks). `resolveScriptedItem` is hoisted by call time; the
+// registry only holds the factory.
+registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
+  decide: () => null,
+  settle: (state, answers) => {
+    const itemId = request?.payload?.itemId;
+    const idx = (state.stack || []).findIndex(s => s.instanceId === itemId);
+    const name = request?.sourceCardName || 'request';
+    if (idx < 0) {
+      return { ...state, logHistory: [...(state.logHistory || []), `[Request] "${name}": the item is no longer on the stack — the choice is discarded.`] };
+    }
+    // The candidates are read LIVE at answer time (§0.4 R14): a seat that
+    // left while the choice was open is no longer one, so an answer naming
+    // it — a surface that still listed it, a stale slot — is not honoured.
+    // The choice is then made again by the rung itself on re-entry: the
+    // sole live candidate is taken, two or more re-park the human's
+    // request over the live list, none refuses through the rung's own arm.
+    // Never the policy for the human's choice.
+    const live = liveSeats(state);
+    const among = (Array.isArray(request.among) ? request.among : []).filter(s => live.includes(s));
+    const answered = asSeat(answers.find(a => a?.seat === request.audience)?.answer, null);
+    const chosen = answered && among.includes(answered) ? answered : (among.length === 1 ? among[0] : null);
+    const stamp = request?.payload?.stamp || 'chosenSeat';
+    const item = chosen ? { ...state.stack[idx], [stamp]: chosen } : state.stack[idx];
+    let stamped = chosen ? { ...state, stack: state.stack.map((s, i) => (i === idx ? item : s)) } : state;
+    if (!chosen || answered !== chosen) {
+      const why = answered ? `${labelFor(answered)} has left the game` : 'no player was chosen';
+      const then = among.length === 0 ? 'no player is left to choose'
+        : among.length === 1 ? `${labelFor(among[0])} is the only player left` : 'the choice is open again';
+      stamped = withLine(stamped, `[Request] "${name}": ${why} — ${then}.`);
+    }
+    const result = resolveScriptedItem(stamped, item, ctx || {});
+    if (result.handled && result.state) return result.state;
+    const nested = Array.isArray(result.requests) && result.requests.length > 0
+      ? ` — it asks ${labelFor(request.controller)} something further (${result.requests.map(r => r.type).join(', ')}) and resolves on the table's next pass`
+      : '';
+    return withLine(stamped, `[Request] "${name}": ${labelFor(request.controller)} chose ${labelFor(chosen)}${nested}.`);
+  }
+}));
 
 /** The player-facing half of the same thing: what the window actually is. */
 const selfImpulseLog = (shape, amount) => {
@@ -493,7 +750,12 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
 };
 
 const anyTargetDamageOptions = (state, { source, controller, amount }) => {
-  const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: every live opponent's face, by persona
+  // 3E — every LIVE opponent's face leads the menu, in turn order after the
+  // controller; in a pod each face is labelled by its persona short and its
+  // log name is the seat's token. At one opponent the label, the `who` and
+  // the order are today's exactly.
+  const opponents = opponentsOf(state, controller);
+  const pod = opponents.length > 1;
   const statics = computeStatics(state);
   // 0.8.4 S18 — a player with protection from everything can't be targeted
   // (CR 702.16h): that face is not on the menu, for the human's chooser
@@ -523,14 +785,14 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
     ? { name: source.name, typeLine: source.typeLine || '', instanceId: source.instanceId }
     : null;
   return [
-    ...(faceOk(opponent) ? [{
-      label: `Deal ${amount} to ${theSeat(opponent)}`,
-      face: 'opponent', who: 'the player',
+    ...opponents.filter(faceOk).map(seat => ({
+      label: `Deal ${amount} to ${pod ? faceLabel(state, seat) : theSeat(seat)}`,
+      face: 'opponent', seat, who: pod ? theSeat(seat) : 'the player',
       // Wave-1 1E — a LOWERCASE seat id (§0.4 M6): the capitalised token in a
       // third seat's view charged the human.
-      muts: [{ type: 'CHANGE_LIFE', target: opponent, amount: -amount,
+      muts: [{ type: 'CHANGE_LIFE', target: seat, amount: -amount,
         isDamage: true, sourceCard: srcSnap, sourceSide: controller }]
-    }] : []),
+    })),
     // ONE mutation for both permanent types: DAMAGE_CREATURE dispatches on the
     // victim's type and takes loyalty off a walker per CR 306.8 (0.6.4 J2).
     ...permanents.map(c => ({
@@ -554,12 +816,22 @@ const anyTargetDamageOptions = (state, { source, controller, amount }) => {
  * menu lists the AI's own first, which never mattered while the face led
  * it), otherwise its own, otherwise its own face (the one legal target left). With NO option at all the ability has no
  * legal target and resolves doing nothing — `null`, which every site logs.
+ *
+ * 3E — with several opponents' faces on the menu the one `chooseOpponent`
+ * names for `damage` is taken (lowest life); with one face it is that face,
+ * as it always was, and the policy is not consulted.
  */
-const aiAnyTargetPick = (options) =>
-  options.find(o => o.face === 'opponent') ||
-  options.find(o => o.permanent && !o.own) ||
-  options.find(o => o.permanent) ||
-  options[options.length - 1] || null;
+const aiAnyTargetPick = (options, state = null, controller = null) => {
+  const faces = options.filter(o => o.face === 'opponent');
+  const preferred = faces.length > 1 && state
+    ? chooseOpponent(state, controller, { purpose: 'damage', candidates: faces.map(o => o.seat) })
+    : null;
+  return (preferred && faces.find(o => o.seat === preferred)) ||
+    faces[0] ||
+    options.find(o => o.permanent && !o.own) ||
+    options.find(o => o.permanent) ||
+    options[options.length - 1] || null;
+};
 
 /**
  * 0.8.4 S16 — copying a spell on the stack: Dualcaster Mage's trigger,
@@ -721,6 +993,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   };
   const graveNote = card?.isCopy ? ' The copy ceases to exist.'
     : isRealCard ? (item.exileOnResolve ? ' Is exiled (flashback).' : ' Moves to Graveyard.') : '';
+  // 3E — a rung that declines WHOLE with one line: pop, log, dispose of the card.
+  const declineWith = (line) => {
+    const popped = popStack(state);
+    return {
+      handled: true,
+      state: applyMutations({ ...popped, logHistory: [...popped.logHistory, line] }, [], controller, { ...ctx, resolvingCard: card })
+    };
+  };
 
   // Countered spells fizzle straight to the graveyard
   if (item.countered) {
@@ -871,11 +1151,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // trigger it can always take. `ownSideOnly` is the spec field 0.7.0 P4
         // added for precisely this narrowing; the same choice `legalTargetsForSpec`
         // and the E7b rung already make.
-        const pickSide = spec.ownSideOnly ? controller : (controller === 'player' ? 'ai' : 'player');   // 3E: chooseOpponent
-        const pickField = state[zoneKey(pickSide, 'Battlefield')] || [];
+        // 3E — every live opponent's field, the one `chooseOpponent` names
+        // for a wipe-shaped purpose (largest board) scanned first.
+        const pickSides = spec.ownSideOnly ? [controller] : opponentsByPreference(state, controller, 'wipe');
         const trigStatics = computeStatics(state);
-        const pick = pickField.find(c => spec.legal(c) && canTarget(original, controller, c, pickSide, trigStatics));
-        if (pick) targetId = pick.instanceId;
+        for (const pickSide of pickSides) {
+          const pickField = state[zoneKey(pickSide, 'Battlefield')] || [];
+          const pick = pickField.find(c => spec.legal(c) && canTarget(original, controller, c, pickSide, trigStatics));
+          if (pick) { targetId = pick.instanceId; break; }
+        }
       }
       if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting) {
         // The Tabletop ask-flow owns the question — it enters click-to-target
@@ -960,11 +1244,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         };
       }
       const popped = popStack(state);
+      const anyPick = aiAnyTargetPick(options, state, controller);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-          ? `[Stack Resolve] "${card.name}": ${labelFor(controller)} deals ${anyAmount} to ${aiAnyTargetPick(options).who}.`
+        { ...popped, logHistory: [...popped.logHistory, anyPick
+          ? `[Stack Resolve] "${card.name}": ${labelFor(controller)} deals ${anyAmount} to ${anyPick.who}.`
           : `[Stack Resolve] "${card.name}": no legal target — no damage is dealt.`] },
-        aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
+        anyPick?.muts || [], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
     const drawLose = spell ? soleTargetPlayerDrawLose(spell) : null;
@@ -974,16 +1259,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { type: 'CHANGE_LIFE', target: side, amount: -drawLose.lose }
       ];
       if (seatIsHuman(state, controller)) {
+        // 3E — "target player" is ONE chooser and ONE answer: every live
+        // seat, the controller first (Sign in Blood may target yourself).
+        const seats = [controller, ...opponentsOf(state, controller)];
+        const pod = inPod(state, controller);
         return {
           handled: true,
           requests: [{
             type: 'chooseOne', who: 'player', sourceCardName: card.name,
-            labels: [
-              `You draw ${drawLose.draw} and lose ${drawLose.lose} life`,
-              `The AI draws ${drawLose.draw} and loses ${drawLose.lose} life`
-            ],
+            labels: seats.map(side => side === controller
+              ? `You draw ${drawLose.draw} and lose ${drawLose.lose} life`
+              : `${pod ? faceLabel(state, side) : 'The AI'} draws ${drawLose.draw} and loses ${drawLose.lose} life`),
             min: 1, max: 1,
-            optionMutations: [drawLoseFor('player'), drawLoseFor('ai')]   // 3E: choosePlayer among every live seat
+            optionMutations: seats.map(side => drawLoseFor(side))
           }]
         };
       }
@@ -1400,11 +1688,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           };
         }
         const popped = popStack(state);
+        const flatPick = aiAnyTargetPick(options, state, controller);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-            ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${anyAmount} to ${aiAnyTargetPick(options).who}.`
+          { ...popped, logHistory: [...popped.logHistory, flatPick
+            ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${anyAmount} to ${flatPick.who}.`
             : `[Trigger] "${original.name}": no legal target — no damage is dealt.`] },
-          aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
+          flatPick?.muts || [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
 
@@ -1433,11 +1722,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           };
         }
         const popped = popStack(state);
+        const powerPick = aiAnyTargetPick(options, state, controller);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-            ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${amount} to ${aiAnyTargetPick(options).who}.`
+          { ...popped, logHistory: [...popped.logHistory, powerPick
+            ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${amount} to ${powerPick.who}.`
             : `[Trigger] "${original.name}": no legal target — no damage is dealt.`] },
-          aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
+          powerPick?.muts || [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
 
@@ -1447,11 +1737,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { type: 'CHANGE_LIFE', target: side, amount: -atom.lose }
       ];
       // 0.8.4 S18 — a protected player is not a legal target (CR 702.16h).
-      const legal = ['player', 'ai'].filter(side => !isPlayerProtected(state, side));   // 3E: choosePlayer among every live seat
+      // 3E — "target player" is ONE chooser and ONE answer over every LIVE
+      // seat, the controller first (the seat order the two-seat menu had for
+      // the human; the AI arm reads only "itself, else another").
+      const pod = inPod(state, controller);
+      const legal = [controller, ...opponentsOf(state, controller)].filter(side => !isPlayerProtected(state, side));
       if (legal.length === 0) {
         const popped = popStack(state);
         const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no legal target — both players have protection from everything.`] },
+          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no legal target — ${pod ? 'every player has' : 'both players have'} protection from everything.`] },
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
@@ -1460,16 +1754,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           handled: true,
           requests: [{
             type: 'chooseOne', who: 'player', sourceCardName: original.name,
-            labels: legal.map(side => side === 'player'
+            labels: legal.map(side => side === controller
               ? `You draw ${atom.draw} and lose ${atom.lose} life`
-              : `The AI draws ${atom.draw} and loses ${atom.lose} life`),
+              : `${pod ? faceLabel(state, side) : 'The AI'} draws ${atom.draw} and loses ${atom.lose} life`),
             min: 1, max: 1,
             optionMutations: legal.map(side => drawLoseFor(side))
           }]
         };
       }
-      // Itself when it may; else the one other legal seat.   3E: chooseOpponent(purpose:'drain')-or-self
-      const aiPick = legal.includes(controller) ? controller : legal.find(side => side !== controller);
+      // Itself when it may; else the opponent the `drain` policy names (the
+      // one other legal seat at two players).
+      const others = legal.filter(side => side !== controller);
+      const aiPick = legal.includes(controller) ? controller
+        : (others.length === 1 ? others[0] : chooseOpponent(state, controller, { purpose: 'drain', candidates: others }));
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, aiPick === controller
@@ -1519,11 +1816,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         };
       }
       const popped = popStack(state);
+      const scryPick = aiAnyTargetPick(options, state, controller);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-          ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${x} to ${aiAnyTargetPick(options).who} and scries ${x}.`
+        { ...popped, logHistory: [...popped.logHistory, scryPick
+          ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${x} to ${scryPick.who} and scries ${x}.`
           : `[Trigger] "${original.name}": no legal target — no damage; ${labelFor(controller)} scries ${x}.`] },
-        aiAnyTargetPick(options)?.muts || [scryMut], controller, { ...ctx, resolvingCard: card });
+        scryPick?.muts || [scryMut], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }
@@ -1542,7 +1840,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const hpAbility = hpAbilities.find(a => soleHandPeekPick(a) && decisionServedTrigger(a));
     if (hpAbility) {
       const shape = soleHandPeekPick(hpAbility);
-      const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent(purpose:'handPeek') / choosePlayer
+      // 3E — "target player": the controller's choice among every live
+      // opponent (`handPeek`: the fullest hand for an AI; the human is asked).
+      const peek = chosenSeatFor(state, item, controller, {
+        purpose: 'handPeek', among: opponentsOf(state, controller), sourceCardName: original.name,
+        prompt: `"${original.name}" — choose a player whose hand to look at`
+      });
+      if (peek.state) return { handled: true, state: peek.state };
+      if (peek.refused) return declineWith(`[Trigger] "${original.name}": ${peek.refused} — nothing to choose.`);
+      const opponent = peek.seat;
+      const pod = inPod(state, controller);
       const oppHand = state[zoneKey(opponent, 'Hand')] || [];
       if (oppHand.length === 0) {
         const popped = popStack(state);
@@ -1559,7 +1866,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             zone: zoneKey(opponent, 'Hand'),
             count: 1, min: 0,
             action: 'discardThenDraw', draw: shape.draw,
-            sourceCardName: original.name
+            sourceCardName: original.name,
+            ...(pod ? { label: `look at ${labelFor(opponent)}'s hand and choose a card — its owner discards it` } : {})
           }]
         };
       }
@@ -1568,11 +1876,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' },
         ...(shape.draw > 0 ? [{ type: 'DRAW_CARDS', controller: opponent, amount: shape.draw }] : [])
       ];
+      const drawWord = shape.draw === 1 ? 'a card' : `${shape.draw} cards`;
       const drawNote = shape.draw > 0
-        ? `; you draw ${shape.draw === 1 ? 'a card' : `${shape.draw} cards`}` : '';
+        ? (pod ? `; ${labelFor(opponent)} draws ${drawWord}` : `; you draw ${drawWord}`) : '';
+      const whoseHand = pod ? `${labelFor(opponent)}'s hand` : 'your hand';
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} looks at your hand and chooses "${pick.name}" — discarded${drawNote}.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} looks at ${whoseHand} and chooses "${pick.name}" — discarded${drawNote}.`] },
         muts, controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -1592,7 +1902,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const punAbility = punAbilities.find(a => solePunisher(a) && decisionServedTrigger(a));
     if (punAbility) {
       const shape = solePunisher(punAbility);
-      const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: the facing seat, any seat
+      // 3E — the FACING seat is "target opponent": the controller's choice
+      // among every live opponent (an AI aims the punishment at the lowest
+      // life); the facing seat then decides — a modal when it is the human,
+      // the policy below when it is an AI seat.
+      const facingPick = chosenSeatFor(state, item, controller, {
+        purpose: 'damage', among: opponentsOf(state, controller), sourceCardName: original.name,
+        prompt: `"${original.name}" — choose the opponent who faces the choice`
+      });
+      if (facingPick.state) return { handled: true, state: facingPick.state };
+      if (facingPick.refused) return declineWith(`[Trigger] "${original.name}": ${facingPick.refused} — nothing happens.`);
+      const opponent = facingPick.seat;
 
       // 0.7.15 ZJ — the PRE-ATOMS, and they must land before anything is
       // measured. The card's own "Then" says so: Palantír of Orthanc puts an
@@ -1624,9 +1944,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { type: 'MILL', controller, amount: millN },
         ...(mv > 0 ? [{ type: 'CHANGE_LIFE', target: opponent, amount: -mv }] : [])
       ];
-      const who = controller === 'ai' ? 'the AI' : 'you';   // 3E: the labels name the facing seat by persona
+      // The labels name the CONTROLLER to the facing human: today's two
+      // phrasings for the two seats, the log token for any other seat.
+      const who = { player: 'you', ai: 'the AI' }[controller] || labelFor(controller);
+      const Who = { player: 'You', ai: 'The AI' }[controller] || labelFor(controller);
       const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-      if (opponent === 'player') {   // 3E: seatIsHuman(state, facing)
+      if (seatIsHuman(state, opponent)) {
         return {
           handled: true,
           requests: [{
@@ -1638,7 +1961,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             // decision label with an unowned "you" cost the player a game.
             labels: [
               `Let ${who} draw ${plural(shape.draw, 'card')}`,
-              `${who === 'the AI' ? 'The AI' : 'You'} mill${who === 'the AI' ? 's' : ''} ${millN}; you lose life equal to their total mana value`
+              `${Who} mill${Who === 'You' ? '' : 's'} ${millN}; you lose life equal to their total mana value`
             ],
             min: 1, max: 1,
             optionMutations: [[...pre, ...drawMuts], [...pre, ...punishMuts]]
@@ -1673,39 +1996,54 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const cdAbility = cdAbilities.find(a => soleChooseDestroy(a) && decisionServedTrigger(a));
     if (cdAbility) {
       const shape = soleChooseDestroy(cdAbility);
-      const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: one pick per live opponent, APNAP-chained
-      const oppField = state[zoneKey(opponent, 'Battlefield')] || [];
-      const want = String(shape.filter || '').toLowerCase();
-      const typeWord = ['creature', 'artifact', 'enchantment', 'planeswalker'].find(t => want.includes(t));
-      const legal = (c) => {
-        const tl = String(c.typeLine || '').toLowerCase();
-        if (want.includes('nonland') && tl.includes('land')) return false;
-        return typeWord ? tl.includes(typeWord) : true;
-      };
-      const candidates = oppField.filter(legal);
-      if (candidates.length === 0) {
-        const popped = popStack(state);
-        const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${theSeat(opponent)} controls no ${shape.filter} — nothing to destroy.`] },
-          [], controller, { ...ctx, resolvingCard: card });
-        return { handled: true, state: next };
+      // 3E (§0.4 R2) — "for each opponent, choose a nonland permanent that
+      // player controls. Destroy one of them chosen at random": ONE chooser
+      // (the controller), one pick per live opponent's field in APNAP order,
+      // then exactly ONE destroy. At one opponent the random pick among one
+      // IS the chosen one — today's flow, today's request, today's line.
+      const legal = defilerLegal(shape.filter);
+      const opponents = opponentsOf(state, controller);
+      const pod = opponents.length > 1;
+      const fields = apnapOrder(state).filter(s => opponents.includes(s));
+      const candidatesOf = (seat) => (state[zoneKey(seat, 'Battlefield')] || []).filter(legal);
+      if (fields.every(seat => candidatesOf(seat).length === 0)) {
+        return declineWith(pod || opponents.length === 0
+          ? `[Trigger] "${original.name}": no opponent controls a ${shape.filter} — nothing to destroy.`
+          : `[Trigger] "${original.name}": ${theSeat(opponents[0])} controls no ${shape.filter} — nothing to destroy.`);
       }
       if (seatIsHuman(state, controller)) {
+        if (!pod) {
+          const opponent = fields[0];
+          return {
+            handled: true,
+            requests: [{
+              type: 'cardPick', zone: zoneKey(opponent, 'Battlefield'),
+              candidateIds: candidatesOf(opponent).map(c => c.instanceId),
+              count: 1, min: 1, action: 'destroy',
+              label: `choose a ${shape.filter} the AI controls — it is destroyed`,
+              sourceCardName: original.name
+            }]
+          };
+        }
+        // The chained picks park straight in `pendingCardPick` (the intake's
+        // pop and line reproduced here) so the continuation survives.
+        const first = nextDefilerPick(state, { sourceName: original.name, controller, fields, chosen: [], filter: shape.filter });
+        const popped = popStack(state);
         return {
           handled: true,
-          requests: [{
-            type: 'cardPick', zone: zoneKey(opponent, 'Battlefield'),
-            candidateIds: candidates.map(c => c.instanceId),
-            count: 1, min: 1, action: 'destroy',
-            label: `choose a ${shape.filter} the AI controls — it is destroyed`,
-            sourceCardName: original.name
-          }]
+          state: { ...withLine(popped, `[Ability/Trigger] "${original.name}" resolves — ${first.label}.`), pendingCardPick: first }
         };
       }
-      const pick = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const chosen = fields
+        .map(seat => [...candidatesOf(seat)].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0])
+        .filter(Boolean);
+      const pick = pickRandom(chosen);
+      const named = chosen.map(c => `"${c.name}" (${labelFor(seatOfPermanent(state, c.instanceId))})`);
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} chooses your "${pick.name}" — destroyed.`] },
+        { ...popped, logHistory: [...popped.logHistory, pod
+          ? `[Trigger] "${original.name}": ${labelFor(controller)} chooses ${named.join(', ')} — "${pick.name}" is destroyed at random.`
+          : `[Trigger] "${original.name}": ${labelFor(controller)} chooses your "${pick.name}" — destroyed.`] },
         [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' }],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
@@ -1749,6 +2087,23 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // defender's FACE exactly when the attacker vanished (0.7.19 review).
       const liveAttacker = (state[fieldKey] || []).find(c => c.instanceId === original.instanceId);
       const walkerId = (liveAttacker || original).attackingWalkerId || null;
+      // 3E — "the player it's attacking": the stamp the declaration wrote on
+      // the attacker (2C), else the sole opponent, else the controller's
+      // choice among the attacked seats (CR 802.3a); outside combat, or a
+      // stamped seat that has left, the ability refuses (§9.2, §0.4 R10). A
+      // walker target needs no player.
+      let defender = null;
+      if (!walkerId) {
+        const stampedDefender = asSeat((liveAttacker || original).attackingPlayer, null);
+        const aim = stampedDefender
+          ? (liveSeats(state).includes(stampedDefender) ? { seat: stampedDefender } : { refused: `${labelFor(stampedDefender)} has left the game` })
+          : defendingSeatFor(state, item, controller, {
+            scope: 'defending', sourceCardName: original.name, prompt: `"${original.name}" — choose the player it is attacking`
+          });
+        if (aim.state) return { handled: true, state: aim.state };
+        if (aim.refused) return declineWith(`[Trigger] "${original.name}": ${aim.refused} — the ability does nothing.`);
+        defender = aim.seat;
+      }
       if (seatIsHuman(state, controller)) {
         return {
           handled: true,
@@ -1759,7 +2114,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             rider: {
               attackerId: original.instanceId, sourceId: original.instanceId,
               pumpPer: shape.pumpPer, damagePer: shape.damagePer,
-              ...(walkerId ? { walkerId } : {})
+              ...(walkerId ? { walkerId } : {}),
+              // The seat the damage goes to — the completion handler's target.
+              ...(defender ? { defender } : {})
             },
             label: `tap up to ${pool.length} untapped ${shape.filter} — "${original.name}" gets +1/+0 and deals 1 damage to the defender per ${shape.filter} tapped (0 is a fine answer)`,
             sourceCardName: original.name
@@ -1768,7 +2125,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       // AI: tap the whole pool.
       const n = pool.length;
-      const opponentSide = controller === 'player' ? 'ai' : 'player';   // 3E: payload.defender
+      const opponentSide = defender;
       const muts = [
         ...pool.map(c => ({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: true })),
         { type: 'GRANT_TEMP', cardIds: [original.instanceId], tempPower: n * shape.pumpPer, tempToughness: 0 },
@@ -1811,24 +2168,34 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const sideCands = (side) => (state[zoneKey(side, 'Battlefield')] || [])
         .filter(c => isCreature(c) && canTarget(original, controller, c, side, dpStatics) &&
           (side === controller || wardCost(c, computeStatics(state)) === 0));
-      const theirsSide = controller === 'player' ? 'ai' : 'player';   // 3E: one "up to one" pick per live seat
+      // 3E (§0.4 R2) — "for each player, destroy up to one target creature
+      // that player controls": ONE chooser, one "up to one" pick per LIVE seat
+      // — the controller's own side first (the rider hangs off it), then each
+      // live opponent in APNAP order, every pick the CONTROLLER's (never a
+      // request addressed to the seat whose creature is picked). At one
+      // opponent the chain is today's two picks and today's labels.
+      const opponents = opponentsOf(state, controller);
+      const pod = opponents.length > 1;
+      const theirSeats = apnapOrder(state).filter(s => opponents.includes(s));
       const own = sideCands(controller);
-      const theirs = sideCands(theirsSide);
+      const theirsBySeat = theirSeats.map(seat => ({ seat, cands: sideCands(seat) }));
       if (seatIsHuman(state, controller)) {
-        if (own.length === 0 && theirs.length === 0) {
+        if (own.length === 0 && theirsBySeat.every(t => t.cands.length === 0)) {
           const popped = popStack(state);
           const next = applyMutations(
             { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": no creature may be targeted — nothing is destroyed.`] },
             [], controller, { ...ctx, resolvingCard: card });
           return { handled: true, state: next };
         }
-        const reqTheirs = theirs.length > 0 ? {
-          type: 'cardPick', zone: zoneKey(theirsSide, 'Battlefield'),
-          candidateIds: theirs.map(c => c.instanceId),
+        const reqFor = ({ seat, cands }) => ({
+          type: 'cardPick', zone: zoneKey(seat, 'Battlefield'),
+          candidateIds: cands.map(c => c.instanceId),
           count: 1, min: 0, action: 'destroy',
-          label: 'destroy up to one creature the AI controls',
+          label: pod ? `destroy up to one creature ${labelFor(seat)} controls` : 'destroy up to one creature the AI controls',
           sourceCardName: original.name
-        } : null;
+        });
+        const reqTheirs = theirsBySeat.filter(t => t.cands.length > 0).map(reqFor)
+          .reduceRight((then, req) => ({ ...req, ...(then ? { then } : {}) }), null);
         const reqOwn = own.length > 0 ? {
           type: 'cardPick', zone: zoneKey(controller, 'Battlefield'),
           candidateIds: own.map(c => c.instanceId),
@@ -1842,13 +2209,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       const muts = [];
       const notes = [];
-      if (theirs.length > 0) {
-        const pick = [...theirs].sort((a, b) => (parseInt(b.power, 10) || 0) - (parseInt(a.power, 10) || 0))[0];
-        muts.push({ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' });
-        notes.push(`destroys your "${pick.name}"`);
-      } else {
-        notes.push('finds no creature of yours to target');
-      }
+      theirsBySeat.forEach(({ seat, cands }) => {
+        if (cands.length > 0) {
+          const pick = [...cands].sort((a, b) => (parseInt(b.power, 10) || 0) - (parseInt(a.power, 10) || 0))[0];
+          muts.push({ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard' });
+          notes.push(pod ? `destroys ${labelFor(seat)}'s "${pick.name}"` : `destroys your "${pick.name}"`);
+        } else {
+          notes.push(pod ? `finds no creature of ${labelFor(seat)}'s to target` : 'finds no creature of yours to target');
+        }
+      });
+      if (theirsBySeat.length === 0) notes.push('finds no creature of yours to target');
       notes.push('declines to destroy its own');
       const popped = popStack(state);
       const next = applyMutations(
@@ -1875,7 +2245,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (ssAbility) {
       const shape = soleSearchSplit(ssAbility);
       const notName = String(shape.notNamed || '').toLowerCase();
+      // 3E — WHICH opponent chooses is the controller's choice. The human's
+      // opponents are all AI seats applying one policy (the lower mana value
+      // reaches the hand), so the deciding seat is named by `chooseOpponent`
+      // rather than asked for — the answer cannot depend on it — and stamped
+      // on the request in a pod for the completion line.
       if (seatIsHuman(state, controller)) {
+        const pod = inPod(state, controller);
         return {
           handled: true,
           requests: [{
@@ -1883,7 +2259,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             sourceCardName: original.name,
             cardFilter: { any: true, notName: shape.notNamed, distinctNames: true },
             slotConfig: [{ id: 'reveal', label: 'Reveal — the AI chooses which goes to your hand', count: 2, exact: true }],
-            optional: shape.optional
+            optional: shape.optional,
+            ...(pod ? { decidingSeat: opponentsByPreference(state, controller, 'librarySteal')[0] } : {})
           }]
         };
       }
@@ -1907,20 +2284,32 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { type: 'MOVE_CARD', cardId: toGrave.instanceId, to: 'graveyard', controller },
         { type: 'SHUFFLE_LIBRARY', controller }
       ];
-      // 3E: the deciding opponent is chosen, then that seat's arm — a modal for
-      // the human, the lower-mana-value policy for an AI.
-      return {
-        handled: true,
-        requests: [{
-          type: 'chooseOne', who: 'player', sourceCardName: original.name,
-          labels: [
-            `"${first.name}" to ${possessive(controller)} hand — "${second.name}" to its graveyard`,
-            `"${second.name}" to ${possessive(controller)} hand — "${first.name}" to its graveyard`
-          ],
-          min: 1, max: 1,
-          optionMutations: [splitMuts(first, second), splitMuts(second, first)]
-        }]
-      };
+      // The deciding opponent is the controller's choice, then THAT seat's
+      // arm: a modal when it is the human, the lower-mana-value policy inline
+      // for an AI seat.
+      const decider = opponentsByPreference(state, controller, 'librarySteal')[0] || null;
+      if (!decider) return declineWith(`[Trigger] "${original.name}": no opponent to choose — the search is declined.`);
+      if (seatIsHuman(state, decider)) {
+        return {
+          handled: true,
+          requests: [{
+            type: 'chooseOne', who: 'player', sourceCardName: original.name,
+            labels: [
+              `"${first.name}" to ${possessive(controller)} hand — "${second.name}" to its graveyard`,
+              `"${second.name}" to ${possessive(controller)} hand — "${first.name}" to its graveyard`
+            ],
+            min: 1, max: 1,
+            optionMutations: [splitMuts(first, second), splitMuts(second, first)]
+          }]
+        };
+      }
+      const [low, high] = [first, second].sort((a, b) => (a.cmc || 0) - (b.cmc || 0));
+      const popped = popStack(state);
+      const next = applyMutations(
+        { ...popped, logHistory: [...popped.logHistory,
+          `[Trigger] "${original.name}": ${labelFor(controller)} reveals "${first.name}" and "${second.name}" — ${labelFor(decider)} puts "${low.name}" into ${possessive(controller)} hand and "${high.name}" into its graveyard.`] },
+        splitMuts(low, high), controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
     }
   }
 
@@ -2300,11 +2689,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         };
       }
       const popped = popStack(state);
+      const abilityPick = aiAnyTargetPick(options, state, controller);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, aiAnyTargetPick(options)
-          ? `[Ability] "${source.name}": ${labelFor(controller)} deals ${activatedAmount} to ${aiAnyTargetPick(options).who}.`
+        { ...popped, logHistory: [...popped.logHistory, abilityPick
+          ? `[Ability] "${source.name}": ${labelFor(controller)} deals ${activatedAmount} to ${abilityPick.who}.`
           : `[Ability] "${source.name}": no legal target — no damage is dealt.`] },
-        aiAnyTargetPick(options)?.muts || [], controller, { ...ctx, resolvingCard: card });
+        abilityPick?.muts || [], controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
 
@@ -2654,11 +3044,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             if (!t || !spec.legal(t) || !canTarget(original, controller, t, tSide, computeStatics(state))) targetId = null;
           }
           if (!targetId && seatIsAi(state, controller)) {
-            const oppSide = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent
-            const oppField = state[zoneKey(oppSide, 'Battlefield')] || [];
+            // 3E — every live opponent's field, the policy's first.
             const st = computeStatics(state);
-            const pick = oppField.find(c => spec.legal(c) && canTarget(original, controller, c, oppSide, st));
-            if (pick) targetId = pick.instanceId;
+            for (const oppSide of opponentsByPreference(state, controller, 'wipe')) {
+              const oppField = state[zoneKey(oppSide, 'Battlefield')] || [];
+              const pick = oppField.find(c => spec.legal(c) && canTarget(original, controller, c, oppSide, st));
+              if (pick) { targetId = pick.instanceId; break; }
+            }
           }
           if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting) {
             // The ask-flow owns the question and re-enters here with the id
@@ -2722,6 +3114,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // Everything below is DETERMINISTIC: one pass, no request, no decision.
       const muts = [];
       const logs = [...rollLogs];
+      let hopTo = null;   // 3E — the opponent a Curse hops to, stamped after the apply
 
       if (tuck) {
         if (!targetId) {
@@ -2752,17 +3145,33 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           });
         }
         if (kinds.includes('curseHopRandom')) {
-          // CR-exact in a two-player game rather than an approximation: with a
-          // single opponent there is no "ANOTHER one of your opponents", so the
-          // Aura does not move. Said out loud, because a clause that silently
-          // does nothing is indistinguishable from one nobody implemented.
-          logs.push(`[Dice] "${label}": no other opponent — the Aura stays attached.`);
+          // 3E — "attach this Aura to ANOTHER one of your opponents chosen at
+          // random": a random LIVE opponent other than the enchanted one. With
+          // a single opponent there is no other, so the Aura does not move —
+          // CR-exact rather than an approximation, and said out loud, because
+          // a clause that silently does nothing is indistinguishable from one
+          // nobody implemented.
+          const others = opponentsOf(state, controller).filter(s => s !== victim);
+          if (others.length === 0) {
+            logs.push(`[Dice] "${label}": no other opponent — the Aura stays attached.`);
+          } else {
+            hopTo = pickRandom(others);
+            logs.push(`[Dice] "${label}" moves to ${labelFor(hopTo)}, chosen at random.`);
+          }
         }
       }
 
       const popped = popStack(state);
       let next = applyMutations({ ...popped, logHistory: [...popped.logHistory, ...logs] },
         muts, controller, { ...ctx, resolvingCard: card });
+      if (hopTo) {
+        const auraKey = zoneKey(controller, 'Battlefield');
+        next = {
+          ...next,
+          [auraKey]: (next[auraKey] || []).map(c => c.instanceId === original.instanceId
+            ? { ...c, attachedToPlayer: hopTo, attachedToName: labelFor(hopTo) } : c)
+        };
+      }
       // The roll is an EVENT, emitted after its outcome — the same order the
       // table path above keeps, and the reason Barbarian Class's level-2
       // trigger sees the board the roll produced.
@@ -2936,7 +3345,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     });
     const kkAbility = kkAbilities.find(a => soleImpulseExile(a)?.xFrom === 'damage' && decisionServedTrigger(a));
     if (kkAbility) {
-      const damaged = controller === 'player' ? 'ai' : 'player';   // 3E: payload.defender / damaged
+      // 3E — "their library" is the DAMAGED player's: the payload's defender
+      // (2C's resolver stamps it per pair), the sole opponent, or the
+      // controller's choice among the attacked seats; a departed seat refuses.
+      const dmg = defendingSeatFor(state, item, controller, {
+        scope: 'damaged', sourceCardName: original.name, prompt: `"${original.name}" — choose the player it damaged`
+      });
+      if (dmg.state) return { handled: true, state: dmg.state };
+      if (dmg.refused) return declineWith(`[Trigger] "${original.name}": ${dmg.refused} — nothing is exiled.`);
+      const damaged = dmg.seat;
       const x = Math.max(0, parseInt(item.triggerContext.payload?.damage, 10) || 0);
       const popped = popStack(state);
       const muts = x === 0
@@ -2966,7 +3383,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // printed card and a strictly better one.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
-    const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent / choosePlayer per shape
+    // 3E — "the opponent" is decided PER SHAPE below: every live opponent
+    // for "each opponent's library" (Brainstealer — a set, like Etali's
+    // "each player"), the damaged player for Fiend, every live opponent's
+    // graveyard for N'ghathrod; Gonti's "target opponent" chooser lives in
+    // the G2 look-pick rung.
     const clusterAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
       controller, subjectController: controller, subject: original, state
     });
@@ -3023,18 +3444,27 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return { handled: true, state: next };
     }
 
-    // Brainstealer Dragon — the opponent's top card, playable for as long as it
-    // stays exiled. NOT free (the card grants permission and waives nothing),
-    // `includeLands` because it says PLAY, and NO expiry: this is E12a's
-    // unbounded shape, and `castableFromExile` re-checks the zone at every read
-    // so the stamp dies with the card leaving exile.
+    // Brainstealer Dragon — EACH opponent's top card, playable for as long as
+    // it stays exiled. NOT free (the card grants permission and waives
+    // nothing), `includeLands` because it says PLAY, and NO expiry: this is
+    // E12a's unbounded shape, and `castableFromExile` re-checks the zone at
+    // every read so the stamp dies with the card leaving exile.
+    // 3E — "each opponent's library" is a SET (§9.4: an emitter loop, never
+    // a chooser and never a walk): one EXILE_TOP per live opponent in turn
+    // order after the controller, a departed seat simply absent. The
+    // two-seat line names the one opponent as it always did.
     const bsAbility = served(soleOpponentImpulse);
     if (bsAbility) {
       const shape = soleOpponentImpulse(bsAbility);
+      const opponents = opponentsOf(state, controller);
+      if (opponents.length === 0) return declineWith(`[Trigger] "${original.name}": there is no opponent — nothing is exiled.`);
       const popped = popStack(state);
+      const line = opponents.length === 1
+        ? `[Trigger] "${original.name}": ${labelFor(opponents[0])} exiles the top card of their library.`
+        : `[Trigger] "${original.name}": each opponent (${opponents.map(labelFor).join(', ')}) exiles the top card of their library.`;
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(opponent)} exiles the top card of their library.`] },
-        [{
+        { ...popped, logHistory: [...popped.logHistory, line] },
+        opponents.map(opponent => ({
           type: 'EXILE_TOP', from: opponent, amount: shape.amount,
           castPermission: {
             by: controller, maxMv: null, free: false, includeLands: true,
@@ -3043,7 +3473,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             // bit-identical to every stamp that came before this release.
             ...(shape.anyColor ? { anyColor: true } : {})
           }
-        }],
+        })),
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -3058,7 +3488,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const fdAbility = served(soleThief);
     if (fdAbility) {
       const shape = soleThief(fdAbility);
-      const damaged = opponent;
+      const fdPick = defendingSeatFor(state, item, controller, {
+        scope: 'damaged', sourceCardName: original.name, prompt: `"${original.name}" — choose the player it damaged`
+      });
+      if (fdPick.state) return { handled: true, state: fdPick.state };
+      if (fdPick.refused) return declineWith(`[Trigger] "${original.name}": ${fdPick.refused} — nothing is exiled.`);
+      const damaged = fdPick.seat;
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(damaged)} exiles a card from their hand.`] },
@@ -3108,11 +3543,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const ngAbility = served(soleStealMilled);
     if (ngAbility) {
       const shape = soleStealMilled(ngAbility);
-      const gyKey = zoneKey(opponent, 'Graveyard');   // 3E: req.zones = every live opponent's graveyard
+      // 3E — "an opponent's graveyard" is EVERY live opponent's: the human's
+      // pick spans them (`zones`; `zone` stays the first for every reader
+      // that predates it), the AI takes the best across them.
+      const gyKeys = opponentsOf(state, controller).map(s => zoneKey(s, 'Graveyard'));
       const now = turnOrdinal(state);
-      const candidates = (state[gyKey] || []).filter(c =>
+      const candidates = gyKeys.flatMap(k => (state[k] || []).filter(c =>
         c.milledTurn === now &&
-        shape.filter.some(t => String(c.typeLine || '').toLowerCase().includes(t)));
+        shape.filter.some(t => String(c.typeLine || '').toLowerCase().includes(t))));
       const popped = popStack(state);
       if (candidates.length === 0) {
         const next = applyMutations(
@@ -3124,7 +3562,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return {
           handled: true,
           requests: [{
-            type: 'cardPick', zone: gyKey,
+            type: 'cardPick', zone: gyKeys[0],
+            ...(gyKeys.length > 1 ? { zones: gyKeys } : {}),
             candidateIds: candidates.map(c => c.instanceId),
             count: 1, min: 1, action: 'returnToBattlefield',
             label: `put an artifact or creature card milled from the opponent's library this turn onto the battlefield under your control`,
@@ -3133,8 +3572,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         };
       }
       const best = [...candidates].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const bestSeat = opponentsOf(state, controller).find(s => (state[zoneKey(s, 'Graveyard')] || []).includes(best));
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} takes "${best.name}" from ${labelFor(opponent)}'s graveyard.`] },
+        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} takes "${best.name}" from ${labelFor(bestSeat)}'s graveyard.`] },
         // Control differs from ownership here on purpose; MOVE_CARD's
         // battlefield arm honours the explicit controller while `ownerOf` keeps
         // the owner stamp, so the card goes home when it dies (T2).
@@ -3148,6 +3588,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const goAbility = served(soleOpponentLookSteal);
     if (goAbility) {
       const shape = soleOpponentLookSteal(goAbility);
+      const goPick = chosenSeatFor(state, item, controller, {
+        purpose: 'librarySteal', among: opponentsOf(state, controller), sourceCardName: original.name,
+        prompt: `"${original.name}" — choose an opponent whose library to look at`
+      });
+      if (goPick.state) return { handled: true, state: goPick.state };
+      if (goPick.refused) return declineWith(`[Trigger] "${original.name}": ${goPick.refused} — nothing to look at.`);
+      const opponent = goPick.seat;
       const permission = {
         by: controller, maxMv: null, free: shape.free, includeLands: false,
         sourceName: original.name,
@@ -3271,7 +3718,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // forever: the end-of-turn sweep bottoms it instead of merely unstamping it.
   if (card.isAbility && card.ability && soleChaosDig(card.ability) && decisionServedActivated(card.ability)) {
     const original = card.originalCard || card;
-    const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent / choosePlayer
+    // 3E — "target opponent" is the controller's choice at a pod; the one
+    // opponent (never asked) at two players.
+    const cwPick = chosenSeatFor(state, item, controller, {
+      purpose: 'librarySteal', among: opponentsOf(state, controller), sourceCardName: original.name,
+      prompt: `"${original.name}" — choose an opponent`
+    });
+    if (cwPick.state) return { handled: true, state: cwPick.state };
+    if (cwPick.refused) return declineWith(`[Ability] "${original.name}": ${cwPick.refused} — nothing happens.`);
+    const opponent = cwPick.seat;
     const popped = popStack(state);
     const next = applyMutations(
       { ...popped, logHistory: [...popped.logHistory, `[Ability] "${original.name}": ${labelFor(opponent)} digs for an instant or sorcery.`] },
@@ -3402,7 +3857,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const impulseSpells = compiledSpellEffects(card);
     if (impulseSpells.length === 1 && soleImpulseExile(impulseSpells[0])?.xFrom === 'spellX') {
       const x = Math.max(0, parseInt(card.xValue, 10) || 0);
-      const opponent = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent / choosePlayer
+      // 3E — "target opponent": the controller's choice at a pod.
+      const vwPick = chosenSeatFor(state, item, controller, {
+        purpose: 'exileTop', among: opponentsOf(state, controller), sourceCardName: card.name,
+        prompt: `"${card.name}" — choose an opponent`
+      });
+      if (vwPick.state) return { handled: true, state: vwPick.state };
+      if (vwPick.refused) return declineWith(`[Stack Resolve] "${card.name}": ${vwPick.refused} — nothing is exiled.`);
+      const opponent = vwPick.seat;
       const popped = popStack(state);
       const muts = x === 0
         ? [{ type: 'LOG_MESSAGE', message: `"${card.name}" resolves with X=0 — nothing is exiled.` }]
@@ -3478,8 +3940,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // (a modeless model cast, older saves); dummyAi and the schema now
         // supply chosenModes, which resolve in the branch above.
         const specs = modalTargetSpecs(card) || [];
-        const oppSide = controller === 'player' ? 'ai' : 'player';   // 3E: chooseOpponent
-        const oppField = state[zoneKey(oppSide, 'Battlefield')] || [];
+        // 3E — every live opponent's field, the policy's first.
+        const oppSides = opponentsByPreference(state, controller, 'wipe');
         const taken = new Set();
         const chosen = [];
         const targetsByMode = {};
@@ -3487,8 +3949,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           const spec = specs[i];
           if (spec) {
             const modalStatics = computeStatics(state);
-            const target = oppField.find(c => !taken.has(c.instanceId) &&
-              spec.legal(c) && canTarget(card, controller, c, oppSide, modalStatics));
+            let target = null;
+            for (const oppSide of oppSides) {
+              target = (state[zoneKey(oppSide, 'Battlefield')] || []).find(c => !taken.has(c.instanceId) &&
+                spec.legal(c) && canTarget(card, controller, c, oppSide, modalStatics)) || null;
+              if (target) break;
+            }
             if (!target) continue;
             taken.add(target.instanceId);
             targetsByMode[i] = target.instanceId;
@@ -3861,6 +4327,26 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Plain permanents just enter the battlefield (auras attach to the target
   // chosen at cast time, or to the opposing player for Curses)
   if (isPermanentCard(card) && !card.isTrigger && !card.isAbility) {
+    // 3E (§0.4 R17, M16) — an "Enchant player" Aura's player is the
+    // controller's CHOICE among every live seat (the caster may curse itself);
+    // "Enchant opponent" among the live opponents. The human is asked through
+    // `pendingPlayerChoice` and the answer re-enters with
+    // `item.attachedToPlayer` stamped; an AI seat without a cast-time stamp
+    // (3B) takes the `curse` policy here. `attachAuraOnResolve` only READS the
+    // stamp and defaults to the sole opponent — at two players nothing is
+    // asked and nothing is decided here.
+    let auraItem = item;
+    if (isAura(card) && enchantScope(card) === 'player' && !isSeatId(item.attachedToPlayer) && inPod(state, controller)) {
+      const among = enchantAudience(card) === 'opponent'
+        ? opponentsOf(state, controller)
+        : [controller, ...opponentsOf(state, controller)];
+      const curse = chosenSeatFor(state, item, controller, {
+        purpose: 'curse', among, sourceCardName: card.name, stamp: 'attachedToPlayer',
+        prompt: `"${card.name}" — choose the player it enchants`
+      });
+      if (curse.state) return { handled: true, state: curse.state };
+      if (curse.seat) auraItem = { ...item, attachedToPlayer: curse.seat };
+    }
     const popped = popStack(state);
     // 0.7.19 — Evoke's sacrifice rider is stamped onto the entering card HERE,
     // off the STACK ITEM, never carried on the card object from cast time. Same
@@ -3870,8 +4356,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // someone later reanimated sacrifice itself on arrival. Consumed by this
     // resolution and dies with the item.
     const toEnter = item.evoked
-      ? { ...attachAuraOnResolve(card, item, popped), evoked: true }
-      : attachAuraOnResolve(card, item, popped);
+      ? { ...attachAuraOnResolve(card, auraItem, popped), evoked: true }
+      : attachAuraOnResolve(card, auraItem, popped);
     // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
     const entered = enterBattlefield(popped, toEnter, controller, { ...ctx, castEntry: true });
     return {

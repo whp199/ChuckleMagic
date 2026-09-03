@@ -22,6 +22,20 @@
 // `target` across all 760 cached cards was enumerated; the shapes that can
 // reach a spec are exactly the ones below. That is what makes this an IR
 // classifier rather than another closed prose list like `DETRIMENTAL_AURA`.
+//
+// Wave-3 3E (§0.4 M17) — `aimSeats(spec, effects, controller, state)` is the
+// N-seat form: LIVE seats in the aim order, "the opponent" expanded to EVERY
+// live opponent in cyclic turn order after the controller (`opponentsOf`).
+// It is a PREFERENCE OF SIDES, not a ranking of opponents: the consumer
+// (dummyAi's modal aims, 3C) takes every seat on the list and the veto
+// behind it decides — a threat ranking belongs to `chooseOpponent`, which
+// the resolution arms that WANT one call themselves. The contract is the
+// shared fixture `__tests__/aim-seats.fixture.js`, pinned from both ends
+// (3C's consumer, this module); its expected lists ARE the order. `aimOrder`
+// stays the two-seat preference every existing pin reads, and `aimFieldKeys`
+// is a thin wrapper over `aimSeats` returning battlefield keys.
+
+import { opponentsOf, zoneKey } from './seats';
 
 export const POLARITY = Object.freeze({ GIFT: 'gift', HARM: 'harm', UNKNOWN: 'unknown' });
 
@@ -82,21 +96,32 @@ export const aimedPolarity = (effects) => {
 };
 
 /**
- * The battlefields to consider, best first. Never fewer than the caller had
- * before — see the header. A caller with no veto behind it should take only
- * the FIRST entry and say so.
+ * The LIVE seats to consider, in the aim order — the N-seat form of
+ * `aimOrder`. Never fewer than the caller had before — see the header. The
+ * opponents come in `opponentsOf`'s order (cyclic turn order after the
+ * controller, an eliminated seat absent); at one opponent that opponent, so
+ * a two-seat state (seated or not) reads exactly `aimOrder`. Printed
+ * restrictions are RULES and outrank the preference entirely. A caller with
+ * no veto behind it should take only the FIRST entry and say so — and a
+ * caller that wants the biggest threat first asks `chooseOpponent`, not
+ * this (the shared fixture pins the turn order, from both ends).
  */
-export const aimOrder = (spec, effects, controller) => {
-  const opponent = controller === 'player' ? 'ai' : 'player';
-  // Printed restrictions are RULES and outrank the preference entirely.
-  if (spec?.opponentOnly) return [opponent];
+export const aimSeats = (spec, effects, controller, state = null) => {
+  const opponents = opponentsOf(state, controller);
+  if (spec?.opponentOnly) return opponents;
   if (spec?.ownSideOnly) return [controller];
   return aimedPolarity(effects) === POLARITY.GIFT
-    ? [controller, opponent]
-    : [opponent, controller];
+    ? [controller, ...opponents]
+    : [...opponents, controller];
 };
 
-/** `aimOrder` as battlefield state keys, in the same order. */
-export const aimFieldKeys = (spec, effects, controller) =>
-  aimOrder(spec, effects, controller)
-    .map(side => (side === 'player' ? 'playerBattlefield' : 'aiBattlefield'));
+/**
+ * The battlefields to consider, best first — the two-seat preference (the
+ * one opponent is the other side of the pair). Kept for its pins and its
+ * state-less callers; `aimSeats` is the same answer over a table.
+ */
+export const aimOrder = (spec, effects, controller) => aimSeats(spec, effects, controller, null);
+
+/** `aimSeats` as battlefield state keys, in the same order. */
+export const aimFieldKeys = (spec, effects, controller, state = null) =>
+  aimSeats(spec, effects, controller, state).map(seat => zoneKey(seat, 'Battlefield'));

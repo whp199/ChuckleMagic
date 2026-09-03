@@ -16,7 +16,6 @@
 import { ownerOf } from './ownership';
 import { isPlayerProtected } from './playerProtection';
 import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor } from './seats';
-import { opponentOf } from './priorityCore';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 const type = (card) => (card?.typeLine || '').toLowerCase();
@@ -30,6 +29,20 @@ export const enchantScope = (card) => {
   const m = text(card).match(/enchant\s+(player|opponent|creature|permanent|land|artifact|enchantment)/);
   if (!m) return 'creature';
   return m[1] === 'opponent' ? 'player' : m[1];
+};
+
+/**
+ * Wave-3 3E (§0.4 R17) — WHICH players a player-scoped Aura may enchant:
+ * `'player'` for "Enchant player" (every seat, the caster included — CR: the
+ * controller may choose itself), `'opponent'` for "Enchant opponent" (the
+ * opponents only); null for an Aura that enchants a permanent. `enchantScope`
+ * keeps folding both into `'player'` for every reader that only asks "a
+ * player, or a permanent?".
+ */
+export const enchantAudience = (card) => {
+  if (!isAura(card)) return null;
+  const m = text(card).match(/enchant\s+(player|opponent)\b/);
+  return m ? m[1] : null;
 };
 
 /** "an artifact" / "a creature" — the scope word with its article, for a log line. */
@@ -48,16 +61,17 @@ export const canEnchant = (aura, host) => {
  * Stamp attachment data onto an aura card as its stack item resolves.
  * For "Enchant player" auras with no explicit choice, attach to the opponent
  * of the caster (the only sensible 1v1 default).
+ *
+ * Wave-3 3E — this is a pure card transformer and only READS
+ * `item.attachedToPlayer`: the resolution rung stamps it (the human's
+ * `choosePlayer`, an AI seat's `chooseOpponent`, 3B's cast-time stamp) and
+ * the default is the FIRST live opponent — the sole opponent at two players.
  */
 export const attachAuraOnResolve = (card, item, state) => {
   if (!isAura(card)) return card;
   const scope = enchantScope(card);
   if (scope === 'player') {
-    // 3E: the rung stamps attachedToPlayer (a choosePlayer for the human,
-    // chooseOpponent for an AI seat). Until then the sole opponent — the
-    // two-seat expression, stated through the vocabulary.
-    const enchanted = item.attachedToPlayer ||
-      opponentsOf(state, item.controller)[0] || opponentOf(item.controller);
+    const enchanted = item.attachedToPlayer || opponentsOf(state, item.controller)[0];
     // 0.8.4 S18 — a player with protection from everything can't be
     // enchanted (CR 702.16h): the Curse enters attached to nothing, and the
     // CR 704.5m sweep bins it — the same end an Aura whose target vanished

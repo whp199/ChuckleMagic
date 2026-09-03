@@ -716,6 +716,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const pendingDecisionOf = (s) => !!(s && (
     s.pendingDiscardRequest || s.pendingLookRequest ||
     s.pendingKeepSacrifice || s.pendingCardPick ||
+    // Wave-3 3E — the `choosePlayer` slot (a rung's or the applier's parked
+    // choice) parks the loop like the four above; without it the resolver
+    // re-enters the parked item. 3A reads PENDING_REQUEST_SLOTS instead.
+    s.pendingPlayerChoice ||
     // 0.6.0 E9a review — a resolution-driven land put can open a shock /
     // karoo / surveil choice; without this the AI queue and the funnel
     // raced the open modal (latent since the channel existed — only the
@@ -1145,7 +1149,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 0.4.3 — the three prompts this release added. 0.4.1's rule: never
     // autosave while a picker is open, because only `gameState` is serialised
     // and a half-answered prompt would be dropped on resume.
-    && !choicePrompt && !reorderTop && !damageOrderPrompt && !gameState.pendingAsEntersChoice
+    && !choicePrompt && !reorderTop && !damageOrderPrompt && !gameState.pendingAsEntersChoice && !gameState.pendingPlayerChoice
     && !activeBlockingCreatureId && !isResolvingSpell && !tokenCreatorOpen;
 
   useEffect(() => {
@@ -3218,7 +3222,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // `then` rule — a second name group asked in the same sweep) is put
       // back by the engine's settle itself, BEFORE its re-sweep, so that
       // group is neither asked nor logged twice; nothing to restore here.
-      if (req.action === 'keepLegend') {
+      // Wave-3 3E — ANY pick parked with a `resumeKey` is the engine's to
+      // settle (Chaos Defiler's one-pick-per-opponent chain rides
+      // `pendingCardPick` this way); the answer is the id, or null.
+      if (req.action === 'keepLegend' || typeof req.resumeKey === 'string') {
         return resumeAiQueueIfIdle(resumeRequest(prev, req, picked[0]?.instanceId ?? null, { tokensData }).state);
       }
       if (picked.length === 0) {
@@ -3345,7 +3352,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           muts.push(req.rider?.walkerId
             ? { type: 'DAMAGE_CREATURE', cardId: req.rider.walkerId, amount: dmg, sourceName: req.sourceCardName,
                 sourceCard: srcSnap, sourceSide: 'player' }
-            : { type: 'CHANGE_LIFE', target: 'ai', amount: -dmg, isDamage: true,
+            // Wave-3 3E — the seat it is attacking rides the rider in a pod;
+            // absent (every two-seat request) it is the one opponent.
+            : { type: 'CHANGE_LIFE', target: req.rider?.defender || 'ai', amount: -dmg, isDamage: true,
                 sourceCard: srcSnap, sourceSide: 'player' });
         }
         notes.push(`tapped — "${req.sourceCardName}" gets +${pump}/+0 and deals ${dmg} damage`);

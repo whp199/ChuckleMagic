@@ -23,10 +23,17 @@ import { ownerOf } from './ownership';
 // replaced read anything that was not 'player' as the AI's), `seatIsAi` /
 // `seatIsHuman` for "who decides" (PROJECT_STATE §2aj rule 1 — never
 // `=== 'player'`), `labelFor` for the log token (the same string).
-import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated } from './seats';
+import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated, liveSeats } from './seats';
+// Wave-3 3E (§9.3, §0.4 M18) — "the opponent" here is a SET (`opponentsOf`:
+// proliferate's "their" permanents, a wipe's `'opponents'`) or a CHOICE:
+// `chooseOpponent` for an AI seat, a `choosePlayer` request parked in
+// `pendingPlayerChoice` for the human and answered through `resumeRequest`
+// — the `CHOOSE_PLAYER` pseudo-mutation the compiler emits (3D) and Forbidden
+// Orchard's payment-time Spirit both ride it.
+import { chooseOpponent } from './threat';
+import { registerResumer, resumerFor } from './resumers';
 // The pure two-seat helper, kept only as the fallback of the two "the one
 // opponent" rows below until wave 3 replaces them with a chooser.
-import { opponentOf } from './priorityCore';
 import { isAura } from './auras';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
@@ -53,6 +60,15 @@ import { turnOrdinal, windowExpiry, endStepKeyOf } from './phases';
 // battlefield applies to it. engine/dice imports only services/gameEngine.
 import { diceEntrySeed, performRoll, rollLogLines } from './dice';
 
+/**
+ * Wave-3 3E — the `resumeKey` a parked CHOOSE_PLAYER carries: the APPLIER's
+ * own, whose resumer (registered beside the Orchard one at the foot of this
+ * file) runs the compiler's resumer for the atom and then applies
+ * `payload.rest` itself. Exported for the table and the tests; the
+ * compiler's key travels as `payload.innerResumeKey`.
+ */
+export const CHOOSE_PLAYER_KEY = 'choosePlayerBatch';
+
 export const isPermanentCard = (card) => {
   const typeLower = (card?.typeLine || '').toLowerCase();
   return typeLower.includes('creature') ||
@@ -72,9 +88,12 @@ const graveyardKeys = (state) => seatsOf(state).map(s => zoneKey(s, 'Graveyard')
  * token, or a seat that is not at this table, names no seat rather than a
  * key nobody reads.
  */
-const seatsNamedBy = (state, side) => {
+const seatsNamedBy = (state, side, controller = null) => {
   const seats = seatsOf(state);
   if (side === undefined || side === null || side === 'all' || side === 'both') return [...seats];
+  // wave-3 3E — `'opponents'`: every LIVE seat but the batch's controller
+  // ("creatures you don't control"); the one other seat at two players.
+  if (side === 'opponents') return opponentsOf(state, asSeat(controller, 'player'));
   // Only seats AT THIS TABLE: a seat id with no zones here names nothing,
   // so a wipe never writes a phantom `ai2Battlefield: []` into a two-seat game.
   return (Array.isArray(side) ? side : [side]).map(s => asSeat(s, null)).filter(s => s && seats.includes(s));
@@ -87,8 +106,6 @@ const seatsNamedBy = (state, side) => {
  * exists to catch.
  */
 const atTable = (state, seat) => seatsOf(state).includes(seat);
-/** The display names a player-attached Aura has always carried for the two seats (`attachedToName`). */
-const LEGACY_PLAYER_NAMES = { player: 'Player', ai: 'AI' };
 
 /**
  * Does a stack item satisfy a counterspell's printed restriction? (0.3.3 U3)
@@ -1070,9 +1087,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // than per mutation, since the board cannot change mid-batch in a way that
   // adds a replacement effect.
   const replacements = collectReplacements(updated);
+  // Wave-3 3E — a CHOOSE_PLAYER that parks the human (or answers inline
+  // through its resumer) takes the REST of the batch with it as the
+  // continuation's `payload.rest`; nothing after it is applied here.
+  let halted = false;
 
   if (mutations && Array.isArray(mutations)) {
-    mutations.forEach(rawMut => {
+    mutations.forEach((rawMut, mutIndex) => {
+      if (halted) return;
       const replaced = replacements.length > 0
         ? replaceMutation(updated, rawMut, controller, replacements)
         : { mutation: rawMut, notes: [] };
@@ -1346,12 +1368,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               ? allOf(updated, 'Battlefield').find(c => c.instanceId === mut.attachedTo) || null
               : null;
             const who = isSeatId(mut.attachedToPlayer) ? mut.attachedToPlayer : null;
-            // The display name: the two legacy names the prompts and the
-            // p4-auras pins have always read for the two-seat game, the log
-            // token for any other seat (the persona-labelled name is 5A's).
+            // The display name is the seat's LOG TOKEN (`PLAYER`, `AI`,
+            // `AI2`) — the one spelling auras.js's `attachAuraOnResolve` has
+            // always stamped, aligned here in wave-3 3E (the persona-labelled
+            // badge is 5A's, read off `attachedToPlayer`).
             const stamp = !isAura(newTokens[0]) ? null
               : host ? { attachedTo: host.instanceId, attachedToName: host.name }
-                : who ? { attachedToPlayer: who, attachedToName: LEGACY_PLAYER_NAMES[who] || labelFor(who) }
+                : who ? { attachedToPlayer: who, attachedToName: labelFor(who) }
                   : null;
             if (stamp) newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, ...stamp }; });
           }
@@ -1932,15 +1955,84 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // asked through the card-pick channel, min 0, over every permanent
         // with counters on either battlefield; a pick already open falls
         // back to the policy rather than clobbering it (the Esix rule).
+        // Wave-3 3E (§9.3, §0.4 M18) — the compiler's "a player must be
+        // chosen" carrier: `{ type: 'CHOOSE_PLAYER', controller, purpose,
+        // among, resumeKey, payload: { atom, rest } }`, emitted (3D) for a
+        // human controller with several candidates and no chosen seat. Here:
+        //   · the rest of THIS batch becomes `payload.rest` and nothing after
+        //     this mutation is applied in this call; the parked request's
+        //     `resumeKey` is the APPLIER's own (`CHOOSE_PLAYER_KEY`), whose
+        //     resumer runs the compiler's (`payload.innerResumeKey` — the
+        //     mutation's `resumeKey`, 'compiledAudience') for the atom and
+        //     then applies `rest` ITSELF, exactly once — see the registration
+        //     below the applier;
+        //   · a human controller with ≥2 live candidates PARKS the request in
+        //     `pendingPlayerChoice` (the item's card is disposed of by this
+        //     call's tail as usual); Tabletop answers it through
+        //     `resumeRequest(state, request, seatId)`;
+        //   · an AI controller, or a single candidate, is answered INLINE —
+        //     `chooseOpponent(purpose, candidates: among)` — and the same
+        //     resumer settles here, so it never parks;
+        //   · no live candidate, or no registered inner resumer, logs and
+        //     applies `rest` here so the batch is not lost (the atom itself
+        //     declines).
+        // A second open `pendingPlayerChoice` takes the policy (the Esix
+        // rule): at most one human request is ever open.
+        case 'CHOOSE_PLAYER': {
+          const chooser = asSeat(mut.controller, asSeat(controller, 'player'));
+          const live = liveSeats(updated);
+          const among = [...new Set(Array.isArray(mut.among) ? mut.among : [])].filter(s => isSeatId(s) && live.includes(s));
+          const rest = mutations.slice(mutIndex + 1);
+          const sourceName = mut.sourceCardName || resolvingCard?.name || ctx.resolvingCard?.name || 'An effect';
+          const request = {
+            type: 'choosePlayer', who: chooser, controller: chooser, purpose: mut.purpose || 'target',
+            among, sourceCardName: sourceName, prompt: mut.prompt || null,
+            resumeKey: CHOOSE_PLAYER_KEY,
+            payload: { ...(mut.payload || {}), rest, innerResumeKey: mut.resumeKey },
+            audience: chooser, remainingSeats: [], answers: [], mode: 'simultaneous'
+          };
+          halted = true;
+          const nested = (fn) => {
+            const inner = fn({ ...updated, logHistory: logs.splice(0, logs.length) });
+            updated = inner;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          };
+          const applyRest = () => {
+            if (rest.length > 0) nested(s => applyMutations(s, rest, controller, { ...ctx, resolvingCard: null }));
+          };
+          if (among.length === 0) {
+            logs.push(`"${sourceName}": there is no legal player to choose — the effect does nothing.`);
+            applyRest();
+            break;
+          }
+          if (!resumerFor(mut.resumeKey)) {
+            logs.push(`[Request] no resumer for ${mut.resumeKey} — the choice is discarded.`);
+            applyRest();
+            break;
+          }
+          if (seatIsHuman(updated, chooser) && among.length > 1 && !updated.pendingPlayerChoice) {
+            updated.pendingPlayerChoice = request;
+            logs.push(`"${sourceName}": ${labelFor(chooser)} chooses a player.`);
+            break;
+          }
+          const chosen = among.length === 1 ? among[0]
+            : chooseOpponent(updated, chooser, { purpose: request.purpose, candidates: among }) || among[0];
+          const answers = [{ seat: chooser, answer: chosen }];
+          const built = resumerFor(CHOOSE_PLAYER_KEY)(request, ctx);
+          nested(s => built.settle(s, answers, { mode: 'simultaneous', complete: true, answers }));
+          break;
+        }
+
         case 'PROLIFERATE': {
           const who = asSeat(mut.controller || controller, 'ai');
           const name = mut.sourceName || resolvingCard?.name || 'Proliferate';
           const hasCounters = (c) => Object.values(normalizeCounters(c)).some(n => n > 0);
           const own = (updated[zoneKey(who, 'Battlefield')] || []).filter(hasCounters);
-          // wave-3 3E: chooseOpponent / every live opponent's field — until
-          // then "theirs" is the one opponent, as it always was.
-          const theirSeat = opponentsOf(updated, who)[0] || opponentOf(who);
-          const theirs = (updated[zoneKey(theirSeat, 'Battlefield')] || []).filter(hasCounters);
+          // wave-3 3E — "their" permanents are EVERY live opponent's, in turn
+          // order after the chooser (the one other field at two players).
+          const theirs = opponentsOf(updated, who)
+            .flatMap(seat => (updated[zoneKey(seat, 'Battlefield')] || []).filter(hasCounters));
           const harmful = (c) => Object.entries(normalizeCounters(c)).every(([k, n]) => n === 0 || /^-\d+\/-\d+$|^(stun|finality|shield-breaking)$/i.test(k));
           const policy = [...own, ...theirs.filter(harmful)].map(c => c.instanceId);
           const proliferateIds = (ids) => {
@@ -2661,7 +2753,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const { zone = 'graveyard', side = 'both' } = mut;
           if (zone !== 'graveyard') break;
           // `side`: a seat id, a list of seat ids, or 'all' ('both') — every seat.
-          const sides = seatsNamedBy(updated, side);
+          const sides = seatsNamedBy(updated, side, controller);
           let moved = 0;
           const movedSides = [];   // 0.7.6 review — per side, not a total
           sides.forEach(s => {
@@ -3009,7 +3101,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               sourceCardName: mut.sourceName || resolvingCard?.name || ctx.resolvingCard?.name || 'An effect',
               // Never null: the modal's own fallback names the AI's HAND, so
               // an omitted prompt would caption a graveyard picker wrongly.
-              label: mut.prompt || defaultPickLabel(mut.zone, mut.action, n),
+              // wave-3 3E — captioned for the VIEWER at this table: "your"
+              // pile, "the opponent's" at two seats, `AI2's` beyond.
+              label: mut.prompt || defaultPickLabel(mut.zone, mut.action, n, { state: updated, viewer: side }),
               tapped: !!mut.tapped
             };
             // A second request in the same resolution CHAINS onto the first's
@@ -3180,7 +3274,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // that leaves the battlefield ceases to exist, exactly as in a wipe.
         case 'BOUNCE_ALL': {
           const filter = mut.filter || {};
-          const sides = seatsNamedBy(updated, filter.side);
+          const sides = seatsNamedBy(updated, filter.side, controller);
           const matches = (c) => {
             const tl = (c.typeLine || '').toLowerCase();
             if (filter.nonland && /\bland\b/.test(tl)) return false;
@@ -3223,7 +3317,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           //   mvMax?, mvMin?, toughnessMax?, excludeIndestructible?: true }
           // Indestructible permanents survive; tokens cease to exist (no graveyard).
           const filter = mut.filter || {};
-          const sides = seatsNamedBy(updated, filter.side);
+          const sides = seatsNamedBy(updated, filter.side, controller);
           const matchesFilter = (c) => {
             if (filter.types && filter.types.length > 0) {
               const tl = (c.typeLine || '').toLowerCase();
@@ -3458,17 +3552,20 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   // damage-replacement layer sees it like any other damage.
   const pains = (tapPlan || []).filter(t => t.pain > 0);
   // 0.8.2 S13 — other tap riders: Forbidden Orchard's "target opponent
-  // creates a 1/1 colorless Spirit creature token" (two players: the one).
-  // wave-3 3E: chooseOpponent for an AI payer, a player choice for the human
-  // — until then the one opponent, as it always was.
-  const opp = opponentsOf(state, side)[0] || opponentOf(side);
+  // creates a 1/1 colorless Spirit creature token". Wave-3 3E: the opponent
+  // is the PAYER's choice — `chooseOpponent` (`damage`: the lowest life) for
+  // an AI payer, a `choosePlayer` parked in `pendingPlayerChoice` for a
+  // human payer with two or more live opponents (its answer creates the
+  // Spirit through the resumer below); at one opponent it is that opponent
+  // and nothing is asked. The Spirit stays a tap-time creation (§14.2).
+  const opponents = opponentsOf(state, side);
   const riderMuts = [];
   (tapPlan || []).forEach(t => (t.riders || []).forEach(r => {
     if (r.kind === 'opponentToken') {
       const spec = parseTokenSpec(`create a ${r.text}`);
       if (!spec || spec.kind === 'unparsed') return;
       riderMuts.push({
-        type: 'CREATE_TOKEN', controller: opp,
+        type: 'CREATE_TOKEN', controller: null,
         name: spec.name || `${spec.subtype} Token`, typeLine: spec.typeLine || `Token Creature — ${spec.subtype}`,
         power: spec.power, toughness: spec.toughness, color: spec.color, amount: 1,
         rulesText: spec.rulesText || `${spec.power}/${spec.toughness} ${spec.color || ''} ${spec.subtype} creature token.`.replace(/\s+/g, ' '),
@@ -3484,15 +3581,107 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   if (lifePaid > 0) logs.push(`[Mana] ${labelFor(side)} pays ${lifePaid} life for Phyrexian mana.`);
   if (sacs.length > 0) logs.push(`[Mana] ${labelFor(side)} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);
   pains.forEach(t => logs.push(`[Mana] "${t.name}" deals ${t.pain} damage to ${labelFor(side)}.`));
-  riderMuts.forEach(m => logs.push(`[Mana] "${m.riderSource}": ${labelFor(opp)} creates a ${m.name}.`));
-  return applyMutations({ ...state, logHistory: logs }, [
+  let opp = null;
+  let parked = null;
+  if (riderMuts.length > 0) {
+    if (opponents.length === 0) {
+      logs.push(`[Mana] "${riderMuts[0].riderSource}": no opponent to create the token — nothing is created.`);
+      riderMuts.length = 0;
+    } else if (opponents.length === 1 || seatIsAi(state, side) || state.pendingPlayerChoice) {
+      opp = opponents.length === 1 ? opponents[0]
+        : (chooseOpponent(state, side, { purpose: 'damage', candidates: opponents }) || opponents[0]);
+      riderMuts.forEach(m => { m.controller = opp; });
+      riderMuts.forEach(m => logs.push(`[Mana] "${m.riderSource}": ${labelFor(opp)} creates a ${m.name}.`));
+    } else {
+      parked = {
+        type: 'choosePlayer', who: side, controller: side, purpose: 'damage', among: opponents,
+        sourceCardName: riderMuts[0].riderSource,
+        prompt: `"${riderMuts[0].riderSource}" — choose the opponent who creates the token`,
+        resumeKey: ORCHARD_KEY, payload: { mutations: riderMuts.map(m => ({ ...m })) },
+        audience: side, remainingSeats: [], answers: [], mode: 'simultaneous'
+      };
+      logs.push(`[Mana] "${riderMuts[0].riderSource}": ${labelFor(side)} chooses an opponent.`);
+      riderMuts.length = 0;
+    }
+  }
+  const applied = applyMutations({ ...state, logHistory: logs }, [
     ...sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side })),
     ...pains.map(t => ({ type: 'CHANGE_LIFE', target: side, amount: -t.pain, isDamage: true,
       sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: side })),
     ...riderMuts,
     ...(lifePaid > 0 ? [{ type: 'CHANGE_LIFE', target: side, amount: -lifePaid }] : [])
   ], side, ctx);
+  return parked ? { ...applied, pendingPlayerChoice: parked } : applied;
 };
+
+// The resumer for the human payer's Orchard choice: the chosen opponent
+// creates the parked token(s); an answer that is not a listed live seat takes
+// the policy instead.
+const ORCHARD_KEY = 'orchardSpirit';
+registerResumer(ORCHARD_KEY, (request, ctx) => ({
+  decide: () => null,
+  settle: (state, answers) => {
+    const among = (Array.isArray(request.among) ? request.among : []).filter(s => liveSeats(state).includes(s));
+    const answered = asSeat(answers.find(a => a?.seat === request.audience)?.answer, null);
+    const chosen = answered && among.includes(answered) ? answered
+      : (among.length > 0 ? (chooseOpponent(state, request.controller, { purpose: 'damage', candidates: among }) || among[0]) : null);
+    const name = request.sourceCardName || 'Forbidden Orchard';
+    if (!chosen) return { ...state, logHistory: [...(state.logHistory || []), `[Mana] "${name}": no opponent to create the token — nothing is created.`] };
+    const muts = (request.payload?.mutations || []).map(m => ({ ...m, controller: chosen }));
+    const lines = muts.map(m => `[Mana] "${m.riderSource || name}": ${labelFor(chosen)} creates a ${m.name}.`);
+    return applyMutations({ ...state, logHistory: [...(state.logHistory || []), ...lines] }, muts, request.controller, { ...(ctx || {}), resolvingCard: null });
+  }
+}));
+
+// The resumer for a CHOOSE_PLAYER the applier parked or answered inline
+// (§9.3, §0.4 M18): the compiler's resumer (`payload.innerResumeKey` —
+// 'compiledAudience', registered by abilityTriggers.js) re-runs the atom for
+// the chosen seat; THIS one applies `payload.rest` — the mutations of the
+// batch the choice halted — AFTER it, exactly once. The inner resumer is
+// handed a request whose `payload.rest` is EMPTY, so whether it applies
+// `payload.rest` (the plan's §9.3 wording) or only the atom (3D's step text)
+// the rest of the batch is neither lost nor applied twice: the contract is
+// the applier's, not a promise the compiler's resumer has to keep. No inner
+// resumer (a module graph reset, an unregistered key) discards the choice
+// with the same line the applier logs and still applies `rest`.
+// The candidates are read LIVE at answer time (§0.4 R14): an answer naming
+// a seat that left while the choice was open is not honoured — the sole
+// live candidate is taken, two or more RE-PARK the human's request over the
+// live list (the same request, `rest` and all; never the policy for the
+// human's choice), none applies `rest` alone with a line.
+registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
+  decide: () => null,
+  settle: (state, answers, meta) => {
+    const innerKey = request?.payload?.innerResumeKey;
+    const rest = Array.isArray(request?.payload?.rest) ? request.payload.rest : [];
+    const controller = asSeat(request?.controller, 'player');
+    const withLine = (s, line) => ({ ...s, logHistory: [...(s.logHistory || []), line] });
+    const applyRest = (s) => (rest.length > 0 ? applyMutations(s, rest, controller, { ...(ctx || {}), resolvingCard: null }) : s);
+    const live = liveSeats(state);
+    const among = [...new Set(Array.isArray(request?.among) ? request.among : [])].filter(s => live.includes(s));
+    const answered = asSeat((Array.isArray(answers) ? answers : []).find(a => a?.seat === request?.audience)?.answer, null);
+    let settledAnswers = answers;
+    if (!(answered && among.includes(answered))) {
+      const name = request?.sourceCardName || 'An effect';
+      const why = answered ? `${labelFor(answered)} has left the game` : 'no player was chosen';
+      if (among.length === 0) return applyRest(withLine(state, `"${name}": ${why} — there is no legal player to choose; the effect does nothing.`));
+      if (among.length > 1 && seatIsHuman(state, controller)) {
+        return { ...withLine(state, `[Request] "${name}": ${why} — ${labelFor(controller)} chooses again.`), pendingPlayerChoice: { ...request, among } };
+      }
+      const chosen = among.length === 1 ? among[0]
+        : (chooseOpponent(state, controller, { purpose: request?.purpose || 'target', candidates: among }) || among[0]);
+      settledAnswers = [{ seat: request?.audience, answer: chosen }];
+    }
+    const factory = resumerFor(innerKey);
+    const innerRequest = { ...request, resumeKey: innerKey, payload: { ...(request?.payload || {}), rest: [] } };
+    delete innerRequest.payload.innerResumeKey;
+    const built = factory ? factory(innerRequest, ctx) : null;
+    const settled = built && typeof built.settle === 'function'
+      ? built.settle(state, settledAnswers, meta)
+      : withLine(state, `[Request] no resumer for ${innerKey} — the choice is discarded.`);
+    return applyRest(settled);
+  }
+}));
 
 /**
  * 0.8.1 — the pain a floated colour costs: the smallest pain among the free

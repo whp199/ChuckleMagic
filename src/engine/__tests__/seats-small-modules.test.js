@@ -485,7 +485,13 @@ describe('1D — the trigger registry writes lowercase seat ids and seat labels'
     ]);
   });
 
-  it('Blood Artist / Zulaport controlled by an AI seat drain the next LIVE opponent in turn order (3E: the chooser / each opponent)', () => {
+  it('Blood Artist drains the lowest-life LIVE opponent (ties to turn order); Zulaport drains EVERY live opponent and gains once (3E)', () => {
+    // Wave-3 3E: Blood Artist's "target player" is decided by policy — the
+    // lowest life among the live opponents, ties to the earlier seat in turn
+    // order after the controller (all at 40 here, so the next seat); Zulaport's
+    // "each opponent" is one loss per live opponent and exactly ONE gain
+    // (§0.4 R13). The wave-1 pin read the one next opponent for both and said
+    // 3E would replace it.
     const s = fourSeatState({ ai2Battlefield: [artist('ai2')], ai3Battlefield: [zulaport('ai3')] });
     const dead = bear('player', 1);
     const drain = (listener, controller, state) => fireTriggers('dies', {
@@ -500,8 +506,14 @@ describe('1D — the trigger registry writes lowercase seat ids and seat labels'
       { type: 'CHANGE_LIFE', target: 'player', amount: -1 },
       { type: 'CHANGE_LIFE', target: 'ai2', amount: 1 }
     ]);
+    expect(drain(artist('ai2'), 'ai2', { ...s, aiLife: 12 })).toEqual([
+      { type: 'CHANGE_LIFE', target: 'ai', amount: -1 },
+      { type: 'CHANGE_LIFE', target: 'ai2', amount: 1 }
+    ]);
     expect(drain(zulaport('ai3'), 'ai3', s)).toEqual([
       { type: 'CHANGE_LIFE', target: 'player', amount: -1 },
+      { type: 'CHANGE_LIFE', target: 'ai', amount: -1 },
+      { type: 'CHANGE_LIFE', target: 'ai2', amount: -1 },
       { type: 'CHANGE_LIFE', target: 'ai3', amount: 1 }
     ]);
   });
