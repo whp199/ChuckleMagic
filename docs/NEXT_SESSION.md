@@ -1,6 +1,6 @@
 # Next session — start here
 
-**Written 2026-09-02 at v0.8.4 "Ceases to Exist".**
+**Written 2026-09-03 at v0.8.5 "Legends".**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -18,15 +18,19 @@ node scripts/coverage-report.mjs --top 1000 --json /tmp/top.json
 npm test && npm run lint && npm run build
 ```
 
-**Baseline to beat:** merged **269**/310 cards (86.8%) · **468**/577 abilities
-(81.1%); presets **426**/553 cards · **764**/1015 abilities; top-1000
-**735**/1000 cards · **1317**/1781 abilities. Suite: **3527 + 1 expected
-fail, 249 files** in the main checkout (**3512 + 1 + 15 skipped** on a fresh
-worktree without `.scryfall-cache/` — one suite; PROJECT_STATE §1 says why).
-Lint: 0 errors, 3 standing warnings. Measured on the wave-0 merged tree
-(coverage unchanged from 0.8.4 — wave 0 changes no behaviour), not recalled.
-**Diff per card** against the JSON you saved before touching anything — the
-headline numbers hide a regression behind a gain.
+**Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
+(81.6%); presets **426**/553 cards · **764**/1015 abilities; top-1000
+**736**/1000 cards · **1319**/1781 abilities. Suite: **3868 + 1 expected
+fail + 2 skipped, 260 files**. Lint: 0 errors, 3 standing warnings. Measured
+on the 0.8.5 tree, not recalled. **Diff per card** with
+`scripts/coverage-diff.mjs` against the JSON you saved before touching
+anything — the headline numbers hide a regression behind a gain.
+
+**What 0.8.5 shipped:** the legend rule, mana multipliers and land echoes,
+Oko's +1 and −5 (the first two-spec target session), a fetched land's
+triggers surviving the search completion, and the shared identity fields
+the gate forced — `docs/milestones/legends-0805.md`. The tag also carries
+seat-model waves 0 and 1.
 
 **What 0.8.4 shipped:** four adversarially verified clusters — token copies
 sacrificed at the next end step (The Fire Crystal, Cursed Mirror), a

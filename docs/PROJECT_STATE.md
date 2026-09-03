@@ -29,12 +29,12 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **3770 passed** + 1 expected-fail + 2 skipped, 257 files in the main checkout (measured 2026-09-03 on the wave-1 merge `6d8d94b`, not recalled; the 2 skipped are wave-1 step 1E's draw pins, probe-gated on wave 2's draw router). On a fresh worktree add **15 skipped**: `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured. History: 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4; 3318 / 239 at 0.8.3. The gate is vitest's own count on a worktree no sibling session writes tests into. |
+| `npm test` | **3868 passed** + 1 expected-fail + 2 skipped, 260 files in the main checkout (measured 2026-09-03 on the 0.8.5 tree, not recalled; the 2 skipped are wave-1 step 1E's draw pins, probe-gated on wave 2's draw router). On a fresh worktree add **15 skipped**: `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured. History: 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
 | `npm run lint` | 0 errors, 3 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason) |
 | `npm run build` | clean |
-| `coverage-report` (merged playtest decks) | **269/310 cards (86.8%) · 468/577 abilities (81.1%)** |
+| `coverage-report` (merged playtest decks) | **270/310 cards (87.1%) · 471/577 abilities (81.6%)** |
 | `coverage-report --presets` (the seven shipping decks) | **426/553 cards · 764/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 65/82, Mind Flayarrrs 55/82, Forces 59/83 |
-| `coverage-report --top 2000` (play-rate corpus) | **735/1000 cards (73.5%) · 1317/1781 abilities (73.9%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `coverage-report --top 2000` (play-rate corpus) | **736/1000 cards (73.6%) · 1319/1781 abilities (74.1%)**. **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
@@ -2133,6 +2133,32 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2ao. 0.8.5 — "Legends" — SHIPPED 2026-09-03 (v0.8.5)
+
+Record in `docs/milestones/legends-0805.md`, prefix S19. Four reports from
+two 0.8.4 games: **the legend rule** (CR 704.5j, a state-based action the
+engine never had — the human chooses whenever the duplicates differ, an AI
+seat keeps by policy), **mana multipliers and land echoes** (Nyxbloom
+Ancient, Mana Reflection, Mirari's Wake, Zendikar Resurgent, Caged Sun),
+**Oko, Thief of Crowns' +1 and −5** (a permanent vanilla-creature stamp; the
+first two-spec target session; exchange of control), and **a fetched land's
+triggers** surviving the library-search completion. The gate caught the
+legend rule's entry ordinal splitting every stack on the table; the
+identity fields are one shared list now (`src/engine/identity.js`). The tag
+also carries the seat-model waves 0 and 1 (§5) — no two-player behaviour
+change beyond one accepted log line. Top-1000 735 → 736 (1317 → 1319);
+merged 269 → 270 (468 → 471); zero per-card losses.
+
+### The rules this release adds
+
+- Two legendary permanents with one name under one player are that player's choice, made as the state-based action is performed.
+- Identity is the instance id and the entry ordinal; everything else is state.
+- A multiplier scales what a tap produces; an echo adds to it afterwards.
+- "Loses all abilities and becomes" is a stamp on the card, restored when it leaves.
+- A two-target ability asks for each target in printed order and resolves whole or not at all.
+
+---
+
 ## 2an. 0.8.4 — "Ceases to Exist" — SHIPPED 2026-09-02 (v0.8.4)
 
 Record in `docs/milestones/ceases-to-exist-0804.md`, prefixes S16 and S18.
@@ -2467,6 +2493,14 @@ time to find.
    through a permission the author does not hold.
 
 ## 5. Roadmap
+
+**0.8.5 "Legends" — SHIPPED 2026-09-03. Record in
+`docs/milestones/legends-0805.md`, prefix S19.** The four reports (legend
+rule, mana multipliers, Oko, the fetched-land trigger wipe) and the
+seat-model waves 0 and 1. **Next: wave 2 → 0.9.0 "Around the Table"**
+(priority and the turn wrap around N seats, the APNAP walks on the event
+bus, the stored defending player, elimination); then waves 3–6 per the
+series plan (0.9.1, 0.9.2, 0.10.0 "The Pod", 0.10.1).
 
 **0.8.4 "Ceases to Exist" — SHIPPED 2026-09-02. Record in
 `docs/milestones/ceases-to-exist-0804.md`, prefixes S16 and S18.** The four
