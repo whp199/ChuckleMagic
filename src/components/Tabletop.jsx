@@ -39,7 +39,7 @@ import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '..
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
 import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
-import { seatIsAi, seatPersonaId, seatsOf, zoneKey } from '../engine/seats';
+import { seatIsAi, seatPersonaId, seatsOf, zoneKey, allOf } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
 import { resumeRequest } from '../engine/requests';
@@ -6407,15 +6407,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     recordHistory();
-    setGameState(prev => {
-      // 2C — the damage step itself is `services/combatResolve.js` now: the
-      // two `resolveCombatSide` calls, the crosswise life arithmetic, the
-      // ledger lines, the dead sets, commander and walker damage, moved out
-      // verbatim so the suite can pin what only a driven browser could see.
-      // What follows is the trigger tail, which toasts and stays here.
-      const resolved = resolveCombatDamage(prev, { damageOrder });
-      const { playerCombat, aiCombat, playerField, aiField, casualties: combatCasualties } = resolved;
-      let next = resolved.state;
+    // 2C — the damage step itself is `services/combatResolve.js`: one
+    // `resolveCombatSide` call per (attacking seat, attacked seat) pair,
+    // merged per seat, one batch per CR 510 damage step. What follows is the
+    // trigger tail — it toasts, so it stays here — run once per batch, per
+    // pair, in the order the inline block ran it.
+    const applyBatch = (batch) => {
+      let next = batch.state;
       // 0.7.6 V2 — state-based actions run AFTER the casualty events below,
       // not here. Every other death site in the engine emits first and sweeps
       // second (sba.js, and all three MOVE_CARD/damage/wipe appliers); combat
@@ -6429,22 +6427,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // "Deals combat damage to a player" triggers (e.g. Lathril's Elf Warriors).
       // Registry-known cards resolve immediately; unknown cards with matching
       // oracle text push a generic trigger onto the stack for the enactor.
-      const fireCombatDamageTriggers = (combat, controller, attackerField) => {
-        combat.playerDamageByAttacker.forEach(({ instanceId, amount }) => {
-          const attacker = attackerField.find(c => c.instanceId === instanceId);
-          if (!attacker) return;
-          // Unified event bus: registry-known → scripted mutations + toast;
-          // oracle-matched unknown → generic stack trigger for the enactor
-          const res = emitEvent(next, {
-            type: 'combatDamageToPlayer', controller, subject: attacker, payload: { damage: amount }
-          }, { tokensData });
-          next = res.state;
-          res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
-        });
-      };
-
-      fireCombatDamageTriggers(playerCombat, 'player', playerField);
-      fireCombatDamageTriggers(aiCombat, 'ai', aiField);
+      // The payload names the DEFENDER (2C): what Kotis, Fiend of the Shadows,
+      // Myr Battlesphere and the "defending player" scopes read in a pod.
+      batch.playerDamageByAttacker.forEach(({ attackerSeat, defenderSeat, attacker, amount }) => {
+        // Unified event bus: registry-known → scripted mutations + toast;
+        // oracle-matched unknown → generic stack trigger for the enactor
+        const res = emitEvent(next, {
+          type: 'combatDamageToPlayer', controller: attackerSeat, subject: attacker,
+          payload: { damage: amount, defender: defenderSeat }
+        }, { tokensData });
+        next = res.state;
+        res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
+      });
 
       // 0.7.19 — "attacks and isn't blocked" (Guiltfeeder). Fired for every
       // declared attacker that nobody blocked, ONCE, at the damage step.
@@ -6457,32 +6451,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the damage step is the earliest moment `blockedBy` is settled for both
       // sides. The observable difference is ordering against combat damage,
       // not whether the ability happens.
-      const fireUnblockedTriggers = (controller, attackerField) => {
-        attackerField.filter(c => c.attacking && (c.blockedBy || []).length === 0).forEach(attacker => {
-          const res = emitEvent(next, {
-            type: 'attackUnblocked', controller, subject: attacker
-          }, { tokensData });
-          next = res.state;
-          res.fired.forEach(n => toast(`Unblocked attack: "${n}" trigger resolves.`, 'trigger'));
-        });
-      };
-      fireUnblockedTriggers('player', playerField);
-      fireUnblockedTriggers('ai', aiField);
+      batch.unblockedAttackers.forEach(({ attackerSeat, defenderSeat, attacker }) => {
+        const res = emitEvent(next, {
+          type: 'attackUnblocked', controller: attackerSeat, subject: attacker, defender: defenderSeat
+        }, { tokensData });
+        next = res.state;
+        res.fired.forEach(n => toast(`Unblocked attack: "${n}" trigger resolves.`, 'trigger'));
+      });
 
       // 0.6.2 audit — the BATCH trigger: "whenever ONE OR MORE creatures you
       // control deal combat damage to a player" (Grim Hireling, Grazilaxx).
-      // Fired once per side that connected, after the per-attacker loop above,
+      // Fired once per pair that connected, after the per-attacker loop above,
       // because that loop fires per creature and no number of those makes one
       // batch trigger. Three attackers connecting is one Treasure pair, not
       // three.
-      const fireCombatBatch = (combat, controller) => {
-        if ((combat.playerDamageByAttacker || []).length === 0) return;
-        const res = emitEvent(next, { type: 'combatDamageBatch', controller }, { tokensData });
+      batch.batches.forEach(({ attackerSeat, defenderSeat }) => {
+        const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat }, { tokensData });
         next = res.state;
         res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
-      };
-      fireCombatBatch(playerCombat, 'player');
-      fireCombatBatch(aiCombat, 'ai');
+      });
 
       // 'dies' events for every combat casualty (Blood Artist-class observers,
       // "when ~ dies" self-triggers) — after the post-combat board settles.
@@ -6497,7 +6484,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // snapshotted before the loop and restored before each emission, so
       // every casualty's triggers read the same pre-combat bindings.
       const attachSnapshot = new Map();
-      [...(next.playerBattlefield || []), ...(next.aiBattlefield || [])].forEach(c => {
+      allOf(next, 'Battlefield').forEach(c => {
         if (c.attachedTo) attachSnapshot.set(c.instanceId, { attachedTo: c.attachedTo, attachedToName: c.attachedToName });
       });
       const restoreAttachments = (st) => {
@@ -6506,12 +6493,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           const snap = attachSnapshot.get(c.instanceId);
           return (snap && !c.attachedTo) ? { ...c, ...snap } : c;
         });
-        return { ...st, playerBattlefield: patch(st.playerBattlefield), aiBattlefield: patch(st.aiBattlefield) };
+        const out = { ...st };
+        seatsOf(st).forEach(seat => { out[zoneKey(seat, 'Battlefield')] = patch(st[zoneKey(seat, 'Battlefield')]); });
+        return out;
       };
-      combatCasualties.forEach(({ card: dead, side }) => {
+      batch.casualties.forEach(({ card: dead, seat }) => {
         // 0.6.6 L2 — through the one departure funnel: a combat casualty left the
         // battlefield as well as died, and both halves have the same six sites.
-        const res = emitPermanentLeft(restoreAttachments(next), dead, side, { tokensData });
+        const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { tokensData });
         next = res.state;
         res.fired.forEach(n => toast(`Death trigger: "${n}" resolves.`, 'trigger'));
       });
@@ -6519,8 +6508,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.7.6 V2 — NOW the board settles: state-based actions (which subsume
       // the aura/equipment sweep and loop to a fixed point) run once the
       // casualties' triggers have seen the board they died on.
-      next = runStateBasedActions(next);
+      return runStateBasedActions(next);
+    };
 
+    setGameState(prev => {
+      let res = resolveCombatDamage(prev, { damageOrder });
+      let next = applyBatch(res.steps[0]);
+      // CR 510.4 (plan §6.5, §0.4 R8): a first-strike step that could take a
+      // seat out of the game is applied, state-based actions run — 2D's
+      // elimination sweep among them — and only then is the regular step
+      // computed, against what survived. `next` is null at two seats: there
+      // the resolver runs both steps in one batch, exactly as it always has.
+      while (res.next) {
+        res = resolveCombatDamage(next, { damageOrder, ...res.next });
+        next = applyBatch(res.steps[0]);
+      }
       return next;
     });
 

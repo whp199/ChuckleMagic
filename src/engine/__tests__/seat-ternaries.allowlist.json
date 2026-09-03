@@ -24,7 +24,7 @@
     "capitalised": 0
   },
   "src/engine/attackers.js": {
-    "ternaries": 4,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/engine/auras.js": {
@@ -80,7 +80,7 @@
     "capitalised": 1
   },
   "src/services/combatResolve.js": {
-    "ternaries": 1,
+    "ternaries": 0,
     "capitalised": 0
   },
   "src/services/dummyAi.js": {

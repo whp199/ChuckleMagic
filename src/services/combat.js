@@ -307,10 +307,15 @@ export const blockDeclarationError = (attacker, blocker, { currentBlockerIds = [
  *
  * Returns { assignments: { [attackerId]: [blockerId, …] }, logs: [string] }.
  */
-export const assignAiBlocks = ({ attackers = [], blockers = [], aiLife = 40, staticsMap = null, defendingField = null } = {}) => {
+export const assignAiBlocks = ({ attackers = [], blockers = [], defenderLife = undefined, aiLife = 40, staticsMap = null, defendingField = null } = {}) => {
   // 0.7.1 Q6 — the AI's blocker assignment reads the same legality answer the
   // player's declaration does, and now sees the same evasion. This call site is
   // the one the live report came from: it chose a 3/3 to block a 1/1 with skulk.
+  //
+  // 2C — the life read is the DEFENDING seat's (`defenderLife`), whichever
+  // seat that is; `aiLife` stays as the name the h5 family and the two-seat
+  // caller pass. No logic change: the chump/trade thresholds read one number.
+  const life = Number.isFinite(defenderLife) ? defenderLife : aiLife;
   const assignments = {};
   const logs = [];
   let available = [...blockers];
@@ -353,8 +358,8 @@ export const assignAiBlocks = ({ attackers = [], blockers = [], aiLife = 40, sta
       } else if (bToughness > aPower && bPower < aToughness) {
         if (better(2)) { best = blocker; kind = 'survival_stall'; }
       } else if (bToughness <= aPower && bPower >= aToughness) {
-        if (better(3) && (aPower >= 3 || aLifeIsLow(aiLife, 20))) { best = blocker; kind = 'trade'; }
-      } else if (!best && aLifeIsLow(aiLife, 15) && aPower >= 3) {
+        if (better(3) && (aPower >= 3 || aLifeIsLow(life, 20))) { best = blocker; kind = 'trade'; }
+      } else if (!best && aLifeIsLow(life, 15) && aPower >= 3) {
         best = blocker; kind = 'chump';
       }
     });
@@ -423,13 +428,26 @@ export const multiBlockedAttackers = (attackers = [], defenders = []) =>
  * Damage redirected to a planeswalker is correctly absent: `damageToDefender`
  * excludes it, and a walker soaking damage is not a player losing life.
  */
-export const withCombatLifeLost = (lifeLostThisTurn, { playerDamage = 0, aiDamage = 0 } = {}) => {
+export const withCombatLifeLost = (lifeLostThisTurn, { playerDamage = 0, aiDamage = 0, bySeat = null } = {}) => {
   const prev = { player: 0, ai: 0, ...(lifeLostThisTurn || {}) };
-  return {
+  return mergeBySeat({
     ...prev,
     player: (prev.player || 0) + Math.max(0, playerDamage),
     ai: (prev.ai || 0) + Math.max(0, aiDamage)
-  };
+  }, bySeat);
+};
+
+// 2C — `bySeat: { [seatId]: damage }` is the N-seat form of the two named
+// arguments, merged AFTER them: a caller may pass either or both, and a seat
+// named in both is credited twice only if it was dealt damage twice. The two
+// named arguments stay so every two-seat caller and pin is untouched.
+const mergeBySeat = (tracker, bySeat) => {
+  if (!bySeat || typeof bySeat !== 'object') return tracker;
+  const out = { ...tracker };
+  for (const [seat, amount] of Object.entries(bySeat)) {
+    out[seat] = (out[seat] || 0) + Math.max(0, Number(amount) || 0);
+  }
+  return out;
 };
 
 /**
@@ -449,13 +467,31 @@ export const withCombatLifeLost = (lifeLostThisTurn, { playerDamage = 0, aiDamag
  * applier would emit a duplicate life line per side on top of the combat ledger
  * (the 0.7.17 finding this pair inherits).
  */
-export const withCombatDamageDealt = (damageToPlayersThisTurn, { playerDamage = 0, aiDamage = 0 } = {}) => {
+export const withCombatDamageDealt = (damageToPlayersThisTurn, { playerDamage = 0, aiDamage = 0, bySeat = null } = {}) => {
   const prev = { player: 0, ai: 0, ...(damageToPlayersThisTurn || {}) };
-  return {
+  return mergeBySeat({
     ...prev,
     player: (prev.player || 0) + Math.max(0, playerDamage),
     ai: (prev.ai || 0) + Math.max(0, aiDamage)
-  };
+  }, bySeat);
+};
+
+/**
+ * 2C — does any of these creatures strike in the first-strike step? The
+ * same keyword read `resolveCombatSide` makes for itself (a granted keyword
+ * in the statics record, else the card's own), lifted out so the damage
+ * resolver can ask it ACROSS every attacking pair of a combat: the
+ * first-strike step exists for the whole combat or not at all (CR 510.4).
+ */
+export const combatHasFirstStrike = (cards, statics = null) =>
+  (cards || []).some(c => combatKeyword(c, 'first strike', statics) || combatKeyword(c, 'double strike', statics));
+
+const combatKeyword = (card, kw, statics) => {
+  if (statics) {
+    const rec = statics.get(card.instanceId);
+    if (rec && (rec.grantedKeywords || []).some(k => k.toLowerCase() === String(kw).toLowerCase())) return true;
+  }
+  return hasKeyword(card, kw);
 };
 
 /**
@@ -499,7 +535,15 @@ export const combatLifeLine = ({ label, damage = 0, gain = 0, sources = [], newL
 };
 
 export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder = null,
-  attackerSide = null, defenderSide = null, damageReplacements = null }) => {
+  attackerSide = null, defenderSide = null, damageReplacements = null,
+  // 2C (plan §6.5, §0.4 R8) — resolution ONE CR 510 damage step at a time,
+  // for a combat whose steps are separated by state-based actions (a seat
+  // eliminated by first-strike damage before regular damage). `stepFilter`
+  // ('first' | 'normal') runs only that step; `priorMarked` carries the
+  // first step's marked damage into the normal step's lethality reads, in
+  // the shape `marked` is returned. Both absent: the two steps run back to
+  // back exactly as they always have — every existing caller passes neither.
+  stepFilter = null, priorMarked = null }) => {
   const events = [];
   // CR 614.6 (0.7.19) — damage replacements (Gisela's doubling/halving,
   // Gratuitous Violence, Losheel) apply AT DEALING TIME: assignment (the
@@ -572,6 +616,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
 
   // damage marked this combat: instanceId -> { total, deathtouch }
   const marked = new Map();
+  (priorMarked || []).forEach(({ instanceId, total, deathtouch }) => {
+    if (instanceId && total > 0) marked.set(instanceId, { total, deathtouch: !!deathtouch });
+  });
   const dead = new Set();
 
   // Both dealers return the FINAL dealt amount (post-replacement), so the
@@ -665,7 +712,8 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
 
   const anyFirstStrike = [...attackers, ...defenders].some(c =>
     kwOf(c, 'first strike') || kwOf(c, 'double strike'));
-  const steps = anyFirstStrike ? ['first', 'normal'] : ['normal'];
+  const steps = (anyFirstStrike ? ['first', 'normal'] : ['normal'])
+    .filter(step => !stepFilter || step === stepFilter);
 
   for (const step of steps) {
     for (const attacker of attackers) {
@@ -785,6 +833,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     deadDefenders: defenders.filter(d => dead.has(d.instanceId)).map(d => d.instanceId),
     commanderDamage,
     walkerDamage: [...walkerDamage.entries()].map(([instanceId, amount]) => ({ instanceId, amount })),
-    playerDamageByAttacker: playerDamageHits
+    playerDamageByAttacker: playerDamageHits,
+    // 2C — what this call marked (prior marks included), for a normal step
+    // computed after the first step's state-based actions.
+    marked: [...marked.entries()].map(([instanceId, e]) => ({ instanceId, total: e.total, deathtouch: e.deathtouch }))
   };
 };

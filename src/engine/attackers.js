@@ -21,6 +21,22 @@
 // executor and the player's handlers both call this, so the two paths cannot
 // drift — before this the executor carried its own copy of the tax solve.
 //
+// THE DEFENDING PLAYER IS STORED (four-seat series, step 2C; plan §6.1–§6.2).
+// Each attacking creature attacks ONE player or planeswalker, chosen as it is
+// declared (CR 508.1b; Commander's attack-multiple-players option, 903.2), and
+// the choice is recorded on the creature as `attackingPlayer` (beside the
+// existing `attackingWalkerId`). `defenderOf` is the ONLY reader of that
+// stamp: an unstamped attacker — every two-seat save, scenario and capture
+// made before this — resolves to the sole live opponent, so nothing stored
+// needs a migration. `attackersAimedAt(state, seat)` is what a defender's
+// blockers window, the priority loop and the damage step ask.
+//
+// The attack tax is charged PER DEFENDER GROUP (CR 508.1c is per creature,
+// and Propaganda taxes creatures attacking ITS controller): the declaration
+// solves `attackTaxFor(state, defender)` once per distinct defender and
+// charges that group's attackers only. At two seats there is one group and
+// the solve is what it always was.
+//
 // Pure: reads `state`, returns a new one. React and the AI queue stay outside.
 
 import { computeStatics, attackTaxFor, attackTaxSources, hasLostAllAbilities } from './statics';
@@ -31,13 +47,17 @@ import {
 import { applyTapPlanSacrifices } from './mutations';
 import { emitEvent } from './events';
 import { isPlaneswalker } from './planeswalkers';
-import { zoneKey, asSeat } from './seats';
+import { turnOrdinal } from './phases';
+import { chooseOpponent } from './threat';
+import {
+  zoneKey, asSeat, isSeatId, seatOf, seatIsAi, isEliminated, opponentsOf, liveSeats,
+  defaultDefender, nextSeatAfter, findPermanent, seatOfPermanent, labelFor
+} from './seats';
 
 // Any seat's keys (four-seat series, step 1D); an unknown side reads the AI's,
 // the bias these helpers have always had.
 const fieldKeyFor = (side) => zoneKey(asSeat(side, 'ai'), 'Battlefield');
 const poolKeyFor = (side) => zoneKey(asSeat(side, 'ai'), 'ManaPool');
-const opponentOf = (side) => side === 'player' ? 'ai' : 'player';
 
 /**
  * The refusal shown to the player who tries to cast or activate in their own
@@ -47,33 +67,139 @@ export const DECLARE_FIRST_RULE =
   'Declare your attackers first — nobody receives priority in the declare attackers step until the declaration is made (CR 508.1). ' +
   'To crew a Vehicle or animate a land before attacking, act in the beginning of combat step: the game stops there when you control one, and a stop can be set in the priority settings.';
 
+// ---------------------------------------------------------------------------
+// Whom a creature attacks
+// ---------------------------------------------------------------------------
+
+/**
+ * Can `card` attack `seat` at all? (CR 508.1c — restrictions per defender.)
+ *
+ * True today: no "creatures can't attack you" static is parsed (only the
+ * attack TAX is, statics.js `ATTACK_TAX_RE`), and goad is not in the engine.
+ * It exists so that the one predicate every future restriction consults is
+ * already the one the declaration, the compelled-creature default, the attack
+ * modal's rows and `chooseOpponent(purpose: 'attack')`'s candidates read. A
+ * statics record may carry `cantAttackSeats: [seatId…]` — nothing writes it
+ * yet; it is the shape such a static (or goad's "can't attack its goader")
+ * will take when it lands, and the tests exercise it through a hand-built
+ * map.
+ */
+export const canAttackSeat = (card, seat, statics = null) => {
+  if (!card || !isSeatId(seat)) return false;
+  const rec = statics && typeof statics.get === 'function' ? statics.get(card.instanceId) : null;
+  if (Array.isArray(rec?.cantAttackSeats) && rec.cantAttackSeats.includes(seat)) return false;
+  return true;
+};
+
+/**
+ * The seat an attacking creature attacks (plan §6.1) — the ONLY reader of
+ * the `attackingPlayer` stamp:
+ *
+ *   1. `attackingPlayer` when stamped — kept even when that seat has since
+ *      left the game (the creature stays attacking a departed player; damage
+ *      to it is simply not dealt);
+ *   2. else the controller of `attackingWalkerId`, searched on every seat's
+ *      battlefield;
+ *   3. else the sole live opponent — where every pre-pod save, scenario and
+ *      capture lands at two seats, which is why none of them needs a stamp;
+ *   4. else (a pod with an unstamped attacker: a scenario or save error) the
+ *      next live seat after the attacker's — `defenderFallbackNote` is the
+ *      one log line a state-producing caller writes for it.
+ *
+ * Null only when nothing at all can be attacked (no other live seat).
+ */
+export const defenderOf = (state, attacker, attackerSeat) => {
+  if (!attacker) return null;
+  if (isSeatId(attacker.attackingPlayer)) return attacker.attackingPlayer;
+  if (attacker.attackingWalkerId) {
+    const seat = seatOfPermanent(state, attacker.attackingWalkerId);
+    if (seat && seat !== attackerSeat) return seat;
+  }
+  return defaultDefender(state, attackerSeat) || nextSeatAfter(state, attackerSeat);
+};
+
+/**
+ * The log line for an attacker `defenderOf` had to guess a defender for
+ * (rule 4 above), or null when it did not have to. Pure; the caller that
+ * writes state (the damage resolver) logs it once per such attacker.
+ */
+export const defenderFallbackNote = (state, attacker, attackerSeat) => {
+  if (!attacker || isSeatId(attacker.attackingPlayer)) return null;
+  if (attacker.attackingWalkerId) {
+    const seat = seatOfPermanent(state, attacker.attackingWalkerId);
+    if (seat && seat !== attackerSeat) return null;
+  }
+  if (defaultDefender(state, attackerSeat)) return null;
+  const guessed = nextSeatAfter(state, attackerSeat);
+  if (!guessed) return null;
+  return `Combat: "${attacker.name}" carries no defending player — read as attacking ${labelFor(guessed)} (scenario/save error).`;
+};
+
+/**
+ * Every attacking creature, on every live seat's battlefield, whose defender
+ * is `defenderSeat` — the creatures that seat may block (CR 509.1a) and the
+ * reason its blockers window opens. At two seats: the active player's
+ * attackers when `defenderSeat` is the other side, else none.
+ */
+export const attackersAimedAt = (state, defenderSeat) =>
+  liveSeats(state).flatMap(seat =>
+    (state?.[zoneKey(seat, 'Battlefield')] || []).filter(c => c?.attacking && defenderOf(state, c, seat) === defenderSeat));
+
+// ---------------------------------------------------------------------------
+// Proposals
+// ---------------------------------------------------------------------------
+
 /** Creatures marked to attack but not yet declared. */
 export const proposedAttackers = (state, side) =>
   (state?.[fieldKeyFor(side)] || []).filter(c => c.proposedAttack && !c.attacking);
 
+/** A planeswalker `walkerId` names on one of `seats`' battlefields, as `{ card, seat }`, or null. */
+const walkerOn = (state, walkerId, seats) => {
+  if (!walkerId) return null;
+  const hit = findPermanent(state, walkerId);
+  if (!hit || !isPlaneswalker(hit.card) || !seats.includes(hit.seat)) return null;
+  return hit;
+};
+
 /**
  * Mark or unmark one creature as a proposed attacker. No tap, no tax, no
  * trigger — those belong to `declareAttackers`. `walkerId` records what it
- * will attack when the defender controls a planeswalker (CR 508.1c).
+ * will attack when the defender controls a planeswalker (CR 508.1c), and
+ * `defender` the seat it will attack when there is more than one to choose
+ * from (§6.4: the modal's answer); either may be passed positionally or as
+ * `{ walkerId, defender }`. The mark is stored as `proposedWalkerId` /
+ * `proposedDefender` and consumed by the declaration.
  */
-export const toggleProposedAttacker = (state, side, cardId, walkerId = undefined) => {
+export const toggleProposedAttacker = (state, side, cardId, walkerIdOrTarget = undefined, defender = undefined) => {
+  const target = walkerIdOrTarget && typeof walkerIdOrTarget === 'object'
+    ? walkerIdOrTarget
+    : { walkerId: walkerIdOrTarget, defender };
   const fieldKey = fieldKeyFor(side);
   const card = (state[fieldKey] || []).find(c => c.instanceId === cardId);
   if (!card) return state;
   const marking = !card.proposedAttack;
-  const defenderField = state[fieldKeyFor(opponentOf(side))] || [];
-  const walkerName = marking && walkerId
-    ? defenderField.find(c => c.instanceId === walkerId)?.name || null
-    : null;
+  const opponents = opponentsOf(state, side);
+  const walker = marking ? walkerOn(state, target.walkerId, opponents) : null;
+  const walkerName = walker ? walker.card.name : null;
+  const wantedDefender = marking && isSeatId(target.defender) ? target.defender : undefined;
+  // The seat suffix only when there is a choice to record — never at two seats.
+  const aimed = walkerName
+    ? ` "${walkerName}"`
+    : (wantedDefender && opponents.length > 1 ? ` ${labelFor(wantedDefender)}` : '');
   return {
     ...state,
     [fieldKey]: state[fieldKey].map(c => c.instanceId === cardId
-      ? { ...c, proposedAttack: marking, proposedWalkerId: marking ? (walkerId || undefined) : undefined }
+      ? {
+        ...c,
+        proposedAttack: marking,
+        proposedWalkerId: marking ? (target.walkerId || undefined) : undefined,
+        proposedDefender: wantedDefender
+      }
       : c),
     logHistory: [...state.logHistory,
       marking
-        ? `Combat: ${side.toUpperCase()} marks "${card.name}" to attack${walkerName ? ` "${walkerName}"` : ''}.`
-        : `Combat: ${side.toUpperCase()} unmarks "${card.name}".`]
+        ? `Combat: ${labelFor(side)} marks "${card.name}" to attack${aimed}.`
+        : `Combat: ${labelFor(side)} unmarks "${card.name}".`]
   };
 };
 
@@ -84,8 +210,8 @@ export const clearProposedAttackers = (state, side) => {
   return {
     ...state,
     [fieldKey]: state[fieldKey].map(c => c.proposedAttack
-      ? { ...c, proposedAttack: false, proposedWalkerId: undefined } : c),
-    logHistory: [...state.logHistory, `Combat: ${side.toUpperCase()} clears the marked attackers.`]
+      ? { ...c, proposedAttack: false, proposedWalkerId: undefined, proposedDefender: undefined } : c),
+    logHistory: [...state.logHistory, `Combat: ${labelFor(side)} clears the marked attackers.`]
   };
 };
 
@@ -97,35 +223,67 @@ export const clearProposedAttackers = (state, side) => {
 export const viableAttackers = (state, side, staticsMap = computeStatics(state)) =>
   (state?.[fieldKeyFor(side)] || []).filter(c => !c.attacking && canDeclareAttacker(c, staticsMap).ok);
 
+// ---------------------------------------------------------------------------
+// The declaration
+// ---------------------------------------------------------------------------
+
 /**
- * Declare `entries` ([{ cardId, walkerId }]) as attackers for `side`, as one
- * turn-based action. Returns { state, declared, refused, fired }:
+ * Declare `entries` ([{ cardId, walkerId?, defender? }]) as attackers for
+ * `side`, as one turn-based action. Returns { state, declared, refused, fired }:
  *
  *   declared — the cards now attacking, in declaration order
  *   refused  — [{ card, reason }] for entries that could not be declared
- *              (not a creature, tapped, summoning sick, defender, or an attack
- *              tax nobody can pay). Nothing is charged for a refused entry.
+ *              (not a creature, tapped, summoning sick, defender, no defender
+ *              named where one had to be, or an attack tax nobody can pay).
+ *              Nothing is charged for a refused entry.
  *   fired    — registry-known cards whose attack triggers applied inline
  *              (callers toast these); stacked triggers ride on state.stack.
  *
- * The attack tax (Propaganda, Ghostly Prison) is solved per attacker, from
- * sources that are not themselves about to attack, non-creature sources
- * first; `solveCtxFor(state)` supplies the player's solver context (Treasure
- * self-sacrifice and the like), and the AI's default is the plain board.
+ * WHOM EACH ENTRY ATTACKS (plan §6.2), in this order: `defender` when given
+ * (or the card's own `proposedDefender`) — it must be a live opponent the
+ * creature can attack, else the entry is refused with the reason; else the
+ * controller of `walkerId`, searched on every live opponent's battlefield;
+ * else the sole live opponent; else — two or more live opponents and neither
+ * named — REFUSED: `"X" — declare whom it attacks (AI2, AI3).` The creature is
+ * stamped `attacking`, `attackingPlayer` and `attackingWalkerId` (CR 508.1b:
+ * the choice is recorded at declaration).
+ *
+ * "Attacks each combat if able" creatures (0.8.0 S11, CR 508.1d) are part of
+ * the declaration whether or not they were named, and attack a seat they CAN
+ * attack (`canAttackSeat`): an AI seat's pick is `chooseOpponent`'s, the
+ * human's is `opts.defaultDefender` when attackable, else the first attackable
+ * seat in turn order (with a log line), and only when no seat is attackable is
+ * the creature refused. With one attackable seat nothing is chosen or logged.
+ *
+ * The attack tax (Propaganda, Ghostly Prison) is solved per DEFENDER GROUP —
+ * `attackTaxFor(state, defender)` once per distinct defender, charged to that
+ * group's attackers only — from sources that are not themselves about to
+ * attack, non-creature sources first; `solveCtxFor(state)` supplies the
+ * player's solver context (Treasure self-sacrifice and the like), and the AI's
+ * default is the plain board.
  *
  * Attack events fire AFTER every attacker is marked and tapped, in order,
- * each carrying `batchIndex`/`batchSize` so a "whenever one or more creatures
- * attack" listener fires once for the whole declaration (events.js).
+ * each carrying `defender` and `walkerId` (what "attacks you" observers and
+ * "defending player" abilities read) and `batchIndex`/`batchSize` so a
+ * "whenever one or more creatures attack" listener fires once for the whole
+ * declaration (events.js). Every attacked seat's record gains
+ * `lastAttackedBy: { seat, turn }` for the practice actor's grudge knob.
+ *
+ * The log names the defender per creature (` → attacking AI2`) ONLY when the
+ * declaring seat has more than one live opponent: at two seats the line is
+ * byte-identical to what it was.
  *
  * `sandbox` skips legality and the tax, as the old per-card path did.
+ * `staticsMap` is the statics map to read (legality, vigilance, restrictions),
+ * computed here when absent.
  */
-export const declareAttackers = (state, side, entries, { tokensData = {}, solveCtxFor = null, sandbox = false } = {}) => {
+export const declareAttackers = (state, side, entries, { tokensData = {}, solveCtxFor = null, sandbox = false, defaultDefender: declaredDefault = undefined, staticsMap = null } = {}) => {
   const fieldKey = fieldKeyFor(side);
   const poolKey = poolKeyFor(side);
-  const defender = opponentOf(side);
-  const label = side.toUpperCase();
-  const statics = computeStatics(state);
-  const defenderField = state[fieldKeyFor(defender)] || [];
+  const label = labelFor(side);
+  const statics = staticsMap || computeStatics(state);
+  const opponents = opponentsOf(state, side);
+  const multi = opponents.length > 1;
   const wanted = [];
   const seen = new Set();
   (entries || []).forEach(e => {
@@ -133,31 +291,90 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     seen.add(e.cardId);
     wanted.push(e);
   });
-  // 0.8.0 S11 — "attacks each combat if able" (CR 508.1d): an able creature
-  // with that text is part of the declaration whether or not it was named,
-  // for either seat. Not in sandbox, and not once it has lost its abilities.
-  const compelled = sandbox ? [] : (state[fieldKey] || []).filter(c =>
-    !c.attacking && !seen.has(c.instanceId) && mustAttackEachCombat(c) &&
-    !hasLostAllAbilities(statics, c) && canDeclareAttacker(c, statics).ok);
-  compelled.forEach(c => { seen.add(c.instanceId); wanted.push({ cardId: c.instanceId }); });
-
-  // Proposals are consumed whether or not they were in `entries`: the
-  // declaration is the whole answer for this combat.
-  let field = (state[fieldKey] || []).map(c => c.proposedAttack
-    ? { ...c, proposedAttack: false, proposedWalkerId: undefined } : c);
-  let pool = state[poolKey] || {};
-  let working = { ...state, [fieldKey]: field };
   const logs = [];
   const declared = [];
   const refused = [];
 
-  const tax = sandbox ? 0 : attackTaxFor(state, defender);
-  const taxNames = tax > 0
-    ? attackTaxSources(state, defender).map(c => `"${c.name}"`).join(', ')
-    : '';
+  // 0.8.0 S11 — "attacks each combat if able" (CR 508.1d): an able creature
+  // with that text is part of the declaration whether or not it was named,
+  // for either seat. Not in sandbox, and not once it has lost its abilities.
+  // Requirements are obeyed as a whole: it attacks a seat it CAN attack.
+  const compelled = sandbox ? [] : (state[fieldKey] || []).filter(c =>
+    !c.attacking && !seen.has(c.instanceId) && mustAttackEachCombat(c) &&
+    !hasLostAllAbilities(statics, c) && canDeclareAttacker(c, statics).ok);
+  compelled.forEach(c => {
+    seen.add(c.instanceId);
+    const candidates = opponents.filter(s => canAttackSeat(c, s, statics));
+    let defender = null;
+    if (candidates.length === 1) {
+      defender = candidates[0];
+    } else if (candidates.length > 1) {
+      if (seatIsAi(state, side)) {
+        defender = chooseOpponent(state, side, { purpose: 'attack', candidates, attacker: c, staticsMap: statics });
+      } else if (isSeatId(declaredDefault) && candidates.includes(declaredDefault)) {
+        defender = declaredDefault;
+      } else {
+        defender = candidates[0];
+        logs.push(`Combat: "${c.name}" attacks each combat if able — it attacks ${labelFor(defender)}.`);
+      }
+    }
+    if (!defender) {
+      refused.push({ card: c, reason: `"${c.name}" attacks each combat if able but can attack none of ${opponents.map(labelFor).join(', ') || 'the table'}.` });
+      return;
+    }
+    wanted.push({ cardId: c.instanceId, defender });
+  });
+
+  // Proposals are consumed whether or not they were in `entries`: the
+  // declaration is the whole answer for this combat. The card's own
+  // `proposedDefender` is read below before the mark is cleared.
+  const marks = new Map((state[fieldKey] || []).filter(c => c.proposedAttack).map(c => [c.instanceId, c.proposedDefender]));
+  let field = (state[fieldKey] || []).map(c => c.proposedAttack
+    ? { ...c, proposedAttack: false, proposedWalkerId: undefined, proposedDefender: undefined } : c);
+  let pool = state[poolKey] || {};
+  let working = { ...state, [fieldKey]: field };
+
+  /** Whom `card` attacks for `entry`: `{ defender, walker }` or `{ reason }`. */
+  const resolveTarget = (card, entry) => {
+    const named = isSeatId(entry.defender) ? entry.defender
+      : (isSeatId(marks.get(card.instanceId)) ? marks.get(card.instanceId) : null);
+    if (named) {
+      if (!opponents.includes(named)) {
+        return { reason: `"${card.name}" can't attack ${labelFor(named)} — ${isEliminated(state, named) ? 'that player has left the game' : 'not an opponent at this table'}.` };
+      }
+      if (!canAttackSeat(card, named, statics)) return { reason: `"${card.name}" can't attack ${labelFor(named)}.` };
+      const walker = walkerOn(state, entry.walkerId, [named]);
+      return { defender: named, walker: walker ? walker.card : null };
+    }
+    const walker = walkerOn(state, entry.walkerId, opponents);
+    if (walker) {
+      if (!canAttackSeat(card, walker.seat, statics)) return { reason: `"${card.name}" can't attack ${labelFor(walker.seat)}.` };
+      return { defender: walker.seat, walker: walker.card };
+    }
+    const sole = defaultDefender(state, side);
+    if (sole) {
+      if (!canAttackSeat(card, sole, statics)) return { reason: `"${card.name}" can't attack ${labelFor(sole)}.` };
+      return { defender: sole, walker: null };
+    }
+    return { reason: `"${card.name}" — declare whom it attacks (${opponents.map(labelFor).join(', ')}).` };
+  };
+
+  // The tax per defender GROUP: solved once per distinct defender (§0.4 R9).
+  const taxes = new Map();
+  const taxFor = (defender) => {
+    if (!taxes.has(defender)) {
+      const tax = sandbox ? 0 : attackTaxFor(state, defender);
+      taxes.set(defender, {
+        tax,
+        taxNames: tax > 0 ? attackTaxSources(state, defender).map(c => `"${c.name}"`).join(', ') : ''
+      });
+    }
+    return taxes.get(defender);
+  };
   const attackerIds = new Set(wanted.map(e => e.cardId));
 
-  wanted.forEach(({ cardId, walkerId }) => {
+  wanted.forEach((entry) => {
+    const { cardId } = entry;
     const card = field.find(c => c.instanceId === cardId);
     if (!card || card.attacking) return;
     if (!sandbox) {
@@ -167,7 +384,14 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         return;
       }
     }
+    const target = resolveTarget(card, entry);
+    if (target.reason) {
+      refused.push({ card, reason: target.reason });
+      return;
+    }
+    const { defender, walker } = target;
 
+    const { tax, taxNames } = taxFor(defender);
     if (tax > 0) {
       const cost = parseManaCost(`{${tax}}`);
       // The attackers themselves are about to tap; none may pay for its own
@@ -209,9 +433,6 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       pool = working[poolKey];
     }
 
-    const walker = walkerId
-      ? defenderField.find(c => c.instanceId === walkerId && isPlaneswalker(c)) || null
-      : null;
     // Vigilance through statics: the creature an Equipment just granted it
     // to stays untapped too.
     const vigilance = hasKeywordWithStatics(card, 'vigilance', statics);
@@ -219,21 +440,25 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       ? {
         ...c,
         attacking: true,
+        attackingPlayer: defender,
         attackingWalkerId: walker ? walker.instanceId : undefined,
         tapped: vigilance ? c.tapped : true,
         blocking: null,
         blockedBy: [],
         proposedAttack: false,
-        proposedWalkerId: undefined
+        proposedWalkerId: undefined,
+        proposedDefender: undefined
       }
       : c);
-    declared.push({ card: field.find(c => c.instanceId === cardId), walker });
+    declared.push({ card: field.find(c => c.instanceId === cardId), walker, defender });
   });
 
   refused.forEach(r => logs.push(`Combat: ${r.reason}`));
   logs.push(declared.length > 0
-    ? `Combat: ${label} declares attackers: ${declared.map(d =>
-      `"${d.card.name}"${d.walker ? ` → attacking "${d.walker.name}"` : ''}`).join(', ')}.`
+    ? `Combat: ${label} declares attackers: ${declared.map(d => {
+      if (d.walker) return `"${d.card.name}" → attacking "${d.walker.name}"${multi ? ` (${labelFor(d.defender)})` : ''}`;
+      return `"${d.card.name}"${multi ? ` → attacking ${labelFor(d.defender)}` : ''}`;
+    }).join(', ')}.`
     : `Combat: ${label} declares no attackers.`);
 
   let next = {
@@ -244,13 +469,28 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     logHistory: [...(state.logHistory || []), ...logs]
   };
 
+  // Who attacked whom, for the grudge knob (threat.js): one record per
+  // attacked seat, on the seat map (a fresh object — DEFAULT_SEATS is frozen).
+  if (declared.length > 0) {
+    const turn = turnOrdinal(state);
+    const seats = { ...(state.seats || {}) };
+    new Set(declared.map(d => d.defender)).forEach(defender => {
+      seats[defender] = { ...seatOf(state, defender), lastAttackedBy: { seat: side, turn } };
+    });
+    next = { ...next, seats };
+  }
+
   // CR 508.2 — the triggers, after the whole declaration and in its order.
   const fired = [];
-  declared.forEach(({ card }, i) => {
+  declared.forEach(({ card, defender }, i) => {
     const attacker = (next[fieldKey] || []).find(c => c.instanceId === card.instanceId);
     if (!attacker) return;
     const res = emitEvent(next,
-      { type: 'attack', controller: side, subject: attacker, batchIndex: i, batchSize: declared.length },
+      {
+        type: 'attack', controller: side, subject: attacker,
+        defender, walkerId: attacker.attackingWalkerId || null,
+        batchIndex: i, batchSize: declared.length
+      },
       { tokensData });
     next = res.state;
     fired.push(...res.fired);

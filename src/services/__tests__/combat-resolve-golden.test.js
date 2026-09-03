@@ -240,7 +240,13 @@ describe('2C — the extracted resolver reproduces the inline damage step', () =
     it(`${name}: life, commander damage, the dead and the ledger deep-equal the old formula`, () => {
       const old = oldInlineResolve(before, damageOrder);
       const res = resolveCombatDamage(before, { damageOrder });
-      const after = res.state;
+      // At two seats the combat is ONE batch — first strike and regular
+      // damage back to back inside resolveCombatSide, as the inline block ran
+      // them — and nothing is left to compute after state-based actions.
+      expect(res.steps).toHaveLength(1);
+      expect(res.next).toBeNull();
+      expect(res.steps[0].final).toBe(true);
+      const after = res.steps[0].state;
 
       expect(after.playerLife).toBe(old.state.playerLife);
       expect(after.aiLife).toBe(old.state.aiLife);
@@ -255,7 +261,7 @@ describe('2C — the extracted resolver reproduces the inline damage step', () =
   });
 
   it('the combats exercise what they say they do', () => {
-    const by = Object.fromEntries(COMBATS.map(c => [c.name, resolveCombatDamage(c.state, { damageOrder: c.damageOrder || null }).state]));
+    const by = Object.fromEntries(COMBATS.map(c => [c.name, resolveCombatDamage(c.state, { damageOrder: c.damageOrder || null }).steps[0].state]));
     expect(by['unblocked'].aiLife).toBe(38);
     expect(by['single block'].aiGraveyard.map(c => c.name)).toEqual(['Bear']);
     // The order named the Rat first: it dies, the Wall soaks the rest.

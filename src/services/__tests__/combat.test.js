@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveCombatSide, combatLifeLine, withCombatLifeLost } from '../combat';
+import { resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamageDealt, assignAiBlocks } from '../combat';
 import { fireTriggers, getExtraLandAllowance, hasRegisteredTrigger } from '../triggers';
 
 let nextId = 0;
@@ -391,5 +391,67 @@ describe('trigger registry', () => {
     expect(token).toMatchObject({ name: 'Elf Warrior', amount: 4, controller: 'player' });
     // No damage, no tokens
     expect(fireTriggers('combatDamageToPlayer', { battlefield: [lathril], controller: 'player', card: lathril, damage: 0 })).toHaveLength(0);
+  });
+});
+
+// 2C — the two trackers take a `bySeat` map beside the two named arguments,
+// the AI's block assignment reads the DEFENDING seat's life under either name,
+// and `resolveCombatSide` can run one CR 510 step at a time with the first
+// step's marks carried into the second — with nothing passed, exactly the
+// two-step run it always made.
+describe('2C — the N-seat forms', () => {
+  const c = (id, side, power, toughness, over = {}) => ({
+    instanceId: id, owner: side, name: id, typeLine: 'Creature — Bear', keywords: [],
+    power: String(power), toughness: String(toughness), counters: 0, tapped: false, ...over
+  });
+
+  it('withCombatLifeLost / withCombatDamageDealt merge bySeat after the named arguments', () => {
+    expect(withCombatLifeLost({ player: 0, ai: 0 }, { bySeat: { ai2: 4, ai3: 0 } })).toEqual({ player: 0, ai: 0, ai2: 4, ai3: 0 });
+    expect(withCombatLifeLost({ player: 1, ai: 2, ai2: 3 }, { aiDamage: 1, bySeat: { ai: 2, ai2: 5, player: -3 } }))
+      .toEqual({ player: 1, ai: 5, ai2: 8 });
+    expect(withCombatDamageDealt(undefined, { bySeat: { ai3: 7 } })).toEqual({ player: 0, ai: 0, ai3: 7 });
+    // The two-seat call is untouched by the new argument.
+    expect(withCombatLifeLost({ player: 0, ai: 0 }, { playerDamage: 11, aiDamage: 3 })).toEqual({ player: 11, ai: 3 });
+    expect(withCombatLifeLost({ player: 0, ai: 0 }, { bySeat: { player: 11, ai: 3 } })).toEqual({ player: 11, ai: 3 });
+  });
+
+  it('assignAiBlocks reads defenderLife, with aiLife as the alias the two-seat caller passes', () => {
+    // A 3/3 attacker and a 1/1 blocker: a chump only when the defender is at 15 or below.
+    const attacker = c('a', 'player', 3, 3, { attacking: true });
+    const chump = c('b', 'ai', 1, 1);
+    expect(assignAiBlocks({ attackers: [attacker], blockers: [chump], aiLife: 20 }).assignments).toEqual({});
+    expect(assignAiBlocks({ attackers: [attacker], blockers: [chump], aiLife: 12 }).assignments).toEqual({ a: ['b'] });
+    expect(assignAiBlocks({ attackers: [attacker], blockers: [chump], defenderLife: 12 }).assignments).toEqual({ a: ['b'] });
+    expect(assignAiBlocks({ attackers: [attacker], blockers: [chump], defenderLife: 20, aiLife: 12 }).assignments).toEqual({});
+  });
+
+  it('resolveCombatSide: the first step, then the normal step with the marks carried, equals the two-step run', () => {
+    // A double striker into a 2/2 (one mark per step kills it), a first
+    // striker into a 3/3 it cannot kill, and an unblocked regular attacker.
+    const ds = c('ds', 'player', 1, 1, { attacking: true, keywords: ['Double strike'], blockedBy: ['bear'] });
+    const fs = c('fs', 'player', 2, 2, { attacking: true, keywords: ['First strike'], blockedBy: ['brute'] });
+    const plain = c('plain', 'player', 2, 2, { attacking: true, blockedBy: [] });
+    const bear = c('bear', 'ai', 2, 2, { blocking: 'ds' });
+    const brute = c('brute', 'ai', 3, 3, { blocking: 'fs' });
+    const args = { attackers: [ds, fs, plain], defenders: [bear, brute], statics: null, attackerSide: 'player', defenderSide: 'ai' };
+
+    const whole = resolveCombatSide(args);
+    const first = resolveCombatSide({ ...args, stepFilter: 'first' });
+    expect(first.damageToDefender).toBe(0);
+    expect(first.deadDefenders).toEqual([]);
+    expect(first.marked).toEqual([{ instanceId: 'bear', total: 1, deathtouch: false }, { instanceId: 'brute', total: 2, deathtouch: false }]);
+    const normal = resolveCombatSide({ ...args, stepFilter: 'normal', priorMarked: first.marked });
+    expect(normal.damageToDefender).toBe(2);
+    expect([...first.deadDefenders, ...normal.deadDefenders]).toEqual(whole.deadDefenders);
+    expect([...first.deadAttackers, ...normal.deadAttackers]).toEqual(whole.deadAttackers);
+    expect(first.damageToDefender + normal.damageToDefender).toBe(whole.damageToDefender);
+    expect([...first.events, ...normal.events]).toEqual(whole.events);
+    // Without the carried marks the Bear would survive its second point.
+    const forgetful = resolveCombatSide({ ...args, stepFilter: 'normal' });
+    expect(forgetful.deadDefenders).toEqual([]);
+    // A 'first' filter on a combat with no first strikers does nothing at all.
+    const none = resolveCombatSide({ ...args, attackers: [plain], defenders: [], stepFilter: 'first' });
+    expect(none.events).toEqual([]);
+    expect(none.damageToDefender).toBe(0);
   });
 });
