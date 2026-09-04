@@ -100,6 +100,17 @@ and asserts the plan's §11.4 criteria.
   inline by the AI's policy (the lower mana value to its hand) where the
   auto-answer used to take option 0 — the plan's "kind picks the arm" rule;
   a human decider is asked exactly as before.
+- **(Added 2026-09-04, the wave-4 verification of `98a8816`: this list said
+  the search split was the one such change and it was not.)** Combustible
+  Gearhulk's punisher moved the same way and in the same one configuration.
+  The rung forks on the FACING seat's kind (`seatIsHuman`) where 0.9.0 read
+  `opponent === 'player'`, so with the chair AI-played the `chooseOne` no
+  longer opens for it and the auto-answer no longer takes option 0 ("let the
+  controller draw"); the chair now applies the rung's own policy, which
+  declines the draw above 9 life. A human chair is asked exactly as before,
+  Combustible lives only in the `osgir` preset, and the two-AI drive plays
+  elves and lands — so no driven log moves. Pinned in
+  `seats-resolution-opponents.test.js`.
 
 None of these touch the six existing deterministic scenarios: their logs
 are byte-identical to the 0.9.0 baseline, and the DOM captures differ only

@@ -71,12 +71,27 @@
 //     not in `drive-scenario.list`, so the deterministic log diff is
 //     unchanged; driven by hand with the chair AI-played, its hand receives
 //     Bloodgift Demon (5) where it received Archon of Cruelty (8). Pinned.
+//   · Combustible Gearhulk's punisher likewise: the FACING seat's kind picks
+//     its arm (`seatIsHuman(state, opponent)`, where 0.9.0 read
+//     `opponent === 'player'`). The same one two-seat game is affected — the
+//     AI-vs-AI harness with the player chair AI-played: the chooseOne used to
+//     open for that chair and the auto-answer took option 0 (LET THE
+//     CONTROLLER DRAW); it now decides by policy, which declines the draw
+//     above 9 life. A human chair is asked exactly as before. Combustible
+//     lives only in the `osgir` preset and the two-AI drive plays elves and
+//     lands, so no driven log moves. Pinned below. (Recorded in wave 4: the
+//     3E pass that certified this list complete had missed it.)
 //   · An answer to a `choosePlayer` that names a seat which LEFT while the
 //     choice was open is not honoured and never falls to the policy for the
 //     human: the choice is made again over the live candidates (re-parked
 //     at two or more, the sole one taken, none refusing / applying the
 //     batch's rest), and `dropRequestsFor` prunes the departed seat from
-//     `among` the moment it leaves (§0.4 R14).
+//     `among` the moment it leaves (§0.4 R14). ALL THREE arms obey it —
+//     the rung's, the applier's and Forbidden Orchard's (the third was
+//     fixed in wave 4; it policy-picked for the human). The reason line
+//     reads LIVENESS: a departed seat "has left the game", a live seat that
+//     was merely never a candidate "is no longer a legal choice"
+//     (`staleAnswerReason`, seats.js).
 //   · A resolver re-entered while the SAME item's `choosePlayer` is open (a
 //     loop that does not park on the slot) decides and consumes nothing —
 //     the parked state comes back unchanged; another item's open choice
@@ -113,7 +128,7 @@ import { attachAuraOnResolve, enchantAudience } from '../auras';
 import { emitEvent } from '../events';
 import { compileAbilities } from '../abilities';
 import { turnOrdinal } from '../phases';
-import { DEFAULT_SEATS, parseZoneKey } from '../seats';
+import { DEFAULT_SEATS, parseZoneKey, staleAnswerReason } from '../seats';
 // The two shared fixtures of the wave (3C's and 3D's, copied verbatim).
 import { aimSeatsCases } from './aim-seats.fixture';
 import { CHOOSE_PLAYER_MUTATION, choosePlayerState, choosePlayerRequestOf } from './choose-player.fixture';
@@ -445,6 +460,45 @@ describe('3E — Oildeep and Combustible Gearhulk: the facing seat is chosen, th
       'Let AI2 draw 3 cards',
       'AI2 mills 3; you lose life equal to their total mana value'
     ]);
+  });
+
+  // The recorded two-seat deviation, pinned (wave 4). The facing seat's KIND
+  // picks its arm; only the AI-vs-AI harness's AI-played `player` chair moves.
+  it("Combustible's facing seat decides by KIND: an AI-played `player` chair takes the policy where the human is asked", () => {
+    const aiChairs = twoSeatState({
+      seats: { player: { kind: 'ai', personaId: 'jace' }, ai: { kind: 'ai', personaId: 'liliana' } },
+      turnOrder: ['player', 'ai'], aiLibrary: filler('ai', 3)
+    });
+    const res = resolve(aiChairs, trigger(combustible('ai'), 'ai', 'etb'));
+    expect(res.requests).toBeUndefined();
+    expect(log(res)).toMatch(/\[Trigger\] "Combustible Gearhulk": PLAYER declines the draw — you mill 3 and lose life equal to their total mana value\./);
+    expect(res.state.aiGraveyard).toHaveLength(3);
+    expect(res.state.playerLife).toBe(34);   // the three fillers' mana values: 1 + 2 + 3
+    // The REGRESSION: the same two seats with a human chair are asked exactly
+    // as they were at 0.9.0 — the request, its labels and its option batches.
+    const human = resolve(seatedTwoState({ aiLibrary: filler('ai', 3) }), trigger(combustible('ai'), 'ai', 'etb'));
+    expect(human.state).toBeUndefined();
+    expect(human.requests[0]).toMatchObject({ type: 'chooseOne', who: 'player', min: 1, max: 1, sourceCardName: 'Combustible Gearhulk' });
+    expect(human.requests[0].labels).toEqual(['Let the AI draw 3 cards', 'The AI mills 3; you lose life equal to their total mana value']);
+    expect(human.requests[0].optionMutations).toEqual([
+      [{ type: 'DRAW_CARDS', controller: 'ai', amount: 3 }],
+      [{ type: 'MILL', controller: 'ai', amount: 3 }, { type: 'CHANGE_LIFE', target: 'player', amount: -6 }]
+    ]);
+  });
+
+  it('a pod `player` chair an AI plays faces it inline; a human one is still asked', () => {
+    const podSeats = {
+      player: { kind: 'ai', personaId: 'nissa' }, ai: { kind: 'ai', personaId: 'jace' },
+      ai2: { kind: 'ai', personaId: 'liliana' }, ai3: { kind: 'ai', personaId: 'chandra' }
+    };
+    const lives = { playerLife: 5, aiLife: 30, ai3Life: 30, ai2Library: filler('ai2', 3) };
+    const played = resolve(fourSeatState({ seats: podSeats, ...lives }), trigger(combustible('ai2'), 'ai2', 'etb'));
+    expect(played.requests).toBeUndefined();
+    expect(log(played)).toMatch(/PLAYER allows the draw/);
+    expect(played.state.ai2Hand).toHaveLength(3);
+    expect(played.state.playerLife).toBe(5);
+    const seated = resolve(fourSeatState(lives), trigger(combustible('ai2'), 'ai2', 'etb'));
+    expect(seated.requests[0]).toMatchObject({ type: 'chooseOne', who: 'player' });
   });
 
   it('two seats: Oildeep\'s request and Combustible\'s labels are today\'s', () => {
@@ -879,6 +933,53 @@ describe('3E — Forbidden Orchard: the Spirit goes where the payer chooses', ()
     expect(s.pendingPlayerChoice).toBeUndefined();
     expect(s.aiBattlefield).toHaveLength(1);
     expect(s.logHistory[0]).toBe('[Mana] "Forbidden Orchard": AI creates a Spirit Token.');
+  });
+
+  // Wave-4 fix — the THIRD stale-answer arm. It used to policy-pick for the
+  // human, which the 3E commit's own blanket rule ("never falls to the policy
+  // for the human") and §0.4 R14 both forbid; it now behaves as the rung's
+  // and the applier's arms do.
+  it('a stale answer re-parks the human over the LIVE candidates — never the policy', () => {
+    const s = applyTapPlanSacrifices(fourSeatState(), plan('player'), 'player', {});
+    const gone = withEliminated(s, 'ai3');
+    const again = resumeRequest(gone, gone.pendingPlayerChoice, 'ai3', {});
+    expect(again.request).toBeNull();
+    expect(again.state.pendingPlayerChoice).toEqual({ ...gone.pendingPlayerChoice, among: ['ai', 'ai2'] });
+    expect(SEATS.every(seat => again.state[`${seat}Battlefield`].length === 0)).toBe(true);
+    expect(again.state.logHistory).toContain('[Mana] "Forbidden Orchard": AI3 has left the game — PLAYER chooses again.');
+    // The second answer is honoured, once.
+    const done = resumeRequest(again.state, again.state.pendingPlayerChoice, 'ai', {});
+    expect(done.state.pendingPlayerChoice).toBeNull();
+    expect(done.state.aiBattlefield).toHaveLength(1);
+    expect(done.state.ai2Battlefield).toEqual([]);
+  });
+
+  it('a LIVE seat that was never a candidate is not announced as a departure', () => {
+    const s = applyTapPlanSacrifices(fourSeatState(), plan('player'), 'player', {});
+    const wrong = resumeRequest(s, s.pendingPlayerChoice, 'player', {});
+    expect(wrong.state.pendingPlayerChoice.among).toEqual(['ai', 'ai2', 'ai3']);
+    expect(wrong.state.logHistory).toContain('[Mana] "Forbidden Orchard": PLAYER is no longer a legal choice — PLAYER chooses again.');
+    expect(SEATS.every(seat => wrong.state[`${seat}Battlefield`].length === 0)).toBe(true);
+  });
+
+  it('one live candidate is taken with a line; none creates nothing; an AI payer still decides by policy', () => {
+    const s = applyTapPlanSacrifices(fourSeatState(), plan('player'), 'player', {});
+    const one = withEliminated(withEliminated(s, 'ai3'), 'ai2');
+    const r1 = resumeRequest(one, one.pendingPlayerChoice, 'ai3', {});
+    expect(r1.state.pendingPlayerChoice).toBeNull();
+    expect(r1.state.aiBattlefield).toHaveLength(1);
+    expect(r1.state.logHistory).toContain('[Mana] "Forbidden Orchard": AI3 has left the game — AI is the only opponent left.');
+    const none = ['ai', 'ai2', 'ai3'].reduce((st, seat) => withEliminated(st, seat), s);
+    const r0 = resumeRequest(none, none.pendingPlayerChoice, 'ai3', {});
+    expect(r0.state.pendingPlayerChoice).toBeNull();
+    expect(SEATS.every(seat => r0.state[`${seat}Battlefield`].length === 0)).toBe(true);
+    expect(r0.state.logHistory).toContain('[Mana] "Forbidden Orchard": AI3 has left the game — no opponent is left to create the token; nothing is created.');
+    // An AI payer never parks, so its stale answer must never re-park either.
+    const aiRequest = { ...s.pendingPlayerChoice, who: 'ai2', controller: 'ai2', audience: 'ai2', among: ['ai3', 'player', 'ai'] };
+    const byAi = resumeRequest(fourSeatState({ playerLife: 3 }), aiRequest, null, {});
+    expect(byAi.state.pendingPlayerChoice).toBeFalsy();
+    expect(byAi.state.playerBattlefield).toHaveLength(1);   // `damage`: the lowest life
+    expect(byAi.state.logHistory).toContain('[Mana] "Forbidden Orchard": no player was chosen — AI2 chooses PLAYER.');
   });
 });
 
@@ -1649,6 +1750,35 @@ describe('3E — an answer naming a seat that LEFT while the choice was open is 
     expect(a0.logHistory).toContain('"Test Drain": no player was chosen — there is no legal player to choose; the effect does nothing.');
   });
 
+  // Wave-4 fix — the reason line reads LIVENESS, not candidacy. Every arm
+  // used to announce that a seat "has left the game" whenever the answer was
+  // merely not a candidate: answering a parked Gonti with the live `player`
+  // wrote a departure about a seat sitting at 40 life. `resumeRequest` is a
+  // public engine entry point (the scenario harness and these tests call it
+  // directly), even though Tabletop's `handlePlayerChoice` clamps to `among`.
+  it('a LIVE seat that was never a candidate is "no longer a legal choice", not a departure', () => {
+    const parked = parkGonti();
+    expect(parked.seats.player.eliminated).toBeUndefined();
+    const again = resumeRequest(parked, parked.pendingPlayerChoice, 'player', {});
+    expect(log(again)).toMatch(/\[Request\] "Gonti, Lord of Luxury": PLAYER is no longer a legal choice — the choice is open again\./);
+    expect(log(again)).not.toMatch(/PLAYER has left the game/);
+    expect(again.state.pendingPlayerChoice.among).toEqual(['ai', 'ai2', 'ai3']);
+    expect(again.state.stack[0].chosenSeat).toBeUndefined();
+    // The applier's arm says the same thing about the same answer.
+    const applier = parkApplier();
+    const app = resumeRequest(applier, applier.pendingPlayerChoice, 'player', {});
+    expect(app.state.logHistory).toContain('[Request] "Test Drain": PLAYER is no longer a legal choice — PLAYER chooses again.');
+    expect(app.state.playerLife).toBe(40);
+    // The shared reason itself, on two seats and on four: a DEPARTED seat
+    // still reads as a departure, which is what every existing line pins.
+    const two = seatedTwoState();
+    expect(staleAnswerReason(two, null)).toBe('no player was chosen');
+    expect(staleAnswerReason(two, 'ai')).toBe('AI is no longer a legal choice');
+    expect(staleAnswerReason(withEliminated(two, 'ai'), 'ai')).toBe('AI has left the game');
+    expect(staleAnswerReason(fourSeatState(), 'ai3')).toBe('AI3 is no longer a legal choice');
+    expect(staleAnswerReason(withEliminated(fourSeatState(), 'ai3'), 'ai3')).toBe('AI3 has left the game');
+  });
+
   it('a candidate list without a resumer that empties is dropped with a line; a departed seat not in `among` changes nothing', () => {
     const s = fourSeatState({ pendingPlayerChoice: { type: 'choosePlayer', who: 'player', purpose: 'drain', among: ['ai3'] } });
     const dropped = leave(s, 'ai3');
@@ -1656,6 +1786,41 @@ describe('3E — an answer naming a seat that LEFT while the choice was open is 
     expect(dropped.logHistory).toEqual(['[Request] "request" — AI3 has left the game and no player is left to choose; the request is dropped.']);
     const untouched = leave(s, 'ai2');
     expect(untouched.pendingPlayerChoice).toBe(s.pendingPlayerChoice);
+  });
+
+  // Wave-4 fix (latent — no request shape in the tree carries both fields
+  // today; every `among` producer sets `remainingSeats: []`, and Chaos
+  // Defiler's chain rides the nested `payload.among`). 4B's keep-sacrifice
+  // walk is the obvious next request to grow an `among`, so the arm is made
+  // safe now: emptying `among` used to `resumeRequest(…, null)`, which
+  // records `{seat: audience, answer: null}` for the seat still parked and
+  // walks on — closing that seat's OPEN question with a null. A parked seat
+  // with no legal choice left makes none: the walk steps past it, exactly as
+  // it does when the asked seat itself leaves.
+  it('a walk whose `among` empties steps PAST the parked seat instead of answering for it', () => {
+    const WALK = 'testWalkAmong';
+    registerResumer(WALK, () => ({
+      decide: (st, seat) => (seat === 'ai2' ? { ask: { type: 'cardPick', who: seat, sourceCardName: 'Walk Test' } } : `${seat}-inline`),
+      settle: (st, batch) => ({ ...st, logHistory: [...(st.logHistory || []), `[test] settled ${batch.map(a => `${a.seat}=${a.answer}`).join(',')}`] })
+    }));
+    try {
+      const parked = {
+        type: 'cardPick', who: 'player', audience: 'player', controller: 'player', sourceCardName: 'Walk Test',
+        resumeKey: WALK, remainingSeats: ['ai2'], answers: [{ seat: 'ai', answer: 'ai-inline' }],
+        mode: 'simultaneous', among: ['ai3']
+      };
+      const gone = leave(fourSeatState({ pendingCardPick: parked }), 'ai3');
+      expect(gone.pendingCardPick).toMatchObject({ audience: 'ai2', remainingSeats: [] });
+      expect(gone.pendingCardPick.answers).toEqual([{ seat: 'ai', answer: 'ai-inline' }]);
+      expect(gone.logHistory).toEqual([]);
+      // The shape every `choosePlayer` in the tree has today — no walk left
+      // to continue — still settles through its resumer with no answer.
+      const alone = leave(fourSeatState({ pendingCardPick: { ...parked, remainingSeats: [], answers: [] } }), 'ai3');
+      expect(alone.pendingCardPick).toBeNull();
+      expect(alone.logHistory).toEqual(['[test] settled player=null']);
+    } finally {
+      unregisterResumer(WALK);
+    }
   });
 });
 

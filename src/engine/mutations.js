@@ -23,7 +23,7 @@ import { ownerOf } from './ownership';
 // replaced read anything that was not 'player' as the AI's), `seatIsAi` /
 // `seatIsHuman` for "who decides" (PROJECT_STATE §2aj rule 1 — never
 // `=== 'player'`), `labelFor` for the log token (the same string).
-import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated, liveSeats } from './seats';
+import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated, liveSeats, staleAnswerReason } from './seats';
 // Wave-3 3E (§9.3, §0.4 M18) — "the opponent" here is a SET (`opponentsOf`:
 // proliferate's "their" permanents, a wipe's `'opponents'`) or a CHOICE:
 // `chooseOpponent` for an AI seat, a `choosePlayer` request parked in
@@ -3615,21 +3615,42 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
 };
 
 // The resumer for the human payer's Orchard choice: the chosen opponent
-// creates the parked token(s); an answer that is not a listed live seat takes
-// the policy instead.
+// creates the parked token(s).
+//
+// The candidates are read LIVE at answer time (§0.4 R14), and a stale answer
+// — a seat that left while the choice was open, or one that was never among
+// the candidates — is NOT honoured and never falls to the policy for the
+// human: this is the THIRD arm of the rule the rung resumer (resolution.js)
+// and the applier's `CHOOSE_PLAYER` resumer state, and the wave-4 verifier's
+// find is that it alone still policy-picked. Two or more live candidates
+// RE-PARK the human's request over the live list, the sole one is taken with
+// a line, none creates nothing. An AI payer (a pod seat, the human chair
+// AI-played) decides by policy as it always did — its answer never came
+// from a surface that could go stale.
 const ORCHARD_KEY = 'orchardSpirit';
 registerResumer(ORCHARD_KEY, (request, ctx) => ({
   decide: () => null,
   settle: (state, answers) => {
+    const withLine = (s, line) => ({ ...s, logHistory: [...(s.logHistory || []), line] });
     const among = (Array.isArray(request.among) ? request.among : []).filter(s => liveSeats(state).includes(s));
     const answered = asSeat(answers.find(a => a?.seat === request.audience)?.answer, null);
-    const chosen = answered && among.includes(answered) ? answered
-      : (among.length > 0 ? (chooseOpponent(state, request.controller, { purpose: 'damage', candidates: among }) || among[0]) : null);
     const name = request.sourceCardName || 'Forbidden Orchard';
-    if (!chosen) return { ...state, logHistory: [...(state.logHistory || []), `[Mana] "${name}": no opponent to create the token — nothing is created.`] };
+    const controller = asSeat(request.controller, 'player');
+    let chosen = answered && among.includes(answered) ? answered : null;
+    let next = state;
+    if (!chosen) {
+      const why = staleAnswerReason(state, answered);
+      if (among.length === 0) return withLine(state, `[Mana] "${name}": ${why} — no opponent is left to create the token; nothing is created.`);
+      if (among.length > 1 && seatIsHuman(state, controller)) {
+        return { ...withLine(state, `[Mana] "${name}": ${why} — ${labelFor(controller)} chooses again.`), pendingPlayerChoice: { ...request, among } };
+      }
+      chosen = among.length === 1 ? among[0]
+        : (chooseOpponent(state, controller, { purpose: 'damage', candidates: among }) || among[0]);
+      next = withLine(state, `[Mana] "${name}": ${why} — ${among.length === 1 ? `${labelFor(chosen)} is the only opponent left` : `${labelFor(controller)} chooses ${labelFor(chosen)}`}.`);
+    }
     const muts = (request.payload?.mutations || []).map(m => ({ ...m, controller: chosen }));
     const lines = muts.map(m => `[Mana] "${m.riderSource || name}": ${labelFor(chosen)} creates a ${m.name}.`);
-    return applyMutations({ ...state, logHistory: [...(state.logHistory || []), ...lines] }, muts, request.controller, { ...(ctx || {}), resolvingCard: null });
+    return applyMutations({ ...next, logHistory: [...(next.logHistory || []), ...lines] }, muts, controller, { ...(ctx || {}), resolvingCard: null });
   }
 }));
 
@@ -3663,7 +3684,8 @@ registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
     let settledAnswers = answers;
     if (!(answered && among.includes(answered))) {
       const name = request?.sourceCardName || 'An effect';
-      const why = answered ? `${labelFor(answered)} has left the game` : 'no player was chosen';
+      // Wave-4 fix — liveness, not candidacy (see `staleAnswerReason`).
+      const why = staleAnswerReason(state, answered);
       if (among.length === 0) return applyRest(withLine(state, `"${name}": ${why} — there is no legal player to choose; the effect does nothing.`));
       if (among.length > 1 && seatIsHuman(state, controller)) {
         return { ...withLine(state, `[Request] "${name}": ${why} — ${labelFor(controller)} chooses again.`), pendingPlayerChoice: { ...request, among } };

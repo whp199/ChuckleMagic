@@ -263,6 +263,24 @@ export const defaultDefender = (state, seat) => {
 export const labelFor = (seat) => String(seat || '').toUpperCase();
 
 /**
+ * Why an answer to a `choosePlayer` was not honoured — the ONE phrasing the
+ * three stale-answer arms share (the rung resumer in resolution.js, the
+ * applier's and Forbidden Orchard's in mutations.js; §0.4 R14).
+ *
+ * The distinction the wave-4 verifier found missing: the arms tested only
+ * "is the answer still a candidate?" and announced that the seat HAD LEFT
+ * THE GAME either way, so answering a parked Gonti with a live seat that
+ * was never among the candidates wrote "PLAYER has left the game" about a
+ * seat sitting at 40 life. Liveness is now read: a departed seat has left,
+ * a live one is merely no longer a legal choice, no answer is no choice.
+ */
+export const staleAnswerReason = (state, answered) => (
+  !answered ? 'no player was chosen'
+    : liveSeats(state).includes(answered) ? `${labelFor(answered)} is no longer a legal choice`
+      : `${labelFor(answered)} has left the game`
+);
+
+/**
  * How many positions ahead of the active seat `seat` sits in turn order: 0 for
  * the active seat, else the forward distance in `seatsOf`. Positional and
  * unaffected by eliminations — a departed seat's would-be turns are skipped

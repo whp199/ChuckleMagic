@@ -54,6 +54,25 @@ pod (3B maps it); the pod fixtures are not in `drive-scenario.list`;
 declared are in PROJECT_STATE §3 (instant = 50 ms; the free first
 mulligan at every N; `drive-scenario.mjs --speed` defaults to `normal`).
 
+**From the wave-4 verification of `98a8816` (3E's last fix pass), carried:**
+(a) 3E changed TWO two-seat behaviours in the AI-vs-AI harness, not one —
+Burning-Rune's split search and **Combustible Gearhulk's punisher** (the
+facing seat's kind picks its arm); both are now recorded in the 0.9.1
+milestone and pinned. (b) Dropping the threat ranking from `aimSeats` also
+dropped the only pin on it, and the shared fixture cannot replace it: its
+expected lists ARE turn order. `dummyAi` (`services/dummyAi.js`, the modal
+aim) flatMaps every seat in `aimSeats` order and takes the first legal
+candidate, sorting by power WITHIN a seat — so a pod practice AI aims modal
+removal at the biggest creature of the seat NEXT IN TURN ORDER, not at the
+biggest board at the table. That is deliberate, agreed with 3C through the
+fixture and documented in `polarity.js`'s header, but **nothing asserts that
+the modal aim prefers a threat**; 4C/5A should not rediscover it as a bug,
+and whoever wants the threat ranking back adds it in `dummyAi`, not in
+`aimSeats`. (c) `requests.js`'s "elimination.js calls this before the seat's
+record is stamped" comment was the OPPOSITE of the truth and is corrected —
+`stampEliminated` runs first, which is what makes the resumers' live-candidate
+reads agree with the `among` prune.
+
 **What 0.9.0 shipped:** seat-model waves 0–2 — the engine plays N seats
 (priority and the turn pass around the table, APNAP walks on the event bus,
 each attacker attacks one player, elimination in CR 800.4a order) while the

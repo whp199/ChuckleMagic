@@ -294,12 +294,21 @@ const continuePast = (state, slotKey, request, seat, ctx) => {
 };
 
 /**
- * A seat has left the game (CR 800.4a; elimination.js calls this before the
- * seat's record is stamped, so `seat` is filtered explicitly here): every
- * pending slot addressed to it is dropped, a list entry naming it as a party
- * is dropped, a walk parked ON it resumes past it, and a walk that merely
- * listed it (in `remainingSeats` or `answers`) forgets it and stays parked.
- * Returns the same reference when nothing was pending for the seat.
+ * A seat has left the game (CR 800.4a): every pending slot addressed to it is
+ * dropped, a list entry naming it as a party is dropped, a walk parked ON it
+ * resumes past it, and a walk that merely listed it (in `remainingSeats` or
+ * `answers`) forgets it and stays parked. Returns the same reference when
+ * nothing was pending for the seat.
+ *
+ * ORDER (corrected in wave 4 — the comment here used to assert the opposite,
+ * and the arms below now depend on the truth): elimination.js stamps the
+ * seat's record FIRST (`stampEliminated`) and only then settles its requests
+ * (`settleDepartedSeat` → here), so by the time this runs the departing seat
+ * is ALREADY out of `liveSeats(state)`. That is what makes the `among` prune
+ * and the resumers' live-candidate reads agree: neither can offer the seat
+ * that is leaving. `seat` is still filtered explicitly by name so a DIRECT
+ * caller (a test, the scenario harness) that has not stamped anything gets
+ * the same result.
  */
 export const dropRequestsFor = (state, seat, ctx = {}) => {
   if (!isSeatId(seat)) return state;
@@ -339,11 +348,25 @@ export const dropRequestsFor = (state, seat, ctx = {}) => {
     // with no answer — its resumer's no-candidate arm settles it (the rung
     // declines, the applier applies its batch's rest) — and one without is
     // dropped with a line.
+    //
+    // Wave-4 fix — but ONLY when the parked seat is the last one to answer.
+    // `resumeRequest(…, null)` records `{seat: audience, answer: null}` for
+    // the seat parked on: for every `choosePlayer` in the tree today that
+    // reads correctly ("no player was chosen", and `remainingSeats` is
+    // always empty on them), but a request that carried BOTH a top-level
+    // `among` and a live walk continuation — 4B's keep-sacrifice walk is
+    // the obvious next one to grow one — would have its parked seat's OPEN
+    // question closed with a null answer as the walk moved on. That seat
+    // has no legal choice left to make, so the walk steps PAST it without
+    // recording one, exactly as it does when the asked seat itself leaves.
     if (Array.isArray(kept.among) && kept.among.includes(seat)) {
       const among = kept.among.filter(s => s !== seat);
       kept = { ...kept, among };
       if (among.length === 0) {
-        if (hasContinuation(kept) && callbacksFor(kept, ctx)) {
+        const walkContinues = hasContinuation(kept) && (kept.remainingSeats || []).length > 0;
+        if (walkContinues && callbacksFor(kept, ctx)) {
+          next = continuePast({ ...next, [spec.key]: null }, spec.key, kept, addresseeOf(spec, kept), ctx);
+        } else if (hasContinuation(kept) && callbacksFor(kept, ctx)) {
           const result = resumeRequest({ ...next, [spec.key]: kept }, kept, null, ctx);
           next = result.request ? { ...result.state, [spec.key]: result.request } : result.state;
         } else {

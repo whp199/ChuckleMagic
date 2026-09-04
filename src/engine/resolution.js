@@ -75,7 +75,7 @@ import { ownerOf } from './ownership';
 // until those steps replace them with a set, a choice, or the defender.
 import {
   seatsOf, liveSeats, seatIsHuman, seatIsAi, zoneKey, allOf, findPermanent, seatOfPermanent,
-  labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId
+  labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId, staleAnswerReason
 } from './seats';
 import { computeStatics } from './statics';
 import { windowExpiry, turnOrdinal } from './phases';
@@ -497,7 +497,11 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
     const item = chosen ? { ...state.stack[idx], [stamp]: chosen } : state.stack[idx];
     let stamped = chosen ? { ...state, stack: state.stack.map((s, i) => (i === idx ? item : s)) } : state;
     if (!chosen || answered !== chosen) {
-      const why = answered ? `${labelFor(answered)} has left the game` : 'no player was chosen';
+      // Wave-4 fix — the reason reads LIVENESS, never "not a candidate":
+      // an answer naming a live seat that was never among the candidates
+      // (a direct `resumeRequest` from the harness or a test — Tabletop's
+      // `handlePlayerChoice` clamps to `among`) is not a departure.
+      const why = staleAnswerReason(state, answered);
       const then = among.length === 0 ? 'no player is left to choose'
         : among.length === 1 ? `${labelFor(among[0])} is the only player left` : 'the choice is open again';
       stamped = withLine(stamped, `[Request] "${name}": ${why} — ${then}.`);
@@ -1949,6 +1953,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const who = { player: 'you', ai: 'the AI' }[controller] || labelFor(controller);
       const Who = { player: 'You', ai: 'The AI' }[controller] || labelFor(controller);
       const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+      // 3E — the facing seat's KIND picks its arm, never its id (the wave-1
+      // 1E rule; PROJECT_STATE §2aj rule 1): `seatIsHuman`, where 0.9.0 read
+      // `opponent === 'player'`. THE ONE TWO-SEAT GAME THIS CHANGES is the
+      // 0.8.0 AI-vs-AI harness with the player chair AI-played
+      // (`player_seat_ai`): the chooseOne used to open for that chair and
+      // the table's auto-answer took option 0 — LET THE CONTROLLER DRAW;
+      // the chair now decides by the policy below, which declines the draw
+      // above 9 life. A human chair is asked exactly as before, so the human
+      // game is untouched; Combustible Gearhulk lives only in the `osgir`
+      // preset and the two-AI drive plays elves and lands, so no driven log
+      // moves. Recorded and pinned (wave-4 verifier's find — the 3E commit
+      // that certified the deviation record omitted this one).
       if (seatIsHuman(state, opponent)) {
         return {
           handled: true,
