@@ -1221,10 +1221,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // The flags the priority loop bails on, mirrored for the same reason: a
   // stuck flag and a deliberate stop are indistinguishable from the DOM.
+  //
+  // Round 4 of the wave-4 fix pass (verifier problem 2) — `activeBlockingCreatureId`
+  // JOINS THEM. It belongs here on the mirror's own terms: it is one of the
+  // conditions `isSafeToSave` bails the autosave on, an armed blocker turns
+  // every board click into "pick an attacker", and it clears itself on paths
+  // (a refusal, a re-click, a completed block) whose only witness was a game-log
+  // line. Rounds 2 and 3 both asserted "the armed blocker is cleared after the
+  // flush" and neither could read it: a probe on `__chuckleFlags.activeBlockingCreatureId`
+  // passed vacuously against `undefined`. It is mirrored as the ID and not a
+  // boolean, because the name promises an id and WHICH creature is armed is the
+  // question a click-path driver actually has (the aivai snapshot prints truthy
+  // keys by name, so its line is unchanged in shape). DEV-only, like the rest
+  // of the mirror; no production build sees it.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     window.__chuckleFlags = { isAiThinking, isAiExecuting, isResolvingSpell,
-      manaPayment: !!manaPayment, commanderChoice: !!commanderChoice, targeting: !!targeting };
+      manaPayment: !!manaPayment, commanderChoice: !!commanderChoice, targeting: !!targeting,
+      activeBlockingCreatureId };
   });
 
   // The action API's live implementation (0.4.2 Y2b). It is filled in near the
@@ -8371,15 +8385,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             : (!namesPlayer && seated.player) ? { ...loaded, seats: { ...loaded.seats, player: { ...seated.player } } }
               : loaded;
         // Round 3 of the wave-4 fix pass (verifier problem 3) — THROUGH THE
-        // ONE LIST. This was a hand-written list of eleven prompt names, and
-        // the reason it existed is stated right above ("a targeting session
-        // left over from the previous scenario would attach itself to a card
-        // that no longer exists") — which is exactly as true of the twelve it
-        // did not name, among them a Brainstorm, a library search and the six
-        // cast-time choices. 0.7.3 had already had to add two of them by
-        // hand. `closeComponentPrompts` is the list's reader, so a prompt
-        // added to `COMPONENT_PROMPTS` is cleared here from the day it is
-        // born.
+        // ONE LIST. This was a hand-written list of TWELVE prompt names (round
+        // 3 wrote "eleven", and round 4's verifier counted the `setX(null)`
+        // calls: twelve named, twelve unnamed, and `COMPONENT_PROMPTS` holds
+        // exactly those twenty-four). The reason the list existed is stated
+        // right above ("a targeting session left over from the previous
+        // scenario would attach itself to a card that no longer exists") —
+        // which is exactly as true of the twelve it did NOT name, among them a
+        // Brainstorm, a library search and five of the six cast-time choices
+        // (it named `reanimatePick`, the sixth). 0.7.3 had already had to add
+        // two of them by hand. `closeComponentPrompts` is the list's reader,
+        // so a prompt added to `COMPONENT_PROMPTS` is cleared here from the
+        // day it is born.
         closeComponentPrompts();
         setActiveBlockingCreatureId(null); setAiActionQueue([]);
         // 3A — a decision, response or queue in flight for the OLD board

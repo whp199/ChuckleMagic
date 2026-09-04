@@ -132,6 +132,42 @@ describe('4A — the harness resolves a block to TWO seats (§0.4 M27)', () => {
   });
 });
 
+describe('the armed blocker is readable from the harness (round 4, verifier problem 2)', () => {
+  // WHY THIS IS A TEST AND NOT JUST A LINE OF CODE. Rounds 2 and 3 of this fix
+  // pass both claimed "the armed blocker is cleared after the flush", and
+  // neither could actually see it: `window.__chuckleFlags` carried six keys and
+  // `activeBlockingCreatureId` was not among them, so a probe reading
+  // `__chuckleFlags.activeBlockingCreatureId` compared `undefined` against
+  // `null` and passed no matter what the component did. A vacuous assertion is
+  // worse than a missing one — it reads as a gate in a report. Driven on this
+  // tree after the fix, through the real click path (the Shield button arms,
+  // a click on the attacker assigns), reading the mirror at each step:
+  //
+  //   · two seats, `block-harald-menace` — null, then the blocker's own
+  //     instance id, then null again; and the third reading is on the REFUSAL
+  //     path, because Harald has menace, so this is precisely the "cleared
+  //     after the flush" claim rounds 2 and 3 could not see;
+  //   · four seats, the human defending an `ai` attacker with two more live
+  //     seats — the same three readings, with the block landing
+  //     (`Combat: "Wall of Omens" blocks "Deathrite Shaman"`).
+  //
+  // Nothing outside the mirror reads the key by name (`drive-aivai.mjs` prints
+  // the truthy keys of the whole object, so its line keeps its shape), which is
+  // why the pin is on the mirror itself.
+  it('`__chuckleFlags` mirrors activeBlockingCreatureId, under the DEV guard', () => {
+    const at = CODE.indexOf('window.__chuckleFlags = {');
+    expect(at, 'Tabletop.jsx installs the flag mirror').toBeGreaterThan(-1);
+    const mirror = CODE.slice(at, CODE.indexOf('};', at) + 2);
+    expect(mirror, 'the armed blocker is not observable from the harness').toContain('activeBlockingCreatureId');
+    // The ID, not a boolean: the key's name promises one, and a click-path
+    // driver's question is WHICH creature is armed.
+    expect(mirror).not.toContain('activeBlockingCreatureId: !!');
+    // Same DEV guard as the rest of the mirror — a production build installs
+    // nothing.
+    expect(CODE.slice(Math.max(0, at - 200), at)).toContain('if (!import.meta.env.DEV) return;');
+  });
+});
+
 describe('the fallback seat of "AI Declare Blockers" (round 3, verifier problem 2)', () => {
   it('the press reads `classicBlockerSeat`, never a hard-coded seat behind a live-count guard', () => {
     // `podTable` is `liveSeats(...) > 2`, so a four-seat pod worn down to two

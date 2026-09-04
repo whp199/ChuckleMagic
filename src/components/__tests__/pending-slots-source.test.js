@@ -178,10 +178,12 @@ describe('4A — the one list of request slots and the one list of component pro
 //   · `componentPromptOpen` — a fourth list, feeding `openPromptOf` /
 //     `answeringSeatOf`, i.e. WHOSE ANSWER the table is waiting on. It is the
 //     `answerable` flag on the one list now.
-//   · the scenario `load` verb's clear list — a fifth, which named eleven of
-//     the twenty-four, so a Brainstorm, a library search or a kicker question
-//     left open by one scenario stayed on screen over the next. It calls
-//     `closeComponentPrompts` now.
+//   · the scenario `load` verb's clear list — a fifth, which named TWELVE of
+//     the twenty-four (round 3 wrote "eleven" here and in Tabletop.jsx; round
+//     4's verifier counted the deleted `setX(null)` calls — twelve named,
+//     twelve unnamed, twenty-four in all), so a Brainstorm, a library search
+//     or a kicker question left open by one scenario stayed on screen over
+//     the next. It calls `closeComponentPrompts` now.
 describe('round 3 — componentPromptOpen and the scenario loader read the one list too', () => {
   it('componentPromptOpen is derived from the list, and spells out no prompt name', () => {
     const decl = declarationOf(CODE, 'componentPromptOpen');
