@@ -362,6 +362,13 @@ describe('0.7.19 — Apex is the FIRST real card to reach the chooseOne channel'
       for (let j = i; j >= 0 && j > i - 200; j--) {
         if (/card\.isTrigger && card\.originalCard/.test(src[j])) return false;
         if (/soleApexShape\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
+        // Wave-4 4B — a rung whose request BUILDER is hoisted to module scope
+        // (the villainous walk's `decide`, which the resumer rebuilds from a
+        // serialised request and so cannot live inside the rung) has no
+        // enclosing guard to walk back to. The marker is the pin: a new
+        // unguarded site still fails this test unless whoever wrote it says,
+        // in the source, that a trigger rung is its only caller.
+        if (/chooseOne raised only from a trigger rung/.test(src[j])) return false;
       }
       return true;
     });
