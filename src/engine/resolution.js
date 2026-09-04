@@ -88,6 +88,13 @@ import { windowExpiry, turnOrdinal } from './phases';
 // and every string is today's — the new strings are gated on `inPod`.
 import { chooseOpponent } from './threat';
 import { registerResumer } from './resumers';
+// Wave-4 4B — the collecting multi-audience walk (§9.4): `askEachSeat` sorts
+// the audience through `apnapSort` itself, asks each seat, collects the
+// answers and applies NOTHING until the walk completes; `ask` is how a
+// `decide` parks on the seat it cannot answer for; `hasContinuation` is how
+// the rung tells a parked POD walk (which it parks itself, with the item
+// popped) from the single-audience two-player request the table still parks.
+import { askEachSeat, ask, hasContinuation } from './requests';
 import { audiencesFor } from './decisions';
 import { getOpponent } from '../services/opponents';
 
@@ -551,6 +558,378 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
       : '';
     return withLine(stamped, `[Request] "${name}": ${labelFor(request.controller)} chose ${labelFor(chosen)}${nested}.`);
   }
+}));
+
+// ---------------------------------------------------------------------------
+// 0.6.0 E8b / wave-4 4B — the keep-sacrifice WALK (§9.4, §0.4 R1/R3/R4/M26)
+// ---------------------------------------------------------------------------
+//
+// "Each opponent sacrifices a creature of their choice" is ONE question asked
+// of several seats. CR 101.4 (and 608.2e): the CHOICES are made in APNAP
+// order, then the ACTIONS happen SIMULTANEOUSLY. So the rung hands the
+// audience to `askEachSeat`, which sorts it itself, asks each seat in turn and
+// COLLECTS the answers — applying nothing — and the settle below builds ONE
+// batch out of all of them: one `applyMutations`, one dies batch, one APNAP
+// placement of whatever those deaths trigger, and one log event naming the
+// seats in the order they answered. Applying each answer as it arrived would
+// split one event into N, and would open a modal in the middle of a
+// resolution; because nothing is applied mid-walk, no nested request can open
+// mid-walk either, and the invariant "at most one OPEN human request" holds
+// (M26).
+//
+// WHOSE choice it is, is read from the PRINTED SUBJECT of the atom:
+//
+//   "each opponent sacrifices …"  → every live opponent of the controller
+//   "each player sacrifices …"    → every live seat, the controller included
+//   "that player …"               → ONE seat: the step owner (Archfiend of
+//                                   Depravity, Sheoldred) — never a walk (R1)
+//   "target opponent …"           → ONE seat (see the note in the rung)
+//
+// WHY the printed subject rather than the atom's audience tag alone: the tag
+// is read FIRST (`who: 'each'` / `scope: 'all' | 'each'`), but no
+// `keepSacrifice` atom carries one — abilities.js:1986 compiles all three
+// subjects into the same atom and 3D's `who`/`scope` pair never reached this
+// shape — so the printed subject is what is actually there to read. And
+// `triggerContext.subjectController` cannot discriminate on its own, because
+// events.js:1228 stamps it on EVERY trigger item (`event.controller || null`),
+// so its mere presence says nothing. The stamp is still what ANSWERS "that
+// player": on an "each opponent's upkeep/end step" cross-pass item
+// (events.js:1717) it is the step owner, which is exactly the one seat
+// Archfiend addresses. Deviation from the plan text recorded in the report.
+const KEEP_SACRIFICE_KEY = 'keepSacrifice';
+
+// The sentence a keep-sacrifice trigger says when it resolves with nobody to
+// give anything up. ONE string for one meaning: the rung's entry guard writes
+// it when every printed audience has already left, and the SETTLE writes it
+// when a walk that had an audience runs out of one (fix round 2, P1) — the
+// two cases are the same event and used to read differently, because the
+// settle had no guard at all and joined an empty clause list into a line that
+// ended at the colon.
+const NO_SACRIFICER_LINE = 'there is no player to sacrifice anything.';
+
+/**
+ * The keep/sacrifice shape carried by a request (the resumer's rebuild).
+ * `payload.shape` is the printed shape; the request's own `keep`/`sacrifice`
+ * are CLAMPED to the parked seat's pool for the modal, and reading those for
+ * the seats still to answer would size their loss by somebody else's board.
+ */
+const keepSacrificeShapeOf = (request) => {
+  const printed = request?.payload?.shape;
+  const src = (printed && typeof printed === 'object') ? printed : request;
+  return {
+    filter: src?.filter || request?.filter || 'creature',
+    ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 })
+  };
+};
+
+/** What a seat may give up, and how many of them go. */
+const keepSacrificeFor = (state, seat, shape) => {
+  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter);
+  return { pool, going: sacrificeCountFor(shape, pool.length) };
+};
+
+/**
+ * Biggest first. The AI keeps its best, which for the "sacrifices N of their
+ * choice" printing means giving up its WEAKEST — the same policy read from the
+ * other end — and it is also the order the log names the casualties in.
+ */
+const byPowerDesc = (a, b) => (parseInt(b.power, 10) || 0) - (parseInt(a.power, 10) || 0);
+
+/**
+ * ONE reading of an answer, whichever printing asked and whoever answered:
+ * the ids the answerer SELECTED in the modal's sense — what STAYS for
+ * Archfiend's "chooses up to two … then sacrifices the rest", what GOES for
+ * "sacrifices a creature of their choice". Reading one as the other sacrifices
+ * the board, which is why the two printings share this one function and the
+ * AI's policy below speaks the same language as the modal.
+ */
+const keepSacrificeDoomed = (pool, shape, answer) => {
+  const picked = new Set(Array.isArray(answer) ? answer : (answer == null ? [] : [answer]));
+  if (sacrificeCountFor(shape, pool.length) <= 0) return [];
+  return pool
+    .filter(c => (Number.isFinite(shape.sacrifice) ? picked.has(c.instanceId) : !picked.has(c.instanceId)))
+    .sort(byPowerDesc);
+};
+
+/** The AI's answer, in the modal's language: the ids it selects. */
+const keepSacrificePolicy = (pool, shape) => {
+  const going = sacrificeCountFor(shape, pool.length);
+  const ranked = [...pool].sort(byPowerDesc);
+  const doomed = ranked.slice(pool.length - going);
+  return Number.isFinite(shape.sacrifice)
+    ? doomed.map(c => c.instanceId)
+    : ranked.slice(0, pool.length - going).map(c => c.instanceId);
+};
+
+/**
+ * `decide` for the walk: a seat with nothing to give up answers NOTHING
+ * inline (it is never asked — today's `going <= 0` arm, which never opened a
+ * modal either); a seat played by an AI answers by policy; the human parks.
+ * The parked request is the two-player request BYTE FOR BYTE — `askEachSeat`
+ * stamps the continuation only when there is something to continue, so a walk
+ * of one audience returns exactly the object this builds.
+ */
+const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
+  const { pool, going } = keepSacrificeFor(state, seat, shape);
+  if (going <= 0) return [];
+  if (seatIsAi(state, seat)) return keepSacrificePolicy(pool, shape);
+  return ask({
+    type: 'keepSacrifice',
+    // Both printings travel, so the modal can ask the question the CARD
+    // asks — "choose one to sacrifice" reads nothing like "choose four
+    // to keep", even when they are the same decision.
+    keep: Number.isFinite(shape.sacrifice) ? null : shape.keep,
+    sacrifice: Number.isFinite(shape.sacrifice) ? shape.sacrifice : null,
+    filter: shape.filter,
+    sourceCardName
+  });
+};
+
+/**
+ * `settle` for the walk: ONE batch, ONE `applyMutations`, ONE log event. At a
+ * single audience every string here is the two-player string, byte for byte —
+ * the clause per seat is today's whole line after the source name, and one
+ * clause joined is itself.
+ */
+const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) => (state, answers) => {
+  const clauses = [];
+  const muts = [];
+  for (const { seat, answer } of answers) {
+    // Fix round 2, P2 — a seat that has left the game between answering and
+    // the settle is neither named nor acted on (CR 800.4a), the same filter
+    // the villainous settle got in fix round 1 and for the same reason: this
+    // is also the RESUMER's settle, rebuilt from a request that outlived the
+    // state it was parked in, so it filters rather than trusting the answers
+    // it was handed. `dropRequestsFor` prunes the answers on the one path
+    // that runs today (elimination.js), which is why nothing was observed —
+    // but the two settles must not disagree about who is still at the table.
+    if (isEliminated(state, seat)) continue;
+    const { pool } = keepSacrificeFor(state, seat, shape);
+    const doomed = keepSacrificeDoomed(pool, shape, answer);
+    if (doomed.length === 0) {
+      clauses.push(`${labelFor(seat)} controls ${pool.length} ${shape.filter}(s) — nothing is sacrificed.`);
+      continue;
+    }
+    clauses.push(`${labelFor(seat)} sacrifices ${doomed.map(c => `"${c.name}"`).join(', ')}.`);
+    doomed.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: seat }));
+  }
+  const popped = pop(state);
+  // Fix round 2, P1 — an EMPTY batch is not "nobody sacrificed anything", it
+  // is no sentence at all: `clauses.join(' ')` was the empty string and the
+  // line ended at the colon. The rung's own entry guard cannot prevent this,
+  // because the walk can lose its whole audience AFTER it started — park on
+  // the human with `remainingSeats: ['ai','ai2']`, then all three seats leave
+  // and `continuePast` settles a batch of nothing. In simultaneous mode
+  // `walk` always settles at the end, with zero answers or not, so the guard
+  // belongs here. The item still pops and the empty batch still runs, so a
+  // state-based action or a placement the caller was owed is not skipped.
+  const line = clauses.length ? clauses.join(' ') : NO_SACRIFICER_LINE;
+  return applyMutations(
+    { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${line}`] },
+    muts, controller, ctx);
+};
+
+// The item is ALREADY off the stack by the time a resumer runs: a walk only
+// parks a continuation in a pod, and the rung pops when it parks (the two-seat
+// request, which the table pops for, never carries one). So the resumer's
+// settle pops nothing, and `resolvingCard` is null — the batch is MOVE_CARDs
+// of other seats' permanents, which read neither.
+registerResumer(KEEP_SACRIFICE_KEY, (request, ctx) => {
+  const shape = keepSacrificeShapeOf(request);
+  const sourceCardName = request?.sourceCardName || 'request';
+  return {
+    decide: keepSacrificeDecide(shape, sourceCardName),
+    settle: keepSacrificeSettle({
+      shape,
+      sourceCardName,
+      controller: asSeat(request?.controller, 'player'),
+      ctx: { ...(ctx || {}), resolvingCard: null },
+      pop: (state) => state
+    })
+  };
+});
+
+// ---------------------------------------------------------------------------
+// 0.6.0 E10a / wave-4 4B — the villainous choice, one opponent at a time
+// ---------------------------------------------------------------------------
+//
+// THE ORDER, READ FROM THE CURRENT RULES. "Face a Villainous Choice" is
+// CR 701.55 in the current Comprehensive Rules (the number has moved between
+// editions — this file used to cite 701.39, and 701.40 is another edition's;
+// the rule is cited by NAME here and the number is the one that was current
+// when this was written). 701.55d: "If more than one player is instructed to
+// face a villainous choice, the entire process described in rule 701.55a is
+// performed for each of those players one at a time in APNAP order. This is an
+// exception to rule 608.2e." So this walk is `mode: 'sequential'` — each
+// opponent's chosen option is CARRIED OUT before the next opponent chooses —
+// and NOT the collect-then-settle-once shape the keep-sacrifice walk uses
+// (that one is plain 608.2e/101.4). The exception is the whole point: a first
+// opponent's discard is already in the graveyard when the second one weighs
+// "that player discards a card" against the alternative.
+const VILLAINOUS_KEY = 'villainousChoice';
+
+/**
+ * ONE option's mutations for ONE facing seat, or null when this rung cannot
+ * serve the combination (a choice the opponent cannot make both halves of is
+ * no choice at all — the whole trigger then falls through to the enactor).
+ *
+ * Wave-4 4B: the put-from-hand arm reads `seatIsAi`, not `side === 'ai'`. It
+ * is the CONTROLLER's put ("you may put a Construct card from your hand onto
+ * the battlefield"), resolved at APPLY time against the live hand because the
+ * pre-draw may draw the very card that gets put — and any AI-played seat can
+ * make that decision by policy, `ai2` and `ai3` included. A HUMAN controller
+ * still refuses: choosing which card to put is a picker this rung has never
+ * had, and inventing one for it would be the confident wrong answer.
+ */
+const villainousCompileOption = (state, atoms, { facing, controller }) => {
+  const out = [];
+  for (const a of atoms) {
+    const side = a.who === 'facingOpponent' ? facing : controller;
+    if (a.kind === 'discard') out.push({ type: 'DISCARD', controller: side, amount: a.amount || 1 });
+    else if (a.kind === 'draw') out.push({ type: 'DRAW_CARDS', controller: side, amount: a.amount || 1 });
+    else if (a.kind === 'life') out.push({ type: 'CHANGE_LIFE', target: side, amount: a.amount });   // 1E: lowercase (§0.4 M6)
+    else if (a.kind === 'putFromHand' && seatIsAi(state, side)) {
+      out.push({ type: 'PUT_FROM_HAND', controller: side, types: a.types || [], ...(a.tapped ? { tapped: true } : {}) });
+    } else return null; // a combination this rung cannot serve — refuse whole
+  }
+  return out;
+};
+
+/**
+ * 0.7.13 — SAY WHOSE "you" EACH OPTION MEANS.
+ *
+ * A villainous choice is printed in the CONTROLLER's second person, and the
+ * player facing it is the one reading. "You may put a Construct card from your
+ * hand onto the battlefield" is the villain's hand. Nothing on screen said so:
+ * `ModalChoiceModal` shows labels verbatim (ModalChoiceModal.jsx:8), which is
+ * right for a modal SPELL — where "you" IS the reader — and exactly inverted
+ * here.
+ *
+ * Reported from a live game, and it cost the player that game: shown "That
+ * player discards a card" against "you may put a … from your hand onto the
+ * battlefield", they took the second one twice, handing the AI a free Demonic
+ * Junker and a free 10/10 Metalwork Colossus. The AI board reached 18
+ * permanents; the player went 30 -> 18 life.
+ *
+ * The actor is already known — `parseVillainousOption` tags the facing
+ * opponent's atoms `facingOpponent` — so nothing is re-derived, and the raw
+ * sentence is still shown beside the tag. It is PREFIXED rather than rewritten
+ * because arbitrary oracle text cannot be re-pronouned mechanically.
+ *
+ * Wave-4 4B: in a POD the villain's half is named by PERSONA, because at three
+ * opponents "the AI" identifies nobody. `faceLabel` is the chooser's
+ * vocabulary everywhere else in this file, and the new string is gated on
+ * `inPod` so the two-seat label is the printed one, byte for byte (§0.4 M14);
+ * log lines keep `labelFor`'s stable tokens.
+ */
+const villainousLabels = (state, shape, controller) => {
+  const villain = inPod(state, controller) ? faceLabel(state, controller).toUpperCase() : 'THE AI';
+  const actorOf = (atoms) => (atoms.some(a => a.who === 'facingOpponent') ? 'YOU' : villain);
+  return [`[${actorOf(shape.optA)}] ${shape.rawA}`, `[${actorOf(shape.optB)}] ${shape.rawB}`];
+};
+
+/**
+ * Can this rung serve the choice THIS seat faces? A human facing needs BOTH
+ * halves readable — a choice whose other half is "chaos ensues" is no choice
+ * at all (Missy). An AI facing needs only A, which preserves the invariant
+ * that a "you may put" B (the VILLAIN's benefit) is never handed over by
+ * default. Asked of every audience seat BEFORE the walk starts, so an
+ * unreadable option refuses the WHOLE trigger to the enactor exactly as it
+ * did at two seats, rather than stranding a walk half-way.
+ */
+const villainousServesSeat = (state, shape, controller, seat) =>
+  !!villainousCompileOption(state, shape.optA, { facing: seat, controller }) &&
+  (!seatIsHuman(state, seat) || !!villainousCompileOption(state, shape.optB, { facing: seat, controller }));
+
+/**
+ * The walk's two callbacks, shared by the rung and the resumer.
+ *
+ * The villain's own sentence before the choice (Dr. Eggman's "draw a card")
+ * happens ONCE however many opponents then choose, and it has two carriers,
+ * because the request the table already knows how to answer cannot grow a key:
+ *
+ *   `optionPre` — at ONE facing seat the pre-mutations ride INSIDE both option
+ *     lists, exactly as they always have. That IS the two-player request, and
+ *     the table's ordinary chooseOne branch applies the list it is handed —
+ *     the engine's settle below never runs for it.
+ *   `settlePre` — the settle's own copy, applied on the FIRST settle
+ *     (`answers.length === batch.length` — nothing has been settled before
+ *     this call), so it lands exactly once whichever seat answers first and
+ *     whether or not a human parked the walk before it.
+ */
+const villainousWalk = ({ shape, sourceCardName, controller, optionPre = [], settlePre = [], ctx, pop }) => ({
+  decide: (state, seat) => {
+    const optA = villainousCompileOption(state, shape.optA, { facing: seat, controller }) || [];
+    const optB = villainousCompileOption(state, shape.optB, { facing: seat, controller }) || [];
+    if (seatIsHuman(state, seat)) {
+      // chooseOne raised only from a trigger rung (E10a) — the disposal
+      // question `impulse-exile-cluster.test.js` guards is settled by the
+      // rung's own `card.isTrigger && card.originalCard` gate.
+      return ask({
+        type: 'chooseOne', who: 'player', sourceCardName,
+        labels: villainousLabels(state, shape, controller),
+        min: 1, max: 1,
+        optionMutations: [[...optionPre, ...optA], [...optionPre, ...optB]]
+      });
+    }
+    // 0.7.12 Z5 — the AI facing picks the cheaper option BY WHAT IT DOES, not
+    // by the printed order: Davros prints the villain's benefit first, and an
+    // AI that always took A handed its opponent a card every time.
+    const takeB = !!villainousCompileOption(state, shape.optB, { facing: seat, controller }) &&
+      villainousCostToFacing(shape.optB, seat, state) < villainousCostToFacing(shape.optA, seat, state);
+    return takeB ? 1 : 0;
+  },
+  settle: (state, batch, { complete, answers } = {}) => {
+    const first = (answers || batch || []).length === (batch || []).length;
+    let cur = state;
+    // Fix round 1, P1 — the seat is named by `theSeat`, NOT by `the ` +
+    // `labelFor`. The rung runs inside `viewFor(state, seat)` whenever an AI
+    // plays the human's chair (tableSeats.js `chairUpdate`), and every line it
+    // writes there comes back through `swapLogLine`. That function's legacy
+    // (player, ai) branch swaps the TOKENS first and the PROSE second, so a
+    // line carrying `the PLAYER` is swapped TWICE and arrives inverted —
+    // `davros-villainous-ai-facing` logged "the player faces …" one line above
+    // "AI discards 1 card(s)". `theSeat` emits the two-seat prose
+    // (`the player` / `the AI`) that the prose pass alone touches, and falls
+    // back to the bare label for ai2/ai3, which the token pass alone touches.
+    // Either way the line survives exactly one swap. §0.4 M14: the two-seat
+    // string is `the AI faces …`, which is what this writes.
+    //
+    // Fix round 1, P4 — a seat that has left the game between answering and
+    // the settle is neither named nor acted on (CR 800.4a). Unreachable while
+    // the walk applies nothing with a prompt open, but the settle is also the
+    // resumer's, and a resumed batch is rebuilt from a request that outlived
+    // the state it was parked in.
+    let once = first ? settlePre : [];
+    batch.forEach(({ seat, answer }) => {
+      if (isEliminated(cur, seat)) return;
+      const takeB = answer === 1;
+      const muts = villainousCompileOption(cur, takeB ? shape.optB : shape.optA, { facing: seat, controller }) || [];
+      const raw = takeB ? shape.rawB : shape.rawA;
+      cur = applyMutations(
+        { ...cur, logHistory: [...(cur.logHistory || []), `[Trigger] "${sourceCardName}": ${theSeat(seat)} faces the villainous choice and takes "${raw}".`] },
+        [...once, ...muts], controller, ctx);
+      once = [];
+    });
+    // The villain's own sentence is the villain's, not the chooser's: it still
+    // happens when every seat that was to choose has left.
+    if (once.length) cur = applyMutations(cur, once, controller, ctx);
+    return complete ? pop(cur) : cur;
+  }
+});
+
+// The parked request carries the SHAPE, not the callbacks: a `resumeKey` is a
+// string because the request lives in game state and has to survive JSON. Only
+// a POD walk ever parks with a continuation, and a pod walk keeps its pre in
+// `settlePre`; the item is still on the stack for the final settle to pop
+// (3A's `chooseOne` + `resumeKey` intake leaves it there on purpose).
+registerResumer(VILLAINOUS_KEY, (request, ctx) => villainousWalk({
+  shape: request?.payload?.shape || { optA: [], optB: [], rawA: '', rawB: '' },
+  sourceCardName: request?.sourceCardName || 'request',
+  controller: asSeat(request?.controller, 'player'),
+  settlePre: Array.isArray(request?.payload?.pre) ? request.payload.pre : [],
+  ctx: { ...(ctx || {}), resolvingCard: null },
+  pop: (state) => ({ ...state, stack: (state.stack || []).filter(s => s.instanceId !== request?.payload?.itemId) })
 }));
 
 /** The player-facing half of the same thing: what the window actually is. */
@@ -1571,74 +1950,138 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
-  // 0.6.0 E8b — the opponent's keep-sacrifice choice (Archfiend of
-  // Depravity: "that player chooses up to two creatures they control, then
-  // sacrifices the rest"). The AUDIENCE is the step player — the opponent
-  // of the trigger's controller. An AI audience keeps its biggest; a player
-  // audience gets the picker. Sacrifices go through MOVE_CARD, so `dies`
-  // fires for every casualty (architecture rule 2).
+  // 0.6.0 E8b — the keep-sacrifice choice (Archfiend of Depravity: "that
+  // player chooses up to two creatures they control, then sacrifices the
+  // rest"; Birth of the Imperium's chapter II: "each opponent sacrifices a
+  // creature of their choice"). An AI audience keeps its biggest; the human
+  // gets the picker. Sacrifices go through MOVE_CARD, so `dies` fires for
+  // every casualty (architecture rule 2).
+  //
+  // Wave-4 4B (§9.4) — the audience is a LIST, and the seats in it answer in
+  // APNAP order before anything is applied. The machinery, the policy and the
+  // one-batch settle are above `KEEP_SACRIFICE_KEY`; this rung only works out
+  // WHO is in the list. At two seats the list is one seat and every string,
+  // request and mutation below is the two-player one, byte for byte.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
-    // An "each opponent's …" trigger was stacked on the OPPONENT's step: the
-    // step owner (subjectController, per the D2 per-ability scoping) is the
-    // opponent of the trigger's controller, who is also the audience.
-    const stepOwner = controller === 'player' ? 'ai' : 'player';   // 4B: triggerContext.subjectController
+    // Which seat "that player" is. On an "each opponent's upkeep/end step"
+    // cross-pass item (events.js:1717) it is the STEP OWNER, stamped as
+    // `subjectController`; the same stamp on a self-ETB or a Saga chapter
+    // names the controller, which is not a step owner at all, and there the
+    // sole opponent is the only reading a two-seat printing ever had.
+    const stamped = asSeat(item.triggerContext.subjectController, null);
+    const opponents = opponentsOf(state, controller);
+    const stepOwner = (stamped && stamped !== controller) ? stamped : (opponents[0] || null);
     const abilities = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
       controller, subjectController: stepOwner, subject: card.originalCard, state
     });
     const ksAbility = abilities.find(a => soleKeepSacrifice(a));
     if (ksAbility) {
       const ks = soleKeepSacrifice(ksAbility);
-      const audience = controller === 'player' ? 'ai' : 'player';   // 4B: the step owner, or askEachSeat's walk
-      const fieldKey = zoneKey(audience, 'Battlefield');
       // 0.6.7 M2 — the shared pool answer, and the filter is not always
       // `creature`: Earth-Cult Elemental says `permanent`.
-      const filter = ks.filter || 'creature';
-      const pool = sacrificePool(state[fieldKey], filter);
-      const going = sacrificeCountFor(ks, pool.length);
+      const shape = { ...ks, filter: ks.filter || 'creature' };
+      const sourceCardName = card.originalCard.name;
+      // The PRINTED SUBJECT decides who answers — see the note above
+      // `KEEP_SACRIFICE_KEY` for why it is read here and not off the atom's
+      // audience tag or off `subjectController`.
+      const printed = String(ks.raw || ksAbility.effectText || '').trim().toLowerCase();
+      // "each PLAYER sacrifices a permanent of their choice" (Earth-Cult
+      // Elemental's 1—9 row) takes the controller's own side too — CR "each
+      // player". Nothing in the corpus reaches this arm today: abilities.js
+      // refuses that printing on purpose (the comment on its `keepSacrifice`
+      // template says why), and the one card that prints it prints it in a
+      // dice row, which refuses as well. The arm is one expression and it is
+      // the difference between "every seat" and "the step owner" the day the
+      // parser learns the printing — 3D's `who`/`scope` pair is read first for
+      // the same reason, so a tagged atom needs no edit here.
+      const printedAudience = (ks.who === 'each' || ks.scope === 'all' || /^each player\b/.test(printed))
+        ? apnapOrder(state)
+        // "each OPPONENT sacrifices …" — every live opponent answers.
+        : (ks.scope === 'each' || /^each opponent\b/.test(printed))
+          ? opponents
+          // "that player" (Archfiend, Sheoldred — R1: a step-owner trigger is
+          // ONE trigger per opponent's step with ONE audience, never a walk)
+          // and "target opponent" (whose chooser is §9.3's `choosePlayer`,
+          // not this rung's; at more than two seats it takes the first
+          // opponent in turn order and the limit is recorded in the report).
+          : (stepOwner ? [stepOwner] : []);
+      // Fix round 1, P3 — the same DEPARTURE filter `askEachSeat` applies,
+      // applied here too, so the empty-audience guard below sees what the walk
+      // would see. `stepOwner` comes off a `subjectController` stamp, which
+      // can name a seat that has since left the game (`opponentsOf` and
+      // `apnapOrder` already drop them; the `[stepOwner]` arm did not), and
+      // the walk then dropped it, settled a batch of nothing and wrote
+      // `[Trigger] "Archfiend of Depravity": ` — a line that ends at the
+      // colon. The purpose-built line exists for exactly that case and is now
+      // the one that runs. ORDER is deliberately left alone: R4 says the
+      // caller's order is never trusted, and `askEachSeat` still sorts what it
+      // is handed (the pin above hands it turn order and gets APNAP back).
+      const audiences = printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s));
 
-      // 0.6.7 M2b — "each PLAYER" also takes the controller's own side. Their
-      // half is settled here and now, by the same policy the AI audience uses,
-      // BEFORE the audience is asked anything: it is one simultaneous action, and
-      // deferring it would make the controller's loss depend on what the audience
-      // picked. Only one side is ever ASKED, so no second modal is chained —
-      // which is the hazard 0.6.0 E8c paid for.
-      if (going <= 0) {
+      // Nobody to ask — every opponent has left the game. The trigger still
+      // resolves and still says so, exactly as an empty board does.
+      if (audiences.length === 0) {
         const popped = popStack(state);
-        const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${card.originalCard.name}": ${labelFor(audience)} controls ${pool.length} ${filter}(s) — nothing is sacrificed.`] },
-          [], controller, { ...ctx, resolvingCard: card });
-        return { handled: true, state: next };
-      }
-
-      if (audience === 'player') {   // 4B: seatIsHuman(state, audience) inside the collecting walk
         return {
           handled: true,
-          requests: [{
-            type: 'keepSacrifice',
-            // Both printings travel, so the modal can ask the question the CARD
-            // asks — "choose one to sacrifice" reads nothing like "choose four
-            // to keep", even when they are the same decision.
-            keep: Number.isFinite(ks.sacrifice) ? null : ks.keep,
-            sacrifice: Number.isFinite(ks.sacrifice) ? ks.sacrifice : null,
-            filter,
-            sourceCardName: card.originalCard.name
-          }]
+          state: applyMutations(
+            { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${NO_SACRIFICER_LINE}`] },
+            [], controller, { ...ctx, resolvingCard: card })
         };
       }
 
-      // AI audience: keep the biggest, sacrifice the rest — which for the
-      // sacrifice printing means giving up its WEAKEST, the same policy read
-      // from the other end.
-      const byPower = [...pool].sort((a, b) =>
-        (parseInt(b.power, 10) || 0) - (parseInt(a.power, 10) || 0));
-      const doomed = byPower.slice(pool.length - going);
-      const muts = doomed
-        .map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: audience }));
-      const popped = popStack(state);
-      const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${card.originalCard.name}": ${labelFor(audience)} sacrifices ${doomed.map(c => `"${c.name}"`).join(', ')}.`] },
-        muts, controller, { ...ctx, resolvingCard: card });
-      return { handled: true, state: next };
+      // 0.6.7 M2b, rewritten for the walk (§9.4, §0.4 M26). The comment this
+      // replaces said "only one side is ever ASKED, so no second modal is
+      // chained". With three opponents that is no longer true — but the
+      // hazard it named is still closed, and by a stronger rule: the walk
+      // COLLECTS every seat's answer and applies NOTHING until it completes,
+      // so no mutation runs while a question is open and no nested request
+      // can be born mid-walk. The invariant is now "at most one OPEN human
+      // request, and a walk parks exactly one": the seats before the human
+      // have answered but not acted, the seats after it have not been asked,
+      // and a request a dies trigger opens (a `pendingCardPick`) can only
+      // appear AFTER the settle, when the walk's own slot is already clear.
+      const walked = askEachSeat(state, audiences, {
+        decide: keepSacrificeDecide(shape, sourceCardName),
+        settle: keepSacrificeSettle({
+          shape, sourceCardName, controller,
+          ctx: { ...ctx, resolvingCard: card },
+          pop: popStack
+        }),
+        resumeKey: KEEP_SACRIFICE_KEY,
+        controller,
+        mode: 'simultaneous'
+      });
+      if (!walked.request) return { handled: true, state: walked.state };
+      // A walk of ONE audience hands back the rung's request untouched: the
+      // table pops the item, parks it in `pendingKeepSacrifice` and settles it
+      // through today's completion handler. This is the whole two-seat game.
+      if (!hasContinuation(walked.request)) return { handled: true, requests: [walked.request] };
+      // A POD walk parked mid-way. The continuation has to survive into the
+      // slot, so the rung parks it itself — popping the item and writing the
+      // line the table's intake would have written, with the counts clamped
+      // to what the seat actually controls the same way.
+      const asked = walked.request;
+      const { pool } = keepSacrificeFor(walked.state, asked.audience, shape);
+      const keep = Number.isFinite(asked.sacrifice) ? null : Math.min(asked.keep ?? 0, pool.length);
+      const sacrifice = Number.isFinite(asked.sacrifice) ? Math.min(asked.sacrifice, pool.length) : null;
+      const popped = popStack(walked.state);
+      return {
+        handled: true,
+        state: {
+          ...popped,
+          // The PRINTED shape rides `payload` because the two counts above are
+          // clamped to THIS seat's pool for the modal; the seats still to
+          // answer must be sized by the card, not by the human's board. Only
+          // one seat is ever human (seats.js), so a walk parks at most once
+          // and the payload never has to survive a second park.
+          pendingKeepSacrifice: { ...asked, keep, sacrifice, payload: { shape } },
+          logHistory: [...popped.logHistory,
+            Number.isFinite(sacrifice)
+              ? `[Ability/Trigger] "${card.name}" resolves — choose ${sacrifice} ${shape.filter}(s) to SACRIFICE.`
+              : `[Ability/Trigger] "${card.name}" resolves — choose ${keep} ${shape.filter}(s) to KEEP; the rest are sacrificed.`]
+        }
+      };
     }
   }
 
@@ -2471,21 +2914,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
-  // 0.6.0 E10a — the villainous choice (CR 701.39): the FACING opponent
-  // picks between the two options. Rides the Z5 chooseOne channel when the
-  // player faces (the AI's Dr. Eggman). The pre-atoms (Eggman's draw) ride
-  // INSIDE both option mutation lists — they happen whichever is chosen.
-  // A put-from-hand option is the CONTROLLER's, precomputed by policy.
+  // 0.6.0 E10a — the villainous choice ("Face a Villainous Choice", CR 701.55
+  // in the current rules): each opponent picks between the two options. Rides
+  // the Z5 chooseOne channel when a human faces (the AI's Dr. Eggman). A
+  // put-from-hand option is the CONTROLLER's, resolved at apply time.
   // The Valeyard's "an additional time" is declared deferred.
   //
-  // 0.7.12 Z5 — the AI facing used to take option A unconditionally, described
-  // as "the option that costs it the least agency". That was true of Dr.
-  // Eggman, the one card the rung was built on, and it is a fact about the
-  // PRINTED ORDER rather than about the options. Davros prints them the other
-  // way round — A is "You draw a card", which is the VILLAIN's benefit — so the
-  // AI facing a player's Davros handed its opponent a card every time rather
-  // than discarding, the worst move available to it. The policy now reads what
-  // each option DOES; see `villainousCostToFacing`.
+  // Wave-4 4B (§9.4) — EVERY live opponent faces it, one at a time in APNAP
+  // order, each one's option carried out before the next chooses (701.55d,
+  // an explicit exception to 608.2e). The walk, the policy, the labels and
+  // the settle are above `VILLAINOUS_KEY`; this rung works out WHO faces it
+  // and hands the audience over. At two seats the audience is one seat and
+  // every string, request and mutation is the two-player one, byte for byte.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
     const vlAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
@@ -2494,7 +2934,6 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const vlAbility = vlAbilities.find(a => soleVillainous(a) && decisionServedTrigger(a));
     if (vlAbility) {
       const shape = soleVillainous(vlAbility);
-      const facing = controller === 'player' ? 'ai' : 'player';   // 4B: askEachSeat over every live opponent
       const mctx = { controller, sourceCard: original, targetId: null, state };
       // 0.7.12 Z5 — Davros's qualifier: only an opponent who ACTUALLY lost that
       // much life this turn faces the choice. Checked here rather than in the
@@ -2502,83 +2941,63 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // `lifeLostThisTurn` tracker 0.6.7 M3 built. A trigger whose condition
       // does not hold is refused by this rung and falls through — the pre-atoms
       // carry their own conditional and will decline for the same reason.
+      // 4B: the qualifier is per OPPONENT ("each opponent WHO LOST 3 or more
+      // life this turn"), so it filters the audience rather than refusing for
+      // everybody; with nobody left qualifying the trigger refuses as before.
       const gate = shape.lostLifeAtLeast;
-      const facingLost = state?.lifeLostThisTurn?.[facing] ?? 0;
-      if (gate != null && facingLost < gate) return { handled: false };
+      const faces = opponentsOf(state, controller)
+        .filter(seat => gate == null || (state?.lifeLostThisTurn?.[seat] ?? 0) >= gate);
+      if (faces.length === 0) return { handled: false };
+      if (!faces.every(seat => villainousServesSeat(state, shape, controller, seat))) return { handled: false };
       const pre = shape.pre.length ? toMutations({ effects: shape.pre }, mctx) : [];
-      const compileOption = (atoms) => {
-        const out = [];
-        for (const a of atoms) {
-          const side = a.who === 'facingOpponent' ? facing : controller;
-          if (a.kind === 'discard') out.push({ type: 'DISCARD', controller: side, amount: a.amount || 1 });
-          else if (a.kind === 'draw') out.push({ type: 'DRAW_CARDS', controller: side, amount: a.amount || 1 });
-          else if (a.kind === 'life') out.push({ type: 'CHANGE_LIFE', target: side, amount: a.amount });   // 1E: lowercase (§0.4 M6)
-          else if (a.kind === 'putFromHand' && side === 'ai') {   // 4B: any AI-facing seat
-            // The AI controller's put — resolved at APPLY time against the
-            // live hand (PUT_FROM_HAND): the pre-draw riding this same
-            // option list may draw the very card that gets put.
-            out.push({ type: 'PUT_FROM_HAND', controller: 'ai', types: a.types || [], ...(a.tapped ? { tapped: true } : {}) });
-          }
-          else return null; // a combination this rung cannot serve — refuse whole
-        }
-        return out;
+      // One opponent: the pre rides inside both option lists, which is the
+      // two-player request byte for byte. Several: the lists stay bare and the
+      // pre lands on the first settle (see `villainousWalk`). Applying it here
+      // instead is not open — a rung that returns `requests` returns NO state
+      // (the file header's contract; the table re-derives from its own `prev`).
+      const solo = faces.length === 1;
+      const callbacks = villainousWalk({
+        shape, sourceCardName: original.name, controller,
+        optionPre: solo ? pre : [],
+        settlePre: pre,
+        ctx: { ...ctx, resolvingCard: card },
+        pop: popStack
+      });
+      // CR 701.55d — one at a time, each choice carried out before the next.
+      const walked = askEachSeat(state, faces, { ...callbacks, resumeKey: VILLAINOUS_KEY, controller, mode: 'sequential' });
+      if (!walked.request) return { handled: true, state: walked.state };
+      // A walk of ONE audience hands back the rung's request untouched: the
+      // table pops the item and applies the chosen option list, as it always
+      // has. This is the whole two-seat game.
+      if (!hasContinuation(walked.request)) return { handled: true, requests: [walked.request] };
+      // A POD walk parked on a seat this rung cannot answer for.
+      //
+      // THE ONE PLACE 701.55d BENDS, and why. A rung returns EITHER a resolved
+      // state OR a question — never both (the file header's contract; the
+      // table re-derives from its own `prev` and DROPS the state beside a
+      // request). So when the walk has already carried out an earlier
+      // opponent's option and then has to ask the human, those mutations have
+      // nowhere to travel: keeping them would silently drop an opponent's
+      // discard, which is the half-resolved-trigger class this ladder exists
+      // to prevent. The walk is therefore re-run in `simultaneous` mode, which
+      // records the same answers and applies NOTHING; the resumer settles all
+      // of them in APNAP order when the walk completes, so the board ends
+      // exactly where 701.55d puts it. What is lost is only what a LATER
+      // chooser could see: an earlier opponent's option is not yet carried out
+      // when they choose. Recorded as a limit (§14.2). The walk is untouched
+      // when the human is first to answer — nothing had been applied — so the
+      // common pod case keeps the printed order whole.
+      const parked = walked.state === state
+        ? walked
+        : askEachSeat(state, faces, { ...callbacks, resumeKey: VILLAINOUS_KEY, controller, mode: 'simultaneous' });
+      // The shape, the pre and the item id ride the request so the resumer can
+      // rebuild the walk from state alone; 3A's intake keeps the item on the
+      // stack and hands the whole request to the prompt, so the continuation
+      // survives (Tabletop.jsx, the `chooseOne` + `resumeKey` branch).
+      return {
+        handled: true,
+        requests: [{ ...parked.request, payload: { shape, pre, itemId: item.instanceId } }]
       };
-      const aMuts = compileOption(shape.optA);
-      const bMuts = compileOption(shape.optB);
-      if (facing === 'player' && aMuts && bMuts) {
-        // 0.7.13 — SAY WHOSE "you" EACH OPTION MEANS.
-        //
-        // A villainous choice is printed in the CONTROLLER's second person, and
-        // the player facing it is the one reading. "You may put a Construct
-        // card from your hand onto the battlefield" is the AI's hand. Nothing
-        // on screen said so: `ModalChoiceModal` shows labels verbatim
-        // (ModalChoiceModal.jsx:8), which is right for a modal SPELL — where
-        // "you" IS the reader — and exactly inverted here.
-        //
-        // Reported from a live game, and it cost the player that game: shown
-        // "That player discards a card" against "you may put a … from your
-        // hand onto the battlefield", they took the second one twice, handing
-        // the AI a free Demonic Junker and a free 10/10 Metalwork Colossus.
-        // The AI board reached 18 permanents; the player went 30 -> 18 life.
-        //
-        // The actor is already known — `parseVillainousOption`
-        // (abilities.js:2479) tags the facing opponent's atoms `facingOpponent`
-        // — so nothing is re-derived, and the raw sentence is still shown
-        // beside the tag. It is PREFIXED rather than rewritten because
-        // arbitrary oracle text cannot be re-pronouned mechanically; every
-        // sibling chooseOne in this file hand-writes its labels and can afford
-        // to, and this one cannot.
-        const actorOf = (atoms) =>
-          atoms.some(a => a.who === 'facingOpponent') ? 'YOU' : 'THE AI';
-        return {
-          handled: true,
-          requests: [{
-            type: 'chooseOne', who: 'player', sourceCardName: original.name,
-            labels: [
-              `[${actorOf(shape.optA)}] ${shape.rawA}`,
-              `[${actorOf(shape.optB)}] ${shape.rawB}`
-            ],
-            min: 1, max: 1,
-            optionMutations: [[...pre, ...aMuts], [...pre, ...bMuts]]
-          }]
-        };
-      }
-      // 0.7.12 Z5 — the AI facing picks the cheaper option BY WHAT IT DOES.
-      // An option the rung cannot compile is not a choice it can take, so a
-      // null B still leaves A — which preserves the old invariant that a
-      // "you may put" B (the VILLAIN's benefit) is never granted.
-      if (facing === 'ai' && aMuts) {
-        const takeB = bMuts &&
-          villainousCostToFacing(shape.optB, facing, state) <
-          villainousCostToFacing(shape.optA, facing, state);
-        const chosen = takeB ? bMuts : aMuts;
-        const chosenRaw = takeB ? shape.rawB : shape.rawA;
-        const popped = popStack(state);
-        const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": the AI faces the villainous choice and takes "${chosenRaw}".`] },
-          [...pre, ...chosen], controller, { ...ctx, resolvingCard: card });
-        return { handled: true, state: next };
-      }
     }
   }
 
