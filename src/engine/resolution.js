@@ -598,6 +598,15 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
 // Archfiend addresses. Deviation from the plan text recorded in the report.
 const KEEP_SACRIFICE_KEY = 'keepSacrifice';
 
+// The sentence a keep-sacrifice trigger says when it resolves with nobody to
+// give anything up. ONE string for one meaning: the rung's entry guard writes
+// it when every printed audience has already left, and the SETTLE writes it
+// when a walk that had an audience runs out of one (fix round 2, P1) — the
+// two cases are the same event and used to read differently, because the
+// settle had no guard at all and joined an empty clause list into a line that
+// ended at the colon.
+const NO_SACRIFICER_LINE = 'there is no player to sacrifice anything.';
+
 /**
  * The keep/sacrifice shape carried by a request (the resumer's rebuild).
  * `payload.shape` is the printed shape; the request's own `keep`/`sacrifice`
@@ -686,6 +695,15 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   const clauses = [];
   const muts = [];
   for (const { seat, answer } of answers) {
+    // Fix round 2, P2 — a seat that has left the game between answering and
+    // the settle is neither named nor acted on (CR 800.4a), the same filter
+    // the villainous settle got in fix round 1 and for the same reason: this
+    // is also the RESUMER's settle, rebuilt from a request that outlived the
+    // state it was parked in, so it filters rather than trusting the answers
+    // it was handed. `dropRequestsFor` prunes the answers on the one path
+    // that runs today (elimination.js), which is why nothing was observed —
+    // but the two settles must not disagree about who is still at the table.
+    if (isEliminated(state, seat)) continue;
     const { pool } = keepSacrificeFor(state, seat, shape);
     const doomed = keepSacrificeDoomed(pool, shape, answer);
     if (doomed.length === 0) {
@@ -696,8 +714,18 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
     doomed.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: seat }));
   }
   const popped = pop(state);
+  // Fix round 2, P1 — an EMPTY batch is not "nobody sacrificed anything", it
+  // is no sentence at all: `clauses.join(' ')` was the empty string and the
+  // line ended at the colon. The rung's own entry guard cannot prevent this,
+  // because the walk can lose its whole audience AFTER it started — park on
+  // the human with `remainingSeats: ['ai','ai2']`, then all three seats leave
+  // and `continuePast` settles a batch of nothing. In simultaneous mode
+  // `walk` always settles at the end, with zero answers or not, so the guard
+  // belongs here. The item still pops and the empty batch still runs, so a
+  // state-based action or a placement the caller was owed is not skipped.
+  const line = clauses.length ? clauses.join(' ') : NO_SACRIFICER_LINE;
   return applyMutations(
-    { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${clauses.join(' ')}`] },
+    { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${line}`] },
     muts, controller, ctx);
 };
 
@@ -1997,7 +2025,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return {
           handled: true,
           state: applyMutations(
-            { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": there is no player to sacrifice anything.`] },
+            { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${NO_SACRIFICER_LINE}`] },
             [], controller, { ...ctx, resolvingCard: card })
         };
       }

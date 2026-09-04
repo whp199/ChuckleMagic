@@ -52,7 +52,9 @@ vi.mock('../requests', async (importOriginal) => {
 });
 
 const { resolveScriptedItem } = await import('../resolution');
-const { resumeRequest, dropRequestsFor, openRequestsOf } = await import('../requests');
+// Fix round 2 — `hasContinuation` pins the structural reason the two-seat
+// game never reaches the resumer's settle. See the last block of this file.
+const { resumeRequest, dropRequestsFor, openRequestsOf, hasContinuation } = await import('../requests');
 
 // ── real oracle text ────────────────────────────────────────────────────────
 
@@ -833,5 +835,120 @@ describe('4B fix round 1 — a keep-sacrifice audience that has left the game is
     expect(triggerLines(res.state, 'Archfiend of Depravity')).toEqual([
       '[Trigger] "Archfiend of Depravity": AI3 sacrifices "AI3 Beast 1".'
     ]);
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Fix round 2 — an empty batch is not an event, and a seat that has left the
+// game sacrifices nothing (CR 800.4a)
+// ────────────────────────────────────────────────────────────────────────────
+
+describe('4B fix round 2 — the keep-sacrifice SETTLE with nothing to settle', () => {
+  const podBoard = () => ({
+    playerBattlefield: [beast('player', 1, 1), beast('player', 2, 4)],
+    aiBattlefield: [beast('ai', 1, 2), beast('ai', 2, 5)],
+    ai2Battlefield: [beast('ai2', 1, 3), beast('ai2', 2, 6)]
+  });
+
+  it('every seat of a parked walk leaving writes the purpose-built line, never one ending at the colon', () => {
+    const state = fourSeatState({ ...podBoard(), activePlayer: 'player' });
+    const item = birthItem('ai3');
+    const parked = resolveScriptedItem({ ...state, stack: [item] }, item, {}).state;
+    expect(parked.pendingKeepSacrifice.answers).toEqual([]);
+    expect(parked.pendingKeepSacrifice.remainingSeats).toEqual(['ai', 'ai2']);
+
+    let s = dropRequestsFor(withEliminated(parked, 'ai'), 'ai', {});
+    s = dropRequestsFor(withEliminated(s, 'ai2'), 'ai2', {});
+    expect(s.pendingKeepSacrifice.remainingSeats).toEqual([]);
+    s = dropRequestsFor(withEliminated(s, 'player'), 'player', {});
+
+    expect(s.pendingKeepSacrifice).toBeFalsy();
+    expect((s.logHistory || []).some(l => /: $/.test(l))).toBe(false);
+    expect(triggerLines(s, 'Birth of the Imperium')).toEqual([
+      '[Trigger] "Birth of the Imperium": there is no player to sacrifice anything.'
+    ]);
+    for (const seat of ['player', 'ai', 'ai2', 'ai3']) expect(s[`${seat}Graveyard`]).toEqual([]);
+  });
+
+  it('a seat that leaves between answering and the settle is neither named nor acted on', () => {
+    const state = fourSeatState({ ...podBoard(), activePlayer: 'ai' });
+    const item = birthItem('ai3');
+    const parked = resolveScriptedItem({ ...state, stack: [item] }, item, {}).state;
+    expect(parked.pendingKeepSacrifice.answers.map(a => a.seat)).toEqual(['ai', 'ai2']);
+
+    const settled = resumeRequest(withEliminated(parked, 'ai2'), parked.pendingKeepSacrifice, ['player_b1'], {}).state;
+    expect(names(settled.aiGraveyard)).toEqual(['AI Beast 1']);
+    expect(names(settled.playerGraveyard)).toEqual(['PLAYER Beast 1']);
+    expect(settled.ai2Graveyard).toEqual([]);
+    expect(settled.ai2Battlefield).toEqual(parked.ai2Battlefield);
+    expect(triggerLines(settled, 'Birth of the Imperium')).toEqual([
+      '[Trigger] "Birth of the Imperium": AI sacrifices "AI Beast 1". PLAYER sacrifices "PLAYER Beast 1".'
+    ]);
+  });
+
+  it('every answerer having left leaves one clause-less event and no card moved', () => {
+    const state = fourSeatState({ ...podBoard(), activePlayer: 'ai' });
+    const item = birthItem('ai3');
+    const parked = resolveScriptedItem({ ...state, stack: [item] }, item, {}).state;
+
+    const gone = withEliminated(parked, 'ai', 'ai2', 'player');
+    const settled = resumeRequest(gone, parked.pendingKeepSacrifice, ['player_b1'], {}).state;
+    expect(triggerLines(settled, 'Birth of the Imperium')).toEqual([
+      '[Trigger] "Birth of the Imperium": there is no player to sacrifice anything.'
+    ]);
+    for (const seat of ['player', 'ai', 'ai2', 'ai3']) {
+      expect(settled[`${seat}Graveyard`]).toEqual([]);
+      expect(settled[`${seat}Battlefield`]).toEqual(parked[`${seat}Battlefield`]);
+    }
+  });
+
+  // ── the two-seat regression for the same code path ────────────────────────
+
+  const duelBoard = (over = {}) => twoSeatState({
+    playerBattlefield: [beast('player', 1, 1), beast('player', 2, 4)],
+    aiBattlefield: [beast('ai', 1, 2), beast('ai', 2, 5)],
+    ...over
+  });
+
+  it('two seats: neither guard is reachable and the settle is the pre-step settle, by deep equality', () => {
+    // The AI is the one audience, so the walk completes inline and this IS
+    // the settle. The pre-step value it is compared against is the same
+    // resolution run on a state with NO `seats` record at all — the shape the
+    // two-player game carried before the seat model existed, in which
+    // `isEliminated` cannot be true of anybody. The two runs agreeing is the
+    // statement that fix round 2's filter is the identity at two seats.
+    const before = duelBoard();
+    const legacy = duelBoard({ seats: undefined });
+    const item = birthItem('player');
+
+    const res = resolveScriptedItem({ ...before, stack: [item] }, item, {});
+    const pre = resolveScriptedItem({ ...legacy, stack: [item] }, item, {});
+
+    expect(res.requests).toBeUndefined();
+    expect(res.state.logHistory).toEqual(pre.state.logHistory);
+    expect(triggerLines(res.state, 'Birth of the Imperium')).toEqual([
+      '[Trigger] "Birth of the Imperium": AI sacrifices "AI Beast 1".'
+    ]);
+    for (const zone of ['playerBattlefield', 'playerGraveyard', 'aiBattlefield', 'aiGraveyard']) {
+      expect(res.state[zone]).toEqual(pre.state[zone]);
+    }
+    // …and the human's side of the table is untouched, still by deep equality.
+    expect(res.state.playerBattlefield).toEqual(before.playerBattlefield);
+    expect(res.state.playerGraveyard).toEqual([]);
+  });
+
+  it('two seats: the human’s request carries no continuation, so no resumer settle can run', () => {
+    // The empty-batch guard lives in the settle that only a RESUMED walk
+    // reaches. At two seats the request has no `resumeKey`, so the table
+    // settles it through its own completion handler and this rung's settle is
+    // never called with an empty batch — which is why nothing here changes.
+    const item = birthItem('ai');
+    const res = resolveScriptedItem({ ...duelBoard(), stack: [item] }, item, {});
+    expect(res.requests).toEqual([{
+      type: 'keepSacrifice', keep: null, sacrifice: 1, filter: 'creature',
+      sourceCardName: 'Birth of the Imperium'
+    }]);
+    expect(hasContinuation(res.requests[0])).toBe(false);
+    expect(res.state).toBeUndefined();
   });
 });
