@@ -161,7 +161,7 @@ a verifier verdict of `ok: false` with problems still open:
 | commit | what it touched |
 |---|---|
 | `cff821e` | 4A — a refused block reaching the screen; `d.block` picking two seats |
-| `d7e01cd` | 4B — a settle with nothing to settle; never naming a departed seat |
+| ~~`d7e01cd`~~ | 4B — a settle with nothing to settle; never naming a departed seat. **VERIFIED**: the code is right, the record was not — see §3a N13/N14 |
 | `6b56a14` | 4C — the table size never guessed in silence; a ragged row saying "undefined" |
 | `bf667e2` | 4D — a cap of 0 meaning what it says; a counter-war never capped away |
 | `5bb24cc` | wave-3 prelude — a run owning its own LIST, not its tag; flushing a departed seat's queue. **`ok: false`, problems open** |
@@ -722,6 +722,63 @@ the way to a tag: it is a one-line condition plus a re-baseline of seven logs,
 and it wants its own change. Harmless in this engine's step model — nothing is
 castable in the window it moves through — but it is a deviation, and the call
 site now says so instead of citing the wrong rule at it.
+
+### N13 · `d7e01cd`'s P1 is a guard over an UNREACHABLE branch — the record, corrected
+**Written by the wave-5 verification of `d7e01cd` (item 1 of the list above).**
+The commit is behaviourally right and its guard stays; what was wrong is the
+story told about it, and this project reads commit records as fact.
+
+`d7e01cd` justified the empty-batch guard in `keepSacrificeSettle`
+(`src/engine/resolution.js`) with an elimination sequence: four seats, the walk
+parks on the human with `remainingSeats: ['ai','ai2']`, ai and ai2 leave, then
+the human leaves, and `dropRequestsFor` → `continuePast` settles nothing and
+logs a line ending at the colon. **The engine cannot perform that last step.**
+`dropRequestsFor` is reached only through `settleDepartedSeat`
+(`elimination.js`), whose callers are `eliminateSeat` and
+`sweepEliminatedSeats`, and every route in refuses to take the table below two
+live seats (`live.length - losers.length < 2`; `concedeSeat`'s and LOSE_GAME's
+`others.length >= 2`). For the "each opponent" arm the audience IS the
+controller's live opponents, so losing the whole audience leaves one seat —
+the game-over path, which never calls `dropRequestsFor`. Measured at HEAD:
+eliminating ai then ai2 off the parked walk leaves the request alive with
+`remainingSeats: []`; `sweepEliminatedSeats` on `playerLife: 0` returns
+`changed: false`; `concedeSeat(s, 'player')` returns `gameOver` with
+`pendingKeepSacrifice` still set and **zero** Birth trigger lines. The walk in
+that configuration settles never — not once with a colon line.
+
+**The surface the guard actually stands over** takes no elimination at all: the
+rung filters its audience on `isSeatId && !isEliminated`, while `apnapSort`
+filters on `apnapOrder`, i.e. on `turnOrder`. A `subjectController` stamp — read
+unvalidated — naming a seat id that is not at this table passes the first
+filter (`seatOf` falls back to a default record for an unknown id) and is
+dropped by the second, so the walk settles an empty batch INLINE, at any table
+size. Now pinned at two and four seats, and both pins fail if the guard is
+reverted to `clauses.join(' ')`. Unreachable in the shipped build too —
+events.js stamps `event.controller`, always a seat in `turnOrder` — so nothing
+was changed; the comment at the call site and the test block now say which
+shape is which.
+
+Also corrected: `d7e01cd`'s P2 (the settle skipping a departed seat) is
+**plan-mandated**, not a courtesy. The plan's 4B test list asks for "an
+eliminated seat mid-walk is skipped by `dropRequestsFor` and the settle
+excludes it"; the step shipped the first half only, so a plan-listed acceptance
+item of 4B was open from the merge until `d7e01cd`.
+
+### N14 · `resumeRequest` is re-entrant — the one genuine double-settle route
+**Found by the same verification; `src/engine/requests.js`, NOT `d7e01cd`'s
+file, and pre-existing.** Calling `resumeRequest` twice with the SAME parked
+request object settles the batch twice: `releaseSlot` clears the slot, but
+nothing marks the request itself spent. Measured on a four-seat Birth walk
+parked on the human — the second call writes a SECOND `[Trigger] "Birth of the
+Imperium"` event. In both boards tried (two and three creatures a seat) the
+second event moved no card, because the ids the first pass consumed are gone
+from the pool and the settle reports `AI controls N creature(s) — nothing is
+sacrificed.` So what is demonstrated is a duplicated, false log event and a
+second `applyMutations` over the same request, not (in these shapes) a double
+sacrifice. It belongs to whoever owns the call site — `Tabletop.jsx`, 4A/5A's
+file — and the 0.9.2 triage already paid for one StrictMode double-fire
+elsewhere (`c41bef5`), so it is a real candidate for 5A rather than a
+theoretical one.
 
 ---
 

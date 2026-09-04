@@ -715,6 +715,11 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
     // it was handed. `dropRequestsFor` prunes the answers on the one path
     // that runs today (elimination.js), which is why nothing was observed —
     // but the two settles must not disagree about who is still at the table.
+    // Fix round 3: this line is also PLAN-MANDATED, which fix round 2 filed as
+    // "non-blocking" without saying so. The plan's 4B test list asks for "an
+    // eliminated seat mid-walk is skipped by `dropRequestsFor` AND THE SETTLE
+    // EXCLUDES IT"; the first half shipped with the step and this is the
+    // second, so 4B's acceptance list was short until it landed.
     if (isEliminated(state, seat)) continue;
     const { pool } = keepSacrificeFor(state, seat, shape);
     const doomed = keepSacrificeDoomed(pool, shape, answer);
@@ -728,13 +733,25 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   const popped = pop(state);
   // Fix round 2, P1 — an EMPTY batch is not "nobody sacrificed anything", it
   // is no sentence at all: `clauses.join(' ')` was the empty string and the
-  // line ended at the colon. The rung's own entry guard cannot prevent this,
-  // because the walk can lose its whole audience AFTER it started — park on
-  // the human with `remainingSeats: ['ai','ai2']`, then all three seats leave
-  // and `continuePast` settles a batch of nothing. In simultaneous mode
-  // `walk` always settles at the end, with zero answers or not, so the guard
-  // belongs here. The item still pops and the empty batch still runs, so a
-  // state-based action or a placement the caller was owed is not skipped.
+  // line ended at the colon. In simultaneous mode `walk` ALWAYS settles when
+  // the order runs out, with zero answers or not, so the rung's entry guard
+  // cannot close this and the guard belongs here. The item still pops and the
+  // empty batch still runs, so a state-based action or a placement the caller
+  // was owed is not skipped.
+  //
+  // Fix round 3, the record correction. Fix round 2's message justified this
+  // guard with an ELIMINATION story — the walk parking on the human, then its
+  // whole audience and then the human leaving. That story is wrong: nothing
+  // takes the table below two live seats, so a walk whose audience is the
+  // controller's opponents can never lose all of them through
+  // `dropRequestsFor` (see the block comment in
+  // `__tests__/seats-multi-audience.test.js`, which carries the measurement).
+  // The shape that DOES arrive here with an empty batch needs no elimination
+  // at all: an audience seat that passes this rung's `isSeatId && !isEliminated`
+  // filter but is absent from `turnOrder`, which `apnapSort` drops on the way
+  // into the walk — `subjectController` is read unvalidated. Unreachable in
+  // the shipped build (events.js stamps `event.controller`), pinned at two and
+  // four seats, and the reason this line stays.
   const line = clauses.length ? clauses.join(' ') : NO_SACRIFICER_LINE;
   return applyMutations(
     { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${line}`] },
@@ -2028,6 +2045,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // the one that runs. ORDER is deliberately left alone: R4 says the
       // caller's order is never trusted, and `askEachSeat` still sorts what it
       // is handed (the pin above hands it turn order and gets APNAP back).
+      //
+      // Fix round 3 — this filter and `apnapSort`'s are NOT the same set, and
+      // the difference is deliberate rather than overlooked. `isEliminated`
+      // reads `seatOf`, which falls back to a default record for an id it has
+      // never heard of, so a stamp naming a seat that is not at this table
+      // passes here and is dropped inside the walk, which then settles an
+      // empty batch — the surface `keepSacrificeSettle`'s guard stands over,
+      // pinned at two and four seats in `seats-multi-audience.test.js`.
+      // Narrowing it to `apnapOrder` membership would write the same line from
+      // the arm below instead; it is left alone because events.js stamps
+      // `event.controller`, so no shipped path produces such an id, and
+      // because the guard is the one that must hold for the RESUMER too.
       const audiences = printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s));
 
       // Nobody to ask — every opponent has left the game. The trigger still

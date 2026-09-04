@@ -841,6 +841,38 @@ describe('4B fix round 1 — a keep-sacrifice audience that has left the game is
 // ────────────────────────────────────────────────────────────────────────────
 // Fix round 2 — an empty batch is not an event, and a seat that has left the
 // game sacrifices nothing (CR 800.4a)
+//
+// READ THIS BEFORE THE HAND-STAMPED PINS BELOW (fix round 3, the record
+// correction). Fix round 2's message told the empty-batch story as a
+// GAME situation — "four seats, the walk parks on the human, ai and ai2 leave,
+// then the human leaves, and the settle writes a line ending at the colon".
+// That situation cannot occur. `dropRequestsFor` is reached only through
+// `settleDepartedSeat` (elimination.js), whose callers are `eliminateSeat` and
+// `sweepEliminatedSeats`, and every route into those refuses to take the table
+// below two live seats (`sweepEliminatedSeats`'s `live.length - losers.length
+// < 2`, `concedeSeat`'s and LOSE_GAME's `others.length >= 2`). For the "each
+// opponent" arm the audience IS the controller's live opponents, so losing the
+// WHOLE audience leaves exactly one seat — the game-over path, which never
+// calls `dropRequestsFor`. Driven at HEAD: eliminate ai then ai2 off the parked
+// walk and the request survives with `remainingSeats: []`; `sweepEliminatedSeats`
+// on `playerLife: 0` returns `changed: false`; `concedeSeat(s, 'player')` returns
+// `gameOver` with `pendingKeepSacrifice` STILL SET and zero Birth trigger lines.
+// So the first three tests of this block — the one that calls
+// `dropRequestsFor` by hand and the two that hand-stamp `eliminated` and then
+// call `resumeRequest` — are UNIT pins of `keepSacrificeSettle` over a state
+// no elimination path builds. They are not reproductions of a reachable pod,
+// and a later reader must not treat them as one. (The FILTER they pin is
+// nonetheless plan-mandated: the plan's 4B test list asks for "an eliminated
+// seat mid-walk is skipped by `dropRequestsFor` and the settle excludes it",
+// and this settle is the second half of that sentence.)
+//
+// The settle's empty-batch guard is NOT dead code, though: the shape that does
+// reach it inline, with no elimination at all, is pinned in the last two tests
+// of this block — an audience seat that is live by `seatOf`'s fallback but is
+// absent from `turnOrder`, which `apnapSort` then drops on the way into the
+// walk. Unreachable in the shipped build too (events.js stamps
+// `event.controller`, always a seat in `turnOrder`), but it is the surface the
+// guard actually stands over, and it is one line of state away.
 // ────────────────────────────────────────────────────────────────────────────
 
 describe('4B fix round 2 — the keep-sacrifice SETTLE with nothing to settle', () => {
@@ -850,7 +882,10 @@ describe('4B fix round 2 — the keep-sacrifice SETTLE with nothing to settle', 
     ai2Battlefield: [beast('ai2', 1, 3), beast('ai2', 2, 6)]
   });
 
-  it('every seat of a parked walk leaving writes the purpose-built line, never one ending at the colon', () => {
+  // UNIT pin, not a game: `dropRequestsFor` is called by hand here, three
+  // times, on a hand-stamped state. Elimination will not make these calls in
+  // this configuration — see the block comment above for the measurement.
+  it('a hand-driven walk whose every seat has left settles the purpose-built line, never one ending at the colon', () => {
     const state = fourSeatState({ ...podBoard(), activePlayer: 'player' });
     const item = birthItem('ai3');
     const parked = resolveScriptedItem({ ...state, stack: [item] }, item, {}).state;
@@ -937,11 +972,13 @@ describe('4B fix round 2 — the keep-sacrifice SETTLE with nothing to settle', 
     expect(res.state.playerGraveyard).toEqual([]);
   });
 
-  it('two seats: the human’s request carries no continuation, so no resumer settle can run', () => {
-    // The empty-batch guard lives in the settle that only a RESUMED walk
-    // reaches. At two seats the request has no `resumeKey`, so the table
-    // settles it through its own completion handler and this rung's settle is
-    // never called with an empty batch — which is why nothing here changes.
+  it('two seats: the human’s request carries no continuation, so no RESUMER settle can run', () => {
+    // At two seats the request has no `resumeKey`, so the table settles it
+    // through its own completion handler and the RESUMER's settle — the one
+    // the three hand-stamped pins above drive — is never called at all. That
+    // is not the same as saying the empty-batch guard is four-seat-only: the
+    // INLINE settle is reachable with an empty batch at two seats too, and the
+    // pin for it is the last test in this file.
     const item = birthItem('ai');
     const res = resolveScriptedItem({ ...duelBoard(), stack: [item] }, item, {});
     expect(res.requests).toEqual([{
@@ -950,5 +987,81 @@ describe('4B fix round 2 — the keep-sacrifice SETTLE with nothing to settle', 
     }]);
     expect(hasContinuation(res.requests[0])).toBe(false);
     expect(res.state).toBeUndefined();
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Fix round 3 — the surface the empty-batch guard actually stands over
+//
+// The rung's own audience filter (resolution.js) tests `isSeatId` and
+// `isEliminated`; `apnapSort` (seats.js) filters against `apnapOrder`, i.e.
+// against `turnOrder`. Those are DIFFERENT sets. A `subjectController` stamp
+// naming a seat id that is not at this table — `isEliminated` says no, because
+// `seatOf` falls back to a default record for an id it has never heard of —
+// passes the rung's non-empty check and is then dropped on the way into the
+// walk, so the walk settles a batch of nothing INLINE, with no elimination
+// anywhere and at any table size. That is what the guard in
+// `keepSacrificeSettle` is for. Revert it to `clauses.join(' ')` and both
+// tests below read `[Trigger] "Archfiend of Depravity": ` — a line ending at
+// the colon.
+//
+// Not reachable in the shipped build: events.js stamps `event.controller`,
+// which is always a seat in `turnOrder`. Pinned because the rung reads the
+// stamp UNVALIDATED, and because fix round 2 shipped the guard citing an
+// elimination story that the engine cannot perform.
+// ────────────────────────────────────────────────────────────────────────────
+
+describe('4B fix round 3 — a step owner who is not at this table', () => {
+  const stranger = (state) => {
+    const item = archfiendItem('ai', 'ai9');
+    return resolveScriptedItem({ ...state, stack: [item] }, item, {});
+  };
+
+  it('four seats: the empty batch settles inline and says so, and nobody sacrifices', () => {
+    const before = fourSeatState({
+      activePlayer: 'ai3',
+      seats: { player: { kind: 'ai', personaId: 'nissa' }, ai: { kind: 'ai', personaId: 'jace' }, ai2: { kind: 'ai', personaId: 'liliana' }, ai3: { kind: 'ai', personaId: 'chandra' } },
+      playerBattlefield: [beast('player', 1, 1), beast('player', 2, 4)],
+      aiBattlefield: [beast('ai', 1, 2), beast('ai', 2, 5)],
+      ai2Battlefield: [beast('ai2', 1, 3), beast('ai2', 2, 6)],
+      ai3Battlefield: [beast('ai3', 1, 7), beast('ai3', 2, 8)]
+    });
+    const res = stranger(before);
+
+    expect(res.handled).toBe(true);
+    // The audience passed the rung's filter — this is NOT the rung's own
+    // empty-audience arm — and the walk was handed exactly that one id.
+    expect(spy.calls).toHaveLength(1);
+    expect(spy.calls[0][1]).toEqual(['ai9']);
+    // Nothing parked: `apnapSort` emptied the walk, so it settled at once.
+    expect(res.state.pendingKeepSacrifice).toBeFalsy();
+    expect(triggerLines(res.state, 'Archfiend of Depravity')).toEqual([
+      '[Trigger] "Archfiend of Depravity": there is no player to sacrifice anything.'
+    ]);
+    expect((res.state.logHistory || []).some(l => /: $/.test(l))).toBe(false);
+    for (const seat of ['player', 'ai', 'ai2', 'ai3']) {
+      expect(res.state[`${seat}Graveyard`]).toEqual([]);
+      expect(res.state[`${seat}Battlefield`]).toEqual(before[`${seat}Battlefield`]);
+    }
+  });
+
+  it('two seats: the same stamp reaches the same inline settle, and the duel is untouched', () => {
+    const before = twoSeatState({
+      activePlayer: 'player',
+      playerBattlefield: [beast('player', 1, 1), beast('player', 2, 4)],
+      aiBattlefield: [beast('ai', 1, 2), beast('ai', 2, 5)]
+    });
+    const res = stranger(before);
+
+    expect(res.handled).toBe(true);
+    expect(spy.calls[0][1]).toEqual(['ai9']);
+    expect(res.state.pendingKeepSacrifice).toBeFalsy();
+    expect(triggerLines(res.state, 'Archfiend of Depravity')).toEqual([
+      '[Trigger] "Archfiend of Depravity": there is no player to sacrifice anything.'
+    ]);
+    expect((res.state.logHistory || []).some(l => /: $/.test(l))).toBe(false);
+    for (const zone of ['playerBattlefield', 'playerGraveyard', 'aiBattlefield', 'aiGraveyard']) {
+      expect(res.state[zone]).toEqual(zone.endsWith('Graveyard') ? [] : before[zone]);
+    }
   });
 });
