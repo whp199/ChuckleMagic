@@ -22,7 +22,7 @@ import { parseZoneKey } from '../../engine/seats';
 import { aimSeatsCases } from '../../engine/__tests__/aim-seats.fixture';
 import {
   twoSeatState, fourSeatState, card, island, swamp, plains, forest,
-  bears, elves, knight, serra, jaceWalker, chandraWalker, counterspell, murder, ripApart
+  bears, elves, knight, serra, jaceWalker, chandraWalker, counterspell, murder, ripApart, rhys
 } from './seats-prompts.fixture';
 
 const PACIFISM = "Enchant creature\nEnchanted creature can't attack or block.";
@@ -457,5 +457,174 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
     const fallback = generateDummyActions(fallbackView).actions.find(a => a.type === 'CAST_SPELL');
     expect(fallback).toEqual({ type: 'CAST_SPELL', cardId: 'ai_pac', targetCardId: 'ai_bear' });
     expect(validateAiAction(fallbackView, fallback).ok).toBe(true);
+  });
+});
+
+/**
+ * 0.9.2 SECOND FIX PASS — THE ACTIVATION HALF OF THE SAME CLASS.
+ *
+ * The Aura block above closed "the practice actor proposes what the validator
+ * must refuse" for CASTS. It was still open for ACTIVATIONS, and that is what
+ * made the four-seat drive gate flake one run in five: `pickAbility` emitted
+ * `ACTIVATE_ABILITY` with no `targetCardId` for every ability the compiler
+ * serves a single target spec for, `aiValidation` refused each one
+ * (`… ability targets creature, and no target was named.`, CR 601.2c), and the
+ * driver's allowlist for that refusal matched only the literal seat token `AI`
+ * — so the identical benign refusal failed the gate whenever the log labelled
+ * it AI2, AI3 or PLAYER.
+ *
+ * The corpus reach is small and worth writing down, because it is why this
+ * changes nothing the deterministic scenarios can see: across all 765 cached
+ * cards exactly FOUR activated abilities carry a single target spec AND an
+ * effect the actor wants — Oko's +1 (already aimed by its own named policy
+ * since 0.8.5 S19), `Chittering Witch` (harm, either side; `prosper`, the deck
+ * seat ai2 is dealt — the card the drive actually broke on), `Immaculate
+ * Magistrate` (gift, own side by its printed restriction; `elves`) and
+ * `Pia Nalaar` (gift, either side; `osgir`). None of the seven scenarios
+ * contains any of them.
+ *
+ * THE POLICY, and it is the same one the Aura rung follows: a HARM ability
+ * reads the opponents' boards, a GIFT its own, a printed restriction outranks
+ * both, ward is withheld rather than charged, and an ability with nothing
+ * legal to aim at is HELD rather than proposed. There is no veto behind this
+ * rung — it activates what it picks — so a side the polarity did not name is
+ * not a fallback here, it is self-harm.
+ */
+describe('0.9.2 fix pass — the practice actor aims every targeted ability, or holds it', () => {
+  const WITCH = 'When this creature enters, create a number of 1/1 black Rat creature tokens equal to the number of opponents you have.\n{1}{B}, Sacrifice a creature: Target creature gets -2/-2 until end of turn.';
+  const witch = (id, owner) => card(id, owner, 'Chittering Witch', 'Creature — Human Warlock',
+    { manaCost: '{3}{B}', cmc: 4, power: '2', toughness: '3', rulesText: WITCH });
+  const PIA = 'When Pia Nalaar enters, create a 1/1 colorless Thopter artifact creature token with flying.\n{1}{R}: Target artifact creature gets +1/+0 until end of turn.\n{1}{R}, Sacrifice an artifact: Target creature can\'t block this turn.';
+  const pia = (id, owner) => card(id, owner, 'Pia Nalaar', 'Legendary Creature — Human Artificer',
+    { manaCost: '{2}{R}', cmc: 3, power: '2', toughness: '2', rulesText: PIA });
+  const MAGISTRATE = '{T}: Put a +1/+1 counter on target creature for each Elf you control.';
+  const magistrate = (id, owner) => card(id, owner, 'Immaculate Magistrate', 'Creature — Elf Shaman',
+    { manaCost: '{3}{G}', cmc: 4, power: '2', toughness: '2', rulesText: MAGISTRATE });
+  const thopter = (id, owner) => card(id, owner, 'Thopter', 'Artifact Creature — Thopter',
+    { power: '1', toughness: '1', rulesText: 'Flying' });
+  const bigPool = () => ({ W: 10, U: 10, B: 10, R: 10, G: 10, C: 10 });
+
+  /** An AI main phase with an EMPTY hand, so the ability rung is the one that decides. */
+  const duelAbility = (over = {}) => twoSeatState({
+    aiHand: [], playerHand: [], stack: [], aiExile: [], playerExile: [],
+    currentPhase: 'main1', activePlayer: 'ai', priorityPlayer: 'ai',
+    turnNumber: 6, hasPlayedLandThisTurn: true, landsPlayedThisTurn: 1,
+    aiManaPool: bigPool(), aiCommandZone: { commander: null, taxCount: 0, inZone: false },
+    ...over
+  });
+
+  const podAbility = (over = {}, opts) => fourSeatState({
+    activePlayer: 'ai3', priorityPlayer: 'ai3', currentPhase: 'main1', turnNumber: 6,
+    hasPlayedLandThisTurn: true, landsPlayedThisTurn: 1, ai3Hand: [],
+    ai3ManaPool: bigPool(),
+    ...over
+  }, opts);
+
+  it('at TWO seats the -2/-2 lands on the opponent’s best creature, and the validator accepts it', () => {
+    const state = duelAbility({
+      aiBattlefield: [swamp('ai_l1', 'ai'), swamp('ai_l2', 'ai'), witch('ai_witch', 'ai'), bears('ai_bear', 'ai')],
+      playerBattlefield: [serra('player_serra', 'player'), bears('player_bear', 'player')]
+    });
+    const res = generateDummyActions(state);
+    const activate = res.actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(activate).toEqual({
+      type: 'ACTIVATE_ABILITY', cardId: 'ai_witch', abilityId: 'ai_witch#1', targetCardId: 'player_serra'
+    });
+    // The point of the whole fix: the activation is SPENT, not refused.
+    for (const action of res.actions) {
+      expect(validateAiAction(state, action).ok, JSON.stringify(action)).toBe(true);
+    }
+  });
+
+  it('at TWO seats it HOLDS the ability when every opponent creature is untargetable — it never points -2/-2 at its own', () => {
+    const state = duelAbility({
+      aiBattlefield: [swamp('ai_l1', 'ai'), swamp('ai_l2', 'ai'), witch('ai_witch', 'ai'), bears('ai_bear', 'ai')],
+      playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')]
+    });
+    const res = generateDummyActions(state);
+    expect(res.actions.find(a => a.type === 'ACTIVATE_ABILITY')).toBeUndefined();
+    for (const action of res.actions) {
+      expect(validateAiAction(state, action).ok, JSON.stringify(action)).toBe(true);
+    }
+  });
+
+  it('at FOUR seats the aim un-swaps onto a THIRD seat’s creature, and every action validates', () => {
+    const state = podAbility({
+      ai3Battlefield: [swamp('ai3_l1', 'ai3'), swamp('ai3_l2', 'ai3'), witch('ai3_witch', 'ai3'), bears('ai3_bear', 'ai3')],
+      playerBattlefield: [bears('player_bear', 'player')],
+      ai2Battlefield: [serra('ai2_serra', 'ai2')]
+    });
+    const view = viewFor(state, 'ai3');
+    const res = generateDummyActions(view);
+    const activate = res.actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    // In the view Chandra's seat is `ai`; Liliana's angel is the best target
+    // on the table and keeps its own `ai2_` prefix.
+    expect(activate).toEqual({
+      type: 'ACTIVATE_ABILITY', cardId: 'ai_witch', abilityId: 'ai_witch#1', targetCardId: 'ai2_serra'
+    });
+    expect(swapAction(activate, 'ai3', 'ai')).toEqual({
+      type: 'ACTIVATE_ABILITY', cardId: 'ai3_witch', abilityId: 'ai3_witch#1', targetCardId: 'ai2_serra'
+    });
+    for (const action of res.actions) {
+      expect(validateAiAction(view, action).ok, JSON.stringify(action)).toBe(true);
+    }
+  });
+
+  it('at FOUR seats it holds the ability when every opponent creature on the table is untargetable', () => {
+    const state = podAbility({
+      ai3Battlefield: [swamp('ai3_l1', 'ai3'), swamp('ai3_l2', 'ai3'), witch('ai3_witch', 'ai3'), bears('ai3_bear', 'ai3')],
+      playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')],
+      ai2Battlefield: [knight('ai2_knight', 'ai2'), greaves('ai2_greaves', 'ai2', 'ai2_knight', 'Silverback Knight')]
+    });
+    const view = viewFor(state, 'ai3');
+    const res = generateDummyActions(view);
+    expect(res.actions.find(a => a.type === 'ACTIVATE_ABILITY')).toBeUndefined();
+    for (const action of res.actions) {
+      expect(validateAiAction(view, action).ok, JSON.stringify(action)).toBe(true);
+    }
+  });
+
+  it('a GIFT with no printed restriction stays on its OWN board (two seats and four)', () => {
+    // Pia Nalaar's +1/+0 is spec-legal on the player's Thopter. Aiming it
+    // there is the Boros Charm landmine (0.7.15 ZL) in activated form.
+    const duel = duelAbility({
+      aiBattlefield: [swamp('ai_l1', 'ai'), pia('ai_pia', 'ai'), thopter('ai_thopter', 'ai')],
+      playerBattlefield: [thopter('player_thopter', 'player'), serra('player_serra', 'player')]
+    });
+    expect(generateDummyActions(duel).actions.find(a => a.type === 'ACTIVATE_ABILITY'))
+      .toMatchObject({ cardId: 'ai_pia', targetCardId: 'ai_thopter' });
+
+    const pod = podAbility({
+      ai3Battlefield: [swamp('ai3_l1', 'ai3'), pia('ai3_pia', 'ai3'), thopter('ai3_thopter', 'ai3')],
+      playerBattlefield: [thopter('player_thopter', 'player')],
+      ai2Battlefield: [thopter('ai2_thopter', 'ai2')]
+    });
+    const view = viewFor(pod, 'ai3');
+    const activate = generateDummyActions(view).actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(activate).toMatchObject({ cardId: 'ai_pia', targetCardId: 'ai_thopter' });
+    expect(validateAiAction(view, activate).ok).toBe(true);
+  });
+
+  it('a PRINTED own-side restriction is obeyed, and holds when its own board has nothing', () => {
+    const withElves = duelAbility({
+      aiBattlefield: [forest('ai_l1', 'ai'), magistrate('ai_mag', 'ai'), elves('ai_elf', 'ai')],
+      playerBattlefield: [serra('player_serra', 'player')]
+    });
+    const activate = generateDummyActions(withElves).actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(activate).toMatchObject({ cardId: 'ai_mag', targetCardId: 'ai_mag' });
+    expect(validateAiAction(withElves, activate).ok).toBe(true);
+  });
+
+  it('an ability that targets NOTHING is still emitted bare, exactly as before', () => {
+    const state = duelAbility({
+      aiBattlefield: [forest('ai_l1', 'ai'), plains('ai_l2', 'ai'), rhys('ai_rhys', 'ai')],
+      playerBattlefield: [bears('player_bear', 'player')]
+    });
+    const res = generateDummyActions(state);
+    const activate = res.actions.find(a => a.type === 'ACTIVATE_ABILITY');
+    expect(activate).toEqual({ type: 'ACTIVATE_ABILITY', cardId: 'ai_rhys', abilityId: 'ai_rhys#0' });
+    for (const action of res.actions) {
+      expect(validateAiAction(state, action).ok, JSON.stringify(action)).toBe(true);
+    }
   });
 });

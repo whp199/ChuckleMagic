@@ -180,3 +180,49 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     expect(code).toContain("isPlayerHandRevealed({ playerBattlefield: gsPlayerBf, aiBattlefield: fieldsOfOthers('player') })");
   });
 });
+
+/**
+ * 0.9.2 fix pass — THE REFUSAL LINE, AND THE GATE THAT READS IT.
+ *
+ * A cross-artifact contract, so it is pinned from both ends in one place: the
+ * component writes one validator-refusal line, and `scripts/drive-aivai.mjs`
+ * decides whether a pod drive passes by matching it. The four-seat gate failed
+ * about one run in five because the two disagreed about the seat token — the
+ * component hard-coded `AI` for every seat (and the auto-answer's lens could
+ * then rewrite that `AI` to `PLAYER` on its way into the log), while the
+ * driver's allowlist matched only the literal `AI`. Neither half is allowed to
+ * drift back on its own.
+ */
+describe('0.9.2 fix pass — the validator refusal names the acting seat, and the pod gate matches every seat', () => {
+  const DRIVER = readFileSync(fileURLToPath(new URL('../../../scripts/drive-aivai.mjs', import.meta.url)), 'utf8');
+
+  it('the component writes the refusal through ONE seat-aware helper — no bare setGameState, no pasted label', () => {
+    // One writer, and it transposes into the ACTING seat's chair rather than
+    // whatever chair the auto-answer's lens happens to be holding.
+    expect(SRC).toContain("const noteRejection = (reason) => rawSetGameState(prev => chairUpdate(prev, seat, 'ai', s => ({");
+    // Two `[Validator] Rejected` strings in the file: this one and the
+    // enactor's mutation refusal, which is not a seat's action.
+    expect((SRC.match(/\[Validator\] Rejected/g) || []).length).toBe(2);
+    expect((SRC.match(/\[Validator\] Rejected AI action/g) || []).length).toBe(1);
+    expect((SRC.match(/noteRejection\(/g) || []).length).toBe(2);   // the queue's two refusal sites, and no third writer
+    // The line is written in the VIEW's vocabulary (`AI`), because the reason
+    // beside it comes from `validateAiAction(liveFor(seat), …)` and is in the
+    // view's vocabulary too; `chairUpdate` relabels the whole line for the
+    // real table. A `labelFor(seat)` pasted in here would be swapped a second
+    // time and arrive inverted.
+    expect(SRC).not.toMatch(/\[Validator\] Rejected \$\{/);
+  });
+
+  it('the pod gate’s allowlist matches that line at EVERY seat, not only at AI', () => {
+    const re = DRIVER.match(/^const KNOWN_REJECTION_RE = (\/.*\/);$/m);
+    expect(re, 'KNOWN_REJECTION_RE is declared on one line').toBeTruthy();
+    const known = new RegExp(re[1].slice(1, -1));
+    const line = (label) => `[Validator] Rejected ${label} action: ACTIVATE_ABILITY: "Chittering Witch"'s ability targets creature, and no target was named.`;
+    for (const label of ['AI', 'AI2', 'AI3', 'PLAYER']) {
+      expect(known.test(line(label)), label).toBe(true);
+    }
+    // …and it is still an allowlist for THAT refusal alone: a different
+    // refusal at the same seat is a real finding and must stay unmatched.
+    expect(known.test('[Validator] Rejected AI2 action: CAST_SPELL: "Pacifism" can\'t enchant "Serra Angel".')).toBe(false);
+  });
+});

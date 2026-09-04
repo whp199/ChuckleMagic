@@ -34,6 +34,10 @@ import { computeStatics, staticsFor } from './statics';
 import { getStats } from '../services/rules';
 import { canTarget, wardCost } from './targeting';
 import { sequencedTargetSpecs, triggerTargetSpec } from './abilities';
+// 0.9.2 fix pass — WHICH SIDE a single-target ability is aimed at, from the
+// one classifier that already answers it for the modal cast path. Imports
+// only `./seats`, so there is no cycle back into this module.
+import { aimSeats, aimedPolarity, POLARITY } from './polarity';
 
 const isCreature = (c) => /\bcreature\b/i.test(String(c?.typeLine || ''));
 const isArtifact = (c) => /\bartifact\b/i.test(String(c?.typeLine || ''));
@@ -163,4 +167,56 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
   if (!spec) return {};
   const id = aiVanillaTarget(state, seat, spec, source);
   return id ? { targetCardId: id } : null;
+};
+
+/**
+ * 0.9.2 fix pass — THE ONE TARGET OF AN ABILITY NO NAMED POLICY ABOVE COVERS.
+ *
+ * `aiPolicyTargetsFor` answers `{}` for those, meaning "the caller keeps its
+ * own answer" — and the practice actor had no answer, so it proposed
+ * `ACTIVATE_ABILITY` with no target for every ability the compiler serves a
+ * single target spec for. `aiValidation` is GUARANTEED to refuse that
+ * (`… ability targets <spec>, and no target was named.`, CR 601.2c), which is
+ * the refusal `scripts/drive-aivai.mjs` had to allowlist and the one the
+ * four-seat gate broke on when the log labelled it with a seat other than
+ * `AI`. It is the same "the actor proposes what the validator must refuse"
+ * class the Aura sweep closed one commit earlier (dummyAi's `bestAuraHost`),
+ * for activations rather than casts. Measured: `Chittering Witch`
+ * ("{1}{B}, Sacrifice a creature: Target creature gets -2/-2") in the
+ * `prosper` preset, the only card in the corpus decks that reached it.
+ *
+ * WHICH SIDE, and why it is not simply `aimSeats`' first entry: this caller
+ * has NO VETO behind it (the modal path has `modeVeto`; this one activates
+ * what it picks), so a side the polarity did not name is not a fallback here
+ * — it is the self-harm the veto would have refused. A HARM or UNKNOWN
+ * ability therefore reads the OPPONENTS only and a GIFT its own side only,
+ * unless the spec's PRINTED restriction says otherwise, which outranks the
+ * preference as it always does. UNKNOWN sits with HARM because that is the
+ * side `aimSeats` already puts first for it and because aiming a gift at an
+ * opponent is under-powered, never cheaty — the convention this module opens
+ * with. Ward is WITHHELD, not charged (`aiMayAim`), for the same reason the
+ * two policies above withhold it: the activation flow has no channel to pay it.
+ *
+ * The choice within the side is the biggest `permanentValue` — kill or shrink
+ * their best, buff its own best. Deliberately NOT "the best one this actually
+ * finishes off": the practice actor is a heuristic, and a -2/-2 pointed at a
+ * 6/6 is a wasted activation, not an illegal one.
+ *
+ * Returns `{ targetCardId }`, `{}` when the ability targets nothing (the
+ * caller emits it bare, as before), or NULL when it targets something and
+ * nothing on the named side is legal — HOLD it, exactly as the Aura branch
+ * holds an Aura with no legal host.
+ */
+export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = null) => {
+  const spec = triggerTargetSpec(ability);
+  if (!spec) return {};
+  const statics = staticsMap || computeStatics(state);
+  const sides = aimSeats(spec, ability?.effects, seat, state);
+  const eligible = (spec.ownSideOnly || spec.opponentOnly) ? sides
+    : aimedPolarity(ability?.effects) === POLARITY.GIFT ? [seat] : sides.filter(s => s !== seat);
+  const pool = legalSequencedTargets(state, spec, source, seat, statics)
+    .filter(({ card, seat: at }) => eligible.includes(at) && aiMayAim(card, at, seat, statics));
+  if (pool.length === 0) return null;
+  const best = pool.reduce((hi, x) => (permanentValue(x.card, statics) > permanentValue(hi.card, statics) ? x : hi));
+  return { targetCardId: best.card.instanceId };
 };

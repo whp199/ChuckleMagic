@@ -2764,10 +2764,32 @@ whole decision cycle, and because the Aura stays in hand it stays the
 cheapest candidate and is re-proposed every main phase for the rest of the
 game. It is not pod-only — it reproduces at two seats; 3C widening `theirs`
 from one opponent's field to three only made a pod reach it. Do NOT widen
-`KNOWN_REJECTION_RE` in `scripts/drive-aivai.mjs` for this class of refusal:
-the validator was correct, and allowlisting it blinds the gate to the real
-Aura-branch misattribution it exists to catch. Re-run before calling a single
-failure a regression, and say which run you are quoting.
+`KNOWN_REJECTION_RE` in `scripts/drive-aivai.mjs` **for that Aura-branch
+`CAST_SPELL` refusal**: the validator was correct, and allowlisting it blinds
+the gate to the real Aura-branch misattribution it exists to catch. Re-run
+before calling a single failure a regression, and say which run you are
+quoting.
+
+**A SECOND failure mode of the same criterion was still open after that pass,
+and is closed by the 0.9.2 second fix pass** (`engine/sequencedTargets.js`,
+`services/dummyAi.js`, `components/Tabletop.jsx`,
+`scripts/drive-aivai.mjs`). An adversarial verifier ran the gate five times
+serially on the first pass's tree and one run failed 11/12 on the SAME
+criterion, breaking on the practice actor's *known* `ACTIVATE_ABILITY`
+refusal — the one the driver deliberately allowlists — because the log
+labelled it with a seat other than `AI`. Three legs: `pickAbility` proposed
+every single-target activated ability with NO target, which the validator
+must refuse (CR 601.2c); `Tabletop.jsx` hard-coded the token `AI` into the
+refusal line for every seat, and the auto-answer's lens could then rewrite
+that `AI` to `PLAYER` on the way into the log; and `KNOWN_REJECTION_RE`
+matched only the literal `AI`, so one benign refusal in four failed the gate.
+All three are fixed: the actor aims every targeted ability or HOLDS it
+(`aiSingleTargetFor` — harm at the opponents, a gift at its own board, a
+printed restriction outranking both, ward withheld), the refusal line is
+written through the acting seat's own transposition, and the allowlist is
+seat-agnostic and now a backstop rather than a licence. Pinned at two seats
+and at four in `seats-dummy-ai.test.js`, and from both ends in
+`tabletop-seats-source.test.js`.
 
 **0.9.1 "Every Seat" — SHIPPED 2026-09-03. Record in
 `docs/milestones/every-seat-0901.md`.** Seat-model wave 3: every AI seat is

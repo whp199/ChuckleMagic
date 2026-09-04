@@ -263,9 +263,26 @@ as "no trigger at all for either side".
 > nothing having been cast) every main phase for the rest of the game. Not a
 > pod bug: it reproduces at two seats. `bestAuraHost` asks `canTarget` now,
 > and the failure is pinned in `seats-dummy-ai.test.js` at both seat counts.
-> Do NOT widen `KNOWN_REJECTION_RE` for it — the validator was right, and
-> allowlisting the refusal blinds the gate. Re-run the drive before treating a
-> single failure as a regression, and record which run you are quoting.
+> Do NOT widen `KNOWN_REJECTION_RE` for that Aura-branch `CAST_SPELL`
+> refusal — the validator was right, and allowlisting it blinds the gate.
+> Re-run the drive before treating a single failure as a regression, and
+> record which run you are quoting.
+>
+> **AND A SECOND FAILURE MODE OF THE SAME CRITERION, closed by the 0.9.2
+> SECOND fix pass.** That first pass did not settle the gate: five serial
+> runs on its tree gave 4 × 12/12 and one 11/12, failing "no validator
+> refusal but the known one" on the practice actor's *known*
+> `ACTIVATE_ABILITY` refusal — the one the driver allowlists — because the
+> log labelled it with a seat other than `AI`. Three legs: `pickAbility`
+> proposed every single-target activated ability with NO target (an
+> activation the validator must refuse, CR 601.2c — the activation half of
+> the Aura class above); `Tabletop.jsx` hard-coded the token `AI` into the
+> refusal line for every seat, and the auto-answer's lens could then rewrite
+> it to `PLAYER`; and `KNOWN_REJECTION_RE` matched only the literal `AI`.
+> Fixed respectively by `aiSingleTargetFor` (aim it or hold it),
+> `noteRejection` (the acting seat's own transposition, not the lens's) and a
+> seat-agnostic allowlist that with the first fix in place should never fire.
+> Pinned in `seats-dummy-ai.test.js` and `tabletop-seats-source.test.js`.
 
 
 Coverage is unchanged by design: the series adds seats, not card text. Every

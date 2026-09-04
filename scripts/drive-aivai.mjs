@@ -82,7 +82,21 @@ const DEFAULT_PERSONAS = ['jace', 'liliana', 'chandra', 'nissa'];
 // serves with a target spec and no target — the validator refuses it
 // (`… ability targets <spec>, and no target was named.`) and the actor
 // moves on. Anything else is a real finding.
-const KNOWN_REJECTION_RE = /Rejected AI action: ACTIVATE_ABILITY: .* no target was named\./;
+//
+// 0.9.2 fix pass — THIS SHOULD NEVER FIRE AGAIN, and it is SEAT-AGNOSTIC now.
+// The refusal is closed at source (`aiSingleTargetFor`, engine/
+// sequencedTargets.js): the actor aims every targeted ability or holds it, so
+// this line is a BACKSTOP, not a licence. It stays because a corpus card that
+// finds a new way to reach the same refusal must not turn a pod drive red
+// before anyone has read the log — the refusals block above POD SUMMARY
+// prints every line either way, so an allowlisted refusal is still VISIBLE,
+// which is the property the "allowlisting blinds the gate" objection is
+// really about. The `[A-Z0-9]+` is the fix for the flake this pass was
+// opened on: the same benign refusal read `Rejected AI action` at one seat
+// and `Rejected AI2 / AI3 / PLAYER action` at the others, so one gate in five
+// failed on the SEAT LABEL alone. Whether that refusal is benign has nothing
+// to do with which seat proposed it.
+const KNOWN_REJECTION_RE = /Rejected [A-Z0-9]+ action: ACTIVATE_ABILITY: .* no target was named\./;
 // The deadlock signature: one seat's turn-based window "owned" by an empty
 // queue, traced forever (0.4.0 W4, 0.7.20 — the third occurrence must be the
 // last, plan §13.3 rule 5).

@@ -15,7 +15,9 @@ import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
-import { aiPolicyTargetsFor } from '../engine/sequencedTargets';
+// 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
+// so this rung never proposes an activation with a spec and no target.
+import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTargets';
 // 3E landed `aimSeats` (plan Appendix C; §0.4 M17): the seat form of
 // `aimFieldKeys` — opponents in cyclic turn order after the controller, an
 // eliminated seat absent, a printed restriction outranking the polarity. 3C
@@ -215,12 +217,26 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       // 0.8.5 S19 — an ability aimed by policy carries its targets from
       // here; a policy that finds nothing worth aiming at HOLDS the ability
       // rather than proposing an activation the validator refuses.
-      const aim = aiPolicyTargetsFor(gameState, 'ai', ability, card);
-      if (aim === null) return;
+      const policy = aiPolicyTargetsFor(gameState, 'ai', ability, card);
+      if (policy === null) return;
       // An aimed ability the policy found a WORTHWHILE target for (the policy
       // returns none otherwise) outranks a bare plus: elkifying their Titan
       // or trading a Food for their best creature beats making a Food.
-      const aimed = Object.keys(aim).length > 0 ? 2 : 0;
+      const aimed = Object.keys(policy).length > 0 ? 2 : 0;
+      // 0.9.2 fix pass — AND EVERY OTHER TARGETED ABILITY IS AIMED TOO, or
+      // held. `{}` from the policy above means "no opinion, keep your own
+      // answer", and this rung had none: it emitted ACTIVATE_ABILITY with no
+      // target for any ability carrying a single target spec, which
+      // `aiValidation` must refuse (CR 601.2c) — the practice actor proposing
+      // what the validator is guaranteed to reject, the same class the Aura
+      // branch closed for casts. `aiSingleTargetFor` answers `{}` for an
+      // ability that targets nothing (emitted bare, as before) and NULL when
+      // it targets something with nothing legal to aim at, which HOLDS it.
+      // The ranking bonus stays the NAMED policies' alone — legality is not
+      // worth, so an ability aimed here ranks exactly where it always did and
+      // no pick order moves.
+      const aim = aimed ? policy : aiSingleTargetFor(gameState, 'ai', ability, card);
+      if (aim === null) return;
       options.push({ card, ability, value: value + aimed, aim });
     });
   });

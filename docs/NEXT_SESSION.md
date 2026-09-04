@@ -69,7 +69,11 @@ so its winner, its wall time and which seats leave differ every run — the
 figures recorded here are one run, not a pin. Do NOT parallelise it: two pods
 driven side by side fail inside `__chuckleSeatPod` with "Some card names
 could not be matched", which is concurrent Scryfall resolution losing, not a
-product defect. Serialised, nine consecutive runs passed 9/9.
+product defect. Serialised, nine consecutive runs passed 9/9 — **but that
+sweep was taken before the second failure mode below was known, and an
+independent five-run sweep on the first fix pass's tree failed 1 in 5.**
+Treat any run count here as evidence about the tree it was measured on and
+nothing more.
 
 **The failure this paragraph used to call undiagnosed is DIAGNOSED AND
 FIXED** — the 0.9.2 fix pass, in `services/dummyAi.js`. On the 0.9.2 release
@@ -96,14 +100,40 @@ and 3C widening `theirs` from one opponent's field to three is only what made
 a pod reach it. `bestAuraHost` asks `canTarget` now, and
 `seats-dummy-ai.test.js` pins it at two seats and at four.
 
-**Do NOT widen `KNOWN_REJECTION_RE` in `scripts/drive-aivai.mjs` for this.**
-The validator was working correctly; allowlisting the refusal would blind the
-gate to the genuine Aura-branch misattribution it exists to catch. "Roughly
-one run in two" was never the rate either — it was two observations, and the
-nine-run sweep above was taken on the UNFIXED tree. That is exactly why this
-had to be pinned at the unit level rather than chased through the gate.
-Re-run the drive before treating a single failure as a regression, and record
-which run you are quoting.
+**Do NOT widen `KNOWN_REJECTION_RE` in `scripts/drive-aivai.mjs` for that
+Aura-branch `CAST_SPELL` refusal.** The validator was working correctly;
+allowlisting it would blind the gate to the genuine Aura-branch
+misattribution it exists to catch. "Roughly one run in two" was never the
+rate either — it was two observations, and the nine-run sweep above was taken
+on the UNFIXED tree. That is exactly why this had to be pinned at the unit
+level rather than chased through the gate. Re-run the drive before treating a
+single failure as a regression, and record which run you are quoting.
+
+**THE SECOND FAILURE MODE OF THE SAME CRITERION — found by the adversarial
+verifier of that fix pass, closed by the 0.9.2 SECOND fix pass.** Five serial
+runs of the gate on the first pass's tree: four passed 12/12, one failed
+11/12 on "no validator refusal but the known one" — and the offending lines
+were the practice actor's *known* `ACTIVATE_ABILITY` refusal
+(`"Chittering Witch"'s ability targets creature, and no target was named.`),
+which the driver deliberately allowlists. It failed on the SEAT LABEL alone.
+Three legs, all fixed: (1) `dummyAi`'s `pickAbility` proposed every
+single-target activated ability with no target — an activation
+`aiValidation` is guaranteed to refuse (CR 601.2c), the same "the actor
+proposes what the validator must refuse" class as the Aura branch, for
+activations rather than casts. `engine/sequencedTargets.js`'s
+`aiSingleTargetFor` now aims it (harm at the opponents, a gift at its own
+board, a printed restriction outranking both, ward withheld) or HOLDS it.
+Exactly four abilities in the 765-card corpus can reach that rung, and none
+is in any of the seven scenarios. (2) `Tabletop.jsx` hard-coded `AI` into the
+refusal line for every seat — and because that write went through the
+auto-answer's LENS, an `ai2` refusal could arrive in the log as
+`Rejected PLAYER action`. It is written through the acting seat's own
+transposition now (`noteRejection`). (3) `KNOWN_REJECTION_RE` matched only
+the literal `AI`; it is seat-agnostic now, because whether that refusal is
+benign has nothing to do with which seat proposed it — and with (1) closed it
+is a backstop that should never fire. Pinned in `seats-dummy-ai.test.js` (two
+seats and four) and `tabletop-seats-source.test.js` (both ends of the
+component/driver contract).
 
 **The four-seat drive is a GATE from
 this release on** and passed twice at the merge (65 s and 67 s, every §11.4

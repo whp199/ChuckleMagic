@@ -3085,6 +3085,33 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setIsAiThinking(false);
     setIsAiExecuting(true);
 
+    // Wave-5 fix pass (the pod drive's flake) — THE REFUSAL LINE NAMES THE
+    // SEAT THAT WAS REFUSED, and nothing relabels it afterwards.
+    //
+    // Two bugs met in one string. (1) The seat token was the literal `AI` for
+    // every seat, twelve lines below a correct `labelFor(seat)` in this same
+    // function — and the reason beside it is in the SEAT'S VIEW vocabulary
+    // anyway (`validateAiAction(liveFor(seat), …)` says "the AI's" whichever
+    // chair it validated for), so the whole line is a view's line and wants
+    // the view's own relabelling, not a label pasted on the front.
+    // (2) `setGameState` here is the auto-answer's LENS (see its definition
+    // at the top of this component): a refusal written while a request
+    // addressed to seat `ai` was being answered — the answering handlers
+    // resume the AI queue inside `autoAnswerRef`'s try/finally, so this runs
+    // with the lens set — had `chairUpdate(prev, 'ai', 'player', …)` applied
+    // on top, and that LEGACY pair rewrote `AI` to `PLAYER`. Measured: a
+    // `Chittering Witch` activation, a card only the `prosper` preset holds
+    // and only seat ai2 was dealt, logged `Rejected PLAYER action`.
+    //
+    // So the write goes through `rawSetGameState`: the queue is not a lensed
+    // handler, its writes belong to the real table, and the ONE transposition
+    // this line wants is its own seat's. `chairUpdate(prev, 'ai', 'ai', …)`
+    // is the identity, so the two-seat line is byte-for-byte what it was.
+    const noteRejection = (reason) => rawSetGameState(prev => chairUpdate(prev, seat, 'ai', s => ({
+      ...s,
+      logHistory: [...s.logHistory, `[Validator] Rejected AI action: ${reason}`]
+    })));
+
     const runNext = async (index, currentQueue) => {
       // 3A — the board this queue was decided for is gone (the dev `load`
       // verb); the verb reset the flags, so this simply stops.
@@ -3122,10 +3149,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const rawAction = untagAction(currentQueue[index]);
       const validation = validateAiAction(liveFor(seat), rawAction);
       if (!validation.ok) {
-        setGameState(prev => ({
-          ...prev,
-          logHistory: [...prev.logHistory, `[Validator] Rejected AI action: ${validation.reason}`]
-        }));
+        noteRejection(validation.reason);
         runNext(index + 1, currentQueue);
         return;
       }
@@ -3148,11 +3172,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           if (v.ok) {
             batch.push(v.action);
           } else {
-            const reason = v.reason;
-            setGameState(prev => ({
-              ...prev,
-              logHistory: [...prev.logHistory, `[Validator] Rejected AI action: ${reason}`]
-            }));
+            noteRejection(v.reason);
           }
           look += 1;
         }
