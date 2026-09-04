@@ -270,7 +270,14 @@ describe('3C — every AI request records its seat and persona', () => {
 
   it('the response window, the enactor and the chat', async () => {
     installFetch();
-    await queryAiResponse('k', viewFor(podState(), 'ai3'), 'chandra', { seat: 'ai3', persona: 'chandra', responsePolicy: 'practice-for-responses' });
+    // 4C — the policy was inert when 3C wrote this line ("accepted and unused
+    // here"), so it asked for a MODEL call while passing
+    // 'practice-for-responses'. That combination now means the opposite: a
+    // non-active seat's window under that policy is answered by the practice
+    // actor and records nothing (§8.5, pinned in `prompt-budget.test.js`).
+    // What this case is really about — a response call records its seat and
+    // persona — is asserted with the policy that still asks the model.
+    await queryAiResponse('k', viewFor(podState(), 'ai3'), 'chandra', { seat: 'ai3', persona: 'chandra', responsePolicy: 'llm' });
     expect(requests()[0]).toMatchObject({ purpose: 'actor', seat: 'ai3', persona: 'chandra' });
 
     record.mockClear();

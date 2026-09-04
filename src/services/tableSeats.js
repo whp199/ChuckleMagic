@@ -11,8 +11,9 @@
 // which a component with no DOM runner cannot give. Nothing here reads a
 // ref, a timer or the DOM; the component passes in what it knows.
 //
-// Imports the engine's vocabulary only (seats, the transposition, the stored
-// defender, the step names, the one list of request slots).
+// Imports the engine's vocabulary (seats, the transposition, the stored
+// defender, the step names, the one list of request slots) and — since 4C —
+// the pacing table it used to carry itself (`services/pacing.js`, pure).
 
 import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zoneKey, isSeatId } from '../engine/seats';
 import { swapSeats, swapLogLine } from '../engine/mirror';
@@ -20,47 +21,39 @@ import { attackersAimedAt } from '../engine/attackers';
 import { normalizeStep } from '../engine/phases';
 import { isBudgetedSpellStop } from '../engine/stops';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
+import { DELAYS, TRANSITION_KINDS, delayFor } from './pacing';
 
-// ─── Pacing (§10.7, §0.4 P1) ────────────────────────────────────────────────
+// ─── Pacing — the shim over services/pacing.js (§10.7, §0.4 P1) ─────────────
 //
-// Every fixed AI delay in Tabletop reads through `delayForSpeed(kind, speed)`.
-// At 'normal' the numbers are exactly the constants that sat inline before
-// 3A (pinned); at 'instant' — `localStorage.table_speed`, which the headless
-// drivers set, since a four-seat round at these timings is most of an hour —
-// every delay is `INSTANT_MS`. Not 0, though the plan's table says 0: the
-// loop's pass, the queue's resume and the auto-answer read refs that are
-// synced by effects AFTER a commit, so a timer shorter than one commit reads
-// the previous board (measured at 0 ms: three of the six deterministic
-// scenarios stalled per run, a different three each run). One commit is
-// well under 50 ms on this component (the §10.6 budget is 16 ms); 6A's
-// folded passes are the road to 0. The pure delay table with 'brisk',
-// `involvesHuman` and `liveSeats` is 4C's (`services/pacing.js`); 5A wires
-// the setting and its control and replaces the shim. A fixed sleep added to
-// Tabletop instead of a kind here is a bug (plan §13.3 rule 12).
-export const INSTANT_MS = 50;
-export const TABLE_DELAYS = Object.freeze({
-  action: 1200,        // per executed AI action
-  stagger: 800,        // before an AI decision is requested
-  step: 800,           // per automated passive step (untap / upkeep / draw)
-  endStep: 1000,       // before an AI's end step advances
-  passEmpty: 260,      // a priority pass with an empty stack
-  passStack: 700,      // a priority pass with something resolving
-  queueResume: 800,    // resuming a parked AI queue after a resolution
-  response: 500,       // before an AI's response window is consulted
-  passPhase: 1000,     // the queue's PASS_PHASE beat
-  mulliganAi: 1500,    // the opponent's mulligan decision
-  mulliganSeat: 1200,  // any other AI seat's mulligan decision
-  blocks: 600,         // before an AI seat declares its blocks
-  resolveCombat: 900,  // before an all-AI combat resolves its damage
-  autoStep: 350,       // an empty combat step ticking past
-  autoAnswer: 350      // an AI seat answering a prompt opened for its chair
-});
+// 3A shipped the numbers here as a stand-in; 4C moved them to their own pure
+// module (`services/pacing.js`), which is the real table: three speeds, the
+// `involvesHuman` rule, and `INSTANT_MS` with the measurement that justifies
+// it. What is left here is the TWO-SPEED VIEW Tabletop reads today — its
+// `delayFor(kind)` shim reads `localStorage.table_speed` and knows nothing
+// about who a transition involves — so the component keeps compiling and its
+// source pin keeps checking exactly the kinds it arms. 5A deletes this block
+// and calls `pacing.delayFor(kind, { speed, involvesHuman, liveSeats })`
+// per transition.
+//
+// `TABLE_DELAYS` is deliberately the TRANSITION kinds only: `chatReply` is in
+// the pacing table but is not a transition Tabletop arms a timer for (5A's
+// table-talk panel is its first caller), and the source pin asserts that every
+// kind in this object appears in Tabletop.jsx.
+export { INSTANT_MS } from './pacing';
+export const TABLE_DELAYS = Object.freeze(
+  Object.fromEntries(TRANSITION_KINDS.map(kind => [kind, DELAYS[kind]]))
+);
+/** The speeds THIS shim understands; the third ('brisk') arrives with 5A's control. */
 export const TABLE_SPEEDS = Object.freeze(['normal', 'instant']);
-/** The stored `table_speed` normalised: anything but 'instant' is 'normal'. */
+/** The stored `table_speed` normalised: anything but 'instant' is 'normal' until 5A. */
 export const tableSpeedOf = (stored) => (stored === 'instant' ? 'instant' : 'normal');
-/** The delay for one kind of transition at one speed; an unknown kind is a bug and gets the step beat. */
+/**
+ * The delay for one kind of transition at one speed. `involvesHuman: true` —
+ * the shim cannot tell, and the human's chosen speed is the conservative
+ * answer: no transition silently speeds up before 5A computes the flag.
+ */
 export const delayForSpeed = (kind, speed) =>
-  (tableSpeedOf(speed) === 'instant' ? INSTANT_MS : (TABLE_DELAYS[kind] ?? TABLE_DELAYS.step));
+  delayFor(kind, { speed: tableSpeedOf(speed), involvesHuman: true });
 
 // ─── The one list of request slots (§0.4 M15, M20) ─────────────────────────
 

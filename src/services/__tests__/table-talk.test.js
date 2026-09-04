@@ -1,0 +1,379 @@
+// 4C (the four-seat series, wave 4) — table talk for N voices (plan §10.4,
+// §0.4 P2).
+//
+// At two seats a line and its reply are a conversation. At four, the same rule
+// makes every remark three replies — a transcript nobody reads, and three
+// model calls per line. So: ONE addressee per line, chosen by a rule that
+// knows who was hurt and whose turn is next; a per-turn table cap and a
+// cooldown; a witness rule so the persona who taunts is the one the event
+// happened to; and a seeded picker so a practice game says the same thing on
+// the same board every run.
+//
+// Everything here is pure, so it is pinned on VALUES: the four-seat pacing and
+// the two-seat behaviour 0.8.0 S4 shipped, side by side, in the same file.
+
+import { describe, it, expect, vi } from 'vitest';
+import {
+  resolveAddressee, talkAllowance, noteTalkLine, emptyTalkRecord, witnessFor, practicePick,
+  replyDelay, TABLE_LINE_CAP, REPLY_COOLDOWN_MS
+} from '../tableTalk';
+import { OPPONENTS, getOpponent, normalizePersona } from '../opponents';
+
+/** The four-seat table in turn order: the human, Jace, Liliana, Chandra. */
+const POD = [
+  { seat: 'player', short: 'Player' },
+  { seat: 'ai', short: 'Jace' },
+  { seat: 'ai2', short: 'Liliana' },
+  { seat: 'ai3', short: 'Chandra' }
+];
+/** Today's table. */
+const DUEL = [{ seat: 'player', short: 'Player' }, { seat: 'ai', short: 'Jace' }];
+
+describe('4C — the addressee resolver picks at most one seat', () => {
+  it('never the speaker, however the other candidates point at it', () => {
+    expect(resolveAddressee(POD, 'anything', { speaker: 'ai2', hurt: 'ai2', nextSeat: 'ai2' })).not.toBe('ai2');
+    // Jace named himself; the line still goes to someone else.
+    expect(resolveAddressee(POD, 'Jace has this in hand.', { speaker: 'ai' })).not.toBe('ai');
+  });
+
+  it('never a seat that has left the game', () => {
+    const to = resolveAddressee(POD, 'Liliana, you are next.', {
+      speaker: 'ai3', hurt: 'ai2', nextSeat: 'ai2', eliminated: ['ai2']
+    });
+    expect(to).not.toBe('ai2');
+    expect(['player', 'ai']).toContain(to);
+    // Everyone else gone: nobody answers.
+    expect(resolveAddressee(POD, 'hello?', { speaker: 'ai', eliminated: ['player', 'ai2', 'ai3'] })).toBeNull();
+  });
+
+  it('never a seat that already replied this turn', () => {
+    expect(resolveAddressee(POD, 'Liliana?', { speaker: 'ai', hurt: 'ai2', repliedThisTurn: ['ai2'] })).not.toBe('ai2');
+    expect(resolveAddressee(POD, 'well?', {
+      speaker: 'ai', repliedThisTurn: ['player', 'ai2', 'ai3']
+    })).toBeNull();
+  });
+
+  it('never the seat taking its turn — its own actor call already carries a line', () => {
+    const to = resolveAddressee(POD, 'nice board', { speaker: 'ai', hurt: 'ai2', nextSeat: 'ai2', acting: 'ai2' });
+    expect(to).not.toBe('ai2');
+    expect(to).toBe('ai3');
+  });
+
+  it('picks the persona NAMED in the line, before anything else', () => {
+    expect(resolveAddressee(POD, 'Careful, Chandra.', { speaker: 'ai', hurt: 'ai2', nextSeat: 'player' })).toBe('ai3');
+    expect(resolveAddressee(POD, '@Liliana that was mine.', { speaker: 'ai3', nextSeat: 'player' })).toBe('ai2');
+    // The FIRST name in the line wins.
+    expect(resolveAddressee(POD, 'Chandra, ask Liliana what she thinks.', { speaker: 'ai' })).toBe('ai3');
+    // A name inside a longer word is not a name.
+    expect(resolveAddressee(POD, 'That was a jaceless play.', { speaker: 'ai2', nextSeat: 'ai3' })).toBe('ai3');
+  });
+
+  // FIX ROUND 1. `seatShortOf` calls the human's chair "Player", so an
+  // unqualified match on it made the commonest noun in a Magic sentence name
+  // the human — and because naming is the FIRST rung it beat both the hurt
+  // seat and the seat whose turn is next. In a pod that misrouted most talk
+  // ABOUT the board to the one seat nobody had addressed.
+  it('a name that is an ordinary word only names a seat with the @ sigil', () => {
+    expect(resolveAddressee(POD, 'Any player would have blocked that.', {
+      speaker: 'ai', hurt: 'ai2', nextSeat: 'ai3'
+    })).toBe('ai2');
+    expect(resolveAddressee(POD, 'That player is dead on board.', { speaker: 'ai', nextSeat: 'ai3' })).toBe('ai3');
+    // The sigil still addresses the human, and so does a real name.
+    expect(resolveAddressee(POD, '@Player, your move.', { speaker: 'ai', hurt: 'ai2' })).toBe('player');
+    expect(resolveAddressee(
+      [{ seat: 'player', short: 'Nissa' }, { seat: 'ai', short: 'Jace' }, { seat: 'ai2', short: 'Liliana' }],
+      'Nissa is the threat here.', { speaker: 'ai', hurt: 'ai2' }
+    )).toBe('player');
+    // Two seats: the one other seat answers whatever the sigil rule does.
+    expect(resolveAddressee(DUEL, 'Any player would have blocked that.', { speaker: 'ai' })).toBe('player');
+    expect(resolveAddressee(DUEL, '@Player, your move.', { speaker: 'ai' })).toBe('player');
+  });
+
+  // FIX ROUND 1. Taking only the FIRST name abandoned the whole naming rung
+  // when that name was the speaker's own — a line that names someone else went
+  // to whoever happened to be hurt instead.
+  it('when the first name named is ineligible the NEXT name in the line wins', () => {
+    expect(resolveAddressee(POD, 'Chandra does not fold - ask Liliana.', {
+      speaker: 'ai3', hurt: 'player', nextSeat: 'player'
+    })).toBe('ai2');
+    // Ineligible for the other reasons too: gone, and already spoken for.
+    expect(resolveAddressee(POD, 'Liliana or Chandra, one of you has an answer.', {
+      speaker: 'ai', eliminated: ['ai2']
+    })).toBe('ai3');
+    expect(resolveAddressee(POD, 'Liliana or Chandra, one of you has an answer.', {
+      speaker: 'ai', repliedThisTurn: ['ai2']
+    })).toBe('ai3');
+    // Every name in the line ineligible → the rung falls through as before.
+    expect(resolveAddressee(POD, 'Jace and Liliana have both talked enough.', {
+      speaker: 'ai', repliedThisTurn: ['ai2'], nextSeat: 'ai3'
+    })).toBe('ai3');
+  });
+
+  it('else the seat the play HURT, else the seat whose turn is next', () => {
+    expect(resolveAddressee(POD, 'that had to happen', { speaker: 'ai', hurt: 'player', nextSeat: 'ai2' })).toBe('player');
+    expect(resolveAddressee(POD, 'that had to happen', { speaker: 'ai', nextSeat: 'ai2' })).toBe('ai2');
+    // Hurt seat ineligible → fall through to next; next ineligible → round-robin.
+    expect(resolveAddressee(POD, 'x', { speaker: 'ai', hurt: 'ai', nextSeat: 'ai2' })).toBe('ai2');
+    expect(resolveAddressee(POD, 'x', { speaker: 'ai', hurt: 'ai', nextSeat: 'ai', acting: 'ai' })).toBe('ai2');
+  });
+
+  it('finally round-robin, from the seat after the speaker in turn order', () => {
+    expect(resolveAddressee(POD, 'anyone?', { speaker: 'player' })).toBe('ai');
+    expect(resolveAddressee(POD, 'anyone?', { speaker: 'ai3' })).toBe('player');
+    expect(resolveAddressee(POD, 'anyone?', { speaker: 'ai', repliedThisTurn: ['ai2'] })).toBe('ai3');
+    // A speaker not seated at this table (a human message typed at @Table)
+    // starts from the top of the turn order.
+    expect(resolveAddressee(POD, 'anyone?', { speaker: null })).toBe('player');
+  });
+
+  it('accepts a bare seat-id array when no name matching is wanted', () => {
+    expect(resolveAddressee(['player', 'ai', 'ai2'], 'Liliana?', { speaker: 'ai' })).toBe('ai2');
+  });
+
+  // FIX ROUND 2 (problem 3). The trailing `\b` came after whatever the name
+  // ended in, and after a `.` it asserts that a WORD character follows — so a
+  // persona whose short ends in punctuation matched only when the next
+  // character was a letter, which in practice is never: "Dr. is the threat"
+  // fell through the naming rung entirely and the line went to whoever was
+  // hurt. Only reachable through a custom persona short, which the library
+  // lets a user type.
+  it('a persona whose short ends in punctuation is nameable too', () => {
+    const odd = [{ seat: 'player', short: 'Dr.' }, { seat: 'ai', short: 'Jace' }, { seat: 'ai2', short: 'Liliana' }];
+    expect(resolveAddressee(odd, 'Dr. is the threat.', { speaker: 'ai', nextSeat: 'ai2' })).toBe('player');
+    expect(resolveAddressee(odd, 'ask Dr. about it', { speaker: 'ai', nextSeat: 'ai2' })).toBe('player');
+    // Earliest mention still wins when one of the names is the odd one.
+    expect(resolveAddressee(odd, 'Liliana, Dr. is bluffing.', { speaker: 'ai' })).toBe('ai2');
+    // And the boundary still binds for an ordinary name: a longer word that
+    // merely STARTS with a persona's short does not name it.
+    expect(resolveAddressee(odd, 'Jacetic magic, all of it.', { speaker: 'player', nextSeat: 'ai2' })).toBe('ai2');
+    // Two seats: the one other seat answers either way.
+    const oddDuel = [{ seat: 'player', short: 'Dr.' }, { seat: 'ai', short: 'Jace' }];
+    expect(resolveAddressee(oddDuel, 'Dr. again', { speaker: 'ai' })).toBe('player');
+    expect(resolveAddressee(oddDuel, 'anything at all', { speaker: 'player' })).toBe('ai');
+  });
+});
+
+describe('4C — at TWO seats the 0.8.0 S4 behaviour is the pin', () => {
+  it('always the one other seat, both directions', () => {
+    expect(resolveAddressee(DUEL, 'anything at all', { speaker: 'ai', acting: 'ai' })).toBe('player');
+    expect(resolveAddressee(DUEL, 'anything at all', { speaker: 'player', acting: 'player' })).toBe('ai');
+  });
+
+  it('the ACTING exclusion is a pod rule and does not bind here', () => {
+    // The AI in the player's seat speaks while `ai` is taking its turn: today
+    // `replyAcrossTable` answers from `ai`, and it still does.
+    expect(resolveAddressee(DUEL, 'your move', { speaker: 'player', acting: 'ai' })).toBe('ai');
+  });
+
+  it('the per-seat once-a-turn rule is the one that still binds', () => {
+    expect(resolveAddressee(DUEL, 'again?', { speaker: 'ai', repliedThisTurn: ['player'] })).toBeNull();
+  });
+
+  it('neither the table cap nor the cooldown can bind at two live seats', () => {
+    let record = emptyTalkRecord();
+    for (let i = 0; i < 6; i += 1) {
+      expect(talkAllowance(record, { turn: 4, now: i, liveSeats: 2 })).toMatchObject({ ok: true, reason: null });
+      record = noteTalkLine(record, { turn: 4, now: i });
+    }
+    expect(record.linesThisTurn).toBe(6);
+  });
+});
+
+describe('4C — the table cap and the cooldown', () => {
+  const pod = { liveSeats: 4 };
+
+  it('two reactive lines a turn, and the third waits for the next turn', () => {
+    expect(TABLE_LINE_CAP).toBe(2);
+    let record = emptyTalkRecord();
+    expect(talkAllowance(record, { turn: 7, now: 0, ...pod }).ok).toBe(true);
+    record = noteTalkLine(record, { turn: 7, now: 0 });
+    expect(talkAllowance(record, { turn: 7, now: 10_000, ...pod }).ok).toBe(true);
+    record = noteTalkLine(record, { turn: 7, now: 10_000 });
+    expect(talkAllowance(record, { turn: 7, now: 30_000, ...pod })).toMatchObject({ ok: false, reason: 'cap' });
+    // The next turn resets the count; the cooldown is the only rule left.
+    expect(talkAllowance(record, { turn: 8, now: 30_000, ...pod })).toMatchObject({ ok: true, reason: null });
+  });
+
+  it('six seconds between two lines, table-wide, and it survives a turn change', () => {
+    expect(REPLY_COOLDOWN_MS).toBe(6000);
+    const record = noteTalkLine(emptyTalkRecord(), { turn: 7, now: 100_000 });
+    expect(talkAllowance(record, { turn: 7, now: 100_000 + 5999, ...pod })).toMatchObject({ ok: false, reason: 'cooldown' });
+    expect(talkAllowance(record, { turn: 7, now: 100_000 + 6000, ...pod })).toMatchObject({ ok: true, reason: null });
+    // A new turn does not reset the wall clock — the panel would still scroll.
+    expect(talkAllowance(record, { turn: 8, now: 100_000 + 1, ...pod })).toMatchObject({ ok: false, reason: 'cooldown' });
+  });
+
+  it('the cap binds before the cooldown, so the reason a caller reports is the real one', () => {
+    let record = emptyTalkRecord();
+    record = noteTalkLine(record, { turn: 7, now: 0 });
+    record = noteTalkLine(record, { turn: 7, now: 1 });
+    expect(talkAllowance(record, { turn: 7, now: 2, ...pod }).reason).toBe('cap');
+  });
+
+  // FIX ROUND 1. `Number(null)` is 0 — finite and ≤ 2 — so an explicit but
+  // unknown table size used to read as "a duel" and switch BOTH caps off,
+  // which is strictly more permissive than the absent key. An unknown size
+  // must get the rules, not the exemption from them.
+  it('an unknown table size keeps the caps rather than reading as a duel', () => {
+    const spent = noteTalkLine(emptyTalkRecord(), { turn: 9, now: 0 });
+    for (const liveSeats of [null, undefined, NaN, 0, [], 'four']) {
+      expect(talkAllowance(spent, { turn: 9, now: 1, liveSeats }), String(liveSeats))
+        .toMatchObject({ ok: false, reason: 'cooldown' });
+    }
+    // A real duel is still exempt, however it is spelled.
+    for (const liveSeats of [2, ['player', 'ai']]) {
+      expect(talkAllowance(spent, { turn: 9, now: 1, liveSeats }), String(liveSeats))
+        .toMatchObject({ ok: true, reason: null });
+    }
+  });
+
+  // FIX ROUND 2 (problem 1). Fix round 1 routed an EXPLICIT unknown to the pod
+  // rules, but `liveSeats` still carried the default `4`, so a caller that
+  // simply omitted the key got the pod caps with nothing said about it — and a
+  // duel wired that way would lose the reply it has posted since 0.2.2 (§10.4
+  // pins that at N=2 the caps never bind). The guess itself stays (assuming a
+  // duel would switch every rule in the module off) but it is now visible in
+  // the answer, and an ABSENT key says so on the console once.
+  it('an absent liveSeats key still gets the pod caps, reports the guess, and warns once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spent = noteTalkLine(emptyTalkRecord(), { turn: 3, now: 0 });
+    expect(talkAllowance(spent, { turn: 4, now: 1000 }))
+      .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('liveSeats');
+    // Once per session, not once per line: a chat gate runs every few seconds.
+    talkAllowance(spent, { turn: 4, now: 2000 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('a size the caller actually named is used, and named back in the answer', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spent = noteTalkLine(emptyTalkRecord(), { turn: 3, now: 0 });
+    // The two-seat regression for the same call: the duel is still exempt.
+    expect(talkAllowance(spent, { turn: 4, now: 1000, liveSeats: 2 }))
+      .toEqual({ ok: true, reason: null, linesThisTurn: 0, tableSize: 2 });
+    expect(talkAllowance(spent, { turn: 4, now: 1000, liveSeats: ['player', 'ai'] }).tableSize).toBe(2);
+    expect(talkAllowance(spent, { turn: 4, now: 1000, liveSeats: 4 }))
+      .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: 4 });
+    // An explicit unknown is a caller SAYING it does not know: the caps bind
+    // (fix round 1) and it is not scolded for saying so.
+    expect(talkAllowance(spent, { turn: 4, now: 1000, liveSeats: null }))
+      .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('the record is never mutated and a turn change zeroes only the count', () => {
+    const before = noteTalkLine(emptyTalkRecord(), { turn: 7, now: 500 });
+    const frozen = { ...before };
+    const after = noteTalkLine(before, { turn: 8, now: 900 });
+    expect(before).toEqual(frozen);
+    expect(after).toEqual({ turn: 8, linesThisTurn: 1, lastLineAt: 900 });
+    expect(emptyTalkRecord()).toEqual({ turn: null, linesThisTurn: 0, lastLineAt: null });
+  });
+});
+
+describe('4C — the witness rule (§10.4 item 4)', () => {
+  const voices = ['ai', 'ai2', 'ai3'];
+
+  it('a board wipe is spoken by the seat that lost the most permanents', () => {
+    expect(witnessFor('boardWipe', { voices, lostBySeat: { ai: 2, ai2: 7, ai3: 3 } })).toBe('ai2');
+    // Ties go to the earlier seat in turn order.
+    expect(witnessFor('boardWipe', { voices, lostBySeat: { ai: 4, ai2: 4 } })).toBe('ai');
+    // A seat that has left does not speak, however much it lost.
+    expect(witnessFor('boardWipe', { voices, lostBySeat: { ai2: 9, ai3: 1 }, eliminated: ['ai2'] })).toBe('ai3');
+    // Nobody lost anything: nobody is bitter.
+    expect(witnessFor('boardWipe', { voices, lostBySeat: { player: 3 } })).toBeNull();
+  });
+
+  it('a commander cast is answered by ANOTHER seat, preferring one with a line for it', () => {
+    expect(witnessFor('commanderCast', { voices, caster: 'ai', hasLine: { ai3: true } })).toBe('ai3');
+    expect(witnessFor('commanderCast', { voices, caster: 'ai', hasLine: { ai: true } })).toBe('ai2');
+    expect(witnessFor('commanderCast', { voices, caster: 'ai', hasLine: {} })).toBe('ai2');
+    expect(witnessFor('commanderCast', { voices: ['ai'], caster: 'ai' })).toBeNull();
+  });
+
+  it('a low life total is answered by whoever dealt the damage, else the healthiest seat', () => {
+    expect(witnessFor('lowLife', {
+      voices, lowSeat: 'player', dealtBy: 'ai3', lifeBySeat: { ai: 40, ai2: 12, ai3: 9 }
+    })).toBe('ai3');
+    // The human dropped itself (a Phyrexian cost, a fetch): the healthiest
+    // persona has the standing to gloat.
+    expect(witnessFor('lowLife', {
+      voices, lowSeat: 'player', dealtBy: null, lifeBySeat: { ai: 21, ai2: 34, ai3: 9 }
+    })).toBe('ai2');
+    // The dealer has left: fall back to the healthiest of the rest.
+    expect(witnessFor('lowLife', {
+      voices, lowSeat: 'player', dealtBy: 'ai3', eliminated: ['ai3'], lifeBySeat: { ai: 21, ai2: 34 }
+    })).toBe('ai2');
+    // A seat never taunts its own life total.
+    expect(witnessFor('lowLife', { voices: ['ai2'], lowSeat: 'ai2', dealtBy: 'ai2' })).toBeNull();
+  });
+
+  it('no voices, or a kind with no rule, means silence rather than a wrong speaker', () => {
+    expect(witnessFor('boardWipe', { voices: [] })).toBeNull();
+    expect(witnessFor('eliminated', { voices })).toBeNull();   // the parting line has one possible speaker
+    expect(witnessFor('boardWipe')).toBeNull();
+  });
+});
+
+describe('4C — every built-in has a parting line (§10.4 item 5)', () => {
+  it('a seat that leaves the game has one line of its own to leave on', () => {
+    for (const o of OPPONENTS) {
+      expect(o.taunts.eliminated, `${o.id} eliminated`).toBeTruthy();
+      expect(o.taunts.eliminated, `${o.id} eliminated`).not.toBe(o.taunts.lowLife);
+      expect(getOpponent(o.id).taunts.eliminated).toBe(o.taunts.eliminated);
+    }
+    // Seven distinct voices, not one line copied around.
+    expect(new Set(OPPONENTS.map(o => o.taunts.eliminated)).size).toBe(OPPONENTS.length);
+  });
+
+  it('a custom persona may carry one, and its absence reads as "no voice for it"', () => {
+    expect(normalizePersona({ name: 'Nobody Special' }).taunts.eliminated).toBe('');
+    expect(normalizePersona({ name: 'Someone', taunts: { eliminated: 'Well. That happened.' } }).taunts.eliminated)
+      .toBe('Well. That happened.');
+  });
+});
+
+describe('4C — practice mode picks the same line every run', () => {
+  const pool = ['one', 'two', 'three', 'four'];
+
+  it('the same seed gives the same line, and different seeds spread over the pool', () => {
+    expect(practicePick(pool, 'Turn 5: AI casts Murder')).toBe(practicePick(pool, 'Turn 5: AI casts Murder'));
+    const picks = new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(s => practicePick(pool, s)));
+    expect(picks.size).toBeGreaterThan(1);
+    for (const pick of picks) expect(pool).toContain(pick);
+  });
+
+  it('a numeric seed indexes the pool and a negative one does not crash', () => {
+    expect(practicePick(pool, 6)).toBe(pool[2]);
+    expect(pool).toContain(practicePick(pool, -3));
+  });
+
+  it('an empty or blank pool is null, never undefined and never a crash', () => {
+    expect(practicePick([], 'x')).toBeNull();
+    expect(practicePick(null, 'x')).toBeNull();
+    expect(practicePick(['', '   '], 'x')).toBeNull();
+    expect(practicePick(['only', ''], 'x')).toBe('only');
+  });
+});
+
+describe('4C — the reply delay rides the pacing table', () => {
+  it('1.5-4 s at normal, deterministic per seed', () => {
+    for (const seed of ['a', 'liliana', 42, 'a much longer seed than the others']) {
+      const ms = replyDelay(seed, { speed: 'normal' });
+      expect(ms).toBeGreaterThanOrEqual(1500);
+      expect(ms).toBeLessThanOrEqual(4000);
+      expect(replyDelay(seed, { speed: 'normal' })).toBe(ms);
+    }
+  });
+
+  it('scales with the table speed and is exactly 0 at instant', () => {
+    expect(replyDelay('a', { speed: 'brisk' })).toBeLessThan(replyDelay('a', { speed: 'normal' }));
+    expect(replyDelay('a', { speed: 'instant' })).toBe(0);
+    // A reply between two AI seats in a pod is brisk without the human asking.
+    expect(replyDelay('a', { speed: 'normal', involvesHuman: false, liveSeats: 4 }))
+      .toBeLessThan(replyDelay('a', { speed: 'normal', involvesHuman: true, liveSeats: 4 }));
+  });
+});
