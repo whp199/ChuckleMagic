@@ -423,9 +423,15 @@ function SeatLane({
 
       {/* Nameplate HUD — avatar, life orb, status chips. Top-left for an
           opponent, bottom-left for me: the plates face the table's middle. */}
-      <div style={mine
-        ? { position: 'absolute', bottom: '8px', left: '10px', zIndex: 30 }
-        : { position: 'absolute', top: '8px', left: '10px', zIndex: 30 }}>
+      {/* 4A — `data-cm-seat` is the seat's ANCHOR POINT: the one element
+          AttackLines.jsx measures to draw "this creature is attacking that
+          player". One additive attribute (SeatLane is 5A's file otherwise);
+          the walker cards it also measures already carry `data-cm-card`. */}
+      <div
+        data-cm-seat={seatId}
+        style={mine
+          ? { position: 'absolute', bottom: '8px', left: '10px', zIndex: 30 }
+          : { position: 'absolute', top: '8px', left: '10px', zIndex: 30 }}>
         <PlayerNameplate
           side={seatId}
           name={mine ? 'You' : persona.short}

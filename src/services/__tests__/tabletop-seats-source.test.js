@@ -24,7 +24,14 @@ const between = (from, to) => {
 
 describe('3A — Tabletop.jsx reads the one list of request slots (§0.4 M15)', () => {
   it('pendingDecisionOf and isSafeToSave both go through hasPendingSlot; no slot is spelled out beside it', () => {
-    const gate = between('const pendingDecisionOf = (s) =>', '|| !!payGatePrompt || !!mayGatePrompt;');
+    // 4A — the closing anchor moved. The two GATE prompts this predicate
+    // also waits on used to be named here (`|| !!payGatePrompt ||
+    // !!mayGatePrompt`); they are now the `gates: true` entries of
+    // `COMPONENT_PROMPTS`, the ONE list of component prompts that
+    // `isSafeToSave` and 4A's `closePromptsFor` read too (§0.4 M20), so the
+    // predicate names no prompt either. `pending-slots-source.test.js` pins
+    // that half; this test keeps pinning the state-carried half.
+    const gate = between('const pendingDecisionOf = (s) =>', '|| anyComponentPrompt(spec => spec.gates);');
     expect(gate).toContain('hasPendingSlot(s)');
     expect(gate).not.toMatch(/pending(Discard|Look|KeepSacrifice|CardPick|Land|Tax|Ward|AsEnters|Player)/);
     const save = between('const isSafeToSave = Boolean(gameState)', '&& !activeBlockingCreatureId');

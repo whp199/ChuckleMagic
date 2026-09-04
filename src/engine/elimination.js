@@ -647,6 +647,17 @@ const standingsFor = (state, { finalLosers, finalSweep }) => {
 };
 
 /**
+ * The standings AS THEY STAND, with nobody losing this check — the finishing
+ * table of a game still in progress (4A's "Leave the table": the human's seat
+ * has left, two or more seats play on, and the client wants the table it
+ * finished in). Live seats read `reason: null`; every departed seat keeps the
+ * record its sweep wrote. Additive — `checkGameEnd` is unchanged.
+ */
+export const standingsNow = (state) => (state
+  ? standingsFor(state, { finalLosers: [], finalSweep: num(state.eliminationSweeps) + 1 })
+  : []);
+
+/**
  * State-based game-over check over the LIVE seats (rules.js re-exports it).
  * `{ over: false }` while at least two seats survive this check (the sweep
  * departs the losers and the table plays on); else the old

@@ -21,7 +21,7 @@ import { resolveCombatDamage } from '../services/combatResolve';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
-import { computeStatics, effectiveCost, hasLostAllAbilities } from '../engine/statics';
+import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
 import { runStateBasedActions } from '../engine/sba';
@@ -39,13 +39,20 @@ import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '..
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
 import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
-import { seatIsAi, seatIsHuman, seatPersonaId, seatsOf, liveSeats, isEliminated, apnapOrder, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent } from '../engine/seats';
+import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, apnapOrder, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
-import { resumeRequest } from '../engine/requests';
+// 4A (§0.4 M20) — `dropRequestsFor` is how the ONE closer drops the
+// state-carried half of a departed seat's open questions. The list itself
+// (`PENDING_REQUEST_SLOTS`) stays behind its two readers — `hasPendingSlot`
+// and this — and is deliberately not imported here (3A's source pin).
+import { resumeRequest, dropRequestsFor } from '../engine/requests';
 // Four-seat series, step 3A — the scoop and the watcher's line go through
 // elimination.js (2D): today's strings at two seats, the pod's when more.
-import { concedeSeat, gameOverLine } from '../engine/elimination';
+// 4A — plus the pod's two: `losersOf` (a seat at 0 life the SBA sweep has
+// not reached yet) and `standingsNow` (the table as it stands, for the human
+// who leaves after being eliminated).
+import { concedeSeat, gameOverLine, losersOf, standingsNow } from '../engine/elimination';
 // 3A — the practice actor answers a non-active AI seat's response window
 // under `responsePolicy: 'practice-for-responses'` (plan §8.5).
 import { generateDummyResponse } from '../services/dummyAi';
@@ -62,7 +69,7 @@ import {
   tagQueue, untagAction, queueSeatOf, queueForSeat, adoptUntagged, parkedQueue,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
-import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, DECLARE_FIRST_RULE } from '../engine/attackers';
+import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, canAttackSeat, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
 import { passPriority, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
 import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES } from '../engine/stops';
@@ -82,6 +89,7 @@ import LandChoiceModal from './LandChoiceModal';
 import ScrySurveilModal from './ScrySurveilModal';
 import DamageOrderModal from './DamageOrderModal';
 import BlockAssignmentLines from './BlockAssignmentLines';
+import AttackLines from './AttackLines';
 import CardPreview from './CardPreview';
 import { toast } from './Toast';
 import { VERSION_LABEL } from '../services/appInfo';
@@ -155,6 +163,65 @@ const LANE_HANDLER_NAMES = [
   'libraryTool', 'castCommander', 'recoverCommander', 'untapAll', 'exitGame',
   'acceptPracticeFallback', 'dismissPracticeOffer'
 ];
+
+// Four-seat series, step 4A (plan §7, §0.4 M20) — THE ONE LIST of this
+// component's own prompts, the half of "is a decision in flight?" that does
+// not live in game state. `PENDING_REQUEST_SLOTS` (engine/requests.js) is the
+// other half, and between them they are the whole answer: `pendingDecisionOf`
+// (the loop's gate), `isSafeToSave` (the autosave gate) and `closePromptsFor`
+// (the eliminated seat's closer) read these two lists and nothing else, which
+// is what `__tests__/pending-slots-source.test.js` reads this file to prove.
+//
+// Before this step the ~17 prompts were spelled out three times in three
+// different subsets, and the eliminated human's closer — the one place that
+// MUST close all of them, since a pod plays on and a prompt left open parks
+// the loop on `pendingDecisionOf` forever — did not exist at all.
+//
+//   state  — the useState name, which is also the `prompt()` key
+//   closed — the value that means "not open" (a plain null for most; the two
+//            with an `isOpen` flag keep their whole record's shape)
+//   open   — the field that says it is open, when it is not the value itself
+//   gates  — this prompt STOPS the priority loop while it is open. Only the
+//            two 0.7.3 GATE prompts do: they are questions asked DURING a
+//            resolution, so resolving the next stack item under them silently
+//            clobbers the first. The rest are the human's own turn actions;
+//            gating the loop on them would be a two-player behaviour change.
+const CLOSED_LIBRARY_SEARCH = Object.freeze({
+  isOpen: false, card: null, controller: 'player', sourceCardName: '', subtype: '',
+  fetchSubtypes: null, basicOnly: false, maxLands: 1, slotConfig: [], rulesText: '',
+  resolveItem: null, newStack: null
+});
+const CLOSED_BRAINSTORM = Object.freeze({
+  isOpen: false, card: null, controller: 'player', resolveItem: null, newStack: null
+});
+const COMPONENT_PROMPTS = Object.freeze([
+  { state: 'castCostChoice', closed: null },
+  { state: 'abilityCostChoice', closed: null },
+  { state: 'targeting', closed: null },
+  { state: 'manaPayment', closed: null },
+  { state: 'modalChoice', closed: null },
+  { state: 'castModalChoice', closed: null },
+  { state: 'payGatePrompt', closed: null, gates: true },
+  { state: 'mayGatePrompt', closed: null, gates: true },
+  { state: 'choicePrompt', closed: null },
+  { state: 'manaColorChoice', closed: null },
+  { state: 'xLifeChoice', closed: null },
+  { state: 'abilityPicker', closed: null },
+  { state: 'commanderChoice', closed: null },
+  { state: 'damageOrderPrompt', closed: null },
+  { state: 'reorderTop', closed: null },
+  { state: 'brainstormState', closed: CLOSED_BRAINSTORM, open: 'isOpen' },
+  { state: 'librarySearch', closed: CLOSED_LIBRARY_SEARCH, open: 'isOpen' },
+  { state: 'attackTarget', closed: null }
+]);
+/** Is one COMPONENT_PROMPTS entry open, given its current value? */
+const promptIsOpen = (spec, value) => (spec.open ? !!value?.[spec.open] : !!value);
+
+// 4A — the illegal-block message's owner, per attacking seat: "Your …" /
+// "AI's …" verbatim (the two-seat strings the log has always carried), and
+// the seat's label for everyone else. Same shape as combatResolve.js's
+// ledger labels, for the same reason.
+const ATTACKER_LABELS = Object.freeze({ player: 'Your', ai: "AI's" });
 
 export default function Tabletop({ setupData, initialGameState, apiKey, onExitGame, sandboxMode = false, onToggleSandbox }) {
   // 0.9.0 W1 1G — when this render began, for `__chuckle.perf.lastCommitMs`
@@ -272,8 +339,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Commander died/exiled choice dialog
   const [commanderChoice, setCommanderChoice] = useState(null); // { card, fromZone }
 
-  // Attacking a planeswalker (0.3.0 R5)
-  const [attackTarget, setAttackTarget] = useState(null); // { cardId, side, attackerName, walkers }
+  // Attacking a planeswalker (0.3.0 R5) — and, from 4A, whom to attack at
+  // all (§6.4): `rows` is one entry per live opponent the creature may
+  // attack, each with that seat's planeswalkers under it.
+  const [attackTarget, setAttackTarget] = useState(null); // { cardId, side, attackerName, rows }
+  // 4A (§6.4) — the DECLARATION's default defender: the first pick of a
+  // combat, remembered while the tick is on, so a five-creature alpha strike
+  // at one opponent is five Swords clicks and one question. Stamped with the
+  // turn and the declaring seat rather than cleared by an effect: a mark
+  // remembered from an earlier combat is exactly the bug that shape avoids.
+  const [attackDefault, setAttackDefault] = useState(null); // { turn, side, defender, sticky }
 
   // Activated abilities (0.3.0 R2)
   const [abilityPicker, setAbilityPicker] = useState(null); // { card, abilities }
@@ -598,6 +673,36 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 0.4.2 — "pay X life" as an additional cast cost (Toxic Deluge).
   const [xLifeChoice, setXLifeChoice] = useState(null);
 
+  // 4A (§0.4 M20) — the ONE bag `COMPONENT_PROMPTS` is read through: each
+  // entry's current value and its setter, by the name the list uses. Built
+  // during render (the values are this render's), so the three predicates and
+  // the closer never spell a prompt name out for themselves. A name in the
+  // list with no entry here would be a silent hole, so the bag is asserted
+  // complete right below it.
+  const promptBag = {
+    castCostChoice: [castCostChoice, setCastCostChoice],
+    abilityCostChoice: [abilityCostChoice, setAbilityCostChoice],
+    targeting: [targeting, setTargeting],
+    manaPayment: [manaPayment, setManaPayment],
+    modalChoice: [modalChoice, setModalChoice],
+    castModalChoice: [castModalChoice, setCastModalChoice],
+    payGatePrompt: [payGatePrompt, setPayGatePrompt],
+    mayGatePrompt: [mayGatePrompt, setMayGatePrompt],
+    choicePrompt: [choicePrompt, setChoicePrompt],
+    manaColorChoice: [manaColorChoice, setManaColorChoice],
+    xLifeChoice: [xLifeChoice, setXLifeChoice],
+    abilityPicker: [abilityPicker, setAbilityPicker],
+    commanderChoice: [commanderChoice, setCommanderChoice],
+    damageOrderPrompt: [damageOrderPrompt, setDamageOrderPrompt],
+    reorderTop: [reorderTop, setReorderTop],
+    brainstormState: [brainstormState, setBrainstormState],
+    librarySearch: [librarySearch, setLibrarySearch],
+    attackTarget: [attackTarget, setAttackTarget]
+  };
+  /** Is any prompt in `COMPONENT_PROMPTS` open? `only` narrows it (the loop's gates). */
+  const anyComponentPrompt = (only = null) => COMPONENT_PROMPTS.some(spec =>
+    (!only || only(spec)) && promptIsOpen(spec, promptBag[spec.state]?.[0]));
+
   const [selectedMulliganCards, setSelectedMulliganCards] = useState([]);
 
   // AI Resolution Enactor states
@@ -802,7 +907,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // stacked may triggers (Roaming Throne doubling one, or two observers of
     // one event) the second request silently CLOBBERED the first prompt.
     // The loops all consult this one predicate, so the wait lives here.
-    || !!payGatePrompt || !!mayGatePrompt;
+    // 4A (§0.4 M20) — through `COMPONENT_PROMPTS`' `gates` flag rather than
+    // by name: the same two prompts, said once instead of three times.
+    || anyComponentPrompt(spec => spec.gates);
 
   // 0.6.0 E9a — one answer for "what can this cardPick choose": a rung may
   // freeze candidateIds (Junker's canTarget pass) or declare a live type
@@ -1167,6 +1274,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ? view
     : { ...view, logHistory: (view.logHistory || []).map(line => swapLogLine(line, seat, 'ai')) });
   const personaFor = (seat) => seatPersonaId(gameStateRef.current || gameState, seat) || aiPersonality;
+  // 4A — how a seat is NAMED to the person at the table: "you" for the chair
+  // the camera sits at, the persona's short name for everyone else. One
+  // helper, so the combat HUD, the block refusal and the standings all say
+  // the same thing; and it asks `seatIsHuman`, not "is the id 'player'", so
+  // the 0.8.0 harness (an AI in the human's chair) reads as a persona.
+  const seatShort = (seat) => (seatIsHuman(gameStateRef.current || gameState, seat)
+    ? 'you' : getOpponent(personaFor(seat)).short);
+  const seatPossessive = (seat) => (seatIsHuman(gameStateRef.current || gameState, seat)
+    ? 'Your' : `${getOpponent(personaFor(seat)).short}'s`);
   // The write: the updater runs on the seat's view and the result is
   // transposed back, its new log lines relabelled (`chairUpdate`, chair 'ai').
   const setSeatState = (seat, updater) => {
@@ -1263,16 +1379,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // is what's currently driving the turn forward (see docs/milestones/save-resume-041.md).
   // Debounced so a burst of committed mutations (e.g. the untap step, or the
   // AI's queue draining) doesn't write on every single one.
+  // 4A (§0.4 M20) — the eighteen prompts this used to spell out are
+  // `COMPONENT_PROMPTS`, the one list `pendingDecisionOf` and
+  // `closePromptsFor` read too; the predicate is the same one, prompt for
+  // prompt (0.4.1's rule stands: never autosave while a picker is open,
+  // because only `gameState` is serialised and a half-answered prompt would
+  // be dropped on resume). The six below are NOT in that list and stay
+  // spelled out — they are cast-time cost choices and modal flags with no
+  // parked request behind them, so nothing addresses them to a seat and the
+  // eliminated seat's closer has nothing to close.
   const isSafeToSave = Boolean(gameState) && !gameState.gameOver
     && !isAiThinking && !isAiExecuting && aiActionQueue.length === 0
-    && !targeting && !manaPayment && !kickerPrompt.isOpen && !squadPrompt && !multikickerPrompt && !commanderChoice
-    && !abilityPicker && !abilityCostChoice && !attackTarget
-    && !librarySearch.isOpen && !brainstormState.isOpen && !reanimatePick
-    && !modalChoice && !castModalChoice && !payGatePrompt && !mayGatePrompt && !castCostChoice && !manaColorChoice && !overloadChoice && !evokeChoice && !xLifeChoice && !isJudgeModalOpen
-    // 0.4.3 — the three prompts this release added. 0.4.1's rule: never
-    // autosave while a picker is open, because only `gameState` is serialised
-    // and a half-answered prompt would be dropped on resume.
-    && !choicePrompt && !reorderTop && !damageOrderPrompt
+    && !anyComponentPrompt()
+    && !kickerPrompt.isOpen && !squadPrompt && !multikickerPrompt
+    && !reanimatePick && !overloadChoice && !evokeChoice && !isJudgeModalOpen
     // Four-seat series 3A (§0.4 M15) — every state-carried request slot, from
     // the one list (`PENDING_REQUEST_SLOTS`); the as-enters choice was the one
     // spelled out here before.
@@ -1874,6 +1994,34 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return () => window.removeEventListener('keydown', onKey);
   }, [targeting]);
 
+  // Four-seat series, step 4A (plan §7, §0.4 M20) — THE ONE CLOSER.
+  //
+  // A seat has left the game (CR 800.4a). Every question still on screen for
+  // it has to go, and for the HUMAN's seat that is not cosmetic: a pod plays
+  // on without it, and a component prompt left open parks the priority loop
+  // on `pendingDecisionOf` forever — the table would simply stop. The two
+  // halves are the two lists and nothing else: `COMPONENT_PROMPTS` here, and
+  // `PENDING_REQUEST_SLOTS` through `dropRequestsFor` (which the elimination
+  // sweep already ran — this is the belt to its braces, and the reason a
+  // direct caller such as a scenario's `eliminate` verb needs no second
+  // step).
+  //
+  // Only the `player` CHAIR holds component prompts (every one of them is
+  // rendered for the human), so another seat's departure closes nothing here
+  // — its parked requests are the sweep's business.
+  const closePromptsFor = (seat) => {
+    if (seat === 'player') {
+      COMPONENT_PROMPTS.forEach(spec => {
+        const entry = promptBag[spec.state];
+        if (entry && promptIsOpen(spec, entry[0])) entry[1](spec.closed);
+      });
+      setActiveBlockingCreatureId(null);
+    }
+    setGameState(prev => (prev && hasPendingSlot(prev)
+      ? dropRequestsFor(prev, seat, { tokensData })
+      : prev));
+  };
+
   // State-based game-over watcher (life, commander damage, decking).
   // Sandbox mode plays on regardless — no hard game over.
   // 3A — the dependencies are every seat's life and decking (one string,
@@ -1892,8 +2040,85 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         gameOver: result,
         logHistory: [...prev.logHistory, gameOverLine(result)]
       });
+      return;
+    }
+    // 4A (§7, §0.4 R6) — THE TABLE IS NOT OVER, but a seat may still have
+    // lost: at three or more seats `checkGameEnd` answers `{over: false}`
+    // while two survive, and the departure is the SBA sweep's (2D's
+    // `sweepEliminatedSeats`, inside `runStateBasedActions`). Every applier
+    // runs that sweep, but the nameplate's manual life buttons and a
+    // scenario load do not, and a seat sitting at 0 life that nobody sweeps
+    // keeps taking turns. The fixed point is idempotent, so re-running it
+    // here costs a render and settles. Gated on three or more live seats so
+    // the two-player path is byte-identical: there, a loss is `over`.
+    if (liveSeats(gameState).length > 2 && losersOf(gameState).length > 0) {
+      setGameState(prev => (prev.gameOver ? prev : runStateBasedActions(prev)));
     }
   }, [seatVitals, gameState?.commanderDamage, gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 4A (§7, §0.4 M20) — THE HUMAN'S SEAT HAS LEFT and the table plays on.
+  //
+  // Distinct from the watcher above, which answers "is the TABLE over". This
+  // one fires exactly once, when `seats.player.eliminated` appears with two
+  // or more seats still live: it closes every prompt the human had open (or
+  // the loop parks on it forever) and asks the one question worth asking —
+  // watch the rest, or end now. The decision is WRITTEN INTO STATE
+  // (`seats.player.spectating`) rather than kept in component state, so a
+  // resumed save — autosave keeps running while `gameOver` is null — never
+  // asks again and the banner is derived, not remembered. No answer within
+  // eight seconds defaults to spectating, which is also what an automated
+  // table (the AI-vs-AI harness, the drivers) needs: nothing may block on a
+  // human who is no longer at the table.
+  const playerSeatLeft = !!gameState && !gameState.gameOver
+    && seatsOf(gameState).includes('player') && isEliminated(gameState, 'player')
+    && liveSeats(gameState).length >= 2;
+  // Only a REAL human is asked. With an AI in the human's chair (the 0.8.0
+  // harness, every headless drive) there is nobody to answer, so the seat
+  // defaults to spectating at once and no overlay is drawn.
+  const humanLeftPlaying = playerSeatLeft && seatIsHuman(gameState, 'player');
+  const spectating = seatOf(gameState, 'player').spectating;
+  useEffect(() => {
+    if (!playerSeatLeft) return undefined;
+    closePromptsFor('player');
+    if (spectating !== undefined) return undefined;
+    // The grace period is a HUMAN's, not AI pacing: it is how long a question
+    // waits for a person before answering itself, the same kind of number as
+    // the autosave debounce, and it does not belong in the delay table.
+    const timer = setTimeout(() => setSpectating(true, { auto: true }), humanLeftPlaying ? 8000 : 0);
+    return () => clearTimeout(timer);
+  }, [playerSeatLeft, humanLeftPlaying, spectating]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Write the human's answer to "watch the rest?" into the seat record. */
+  const setSpectating = (value, { auto = false } = {}) => {
+    setGameState(prev => {
+      if (!prev || prev.gameOver) return prev;
+      const record = (prev.seats || {}).player;
+      if (!record || record.spectating !== undefined) return prev;
+      return {
+        ...prev,
+        seats: { ...prev.seats, player: { ...record, spectating: value } },
+        logHistory: [...prev.logHistory,
+          value
+            ? `PLAYER stays to watch the rest of the game${auto ? ' (no answer — the table did not wait)' : ''}.`
+            : 'PLAYER leaves the table.']
+      };
+    });
+    if (!value) leaveTable();
+  };
+
+  /**
+   * "Leave the table" — the human's seat is already out of the game (CR
+   * 800.4a); this ends the MATCH for the client, with the standings as they
+   * stand (`standingsNow`, 2D's table). There is no winner yet: two or more
+   * seats are still playing, and the screen says so.
+   */
+  const leaveTable = () => {
+    setGameState(prev => (prev?.gameOver ? prev : {
+      ...prev,
+      gameOver: { over: true, winner: null, reason: 'concede', detail: null, standings: standingsNow(prev) },
+      logHistory: [...prev.logHistory, '=== GAME OVER: PLAYER leaves the table ===']
+    }));
+  };
 
   // Commander zone sweep: commanders in graveyard/exile get a return choice
   // (AI auto-returns; player gets a dialog). Sweep-based because deaths happen
@@ -2675,7 +2900,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // takes over; otherwise the pass goes through as it always did.
     if (!sandboxMode && live.priorityPlayer === 'player' && declarationPending(live, 'player')) {
       const result = commitAttackers('player', proposedAttackers(live, 'player')
-        .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId })));
+        .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender })));
       if ((result?.state?.stack || []).length > 0) return;
     }
     passPriorityFor('player', { manual: true });
@@ -2881,9 +3106,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           look += 1;
         }
         consumed = look - index;
+        // 4A (§6.2) — the fold carries the pair the VALIDATOR resolved
+        // (`defender`, `walkerId`; 3B), not just `target`. `target` alone
+        // round-trips at two seats — the executor's `attackEntryOf` reads a
+        // seat id back out of it — but a walker id says nothing about which
+        // seat controls it, so a pod's declaration had to re-derive what the
+        // validator had already decided.
         action = {
           type: 'DECLARE_ATTACKERS',
-          attackers: batch.map(a => ({ cardId: a.cardId, target: a.target }))
+          attackers: batch.map(a => ({
+            cardId: a.cardId, target: a.target, defender: a.defender, walkerId: a.walkerId
+          }))
         };
       }
 
@@ -3821,9 +4054,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           muts.push(req.rider?.walkerId
             ? { type: 'DAMAGE_CREATURE', cardId: req.rider.walkerId, amount: dmg, sourceName: req.sourceCardName,
                 sourceCard: srcSnap, sourceSide: 'player' }
-            // Wave-3 3E — the seat it is attacking rides the rider in a pod;
-            // absent (every two-seat request) it is the one opponent.
-            : { type: 'CHANGE_LIFE', target: req.rider?.defender || 'ai', amount: -dmg, isDamage: true,
+            // Wave-3 3E — the seat it is attacking rides the rider in a pod.
+            // 4A — and when it does not (a request parked before the stamp,
+            // a save, a scenario), the ATTACKER's own resolved defender is
+            // the answer, not "the AI": at two seats `defenderOf` is the sole
+            // live opponent, which is the same 'ai' this always wrote.
+            : { type: 'CHANGE_LIFE',
+                target: req.rider?.defender
+                  || (liveAttacker ? defenderOf(prev, liveAttacker, 'player') : null)
+                  || 'ai',
+                amount: -dmg, isDamage: true,
                 sourceCard: srcSnap, sourceSide: 'player' });
         }
         notes.push(`tapped — "${req.sourceCardName}" gets +${pump}/+0 and deals ${dmg} damage`);
@@ -6531,15 +6771,88 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     let result = null;
     flushSync(() => {
       setGameState(prev => {
+        // 4A (§6.2, CR 508.1d) — the declaration's default defender is handed
+        // to the engine so a COMPELLED creature ("attacks each combat if
+        // able") that nobody marked joins the swing at the seat the human
+        // aimed the rest of the declaration at, rather than at whichever seat
+        // comes first in turn order. Undefined at two seats, where there is
+        // one. Read from `prev` INSIDE the updater, never from
+        // `gameStateRef.current`: the ref lags a `setGameState` in the same
+        // tick (architecture rule 11), and this handler is called twice in a
+        // row by the "Next Step" path.
         result = declareAttackers(prev, side, entries, {
-          tokensData, solveCtxFor: declareSolveCtxFor(side), sandbox: sandboxMode
+          tokensData, solveCtxFor: declareSolveCtxFor(side), sandbox: sandboxMode,
+          defaultDefender: declarationDefaultFor(prev, side)
         });
         return result.state;
       });
     });
     result?.refused.forEach(r => toast(r.reason, 'warn'));
     result?.fired.forEach(n => toast(`Attack trigger: "${n}" resolves.`, 'trigger'));
+    // The declaration is over: the remembered default belongs to it.
+    setAttackDefault(null);
     return result;
+  };
+
+  // ── Whom does it attack? (§6.4, CR 508.1b / 903.2) ────────────────────────
+
+  // Commander damage rows are keyed by the commander OBJECT's instance id,
+  // whose prefix is its owner's seat WITH the underscore (`ai_cmd_…` never
+  // matches `ai2_…`) — the same convention engine/threat.js reads.
+  const commanderDamageOn = (state, seat, from) => Math.max(0, ...Object.entries(state?.commanderDamage?.[seat] || {})
+    .filter(([id, n]) => Number.isFinite(n) && String(id).startsWith(`${from}_`))
+    .map(([, n]) => n), 0);
+
+  /**
+   * The attack modal's rows: one per LIVE opponent this creature may attack
+   * (`canAttackSeat` — CR 508.1c's restrictions through the one predicate),
+   * that opponent's planeswalkers indented under it.
+   *
+   * At two seats the row keeps the string it has always had ("The opponent /
+   * Damage hits their life total"), so the 0.3.0 R5 walker prompt is the one
+   * the player already knows. From three up it says what a pod player needs
+   * to choose between: who they are, their life, what could block, how close
+   * your commander is to twenty-one, and what that seat charges to attack.
+   */
+  const attackTargetRows = (state, side, card) => {
+    const statics = computeStatics(state);
+    const opponents = opponentsOf(state, side);
+    const solo = opponents.length === 1;
+    return opponents.filter(seat => canAttackSeat(card, seat, statics)).map(seat => {
+      const field = state[zoneKey(seat, 'Battlefield')] || [];
+      const untapped = field.filter(c => !c.tapped && !c.attacking
+        && effectiveTypeLine(c, statics).toLowerCase().includes('creature')).length;
+      const cmd = commanderDamageOn(state, seat, side);
+      const tax = attackTaxFor(state, seat);
+      const parts = [
+        `${state[zoneKey(seat, 'Life')] ?? '?'} life`,
+        `${untapped} untapped blocker${untapped === 1 ? '' : 's'}`
+      ];
+      if (cmd > 0) parts.push(`cmdr ${cmd}/21 from you`);
+      if (tax > 0) parts.push(`attacking costs {${tax}}`);
+      return {
+        seat,
+        name: solo ? 'The opponent' : getOpponent(personaFor(seat)).short,
+        sub: solo ? 'Damage hits their life total' : parts.join(' · '),
+        walkers: planeswalkersOn(field)
+      };
+    });
+  };
+
+  /** How many things the modal would offer: a seat is a row, and so is each walker. */
+  const attackRowCount = (rows) => rows.reduce((n, r) => n + 1 + (r.walkers || []).length, 0);
+
+  /**
+   * The remembered default defender for THIS combat and THIS seat, or
+   * undefined. Stale the moment the turn or the declaring seat changes —
+   * a mark carried over from an earlier combat would aim a swing at a seat
+   * the player never picked this turn.
+   */
+  const declarationDefaultFor = (state, side) => {
+    const d = attackDefault;
+    if (!d || d.side !== side || d.turn !== (state?.turnNumber ?? null)) return undefined;
+    if (!opponentsOf(state, side).includes(d.defender)) return undefined;
+    return d.defender;
   };
 
   /** The step and the once-per-combat rule, shared by every declaring surface. */
@@ -6552,8 +6865,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return null;
   };
 
-  const handleDeclareAttacker = (cardId, side, walkerId = undefined) => {
-    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+  const handleDeclareAttacker = (cardId, side, walkerId = undefined, defender = undefined) => {
+    const fieldKey = zoneKey(asSeat(side, 'ai'), 'Battlefield');
     const live = gameStateRef.current || gameState;
     const currentCard = live?.[fieldKey]?.find(c => c.instanceId === cardId);
     if (!currentCard) return;
@@ -6596,21 +6909,42 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         }
       }
-      // 0.3.0 R5: when the defender controls planeswalkers, the attacker has
-      // to say what it is attacking. Only asked when a walker is actually
-      // there, so ordinary games play exactly as before.
-      if (walkerId === undefined) {
-        const defenderField = side === 'player' ? live.aiBattlefield : live.playerBattlefield;
-        const walkers = planeswalkersOn(defenderField);
-        if (walkers.length > 0) {
-          setAttackTarget({ cardId, side, attackerName: currentCard.name, walkers });
+      // 0.3.0 R5 / 4A §6.4 — WHAT is it attacking? One question, asked
+      // whenever there is more than one answer: a planeswalker on the sole
+      // opponent's board (0.3.0's case, unchanged), or — from three seats up
+      // — which opponent at all (CR 508.1b: each attacking creature attacks
+      // one player or planeswalker, chosen as it is declared).
+      //
+      // At two seats with no walker the list is one row and nothing opens:
+      // today's flow, click for click.
+      if (walkerId === undefined && defender === undefined) {
+        const rows = attackTargetRows(live, side, currentCard);
+        if (rows.length === 0) {
+          notifyRule(`"${currentCard.name}" has no opponent it can attack.`);
           return;
+        }
+        // The declaration's remembered default (the modal's tick): later
+        // Swords clicks take it silently. Never at two seats — there the
+        // tick is not offered, and the walker prompt must still open.
+        const remembered = rows.length > 1 && attackDefault?.sticky
+          ? declarationDefaultFor(live, side) : undefined;
+        if (remembered && rows.some(r => r.seat === remembered)) {
+          defender = remembered;
+        } else if (attackRowCount(rows) > 1) {
+          setAttackTarget({ cardId, side, attackerName: currentCard.name, rows });
+          return;
+        } else if (opponentsOf(live, side).length > 1) {
+          // One attackable seat out of several (a restriction ruled the
+          // others out): nothing to ask, but the choice is still recorded.
+          // At TWO seats nothing is stamped — `defenderOf` reads the sole
+          // live opponent and the mark is byte-identical to what it was.
+          defender = rows[0].seat;
         }
       }
     }
 
     recordHistory();
-    setGameState(prev => toggleProposedAttacker(prev, side, cardId, walkerId));
+    setGameState(prev => toggleProposedAttacker(prev, side, cardId, { walkerId, defender }));
   };
 
   /** The marked set becomes the declaration — with nothing marked, "no attackers". */
@@ -6621,21 +6955,41 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule(refusal);
       return;
     }
+    // 4A — the mark carries BOTH halves of "what is it attacking": the walker
+    // (0.3.0 R5) and, from three seats up, the seat (§6.4's modal answer).
     commitAttackers(side, proposedAttackers(live, side)
-      .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId })));
+      .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender })));
   };
 
   const handleBlockAttacker = (blockerId, attackerId) => {
     recordHistory();
     setGameState(prev => {
-      const isPlayerBlocker = prev.playerBattlefield.some(c => c.instanceId === blockerId);
-      const blockerFieldKey = isPlayerBlocker ? 'playerBattlefield' : 'aiBattlefield';
-      const attackerFieldKey = isPlayerBlocker ? 'aiBattlefield' : 'playerBattlefield';
+      // 4A — both cards through `findPermanent` rather than "is it on the
+      // player's field, then the other one is on the AI's": at a pod the
+      // attacker may be on a third seat's board and the pair of fields is
+      // not a two-way choice.
+      const blockerAt = findPermanent(prev, blockerId);
+      const attackerAt = findPermanent(prev, attackerId);
+      if (!blockerAt || !attackerAt || blockerAt.seat === attackerAt.seat) return prev;
+      const blockerFieldKey = zoneKey(blockerAt.seat, 'Battlefield');
+      const attackerFieldKey = zoneKey(attackerAt.seat, 'Battlefield');
 
-      const blocker = prev[blockerFieldKey].find(c => c.instanceId === blockerId);
-      const attacker = prev[attackerFieldKey].find(c => c.instanceId === attackerId);
+      const blocker = blockerAt.card;
+      const attacker = attackerAt.card;
 
-      if (!blocker || !attacker) return prev;
+      // CR 509.1a — ONLY THE ATTACKED PLAYER'S CREATURES MAY BLOCK. At two
+      // seats this cannot fire: the sole opponent is the defender of every
+      // attacker. At a pod it is the commonest mistake there is — the swing
+      // aimed at Liliana looks exactly like the swing aimed at you.
+      const aimedAt = defenderOf(prev, attacker, attackerAt.seat);
+      if (aimedAt !== blockerAt.seat) {
+        const reason = `"${attacker.name}" is attacking ${seatShort(aimedAt)}, not ${seatShort(blockerAt.seat)}.`;
+        toast(reason, 'error');
+        return {
+          ...prev,
+          logHistory: [...prev.logHistory, `Combat: illegal block refused — ${reason}`]
+        };
+      }
 
       // Refuse an illegal block HERE, where the player is making it — not
       // three clicks later at "Resolve Damage & Clash". Reported live: a
@@ -6692,15 +7046,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const handleCancelBlock = (blockerId) => {
     recordHistory();
     setGameState(prev => {
-      const isPlayerBlocker = prev.playerBattlefield.some(c => c.instanceId === blockerId);
-      const blockerFieldKey = isPlayerBlocker ? 'playerBattlefield' : 'aiBattlefield';
-      const attackerFieldKey = isPlayerBlocker ? 'aiBattlefield' : 'playerBattlefield';
-
-      const blocker = prev[blockerFieldKey].find(c => c.instanceId === blockerId);
-      if (!blocker || !blocker.blocking) return prev;
+      // 4A — the same `findPermanent` pair: the attacker this blocker was
+      // assigned to may sit on any seat's board.
+      const blockerAt = findPermanent(prev, blockerId);
+      if (!blockerAt?.card?.blocking) return prev;
+      const blockerFieldKey = zoneKey(blockerAt.seat, 'Battlefield');
+      const blocker = blockerAt.card;
 
       const attackerId = blocker.blocking;
-      const attacker = prev[attackerFieldKey].find(c => c.instanceId === attackerId);
+      const attackerAt = findPermanent(prev, attackerId);
+      const attacker = attackerAt?.card || null;
 
       const updatedBlockers = prev[blockerFieldKey].map(c => {
         if (c.instanceId === blockerId) {
@@ -6709,21 +7064,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return c;
       });
 
-      const updatedAttackers = prev[attackerFieldKey].map(c => {
-        if (c.instanceId === attackerId) {
-          return { ...c, blockedBy: (c.blockedBy || []).filter(id => id !== blockerId) };
-        }
-        return c;
-      });
-
       const attackerName = attacker ? attacker.name : 'Unknown';
 
-      return {
+      const next = {
         ...prev,
         [blockerFieldKey]: updatedBlockers,
-        [attackerFieldKey]: updatedAttackers,
         logHistory: [...prev.logHistory, `Combat: "${blocker.name}" stops blocking "${attackerName}"`]
       };
+      // The attacker is gone (it died to a trick, or the blocker was pointed
+      // at something that has left): the blocker is still released, and
+      // nothing else needs touching. Before 4A the field it would have been
+      // on was guessed as "the other side", which is not a question with an
+      // answer at a pod.
+      if (attackerAt) {
+        next[zoneKey(attackerAt.seat, 'Battlefield')] = prev[zoneKey(attackerAt.seat, 'Battlefield')].map(c =>
+          (c.instanceId === attackerId
+            ? { ...c, blockedBy: (c.blockedBy || []).filter(id => id !== blockerId) }
+            : c));
+      }
+      return next;
     });
   };
 
@@ -6736,10 +7095,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    const isBlockerPlayer = gameState.playerBattlefield.some(c => c.instanceId === activeBlockingCreatureId);
-    const ownField = isBlockerPlayer ? gameState.playerBattlefield : gameState.aiBattlefield;
-    const enemyField = isBlockerPlayer ? gameState.aiBattlefield : gameState.playerBattlefield;
-    const clicked = [...ownField, ...enemyField].find(c => c.instanceId === targetAttackerId);
+    // 4A — the armed blocker's own seat through `findPermanent`; "the enemy
+    // field" is every OTHER seat's board, not the one other side.
+    const armedAt = findPermanent(gameState, activeBlockingCreatureId);
+    if (!armedAt) return;
+    const ownField = gameState[zoneKey(armedAt.seat, 'Battlefield')] || [];
+    const clickedAt = findPermanent(gameState, targetAttackerId);
+    const clicked = clickedAt?.card;
     if (!clicked) return;
 
     // SAME SIDE. Reported live: with a blocker pending, every click on the
@@ -6913,9 +7275,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       ? maybeOrder
       : null;
     // Validate blocks before resolving combat damage!
-    const allPlayerAttackers = gameState.playerBattlefield.filter(c => c.attacking);
-    const allAiAttackers = gameState.aiBattlefield.filter(c => c.attacking);
-    
+    // 4A (§6.5) — ONE PAIR AT A TIME. A block is legal or not against the
+    // board of the seat that DECLARED it (landwalk, menace, "can't be
+    // blocked"), and at a pod that is not "the other side": every (attacking
+    // seat, attacked seat) pair is checked against the attacked seat's own
+    // field. At two seats the pairs are (player → ai) and (ai → player) in
+    // that order, so the errors and their labels are what they were.
+    const combatPairs = [];
+    seatsOf(gameState).forEach(attackerSeat => {
+      const attacking = (gameState[zoneKey(attackerSeat, 'Battlefield')] || []).filter(c => c.attacking);
+      if (attacking.length === 0) return;
+      liveSeats(gameState).forEach(defenderSeat => {
+        if (defenderSeat === attackerSeat) return;
+        const aimed = attacking.filter(c => defenderOf(gameState, c, attackerSeat) === defenderSeat);
+        if (aimed.length > 0) combatPairs.push({ attackerSeat, defenderSeat, attackers: aimed });
+      });
+    });
+    /** "Your" / "AI's" / "AI2's" — the two-seat strings, verbatim. */
+    const attackerLabel = (seat) => ATTACKER_LABELS[seat] || `${labelFor(seat)}'s`;
+
     // The same predicates the DECLARATION check uses (services/combat.js), so
     // the two can never disagree about what is legal. They also replace a raw
     // `rulesText.includes('menace')`, which fired on any card that merely
@@ -6935,8 +7313,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         });
       });
     };
-    checkSide(allPlayerAttackers, gameState.aiBattlefield, 'Your');
-    checkSide(allAiAttackers, gameState.playerBattlefield, "AI's");
+    combatPairs.forEach(({ attackerSeat, defenderSeat, attackers }) =>
+      checkSide(attackers, gameState[zoneKey(defenderSeat, 'Battlefield')] || [], attackerLabel(attackerSeat)));
 
     if (blockErrors.length > 0) {
       // Into the GAME LOG as well as the alert. The alert was the only place
@@ -6963,8 +7341,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // modal calls back in with an order, which is what breaks the recursion).
     // The AI keeps the ascending-lethal heuristic: it is the attacking player
     // for its own creatures and needs an answer without a prompt.
+    // 4A — per DEFENDER: the human's attackers are ordered against the board
+    // of the seat each one attacks, so a swing split across two opponents
+    // asks about both. One prompt, the pairs concatenated in seat order.
     if (!damageOrder && !seatIsAi(gameState, 'player')) {
-      const needOrder = multiBlockedAttackers(allPlayerAttackers, gameState.aiBattlefield);
+      const needOrder = combatPairs
+        .filter(p => p.attackerSeat === 'player')
+        .flatMap(p => multiBlockedAttackers(p.attackers, gameState[zoneKey(p.defenderSeat, 'Battlefield')] || []));
       if (needOrder.length > 0) {
         setDamageOrderPrompt({ assignments: needOrder, statics: computeStatics(gameState) });
         return;
@@ -7097,7 +7480,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // "Attack with everything": every creature that could legally attack,
   // declared in one action. A walker on the other side is not aimed at from
   // here — mark creatures individually to attack a planeswalker.
-  const handleDeclareAllAttackers = (side) => {
+  const handleDeclareAllAttackers = (side, defender = undefined) => {
     const live = gameStateRef.current || gameState;
     const refusal = declarationRefusal(live, side);
     if (refusal) {
@@ -7107,10 +7490,40 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 0.6.3 — say what actually happened rather than declaring nothing with
     // a confident line: a board with nothing able to swing is a refusal, not
     // a declaration of no attackers.
-    const entries = viableAttackers(live, side).map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId }));
+    const viable = viableAttackers(live, side);
+    const entries = viable.map(c => ({
+      cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender
+    }));
     if (entries.length === 0) {
       notifyRule(`${side === 'player' ? 'You have' : 'The AI has'} no creature able to attack right now.`);
       return;
+    }
+    // 4A (§6.4) — "everything" at a pod is one question, ONCE, in bulk: which
+    // opponent does the whole swing go at? Asked only when some creature has
+    // no answer yet (a marked one carries its own, and the tick's default
+    // answers for the rest), and never at two seats, where there is nothing
+    // to choose. A walker is not offered here — the bulk button never aimed
+    // at one, and "mark it individually" is still how you do that.
+    if (defender === undefined && opponentsOf(live, side).length > 1) {
+      const remembered = attackDefault?.sticky ? declarationDefaultFor(live, side) : undefined;
+      const unanswered = viable.filter(c => !c.proposedDefender && !c.proposedWalkerId);
+      if (unanswered.length > 0 && !remembered) {
+        const rows = attackTargetRows(live, side, unanswered[0]).map(r => ({ ...r, walkers: [] }));
+        if (rows.length > 1) {
+          setAttackTarget({
+            cardId: null, side, bulk: true,
+            attackerName: `${unanswered.length} attacker${unanswered.length === 1 ? '' : 's'}`,
+            rows
+          });
+          return;
+        }
+        defender = rows[0]?.seat;
+      } else {
+        defender = remembered;
+      }
+    }
+    if (defender) {
+      entries.forEach(e => { if (!e.defender && !e.walkerId) e.defender = defender; });
     }
     commitAttackers(side, entries);
   };
@@ -7193,6 +7606,52 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   ]
     .filter(c => c.blocking)
     .map(c => ({ blockerId: c.instanceId, attackerId: c.blocking }));
+
+  // ── 4A: the combat HUD's reads (§6.3, §6.4, §0.4 M21) ────────────────────
+  //
+  // All derived during render from the board, like the block lines above: the
+  // stored defender (`defenderOf`) is the single source of truth for "whom is
+  // this attacking", and nothing here decides anything.
+  const podTable = !!gameState && liveSeats(gameState).length > 2;
+  const combatWindow = gameState ? blockWindowOf(gameState) : { attackerSeat: null, attacked: [], pendingSeat: null, humanInvolved: false };
+  // §0.4 M21 — TODAY'S TEXT AT TWO SEATS, to the character; the defenders are
+  // named only when a third seat makes "who is being attacked" a question.
+  const combatBannerText = (() => {
+    const base = activePlayer === 'player' ? "Player's Attack" : "AI's Attack";
+    if (!podTable) return base;
+    const attacker = seatPossessive(activePlayer);
+    const at = combatWindow.attacked.map(seatShort);
+    return at.length === 0 ? `${attacker} Attack` : `${attacker} Attack → ${at.join(', ')}`;
+  })();
+  // The overlay's lines: every declared attacker, and every marked one, from
+  // any seat. Empty at two seats — see AttackLines.jsx for why.
+  const attackLineList = (() => {
+    if (!podTable) return [];
+    const step = normalizeStep(gameState.currentPhase);
+    if (step !== 'declareAttackers' && step !== 'declareBlockers') return [];
+    const out = [];
+    seatsOf(gameState).forEach(seat => {
+      (gameState[zoneKey(seat, 'Battlefield')] || []).forEach(c => {
+        const proposed = !c.attacking && !!c.proposedAttack;
+        if (!c.attacking && !proposed) return;
+        // A marked creature reads its PROPOSAL through the same resolver the
+        // declaration will use, so the line drawn is the attack that happens.
+        const asDeclared = c.attacking
+          ? c
+          : { attackingPlayer: c.proposedDefender, attackingWalkerId: c.proposedWalkerId };
+        const defenderSeat = defenderOf(gameState, asDeclared, seat);
+        if (!defenderSeat) return;
+        out.push({
+          attackerId: c.instanceId,
+          defenderSeat,
+          walkerId: (c.attacking ? c.attackingWalkerId : c.proposedWalkerId) || null,
+          label: `→ ${seatShort(defenderSeat)}`,
+          proposed
+        });
+      });
+    });
+    return out;
+  })();
 
   // --- The action API (0.4.2 Y2b) -----------------------------------------
   //
@@ -7361,6 +7820,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!hit) throw new Error(`No "${name}" in ${zone}. Present: ${hay.map(c => c.name).join(', ') || '(empty)'}`);
       return hit;
     };
+    // 4A (§0.4 M27) — a permanent by NAME over every seat's battlefield.
+    // `find(name, 'aiBattlefield')` is still there and still means that one
+    // zone; this is for the verbs that cannot know which board a card is on
+    // (`block`, at a pod).
+    const findAnywhere = (name) => {
+      const wanted = String(name).toLowerCase();
+      const state = live();
+      for (const seat of seatsOf(state)) {
+        const hit = (state?.[zoneKey(seat, 'Battlefield')] || []).find(c => c.name?.toLowerCase() === wanted);
+        if (hit) return hit;
+      }
+      throw new Error(`No "${name}" on any battlefield. Present: ${allOf(state, 'Battlefield').map(c => c.name).join(', ') || '(empty)'}`);
+    };
+    /** Is this trailing argument a seat id rather than a card name? */
+    const isSeatIdArg = (state, v) => typeof v === 'string' && seatsOf(state).includes(v);
     // 0.7.2 R1 — a ghost (castable from another zone) must be playable by
     // name too, or the harness cannot drive the new surface. Hand first, so
     // a same-name hand copy keeps winning; the ghost is the fallback.
@@ -7403,25 +7877,41 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.7.20 ZC — `attack` declares the named creatures as ONE declaration
       // (what a driver means by it); `mark` is the Swords button, and
       // `confirmAttackers` the panel's confirm.
-      attack: (...names) => {
+      // 4A (§0.4 M27) — the OLD SIGNATURES ARE THE TWO-SEAT DEFAULTS: every
+      // one of these still means exactly what it meant, and the seat is an
+      // OPTIONAL extra argument. `attack('Grizzly Bears')` is the swing it
+      // always was; `attack('Grizzly Bears', 'ai2')` says at whom.
+      attack: (...args) => {
         const live = gameStateRef.current || gameState;
+        // The last argument is a seat id when it names a live opponent —
+        // no card is called `ai2`, so this cannot swallow a creature's name.
+        const defender = isSeatIdArg(live, args[args.length - 1]) ? args.pop() : undefined;
         const refusal = declarationRefusal(live, 'player');
         if (refusal) { notifyRule(refusal); return; }
-        commitAttackers('player', names.map(n => ({ cardId: find(n, 'playerBattlefield').instanceId })));
+        commitAttackers('player', args.map(n => ({
+          cardId: find(n, 'playerBattlefield').instanceId, defender
+        })));
       },
-      mark: (name) => handleDeclareAttacker(find(name, 'playerBattlefield').instanceId, 'player'),
+      mark: (name, defender = undefined) =>
+        handleDeclareAttacker(find(name, 'playerBattlefield').instanceId, 'player',
+          defender === undefined ? undefined : null, defender),
       confirmAttackers: () => handleConfirmAttackers('player'),
+      // Both cards by name over EVERY battlefield: at a pod the attacker
+      // being blocked (or refused, CR 509.1a) may be on a third seat's board.
       block: (blocker, attacker) => handleBlockAttacker(
-        find(blocker, 'playerBattlefield').instanceId,
-        find(attacker, 'aiBattlefield').instanceId),
+        findAnywhere(blocker).instanceId,
+        findAnywhere(attacker).instanceId),
       // — priority and phases —
       pass: () => passPriorityFor('player', { manual: true }),
       passUntilResolved: () => passUntilResolved(),
       nextStep: () => handleProgressPhase(),
       // — servicing whatever prompt is open —
+      // 4A (§0.4 M27) — `side` defaults to 'ai' as it always has, and now
+      // accepts ANY seat id; an unknown one still reads the player's board,
+      // the bias this verb has had since 0.4.2.
       target: (name, side = 'ai') => {
-        const zone = side === 'ai' ? 'aiBattlefield' : 'playerBattlefield';
-        handleTargetSelected(find(name, zone), side);
+        const seat = seatsOf(live()).includes(side) ? side : 'player';
+        handleTargetSelected(find(name, zoneKey(seat, 'Battlefield')), seat);
       },
       // Services whichever cost picker is open — a spell's additional cost
       // (Y1b) or an activated/mana ability's (R2, Y1c). They are different
@@ -7550,9 +8040,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       // — inspection, so a harness can assert without scraping the DOM —
       hand: () => (live()?.playerHand || []).map(c => c.name),
-      board: (side = 'player') =>
-        (live()?.[side === 'ai' ? 'aiBattlefield' : 'playerBattlefield'] || [])
-          .map(c => `${c.name}${c.tapped ? ' (tapped)' : ''}${c.attacking ? ' (attacking)' : ''}`),
+      // 4A (§0.4 M27) — `board()` is still your own board; `board('ai')` is
+      // still the opponent's; `board('ai2')` is the pod's third seat. An
+      // attacking creature says whom it attacks, but only when there is more
+      // than one answer — the two-seat string is unchanged.
+      board: (side = 'player') => {
+        const state = live();
+        const seat = seatsOf(state).includes(side) ? side : 'player';
+        const many = opponentsOf(state, seat).length > 1;
+        return (state?.[zoneKey(seat, 'Battlefield')] || []).map(c => {
+          const aim = c.attacking && many ? ` → ${labelFor(defenderOf(state, c, seat))}` : '';
+          return `${c.name}${c.tapped ? ' (tapped)' : ''}${c.attacking ? ` (attacking${aim})` : ''}`;
+        });
+      },
       stack: () => (live()?.stack || []).map(i => `${i.card?.name} [${i.controller}]`),
       log: (n = 12) => (live()?.logHistory || []).slice(-n),
       // Which prompt is currently blocking, if any — the harness's version of
@@ -8196,7 +8696,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     Active Combat Arena
                   </span>
                   <span style={{ fontSize: '0.68rem', backgroundColor: 'rgba(239, 68, 68, 0.2)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.4)', padding: '1px 6px', borderRadius: '4px' }}>
-                    Turn {turnNumber} • {activePlayer === 'player' ? "Player's Attack" : "AI's Attack"}
+                    Turn {turnNumber} • {combatBannerText}
                   </span>
                   {/* 0.4.0 W1: which of combat's five steps we're actually in */}
                   <span style={{ fontSize: '0.68rem', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#7dd3fc', border: '1px solid rgba(56, 189, 248, 0.35)', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
@@ -8210,7 +8710,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       : normalizeStep(currentPhase) === 'beginCombat' && !sandboxMode
                         ? "Beginning of combat — the last moment to crew a Vehicle or animate a land before attackers are declared. Next Step opens the declaration."
                         : "Choose your attackers: click a creature's Swords button to mark it, then Confirm. Nothing taps and no attack trigger fires until you confirm (CR 508.1).")
-                    : "The AI is attacking! Click the Shield buttons on your creatures to declare blocker assignments."}
+                    /* 4A (§6.3) — at two seats every attacker is aimed at you
+                       and this is the only thing to say. At a pod it may be
+                       aimed at somebody else entirely, and telling you to
+                       block it would be telling you to break CR 509.1a. */
+                    : (!podTable || combatWindow.attacked.includes('player'))
+                      ? "The AI is attacking! Click the Shield buttons on your creatures to declare blocker assignments."
+                      : combatWindow.attacked.length === 0
+                        ? `${getOpponent(personaFor(activePlayer)).short} is in combat.`
+                        : `${getOpponent(personaFor(activePlayer)).short} is attacking ${combatWindow.attacked.map(seatShort).join(', ')} — nothing is aimed at you, so there is nothing for you to block.`}
                 </p>
                 
                 {/* Action buttons list */}
@@ -8358,7 +8866,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   {activePlayer === 'player' && (
                     <button
-                      onClick={handleAiDeclareBlockers}
+                      // 4A (§6.3, CR 509.1a) — the AI seat whose blocks
+                      // window is open, in APNAP order (`blockWindowOf`);
+                      // at two seats that is always `ai`, as before.
+                      onClick={() => handleAiDeclareBlockers({
+                        seat: (combatWindow.pendingSeat && seatIsAi(gameState, combatWindow.pendingSeat))
+                          ? combatWindow.pendingSeat : 'ai'
+                      })}
                       style={{
                         background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
                         border: 'none',
@@ -8382,6 +8896,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
                   <button
                     onClick={() => handleResolveCombatDamage()}
+                    // 4A (§6.3, CR 509.1a) — every ATTACKED seat declares in
+                    // its own window before damage; the button waits for the
+                    // last of them. Only in a pod: at two seats there is one
+                    // window and pressing Resolve with no blocks declared is
+                    // a legal "no blocks", which is what the drivers and the
+                    // scenarios have always done (`disabled={false}` emits no
+                    // attribute, so the two-seat DOM is unchanged).
+                    disabled={podTable && !!combatWindow.pendingSeat}
+                    title={podTable && combatWindow.pendingSeat
+                      ? `Waiting on ${seatShort(combatWindow.pendingSeat)} to declare blockers.`
+                      : undefined}
                     style={{
                       background: 'linear-gradient(135deg, #10b981, #059669)',
                       border: 'none',
@@ -9140,6 +9665,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         activeBlockerId={activeBlockingCreatureId}
       />
 
+      {/* 4A (§6.4) — the same idea one step earlier: attacker → defender,
+          with the defender's name at the far end. Renders NOTHING at two
+          seats (the list is empty there), which is what keeps this step's
+          DOM delta to `data-cm-seat` and this overlay's root. */}
+      <AttackLines lines={attackLineList} enabled={podTable} />
+
       {/* 0.4.4 A6 — the hovered card, large, following the cursor. Rendered
           here at the top level so it sits ABOVE the zone browser and the
           search modal, which is the case the sidebar version could not serve. */}
@@ -9602,15 +10133,34 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
-      {/* What is this creature attacking — player or a planeswalker? */}
+      {/* What is this creature attacking — which opponent, or one of their
+          planeswalkers? (CR 508.1b; §6.4.) At two seats with no walker on the
+          board this never opens: one row is not a question. */}
       {attackTarget && (
         <AttackTargetModal
           attackerName={attackTarget.attackerName}
-          walkers={attackTarget.walkers}
-          onChoose={(walkerId) => {
-            const { cardId, side } = attackTarget;
+          rows={attackTarget.rows}
+          sticky={!!attackDefault?.sticky}
+          onSticky={(v) => setAttackDefault(prev => ({ ...(prev || {}), sticky: v }))}
+          onChoose={({ defender, walkerId }) => {
+            const { cardId, side, bulk, rows } = attackTarget;
+            const multi = (rows || []).length > 1;
             setAttackTarget(null);
-            handleDeclareAttacker(cardId, side, walkerId);
+            // The first pick of a declaration is its DEFAULT defender; the
+            // tick decides whether the next Swords click asks again.
+            if (multi) {
+              setAttackDefault(prev => ({
+                turn: (gameStateRef.current || gameState)?.turnNumber ?? null,
+                side, defender, sticky: !!prev?.sticky
+              }));
+            }
+            // `walkerId` is null (not undefined) for a seat row — the signal
+            // that the question HAS been answered, which is what stops
+            // `handleDeclareAttacker` re-opening this modal. At two seats
+            // `defender` is left out entirely, so the mark is byte-identical
+            // to the one 0.3.0 R5 wrote.
+            if (bulk) handleDeclareAllAttackers(side, defender);
+            else handleDeclareAttacker(cardId, side, walkerId, multi ? defender : undefined);
           }}
           onCancel={() => setAttackTarget(null)}
         />
@@ -9845,6 +10395,65 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         </div>
       )}
 
+      {/* 4A (§7, §0.4 M20) — YOUR SEAT HAS LEFT THE GAME and the table plays
+          on. Asked once, and only while `seats.player.spectating` is
+          undefined; eight seconds of silence is "watch" (nothing at this
+          table may wait on a player who is no longer in it). The answer goes
+          into STATE, so a resumed save never asks again. */}
+      {humanLeftPlaying && spectating === undefined && (
+        <div
+          data-cm-spectate-prompt="1"
+          style={{
+            position: 'fixed', inset: 0, zIndex: 390,
+            backgroundColor: 'rgba(7, 5, 12, 0.86)', backdropFilter: 'blur(10px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center'
+          }}
+        >
+          <div className="glass-panel" style={{
+            width: 'min(440px, 92vw)', padding: '30px', borderRadius: '16px', textAlign: 'center',
+            border: '1.5px solid rgba(244, 63, 94, 0.35)'
+          }}>
+            <h2 style={{ margin: '0 0 8px 0', fontSize: '1.4rem', fontWeight: 800, color: '#fda4af' }}>
+              You are out of the game
+            </h2>
+            <p style={{ color: '#cbd5e1', fontSize: '0.85rem', lineHeight: 1.6, margin: '0 0 22px 0' }}>
+              {liveSeats(gameState).length} players are still in it. Watch the rest, or end here?
+            </p>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+              <button id="btn-spectate" className="btn-premium" style={{ padding: '10px 20px', fontSize: '0.85rem' }}
+                onClick={() => setSpectating(true)}>
+                Watch the rest
+              </button>
+              <button id="btn-leave-table" className="btn-secondary" style={{ padding: '10px 20px', fontSize: '0.85rem' }}
+                onClick={() => setSpectating(false)}>
+                End now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* The spectate banner — DERIVED FROM STATE, never remembered here. */}
+      {humanLeftPlaying && spectating === true && (
+        <div
+          data-cm-spectating="1"
+          style={{
+            position: 'fixed', top: '10px', left: '50%', transform: 'translateX(-50%)',
+            zIndex: 380, display: 'flex', alignItems: 'center', gap: '12px',
+            background: 'rgba(15, 12, 24, 0.94)', border: '1px solid rgba(244, 63, 94, 0.35)',
+            borderRadius: '10px', padding: '7px 14px', fontFamily: 'Outfit, Inter, sans-serif'
+          }}
+        >
+          <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#fda4af', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+            Eliminated — spectating
+          </span>
+          <button id="btn-leave-table" className="btn-secondary" style={{ padding: '4px 12px', fontSize: '0.68rem' }}
+            onClick={leaveTable}>
+            Leave the table
+          </button>
+        </div>
+      )}
+
       {/* Game over overlay (dismissible to inspect the final board) */}
       {gameState.gameOver && !gameOverDismissed && (
         <GameOverScreen
@@ -9855,6 +10464,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           opponent={opponent}
           onNewGame={onExitGame}
           onDismiss={() => setGameOverDismissed(true)}
+          // 4A (§7) — how a standings row names its seat. Unused at two
+          // seats, where the screen is the one it has always been.
+          seatLabel={(seat) => (seatIsHuman(gameState, seat) ? 'You' : getOpponent(personaFor(seat)).short)}
         />
       )}
 
