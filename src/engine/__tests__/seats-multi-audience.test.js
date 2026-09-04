@@ -35,6 +35,9 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fourSeatState, twoSeatState } from './seats-statics.fixture';
+// Fix round 1, P1 — the frame the table actually resolves an AI-played seat's
+// own trigger in, and the translation back. See the last block of this file.
+import { viewFor, swapLogLine } from '../mirror';
 
 // The spy wraps the real `askEachSeat`: every test below runs the real walk,
 // and the calls are recorded so "who was in the audience" can be asserted
@@ -518,9 +521,13 @@ describe('4B — the villainous choice walks every opponent (CR 701.55d)', () =>
     expect(settled.stack).toEqual([]);
     // Three choices, three log lines, in the order the walk asked.
     expect(triggerLines(settled, 'Dr. Eggman').map(l => l.split(': ')[1])).toEqual([
-      'the AI2 faces the villainous choice and takes "That player discards a card".',
-      'the PLAYER faces the villainous choice and takes "you may put a Construct, Robot, or Vehicle card from your hand onto the battlefield".',
-      'the AI3 faces the villainous choice and takes "That player discards a card".'
+      // Fix round 1, P1 — the seat is named by `theSeat`: the two-seat prose
+      // for the (player, ai) pair, the bare label for anybody else. `the
+      // PLAYER` here was swapped TWICE on the way out of a seat view and
+      // arrived inverted; see the round-trip test at the end of this block.
+      'AI2 faces the villainous choice and takes "That player discards a card".',
+      'the player faces the villainous choice and takes "you may put a Construct, Robot, or Vehicle card from your hand onto the battlefield".',
+      'AI3 faces the villainous choice and takes "That player discards a card".'
     ]);
     // The two AI opponents discarded; the human did not.
     expect(names(settled.ai2Graveyard)).toEqual(['Counterspell']);
@@ -599,6 +606,38 @@ describe('4B — the villainous choice walks every opponent (CR 701.55d)', () =>
     expect(res.requests[0].labels[1]).toMatch(/^\[LILIANA\] /);
   });
 
+  it('a seat that leaves between answering and the settle is neither named nor acted on', () => {
+    // Fix round 1, P4. The sequential walk records ai2's answer, the human
+    // parks, and the re-run in `simultaneous` mode means NOTHING has been
+    // applied while the prompt is open — so the settle is the first thing to
+    // touch ai2's board, and by then ai2 may be gone (CR 800.4a). The settle
+    // is also the RESUMER's, rebuilt from a request that outlived the state it
+    // was parked in, so it filters departures itself rather than trusting the
+    // answers it was handed.
+    const item = villainItem('Dr. Eggman', EGGMAN_TEXT, 'ai');
+    const start = { ...podState(), stack: [item] };
+    const parked = resolveScriptedItem(start, item, {}).requests[0];
+    expect(parked.answers.map(a => a.seat)).toEqual(['ai2']);
+
+    const after = withEliminated({ ...start, isBrainstorming: true }, 'ai2');
+    const settled = resumeRequest(after, parked, 0, {}).state;
+
+    // ai2 is not named and does not discard…
+    expect(logOf(settled)).not.toMatch(/AI2 faces the villainous choice/);
+    expect(settled.ai2Graveyard).toEqual([]);
+    expect(names(settled.ai2Hand)).toEqual(['Counterspell']);
+    // …while the seats still in the game face it in APNAP order, and the
+    // villain's own sentence still happens exactly once.
+    expect(triggerLines(settled, 'Dr. Eggman').map(l => l.split(': ')[1])).toEqual([
+      'the player faces the villainous choice and takes "That player discards a card".',
+      'AI3 faces the villainous choice and takes "That player discards a card".'
+    ]);
+    expect(names(settled.playerGraveyard)).toEqual(['Doom Blade']);
+    expect(names(settled.ai3Graveyard)).toEqual(['Shock']);
+    expect(names(settled.aiHand)).toEqual(['Steel Overseer', 'Swamp']);
+    expect(settled.stack).toEqual([]);
+  });
+
   it('a parked villainous walk survives a save/load round trip', () => {
     const item = villainItem('Dr. Eggman', EGGMAN_TEXT, 'ai');
     const start = { ...podState(), stack: [item] };
@@ -609,5 +648,190 @@ describe('4B — the villainous choice walks every opponent (CR 701.55d)', () =>
     const fromDisk = resumeRequest(JSON.parse(JSON.stringify(start)), reloaded, 0, {}).state;
     expect(fromDisk.logHistory).toEqual(direct.logHistory);
     expect(names(fromDisk.playerGraveyard)).toEqual(names(direct.playerGraveyard));
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Fix round 1 — the seat a log line names must survive the view it was
+// written in (P1), and an audience that has left the game is no audience (P3)
+// ────────────────────────────────────────────────────────────────────────────
+
+describe('4B fix round 1 — the seat a villainous line names survives its seat view', () => {
+  // WHY THIS BLOCK EXISTS. The table resolves an AI-played seat's own trigger
+  // on `viewFor(state, seat)` and relabels the lines the updater appended on
+  // the way out (`chairUpdate`, services/tableSeats.js). `swapLogLine`'s
+  // legacy (player, ai) branch swaps the TOKENS first (`\bPLAYER\b` → AI) and
+  // the PROSE second (`\bthe AI\b` → 'the player'), so a line carrying
+  // `the ` + `labelFor(seat)` = `the PLAYER` is swapped TWICE and comes back
+  // INVERTED: `davros-villainous-ai-facing` logged "the player faces the
+  // villainous choice" immediately above "AI discards 1 card(s)". `theSeat`
+  // emits the prose the second pass alone touches, so the line survives
+  // exactly one swap — and for ai2/ai3 it emits the bare label the first pass
+  // alone touches.
+
+  /** The `davros-villainous-ai-facing` shape: the human's seat is AI-played. */
+  const davrosBoard = (over = {}) => twoSeatState({
+    seats: { player: { kind: 'ai', personaId: 'nissa' }, ai: { kind: 'ai', personaId: 'jace' } },
+    lifeLostThisTurn: { player: 0, ai: 4 },
+    playerLibrary: [card('p_l1', 'Island', 'Basic Land — Island', { owner: 'player' })],
+    aiHand: [card('a_h1', 'Grizzly Bears', 'Creature — Bear', { owner: 'ai', cmc: 2 })],
+    aiLibrary: [card('a_l1', 'Forest', 'Basic Land — Forest', { owner: 'ai' })],
+    ...over
+  });
+
+  const facingLine = (state, from = 0) => (state.logHistory || [])
+    .slice(from).find(l => /faces the villainous choice/.test(l));
+
+  it('the AI facing it is still the AI once the human chair’s view is translated back', () => {
+    const start = { ...davrosBoard(), stack: [villainItem('Davros, Dalek Creator', DAVROS_TEXT, 'player')] };
+    // Exactly what `chairUpdate(prev, 'player', 'ai', …)` does.
+    const view = viewFor(start, 'player');
+    const res = resolveScriptedItem(view, view.stack[0], {});
+    const n = (start.logHistory || []).length;
+
+    // In the view the facing seat sits in the `player` chair, so the line the
+    // rung writes is the two-seat prose for it…
+    expect(facingLine(res.state, n)).toMatch(
+      /^\[Trigger\] "Davros, Dalek Creator": the player faces the villainous choice and takes "/);
+    // …and after the ONE swap on the way out it names the AI, as it did
+    // before this step existed. The whole point: it is not swapped twice.
+    const written = (res.state.logHistory || []).slice(n).map(l => swapLogLine(l, 'player', 'ai'));
+    expect(written.find(l => /faces the villainous choice/.test(l))).toMatch(
+      /^\[Trigger\] "Davros, Dalek Creator": the AI faces the villainous choice and takes "/);
+    // And the log no longer contradicts itself one line later.
+    expect(written.join('\n')).not.toMatch(/the player faces the villainous choice/);
+  });
+
+  it('two seats, no view at all: the AI facing it reads exactly as it did before the step', () => {
+    // A human at `player` controlling Davros — `setSeatState('ai', …)` is the
+    // identity, so nothing is transposed and the raw line is the log line.
+    const start = {
+      ...davrosBoard({ seats: undefined }),
+      stack: [villainItem('Davros, Dalek Creator', DAVROS_TEXT, 'player')]
+    };
+    const res = resolveScriptedItem(start, start.stack[0], {});
+    expect(facingLine(res.state)).toMatch(
+      /^\[Trigger\] "Davros, Dalek Creator": the AI faces the villainous choice and takes "/);
+  });
+
+  it('two seats, the AI-played human seat facing it: the line names the player', () => {
+    // The villain is `ai`, which resolves as itself — no view — so the line
+    // that is written is the line that is read.
+    const start = {
+      ...davrosBoard({ lifeLostThisTurn: { player: 4, ai: 0 } }),
+      playerHand: [card('p_h1', 'Doom Blade', 'Instant', { owner: 'player', cmc: 2 })],
+      stack: [villainItem('Davros, Dalek Creator', DAVROS_TEXT, 'ai')]
+    };
+    const res = resolveScriptedItem(start, start.stack[0], {});
+    expect(facingLine(res.state)).toMatch(
+      /^\[Trigger\] "Davros, Dalek Creator": the player faces the villainous choice and takes "/);
+  });
+
+  it('every villainous line a pod walk writes survives its own seat’s view', () => {
+    // The four-seat check: ai2 resolves its own Eggman on `viewFor(state,
+    // 'ai2')`, where the seats that are NOT the chair keep their own labels.
+    // Each line comes back naming the seat it named in the real state.
+    const real = fourSeatState({
+      activePlayer: 'ai3',
+      seats: { player: { kind: 'ai', personaId: 'nissa' }, ai: { kind: 'ai', personaId: 'jace' }, ai2: { kind: 'ai', personaId: 'liliana' }, ai3: { kind: 'ai', personaId: 'chandra' } },
+      playerHand: [card('p_h1', 'Doom Blade', 'Instant', { owner: 'player', cmc: 2 })],
+      aiHand: [card('a_h1', 'Counterspell', 'Instant', { owner: 'ai', cmc: 2 })],
+      ai3Hand: [card('a3_h1', 'Shock', 'Instant', { owner: 'ai3', cmc: 1 })],
+      ai2Hand: [card('a2_h1', 'Steel Overseer', 'Artifact Creature — Construct', { owner: 'ai2', cmc: 2 })],
+      ai2Library: [card('a2_l1', 'Swamp', 'Basic Land — Swamp', { owner: 'ai2' })],
+      stack: [villainItem('Dr. Eggman', EGGMAN_TEXT, 'ai2')]
+    });
+    const view = viewFor(real, 'ai2');
+    const res = resolveScriptedItem(view, view.stack[0], {});
+    const written = (res.state.logHistory || []).map(l => swapLogLine(l, 'ai2', 'ai'));
+    // The real audience is `ai3`, `player`, `ai` (APNAP from ai3), and every
+    // one of them comes back naming the seat it named in the real state — the
+    // point of the fix. `ai` reads as the bare `AI` rather than `the AI` here
+    // because in ai2's view it sat in the `ai2` chair and `theSeat` gave it a
+    // LABEL, which `swapLogLine`'s non-legacy branch translates; the two-seat
+    // PROSE belongs to the (player, ai) pair alone (mirror.js's own note), and
+    // the seat is unambiguous either way. What must never happen — and what
+    // P1 was — is a line naming the WRONG seat.
+    expect(written.filter(l => /faces the villainous choice/.test(l)).map(l => l.split(': ')[1])).toEqual([
+      'AI3 faces the villainous choice and takes "That player discards a card".',
+      'the player faces the villainous choice and takes "That player discards a card".',
+      'AI faces the villainous choice and takes "That player discards a card".'
+    ]);
+  });
+
+  it('the frame is always the item CONTROLLER’s, so a facing seat is never the chair', () => {
+    // Why `theSeat`'s one asymmetry cannot bite here. `swapLogLine`'s legacy
+    // branch leaves `the AI` alone (the token pass rewrites it to `the
+    // PLAYER`, the case-insensitive prose pass rewrites it back), so a line
+    // that named the CHAIR as `the AI` inside a (player, ai) view would come
+    // back unswapped. It never can: Tabletop resolves an item on
+    // `viewFor(state, item.controller)`, so the villain is always the chair
+    // and the seats this line names are always its opponents.
+    const start = { ...davrosBoard(), stack: [villainItem('Davros, Dalek Creator', DAVROS_TEXT, 'player')] };
+    const view = viewFor(start, 'player');
+    expect(view.stack[0].controller).toBe('ai');
+    expect(swapLogLine('[Trigger] "D": the player faces it.', 'player', 'ai'))
+      .toBe('[Trigger] "D": the AI faces it.');
+    expect(swapLogLine('[Trigger] "D": AI2 faces it.', 'ai2', 'ai'))
+      .toBe('[Trigger] "D": AI faces it.');
+  });
+});
+
+describe('4B fix round 1 — a keep-sacrifice audience that has left the game is no audience', () => {
+  it('a departed step owner gets the purpose-built line, not one that ends at the colon', () => {
+    // Fix round 1, P3. `subjectController` is a stamp on the trigger item, and
+    // the item can outlive the seat it names: the `[stepOwner]` arm handed a
+    // departed seat to the walk, `apnapSort` dropped it, the simultaneous
+    // settle ran with zero answers and the log read
+    // `[Trigger] "Archfiend of Depravity": ` — a line ending at the colon.
+    const state = withEliminated(fourSeatState({
+      activePlayer: 'player',
+      ai2Battlefield: [beast('ai2', 1, 1), beast('ai2', 2, 2), beast('ai2', 3, 3)]
+    }), 'ai2');
+    const item = archfiendItem('ai', 'ai2');
+    const res = resolveScriptedItem({ ...state, stack: [item] }, item, {});
+
+    expect(res.handled).toBe(true);
+    // No walk is started at all — there is nobody to ask.
+    expect(spy.calls).toHaveLength(0);
+    expect(triggerLines(res.state, 'Archfiend of Depravity')).toEqual([
+      '[Trigger] "Archfiend of Depravity": there is no player to sacrifice anything.'
+    ]);
+    expect((res.state.logHistory || []).some(l => /: $/.test(l))).toBe(false);
+    // Nothing was sacrificed, and the trigger still left the stack.
+    expect(res.state.ai2Battlefield).toHaveLength(3);
+    expect(res.state.ai2Graveyard).toEqual([]);
+    expect(res.state.stack).toEqual([]);
+  });
+
+  it('two seats, a live step owner: the audience and the request are what they were', () => {
+    // The two-seat regression for the same code path — the departure filter
+    // is the identity on a live audience, so this is byte for byte the
+    // request the pre-step game produced.
+    const state = twoSeatState({
+      playerBattlefield: [beast('player', 1, 1), beast('player', 2, 2), beast('player', 3, 3)]
+    });
+    const item = archfiendItem('ai', 'player');
+    const res = resolveScriptedItem({ ...state, stack: [item] }, item, {});
+    expect(spy.calls[0][1]).toEqual(['player']);
+    expect(res.requests).toEqual([{
+      type: 'keepSacrifice', keep: 2, sacrifice: null, filter: 'creature',
+      sourceCardName: 'Archfiend of Depravity'
+    }]);
+    expect(res.state).toBeUndefined();
+  });
+
+  it('a live step owner in a pod still walks exactly that one seat', () => {
+    const state = withEliminated(fourSeatState({
+      activePlayer: 'player',
+      seats: { player: { kind: 'ai', personaId: 'nissa' }, ai: { kind: 'ai', personaId: 'jace' }, ai2: { kind: 'ai', personaId: 'liliana' }, ai3: { kind: 'ai', personaId: 'chandra' } },
+      ai3Battlefield: [beast('ai3', 1, 1), beast('ai3', 2, 2), beast('ai3', 3, 3)]
+    }), 'ai2');
+    const item = archfiendItem('ai', 'ai3');
+    const res = resolveScriptedItem({ ...state, stack: [item] }, item, {});
+    expect(spy.calls[0][1]).toEqual(['ai3']);
+    expect(triggerLines(res.state, 'Archfiend of Depravity')).toEqual([
+      '[Trigger] "Archfiend of Depravity": AI3 sacrifices "AI3 Beast 1".'
+    ]);
   });
 });

@@ -854,15 +854,38 @@ const villainousWalk = ({ shape, sourceCardName, controller, optionPre = [], set
   settle: (state, batch, { complete, answers } = {}) => {
     const first = (answers || batch || []).length === (batch || []).length;
     let cur = state;
-    batch.forEach(({ seat, answer }, i) => {
+    // Fix round 1, P1 — the seat is named by `theSeat`, NOT by `the ` +
+    // `labelFor`. The rung runs inside `viewFor(state, seat)` whenever an AI
+    // plays the human's chair (tableSeats.js `chairUpdate`), and every line it
+    // writes there comes back through `swapLogLine`. That function's legacy
+    // (player, ai) branch swaps the TOKENS first and the PROSE second, so a
+    // line carrying `the PLAYER` is swapped TWICE and arrives inverted —
+    // `davros-villainous-ai-facing` logged "the player faces …" one line above
+    // "AI discards 1 card(s)". `theSeat` emits the two-seat prose
+    // (`the player` / `the AI`) that the prose pass alone touches, and falls
+    // back to the bare label for ai2/ai3, which the token pass alone touches.
+    // Either way the line survives exactly one swap. §0.4 M14: the two-seat
+    // string is `the AI faces …`, which is what this writes.
+    //
+    // Fix round 1, P4 — a seat that has left the game between answering and
+    // the settle is neither named nor acted on (CR 800.4a). Unreachable while
+    // the walk applies nothing with a prompt open, but the settle is also the
+    // resumer's, and a resumed batch is rebuilt from a request that outlived
+    // the state it was parked in.
+    let once = first ? settlePre : [];
+    batch.forEach(({ seat, answer }) => {
+      if (isEliminated(cur, seat)) return;
       const takeB = answer === 1;
       const muts = villainousCompileOption(cur, takeB ? shape.optB : shape.optA, { facing: seat, controller }) || [];
       const raw = takeB ? shape.rawB : shape.rawA;
-      const once = first && i === 0 ? settlePre : [];
       cur = applyMutations(
-        { ...cur, logHistory: [...(cur.logHistory || []), `[Trigger] "${sourceCardName}": the ${labelFor(seat)} faces the villainous choice and takes "${raw}".`] },
+        { ...cur, logHistory: [...(cur.logHistory || []), `[Trigger] "${sourceCardName}": ${theSeat(seat)} faces the villainous choice and takes "${raw}".`] },
         [...once, ...muts], controller, ctx);
+      once = [];
     });
+    // The villain's own sentence is the villain's, not the chooser's: it still
+    // happens when every seat that was to choose has left.
+    if (once.length) cur = applyMutations(cur, once, controller, ctx);
     return complete ? pop(cur) : cur;
   }
 });
@@ -1943,7 +1966,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // the difference between "every seat" and "the step owner" the day the
       // parser learns the printing — 3D's `who`/`scope` pair is read first for
       // the same reason, so a tagged atom needs no edit here.
-      const audiences = (ks.who === 'each' || ks.scope === 'all' || /^each player\b/.test(printed))
+      const printedAudience = (ks.who === 'each' || ks.scope === 'all' || /^each player\b/.test(printed))
         ? apnapOrder(state)
         // "each OPPONENT sacrifices …" — every live opponent answers.
         : (ks.scope === 'each' || /^each opponent\b/.test(printed))
@@ -1954,6 +1977,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           // not this rung's; at more than two seats it takes the first
           // opponent in turn order and the limit is recorded in the report).
           : (stepOwner ? [stepOwner] : []);
+      // Fix round 1, P3 — the same DEPARTURE filter `askEachSeat` applies,
+      // applied here too, so the empty-audience guard below sees what the walk
+      // would see. `stepOwner` comes off a `subjectController` stamp, which
+      // can name a seat that has since left the game (`opponentsOf` and
+      // `apnapOrder` already drop them; the `[stepOwner]` arm did not), and
+      // the walk then dropped it, settled a batch of nothing and wrote
+      // `[Trigger] "Archfiend of Depravity": ` — a line that ends at the
+      // colon. The purpose-built line exists for exactly that case and is now
+      // the one that runs. ORDER is deliberately left alone: R4 says the
+      // caller's order is never trusted, and `askEachSeat` still sorts what it
+      // is handed (the pin above hands it turn order and gets APNAP back).
+      const audiences = printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s));
 
       // Nobody to ask — every opponent has left the game. The trigger still
       // resolves and still says so, exactly as an empty board does.
