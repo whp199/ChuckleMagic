@@ -654,9 +654,17 @@ const bestCloneTarget = (candidates) => [...candidates].sort((a, b) =>
  *                `diceRolled` once the permanent is actually on the battlefield
  */
 export const stampEntering = (state, card, controller, {
-  // A FORCED answer to the as-enters choice: no prompt opens, and the answer
-  // is logged as the automatic stamp it is. The clone resume and the scenario
-  // loader supply one; a token mint never does.
+  // A FORCED answer to the as-enters choice: no prompt opens, and the card is
+  // stamped with this answer instead. NO PRODUCTION CALLER SUPPLIES ONE today
+  // — `enterBattlefield` forwards `overrides.asEntersAnswer` (below) and the
+  // only thing that has ever set it is a test (b2-as-enters). Said plainly
+  // because the first fix pass found this docstring naming two suppliers, "the
+  // clone resume and the scenario loader", that do not exist: the ENTER_AS_COPY
+  // resume threads the caller's own untouched `overrides`, and there is no
+  // scenario loader that writes this key. Keep the parameter — it is the second
+  // conjunct of the gate below, which is the reason services/tableSeats.js can
+  // state that `pendingAsEntersChoice` never parks for a non-human seat — but
+  // do not read it as a live path. A token mint never supplies one either.
   asEntersAnswer = undefined,
   // The running entry ordinal, for a BATCH: each token of one mint takes its
   // own, in mint order, so the last minted is the newest. Defaults to the

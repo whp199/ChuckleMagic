@@ -107,9 +107,25 @@ const HOOK = `
   window.__chuckleTrace = arr;
   return true;`;
 
+// FIRST fix pass, 0.9.2 — the two PERSONA keys are pinned, and that is the
+// whole of the fix to a gate weakness three separate agents hit and one
+// burned a run on. They are NOT random: HomeScreen defaults `last_opponent_id`
+// to `jace` and `player_seat_persona` to `chandra`, but it also WRITES both
+// back to localStorage when a match starts, so a run against a reused
+// --user-data-dir inherited whatever the last run chose, and the seven
+// `.dom.html` captures then changed wholesale — nameplates and every canned
+// chat line — for no reason in the tree. The values below are exactly what a
+// FRESH profile already produced, so this pins today's behaviour rather than
+// changing it; the `.log` half was never affected (a persona reaches the chat
+// bubbles, never the game log), which is why the byte-identity gate held
+// through the drift while the DOM half quietly could not tell a re-roll from
+// a real regression. If a `.dom.html` diff is ever only nameplates and chat
+// lines, check these two keys BEFORE looking for a bug.
 const storageFor = (speed) => ({
   ai_config: JSON.stringify({ provider: 'practice', apiKey: '' }),
   player_seat_ai: '1',
+  last_opponent_id: 'jace',
+  player_seat_persona: 'chandra',
   table_speed: speed
 });
 

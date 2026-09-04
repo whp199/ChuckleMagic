@@ -25,9 +25,29 @@
 //   'the PLAYER …' → 'the AI …' (label pass) → matched by the prose pass'
 //                    `the AI` → 'the player …'. Swapped TWICE, and inverted.
 //
-// The non-legacy branch has always taken the prose OUT first (`@@P@@`). The
-// legacy branch now does the same, which restores the property the mirror is
-// defined by: it is its own inverse.
+// The legacy branch now takes the prose out first, which restores the
+// property the mirror is defined by: it is its own inverse.
+//
+// FIRST FIX PASS, 0.9.2 — the triage pass's commit message said "this closes
+// it for every line". It did not: the NON-legacy branch had its own copy of
+// the same mistake, and the adversarial rules review found it. That branch
+// took `\bthe AI\b` out as PROSE before the pair swap — which was a NO-OP for
+// every pair it was safe for (no pair but one has bare `AI` in a label, and
+// `\bAI\b` does not match inside `AI2`) and WRONG for the only pair it
+// touched: (ai, ai2) and friends, which is every pod AI decision, because a
+// deciding seat's view puts it in the `ai` CHAIR. In a pod `the AI` is not
+// two-seat prose at all — it is `theSeat('ai')`, the LABEL form for the seat
+// `ai`, exactly as `theSeat('ai2')` is `AI2`. Freezing it named a seat that
+// did not act, and destroyed identity besides: a first pass turning `AI2`
+// into `AI` made the second pass protect it, so the ai2 identity was lost
+// permanently and the function was not its own inverse for any pair naming
+// `ai`. The guard is gone; the article is ordinary text either side of the
+// token, so `the AI` ⇄ `the AI2` round-trips.
+//
+// STILL OPEN and carried to wave 5, pod-only: `the player` under a
+// non-legacy pair naming `player` — see the note on `swapLogLine` itself.
+// Pinned below as a KNOWN-WRONG negative control so the day it is fixed the
+// test fails and says so, rather than the gap being rediscovered a third time.
 
 import { describe, it, expect } from 'vitest';
 import { swapLogLine, mirrorLogLine } from '../mirror';
@@ -63,8 +83,18 @@ describe('swapLogLine — the (player, ai) prose survives exactly one swap', () 
     }
   });
 
-  it('leaves every OTHER pair exactly as it was — the prose belongs to (player, ai) alone', () => {
-    expect(swapLogLine('the AI draws. AI draws.', 'ai2', 'ai')).toBe('the AI draws. AI2 draws.');
+  it('leaves every other pair’s prose alone — unless the pair NAMES that seat', () => {
+    // CHANGED by the first fix pass, 0.9.2, and this is the behaviour change
+    // the deleted prose guard was hiding. This case asserted
+    // 'the AI draws. AI2 draws.' — the SAME seat (`ai`) named two different
+    // ways in one line, because the guard froze the prose mention and swapped
+    // the label mention. It was wrong: (ai2, ai) is a pair that names `ai`,
+    // so BOTH mentions are that seat and both must move. 0.8.0's answer is
+    // not a defence here — 0.8.0 had no third seat, and this branch was
+    // unreachable. See the header for why `the AI` is a label form in a pod.
+    expect(swapLogLine('the AI draws. AI draws.', 'ai2', 'ai')).toBe('the AI2 draws. AI2 draws.');
+    // A pair naming NEITHER seat still leaves both prose forms alone — the
+    // case the guard was written for, which never needed it.
     expect(swapLogLine('the player draws. the AI draws.', 'player', 'ai2')).toBe('the player draws. the AI draws.');
     expect(swapLogLine('AI2 attacks AI3. AI passes.', 'ai', 'ai3')).toBe('AI2 attacks AI. AI3 passes.');
   });
@@ -106,5 +136,79 @@ describe('applied state — a line written on the human chair’s view names the
       ...view, logHistory: [...view.logHistory, 'the AI attacks the player']
     }));
     expect(after.logHistory).toEqual(['the AI attacks the player', 'the AI attacks the player']);
+  });
+});
+
+// ─── FIRST FIX PASS, 0.9.2 — the NON-legacy branch ──────────────────────────
+
+describe('swapLogLine — a pair that names `ai` relabels `the AI` like any label', () => {
+  it.each([
+    // The rules review's own repro: a line ai2 wrote in the `ai` chair.
+    ['the AI destroys "Bear".', 'ai', 'ai2', 'the AI2 destroys "Bear".'],
+    ['the AI2 destroys "Bear".', 'ai', 'ai2', 'the AI destroys "Bear".'],
+    // The bare label was always right and still is.
+    ['AI destroys "Bear".', 'ai', 'ai2', 'AI2 destroys "Bear".'],
+    ['AI2 destroys "Bear".', 'ai', 'ai2', 'AI destroys "Bear".'],
+    // A third seat named in the same line is not in the pair and does not move.
+    ['AI2 attacks AI3.', 'ai', 'ai2', 'AI attacks AI3.'],
+    ['the AI attacks AI3.', 'ai', 'ai2', 'the AI2 attacks AI3.'],
+    // …and a pair naming neither `ai` nor `player` leaves `the AI` alone,
+    // because there `the AI` really does name the seat `ai`, which is not in
+    // the pair. This is the case the deleted guard was written for, and it
+    // never needed the guard: `AI2`/`AI3` cannot match inside `the AI`.
+    ['the AI destroys "Bear".', 'ai2', 'ai3', 'the AI destroys "Bear".'],
+    ['AI2 destroys "Bear".', 'ai2', 'ai3', 'AI3 destroys "Bear".']
+  ])('(%s) %s ⇄ %s → %s', (line, a, b, expected) => {
+    expect(swapLogLine(line, a, b)).toBe(expected);
+  });
+
+  it('is its own inverse for a pair naming `ai` — the property the guard broke', () => {
+    for (const line of [
+      'the AI destroys "Bear".',
+      'the AI2 destroys "Bear".',
+      'AI destroys "Bear".',
+      'AI2 attacks AI3.',
+      'the AI attacks AI3 and AI2 blocks.',
+      // Quoted rules text rides along untouched: no bare `AI` token in it.
+      '[Trigger] "X": the AI faces the villainous choice and takes "that player sacrifices a creature".'
+    ]) {
+      expect(swapLogLine(swapLogLine(line, 'ai', 'ai2'), 'ai', 'ai2')).toBe(line);
+    }
+  });
+
+  it('the ai2 identity is no longer lost: AI2 → AI → AI2, not AI → AI', () => {
+    const once = swapLogLine('the AI2 shrugs.', 'ai', 'ai2');
+    expect(once).toBe('the AI shrugs.');
+    // Before the fix this second pass returned 'the AI shrugs.' — the guard
+    // protected the `AI` the first pass had just created, and `ai2` could
+    // never be recovered.
+    expect(swapLogLine(once, 'ai', 'ai2')).toBe('the AI2 shrugs.');
+  });
+
+  it('applied state: a line ai2 writes in the `ai` chair comes back naming AI2', () => {
+    const pod = {
+      seats: { player: { kind: 'human' }, ai: { kind: 'ai' }, ai2: { kind: 'ai' }, ai3: { kind: 'ai' } },
+      turnOrder: ['player', 'ai', 'ai2', 'ai3'],
+      logHistory: [], stack: [], playerBattlefield: [], aiBattlefield: [],
+      ai2Battlefield: [], ai3Battlefield: []
+    };
+    const after = chairUpdate(pod, 'ai2', 'ai', view => ({
+      ...view,
+      logHistory: [...view.logHistory, 'the AI faces the villainous choice.']
+    }));
+    // Before the fix this read 'the AI …' — the seat that did not act.
+    expect(after.logHistory).toEqual(['the AI2 faces the villainous choice.']);
+  });
+
+  it('KNOWN WRONG, carried to wave 5: `the player` under (ai2, player) still names the human', () => {
+    // `\bPLAYER\b` is case-SENSITIVE, so `theSeat('player')`'s prose survives
+    // the swap and names the seat that did not act. Not fixable in this
+    // function — see the note on `swapLogLine`. Asserted as it IS so that the
+    // day `theSeat` stops mixing prose and labels in a pod, this fails loudly.
+    expect(swapLogLine('the player faces the villainous choice.', 'ai2', 'player'))
+      .toBe('the player faces the villainous choice.');
+    // The LABEL form of the same seat is translated correctly today.
+    expect(swapLogLine('PLAYER faces the villainous choice.', 'ai2', 'player'))
+      .toBe('AI2 faces the villainous choice.');
   });
 });

@@ -329,7 +329,17 @@ export const dropRequestsFor = (state, seat, ctx = {}) => {
       if (hasContinuation(value)) {
         next = continuePast(next, spec.key, value, seat, ctx);
       } else {
-        next = withLog(next, `[Request] "${nameOf(value)}" — ${labelFor(seat)} has left the game; the request is dropped.`);
+        // FIRST fix pass, 0.9.2 — a QUEUED slot drops its whole queue here
+        // (`{ ...head, rest: [...] }` is one object, so setting the slot to
+        // null takes every entry with it, which is correct), but the line
+        // named only the head: N questions vanished and one was reported.
+        // The as-enters batch is the one slot that queues today; anything
+        // that grows a `rest` gets counted the same way. Pod-only — an
+        // elimination at two seats is game over, which returns above.
+        const queued = Array.isArray(value.rest) ? value.rest.length : 0;
+        next = withLog(next, queued > 0
+          ? `[Request] "${nameOf(value)}" and ${queued} more — ${labelFor(seat)} has left the game; ${queued + 1} requests are dropped.`
+          : `[Request] "${nameOf(value)}" — ${labelFor(seat)} has left the game; the request is dropped.`);
       }
       continue;
     }

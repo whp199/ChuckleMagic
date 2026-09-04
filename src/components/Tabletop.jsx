@@ -7880,9 +7880,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (s.pendingKeepSacrifice) {
       const req = s.pendingKeepSacrifice;
       const pool = sacrificePool(s.playerBattlefield, req.filter || 'creature');
-      const sacrificing = Number.isFinite(req.sacrifice);
-      const n = Math.min(sacrificing ? req.sacrifice : req.keep, pool.length);
-      handleCompleteKeepSacrifice(sacrificing ? worst(pool, n) : best(pool, n));
+      // FIRST fix pass, 0.9.2 — through the ENGINE's `keepSacrificePolicy`,
+      // the third and last hand-rolled copy of this answer. It was neither
+      // wrong-sized nor wrong-meaning (unlike the Cancel copy the triage pass
+      // removed, which sliced `req.keep` and on the SACRIFICE printing gave
+      // up nothing), but it ranked by `rankForAi` — CMC descending — while
+      // every AI seat the ENGINE answers for ranks by POWER descending. This
+      // arm is reached only when an AI plays the human's chair, so the same
+      // model answering the same request gave up a different creature here
+      // than in any other chair. One policy, one metric, one reading.
+      handleCompleteKeepSacrifice(keepSacrificePolicy(pool, req));
       return 'keepSacrifice';
     }
     if (s.pendingCardPick) {

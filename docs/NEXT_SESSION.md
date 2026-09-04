@@ -20,10 +20,15 @@ npm test && npm run lint && npm run build
 
 **Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
 (81.6%); presets **427**/553 cards · **766**/1015 abilities; top-1000
-**736**/1000 cards · **1319**/1781 abilities. Suite: **4577 + 1 expected
-fail, 285 files**. Lint: 0 errors, 2 standing warnings. Measured on the
+**736**/1000 cards · **1319**/1781 abilities. Suite: **4650 + 1 expected
+fail, 291 files**. Lint: 0 errors, 2 standing warnings. Measured on the
 0.9.2 tree, not recalled. **Diff per card** with `scripts/coverage-diff.mjs`
 against the JSON you saved before touching anything.
+
+> **The merged corpus is `deck-playtest.txt --merge`, NOT `--presets --merge`.**
+> Run the wrong one and `coverage-diff.mjs` reports ~239 "cards only in
+> before" and ~400 "only in after" **and still exits 0** — a headline that
+> looks catastrophic and means nothing. A verifier lost a run to this.
 
 **What 0.9.2 shipped:** seat-model wave 4 — the four-seat practice pod plays
 at the TABLE. Combat per defender and per step in the UI (the attack modal
@@ -364,6 +369,158 @@ from 0.7.14; ask before building Adventure.
 4. **The AI's declare-attackers window is asymmetric on purpose** — its queue
    owns the whole step, so its own casts in that step are effectively
    beginning-of-combat casts. Documented in `stops.js`; not a bug.
+
+---
+
+## 3a. Carried out of the 0.9.2 hardening run
+
+Found by the wave-4 completeness critic and two adversarial reviews, then
+triaged against the question **"can a two-player game in the packaged build
+reach it?"** Everything a two-seat game reached was FIXED before 0.9.2 was
+tagged. What is left is here. **Nothing below is a promise to the player** —
+most of it needs three or more seats, which no tagged build has shipped.
+
+**Closed by the 0.9.2 fix pass, so do not go looking:** the keep-sacrifice
+Cancel (it sliced `keep`, which is `null` on the sacrifice printing, so Cancel
+skipped a mandatory sacrifice); the legacy AND non-legacy `swapLogLine`
+branches; a falsy model action reaching the shared queue untagged; the token
+entry funnel (`stampEntering`); the auto-answer's third copy of the
+keep-sacrifice policy; the as-enters drop line's under-count; the unpinned
+scenario persona.
+
+### N1 · A trigger's resolve rung re-reads the WHOLE printing — LATENT, not live
+`src/engine/effects.js:1340` and its siblings read
+`item.card?.originalCard || item.card`, so a rung MATCHED against one stamped
+ability is RESOLVED against the whole card's text. The match is narrow
+(`registryTextOf` prefers `card.ability`); the resolve is wide.
+
+**Read this before acting on it.** An earlier draft of this note claimed
+Sheoldred, Whispering One resolves its opponent-upkeep sacrifice as its own
+upkeep reanimation "at two seats, in the shipped build". **That is wrong, and
+it was checked twice.** Driving the REAL emission path at two seats:
+`emitEvent(state, { type: 'upkeep', controller: 'player' }, {})` with
+Sheoldred on the AI's battlefield pushes exactly ONE item, its `card.ability`
+IS stamped with *"At the beginning of each opponent's upkeep, that player
+sacrifices a creature of their choice"*, and `resolveScriptedItem` returns a
+`keepSacrifice` request addressed to the human. On the AI's own upkeep it
+reanimates. Both directions are correct, and `events.js`'s own header records
+Sheoldred as one of the cards the 0.7.6 `ability` stamp FIXED. The failing
+repro used a HAND-BUILT stack item carrying the clause in `rulesText` with no
+`ability` stamp — a shape `buildStackItem` does not produce for this card,
+because exactly one ability matches each direction.
+
+So the CLASS is real in the source and the named instance is not. The stamp is
+`null` only when zero or two abilities match one event, and there
+`registryTextOf` falls back to the whole card. **Reachability is unproven:** a
+contrived two-reanimate-clause card, printed worst-order, still resolved
+correctly in both scoping directions. Before spending a wave here, find a
+corpus card where the asymmetry actually changes an outcome. If one exists the
+fix is to take the TEXT from `registryTextOf(item.card)` while keeping
+`source` as the whole card for its NAME — `source` is what the log lines quote.
+
+### N2 · A completion exit leaving another seat's parked queue arms no resume
+`src/components/Tabletop.jsx` — `setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0)`
+leaves `isAiExecuting` true, and `resumeAiQueue` runs exactly ONE seat, armed
+only from a stack resolution. A nearby comment claims the remainder "is
+resumed on its own turn round the loop"; nothing does that.
+**Repro (pure):** park two tagged lists for two seats, run one to completion —
+the other's entries remain, `isAiExecuting` stays true, no resume is armed.
+**Two-seat status, measured:** zero `yields the queue` entries in a full
+two-AI game to GAME OVER and none in the seven scenario traces; the shape
+needs two seats holding entries at once. Fix: arm the resume at the exit that
+leaves a foreign remainder, and correct the comment.
+
+### N3 · `passIsStale` compares the stack's LENGTH, never its identity
+`src/services/tableSeats.js`. A window in which the object the pass was
+decided on resolved and a different one was pushed reads as "the table did not
+move", and the RESOLVE branch then resolves an object nobody passed on. Add
+`(prev.stack||[]).at(-1)?.instanceId !== (live.stack||[]).at(-1)?.instanceId`.
+Pod-only in practice: at two seats the object cannot resolve while the pass
+that would resolve it is in flight.
+
+### N4 · Chaos Defiler's chained picks settle for a controller that has LEFT
+`src/engine/resolution.js` — `registerResumer(DEFILER_KEY, …)` and
+`settleDefiler` have no controller-liveness arm, unlike the other three
+`choosePlayer` resumers. Route: the addressee arm of `dropRequestsFor` →
+`continuePast`, settling with an empty answer list. Reachable through Scoop,
+which is not gated on a pending request. **Two seats are provably unaffected**
+— that rung returns a single `cardPick` with `action: 'destroy'` and no
+`resumeKey`, so there is no chain and no resumer.
+
+### N5 · `state.spellStopsThisTurn` is one scalar read seat-generically
+`src/engine/stops.js`. Documented as "how many times THIS TURN THE HUMAN
+stopped"; the read is seat-generic, so an AI seat can be auto-passed by a
+budget the human spent. Unreachable today (one caller, on the human seat).
+**Key it per seat FIRST** if any wave consults stops for an AI seat.
+
+### N6 · `noteSpellStopSeen`'s "counts but is not recorded" half is unimplemented
+`src/services/tableSeats.js` returns `{counted: true, instanceId: null}` for a
+stack top with no `instanceId`, and its only caller gates the increment on an
+equality that `null` can never satisfy — so the counter never moves, while the
+ref is written before the guard. Unreachable while every stack item is minted
+with an id.
+
+### N7 · A pod's trigger noise is uncapped and the knob has no owner
+The opponent-spell cap was narrowed twice against §5's "an opponent's OBJECT":
+an ability is outside it, and so is a counter-war over your own spell.
+Upkeep/ETB trigger noise — half of the "too eager" failure §5 exists to
+prevent — now has no budget and no owner. **Note the cap binds only while
+`opponentSpellCapPerTurn` is `'auto'`** (`stops.js`: `if (cap !== SPELL_CAP_AUTO) return cap;`).
+Nothing writes a non-auto value today — there is no settings surface for it —
+so two seats are safe, but "capOf returns Infinity" is not the whole reason
+and should not be reused as one.
+
+### N8 · The 1-in-8 pod stall
+`MAX_MS=900000 drive-aivai.mjs --seats 4 …` failed once in eight runs at an
+earlier wave-4 commit: `{"phase":"untap","active":"player","prio":null,"stack":1}`
+after a seat was eliminated — a stack object surviving into `untap` with
+nobody holding priority. Not reproduced since (passed 1/1 at every commit of
+the hardening run). Its likely home is the priority/step timers in `Tabletop.jsx`.
+
+### N9 · The villainous walk's parked prompt is invisible to `dropRequestsFor`
+It rides the `choicePrompt` in component state, not a `PENDING_REQUEST_SLOTS`
+slot, so a departure cannot prune it — and a `closePromptsFor` that closed it
+would strand the stack item with `isBrainstorming: true`.
+
+### N10 · `theSeat` mixes prose and labels, and the mirror cannot swap it back
+**New in the fix pass.** `theSeat` (`src/engine/resolution.js`) gives `player`
+and `ai` a PROSE form (`the player`, `the AI`) and every other seat a LABEL
+(`AI2`). The fix pass made `swapLogLine` relabel `the AI` correctly for any
+pair naming `ai`, which is every pod AI decision. **The `the player` half is
+still wrong**: `\bPLAYER\b` is case-SENSITIVE, so under a pair like
+(ai2, player) — the pair the auto-answer builds via
+`chairView(real, seat, 'player')` — the lower-case prose survives and names
+the human seat, which did not act.
+It is **not fixable in `swapLogLine`**: a pair where one seat has two surface
+forms and the other has one admits NO involution, whichever way it is mapped.
+The fix is to make `theSeat` emit labels in a pod. That moves pod log strings
+broadly and wants its own step. A KNOWN-WRONG negative control is asserted in
+`engine/__tests__/mirror-legacy-prose.test.js`, so the day it is fixed the
+test fails and says so.
+
+### N11 · Smaller, all pod-only or latent
+* `attackDefault.sticky` has no per-creature override — once the tick is on,
+  the next Swords click silently takes the remembered defender. Two seats
+  never reach it (`rows.length` is 1).
+* `GameOverScreen`'s `mySeat` prop exists but Tabletop never passes it, so the
+  highlighted row is still effectively `'player'`.
+* The keep-sacrifice log line has two formats: `PLAYER sacrifices 1
+  creature(s).` at two seats vs `PLAYER sacrifices "Wall of Blossoms".` in a
+  pod.
+* `dropRequestsFor`'s docstring promises a drop it does not deliver to a
+  caller that has not stamped the elimination: the request is RE-PARKED. Fix
+  the docstring or filter the seat by name.
+* `CHOOSE_PLAYER`'s two arms default `rest`'s controller differently (batch
+  controller vs the chooser). They agree only because the emitter sets them
+  equal; pick one and say which.
+* `aimSeats` (`polarity.js`) never checks the CONTROLLER's own liveness,
+  though its docstring says "the LIVE seats".
+* The scoop confirm still reads "Scoop — concede this game to `<persona>`?"
+  at any table size.
+* `stampEntering`'s `asEntersAnswer` parameter has **no production caller** —
+  only a test sets it. Kept because it is the second conjunct of the gate that
+  keeps `pendingAsEntersChoice` from parking for a non-human seat. Do not
+  read it as a live path; the docstring now says so.
 
 ---
 

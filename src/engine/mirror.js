@@ -238,12 +238,30 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * A log line as the view's reader would see it — the labels of `a` and `b`
  * exchanged as whole words (`\bAI\b` never matches inside `AI2`; the word
  * boundary sits before the digit) — for a prompt built on a view. Text only;
- * never written back to the state. The two-seat prose `the player` / `the AI`
- * belongs to the (player, ai) pair alone: that pair swaps it exactly as 0.8.0
- * did, and under any other pair it is left as it is (the K steps replace that
- * prose with labels, which this function then handles like `PLAYER`). The
- * line as it is for anything but two seat ids (`labelOf(null)` would be the
- * empty label, and `\b\b` matches everywhere).
+ * never written back to the state — EXCEPT through `chairUpdate`
+ * (services/tableSeats.js), which relabels the lines a seat's view just wrote
+ * and writes them back to `logHistory`. That is the path that makes a
+ * mistranslation a game-log defect rather than a prompt wart.
+ *
+ * The two-seat prose `the player` / `the AI` is swapped as prose by the
+ * (player, ai) pair, exactly as 0.8.0 did. Under any OTHER pair only the
+ * label TOKENS move (`AI` → `AI2`), which relabels `the AI` correctly because
+ * the article is ordinary text either side of the token.
+ *
+ * KNOWN OPEN, pod-only, carried to wave 5 — `the player` is NOT relabelled
+ * under a non-legacy pair naming `player`, e.g. (ai2, player), which is the
+ * pair the auto-answer builds (`chairView(real, seat, 'player')`,
+ * components/Tabletop.jsx). `\bPLAYER\b` is case-SENSITIVE, so the lower-case
+ * prose survives and names the human seat, which did not act. It is not
+ * fixable here: the real cause is that `theSeat` (engine/resolution.js) gives
+ * `player` and `ai` a PROSE form and every other seat a LABEL, so a pod line
+ * mixes two vocabularies — and a pair where one seat has two surface forms
+ * and the other has one admits NO involution, whichever way it is mapped.
+ * The fix is to make `theSeat` emit labels in a pod, which moves pod log
+ * strings broadly and wants its own step.
+ *
+ * The line as it is for anything but two seat ids (`labelOf(null)` would be
+ * the empty label, and `\b\b` matches everywhere).
  */
 export const swapLogLine = (line, a, b) => {
   const s = String(line || '');
@@ -274,12 +292,35 @@ export const swapLogLine = (line, a, b) => {
   }
   const A = labelOf(a);
   const B = labelOf(b);
+  // FIRST fix pass, 0.9.2 — the `\bthe AI\b` prose guard that used to stand
+  // here is GONE, and its absence is the fix. It was a no-op for every pair
+  // it was safe for and wrong for the only pair it did anything to:
+  //
+  //   · a pair naming neither seat `ai` — (PLAYER, AI2), (AI2, AI3) — never
+  //     has bare `AI` in A or B, so `the AI` was never at risk. Protecting it
+  //     changed nothing. (`\bAI\b` does not match inside `AI2`: the word
+  //     boundary sits before the digit.)
+  //   · a pair naming `ai` — (AI, AI2), and every pod AI decision is one of
+  //     these, because a deciding seat's view puts it in the `ai` CHAIR
+  //     (services/tableSeats.js `chairUpdate`, `aiHasResponseWindow`) — needs
+  //     `the AI` swapped, because in a pod that string is not two-seat prose
+  //     at all: it is `theSeat('ai')` (engine/resolution.js), the LABEL form
+  //     for the seat `ai`, exactly as `theSeat('ai2')` is `AI2`.
+  //
+  // So the guard's only effect was to freeze a label. `chairUpdate` writes the
+  // relabelled line BACK to logHistory, so a villainous-choice line ai2 wrote
+  // in the ai chair came back naming the real `ai` — a seat that did not act.
+  // That is the same `davros-villainous-ai-facing` failure 4B worked around a
+  // rung at a time; the triage pass closed the LEGACY branch and left this one.
+  // Worse, the guard destroyed identity: a first pass turning `AI2` into `AI`
+  // made the second pass protect it, so `swapLogLine` was not its own inverse
+  // for any pair naming `ai` and the `ai2` identity was lost permanently.
+  // Provably inert at TWO seats: `viewFor` only ever builds (player, ai) —
+  // the legacy branch above — or (ai, ai), which `isPair` rejects.
   return s
-    .replace(/\bthe AI\b/g, '@@P@@')
     .replace(new RegExp(`\\b${escapeRe(A)}\\b`, 'g'), '@@A@@')
     .replace(new RegExp(`\\b${escapeRe(B)}\\b`, 'g'), A)
-    .replace(/@@A@@/g, B)
-    .replace(/@@P@@/g, 'the AI');
+    .replace(/@@A@@/g, B);
 };
 
 /** The same game, seen from the other seat of a two-seat table — the (player, ai) transposition. Its own inverse. */

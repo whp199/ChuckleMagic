@@ -544,13 +544,24 @@ describe('0B — what is written in a view lands on the right real seat', () => 
       .toEqual({ remainingSeats: ['player', 'ai3', 'ai2'], among: ['ai', 'player'] });
     expect(swapSeats({ x: { affected: ['all', 'both', 'draw'] } }, 'player', 'ai2').x).toEqual({ affected: ['all', 'both', 'draw'] });
   });
-  it('(vii) swapLogLine exchanges whole-word labels; \\bAI\\b never matches inside AI2; the two-seat prose belongs to (player, ai) alone', () => {
-    expect(swapLogLine('AI is declaring blockers. AI2 passes priority. the AI', 'ai2', 'ai')).toBe('AI2 is declaring blockers. AI passes priority. the AI');
+  it('(vii) swapLogLine exchanges whole-word labels; \\bAI\\b never matches inside AI2; the prose moves only for a pair that NAMES that seat', () => {
+    // CHANGED by the first fix pass, 0.9.2 — two expectations here encoded
+    // the non-legacy branch's `\bthe AI\b` prose guard, which the adversarial
+    // rules review found naming the wrong seat. `the AI` is `theSeat('ai')`,
+    // the LABEL form for the seat `ai`, so a pair that names `ai` must move
+    // it exactly as it moves the bare token; freezing it made ONE seat read
+    // two different ways in one line. Not a 0.8.0 regression — 0.8.0 had no
+    // third seat and could not reach this branch. Full reasoning and the
+    // still-open `the player` half: engine/__tests__/mirror-legacy-prose.test.js.
+    expect(swapLogLine('AI is declaring blockers. AI2 passes priority. the AI', 'ai2', 'ai')).toBe('AI2 is declaring blockers. AI passes priority. the AI2');
     expect(swapLogLine('AI2 attacks AI3. AI passes.', 'ai', 'ai3')).toBe('AI2 attacks AI. AI3 passes.');
     expect(swapLogLine('PLAYER casts "Bolt". AI2 responds. AI passes.', 'player', 'ai2')).toBe('AI2 casts "Bolt". PLAYER responds. AI passes.');
     expect(swapLogLine('AI2 casts "AI Wizard".', 'ai2', 'ai3')).toBe('AI3 casts "AI Wizard".');
+    // A pair naming NEITHER seat leaves both prose forms alone — unchanged.
     expect(swapLogLine('the player draws. the AI draws.', 'player', 'ai2')).toBe('the player draws. the AI draws.');
-    expect(swapLogLine('the AI draws. AI draws.', 'ai2', 'ai')).toBe('the AI draws. AI2 draws.');
+    // …and the second changed expectation: (ai2, ai) names `ai`, so both
+    // mentions of that one seat move together. Was 'the AI draws. AI2 draws.'.
+    expect(swapLogLine('the AI draws. AI draws.', 'ai2', 'ai')).toBe('the AI2 draws. AI2 draws.');
     // the (player, ai) pair: 0.8.0's mirrorLogLine, prose swap included
     expect(swapLogLine('PLAYER casts "Bolt". AI passes priority.', 'player', 'ai')).toBe('AI casts "Bolt". PLAYER passes priority.');
     expect(swapLogLine('the player draws a card.', 'player', 'ai')).toBe('the AI draws a card.');

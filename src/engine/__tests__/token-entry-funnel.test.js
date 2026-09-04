@@ -45,6 +45,7 @@ import { costAdjustmentFor } from '../statics';
 import { loyaltyOf } from '../planeswalkers';
 import { loreOf } from '../sagas';
 import { swapSeats } from '../mirror';
+import { dropRequestsFor } from '../requests';
 
 const THRONE =
   'Ward {2}\n' +
@@ -576,5 +577,50 @@ describe('the same, at four seats', () => {
     const s = apply(state, [tokenCopySpec(state.playerBattlefield[0], { controller: 'player', amount: 2 })], 'player');
     expect(s.playerBattlefield.filter(c => c.isToken)).toHaveLength(0);
     expect(s.pendingAsEntersChoice).toBeFalsy();
+  });
+});
+
+// ─── FIRST FIX PASS, 0.9.2 — the drop line counts the whole queue ───────────
+//
+// Reported by the adversarial regression review of `2d51bcd` (P2): when the
+// seat a QUEUED as-enters batch is addressed to leaves the game,
+// `dropRequestsFor` correctly drops the head AND every `rest` entry together
+// — they are one object — but the log named only the head, so N questions
+// vanished and one was reported. Cosmetic, and pod-only: an elimination at
+// two seats is game over, which returns before this code.
+
+describe('a departing seat’s QUEUED as-enters batch is reported by its real size', () => {
+  const podState = (queue) => queueAsEntersChoices({
+    seats: { player: { kind: 'human' }, ai: { kind: 'ai' }, ai2: { kind: 'ai' }, ai3: { kind: 'ai' } },
+    turnOrder: ['player', 'ai', 'ai2', 'ai3'],
+    logHistory: [], stack: [],
+    playerBattlefield: [], aiBattlefield: [], ai2Battlefield: [], ai3Battlefield: []
+  }, queue);
+  const choice = (n) => ({
+    cardId: `q_${n}`, cardName: `Throne ${n}`, kind: 'creatureType',
+    chosen: 'Elf', options: ['Elf', 'Goblin'], controller: 'player'
+  });
+
+  it('three queued questions drop together and the line says three', () => {
+    const before = podState([choice(1), choice(2), choice(3)]);
+    expect(before.pendingAsEntersChoice.rest).toHaveLength(2);
+    const after = dropRequestsFor(before, 'player', {});
+    expect(after.pendingAsEntersChoice).toBe(null);
+    const line = after.logHistory.find(l => /has left the game/.test(l));
+    expect(line).toBe('[Request] "Throne 1" and 2 more — PLAYER has left the game; 3 requests are dropped.');
+  });
+
+  it('a LONE question keeps the original wording byte for byte', () => {
+    const after = dropRequestsFor(podState([choice(1)]), 'player', {});
+    expect(after.pendingAsEntersChoice).toBe(null);
+    expect(after.logHistory.find(l => /has left the game/.test(l)))
+      .toBe('[Request] "Throne 1" — PLAYER has left the game; the request is dropped.');
+  });
+
+  it('a DIFFERENT seat leaving takes none of them and writes no line', () => {
+    const before = podState([choice(1), choice(2), choice(3)]);
+    const after = dropRequestsFor(before, 'ai2', {});
+    expect(after.pendingAsEntersChoice).toEqual(before.pendingAsEntersChoice);
+    expect(after.logHistory.filter(l => /asEnters|Throne/.test(l))).toEqual([]);
   });
 });

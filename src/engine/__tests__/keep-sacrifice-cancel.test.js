@@ -21,9 +21,18 @@
 // printing means "nothing was chosen to go", and a mandatory sacrifice was
 // skipped by pressing a button labelled Cancel.
 //
-// The policy is `keepSacrificePolicy` — one function, now exported, that the
-// AI, the auto-answer and the modal's Cancel all read, so no second copy can
-// disagree with it about which of the two printings it is answering.
+// The policy is `keepSacrificePolicy` — one function, now exported, so no
+// second copy can disagree with it about which of the two printings it is
+// answering.
+//
+// FIRST FIX PASS, 0.9.2 — this header used to claim "the AI, the auto-answer
+// and the modal's Cancel all read" it. The adversarial rules review checked
+// and the auto-answer did not: `answerFor` in Tabletop.jsx kept a third copy,
+// correctly sized and correctly meant but ranked by CMC where the engine
+// ranks by power, so an AI in the HUMAN's chair gave up a different creature
+// than the same model in any other chair. That arm now reads this policy too
+// and the sentence above is true as written. Pinned in
+// components/__tests__/fixpass-auto-answer-source.
 //
 // Every oracle string below is real Scryfall text.
 
