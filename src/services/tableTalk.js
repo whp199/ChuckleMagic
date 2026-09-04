@@ -14,7 +14,10 @@
 // out. No refs, no timers, no React, no model — Tabletop holds the transcripts
 // and the timers (5A wires them) and asks these questions. That is what lets
 // `__tests__/table-talk.test.js` pin four-seat pacing on values instead of
-// watching a browser.
+// watching a browser. The ONE side effect in the file is a single
+// `console.warn` the first time `talkAllowance` is asked to decide without a
+// table size (see there) — a silent guess about the table size is the exact
+// defect this module has been reviewed for twice.
 //
 // THE TWO-SEAT PIN. 0.8.0 S4's behaviour is the floor: at two live seats the
 // one other seat answers, once per turn, and neither the table cap nor the
@@ -53,34 +56,68 @@ const recordFor = (record, turn) => {
 };
 
 /**
+ * The table size assumed when the caller did not give one: the POD, where both
+ * caps bind. The alternative — assuming a duel — hands an unknown table the
+ * ONE answer that switches every rule in this module off, and this module
+ * exists because a pod without the caps is a transcript nobody reads.
+ */
+const SEATS_WHEN_UNKNOWN = 4;
+
+// FIX ROUND 2 (problem 1). `liveSeats` had the default `4`, so a caller that
+// simply OMITTED the key got the pod caps with nothing said about it — and a
+// duel wired that way loses replies it has posted since 0.2.2 (plan §10.4
+// pins "at N=2 … the caps never bind"). The guess itself stays — assuming a
+// duel is worse, see `SEATS_WHEN_UNKNOWN` — but it is no longer silent: the
+// key has no default, the answer carries the size it decided on, and an
+// ABSENT key says so once on the console. An EXPLICIT `null`/`NaN`/`0`/`[]`
+// does not warn: that caller HAS said "I do not know the table size", which
+// is a fair thing to say and a different thing from forgetting to say it.
+let warnedNoSeats = false;
+const warnMissingSeats = () => {
+  if (warnedNoSeats) return;
+  warnedNoSeats = true;
+  console.warn(
+    'tableTalk.talkAllowance: no `liveSeats` given — assuming a pod, so the table cap ' +
+    'and the cooldown bind. Pass the live seat count (2 at a duel, where the caps must never bind).'
+  );
+};
+
+/**
  * May the table post one more reactive line right now?
  *
- * `{ ok, reason }` — `reason` is `'cap'` or `'cooldown'` when it may not, so a
- * caller (and a test) can say WHICH rule bound. Both rules are switched off at
- * two live seats: there the only possible reactive line is the one other
- * seat's single reply per turn, which the per-seat rule already limits, and
- * capping it further would silence a two-player game that has talked since
- * 0.2.2.
+ * `{ ok, reason, linesThisTurn, tableSize }` — `reason` is `'cap'` or
+ * `'cooldown'` when it may not, so a caller (and a test) can say WHICH rule
+ * bound, and `tableSize` is the size the answer was decided on (`null` when
+ * the caller gave none and `SEATS_WHEN_UNKNOWN` was assumed), so a chat audit
+ * can tell a decision from a guess. Both rules are switched off at two live
+ * seats: there the only possible reactive line is the one other seat's single
+ * reply per turn, which the per-seat rule already limits, and capping it
+ * further would silence a two-player game that has talked since 0.2.2.
  *
  * That exemption is the one dangerous answer in this module, so an UNKNOWN
  * table size never gets it: `seatCountOf` returns null for `null`, `NaN`, `0`
  * and `[]` (a bare `Number(null)` would be 0 — finite, ≤ 2, and therefore
  * "duel"), and null falls back to the POD default, where both caps bind. A
  * caller that has not worked out the table size gets the rules this module
- * exists for, not the exemption from them.
+ * exists for, not the exemption from them — and, when it never said anything
+ * at all, one console line telling it to.
+ *
+ * `liveSeats` is therefore REQUIRED: it has no default, and the count (or the
+ * `liveSeats(state)` array) is the second thing every call site passes.
  */
-export const talkAllowance = (record, {
-  turn = null, now = 0, liveSeats = 4,
-  cap = TABLE_LINE_CAP, cooldownMs = REPLY_COOLDOWN_MS
-} = {}) => {
-  const seats = seatCountOf(liveSeats) ?? 4;
+export const talkAllowance = (record, options = {}) => {
+  const {
+    turn = null, now = 0,
+    cap = TABLE_LINE_CAP, cooldownMs = REPLY_COOLDOWN_MS
+  } = options;
+  if (!('liveSeats' in options)) warnMissingSeats();
+  const tableSize = seatCountOf(options.liveSeats);
   const r = recordFor(record, turn);
-  if (seats <= 2) return { ok: true, reason: null, linesThisTurn: r.linesThisTurn };
-  if (r.linesThisTurn >= cap) return { ok: false, reason: 'cap', linesThisTurn: r.linesThisTurn };
-  if (r.lastLineAt !== null && now - r.lastLineAt < cooldownMs) {
-    return { ok: false, reason: 'cooldown', linesThisTurn: r.linesThisTurn };
-  }
-  return { ok: true, reason: null, linesThisTurn: r.linesThisTurn };
+  const answer = (ok, reason) => ({ ok, reason, linesThisTurn: r.linesThisTurn, tableSize });
+  if ((tableSize ?? SEATS_WHEN_UNKNOWN) <= 2) return answer(true, null);
+  if (r.linesThisTurn >= cap) return answer(false, 'cap');
+  if (r.lastLineAt !== null && now - r.lastLineAt < cooldownMs) return answer(false, 'cooldown');
+  return answer(true, null);
 };
 
 /** The record after one reactive line was posted. Never mutates the one passed in. */
@@ -134,9 +171,21 @@ const namedSeats = (seats, line) => {
     const name = String(short || '').trim();
     if (!name) continue;
     const sigil = SIGIL_ONLY_NAMES.has(name.toLowerCase()) ? '@' : '@?';
-    const at = text.search(new RegExp(`(?:^|[^\\w])${sigil}${escapeRe(name)}\\b`, 'i'));
-    if (at < 0) continue;
-    hits.push({ seat, at, len: name.length });
+    // FIX ROUND 2 (problem 3). The trailing boundary is `\b` only when the
+    // name ENDS in a word character. `\b` after punctuation asserts that a
+    // word character follows, so a persona whose short ends in a `.` ("Dr.")
+    // matched only when the next character was a letter — "Dr. is the threat"
+    // never named it, and such a persona was permanently unnameable. The
+    // punctuation is its own boundary.
+    //
+    // And the leading boundary CONSUMES a character, so the mention's index
+    // is the match index plus that character: `exec` with the boundary as a
+    // group, not `search`, or a name matched at position 0 and one matched
+    // one character later sort by indices that are not comparable.
+    const tail = /\w$/.test(name) ? '\\b' : '';
+    const hit = new RegExp(`(^|[^\\w])(${sigil}${escapeRe(name)})${tail}`, 'i').exec(text);
+    if (!hit) continue;
+    hits.push({ seat, at: hit.index + hit[1].length, len: name.length });
   }
   return hits.sort((a, b) => a.at - b.at || b.len - a.len).map(hit => hit.seat);
 };

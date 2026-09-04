@@ -12,7 +12,7 @@
 // Everything here is pure, so it is pinned on VALUES: the four-seat pacing and
 // the two-seat behaviour 0.8.0 S4 shipped, side by side, in the same file.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   resolveAddressee, talkAllowance, noteTalkLine, emptyTalkRecord, witnessFor, practicePick,
   replyDelay, TABLE_LINE_CAP, REPLY_COOLDOWN_MS
@@ -129,6 +129,28 @@ describe('4C — the addressee resolver picks at most one seat', () => {
   it('accepts a bare seat-id array when no name matching is wanted', () => {
     expect(resolveAddressee(['player', 'ai', 'ai2'], 'Liliana?', { speaker: 'ai' })).toBe('ai2');
   });
+
+  // FIX ROUND 2 (problem 3). The trailing `\b` came after whatever the name
+  // ended in, and after a `.` it asserts that a WORD character follows — so a
+  // persona whose short ends in punctuation matched only when the next
+  // character was a letter, which in practice is never: "Dr. is the threat"
+  // fell through the naming rung entirely and the line went to whoever was
+  // hurt. Only reachable through a custom persona short, which the library
+  // lets a user type.
+  it('a persona whose short ends in punctuation is nameable too', () => {
+    const odd = [{ seat: 'player', short: 'Dr.' }, { seat: 'ai', short: 'Jace' }, { seat: 'ai2', short: 'Liliana' }];
+    expect(resolveAddressee(odd, 'Dr. is the threat.', { speaker: 'ai', nextSeat: 'ai2' })).toBe('player');
+    expect(resolveAddressee(odd, 'ask Dr. about it', { speaker: 'ai', nextSeat: 'ai2' })).toBe('player');
+    // Earliest mention still wins when one of the names is the odd one.
+    expect(resolveAddressee(odd, 'Liliana, Dr. is bluffing.', { speaker: 'ai' })).toBe('ai2');
+    // And the boundary still binds for an ordinary name: a longer word that
+    // merely STARTS with a persona's short does not name it.
+    expect(resolveAddressee(odd, 'Jacetic magic, all of it.', { speaker: 'player', nextSeat: 'ai2' })).toBe('ai2');
+    // Two seats: the one other seat answers either way.
+    const oddDuel = [{ seat: 'player', short: 'Dr.' }, { seat: 'ai', short: 'Jace' }];
+    expect(resolveAddressee(oddDuel, 'Dr. again', { speaker: 'ai' })).toBe('player');
+    expect(resolveAddressee(oddDuel, 'anything at all', { speaker: 'player' })).toBe('ai');
+  });
 });
 
 describe('4C — at TWO seats the 0.8.0 S4 behaviour is the pin', () => {
@@ -203,6 +225,43 @@ describe('4C — the table cap and the cooldown', () => {
       expect(talkAllowance(spent, { turn: 9, now: 1, liveSeats }), String(liveSeats))
         .toMatchObject({ ok: true, reason: null });
     }
+  });
+
+  // FIX ROUND 2 (problem 1). Fix round 1 routed an EXPLICIT unknown to the pod
+  // rules, but `liveSeats` still carried the default `4`, so a caller that
+  // simply omitted the key got the pod caps with nothing said about it — and a
+  // duel wired that way would lose the reply it has posted since 0.2.2 (§10.4
+  // pins that at N=2 the caps never bind). The guess itself stays (assuming a
+  // duel would switch every rule in the module off) but it is now visible in
+  // the answer, and an ABSENT key says so on the console once.
+  it('an absent liveSeats key still gets the pod caps, reports the guess, and warns once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spent = noteTalkLine(emptyTalkRecord(), { turn: 3, now: 0 });
+    expect(talkAllowance(spent, { turn: 4, now: 1000 }))
+      .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('liveSeats');
+    // Once per session, not once per line: a chat gate runs every few seconds.
+    talkAllowance(spent, { turn: 4, now: 2000 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('a size the caller actually named is used, and named back in the answer', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spent = noteTalkLine(emptyTalkRecord(), { turn: 3, now: 0 });
+    // The two-seat regression for the same call: the duel is still exempt.
+    expect(talkAllowance(spent, { turn: 4, now: 1000, liveSeats: 2 }))
+      .toEqual({ ok: true, reason: null, linesThisTurn: 0, tableSize: 2 });
+    expect(talkAllowance(spent, { turn: 4, now: 1000, liveSeats: ['player', 'ai'] }).tableSize).toBe(2);
+    expect(talkAllowance(spent, { turn: 4, now: 1000, liveSeats: 4 }))
+      .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: 4 });
+    // An explicit unknown is a caller SAYING it does not know: the caps bind
+    // (fix round 1) and it is not scolded for saying so.
+    expect(talkAllowance(spent, { turn: 4, now: 1000, liveSeats: null }))
+      .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('the record is never mutated and a turn change zeroes only the count', () => {

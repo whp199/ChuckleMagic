@@ -29,7 +29,8 @@ vi.mock('../aiConfig', async (importOriginal) => {
 
 import { record } from '../debugLog';
 import { getAiConfig } from '../aiConfig';
-import { compileGameStatePrompt, compileChatPrompt, queryAiResponse, PROMPT_BUDGET_CHARS } from '../gemini';
+import { compileGameStatePrompt, compileChatPrompt, queryAiChat, queryAiResponse, PROMPT_BUDGET_CHARS } from '../gemini';
+import { getOpponent } from '../opponents';
 
 const SNAP = (name) => fileURLToPath(new URL(`./__snapshots__/seats-prompts.${name}.txt`, import.meta.url));
 const requests = () => record.mock.calls.filter(([kind]) => kind === 'ai-request').map(([, payload]) => payload);
@@ -253,6 +254,81 @@ describe('4C — the chat prompt for N voices (§10.4)', () => {
       others: [{ short: 'Liliana', life: 40, boardSize: 1, commander: null }]
     });
     expect(prompt).toContain('Liliana: life 40, 1 permanent\n');
+  });
+
+  // FIX ROUND 2 (problem 4). The rows were rendered verbatim, so a ragged one
+  // — 5A builds them, and a seat that has just left or has not been read yet
+  // is exactly how one goes ragged — put the literal word "undefined" into a
+  // model prompt, which the persona would then cheerfully talk about.
+  it('a ragged row never prints "undefined", and a nameless one is not a seat', () => {
+    const prompt = compileChatPrompt(viewFor(smallPod(), 'ai'), [], 'hi', 'jace', {
+      others: [
+        { short: undefined, life: undefined, boardSize: undefined },
+        null,
+        { short: 'Liliana', life: null, boardSize: null, commander: '' }
+      ]
+    });
+    expect(prompt).not.toContain('undefined');
+    // A missing number reads as the honest '?' rather than an invented total
+    // (`Number(null)` is 0, which would have claimed a seat was dead).
+    expect(prompt).toContain('Liliana: life ?, 0 permanents');
+    // The nameless rows are not voices and do not inflate the table either.
+    expect(prompt).toContain('at a 2-player table — Liliana.');
+  });
+
+  it('a table of nothing but ragged rows is "no table given", not a table of nobody', () => {
+    for (const others of [[{ life: 3 }], [{ short: undefined, life: undefined, boardSize: undefined }], [null]]) {
+      const prompt = compileChatPrompt(twoSeatState(), [], 'Your move?', 'jace', { speaker: 'Liliana', others });
+      expect(prompt).not.toContain('undefined');
+      // Nothing nameable given → the two-seat prompt, byte for byte.
+      expect(prompt).toBe(readFileSync(SNAP('chat-across-table'), 'utf8'));
+    }
+  });
+
+  it('the guard is transparent: a well-formed row renders exactly as it did', () => {
+    const view = viewFor(smallPod(), 'ai');
+    const canonical = compileChatPrompt(view, [], 'Well played.', 'jace', { speaker: 'Liliana', others });
+    // Numeric strings and extra keys are the same prompt, byte for byte.
+    const loose = others.map(row => ({ ...row, life: String(row.life), boardSize: String(row.boardSize), seat: 'ai2' }));
+    expect(compileChatPrompt(view, [], 'Well played.', 'jace', { speaker: 'Liliana', others: loose })).toBe(canonical);
+    expect(canonical).toContain('Liliana: life 18, 6 permanents, leading "Meren of Clan Nel Toth"');
+  });
+});
+
+describe('4C — practice-mode chat goes through the seeded picker (§10.4 item 6)', () => {
+  // FIX ROUND 2 (problem 5). The canned line was indexed by the message
+  // LENGTH, so every two-character message got one line and, in a pod, three
+  // personas answering the same remark moved in lockstep down their pools.
+  // `practicePick` is the seeded picker the rest of table talk uses, keyed by
+  // persona AND message, so it is still deterministic — a practice game says
+  // the same thing on the same board every run, which is what lets a driver
+  // diff its transcript.
+  const practice = () => {
+    getAiConfig.mockImplementation(() => ({ provider: 'practice' }));
+    return installFetch();
+  };
+
+  it('spreads messages of one length and never calls the model', async () => {
+    const fetch = practice();
+    const pool = getOpponent('chandra').banter;
+    const lines = new Set();
+    for (const message of ['hi', 'yo', 'ok', 'no', 'so', 'ha']) {
+      const { reply } = await queryAiChat('k', {}, [], message, 'chandra');
+      expect(pool).toContain(reply);
+      lines.add(reply);
+    }
+    // The old rule made all six the same line; the seeded one spreads them.
+    expect(lines.size).toBeGreaterThan(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('is deterministic per (persona, message) and still keyed by persona', async () => {
+    practice();
+    const first = (await queryAiChat('k', {}, [], 'nice board', 'chandra')).reply;
+    expect((await queryAiChat('k', {}, [], 'nice board', 'chandra')).reply).toBe(first);
+    // The 0.2.2 pin: two personas answering the same message sound different.
+    expect((await queryAiChat('k', {}, [], 'nice board', 'teferi')).reply).not.toBe(first);
+    expect(getOpponent('teferi').banter).toContain((await queryAiChat('k', {}, [], 'nice board', 'teferi')).reply);
   });
 });
 

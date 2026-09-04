@@ -11,6 +11,7 @@ import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics } from '../engine/statics';
 import { record } from './debugLog';
 import { getOpponent, personaKnobs } from './opponents';
+import { practicePick } from './tableTalk';
 import { personaPromptOf } from './personas';
 // 3C (the four-seat series, plan §8.2) — the prompts seat every opponent.
 // The actor builder runs on the acting seat's VIEW (in which that seat IS
@@ -1448,9 +1449,14 @@ export const queryAiEnactor = async (apiKey, gameState, stackItem, options = {})
 // planeswalker rather than two different characters wearing one name.
 const practiceChat = (personality, playerMessage) => {
   const pool = getOpponent(personality).banter;
-  // Canned: rotate through the pool deterministically on message length
-  const idx = (playerMessage || '').length % pool.length;
-  return pool[idx];
+  // FIX ROUND 2 (problem 5) — plan §10.4 item 6: the canned pools go through
+  // the SAME seeded picker table talk uses everywhere else. The index used to
+  // be the message LENGTH, so every two-character message got one line and a
+  // pod's three personas answering the same remark moved in lockstep; the
+  // hash spreads them and includes the persona, so two seats with pools of
+  // equal length pick independently. Still deterministic per (persona,
+  // message), which is what lets a practice game be diffed run to run.
+  return practicePick(pool, `${personality}|${playerMessage ?? ''}`);
 };
 
 export const practiceTaunt = (personality, eventKind) =>
@@ -1480,7 +1486,28 @@ export const compileChatPrompt = (gameState, history, playerMessage, personality
   const other = speaker ? speaker.toUpperCase() : 'PLAYER';
   const recent = (history || []).slice(-8).map(m =>
     `${m.role === 'player' ? other : 'YOU'}: ${m.text}`).join('\n');
-  const table = Array.isArray(others) && others.length > 0 ? others : null;
+  // FIX ROUND 2 (problem 4) — a ragged row is a caller bug (5A builds these),
+  // but a caller bug must not print the literal word "undefined" into a model
+  // prompt: "undefined: life undefined, undefined permanents" is a line the
+  // persona will happily talk about. A row with no name is DROPPED — a seat
+  // nobody can name is not a voice at this table, and it must not inflate the
+  // "N-player table" count either — and a missing number reads as the honest
+  // `?` rather than an invented total. `Number(null)` is 0, so the numbers are
+  // taken only from an actual number or a numeric string; a well-formed row
+  // renders exactly as it did before.
+  const num = (value, fallback) => {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
+    if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+    return fallback;
+  };
+  const seatRow = (row) => ({
+    short: String(row?.short ?? '').trim(),
+    life: num(row?.life, '?'),
+    boardSize: num(row?.boardSize, 0),
+    commander: typeof row?.commander === 'string' && row.commander.trim() !== '' ? row.commander : null
+  });
+  const rows = (Array.isArray(others) ? others : []).map(seatRow).filter(row => row.short !== '');
+  const table = rows.length > 0 ? rows : null;
   const oneLiner = (row) => `${row.short}: life ${row.life}, ${row.boardSize} permanent${row.boardSize === 1 ? '' : 's'}` +
     `${row.commander ? `, leading "${row.commander}"` : ''}`;
   const board = table
