@@ -50,21 +50,48 @@ const ATTACK_TOKEN = Object.freeze({ player: 'Player' });
  * safe direction: the worst case is an Aura spent on a creature that did not
  * need it, where the other default's worst case is handing the player a free
  * buff. An Aura with no legal host anywhere is HELD, never cast.
+ *
+ * 0.9.2 fix pass — `canTarget` TOO, which is the half this had been missing
+ * since 0.7.0 P3 introduced it. `canEnchant` answers exactly one question,
+ * "is this a legal HOST for this enchant scope?"; an Aura also TARGETS its
+ * host, and the validator's Aura branch asks both (aiValidation.js, the
+ * `canEnchant` check and the `canTarget` check one line apart). So a shrouded,
+ * cross-seat-hexproof or protected creature was proposed here and refused
+ * there, every time — and the refusal costs the seat its WHOLE decision cycle,
+ * because one spell is planned per cycle (the `break` below) and the
+ * activated-ability rung is gated on nothing having been cast. The Aura stays
+ * in hand, so it stays the cheapest affordable candidate and the seat
+ * re-proposes it every main phase for the rest of the game.
+ *
+ * This is the same hole and the same fix as the modal rung's (0.7.15 ZL), the
+ * removal responder's (0.7.15 ZL) and the equip rung's (0.6.3 H5) — those
+ * three asked `canTarget`; the Aura rung was the one that was missed. It is
+ * not a pod-only bug (it reproduces with `player`/`ai` alone), but 3C widening
+ * `theirs` from one opponent's field to three is what made a four-seat drive
+ * reach it: the practice decks ship Lightning Greaves and Swiftfoot Boots.
+ *
+ * The candidates carry their SEAT because `canTarget` needs it — hexproof
+ * stops an opponent and not the controller — and because both keywords here
+ * arrive through the statics layer rather than off the host's printed text,
+ * `computeStatics` is read once and shared by every candidate.
  */
 const DETRIMENTAL_AURA =
   /gain(?:s)? control|can't attack|can't block|doesn't untap|loses all abilities|enchanted creature gets -|is a .{0,24}\bland\b/i;
 
 const bestAuraHost = (gameState, aura) => {
   const detrimental = DETRIMENTAL_AURA.test(aura.rulesText || '');
-  const own = gameState.aiBattlefield || [];
-  const theirs = opponentsOf(gameState, 'ai').flatMap(s => gameState[zoneKey(s, 'Battlefield')] || []);
+  const own = (gameState.aiBattlefield || []).map(card => ({ card, seat: 'ai' }));
+  const theirs = opponentsOf(gameState, 'ai').flatMap(s =>
+    (gameState[zoneKey(s, 'Battlefield')] || []).map(card => ({ card, seat: s })));
   const order = detrimental ? [theirs, own] : [own, theirs];
+  const statics = computeStatics(gameState);
   for (const side of order) {
-    const legal = side.filter(c => canEnchant(aura, c));
+    const legal = side.filter(({ card, seat }) =>
+      canEnchant(aura, card) && canTarget(aura, 'ai', card, seat, statics));
     if (legal.length === 0) continue;
     // Biggest first, whichever direction: the best thing to buff and the best
     // thing to neutralise are the same creature.
-    return [...legal].sort((a, b) => getStats(b).power - getStats(a).power)[0];
+    return [...legal].sort((a, b) => getStats(b.card).power - getStats(a.card).power)[0].card;
   }
   return null;
 };

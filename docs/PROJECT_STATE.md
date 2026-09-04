@@ -2743,18 +2743,31 @@ verify/fix loop always leaves its LAST fix unverified. The four-seat drive
 
 **The four-seat drive is a GATE and it is NON-DETERMINISTIC.** It shuffles
 real preset decks, so the winner, the wall time and which seats leave differ
-every run; any figure recorded for it is one run, not a pin. On the 0.9.2
-release tree it failed once and passed once from the same command — the
-failing run reached GAME OVER in 76 s with 0 stalls and 11 of 12 criteria,
-breaking only on "no validator refusal but the known one", twice refusing
-`CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's "Shiny
-Impetus"` (the Aura branch of `aiValidation.js`, `ai2` acting). `canTarget`
-is seat-agnostic — shroud, hexproof when the sides differ, protection from
-the source's colours — so it is either a static attributed to the wrong
-controller under the seat transposition (a real pod bug) or the practice
-actor proposing a genuinely illegal host (harmless). Undiagnosed, and the
-first item of wave 5's prelude. Re-run before calling a single failure a
-regression, and say which run you are quoting.
+every run; any figure recorded for it is one run, not a pin. Run it
+SERIALLY — two pods on two port pairs at once fail inside
+`__chuckleSeatPod` with "Some card names could not be matched", which is
+concurrent Scryfall resolution losing, not a product defect.
+
+**The 0.9.2 failure is DIAGNOSED AND FIXED** (the 0.9.2 fix pass,
+`services/dummyAi.js`). It broke on "no validator refusal but the known one",
+refusing `CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's "Shiny
+Impetus"` (the Aura branch of `aiValidation.js`). The two horns this section
+used to offer are settled: `computeStatics` is seat-transposition-safe (it
+scopes each anthem to its own seat's field and keys an attach grant on the
+HOST's `instanceId`, which `swapSeats` never rewrites), so there is no
+misattribution; the practice actor really was proposing an illegal host, and
+that was NOT harmless. `bestAuraHost` filtered hosts by `canEnchant` — a
+question about the enchant SCOPE, not about targeting — and never asked
+`canTarget`, unlike the modal rung (0.7.15 ZL), the removal responder
+(0.7.15 ZL) and the equip rung (0.6.3 H5). A refused cast costs the seat its
+whole decision cycle, and because the Aura stays in hand it stays the
+cheapest candidate and is re-proposed every main phase for the rest of the
+game. It is not pod-only — it reproduces at two seats; 3C widening `theirs`
+from one opponent's field to three only made a pod reach it. Do NOT widen
+`KNOWN_REJECTION_RE` in `scripts/drive-aivai.mjs` for this class of refusal:
+the validator was correct, and allowlisting it blinds the gate to the real
+Aura-branch misattribution it exists to catch. Re-run before calling a single
+failure a regression, and say which run you are quoting.
 
 **0.9.1 "Every Seat" — SHIPPED 2026-09-03. Record in
 `docs/milestones/every-seat-0901.md`.** Seat-model wave 3: every AI seat is

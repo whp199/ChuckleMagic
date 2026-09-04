@@ -239,21 +239,33 @@ as "no trigger at all for either side".
 | two-seat practice drive | GAME OVER 31 s | GAME OVER `player:life` in 49 s · 0 stalls · 0 refusals |
 | four-seat practice pod | GAME OVER, 77 s and 73 s | GAME OVER `ai3:life` in 77 s · **12/12 §11.4 criteria `[ok]`** (one run; shuffle-dependent — see the note below) · 2 seats left mid-game, 3 out at the end · 0 stalls |
 
-> **The four-seat drive is NON-DETERMINISTIC and has been observed to FAIL.**
-> It shuffles real preset decks, so its winner, its wall time and which seats
-> leave differ every run — the figures recorded here are one run, not a pin.
-> On the 0.9.2 release tree it failed once and passed once from the same
-> command: the failing run reached GAME OVER in 76 s with 0 stalls and 11 of
-> 12 criteria, and broke only on "no validator refusal but the known one",
-> twice refusing `CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's
-> "Shiny Impetus"` (the Aura branch of `aiValidation.js`, `ai2` acting at T4
-> main2). `canTarget` is seat-agnostic — it reads shroud, hexproof when the
-> sides differ, and protection from the source's colours — so the refusal is
-> either a static attributed to the wrong controller under the seat
-> transposition (a real pod bug) or the practice actor proposing a host that
-> is genuinely illegal (harmless). **It is undiagnosed, and it is the first
-> item of the next wave's prelude.** Re-run the drive before treating a single
-> failure as a regression, and record which run you are quoting.
+> **The four-seat drive is NON-DETERMINISTIC.** It shuffles real preset
+> decks, so its winner, its wall time and which seats leave differ every run —
+> the figures recorded here are one run, not a pin. It also must not be
+> parallelised: two pods driven side by side fail inside `__chuckleSeatPod`
+> with "Some card names could not be matched" (concurrent Scryfall
+> resolution, not a product defect).
+>
+> **CORRECTED AFTER THE TAG — this release's own failure was diagnosed and
+> fixed by the 0.9.2 fix pass, in `services/dummyAi.js`.** On the release tree
+> the drive broke twice on "no validator refusal but the known one", refusing
+> `CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's "Shiny
+> Impetus"` (the Aura branch of `aiValidation.js`, `ai2` acting at T4 main2).
+> This paragraph originally offered two horns and called the second
+> "(harmless)". The first horn is REFUTED — `computeStatics` is
+> seat-transposition-safe, and `computeStatics(viewFor(state, s))` serialises
+> identically to `computeStatics(state)` at every seat — and the second was
+> NOT harmless. `bestAuraHost` filtered candidate hosts by `canEnchant` alone;
+> `canEnchant` answers only "is this a legal HOST for this enchant scope?"
+> and says nothing about TARGETING, so the actor proposed a shrouded host the
+> validator was bound to refuse, and a refused cast costs the seat its whole
+> decision cycle (one spell per cycle, the activated-ability rung gated on
+> nothing having been cast) every main phase for the rest of the game. Not a
+> pod bug: it reproduces at two seats. `bestAuraHost` asks `canTarget` now,
+> and the failure is pinned in `seats-dummy-ai.test.js` at both seat counts.
+> Do NOT widen `KNOWN_REJECTION_RE` for it — the validator was right, and
+> allowlisting the refusal blinds the gate. Re-run the drive before treating a
+> single failure as a regression, and record which run you are quoting.
 
 
 Coverage is unchanged by design: the series adds seats, not card text. Every

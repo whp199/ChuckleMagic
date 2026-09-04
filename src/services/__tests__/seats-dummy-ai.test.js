@@ -31,6 +31,14 @@ const RANCOR = 'Enchant creature\nEnchanted creature gets +2/+0 and has trample.
 const pacifism = (id, owner) => card(id, owner, 'Pacifism', 'Enchantment — Aura', { manaCost: '{1}{W}', cmc: 2, rulesText: PACIFISM });
 const rancor = (id, owner) => card(id, owner, 'Rancor', 'Enchantment — Aura', { manaCost: '{G}', cmc: 1, rulesText: RANCOR });
 
+// Lightning Greaves grants SHROUD, and grants it through the STATICS layer —
+// never off the host's own printed text. Any legality question about targeting
+// the host therefore has to be asked with a statics map in hand.
+const GREAVES = 'Equipped creature has haste and shroud.\nEquip {0}';
+const greaves = (id, owner, hostId, hostName) =>
+  card(id, owner, 'Lightning Greaves', 'Artifact — Equipment',
+    { manaCost: '{1}', cmc: 1, rulesText: GREAVES, attachedTo: hostId, attachedToName: hostName });
+
 const bigPool = () => ({ W: 10, U: 10, B: 10, R: 10, G: 10, C: 10 });
 
 /** The two-seat boards the pre-step capture ran over, one per rung of the actor. */
@@ -184,6 +192,25 @@ describe('3C — in a three-opponent view the practice actor attacks the seat ch
     for (const action of main) {
       expect(validateAiAction(mainView, action).ok, JSON.stringify(action)).toBe(true);
     }
+    // 0.9.2 fix pass — and on a board where the biggest creature across the
+    // table is UNTARGETABLE. The letter of this invariant was met from the
+    // start; its purpose was not, because every board it ran over carried
+    // plain creatures, and the Aura rung is precisely the one that never
+    // asked `canTarget`. Jace holds only a walker and Chandra no creature of
+    // her own, so the 1/1 on Liliana's board is the one legal host left once
+    // the human's angel puts the Greaves on.
+    const shroudedView = viewFor(chandraAttacks({
+      currentPhase: 'main1', turnNumber: 6, hasPlayedLandThisTurn: true, landsPlayedThisTurn: 1,
+      ai3Hand: [rancor('ai3_rancor', 'ai3')],
+      ai3Battlefield: [forest('ai3_l1', 'ai3')],
+      playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')]
+    }), 'ai3');
+    const shrouded = generateDummyActions(shroudedView).actions;
+    expect(shrouded.find(a => a.type === 'CAST_SPELL'))
+      .toEqual({ type: 'CAST_SPELL', cardId: 'ai_rancor', targetCardId: 'ai2_elf' });
+    for (const action of shrouded) {
+      expect(validateAiAction(shroudedView, action).ok, JSON.stringify(action)).toBe(true);
+    }
   });
 
   it('splits its attackers when the open seats differ per creature', () => {
@@ -293,5 +320,142 @@ describe('3C — the practice actor reads every opponent\'s board', () => {
     }, { eliminated: ['ai2'] });
     const cast = generateDummyActions(viewFor(state, 'ai3')).actions.find(a => a.type === 'CAST_SPELL');
     expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_pac', targetCardId: 'player_bear' });
+  });
+});
+
+/**
+ * 0.9.2 fix pass — `bestAuraHost` proposed a host the validator was
+ * GUARANTEED to refuse.
+ *
+ * `canEnchant` answers one question only: "is this a legal HOST for this
+ * enchant scope?". It says nothing about TARGETING legality, and an Aura
+ * targets its host. The validator's Aura branch (aiValidation.js) asks
+ * `canTarget` right after `canEnchant`, so a shrouded / cross-seat-hexproof /
+ * protected creature is refused there — and the refusal costs the seat its
+ * WHOLE decision cycle: `generateDummyActions` plans one spell per cycle
+ * (`break`) and the activated-ability rung is gated on `!actions.some(a =>
+ * a.type === 'CAST_SPELL')`. The Aura stays in hand, so it stays the cheapest
+ * affordable candidate and the seat re-proposes it every main phase for the
+ * rest of the game — the same "buried card" defect 0.7.14 fixed for instants
+ * and 0.7.15 ZL fixed for the modal rung and the removal responder.
+ *
+ * The hole has been there since 0.7.0 P3 introduced `bestAuraHost`; it is NOT
+ * pod-only (the two-seat case below reproduces it with `player`/`ai` alone).
+ * 3C widened `theirs` from one opponent's field to three, which is what turned
+ * it from latent into something a four-seat drive reaches: the practice decks
+ * ship Lightning Greaves and Swiftfoot Boots.
+ *
+ * Both grants arrive through the STATICS layer, never off the creature's own
+ * printed text, which is why `canTarget` has to be handed `computeStatics`.
+ */
+describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura host', () => {
+  const podMain = (over = {}, opts) => fourSeatState({
+    activePlayer: 'ai3', priorityPlayer: 'ai3', currentPhase: 'main1', turnNumber: 6,
+    hasPlayedLandThisTurn: true, landsPlayedThisTurn: 1,
+    ai3Hand: [rancor('ai3_rancor', 'ai3')],
+    // No creature of its own: a non-detrimental Aura only reaches an
+    // opponent's board when its own board has no legal host, which is
+    // condition (2) of the flake.
+    ai3Battlefield: [forest('ai3_l1', 'ai3')],
+    ...over
+  }, opts);
+
+  const duelMain = (over = {}) => twoSeatState({
+    aiHand: [rancor('ai_rancor', 'ai')],
+    aiBattlefield: [forest('ai_l1', 'ai')],
+    stack: [], playerExile: [], turnNumber: 6, hasPlayedLandThisTurn: true, landsPlayedThisTurn: 1,
+    ...over
+  });
+
+  it('at four seats it skips a shrouded 4/4 for a targetable 2/2 on a third seat', () => {
+    const state = podMain({
+      playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')],
+      ai2Battlefield: [bears('ai2_bear', 'ai2')]
+    });
+    const view = viewFor(state, 'ai3');
+    const res = generateDummyActions(view);
+    const cast = res.actions.find(a => a.type === 'CAST_SPELL');
+    // Biggest by raw power is the angel; it is untargetable, so the bear wins.
+    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_rancor', targetCardId: 'ai2_bear' });
+    // The point of the fix: the cycle is SPENT, not wasted on a refusal.
+    for (const action of res.actions) {
+      expect(validateAiAction(view, action).ok, JSON.stringify(action)).toBe(true);
+    }
+  });
+
+  it('at four seats it HOLDS the Aura when every host on the table is untargetable', () => {
+    const state = podMain({
+      playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')]
+    });
+    const view = viewFor(state, 'ai3');
+    const res = generateDummyActions(view);
+    expect(res.actions.find(a => a.type === 'CAST_SPELL')).toBeUndefined();
+    expect(res.thoughtProcess).toContain('Holding Rancor — nothing legal to enchant.');
+    for (const action of res.actions) {
+      expect(validateAiAction(view, action).ok, JSON.stringify(action)).toBe(true);
+    }
+  });
+
+  it('at four seats a shrouded creature of its OWN is skipped too (shroud stops every targeter)', () => {
+    const state = podMain({
+      ai3Battlefield: [
+        forest('ai3_l1', 'ai3'), knight('ai3_knight', 'ai3'),
+        greaves('ai3_greaves', 'ai3', 'ai3_knight', 'Silverback Knight')
+      ],
+      ai2Battlefield: [bears('ai2_bear', 'ai2')]
+    });
+    const view = viewFor(state, 'ai3');
+    const cast = generateDummyActions(view).actions.find(a => a.type === 'CAST_SPELL');
+    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_rancor', targetCardId: 'ai2_bear' });
+    expect(validateAiAction(view, cast).ok).toBe(true);
+  });
+
+  it('at TWO seats the same board reproduces it — this was never a pod-only bug', () => {
+    const state = duelMain({
+      playerBattlefield: [
+        serra('player_serra', 'player'), bears('player_bear', 'player'),
+        greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')
+      ]
+    });
+    const res = generateDummyActions(state);
+    const cast = res.actions.find(a => a.type === 'CAST_SPELL');
+    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_rancor', targetCardId: 'player_bear' });
+    for (const action of res.actions) {
+      expect(validateAiAction(state, action).ok, JSON.stringify(action)).toBe(true);
+    }
+  });
+
+  it('at TWO seats it holds the Aura when the only creature across the table is shrouded', () => {
+    const state = duelMain({
+      playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')]
+    });
+    const res = generateDummyActions(state);
+    expect(res.actions.find(a => a.type === 'CAST_SPELL')).toBeUndefined();
+    expect(res.thoughtProcess).toContain('Holding Rancor — nothing legal to enchant.');
+  });
+
+  it('a DETRIMENTAL Aura reads the same guard from the other direction', () => {
+    // Pacifism goes at THEIRS first. The shrouded angel is skipped and the
+    // knight on a third seat takes it; with no targetable opponent creature
+    // the Aura falls back to the actor's own board rather than being refused.
+    const state = podMain({
+      ai3Hand: [pacifism('ai3_pac', 'ai3')],
+      ai3Battlefield: [plains('ai3_l1', 'ai3'), plains('ai3_l2', 'ai3'), bears('ai3_bear', 'ai3')],
+      playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')],
+      ai2Battlefield: [knight('ai2_knight', 'ai2')]
+    });
+    const view = viewFor(state, 'ai3');
+    expect(generateDummyActions(view).actions.find(a => a.type === 'CAST_SPELL'))
+      .toEqual({ type: 'CAST_SPELL', cardId: 'ai_pac', targetCardId: 'ai2_knight' });
+
+    const noneTargetable = podMain({
+      ai3Hand: [pacifism('ai3_pac', 'ai3')],
+      ai3Battlefield: [plains('ai3_l1', 'ai3'), plains('ai3_l2', 'ai3'), bears('ai3_bear', 'ai3')],
+      playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')]
+    });
+    const fallbackView = viewFor(noneTargetable, 'ai3');
+    const fallback = generateDummyActions(fallbackView).actions.find(a => a.type === 'CAST_SPELL');
+    expect(fallback).toEqual({ type: 'CAST_SPELL', cardId: 'ai_pac', targetCardId: 'ai_bear' });
+    expect(validateAiAction(fallbackView, fallback).ok).toBe(true);
   });
 });

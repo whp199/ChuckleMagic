@@ -21,7 +21,8 @@ npm test && npm run lint && npm run build
 **Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
 (81.6%); presets **427**/553 cards · **766**/1015 abilities; top-1000
 **736**/1000 cards · **1319**/1781 abilities. Suite: **4652 + 1 expected
-fail, 291 files** — but see the cache note below. Lint: 0 errors, 2 standing
+fail, 291 files** on the tag tree, **4658 + 1** after the 0.9.2 fix pass
+below added six — but see the cache note below. Lint: 0 errors, 2 standing
 warnings (`Tabletop.jsx:843` and `:1560`). `npx vite build` clean. **Measured
 on the 0.9.2 tag tree `462dad1` by the tag-readiness pass, not recalled**, and
 all three coverage corpora diffed 0 regressions / 0 gains against the wave-4
@@ -63,21 +64,46 @@ game: the token mint never went through the battlefield-entry funnel, so a
 token copy of Roaming Throne was never asked which creature type it is — and
 four more entry duties a token silently skipped went with it (`stampEntering`
 is now the one chain both paths call). 
-**The four-seat drive is NON-DETERMINISTIC and has been observed to FAIL.**
-It shuffles real preset decks, so its winner, its wall time and which seats
-leave differ every run — the figures recorded here are one run, not a pin.
-On the 0.9.2 release tree it failed once and passed once from the same
-command: the failing run reached GAME OVER in 76 s with 0 stalls and 11 of
-12 criteria, and broke only on "no validator refusal but the known one",
-twice refusing `CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's
-"Shiny Impetus"` (the Aura branch of `aiValidation.js`, `ai2` acting at T4
-main2). `canTarget` is seat-agnostic — it reads shroud, hexproof when the
-sides differ, and protection from the source's colours — so the refusal is
-either a static attributed to the wrong controller under the seat
-transposition (a real pod bug) or the practice actor proposing a host that
-is genuinely illegal (harmless). **It is undiagnosed, and it is the first
-item of the next wave's prelude.** Re-run the drive before treating a single
-failure as a regression, and record which run you are quoting.
+**The four-seat drive is NON-DETERMINISTIC.** It shuffles real preset decks,
+so its winner, its wall time and which seats leave differ every run — the
+figures recorded here are one run, not a pin. Do NOT parallelise it: two pods
+driven side by side fail inside `__chuckleSeatPod` with "Some card names
+could not be matched", which is concurrent Scryfall resolution losing, not a
+product defect. Serialised, nine consecutive runs passed 9/9.
+
+**The failure this paragraph used to call undiagnosed is DIAGNOSED AND
+FIXED** — the 0.9.2 fix pass, in `services/dummyAi.js`. On the 0.9.2 release
+tree the drive broke twice on "no validator refusal but the known one",
+refusing `CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's "Shiny
+Impetus"` (the Aura branch of `aiValidation.js`, `ai2` acting at T4 main2).
+Two horns were offered and the second was labelled "(harmless)". **The first
+horn is refuted and the second was not harmless.** `computeStatics` is
+seat-transposition-safe: it scopes every anthem to its own seat's field and
+writes an attach grant onto the HOST's record keyed by `instanceId`, which
+`swapSeats` never rewrites — `computeStatics(viewFor(state, s))` serialises
+identically to `computeStatics(state)` at every seat. The cause was
+`bestAuraHost`, which filtered candidate hosts by `canEnchant` alone.
+`canEnchant` answers "is this a legal HOST for this enchant scope?" and says
+nothing about TARGETING, so the actor proposed a shrouded host the validator
+was guaranteed to refuse — and a refused cast costs the seat its WHOLE
+decision cycle, because one spell is planned per cycle and the
+activated-ability rung is gated on nothing having been cast. The Aura stayed
+in hand, stayed the cheapest affordable candidate, and was re-proposed every
+main phase for the rest of the game: the "buried card" defect 0.7.14 fixed
+for instants and 0.7.15 ZL fixed for the modal rung and the removal
+responder. It was never pod-only — it reproduces with `player`/`ai` alone,
+and 3C widening `theirs` from one opponent's field to three is only what made
+a pod reach it. `bestAuraHost` asks `canTarget` now, and
+`seats-dummy-ai.test.js` pins it at two seats and at four.
+
+**Do NOT widen `KNOWN_REJECTION_RE` in `scripts/drive-aivai.mjs` for this.**
+The validator was working correctly; allowlisting the refusal would blind the
+gate to the genuine Aura-branch misattribution it exists to catch. "Roughly
+one run in two" was never the rate either — it was two observations, and the
+nine-run sweep above was taken on the UNFIXED tree. That is exactly why this
+had to be pinned at the unit level rather than chased through the gate.
+Re-run the drive before treating a single failure as a regression, and record
+which run you are quoting.
 
 **The four-seat drive is a GATE from
 this release on** and passed twice at the merge (65 s and 67 s, every §11.4
