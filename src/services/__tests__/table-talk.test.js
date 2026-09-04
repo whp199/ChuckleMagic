@@ -68,6 +68,47 @@ describe('4C — the addressee resolver picks at most one seat', () => {
     expect(resolveAddressee(POD, 'That was a jaceless play.', { speaker: 'ai2', nextSeat: 'ai3' })).toBe('ai3');
   });
 
+  // FIX ROUND 1. `seatShortOf` calls the human's chair "Player", so an
+  // unqualified match on it made the commonest noun in a Magic sentence name
+  // the human — and because naming is the FIRST rung it beat both the hurt
+  // seat and the seat whose turn is next. In a pod that misrouted most talk
+  // ABOUT the board to the one seat nobody had addressed.
+  it('a name that is an ordinary word only names a seat with the @ sigil', () => {
+    expect(resolveAddressee(POD, 'Any player would have blocked that.', {
+      speaker: 'ai', hurt: 'ai2', nextSeat: 'ai3'
+    })).toBe('ai2');
+    expect(resolveAddressee(POD, 'That player is dead on board.', { speaker: 'ai', nextSeat: 'ai3' })).toBe('ai3');
+    // The sigil still addresses the human, and so does a real name.
+    expect(resolveAddressee(POD, '@Player, your move.', { speaker: 'ai', hurt: 'ai2' })).toBe('player');
+    expect(resolveAddressee(
+      [{ seat: 'player', short: 'Nissa' }, { seat: 'ai', short: 'Jace' }, { seat: 'ai2', short: 'Liliana' }],
+      'Nissa is the threat here.', { speaker: 'ai', hurt: 'ai2' }
+    )).toBe('player');
+    // Two seats: the one other seat answers whatever the sigil rule does.
+    expect(resolveAddressee(DUEL, 'Any player would have blocked that.', { speaker: 'ai' })).toBe('player');
+    expect(resolveAddressee(DUEL, '@Player, your move.', { speaker: 'ai' })).toBe('player');
+  });
+
+  // FIX ROUND 1. Taking only the FIRST name abandoned the whole naming rung
+  // when that name was the speaker's own — a line that names someone else went
+  // to whoever happened to be hurt instead.
+  it('when the first name named is ineligible the NEXT name in the line wins', () => {
+    expect(resolveAddressee(POD, 'Chandra does not fold - ask Liliana.', {
+      speaker: 'ai3', hurt: 'player', nextSeat: 'player'
+    })).toBe('ai2');
+    // Ineligible for the other reasons too: gone, and already spoken for.
+    expect(resolveAddressee(POD, 'Liliana or Chandra, one of you has an answer.', {
+      speaker: 'ai', eliminated: ['ai2']
+    })).toBe('ai3');
+    expect(resolveAddressee(POD, 'Liliana or Chandra, one of you has an answer.', {
+      speaker: 'ai', repliedThisTurn: ['ai2']
+    })).toBe('ai3');
+    // Every name in the line ineligible → the rung falls through as before.
+    expect(resolveAddressee(POD, 'Jace and Liliana have both talked enough.', {
+      speaker: 'ai', repliedThisTurn: ['ai2'], nextSeat: 'ai3'
+    })).toBe('ai3');
+  });
+
   it('else the seat the play HURT, else the seat whose turn is next', () => {
     expect(resolveAddressee(POD, 'that had to happen', { speaker: 'ai', hurt: 'player', nextSeat: 'ai2' })).toBe('player');
     expect(resolveAddressee(POD, 'that had to happen', { speaker: 'ai', nextSeat: 'ai2' })).toBe('ai2');
@@ -145,6 +186,23 @@ describe('4C — the table cap and the cooldown', () => {
     record = noteTalkLine(record, { turn: 7, now: 0 });
     record = noteTalkLine(record, { turn: 7, now: 1 });
     expect(talkAllowance(record, { turn: 7, now: 2, ...pod }).reason).toBe('cap');
+  });
+
+  // FIX ROUND 1. `Number(null)` is 0 — finite and ≤ 2 — so an explicit but
+  // unknown table size used to read as "a duel" and switch BOTH caps off,
+  // which is strictly more permissive than the absent key. An unknown size
+  // must get the rules, not the exemption from them.
+  it('an unknown table size keeps the caps rather than reading as a duel', () => {
+    const spent = noteTalkLine(emptyTalkRecord(), { turn: 9, now: 0 });
+    for (const liveSeats of [null, undefined, NaN, 0, [], 'four']) {
+      expect(talkAllowance(spent, { turn: 9, now: 1, liveSeats }), String(liveSeats))
+        .toMatchObject({ ok: false, reason: 'cooldown' });
+    }
+    // A real duel is still exempt, however it is spelled.
+    for (const liveSeats of [2, ['player', 'ai']]) {
+      expect(talkAllowance(spent, { turn: 9, now: 1, liveSeats }), String(liveSeats))
+        .toMatchObject({ ok: true, reason: null });
+    }
   });
 
   it('the record is never mutated and a turn change zeroes only the count', () => {

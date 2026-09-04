@@ -93,11 +93,22 @@ export const TRANSITION_KINDS = Object.freeze(Object.keys(DELAYS).filter(k => !F
 /** A stored or configured speed, normalised; anything unknown is 'normal'. */
 export const normalizeSpeed = (stored) => (SPEEDS.includes(stored) ? stored : 'normal');
 
-/** `liveSeats` may be the count or the array `engine/seats.liveSeats` returns. */
-const seatCount = (liveSeats) => {
-  if (Array.isArray(liveSeats)) return liveSeats.length;
+/**
+ * `liveSeats` as a positive count, or NULL when the caller did not actually
+ * say. `liveSeats` may be the count or the array `engine/seats.liveSeats`
+ * returns.
+ *
+ * The null matters: `Number(null)` is 0, which is finite and ≤ 2, so a caller
+ * that passes an explicit `null`/`undefined`/`NaN`/`0`/`[]` would otherwise
+ * read as "a duel" — the one answer that switches every pod rule off. An
+ * unknown size is not a duel; it is unknown, and each caller picks its own
+ * SAFE default for it (`speedFor` below keeps today's numbers; `tableTalk`'s
+ * `talkAllowance` keeps the caps). Exported so there is one parser for both.
+ */
+export const seatCountOf = (liveSeats) => {
+  if (Array.isArray(liveSeats)) return liveSeats.length > 0 ? liveSeats.length : null;
   const n = Number(liveSeats);
-  return Number.isFinite(n) ? n : 2;
+  return Number.isFinite(n) && n > 0 ? n : null;
 };
 
 /**
@@ -116,12 +127,13 @@ const seatCount = (liveSeats) => {
  * A chosen speed FASTER than 'brisk' always wins: 'instant' means instant.
  * The default `involvesHuman: true` is the conservative one — a caller that
  * has not worked out whether the human is in this transition gets today's
- * numbers rather than a surprise.
+ * numbers rather than a surprise, and an UNKNOWN table size is read as two
+ * seats for the same reason: nothing speeds up on a guess.
  */
 export const speedFor = ({ speed, involvesHuman = true, liveSeats = 2 } = {}) => {
   const chosen = normalizeSpeed(speed);
   if (involvesHuman) return chosen;
-  if (seatCount(liveSeats) <= 2) return chosen;
+  if ((seatCountOf(liveSeats) ?? 2) <= 2) return chosen;
   return SPEED_RANK[chosen] >= SPEED_RANK.brisk ? chosen : 'brisk';
 };
 

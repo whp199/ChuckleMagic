@@ -21,7 +21,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DELAYS, TRANSITION_KINDS, INSTANT_MS, BRISK_FACTOR, SPEEDS,
-  normalizeSpeed, speedFor, delayFor
+  normalizeSpeed, speedFor, delayFor, seatCountOf
 } from '../pacing';
 import { TABLE_DELAYS, delayForSpeed, tableSpeedOf } from '../tableSeats';
 
@@ -141,6 +141,21 @@ describe('4C — whom the transition involves decides the speed', () => {
     expect(speedFor({ speed: 'normal', involvesHuman: false, liveSeats: ['player', 'ai', 'ai2'] })).toBe('brisk');
     expect(speedFor({ speed: 'normal', involvesHuman: false, liveSeats: ['player', 'ai'] })).toBe('normal');
     expect(speedFor({ speed: 'normal', involvesHuman: false, liveSeats: undefined })).toBe('normal');
+  });
+
+  // FIX ROUND 1. `seatCountOf` is the one parser both this module and
+  // `tableTalk` read, so it says "I do not know" rather than guessing: a bare
+  // `Number(null)` is 0 — finite and ≤ 2 — which would silently mean "duel".
+  // Here an unknown size keeps today's numbers (nothing speeds up on a guess);
+  // `tableTalk` reads the same null as a pod and keeps its caps.
+  it('an unknown table size is unknown, and nothing speeds up on a guess', () => {
+    for (const liveSeats of [null, NaN, 0, [], 'four']) {
+      expect(seatCountOf(liveSeats), String(liveSeats)).toBeNull();
+      expect(speedFor({ speed: 'normal', involvesHuman: false, liveSeats }), String(liveSeats)).toBe('normal');
+      expect(delayFor('action', { speed: 'normal', involvesHuman: false, liveSeats }), String(liveSeats)).toBe(1200);
+    }
+    expect(seatCountOf(4)).toBe(4);
+    expect(seatCountOf(['player', 'ai', 'ai2'])).toBe(3);
   });
 
   it('the default is the conservative one: a caller that has not worked out the flag gets today\'s numbers', () => {

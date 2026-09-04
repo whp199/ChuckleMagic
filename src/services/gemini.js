@@ -226,14 +226,18 @@ export const compileGameStatePrompt = (gameState, personality) => {
   // id would put a whole seat's board out of reach of every removal spell the
   // model holds, which is a rules change rather than a budget, and the type
   // line stays for the same reason — "destroy target creature" has to be able
-  // to tell a creature from an enchantment.
+  // to tell a creature from an enchantment. `attachedToName` stays for the
+  // 0.7.3 S3 reason the full formatter above cites: an Aura or Equipment whose
+  // host is invisible reads "enchanted creature" as guesswork, and the seven
+  // characters it costs are not a budget.
   const formatZoneBrief = (cards) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       const eff = getStats(c, boardStatics?.get?.(c.instanceId));
       const pt = (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined)
         ? '' : ` — ${eff.power}/${eff.toughness}`;
-      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${c.typeLine}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}`;
+      const host = c.attachedToName ? ` (attached to "${c.attachedToName}")` : '';
+      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${c.typeLine}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}${host}`;
     }).join('\n');
   };
 

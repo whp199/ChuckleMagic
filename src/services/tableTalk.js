@@ -21,7 +21,7 @@
 // cooldown can bind (there is only ever one reactive line per turn to cap).
 // Every rule below that could silence a two-seat table says so explicitly.
 
-import { delayFor } from './pacing';
+import { delayFor, seatCountOf } from './pacing';
 
 /**
  * Reactive lines per turn, table-wide, BEYOND the acting seat's own play
@@ -61,14 +61,21 @@ const recordFor = (record, turn) => {
  * seat's single reply per turn, which the per-seat rule already limits, and
  * capping it further would silence a two-player game that has talked since
  * 0.2.2.
+ *
+ * That exemption is the one dangerous answer in this module, so an UNKNOWN
+ * table size never gets it: `seatCountOf` returns null for `null`, `NaN`, `0`
+ * and `[]` (a bare `Number(null)` would be 0 — finite, ≤ 2, and therefore
+ * "duel"), and null falls back to the POD default, where both caps bind. A
+ * caller that has not worked out the table size gets the rules this module
+ * exists for, not the exemption from them.
  */
 export const talkAllowance = (record, {
   turn = null, now = 0, liveSeats = 4,
   cap = TABLE_LINE_CAP, cooldownMs = REPLY_COOLDOWN_MS
 } = {}) => {
-  const seats = Array.isArray(liveSeats) ? liveSeats.length : Number(liveSeats);
+  const seats = seatCountOf(liveSeats) ?? 4;
   const r = recordFor(record, turn);
-  if (Number.isFinite(seats) && seats <= 2) return { ok: true, reason: null, linesThisTurn: r.linesThisTurn };
+  if (seats <= 2) return { ok: true, reason: null, linesThisTurn: r.linesThisTurn };
   if (r.linesThisTurn >= cap) return { ok: false, reason: 'cap', linesThisTurn: r.linesThisTurn };
   if (r.lastLineAt !== null && now - r.lastLineAt < cooldownMs) {
     return { ok: false, reason: 'cooldown', linesThisTurn: r.linesThisTurn };
@@ -91,24 +98,47 @@ const normalizeTable = (table) => (Array.isArray(table) ? table : [])
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * The seat whose persona is NAMED in the line — `@Jace`, or just "Jace" as a
- * word. The FIRST name mentioned wins (a line that answers Jace and mentions
- * Liliana in passing is addressed to Jace); a tie at the same index goes to
- * the longer name, so a persona called "Jace" never steals a line meant for a
- * custom "Jace Beleren".
+ * Seat names that are also ordinary English words, and so name a seat ONLY
+ * with the explicit `@` sigil.
+ *
+ * `seatShortOf` (gemini.js) calls the human's chair "Player" — an unqualified
+ * match on it turns "Any player would have blocked that" into a line addressed
+ * to the human. The naming rung is the FIRST rung, ahead of both the hurt seat
+ * and the seat whose turn is next, so in a pod most cross-talk ABOUT the board
+ * would be misrouted to the one seat nobody was talking to. `@Player` still
+ * addresses the human, and a human seat that has been given a real name
+ * matches on that name like any persona. `AI` is here for the same reason
+ * (`labelFor` hands an un-personified seat "AI"/"AI2", and "the AI" is how
+ * every persona's canned banter refers to an opponent), and `Table` because
+ * `@Table` is 5A's address chip for "anyone", never a seat.
  */
-const namedSeat = (seats, line) => {
+const SIGIL_ONLY_NAMES = new Set(['player', 'ai', 'table', 'opponent', 'you', 'everyone']);
+
+/**
+ * Every seat whose persona is NAMED in the line — `@Jace`, or just "Jace" as a
+ * word — in the order they are mentioned, EARLIEST FIRST. A tie at the same
+ * index goes to the longer name, so a persona called "Jace" never steals a
+ * line meant for a custom "Jace Beleren".
+ *
+ * A list rather than one seat, because the first name mentioned is often the
+ * speaker's own ("Chandra does not fold — ask Liliana"): taking only the first
+ * would hand the rung a seat that `resolveAddressee` must reject and abandon
+ * the naming rule altogether, sending a line that names someone to whoever
+ * happened to be hurt. The caller takes the first ELIGIBLE name instead.
+ */
+const namedSeats = (seats, line) => {
   const text = String(line || '');
-  if (!text) return null;
-  let best = null;
+  if (!text) return [];
+  const hits = [];
   for (const { seat, short } of seats) {
     const name = String(short || '').trim();
     if (!name) continue;
-    const at = text.search(new RegExp(`(?:^|[^\\w])@?${escapeRe(name)}\\b`, 'i'));
+    const sigil = SIGIL_ONLY_NAMES.has(name.toLowerCase()) ? '@' : '@?';
+    const at = text.search(new RegExp(`(?:^|[^\\w])${sigil}${escapeRe(name)}\\b`, 'i'));
     if (at < 0) continue;
-    if (!best || at < best.at || (at === best.at && name.length > best.len)) best = { seat, at, len: name.length };
+    hits.push({ seat, at, len: name.length });
   }
-  return best?.seat || null;
+  return hits.sort((a, b) => a.at - b.at || b.len - a.len).map(hit => hit.seat);
 };
 
 /**
@@ -117,11 +147,12 @@ const namedSeat = (seats, line) => {
  *
  * `table` is every seat at the table as `{ seat, short }` in TURN ORDER (a
  * bare seat-id array is accepted when no name matching is wanted). The
- * candidates are tried in order: the persona named in the text; the seat the
- * accompanying play HURT (attacked or targeted this turn); the seat whose turn
- * is NEXT; and finally round-robin — the first eligible seat after the speaker
- * in turn order, which is what makes a human's `@Table` message always get
- * exactly one answer.
+ * candidates are tried in order: the personas named in the text, earliest
+ * mention first (a name that is a common word — "Player" — counts only with
+ * the `@` sigil); the seat the accompanying play HURT (attacked or targeted
+ * this turn); the seat whose turn is NEXT; and finally round-robin — the first
+ * eligible seat after the speaker in turn order, which is what makes a human's
+ * `@Table` message always get exactly one answer.
  *
  * Never the speaker. Never a seat that has left the game. Never a seat that
  * already replied this turn (the per-seat rate limit — 0.8.0's rule, now
@@ -146,7 +177,7 @@ export const resolveAddressee = (table, line, {
   const eligible = (seat) => !!seat && live.some(s => s.seat === seat) &&
     seat !== speaker && !replied.has(seat) && (soloTable || seat !== acting);
 
-  for (const candidate of [namedSeat(live, line), hurt, nextSeat]) {
+  for (const candidate of [...namedSeats(live, line), hurt, nextSeat]) {
     if (eligible(candidate)) return candidate;
   }
   // Round-robin: walk the turn order from the seat after the speaker. A
@@ -179,6 +210,11 @@ export const resolveAddressee = (table, line, {
  * - `lowLife` — `lowSeat`, `dealtBy`, `lifeBySeat`: the seat that dealt the
  *   damage; failing that (the human dropped itself, or the dealer has left)
  *   the HEALTHIEST seat, which is the one with the standing to gloat.
+ *
+ * `'eliminated'` is DELIBERATELY not one of them, and is not an omission: a
+ * parting line (§10.4 item 5) has exactly one possible speaker — the seat that
+ * just left — so there is no witness to choose. The caller reads that seat's
+ * own `taunts.eliminated` (see `opponents.js`) instead of asking here.
  */
 export const witnessFor = (eventKind, facts = {}) => {
   const gone = new Set(facts.eliminated || []);
@@ -209,6 +245,8 @@ export const witnessFor = (eventKind, facts = {}) => {
     return others.reduce((best, seat) => ((Number(life[seat]) || 0) > (Number(life[best]) || 0) ? seat : best), others[0]);
   }
 
+  // Every other kind — 'eliminated' included, for the reason above — has no
+  // witness rule, and silence is the answer rather than a guessed speaker.
   return null;
 };
 

@@ -169,6 +169,38 @@ describe('4C — the actor prompt\'s board budget (§8.2)', () => {
     expect(prompt.slice(prompt.indexOf('-- PLAYER BATTLEFIELD (Opponent) --'))).toContain('Rules: Flying, vigilance, trample.');
   });
 
+  // FIX ROUND 1. A summary drops ORACLE TEXT; it must not drop the attachment.
+  // 0.7.3 S3 is the recorded failure: a host-referencing clause ("enchanted
+  // creature") resolves by guesswork when the LLM cannot see what the Aura is
+  // on, which is how Endless Evil copied the wrong creature. The full
+  // formatter has carried `attachedToName` since; the brief one now does too,
+  // and the seven characters it costs are not a budget.
+  const auraOn = (seat, host) => card(`${seat}_aura`, seat, 'Kenrith\'s Transformation', 'Enchantment — Aura', {
+    manaCost: '{1}{G}', cmc: 2, rulesText: 'Enchant creature\nEnchanted creature loses all abilities and is a green Elk with base power and toughness 3/3.',
+    attachedTo: `${seat}_p0`, attachedToName: host
+  });
+
+  it('a SUMMARISED Aura still says which permanent it is attached to', () => {
+    const state = bigPod();
+    const section = sectionFor(compileGameStatePrompt({
+      ...state, ai2Battlefield: [...state.ai2Battlefield, auraOn('ai2', 'Thornwood Sovereign 0')]
+    }, 'jace'), 'liliana');
+    expect(section).toContain('SUMMARISED');
+    expect(section).not.toContain('Rules:');                       // the oracle text IS dropped
+    expect(section).toContain('(attached to "Thornwood Sovereign 0")');
+  });
+
+  it('and the two-seat full formatter still prints it exactly as it did', () => {
+    const huge = twoSeatState({
+      aiBattlefield: fatBoard('ai', 60),
+      playerBattlefield: [...fatBoard('player', 60), auraOn('player', 'Thornwood Sovereign 0')],
+      aiCommandZone: { commander: null, taxCount: 0, inZone: false }
+    });
+    const prompt = compileGameStatePrompt(huge, 'jace');
+    expect(prompt).not.toContain('SUMMARISED');
+    expect(prompt).toContain('(attached to "Thornwood Sovereign 0")');
+  });
+
   it('the two-seat actor prompt is byte-identical to 3C\'s captured snapshot', () => {
     expect(compileGameStatePrompt(twoSeatState(), 'jace')).toBe(readFileSync(SNAP('actor-ai-active'), 'utf8'));
   });
