@@ -119,6 +119,15 @@ export const aimSeats = (spec, effects, controller, state = null) => {
  * The battlefields to consider, best first — the two-seat preference (the
  * one opponent is the other side of the pair). Kept for its pins and its
  * state-less callers; `aimSeats` is the same answer over a table.
+ *
+ * Wave-4 note (the verifier's PROBLEM 4, recorded rather than changed): with
+ * NO state, `opponentsOf(null, seat)` reads an unknown anchor as "every live
+ * seat of the default order", so a state-less call for a controller that is
+ * neither `player` nor `ai` — `aimOrder(null, HARM, 'ai2')` — answers
+ * `['player', 'ai', 'ai2']` where 0.9.0 answered `['player', 'ai2']`. The one
+ * production consumer of this module (`dummyAi.js`) always passes `'ai'` and
+ * a real view, so nothing reads the changed answer; a state-less caller for a
+ * pod seat should pass the state and use `aimSeats`.
  */
 export const aimOrder = (spec, effects, controller) => aimSeats(spec, effects, controller, null);
 

@@ -3624,7 +3624,9 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
 // and the applier's `CHOOSE_PLAYER` resumer state, and the wave-4 verifier's
 // find is that it alone still policy-picked. Two or more live candidates
 // RE-PARK the human's request over the live list, the sole one is taken with
-// a line, none creates nothing. An AI payer (a pod seat, the human chair
+// a line, none creates nothing. A PAYER that has itself left the game
+// (wave-4) creates nothing and is not asked again — its rider ceased to exist
+// with it (CR 800.4a). An AI payer (a pod seat, the human chair
 // AI-played) decides by policy as it always did — its answer never came
 // from a surface that could go stale.
 const ORCHARD_KEY = 'orchardSpirit';
@@ -3640,6 +3642,18 @@ registerResumer(ORCHARD_KEY, (request, ctx) => ({
     let next = state;
     if (!chosen) {
       const why = staleAnswerReason(state, answered);
+      // Wave-4 fix (verifier PROBLEM 1) — the PAYER has left the game. The
+      // rider is an ability of a seat no longer at the table (CR 800.4a: its
+      // abilities cease to exist with it), so no opponent is chosen for it
+      // and no token is created — and, above all, the departed seat is not
+      // asked to choose again. `seatIsHuman` reads the seat's KIND and never
+      // its `eliminated` stamp, so the re-park below used to fire for a
+      // corpse. DECLARED pod-only behaviour change: before this fix the
+      // Spirit was created for `chooseOpponent`'s pick when the payer left
+      // mid-choice; now nothing is created and the log says why.
+      if (!liveSeats(state).includes(controller)) {
+        return withLine(state, `[Mana] "${name}": ${labelFor(controller)} has left the game — no opponent is chosen; nothing is created.`);
+      }
       if (among.length === 0) return withLine(state, `[Mana] "${name}": ${why} — no opponent is left to create the token; nothing is created.`);
       if (among.length > 1 && seatIsHuman(state, controller)) {
         return { ...withLine(state, `[Mana] "${name}": ${why} — ${labelFor(controller)} chooses again.`), pendingPlayerChoice: { ...request, among } };
@@ -3669,7 +3683,10 @@ registerResumer(ORCHARD_KEY, (request, ctx) => ({
 // a seat that left while the choice was open is not honoured — the sole
 // live candidate is taken, two or more RE-PARK the human's request over the
 // live list (the same request, `rest` and all; never the policy for the
-// human's choice), none applies `rest` alone with a line.
+// human's choice), none applies `rest` alone with a line. A CHOOSER that has
+// itself left the game (wave-4) is never asked again: nobody chooses, the
+// atom declines, and `rest` — the tail of a batch whose spell has already
+// resolved — still applies.
 registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
   decide: () => null,
   settle: (state, answers, meta) => {
@@ -3686,6 +3703,19 @@ registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
       const name = request?.sourceCardName || 'An effect';
       // Wave-4 fix — liveness, not candidacy (see `staleAnswerReason`).
       const why = staleAnswerReason(state, answered);
+      // Wave-4 fix (verifier PROBLEMS 1 and 2) — the CHOOSER has left the
+      // game. It is not asked again (`seatIsHuman` reads the seat's kind, not
+      // its `eliminated` stamp, so the re-park below used to fire for a
+      // corpse and `settleDepartedSeat`'s second sweep then nulled the slot,
+      // taking `payload.rest` with it and losing every mutation after the
+      // choice in silence). The atom declines — nobody chose — and the REST
+      // of the batch still applies: those mutations belong to a spell that
+      // already resolved, and CR 800.4a removes objects and things on the
+      // stack, not the effects of a resolution that has happened.
+      if (!liveSeats(state).includes(controller)) {
+        const tail = rest.length > 0 ? ' the rest of the effect still applies.' : ' the effect does nothing.';
+        return applyRest(withLine(state, `[Request] "${name}": ${labelFor(controller)} has left the game — no player is chosen;${tail}`));
+      }
       if (among.length === 0) return applyRest(withLine(state, `"${name}": ${why} — there is no legal player to choose; the effect does nothing.`));
       if (among.length > 1 && seatIsHuman(state, controller)) {
         return { ...withLine(state, `[Request] "${name}": ${why} — ${labelFor(controller)} chooses again.`), pendingPlayerChoice: { ...request, among } };

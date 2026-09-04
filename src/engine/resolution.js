@@ -74,7 +74,7 @@ import { ownerOf } from './ownership';
 // marked `// 3E` and `// 4B` are the one-opponent collapse kept ON PURPOSE
 // until those steps replace them with a set, a choice, or the defender.
 import {
-  seatsOf, liveSeats, seatIsHuman, seatIsAi, zoneKey, allOf, findPermanent, seatOfPermanent,
+  seatsOf, liveSeats, isEliminated, seatIsHuman, seatIsAi, zoneKey, allOf, findPermanent, seatOfPermanent,
   labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId, staleAnswerReason
 } from './seats';
 import { computeStatics } from './statics';
@@ -419,6 +419,15 @@ const chosenSeatFor = (state, item, controller, { purpose, among, sourceCardName
   }
   if (openChoiceIsFor(state, item)) return { state };
   const live = liveSeats(state);
+  // Wave-4 fix (§0.4 R14) — the CHOOSER's own liveness, not only the chosen
+  // seat's. A human controller that has left the game was still handed the
+  // request: `seatIsHuman` reads the seat's KIND and never its `eliminated`
+  // stamp, so the park below re-opened a question for a seat no longer at the
+  // table (the wave-4 verifier's PROBLEM 1). Nobody who has left makes a
+  // choice; the rung declines with the line, exactly as it does for a stamped
+  // seat that left. An unknown controller (a probe state, a fixture with no
+  // seat id) is left alone — it reads as today.
+  if (isSeatId(controller) && !live.includes(controller)) return { refused: `${labelFor(controller)} has left the game` };
   const candidates = [...new Set(among)].filter(s => live.includes(s));
   if (candidates.length === 0) return { refused: 'there is no legal player to choose' };
   if (candidates.length === 1) return { seat: candidates[0] };
@@ -485,14 +494,29 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
     // The candidates are read LIVE at answer time (§0.4 R14): a seat that
     // left while the choice was open is no longer one, so an answer naming
     // it — a surface that still listed it, a stale slot — is not honoured.
-    // The choice is then made again by the rung itself on re-entry: the
-    // sole live candidate is taken, two or more re-park the human's
-    // request over the live list, none refuses through the rung's own arm.
-    // Never the policy for the human's choice.
+    // The choice is then made again over the live list: the sole live
+    // candidate is taken by the rung on re-entry, two or more re-park the
+    // human's request HERE (wave-4 — a re-resolution would ask a second time
+    // in the log), none refuses through the rung's own arm. Never the policy
+    // for the human's choice, and never a question for a chooser that has
+    // itself left the game.
     const live = liveSeats(state);
     const among = (Array.isArray(request.among) ? request.among : []).filter(s => live.includes(s));
     const answered = asSeat(answers.find(a => a?.seat === request.audience)?.answer, null);
-    const chosen = answered && among.includes(answered) ? answered : (among.length === 1 ? among[0] : null);
+    const controller = asSeat(request?.controller, 'player');
+    // Wave-4 fix (verifier PROBLEM 1) — the seat that must CHOOSE has itself
+    // left the game. `dropRequestsFor`'s addressee arm settles a parked walk
+    // with no answers, and this arm used to read that as "the human answered
+    // nothing" and re-open the question for a seat no longer at the table.
+    // Nobody who has left chooses: the item resolves unstamped and the rung
+    // refuses through `chosenSeatFor`'s controller-liveness arm. In the
+    // elimination sweep this is unreachable — CR 800.4a clause 1 takes the
+    // departed seat's spells off the stack before clause 7 settles its
+    // requests, so `idx < 0` above fires — but `dropRequestsFor` is a public
+    // entry point and used to walk straight back into a re-park for a corpse.
+    const chooserLeft = !live.includes(controller);
+    const chosen = chooserLeft ? null
+      : answered && among.includes(answered) ? answered : (among.length === 1 ? among[0] : null);
     const stamp = request?.payload?.stamp || 'chosenSeat';
     const item = chosen ? { ...state.stack[idx], [stamp]: chosen } : state.stack[idx];
     let stamped = chosen ? { ...state, stack: state.stack.map((s, i) => (i === idx ? item : s)) } : state;
@@ -501,10 +525,24 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
       // an answer naming a live seat that was never among the candidates
       // (a direct `resumeRequest` from the harness or a test — Tabletop's
       // `handlePlayerChoice` clamps to `among`) is not a departure.
-      const why = staleAnswerReason(state, answered);
-      const then = among.length === 0 ? 'no player is left to choose'
-        : among.length === 1 ? `${labelFor(among[0])} is the only player left` : 'the choice is open again';
+      const why = chooserLeft ? `${labelFor(controller)} has left the game` : staleAnswerReason(state, answered);
+      const then = chooserLeft ? 'the choice is not made'
+        : among.length === 0 ? 'no player is left to choose'
+          : among.length === 1 ? `${labelFor(among[0])} is the only player left` : 'the choice is open again';
       stamped = withLine(stamped, `[Request] "${name}": ${why} — ${then}.`);
+      // Wave-4 fix (verifier PROBLEM 6) — the human is re-parked HERE rather
+      // than by a re-resolution that re-enters `chosenSeatFor` and appends a
+      // SECOND `"…": PLAYER chooses a player.` line for the one open
+      // question. The three stale-answer arms now park identically and one
+      // round of the loop adds exactly one line. `among` is the request's own
+      // list pruned to the live seats — the same set the rung recomputes,
+      // since no seat ever becomes live again — and the request keeps its
+      // `payload.itemId`/`stamp`, so the re-entry after the next answer is
+      // the one it always was. An AI controller falls through to the
+      // re-resolution, where the policy picks.
+      if (!chosen && !chooserLeft && among.length > 1 && seatIsHuman(state, controller)) {
+        return { ...stamped, pendingPlayerChoice: { ...request, among } };
+      }
     }
     const result = resolveScriptedItem(stamped, item, ctx || {});
     if (result.handled && result.state) return result.state;
@@ -4352,7 +4390,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // stamp and defaults to the sole opponent — at two players nothing is
     // asked and nothing is decided here.
     let auraItem = item;
-    if (isAura(card) && enchantScope(card) === 'player' && !isSeatId(item.attachedToPlayer) && inPod(state, controller)) {
+    let auraRefused = null;
+    // Wave-4 fix (verifier PROBLEM 3, §0.4 R14) — the STAMPED seat's liveness
+    // is read too. 3B stamps `attachedToPlayer` at CAST time (aiExecutor's
+    // `chooseOpponent`), so the seat can leave while the Aura is still on the
+    // stack; the guard here used to be `!isSeatId(item.attachedToPlayer)`, so
+    // a stamped seat never reached `chosenSeatFor` and its liveness was never
+    // read. `elimination.js` already unstamps a Curse ALREADY on the
+    // battlefield when its player leaves — this is the stack half of the same
+    // rule. Reading it costs nothing at two seats: a stamp is only checked
+    // when the named seat is eliminated, which at N=2 is game over.
+    const stampedPlayer = asSeat(item.attachedToPlayer, null);
+    if (isAura(card) && enchantScope(card) === 'player'
+      && (stampedPlayer ? isEliminated(state, stampedPlayer) : inPod(state, controller))) {
       const among = enchantAudience(card) === 'opponent'
         ? opponentsOf(state, controller)
         : [controller, ...opponentsOf(state, controller)];
@@ -4362,6 +4412,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       });
       if (curse.state) return { handled: true, state: curse.state };
       if (curse.seat) auraItem = { ...item, attachedToPlayer: curse.seat };
+      // The third result was dropped on the floor and the Aura fell through to
+      // the default attach. It enters enchanting nobody instead:
+      // `attachAuraOnResolve` stamps `attachRefused` for the departed seat and
+      // the CR 704.5m sweep bins it — the same end a Curse on a protected
+      // player meets, and the same end CR 704.5m gives an Aura attached to an
+      // illegal player.
+      else if (curse.refused) auraRefused = curse.refused;
     }
     const popped = popStack(state);
     // 0.7.19 — Evoke's sacrifice rider is stamped onto the entering card HERE,
@@ -4381,7 +4438,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       state: {
         ...entered,
         logHistory: [...entered.logHistory,
-          `[Stack Resolve] "${card.name}" resolves and enters the Battlefield${toEnter.attachedToName ? ` attached to "${toEnter.attachedToName}"` : ''}.`]
+          `[Stack Resolve] "${card.name}" resolves and enters the Battlefield${toEnter.attachedToName ? ` attached to "${toEnter.attachedToName}"` : ''}.`,
+          ...(auraRefused ? [`[Aura] "${card.name}": ${auraRefused} — it enchants no one and the CR 704.5m sweep puts it into the graveyard.`] : [])]
       }
     };
   }

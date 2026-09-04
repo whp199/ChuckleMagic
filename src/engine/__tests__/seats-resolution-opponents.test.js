@@ -81,6 +81,13 @@
 //     lives only in the `osgir` preset and the two-AI drive plays elves and
 //     lands, so no driven log moves. Pinned below. (Recorded in wave 4: the
 //     3E pass that certified this list complete had missed it.)
+//     THE COMPLETE ARGUMENT, both halves, corrected in wave 4 — the earlier
+//     record named only ONE of the two unlisted scenarios. Exactly TWO
+//     scenarios contain either card, `scenarios/burning-rune-split.json` and
+//     `scenarios/combustible-punisher.json`, and NEITHER is one of the seven
+//     lines of `scripts/drive-scenario.list`, so no deterministic log can
+//     move; and the two-AI drive's capture contains neither card name (its
+//     decks are elves and lands), so that harness never reaches either fork.
 //   · An answer to a `choosePlayer` that names a seat which LEFT while the
 //     choice was open is not honoured and never falls to the policy for the
 //     human: the choice is made again over the live candidates (re-parked
@@ -124,8 +131,9 @@ import { registerResumer, unregisterResumer, resumerFor } from '../resumers';
 import { swapSeats, viewFor } from '../mirror';
 import { fireTriggers } from '../../services/triggers';
 import { aimSeats, aimOrder, aimFieldKeys } from '../polarity';
-import { attachAuraOnResolve, enchantAudience } from '../auras';
+import { attachAuraOnResolve, enchantAudience, sweepOrphanedAuras } from '../auras';
 import { emitEvent } from '../events';
+import { eliminateSeat } from '../elimination';
 import { compileAbilities } from '../abilities';
 import { turnOrdinal } from '../phases';
 import { DEFAULT_SEATS, parseZoneKey, staleAnswerReason } from '../seats';
@@ -1679,7 +1687,15 @@ describe('3E — an answer naming a seat that LEFT while the choice was open is 
     expect(again.state.stack[0].chosenSeat).toBeUndefined();
     expect(again.state.ai3Library).toHaveLength(5);
     expect(log(again)).toMatch(/\[Request\] "Gonti, Lord of Luxury": AI3 has left the game — the choice is open again\./);
-    expect(again.state.logHistory.filter(l => l === '"Gonti, Lord of Luxury": PLAYER chooses a player.')).toHaveLength(2);
+    // CHANGED IN WAVE 4 (verifier PROBLEM 6), from 2 to 1: the resumer used
+    // to log its stale-answer reason and then RE-RESOLVE the unstamped item,
+    // which re-entered `chosenSeatFor` and appended a SECOND
+    // `"…": PLAYER chooses a player.` line for the one open question — two
+    // lines per re-park round. It now parks the request itself, exactly as
+    // the applier's and Forbidden Orchard's arms already did, so one round
+    // adds one reason line and the "chooses a player" line stays the single
+    // announcement of the original ask.
+    expect(again.state.logHistory.filter(l => l === '"Gonti, Lord of Luxury": PLAYER chooses a player.')).toHaveLength(1);
     // The second answer is honoured: the stamp, then the look on the next pass.
     const done = resumeRequest(again.state, again.state.pendingPlayerChoice, 'ai2', {});
     expect(done.state.pendingPlayerChoice).toBeNull();
@@ -1821,6 +1837,221 @@ describe('3E — an answer naming a seat that LEFT while the choice was open is 
     } finally {
       unregisterResumer(WALK);
     }
+  });
+});
+
+// ═══════════════ the CHOOSER itself leaves while its choice is open (§0.4 R14)
+
+// Wave-4 fix, the verifier's PROBLEMS 1 and 2. Every stale-answer arm asked
+// `seatIsHuman(state, controller)` before re-parking, and `seatIsHuman` reads
+// the seat's KIND — never its `eliminated` stamp — so a request whose HUMAN
+// chooser had just left the game was re-opened for a seat no longer at the
+// table. `dropRequestsFor`'s addressee arm reaches those arms with an empty
+// answer list (its `continuePast` settles the walk), so the departure of the
+// asked seat produced "…— PLAYER chooses again." about a corpse, and the
+// applier's `payload.rest` — every mutation of the batch after the choice —
+// went with the slot `settleDepartedSeat` then nulled, in silence.
+//
+// The rule now: NOBODY WHO HAS LEFT CHOOSES, and nothing is asked of them
+// twice. The rung declines through `chosenSeatFor`'s controller-liveness arm
+// and pops its item; Forbidden Orchard's rider ceased to exist with its payer
+// (CR 800.4a) and creates nothing; the applier's atom declines and the REST
+// of the batch still applies — those mutations belong to a spell that already
+// resolved, and CR 800.4a removes objects and things on the stack, not the
+// effects of a resolution that has happened. Every line says which.
+//
+// DECLARED pod-only behaviour change: before this fix, a Forbidden Orchard
+// whose human payer left mid-choice still created the Spirit for
+// `chooseOpponent`'s pick. It creates none now.
+//
+// Unreachable at two seats in every arm — nothing parks at one candidate, and
+// a two-seat elimination is game over — so the two-seat regressions below pin
+// the live-chooser paths unchanged.
+describe('wave 4 — the seat that must CHOOSE has itself left the game: no choice is made and none is asked again', () => {
+  const libs = { aiLibrary: filler('ai', 5), ai2Library: filler('ai2', 5), ai3Library: filler('ai3', 5) };
+  const parkGonti = (state) => resolve(state, trigger(gonti('player'), 'player', 'etb')).state;
+  const orchardPlan = [{ instanceId: 'p_orch', name: 'Forbidden Orchard', riders: [{ kind: 'opponentToken', text: '1/1 colorless Spirit creature token' }] }];
+
+  const INNER = 'testChooserLeftInner';
+  beforeEach(() => registerResumer(INNER, (request, ctx) => ({
+    decide: () => null,
+    settle: (state, answers) => applyMutations(state, [{ type: 'CHANGE_LIFE', target: answers[0].answer, amount: -2 }], request.controller, ctx || {})
+  })));
+  afterEach(() => unregisterResumer(INNER));
+  const choose = (among) => ({ type: 'CHOOSE_PLAYER', controller: 'player', purpose: 'discard', among, resumeKey: INNER, sourceCardName: 'Probe', payload: {} });
+  const rest = { type: 'CHANGE_LIFE', target: 'ai3', amount: -7 };
+
+  it("the rung: the human's parked Gonti is dropped, not re-asked — the trigger declines and the item pops", () => {
+    const parked = parkGonti(fourSeatState(libs));
+    expect(parked.pendingPlayerChoice.among).toEqual(['ai', 'ai2', 'ai3']);
+    const gone = dropRequestsFor(withEliminated(parked, 'player'), 'player', {});
+    expect(gone.pendingPlayerChoice).toBeNull();
+    expect(gone.stack).toEqual([]);
+    expect(log(gone)).toMatch(/\[Request\] "Gonti, Lord of Luxury": PLAYER has left the game — the choice is not made\./);
+    expect(log(gone)).toMatch(/\[Trigger\] "Gonti, Lord of Luxury": PLAYER has left the game — nothing to look at\./);
+    expect(log(gone)).not.toMatch(/chooses a player\.[\s\S]*chooses a player\./);
+    expect([gone.aiLibrary, gone.ai2Library, gone.ai3Library].map(l => l.length)).toEqual([5, 5, 5]);
+    // The production path (CR 800.4a clause 1 pops the departed seat's spells
+    // before clause 7 settles its requests) leaves no slot behind either.
+    const elim = eliminateSeat(parked, 'player', 'life', null, {});
+    expect(elim.pendingPlayerChoice).toBeFalsy();
+    expect(elim.stack).toEqual([]);
+  });
+
+  it('the rung: `chosenSeatFor` refuses for a departed CONTROLLER, so a re-resolution can never re-park on it', () => {
+    const parked = parkGonti(fourSeatState(libs));
+    const item = parked.stack[0];
+    const dead = withEliminated({ ...parked, pendingPlayerChoice: null }, 'player');
+    const res = resolveScriptedItem(dead, item, {});
+    expect(res.state.pendingPlayerChoice).toBeFalsy();
+    expect(res.state.stack).toEqual([]);
+    expect(log(res)).toMatch(/\[Trigger\] "Gonti, Lord of Luxury": PLAYER has left the game — nothing to look at\./);
+    // Two seats, both live: the same rung is untouched — one opponent, no
+    // choice, the look request exactly as it has always come out.
+    const two = resolve(seatedTwoState({ aiLibrary: filler('ai', 5) }), trigger(gonti('player'), 'player', 'etb'));
+    expect((two.state || {}).pendingPlayerChoice).toBeUndefined();
+    expect(two.requests[0]).toMatchObject({ type: 'lookPick', libraryOwner: 'ai' });
+    // The rung hands its look request back with NO state at two seats (the
+    // shape every pre-pod pin asserts), seated or seatless, unchanged.
+    const seatless = resolve(twoSeatState({ aiLibrary: filler('ai', 5) }), trigger(gonti('player'), 'player', 'etb'));
+    expect(two.state).toBeUndefined();
+    expect(seatless).toEqual(two);
+  });
+
+  it("the applier: the departed chooser's atom declines and `payload.rest` STILL applies, with a line", () => {
+    const parked = applyMutations(fourSeatState(), [choose(['ai', 'ai2', 'ai3']), rest], 'player', {});
+    expect(parked.pendingPlayerChoice.payload.rest).toEqual([rest]);
+    expect(parked.ai3Life).toBe(40);
+    const gone = eliminateSeat(parked, 'player', 'life', null, {});
+    expect(gone.pendingPlayerChoice).toBeFalsy();
+    expect(gone.ai3Life).toBe(33);                       // the rest, applied exactly once
+    expect([gone.aiLife, gone.ai2Life]).toEqual([40, 40]);   // the atom declined: nobody chose
+    expect(gone.logHistory).toContain('[Request] "Probe": PLAYER has left the game — no player is chosen; the rest of the effect still applies.');
+    expect(gone.logHistory.some(l => /PLAYER chooses again/.test(l))).toBe(false);
+  });
+
+  it('the applier: an empty `rest` says the effect does nothing; a live chooser is still re-parked', () => {
+    const bare = applyMutations(fourSeatState(), [choose(['ai', 'ai2', 'ai3'])], 'player', {});
+    const gone = dropRequestsFor(withEliminated(bare, 'player'), 'player', {});
+    expect(gone.pendingPlayerChoice).toBeNull();
+    expect(gone.logHistory).toContain('[Request] "Probe": PLAYER has left the game — no player is chosen; the effect does nothing.');
+    // The live-chooser arm is untouched: a stale answer still re-parks.
+    const parked = applyMutations(fourSeatState(), [choose(['ai', 'ai2', 'ai3']), rest], 'player', {});
+    const stale = withEliminated(parked, 'ai3');
+    const again = resumeRequest(stale, stale.pendingPlayerChoice, 'ai3', {});
+    expect(again.state.pendingPlayerChoice).toEqual({ ...stale.pendingPlayerChoice, among: ['ai', 'ai2'] });
+    expect(again.state.ai3Life).toBe(40);
+    // Two seats: one candidate, so the applier answers INLINE and the rest
+    // rides along — the arm this fix touches is never entered.
+    const two = applyMutations(seatedTwoState(), [{ ...choose(['ai']), controller: 'player' }, { type: 'CHANGE_LIFE', target: 'ai', amount: -7 }], 'player', {});
+    expect(two.pendingPlayerChoice).toBeUndefined();
+    expect(two.aiLife).toBe(31);                          // -2 from the atom, -7 from the rest
+    expect(twoSeatState().aiLife).toBe(40);
+  });
+
+  it('Forbidden Orchard: a payer that has left creates no Spirit and is not asked again (CR 800.4a)', () => {
+    const parked = applyTapPlanSacrifices(fourSeatState(), orchardPlan, 'player', {});
+    expect(parked.pendingPlayerChoice.resumeKey).toBe('orchardSpirit');
+    const gone = dropRequestsFor(withEliminated(parked, 'player'), 'player', {});
+    expect(gone.pendingPlayerChoice).toBeNull();
+    expect(SEATS.every(seat => (gone[`${seat}Battlefield`] || []).length === 0)).toBe(true);
+    expect(gone.logHistory).toEqual([
+      '[Mana] "Forbidden Orchard": PLAYER chooses an opponent.',
+      '[Mana] "Forbidden Orchard": PLAYER has left the game — no opponent is chosen; nothing is created.'
+    ]);
+    // The human chair AI-PLAYED never parks at all: the policy decides at tap
+    // time, so this arm is not on that seat's path.
+    const chair = fourSeatState();
+    const played = applyTapPlanSacrifices({ ...chair, ai3Life: 4, seats: { ...chair.seats, player: { kind: 'ai', personaId: 'nissa' } } }, orchardPlan, 'player', {});
+    expect(played.pendingPlayerChoice).toBeUndefined();
+    expect(played.ai3Battlefield).toHaveLength(1);
+    // Two seats: the sole opponent, inline, unchanged.
+    const two = applyTapPlanSacrifices(seatedTwoState(), orchardPlan, 'player', {});
+    expect(two.pendingPlayerChoice).toBeUndefined();
+    expect(two.aiBattlefield).toHaveLength(1);
+    expect(two.logHistory).toEqual([
+      '[Mana] "Forbidden Orchard": AI creates a Spirit Token.',
+      'AI creates 1 "Spirit Token" token(s) on the Battlefield.'
+    ]);
+  });
+});
+
+// ═══════════════ an Aura whose stamped player has left (§0.4 R14)
+
+// Wave-4 fix, the verifier's PROBLEM 3. 3B stamps `attachedToPlayer` on the
+// stack item at CAST time, so the named seat can leave while the Aura is
+// still on the stack. The rung guarded its whole choice block on
+// `!isSeatId(item.attachedToPlayer)`, so a stamp was never handed to
+// `chosenSeatFor` and its liveness was never read; `attachAuraOnResolve`
+// honoured it unconditionally; and `sweepOrphanedAuras` returned null for
+// every player-attached Aura, so the Curse sat on the battlefield attached to
+// a corpse — a permanent no trigger can ever see (`events.js` compares
+// `attachedToPlayer` to a LIVE controller) and that CR 704.5m could not
+// remove. `elimination.js` clause 4 already bins the Curses ON the
+// battlefield when their player departs; this is the stack half of that rule.
+describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchants no one and is swept (CR 704.5m)', () => {
+  const opulence = (seat) => card('Curse of Opulence', 'Enchantment — Aura Curse', CURSE_OF_OPULENCE, { owner: seat, instanceId: `${seat}_opulence`, cmc: 1 });
+
+  it('the cast-time stamp naming a departed seat is refused; the Curse enters unattached and the sweep bins it', () => {
+    const s = withEliminated(fourSeatState(), 'ai3');
+    const res = resolve(s, spellItem(opulence('ai'), 'ai', { attachedToPlayer: 'ai3' }));
+    expect(res.state.pendingPlayerChoice).toBeUndefined();   // an AI controller is never asked
+    const entered = res.state.aiBattlefield.find(c => c.name === 'Curse of Opulence');
+    expect(entered).toMatchObject({ attachRefused: 'departed' });
+    expect(entered.attachedToPlayer).toBeUndefined();
+    expect(log(res)).toMatch(/\[Aura\] "Curse of Opulence": AI3 has left the game — it enchants no one and the CR 704\.5m sweep puts it into the graveyard\./);
+    const swept = sweepOrphanedAuras(res.state);
+    expect(swept.aiBattlefield).toEqual([]);
+    expect(swept.aiGraveyard.map(c => c.name)).toEqual(['Curse of Opulence']);
+    expect(swept.logHistory[swept.logHistory.length - 1]).toMatch(/the player it would enchant has left the game/);
+  });
+
+  it('a Curse already on the battlefield attached to a seat that left is swept too, whatever route put it there', () => {
+    // A scenario load / reanimation / enactor mutation reaches the
+    // battlefield with no attachment step; elimination.js only unstamps the
+    // Curses it can see as the seat departs.
+    const s = withEliminated(fourSeatState({ ai2Battlefield: [hex('ai2', 'ai3')] }), 'ai3');
+    const swept = sweepOrphanedAuras(s);
+    expect(swept.ai2Battlefield).toEqual([]);
+    expect(swept.ai2Graveyard.map(c => c.name)).toEqual(['Maddening Hex']);
+    expect(swept.logHistory.join('\n')).toMatch(/the player it enchanted has left the game/);
+    // A LIVE player keeps it, at four seats and at two — the same reference
+    // back when nothing changed.
+    const live = fourSeatState({ ai2Battlefield: [hex('ai2', 'player')] });
+    expect(sweepOrphanedAuras(live)).toBe(live);
+    const two = seatedTwoState({ aiBattlefield: [hex('ai', 'player')] });
+    expect(sweepOrphanedAuras(two)).toBe(two);
+    // An id the state does not seat at all reads exactly as it always has.
+    const foreign = twoSeatState({ aiBattlefield: [hex('ai', 'ai2')] });
+    expect(sweepOrphanedAuras(foreign)).toBe(foreign);
+  });
+
+  it('a LIVE stamp is read, not re-decided, and two seats are byte-identical', () => {
+    const four = resolve(fourSeatState(), spellItem(opulence('ai'), 'ai', { attachedToPlayer: 'ai3' }));
+    expect(four.state.aiBattlefield[0]).toMatchObject({ attachedToPlayer: 'ai3', attachedToName: 'AI3' });
+    expect(four.state.aiBattlefield[0].attachRefused).toBeUndefined();
+    // Two seats: the stamp of the one opponent and no stamp at all resolve to
+    // the same card, the same log — the pre-fix answer.
+    const stamped = resolve(seatedTwoState(), spellItem(opulence('player'), 'player', { attachedToPlayer: 'ai' }));
+    const bare = resolve(seatedTwoState(), spellItem(opulence('player'), 'player'));
+    expect(stamped.state.playerBattlefield).toEqual(bare.state.playerBattlefield);
+    expect(stamped.state.logHistory).toEqual(bare.state.logHistory);
+    expect(bare.state.playerBattlefield[0]).toMatchObject({ attachedToPlayer: 'ai', attachedToName: 'AI' });
+    expect(log(bare)).toMatch(/"Curse of Opulence" resolves and enters the Battlefield attached to "AI"\./);
+    // `attachAuraOnResolve` itself: the pure transformer reads liveness too.
+    expect(attachAuraOnResolve(opulence('ai'), { controller: 'ai', attachedToPlayer: 'ai3' }, fourSeatState()).attachedToPlayer).toBe('ai3');
+    expect(attachAuraOnResolve(opulence('ai'), { controller: 'ai', attachedToPlayer: 'ai3' }, withEliminated(fourSeatState(), 'ai3')))
+      .toMatchObject({ attachRefused: 'departed' });
+    expect(attachAuraOnResolve(opulence('ai'), { controller: 'ai' }, twoSeatState()).attachedToPlayer).toBe('player');
+  });
+
+  it('the human is still asked when nothing is stamped, and a stamped seat that is merely NOT a candidate is untouched', () => {
+    const res = resolve(withEliminated(fourSeatState(), 'ai3'), spellItem(opulence('player'), 'player'));
+    expect(res.state.pendingPlayerChoice).toMatchObject({ purpose: 'curse', among: ['player', 'ai', 'ai2'] });
+    // "Enchant opponent" stamped with the CONTROLLER (never a candidate) is
+    // a live seat: honoured, not refused — liveness, not candidacy.
+    const self = resolve(fourSeatState(), spellItem(card('Ban of Creatures', 'Enchantment — Aura', ENCHANT_OPPONENT, { owner: 'ai', instanceId: 'ai_ban' }), 'ai', { attachedToPlayer: 'ai' }));
+    expect(self.state.aiBattlefield[0]).toMatchObject({ attachedToPlayer: 'ai', attachedToName: 'AI' });
   });
 });
 

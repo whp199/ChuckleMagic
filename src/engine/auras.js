@@ -15,7 +15,7 @@
 
 import { ownerOf } from './ownership';
 import { isPlayerProtected } from './playerProtection';
-import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor } from './seats';
+import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor, isEliminated } from './seats';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 const type = (card) => (card?.typeLine || '').toLowerCase();
@@ -72,6 +72,18 @@ export const attachAuraOnResolve = (card, item, state) => {
   const scope = enchantScope(card);
   if (scope === 'player') {
     const enchanted = item.attachedToPlayer || opponentsOf(state, item.controller)[0];
+    // Wave-4 fix (§0.4 R14) — a stamped seat that has LEFT the game is not
+    // honoured. 3B stamps `attachedToPlayer` at cast time, so the seat can
+    // leave while the Aura is still on the stack; the stamp was read
+    // unconditionally and the Curse entered attached to a corpse — a
+    // permanent no trigger can ever see (`events.js` compares
+    // `attachedToPlayer` to a LIVE controller) and that the CR 704.5m sweep
+    // below refused to bin. It enters attached to nothing instead, exactly as
+    // the protection arm does, and the sweep puts it into the graveyard.
+    // `isEliminated`, not `liveSeats`, so a seat the state does not seat at
+    // all (a hand-built fixture naming `ai2` on a two-key state) reads as it
+    // always has.
+    if (enchanted && isEliminated(state, enchanted)) return { ...card, attachRefused: 'departed' };
     // 0.8.4 S18 — a player with protection from everything can't be
     // enchanted (CR 702.16h): the Curse enters attached to nothing, and the
     // CR 704.5m sweep bins it — the same end an Aura whose target vanished
@@ -94,8 +106,9 @@ export const attachAuraOnResolve = (card, item, state) => {
 /**
  * State-based cleanup (CR 704.5m): an aura attached to nothing, to something
  * that is gone, or to a permanent it can no longer legally enchant goes to
- * its OWNER's graveyard. Player-attached auras never orphan this way. Returns
- * the same state object when nothing changed.
+ * its OWNER's graveyard. A player-attached aura orphans only when that player
+ * has LEFT the game (wave-4, §0.4 R14). Returns the same state object when
+ * nothing changed.
  *
  * 0.8.5 S19 (verifier) — the ILLEGAL-object arm is new. Oko's +1 turns an
  * enchanted Sol Ring into a Creature — Elk that is no longer an artifact, and
@@ -135,9 +148,18 @@ export const sweepOrphanedAuras = (state) => {
     // when it resolved never attached (attachAuraOnResolve says so on the
     // card): it is attached to nothing, and goes.
     if (c.attachRefused === 'protection') return 'the player it would enchant has protection from everything';
+    // Wave-4 fix (§0.4 R14) — the seat it would have enchanted had left the
+    // game when it resolved (`attachAuraOnResolve`).
+    if (c.attachRefused === 'departed') return 'the player it would enchant has left the game';
     if (c.attachRefused) return 'it is not attached to anything';
-    // An "Enchant player" aura is attached to a player and never orphans.
-    if (c.attachedToPlayer) return null;
+    // An "Enchant player" aura is attached to a player and never orphans —
+    // unless that player has LEFT the game (wave-4, CR 704.5m: an Aura
+    // attached to an illegal player is put into its owner's graveyard).
+    // `elimination.js` clause 4 already bins the Curses on a seat as it
+    // departs; this is the same rule for an Aura that reached the battlefield
+    // by another route (a scenario load, reanimation, an enactor mutation).
+    // `isEliminated`, never `liveSeats`, so an unseated id is left alone.
+    if (c.attachedToPlayer) return isEliminated(state, c.attachedToPlayer) ? 'the player it enchanted has left the game' : null;
     if (enchantScope(c) === 'player') return null;
     if (!c.attachedTo) return 'it is not attached to anything';   // CR 704.5m
     const host = hosts.get(c.attachedTo);
