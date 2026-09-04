@@ -124,11 +124,15 @@ export const DEFAULT_STOPS = {
    */
   endStepStopPolicy: 'last',
   /**
-   * How many times in one turn the game stops for an opponent's object on
-   * the stack. `'auto'` — the default — is unlimited at two seats (today's
-   * behaviour, byte for byte) and ONE per turn in a pod, where three
-   * opponents cast three times as much and every stop is a wait the human
-   * did not ask for. A number overrides it; `0` is "never".
+   * How many times in one of ANOTHER seat's turns the game stops for an
+   * opponent's SPELL on the stack. `'auto'` — the default — is unlimited at
+   * two seats (today's behaviour, byte for byte) and ONE per turn in a pod,
+   * where three opponents cast three times as much and every stop is a wait
+   * the human did not ask for. A number overrides it; `0` is "never".
+   *
+   * Neither your own turn nor an opponent's triggered or activated ability
+   * is governed by it — see the two conditions in `shouldStop`'s stack
+   * branch for why each is out.
    */
   opponentSpellCapPerTurn: 'auto'
 };
@@ -171,20 +175,50 @@ export const normalizeStops = (settings) => {
 };
 
 /**
- * 4D (§0.4 M11) — how many opponent-object stops this turn may have. The
+ * 4D fix pass (problem 2) — a stack object that is a SPELL: a card being
+ * cast, or a copy of one, as opposed to a triggered or an activated ability.
+ * The same shape engine/resolution.js reads for its own spell-only work.
+ *
+ * This is the ONE definition shared by the per-turn cap's reader (below) and
+ * its writer (services/tableSeats.js `noteSpellStopSeen`), so the budget can
+ * never be spent by a class of object the cap does not govern. It was not,
+ * and the first draft of this step paid for it: an opponent's routine upkeep
+ * trigger spent the human's only window for the whole turn, and the threat
+ * cast in that opponent's main phase was auto-passed with the answer in hand.
+ */
+export const isSpellObject = (item) =>
+  !!item?.card && !item.isTrigger && !item.isAbility && !item.card.isTrigger && !item.card.isAbility;
+
+// The cap off an ALREADY-normalised settings object. `shouldStop` normalises
+// once at the top and calls this; the export below is the door for a caller
+// holding a raw stored blob (5A's settings surface). Splitting them is what
+// keeps `shouldStop` — which runs on every render of the table through
+// `playerStoppedIn` — from merging the defaults three times per call.
+const capOf = (state, stops) => {
+  const cap = stops.opponentSpellCapPerTurn;
+  if (cap !== SPELL_CAP_AUTO) return cap;
+  return liveSeats(state).length > 2 ? 1 : Infinity;
+};
+
+/**
+ * 4D (§0.4 M11) — how many opponent-SPELL stops this turn may have. The
  * counter itself is `state.spellStopsThisTurn`: the turn wrap resets it (2A,
- * services/gameEngine.js), the table increments it once per distinct object
- * the human actually stopped on (3A, services/tableSeats.js
+ * services/gameEngine.js), the table increments it once per distinct
+ * opponent spell the human actually stopped on (3A, services/tableSeats.js
  * `noteSpellStopSeen`), and this is the only reader.
  *
  * `'auto'` is Infinity at two seats — the two-player game is unchanged and
  * the comparison below can never bind — and 1 in a pod. Live seats, not
  * seats: a four-seat game down to two players is a two-player game again.
  */
-export const spellStopCapOf = (state, settings) => {
-  const cap = normalizeStops(settings).opponentSpellCapPerTurn;
-  if (cap !== SPELL_CAP_AUTO) return cap;
-  return liveSeats(state).length > 2 ? 1 : Infinity;
+export const spellStopCapOf = (state, settings) => capOf(state, normalizeStops(settings));
+
+// The policy off an already-normalised settings object; see `capOf`.
+const endStepOwed = (state, side, stops) => {
+  const policy = stops.endStepStopPolicy;
+  if (policy === 'none') return false;
+  if (policy === 'every') return true;
+  return nextSeatAfter(state, state?.activePlayer) === side;
 };
 
 /**
@@ -203,12 +237,8 @@ export const spellStopCapOf = (state, settings) => {
  *   'none'  — none of them. NOT "never stop": the stack, your own turn and
  *             your own end step are untouched (0.7.22 ZN).
  */
-export const endStepStopOwed = (state, side, settings) => {
-  const policy = normalizeStops(settings).endStepStopPolicy;
-  if (policy === 'none') return false;
-  if (policy === 'every') return true;
-  return nextSeatAfter(state, state?.activePlayer) === side;
-};
+export const endStepStopOwed = (state, side, settings) =>
+  endStepOwed(state, side, normalizeStops(settings));
 
 /**
  * Should the game stop and wait for `side` right now?
@@ -267,17 +297,40 @@ export const shouldStop = (state, side, settings) => {
     // threat on the stack.
     if (top.controller !== side) {
       if (!stops.opponentSpell) return { stop: false, reason: 'opponent-spell stops are off' };
-      // 4D (§0.4 M11) — the per-turn cap. Three opponents put three times as
-      // many objects on the stack, and a table that asks "anything?" at each
-      // is the "too eager" failure at the head of this file's test. The
-      // counter is raised by the table only where this function ALREADY
-      // returned a stop, so the first opponent object of a pod turn always
-      // gets its window and the rest of that turn auto-passes. At two seats
-      // the cap is Infinity and this branch is unreachable.
-      const cap = spellStopCapOf(state, stops);
-      const taken = state.spellStopsThisTurn || 0;
-      if (taken >= cap) {
-        return { stop: false, reason: `already stopped for an opponent ${taken}× this turn` };
+      // 4D (§0.4 M11) — the per-turn cap. Three opponents cast three times as
+      // much, and a table that asks "anything?" after each is the "too eager"
+      // failure at the head of this file's test. The counter is raised by the
+      // table only where this function ALREADY returned a stop, so the first
+      // opponent spell of a pod turn always gets its window and the rest of
+      // that turn auto-passes. At two seats the cap is Infinity and the
+      // comparison is unreachable.
+      //
+      // TWO conditions, both from the fix pass, both the plan's own words
+      // ("1 per OPPONENT TURN … the second opponent SPELL of a turn"):
+      //
+      //   `activePlayer !== side` — the budget is spent on OTHER seats'
+      //   turns. On your own turn an opponent's object is a RESPONSE to
+      //   something you did, which is the window you least want taken away:
+      //   the first draft capped it, so you could cast, get countered,
+      //   decline to fight over it, and then be auto-passed off the next
+      //   fight that same turn with the answer still in hand. The counter
+      //   still climbs on your own turn, and that is harmless: the wrap
+      //   clears it at EVERY turn, so nothing it counted there is still
+      //   there when the next seat's turn is read.
+      //
+      //   `isSpellObject(top)` — an ability is not a spell. A pod's upkeep
+      //   triggers are constant and would otherwise spend the whole turn's
+      //   budget before an opponent had cast anything. They keep the
+      //   two-player answer (stop, subject to `opponentSpell` and
+      //   `canRespond`); if that proves too talkative in a pod it wants a
+      //   knob of its own rather than this one's, because a spell's window
+      //   and an ability's are not interchangeable.
+      if (state.activePlayer !== side && isSpellObject(top)) {
+        const cap = capOf(state, stops);
+        const taken = state.spellStopsThisTurn || 0;
+        if (taken >= cap) {
+          return { stop: false, reason: `already stopped for an opponent ${taken}× this turn` };
+        }
       }
       return { stop: true, reason: 'an opponent object is on the stack' };
     }
@@ -314,7 +367,7 @@ export const shouldStop = (state, side, settings) => {
     // 4D — and WHICH opponent's end step, once there is more than one. At
     // two seats `endStepStopOwed` is true for the one opponent under the
     // default, so this is the line above's `step !== 'end'` exactly.
-    if (!endStepStopOwed(state, side, stops)) {
+    if (!endStepOwed(state, side, stops)) {
       return { stop: false, reason: `${labelFor(state.activePlayer)}'s end step — not the end step you wait at` };
     }
   }
@@ -366,10 +419,22 @@ export const combatPrepOptions = (state, side) => {
  * blockers: something aimed at you (the attackers are the reason the window
  * exists — 4D). Read by `shouldStop` so a turn is never auto-passed away
  * from a player who had a play.
+ *
+ * 4D fix pass (problem 3) — the first two lines are `hasTurnBasedAction`'s
+ * own guards, repeated here on purpose. `shouldStop` only ever asks this
+ * question after that function said yes, so both are dead code on the one
+ * live path; but this is an export, and a caller that asks it directly (a
+ * banner, a button label) must not be told an eliminated seat has blockers
+ * to declare, or that a seat has a turn-based window while an object is
+ * resolving on the stack. The comment this replaces claimed the two readers
+ * "can never disagree"; they could, and these two lines are what makes the
+ * claim true rather than the claim itself.
  */
 export const turnActionAvailable = (state, side) => {
   const step = normalizeStep(state?.currentPhase);
   const isActive = state?.activePlayer === side;
+  if ((state?.stack || []).length > 0) return null;
+  if (isEliminated(state, side)) return null;
   if (isActive && (step === 'main1' || step === 'main2')) {
     const fieldKey = zoneKey(side, 'Battlefield');
     const handKey = zoneKey(side, 'Hand');
@@ -392,10 +457,12 @@ export const turnActionAvailable = (state, side) => {
   // 4D (plan §5, §6.3) — "defending" is not "not the active player": in a pod
   // two of the three non-active seats are usually not being attacked at all,
   // and telling one of them it has "blockers to declare" would stop the game
-  // on an empty window it cannot act in. Same reader as
-  // `hasTurnBasedAction`'s blocker branch, so the two can never disagree; at
-  // two seats the window only ever opens for the attacked side, so the
-  // answer is the unconditional string this replaces.
+  // on an empty window it cannot act in. `attackersAimedAt` is the same
+  // reader `hasTurnBasedAction`'s blocker branch uses, and with the two
+  // guards at the top of this function the two branches now answer alike for
+  // every state, not just for the ones `shouldStop` reaches. At two seats the
+  // window only ever opens for the attacked side, so the answer is the
+  // unconditional string this replaces.
   if (!isActive && step === 'declareBlockers') {
     return attackersAimedAt(state, side).length > 0 ? 'blockers to declare' : null;
   }

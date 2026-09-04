@@ -28,9 +28,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   shouldStop, normalizeStops, turnActionAvailable, hasTurnBasedAction,
-  spellStopCapOf, endStepStopOwed,
+  spellStopCapOf, endStepStopOwed, isSpellObject,
   DEFAULT_STOPS, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, STOP_MODES
 } from '../stops';
+import { noteSpellStopSeen } from '../../services/tableSeats';
 
 const SEATS = ['player', 'ai', 'ai2', 'ai3'];
 const emptyPool = () => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
@@ -57,6 +58,16 @@ const attacking = (card, defender) => ({ ...card, attacking: true, tapped: true,
 
 const spellBy = (seat) => ({ instanceId: `stack_${seat}`, controller: seat, card: { name: 'Cultivate' } });
 const ownSpell = { instanceId: 'stack_own', controller: 'player', card: { name: 'Cultivate' } };
+// The two stamps engine/events.js and engine/aiExecutor.js actually mint —
+// both wear the flag on the item AND on the wrapper card.
+const triggerBy = (seat, id = 't1') => ({
+  instanceId: `stack_${id}`, controller: seat, isTrigger: true,
+  card: { name: 'Upkeep Trigger', typeLine: 'Triggered Ability', instanceId: `${seat}_${id}`, isTrigger: true }
+});
+const abilityBy = (seat, id = 'a1') => ({
+  instanceId: `stack_${id}`, controller: seat, isAbility: true,
+  card: { name: 'Ballista Ability', typeLine: 'Activated Ability', instanceId: `${seat}_${id}`, isAbility: true }
+});
 
 /**
  * A four-seat table at ai3's end step, the human holding priority with a
@@ -194,7 +205,12 @@ describe('4D — which opponent\'s end step the human waits at', () => {
 });
 
 describe('4D — the per-turn cap on opponent-spell stops', () => {
-  it('binds at the second opponent object of a pod turn', () => {
+  // Fix pass, problem 2 — this title said "object". The cap is named for
+  // spells, the plan asks for "the second opponent SPELL of a turn", and an
+  // object is not a spell: see the trigger test below for what the wider
+  // reading cost. The fixtures are unchanged, because `spellBy` was always a
+  // spell; only the claim they pin is narrower.
+  it('binds at the second opponent spell of a pod turn', () => {
     const first = fourSeat({ currentPhase: 'main1', stack: [spellBy('ai3')], spellStopsThisTurn: 0 });
     expect(shouldStop(first, 'player', DEFAULT_STOPS)).toEqual(OPPONENT_OBJECT_STOP);
     // The table raised the counter for that stop; the next object passes.
@@ -250,6 +266,99 @@ describe('4D — the per-turn cap on opponent-spell stops', () => {
     expect(shouldStop(fourSeat({ currentPhase: 'main1', stack: [spellBy('ai')] }), 'player', { ...DEFAULT_STOPS, opponentSpell: false }))
       .toEqual({ stop: false, reason: 'opponent-spell stops are off' });
   });
+
+  // ── Fix pass, problem 1: the budget is spent on OTHER seats' turns ──────
+  //
+  // The plan's words are "1 per OPPONENT TURN when liveSeats > 2", and the
+  // first draft read the counter on every turn. On your own turn an
+  // opponent's object is a RESPONSE to something you just did, which is the
+  // window you least want taken away: you cast, it is countered, you decline
+  // to fight over it — and the cap then auto-passed you off the next fight
+  // that same turn with the answer still in your hand.
+  it("your OWN turn is never capped — a response to your own spell always stops", () => {
+    const mine = (over) => fourSeat({
+      activePlayer: 'player', priorityPlayer: 'player', currentPhase: 'main1',
+      stack: [ownSpell, spellBy('ai2')], ...over
+    });
+    expect(shouldStop(mine({ spellStopsThisTurn: 1 }), 'player', DEFAULT_STOPS)).toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(mine({ spellStopsThisTurn: 9 }), 'player', DEFAULT_STOPS)).toEqual(OPPONENT_OBJECT_STOP);
+    // An explicit cap does not reach your own turn either.
+    expect(shouldStop(mine({ spellStopsThisTurn: 4 }), 'player', { ...DEFAULT_STOPS, opponentSpellCapPerTurn: 1 }))
+      .toEqual(OPPONENT_OBJECT_STOP);
+    // The same table, the same spent counter, on an OPPONENT's turn: capped.
+    expect(shouldStop(mine({ activePlayer: 'ai2', spellStopsThisTurn: 1 }), 'player', DEFAULT_STOPS))
+      .toEqual({ stop: false, reason: 'already stopped for an opponent 1× this turn' });
+  });
+
+  it('two-seat regression: your own turn answered the same before and after', () => {
+    const mine = (over) => twoSeat({
+      activePlayer: 'player', priorityPlayer: 'player', currentPhase: 'main1',
+      stack: [ownSpell, spellBy('ai')], ...over
+    });
+    expect(shouldStop(mine(), 'player', DEFAULT_STOPS)).toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(mine({ spellStopsThisTurn: 3 }), 'player', DEFAULT_STOPS)).toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(mine({ spellStopsThisTurn: 3 }), 'player', { ...DEFAULT_STOPS, opponentSpellCapPerTurn: 1 }))
+      .toEqual(OPPONENT_OBJECT_STOP);
+  });
+
+  // ── Fix pass, problem 2: an ability is not a spell ──────────────────────
+  it("an opponent's trigger neither binds the cap nor spends it", () => {
+    const theirTurn = (over) => fourSeat({ currentPhase: 'main1', activePlayer: 'ai3', ...over });
+    // The budget is spent: their SPELL is capped away…
+    expect(shouldStop(theirTurn({ stack: [spellBy('ai3')], spellStopsThisTurn: 1 }), 'player', DEFAULT_STOPS).stop).toBe(false);
+    // …and their trigger and their activated ability are not, whatever the
+    // counter says. They keep the two-player answer exactly.
+    expect(shouldStop(theirTurn({ stack: [triggerBy('ai3')], spellStopsThisTurn: 1 }), 'player', DEFAULT_STOPS))
+      .toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(theirTurn({ stack: [abilityBy('ai2')], spellStopsThisTurn: 5 }), 'player', DEFAULT_STOPS))
+      .toEqual(OPPONENT_OBJECT_STOP);
+    // Two seats: unchanged, as the cap is Infinity there anyway.
+    expect(shouldStop(twoSeat({ currentPhase: 'main1', stack: [triggerBy('ai')] }), 'player', DEFAULT_STOPS))
+      .toEqual(OPPONENT_OBJECT_STOP);
+  });
+
+  it('the reported failure, reader and writer together: an upkeep trigger no longer eats the turn', () => {
+    // ai3's turn. The human stops on its upkeep trigger, declines, and then
+    // ai3 casts the threat. Walk the counter exactly as the table does:
+    // every stop this function returns is offered to `noteSpellStopSeen`,
+    // and the counter is raised only when it says the stop counted.
+    let seen = { turn: 5, ids: [] };
+    let counter = 0;
+    const step = (stack) => {
+      const s = fourSeat({ currentPhase: 'main1', activePlayer: 'ai3', stack, spellStopsThisTurn: counter });
+      const res = shouldStop(s, 'player', DEFAULT_STOPS);
+      if (res.stop) {
+        const note = noteSpellStopSeen(seen, s, 'player');
+        seen = note.seen;
+        if (note.counted) counter += 1;
+      }
+      return res;
+    };
+    expect(step([triggerBy('ai3')])).toEqual(OPPONENT_OBJECT_STOP);   // the trigger
+    expect(counter).toBe(0);                                          // …spends nothing
+    expect(step([spellBy('ai3')])).toEqual(OPPONENT_OBJECT_STOP);     // the threat, still stopped
+    expect(counter).toBe(1);                                          // …and this is what spends it
+    expect(step([spellBy('ai2')]).stop).toBe(false);                  // the second spell passes
+    expect(counter).toBe(1);
+  });
+});
+
+describe('4D — what the cap counts as a spell', () => {
+  it('a card being cast or a copy of one; never a trigger and never an ability', () => {
+    expect(isSpellObject(spellBy('ai'))).toBe(true);
+    // A copy of a spell IS a spell on the stack, and worth the same window.
+    expect(isSpellObject({ instanceId: 'c', controller: 'ai', card: { name: 'Cultivate', isCopy: true } })).toBe(true);
+    expect(isSpellObject(triggerBy('ai'))).toBe(false);
+    expect(isSpellObject(abilityBy('ai'))).toBe(false);
+    // Either stamp alone is enough — a scenario blob carries only the item's.
+    expect(isSpellObject({ controller: 'ai', isTrigger: true, card: { name: 'x' } })).toBe(false);
+    expect(isSpellObject({ controller: 'ai', isAbility: true, card: { name: 'x' } })).toBe(false);
+    expect(isSpellObject({ controller: 'ai', card: { name: 'x', isTrigger: true } })).toBe(false);
+    expect(isSpellObject({ controller: 'ai', card: { name: 'x', isAbility: true } })).toBe(false);
+    // No card at all is not a spell, and neither is nothing.
+    expect(isSpellObject({ controller: 'ai' })).toBe(false);
+    expect(isSpellObject(undefined)).toBe(false);
+  });
 });
 
 describe('4D — "blockers to declare" is owed to the attacked seat only', () => {
@@ -292,6 +401,45 @@ describe('4D — "blockers to declare" is owed to the attacked seat only', () =>
     expect(shouldStop(s, 'player', DEFAULT_STOPS)).toEqual({ stop: true, reason: 'your declareBlockers' });
     // With nothing attacking, the window is empty and is not owed.
     expect(turnActionAvailable(twoSeat({ currentPhase: 'declareBlockers' }), 'player')).toBeNull();
+  });
+
+  // Fix pass, problem 3 — `shouldStop` only asks `turnActionAvailable` after
+  // `hasTurnBasedAction` said yes, so on that path an eliminated seat and a
+  // non-empty stack are already excluded. But this is an EXPORT, and 4A/5A
+  // may ask it directly for a banner or a button label; the comment beside
+  // it claimed the two readers "can never disagree", and they did. These are
+  // the two states where they did.
+  it('the two readers agree on an eliminated seat and on a non-empty stack', () => {
+    const aimed = inCombat({ aiBattlefield: [attacking(bear('ai', 'a'), 'ai2')] });
+    const gone = eliminate(aimed, 'ai2');
+    expect(hasTurnBasedAction(gone, 'ai2')).toBe(false);
+    expect(turnActionAvailable(gone, 'ai2')).toBeNull();
+
+    const resolving = inCombat({ aiBattlefield: [attacking(bear('ai', 'a'), 'player')], stack: [spellBy('ai')] });
+    expect(hasTurnBasedAction(resolving, 'player')).toBe(false);
+    expect(turnActionAvailable(resolving, 'player')).toBeNull();
+
+    // A combat trick resolving does not make the human's own main phase a
+    // turn-based window either — the same rule, on the other branch.
+    const mainWithStack = fourSeat({
+      activePlayer: 'player', currentPhase: 'main1',
+      playerHand: [forest('h1')], stack: [spellBy('ai')]
+    });
+    expect(hasTurnBasedAction(mainWithStack, 'player')).toBe(false);
+    expect(turnActionAvailable(mainWithStack, 'player')).toBeNull();
+  });
+
+  it('two-seat regression: the ordinary blocker window is untouched by the two guards', () => {
+    const two = twoSeat({
+      currentPhase: 'declareBlockers', attackersDeclared: true,
+      aiBattlefield: [{ ...bear('ai', 'a'), attacking: true, tapped: true }]
+    });
+    expect(turnActionAvailable(two, 'player')).toBe('blockers to declare');
+    expect(turnActionAvailable({ ...two, stack: [spellBy('ai')] }, 'player')).toBeNull();
+    // …and the 0.7.22 main-phase answers, which have no stack and no seats
+    // record at all, are the same as they were.
+    const own = twoSeat({ activePlayer: 'player', currentPhase: 'main1', playerHand: [forest('h1')] });
+    expect(turnActionAvailable(own, 'player')).toBe('a land to play');
   });
 });
 

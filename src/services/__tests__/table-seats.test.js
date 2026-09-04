@@ -825,4 +825,27 @@ describe('wave-4 fix pass (problem 7) — a spell stop counts once per OBJECT pe
     expect(noteSpellStopSeen({ turn: null, ids: [] }, withStack(twoSeats(), anon('A', 'ai')), 'player').counted).toBe(true);
     expect(noteSpellStopSeen({ turn: 4, ids: [] }, withStack(twoSeats(), anon('A', 'ai')), 'player').counted).toBe(true);
   });
+  it('4D fix pass (problem 2): only an opponent’s SPELL spends the budget', () => {
+    // The counter feeds ONE reader — engine/stops.js's per-turn cap, which
+    // governs opponents' spells. A trigger that spent it took the human's
+    // only window for the whole turn and the threat cast afterwards was
+    // auto-passed. Reader and writer share `isSpellObject`, so they cannot
+    // drift apart again.
+    const trigger = { instanceId: 'T', controller: 'ai2', isTrigger: true, card: { name: 'Upkeep', isTrigger: true } };
+    const ability = { instanceId: 'B', controller: 'ai3', isAbility: true, card: { name: 'Ballista', isAbility: true } };
+    const spell = obj('S', 'ai2');
+    const seen = { turn: null, ids: [] };
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), trigger), 'player'))
+      .toEqual({ seen, counted: false, instanceId: null });
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), ability), 'player'))
+      .toEqual({ seen, counted: false, instanceId: null });
+    // A spell under it does not save the trigger on top, and the spell does
+    // count once it IS on top.
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), spell, trigger), 'player').counted).toBe(false);
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), trigger, spell), 'player').counted).toBe(true);
+    // two seats: the same answers, where the cap is Infinity and the count
+    // is only ever read as zero.
+    expect(noteSpellStopSeen(seen, withStack(twoSeats(), { ...trigger, controller: 'ai' }), 'player').counted).toBe(false);
+    expect(noteSpellStopSeen(seen, withStack(twoSeats(), obj('S', 'ai')), 'player').counted).toBe(true);
+  });
 });
