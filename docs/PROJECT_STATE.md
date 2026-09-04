@@ -2133,6 +2133,54 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2ar. 0.9.2 — "Pods (practice)" — SHIPPED 2026-09-04 (v0.9.2)
+
+Record in the series milestone (`docs/milestones/pods-0100.md`, written by
+wave 5). Seat-model wave 4 (the series plan's §13 tag after wave 4), steps
+4A–4D: **a four-seat practice pod plays at the TABLE**, not only through the
+engine. **Combat per defender and per step in the UI** — the attack modal
+lists every seat a creature may attack and stamps the chosen defender, each
+attacked seat gets its own block window in APNAP order with the human at its
+own position, an illegal block is refused with the CR (509.1a "that creature
+is attacking someone else", 101.4b "blocks are declared in turn") in the log
+AND on screen, and combat damage applies one step at a time against the
+post-SBA state, so a seat that dies in the first-strike step is gone before
+the regular step is computed. **The seat that leaves** — including the
+human's: the table offers "Watch the rest? / End now", defaults to
+spectating, closes every open prompt through one list, and the game-over
+screen shows standings. **The rungs that walk** collect in APNAP order and
+settle once (CR 101.4): "each opponent sacrifices a creature of their
+choice" asks every live opponent, applies nothing until all have answered,
+then makes one batch with one dies sweep and one log event; the villainous
+choice walks sequentially per CR 701.55d; a step-owner trigger (Archfiend of
+Depravity) stays ONE audience and is not a walk. **Table talk and pacing as
+pure modules** — `services/pacing.js` is the one delay table (three speeds,
+the `involvesHuman` rule) and `services/tableTalk.js` resolves who is being
+addressed among N voices, with the caps and the cooldown as pure functions.
+**The human's stops on three opponents' turns** — `endStepStopPolicy`
+('last' by default: the last opponent before your turn) and an
+opponent-spell budget that only an opponent's spell on an opponent's turn
+can spend.
+
+The two-player game is unchanged where a human sits in it: six of the seven
+deterministic scenario logs are byte-identical, and the seventh differs only
+in the AI-vs-AI harness, where the `player` chair is played by a practice AI
+and now answers a keep-sacrifice by the same policy every other AI seat uses
+instead of through a modal. A real human's request for that trigger is
+byte-identical to 0.9.1's. Suite 4358 → 4577 (285 files); the seat-ternary
+allowlist 47 → 36, capitalised 0, and `src/engine/stops.js` reaches zero.
+
+### The rules this release adds
+
+- Each attacking creature attacks one player, chosen at declaration and stored; only the attacked player's creatures may block it, and each attacked seat declares in its own window in APNAP order.
+- Combat damage is one batch per STEP: the first-strike step is applied, state-based actions run, and the regular step is computed against what is left.
+- A multi-audience question is a walk that COLLECTS, not a broadcast that applies — the choices happen in APNAP order, the actions happen once, and a step-owner trigger has one audience and is never a walk.
+- Nobody who has left the game chooses, is named, or is acted on — in a rung's entry, in its settle, and in the resumer that rebuilds it.
+- Every fixed table delay comes from `services/pacing.js`; a sleep written inline in a component is a bug.
+- A stop budget is spent only by what the budget could have taken away: an opponent's spell, on an opponent's turn, with nothing of yours beneath it.
+
+---
+
 ## 2aq. 0.9.1 — "Every Seat" — SHIPPED 2026-09-03 (v0.9.1)
 
 Record in `docs/milestones/every-seat-0901.md`. Seat-model wave 3 (the

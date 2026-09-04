@@ -20,10 +20,40 @@ npm test && npm run lint && npm run build
 
 **Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
 (81.6%); presets **427**/553 cards · **766**/1015 abilities; top-1000
-**736**/1000 cards · **1319**/1781 abilities. Suite: **4358 + 1 expected
-fail, 275 files**. Lint: 0 errors, 2 standing warnings. Measured on the
-0.9.1 tree, not recalled. **Diff per card** with `scripts/coverage-diff.mjs`
+**736**/1000 cards · **1319**/1781 abilities. Suite: **4577 + 1 expected
+fail, 285 files**. Lint: 0 errors, 2 standing warnings. Measured on the
+0.9.2 tree, not recalled. **Diff per card** with `scripts/coverage-diff.mjs`
 against the JSON you saved before touching anything.
+
+**What 0.9.2 shipped:** seat-model wave 4 — the four-seat practice pod plays
+at the TABLE. Combat per defender and per step in the UI (the attack modal
+lists every legal defender and stamps it; each attacked seat blocks in its
+own APNAP window; an illegal block is refused with the CR in the log and on
+screen; damage applies one step at a time against the post-SBA state), the
+seat that leaves including the human's (spectate or end, one prompt-closing
+list, standings on the game-over screen), the rungs that WALK collecting in
+APNAP order and settling once, table talk and pacing as pure modules
+(`services/pacing.js`, `services/tableTalk.js`), and the human's stops on
+three opponents' turns. **The four-seat drive is a GATE from this release
+on** and passed twice at the merge (65 s and 67 s, every §11.4 criterion),
+as did the DOM-driven three-seat E2E with a human in the chair. **Wave 5 is
+next** (PROJECT_STATE §5): the pod becomes a product — three lanes, the
+scoreboard matrix, the pass-order strip, the pacing control and digest, the
+table-talk panel, and the home screen's seat cards. Wave 4's carried items:
+`services/tableTalk.js` and `services/pacing.js` have NO Tabletop call site
+yet and `delayFor`'s `involvesHuman`/`liveSeats` options are not read by the
+component (5A wires both — the shim in `services/tableSeats.js` passes
+`involvesHuman: true` for every transition, so nothing speeds up until it
+does); `talkAllowance` now REQUIRES `liveSeats` and warns once if a caller
+omits it; the practice chat pools go through the seeded picker but the
+POOLS are not yet routed through the resolver (5A); `practiceChat`'s new
+seeded pick CHANGED which canned line each persona says, so the DOM chat
+panel of every driven scenario moved (logs did not); a pod's upkeep/ETB
+trigger noise is completely uncapped and the ability knob has no owner; the
+opponent-spell counter `state.spellStopsThisTurn` is a single scalar valid
+only for the human seat; six cast-time modals joined `COMPONENT_PROMPTS`
+but carry no `gates`; and the pod fixtures are still not in
+`scripts/drive-scenario.list`.
 
 **What 0.9.1 shipped:** seat-model wave 3 — every AI seat served by one code
 path (the table routes every seat through the transposition, a seat-tagged
