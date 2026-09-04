@@ -29,7 +29,7 @@ I have everything measured. Writing the brief.
 
 **Every party ran code, and so did I. I side with all three adversarial verdicts: designs A and B are sound, design C as shipped is refuted.** I reproduced their central claims independently and found no measurement error in any of the three. Where they disagree with each other it is because they ran different commits, and I say so below.
 
-**HEAD moved twice during this pass.** The brief was written against the base; the interim commit ("H7 — damage goes where the card points it", designs A+B+C) and the shipped fix ("H7a — only a phrase that says target may consume a target") have both landed. My exports: `<scratchpad>/syn/head` and `<scratchpad>/syn/base` = `git archive` of the shipped fix and of the base, each with a `node_modules` symlink and `cacheDir` pinned into its own tree (`vite.config.js:12`). `git status --porcelain` on the repo is empty; **I edited nothing in the working tree.**
+**HEAD moved twice during this pass.** The brief was written against the base; the interim commit ("H7 — damage goes where the card points it", designs A+B+C) and the shipped fix ("H7a — only a phrase that says target may consume a target") have both landed. My exports: `<scratch>/syn/head` and `<scratch>/syn/base` = `git archive` of the shipped fix and of the base, each with a `node_modules` symlink and `cacheDir` pinned into its own tree (`vite.config.js:12`). `git status --porcelain` on the repo is empty; **I edited nothing in the working tree.**
 
 Corpora: 42 hand-picked cards (0 missing) for end-to-end drives, and a **wide sweep of 2625 commander-legal cards** matching Scryfall `o:"damage to" legal:commander -is:digital` → 5308 compiled abilities, **1463 damage atoms, 838 whose phrase contains the word `target`**.
 
@@ -180,7 +180,7 @@ const targetInfo = ['playerBattlefield', 'aiBattlefield']
   .find(x => x.c.instanceId === mut.cardId);
 ```
 
-and `mutations.js:733` asks `getStats` for a toughness. `services/rules.js:64 getStats` returns `{power: 0, toughness: 0}` for any card with no printed P/T, so the lethal test at `mutations.js:742` — `if ((Number.isFinite(tough) && marked >= tough) || deathtouch)` — is `N >= 0`, **always true**. My measurement, each victim alone on the battlefield (`<scratchpad>/p1.out`):
+and `mutations.js:733` asks `getStats` for a toughness. `services/rules.js:64 getStats` returns `{power: 0, toughness: 0}` for any card with no printed P/T, so the lethal test at `mutations.js:742` — `if ((Number.isFinite(tough) && marked >= tough) || deathtouch)` — is `N >= 0`, **always true**. My measurement, each victim alone on the battlefield (`<scratch>/p1.out`):
 
 ```
 Legendary Planeswalker — Liliana   amt=1 -> GONE grave=Liliana Vess
@@ -217,7 +217,7 @@ The 382 is design (B) paying off. The 97 is the cost, and §6 accounts for it.
 
 ### The non-target regression set — verified byte-identical
 
-`toMutations` output, `hasTargetedEffect`, and `triggerTargetSpec` are **identical at the base and the shipped fix** for every row below (`<scratchpad>/sweep-base.json` vs `sweep-head.json`, keyed on `name|abilityIndex`):
+`toMutations` output, `hasTargetedEffect`, and `triggerTargetSpec` are **identical at the base and the shipped fix** for every row below (`<scratch>/sweep-base.json` vs `sweep-head.json`, keyed on `name|abilityIndex`):
 
 - **The painlands — 6 cards.** Llanowar Wastes, Yavimaya Coast, Underground River, Battlefield Forge, Caves of Koilos, Sulfurous Springs. Phrase `you`, shape `siblings:["mana","damage"]`, `[{"CHANGE_LIFE","target":"player","amount":-1}]`.
 - **The Talismans — 8 cards.** Indulgence, Dominance, Hierarchy, Progress, Creativity, Curiosity, Conviction (+ Impulse). Same shape. **This is the largest damage block in the shipped decks and the one the refusal most obviously must not break.** B4 (`^you$`) is what protects it; B7's word test protects it a second time.
@@ -348,7 +348,7 @@ The design asks whether `"any target"` should go to the E7b `chooseOne` rung. **
 
 ## 4. Per-card outcome table — the 12 shipped-deck rows
 
-Corrected census (the brief's 10 missed the two modal rows). the base → the shipped fix → **proposed**. Measured in `<scratchpad>/spec-base.out` and `spec-head.out`.
+Corrected census (the brief's 10 missed the two modal rows). the base → the shipped fix → **proposed**. Measured in `<scratch>/spec-base.out` and `spec-head.out`.
 
 | # | card | deck | ability | oracle phrase | before (the base) | shipped (the shipped fix) | proposed |
 |---|---|---|---|---|---|---|---|
@@ -461,4 +461,4 @@ Wide corpus: 2625 cards, 5308 abilities, 1463 damage atoms, 838 with the word `t
 
 7. **Whether the E7b rung's missing `canTarget` (`resolution.js:603-607` vs `:143`) is in H7's scope at all.** It bypasses 0.6.3 H4's shroud/hexproof layer for the three `damageSubjectPower` cards (Warstorm Surge, Flayer of the Hatebound, Terror of the Peaks). It is a real defect, it is adjacent, and it is arguably H4 follow-up rather than H7.
 
-**Files:** the two `git archive` exports and the raw measurements (`p1`, `p3`, `p4`, the head/base spec runs, the head/base sweeps, `wide.json`, `probe-cards.json`) lived in a session scratchpad and are gone. Every number quoted above is reproducible from the commits named at the top of this brief.
+**Files:** the two `git archive` exports and the raw measurements (`p1`, `p3`, `p4`, the head/base spec runs, the head/base sweeps, `wide.json`, `probe-cards.json`) lived in a session scratch directory and are gone. Every number quoted above is reproducible from the commits named at the top of this brief.
