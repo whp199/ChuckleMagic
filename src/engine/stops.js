@@ -136,12 +136,39 @@ export const DEFAULT_STOPS = {
    * comment would have shipped a control that lies. What is true:
    *
    *   the cap governs exactly ONE window — an opponent's SPELL, on another
-   *   seat's TURN, with nothing of YOURS underneath it on the stack
+   *   seat's TURN, with no SPELL of YOURS underneath it on the stack
    *   (`isBudgetedSpellStop`, the one predicate its reader and its writer
    *   share). `0` means "never stop in THAT window". Your own turn, an
    *   opponent's triggered or activated ability, a counter-war over your own
    *   spell, your own end step, every step stop and `holdingPriority` are
    *   all outside it and answer exactly as they always did.
+   *
+   * THIRD fix pass (problem 3) — "no SPELL of yours underneath" is a correction
+   * of this block AND of the code it described. Both said "nothing of yours",
+   * and the predicate implemented that literally: any object of yours anywhere
+   * beneath — a triggered or an activated ability included — exempted the whole
+   * height of the stack above it. That is a routine pod state, not a rare one
+   * ("at the beginning of each opponent's upkeep", a dies trigger in someone
+   * else's combat), and while it exempted the budget was unspendable and the
+   * cap did nothing at all. The exemption is now the shape its own argument
+   * always asked for — a fight over a SPELL of yours — and an ability of yours
+   * beneath is budgeted like any other window.
+   *
+   * THE VALUE SPACE, in full, because 5A builds a control from it:
+   *
+   *   `'auto'`      (`SPELL_CAP_AUTO`, the default) — unlimited at two live
+   *                 seats, ONE per turn above two.
+   *   `'unlimited'` (`SPELL_CAP_UNLIMITED`) — never capped, at any table size.
+   *   a non-negative integer — that many, at any table size.
+   *
+   * THIRD fix pass (problem 4) — `'unlimited'` is new, and it exists because
+   * above two live seats there was no way to say it: `Infinity`, the value a
+   * reader naturally writes, is not an integer, so `normalizeStops` rejected it
+   * and fell back to `'auto'`, which is 1 there — the opposite answer. It could
+   * not be stored either (`JSON.stringify(Infinity)` is `null`). A string
+   * survives the round trip, so that is what the settings blob holds;
+   * `normalizeStops` still ACCEPTS a literal `Infinity` from a hand-written
+   * object and rewrites it to the sentinel.
    *
    * `opponentSpell: false` is the switch that turns the whole opponent-object
    * stop off; this is a budget INSIDE it. 5A must label the control for the
@@ -164,6 +191,16 @@ export const END_STEP_STOP_POLICIES = Object.freeze([
 /** The `opponentSpellCapPerTurn` value that means "read it off the table size". */
 export const SPELL_CAP_AUTO = 'auto';
 
+/**
+ * The `opponentSpellCapPerTurn` value that means "never cap", at any table
+ * size (THIRD fix pass, problem 4). A STRING rather than `Infinity` because
+ * this rides in the stored `priority_stops` blob and `JSON.stringify(Infinity)`
+ * is `null`, which normalises back to `'auto'` — 1 above two live seats, the
+ * opposite of what the writer meant. `normalizeStops` accepts a literal
+ * `Infinity` and rewrites it to this, so a hand-written object still works.
+ */
+export const SPELL_CAP_UNLIMITED = 'unlimited';
+
 /** Fills in anything a stored settings blob is missing. */
 export const normalizeStops = (settings) => {
   const merged = {
@@ -182,7 +219,15 @@ export const normalizeStops = (settings) => {
     merged.endStepStopPolicy = DEFAULT_STOPS.endStepStopPolicy;
   }
   const cap = merged.opponentSpellCapPerTurn;
-  if (cap !== SPELL_CAP_AUTO && !(Number.isInteger(cap) && cap >= 0)) {
+  // THIRD fix pass (problem 4) — `Infinity` is the value a reader writes for
+  // "unlimited" and it is not an integer, so it used to fall through to the
+  // default: `'auto'`, which above two live seats is 1, the OPPOSITE answer.
+  // Accepted here and rewritten to the sentinel, which is what gets stored —
+  // a JSON round trip turns `Infinity` into `null` and would lose the intent.
+  if (cap === Infinity) {
+    merged.opponentSpellCapPerTurn = SPELL_CAP_UNLIMITED;
+  } else if (cap !== SPELL_CAP_AUTO && cap !== SPELL_CAP_UNLIMITED &&
+             !(Number.isInteger(cap) && cap >= 0)) {
     merged.opponentSpellCapPerTurn = DEFAULT_STOPS.opponentSpellCapPerTurn;
   }
   return merged;
@@ -218,8 +263,8 @@ export const isSpellObject = (item) =>
  *     otherwise spend the whole turn's budget before an opponent had cast
  *     anything. They keep the two-player answer (stop, subject to
  *     `opponentSpell` and `canRespond`).
- *   nothing of YOURS underneath it — an opponent's spell sitting on top of
- *     one of your objects is a fight over YOUR spell, not a fresh threat you
+ *   no SPELL of YOURS underneath it — an opponent's spell sitting on top of
+ *     one of your spells is a fight over YOUR spell, not a fresh threat you
  *     may safely ignore. The first fix pass wrote that argument into the
  *     comment beside the cap and then implemented only half of it ("your own
  *     turn"), so the failure it described still happened verbatim in the
@@ -228,6 +273,22 @@ export const isSpellObject = (item) =>
  *     the counter-war with the answer still in hand. Anywhere beneath, not
  *     just directly beneath: [their spell, your response, their counter] is
  *     the same fight.
+ *
+ *     THIRD fix pass (problem 3) — a SPELL of yours, which is not what the
+ *     second pass wrote. It tested the controller alone, so ANY object of
+ *     yours anywhere beneath exempted everything above it, your own triggered
+ *     and activated abilities included. That is not a fight over a spell of
+ *     yours and it is not rare: an "at the beginning of each opponent's
+ *     upkeep" trigger, or a dies trigger in someone else's combat, sits at the
+ *     bottom of the stack for the whole of a routine pod exchange, and while
+ *     it sat there the budget could not be spent and the cap governed
+ *     nothing — six opponent spells stacked over one trigger of yours all
+ *     stopped and the counter stayed 0 (measured). It erred toward MORE
+ *     windows for the human, so nobody was harmed by it; it simply undid 4D.
+ *     An ability of yours beneath is now budgeted like any other window: the
+ *     cap is not "protect anything I am involved in", it is "one wait per
+ *     opponent's turn", and the fight it exempts is the one the human paid a
+ *     card and mana to start.
  *
  * Not a clause here, on purpose: "on another seat's turn". That one is the
  * READER's alone (`shouldStop` tests `activePlayer !== side` beside this
@@ -241,7 +302,7 @@ export const isBudgetedSpellStop = (state, side) => {
   const top = stack[stack.length - 1];
   if (!top || top.controller === side) return false;
   if (!isSpellObject(top)) return false;
-  return !stack.slice(0, -1).some(item => item?.controller === side);
+  return !stack.slice(0, -1).some(item => item?.controller === side && isSpellObject(item));
 };
 
 // The cap off an ALREADY-normalised settings object. `shouldStop` normalises
@@ -251,6 +312,7 @@ export const isBudgetedSpellStop = (state, side) => {
 // `playerStoppedIn` — from merging the defaults three times per call.
 const capOf = (state, stops) => {
   const cap = stops.opponentSpellCapPerTurn;
+  if (cap === SPELL_CAP_UNLIMITED) return Infinity;
   if (cap !== SPELL_CAP_AUTO) return cap;
   return liveSeats(state).length > 2 ? 1 : Infinity;
 };
@@ -389,7 +451,7 @@ export const shouldStop = (state, side, settings) => {
       //   clears it at EVERY turn, so nothing it counted there is still
       //   there when the next seat's turn is read.
       //
-      //   `isBudgetedSpellStop` — an opponent's SPELL with nothing of yours
+      //   `isBudgetedSpellStop` — an opponent's SPELL with no SPELL of yours
       //   underneath it; the predicate's own comment argues each clause, and
       //   `noteSpellStopSeen` spends the budget on exactly the same answer.
       //
@@ -408,8 +470,18 @@ export const shouldStop = (state, side, settings) => {
         const taken = state.spellStopsThisTurn || 0;
         if (taken >= cap) {
           // SECOND fix pass (problem 2) — "already stopped for an opponent 0×
-          // this turn" is nonsense, and it reached the table's auto-pass
-          // trace. A cap of 0 never stopped for anything; say that instead.
+          // this turn" is nonsense: a cap of 0 never stopped for anything.
+          //
+          // THIRD fix pass (problem 1) — and the sentence that used to stand
+          // here, "it reached the table's auto-pass trace", was false. NO
+          // stop:false reason reaches anything today: `Tabletop.jsx` renders
+          // `s.reason` in exactly one place and it is inside `if (s.stop)`,
+          // and the other caller (`playerStoppedIn`) reads `.stop` and drops
+          // the object. This string is written for the day 5A puts the cap on
+          // screen and for the reader of this file — not for a trace it has
+          // never appeared in. Fixing the vocabulary was still right; the
+          // justification recorded beside it was not, and a later reader would
+          // have built on it.
           if (cap === 0) return { stop: false, reason: "the opponent-spell cap is 0 on another seat's turn" };
           return { stop: false, reason: `already stopped for an opponent ${taken}× this turn` };
         }

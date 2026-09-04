@@ -537,7 +537,7 @@ export const defaultQueueSeat = (state) => {
  * 4D's fix passes narrowed "object" to "the window the budget governs", and
  * this is the WRITER half: only a stop the cap could have taken away may
  * spend it. Both halves call `isBudgetedSpellStop` in engine/stops.js — an
- * opponent's SPELL with nothing of yours underneath it — because a budget
+ * opponent's SPELL with no SPELL of yours underneath it — because a budget
  * whose reader and writer disagree about what spends it is the defect
  * itself: an opponent's upkeep trigger used to spend the human's only window
  * for the whole turn, and (SECOND fix pass, problem 5) a counter-war over

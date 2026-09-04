@@ -651,10 +651,39 @@ The opponent-spell cap was narrowed twice against §5's "an opponent's OBJECT":
 an ability is outside it, and so is a counter-war over your own spell.
 Upkeep/ETB trigger noise — half of the "too eager" failure §5 exists to
 prevent — now has no budget and no owner. **Note the cap binds only while
-`opponentSpellCapPerTurn` is `'auto'`** (`stops.js`: `if (cap !== SPELL_CAP_AUTO) return cap;`).
+`opponentSpellCapPerTurn` is `'auto'` or a number** (`stops.js`: `capOf`).
 Nothing writes a non-auto value today — there is no settings surface for it —
 so two seats are safe, but "capOf returns Infinity" is not the whole reason
 and should not be reused as one.
+
+**Fourth 0.9.2 fix pass**, three corrections to the paragraph above:
+* "a counter-war over your own spell" was the ARGUMENT; the code tested the
+  controller alone, so any object of the human's anywhere beneath — a trigger
+  or an activated ability included — exempted the whole stack above it, and
+  the cap governed nothing for the height of any stack with one at its bottom.
+  A routine pod state. `isBudgetedSpellStop` now requires a SPELL of yours
+  beneath, which is what every comment already claimed.
+* **`stops.js` has ZERO driven coverage of any kind.** All seven deterministic
+  scenarios and both AI drives (`--seats 4` included) seat an AI in every
+  chair, so the priority loop takes the `seatIsAi` branch and `shouldStop` is
+  never called — `grep -c stops <baseline>/*.log` is 0 for all seven, and no
+  `player stops: …` line can ever appear in one. `seats-stops.test.js` and
+  `w3-stops.test.js` are the ONLY guard on this module, at two seats as much
+  as at four. A gate that seats a real human would need a driver that answers
+  prompts; there is none.
+* `opponentSpellCapPerTurn` now takes **`'unlimited'`** (`SPELL_CAP_UNLIMITED`)
+  as well as `'auto'` and a non-negative integer. Above two live seats there
+  was previously no value meaning "no cap" at all: `Infinity` is not an
+  integer, so `normalizeStops` rejected it and fell back to `'auto'`, which is
+  1 there. `Infinity` is now accepted and rewritten to the string sentinel,
+  because `JSON.stringify(Infinity)` is `null` and the stored blob has to
+  survive the round trip. 5A's control needs this option.
+
+Also corrected in the tree: a comment beside the cap-of-0 reason string
+claimed the old wording "reached the table's auto-pass trace". No `stop: false`
+reason reaches anything — `Tabletop.jsx` renders `s.reason` in one place,
+inside `if (s.stop)`, and `playerStoppedIn` reads `.stop` and drops the object.
+The reason strings are written for 5A and for the reader of the file.
 
 ### N8 · The 1-in-8 pod stall
 `MAX_MS=900000 drive-aivai.mjs --seats 4 …` failed once in eight runs at an

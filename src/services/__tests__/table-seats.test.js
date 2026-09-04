@@ -897,4 +897,27 @@ describe('wave-4 fix pass (problem 7) — a spell stop counts once per OBJECT pe
     expect(noteSpellStopSeen(seen, withStack(twoSeats(), mine, obj('T', 'ai')), 'player').counted).toBe(false);
     expect(noteSpellStopSeen(seen, withStack(twoSeats(), obj('T', 'ai')), 'player').counted).toBe(true);
   });
+  it('4D THIRD fix pass (problem 3): the human’s own ABILITY beneath still spends the budget', () => {
+    // The clause above says SPELL, and the second pass implemented "any
+    // object of the human's". A trigger of the human's at the bottom of the
+    // stack is a routine pod state — "at the beginning of each opponent's
+    // upkeep", a dies trigger in someone else's combat — and while it sat
+    // there NOTHING above it was counted, so the cap could never bind. The
+    // writer and the reader share one predicate, so this test and its
+    // partner in engine/__tests__/seats-stops.test.js move together.
+    const seen = { turn: null, ids: [] };
+    const myTrigger = { instanceId: 'MT', controller: 'player', isTrigger: true, card: { name: 'Upkeep', isTrigger: true } };
+    const myAbility = { instanceId: 'MA', controller: 'player', isAbility: true, card: { name: 'Ballista', isAbility: true } };
+    const theirs = obj('T', 'ai2');
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), myTrigger, theirs), 'player').counted).toBe(true);
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), myAbility, theirs), 'player').counted).toBe(true);
+    // Deep, and mixed with the exemption that stands: a SPELL of the human's
+    // above their own trigger still exempts everything over it.
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), myTrigger, obj('O', 'ai3'), theirs), 'player').counted).toBe(true);
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), myTrigger, obj('M', 'player'), theirs), 'player').counted).toBe(false);
+    // two seats: the same answers, and the count is never read there anyway
+    // (the `auto` cap is Infinity at two live seats).
+    expect(noteSpellStopSeen(seen, withStack(twoSeats(), myTrigger, obj('T', 'ai')), 'player').counted).toBe(true);
+    expect(noteSpellStopSeen(seen, withStack(twoSeats(), myTrigger, obj('M', 'player'), obj('T', 'ai')), 'player').counted).toBe(false);
+  });
 });
