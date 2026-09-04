@@ -14,11 +14,89 @@ const REASON_TEXT = {
   effect: 'a card decided the game'
 };
 
-export default function GameOverScreen({ gameOver, turnNumber, playerLife, aiLife, opponent, onNewGame, onDismiss }) {
+// A pod is at most four seats, so the suffixes stop where the table does.
+const ORDINAL = { 1: 'st', 2: 'nd', 3: 'rd', 4: 'th' };
+
+// The short form for the standings table (four-seat series, step 4A).
+const SHORT_REASON = {
+  life: 'life',
+  commander: 'commander damage',
+  decking: 'decked',
+  concede: 'scooped',
+  effect: 'a card'
+};
+
+/**
+ * The finishing table (plan §7). `gameOver.standings` is 2D's array — winner
+ * first, then the departed seats by descending sweep, seats that left in the
+ * SAME sweep sharing a place — and it is present on every `gameOver` this
+ * engine writes. It is drawn only from three seats up: at two the screen
+ * below is the one this release always showed, to the character, and the
+ * wave's DOM gate says so. An old `gameOver` from a capture or a scenario
+ * carries no `standings` at all, which is the fallback this keeps.
+ */
+function Standings({ rows, seatLabel, mySeat }) {
+  // A place shared by more than one seat is a tie (CR 104.4a's simultaneous
+  // loss, and the four-way Earthquake §0.4 R6 names).
+  const shared = new Set(
+    rows.map(r => r.place).filter((p, i, all) => all.indexOf(p) !== i)
+  );
+  return (
+    <div style={{ margin: '0 0 22px 0', display: 'flex', flexDirection: 'column', gap: '6px', textAlign: 'left' }}>
+      {rows.map(r => (
+        <div
+          key={r.seat}
+          data-cm-standing={r.seat}
+          style={{
+            display: 'grid', gridTemplateColumns: '34px 1fr auto',
+            alignItems: 'center', gap: '10px',
+            padding: '7px 10px', borderRadius: '8px',
+            background: r.seat === mySeat ? 'rgba(148, 163, 184, 0.12)' : 'rgba(255, 255, 255, 0.04)',
+            border: `1px solid ${r.place === 1 ? 'rgba(52, 211, 153, 0.4)' : 'rgba(255, 255, 255, 0.07)'}`
+          }}
+        >
+          <span style={{ fontWeight: 800, fontSize: '0.85rem', color: r.place === 1 ? '#34d399' : '#94a3b8' }}>
+            {shared.has(r.place) ? 'T' : ''}{r.place}
+          </span>
+          <span style={{ fontSize: '0.82rem', color: '#e2e8f0', fontWeight: 700 }}>
+            {seatLabel(r.seat)}
+            <span style={{ color: '#64748b', fontWeight: 500, marginLeft: '8px', fontSize: '0.74rem' }}>
+              {r.reason
+                ? `${SHORT_REASON[r.reason] || r.reason}${r.turn != null ? ` · turn ${r.turn}` : ''}`
+                : 'still standing'}
+              {r.detail?.name ? ` · "${r.detail.name}"` : ''}
+            </span>
+          </span>
+          <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums' }}>
+            {r.life == null ? '—' : `${r.life} life`}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function GameOverScreen({
+  gameOver, turnNumber, playerLife, aiLife, opponent, onNewGame, onDismiss,
+  seatLabel = (seat) => String(seat || '').toUpperCase(),
+  // The seat the camera sits at — whose row is highlighted and whose
+  // `place` decides Victory / Defeat.
+  mySeat = 'player'
+}) {
   if (!gameOver) return null;
 
-  const playerWon = gameOver.winner === 'player';
+  const standings = Array.isArray(gameOver.standings) ? gameOver.standings : null;
+  const pod = !!standings && standings.length > 2;
+  const humanRow = standings ? standings.find(r => r.seat === mySeat) : null;
+
   const isDraw = gameOver.winner === 'draw';
+  // §7 — keyed off the human's PLACE when there is a standings row for it
+  // (a pod's winner is some AI seat and "did I win" is not `winner ===
+  // 'player'` any more), with the draw carved out by `winner`, which is the
+  // only thing that can tell a shared first place from a real win (CR
+  // 104.4a). At two seats the two answers are the same by construction:
+  // the human is place 1 exactly when it is the winner.
+  const playerWon = !isDraw && (humanRow ? humanRow.place === 1 : gameOver.winner === 'player');
   const accent = playerWon ? '#34d399' : isDraw ? '#fbbf24' : '#f43f5e';
 
   return (
@@ -59,16 +137,34 @@ export default function GameOverScreen({ gameOver, turnNumber, playerLife, aiLif
           {isDraw ? 'Draw!' : playerWon ? 'Victory!' : 'Defeat'}
         </h1>
 
-        <p style={{ color: '#cbd5e1', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 6px 0' }}>
-          {isDraw
-            ? gameOver.detail || 'Both players lost simultaneously.'
-            : gameOver.reason === 'effect' && gameOver.detail
-              ? gameOver.detail
-              : `${gameOver.winner === 'player' ? (opponent?.short || 'The AI') : 'You'} lost: ${REASON_TEXT[gameOver.reason] || gameOver.reason}.`}
-        </p>
-        <p style={{ color: '#64748b', fontSize: '0.8rem', margin: '0 0 28px 0' }}>
-          Turn {turnNumber} · Final life — You: {playerLife}, {opponent?.short || 'AI'}: {aiLife}
-        </p>
+        {pod ? (
+          <>
+            <p style={{ color: '#cbd5e1', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 16px 0' }}>
+              {isDraw
+                ? gameOver.detail || 'The last players left together.'
+                /* No winner: the game is still going and you walked away from
+                   it (4A's "Leave the table"). Say the place you finished in
+                   rather than crowning somebody who has not won yet. */
+                : !gameOver.winner
+                  ? `You left the table${humanRow ? ` in ${humanRow.place}${ORDINAL[humanRow.place] || 'th'} place` : ''}.`
+                  : `${seatLabel(gameOver.winner)} takes the table${humanRow && humanRow.place > 1 ? ` — you finished ${humanRow.place}${ORDINAL[humanRow.place] || 'th'}` : ''}.`}
+            </p>
+            <Standings rows={standings} seatLabel={seatLabel} mySeat={mySeat} />
+          </>
+        ) : (
+          <>
+            <p style={{ color: '#cbd5e1', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 6px 0' }}>
+              {isDraw
+                ? gameOver.detail || 'Both players lost simultaneously.'
+                : gameOver.reason === 'effect' && gameOver.detail
+                  ? gameOver.detail
+                  : `${gameOver.winner === 'player' ? (opponent?.short || 'The AI') : 'You'} lost: ${REASON_TEXT[gameOver.reason] || gameOver.reason}.`}
+            </p>
+            <p style={{ color: '#64748b', fontSize: '0.8rem', margin: '0 0 28px 0' }}>
+              Turn {turnNumber} · Final life — You: {playerLife}, {opponent?.short || 'AI'}: {aiLife}
+            </p>
+          </>
+        )}
 
         <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
           <button onClick={onNewGame} className="btn-premium" style={{ padding: '11px 22px', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '8px' }}>

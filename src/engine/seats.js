@@ -246,6 +246,35 @@ export const findPermanent = (state, id) => {
   return null;
 };
 
+/**
+ * `{ card, seat }` for a permanent by NAME (case-insensitive) on any
+ * battlefield, in seat order; null if absent. `findPermanent`'s sibling for
+ * the callers that hold a name rather than an id — the DEV harness verbs,
+ * where a name is what a scenario author writes.
+ *
+ * Wave-4 fix pass — every board this playtester ships plays a MIRROR, so a
+ * bare name matches on BOTH sides and "the first seat holding one" is the
+ * wrong answer as often as the right one. Two knobs decide it, and a caller
+ * that passes neither gets exactly `allOf(state, 'Battlefield')` order:
+ *
+ *   exceptSeat — skip this seat entirely (the attacker being blocked is
+ *                never on the blocker's own board, CR 509.1)
+ *   prefer     — rank the survivors: the first hit satisfying the predicate
+ *                wins, and seat order still breaks the tie
+ */
+export const findPermanentNamed = (state, name, { exceptSeat = null, prefer = null } = {}) => {
+  if (name == null) return null;
+  const wanted = String(name).toLowerCase();
+  const hits = [];
+  for (const seat of seatsOf(state)) {
+    if (seat === exceptSeat) continue;
+    for (const card of (state?.[zoneKey(seat, 'Battlefield')] || [])) {
+      if (card?.name?.toLowerCase() === wanted) hits.push({ card, seat });
+    }
+  }
+  return (prefer ? hits.find(h => prefer(h)) : null) || hits[0] || null;
+};
+
 /** The seat whose battlefield holds the permanent, or null. */
 export const seatOfPermanent = (state, id) => findPermanent(state, id)?.seat || null;
 

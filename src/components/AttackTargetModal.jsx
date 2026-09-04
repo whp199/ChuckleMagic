@@ -1,12 +1,47 @@
 import { Swords, User, X } from 'lucide-react';
 import { loyaltyOf } from '../engine/planeswalkers';
 
-// Choose what an attacker is attacking (0.3.0 R5). Only shown when the
-// defender actually controls a planeswalker, so ordinary games never see it.
-export default function AttackTargetModal({ attackerName, walkers = [], onChoose, onCancel }) {
+/**
+ * Whom does this creature attack? (CR 508.1b, 903.2 — Commander's default is
+ * the attack-multiple-players option; plan §6.4.)
+ *
+ * Until the four-seat series this asked one question — "the opponent, or one
+ * of their planeswalkers?" — and only when the sole opponent actually
+ * controlled a walker. A pod asks the real one: each attacking creature
+ * chooses ONE player or planeswalker, and with three opponents that is a
+ * choice on every swing.
+ *
+ * `rows` is one row per LIVE OPPONENT the creature may attack
+ * (`canAttackSeat`), built by Tabletop:
+ *
+ *   { seat, name, sub, walkers: [card…] }
+ *
+ * `name` is the persona's short name (or "The opponent" at two seats — the
+ * string this modal always used), `sub` the line under it (life, untapped
+ * blockers, commander damage from you, the tax that seat would charge). Each
+ * opponent's planeswalkers are indented UNDER that opponent's row, because a
+ * walker belongs to a seat and the attack is at that seat's board either way.
+ *
+ * `onChoose({ defender, walkerId })` — `walkerId` null for the player row.
+ * `sticky` / `onSticky` are the "same target for the rest of this
+ * declaration" tick: the first pick of a combat sets the declaration's
+ * default defender, and later Swords clicks take it silently (Tabletop keeps
+ * the flag; this only draws it). The tick is hidden when there is nothing to
+ * choose between, and Tabletop's "Change Target" button drops it again.
+ *
+ * AT TWO SEATS WITH NO WALKER Tabletop never opens this: one row is not a
+ * question. With a walker it opens exactly as it always did — one opponent
+ * row reading "The opponent", the walkers under it, the tick withheld — the
+ * 0.3.0 R5 flow, click for click. The one visible change there is the SEAT
+ * row's id: `btn-attack-target-player` became `btn-attack-target-<seat id>`
+ * (lines below say why), which nothing outside this file reads.
+ */
+export default function AttackTargetModal({
+  attackerName, rows = [], onChoose, onCancel, sticky = false, onSticky = null
+}) {
   if (!attackerName) return null;
 
-  const row = (key, label, sub, icon, onClick) => (
+  const row = (key, label, sub, icon, onClick, indent = false) => (
     <button
       key={key}
       id={`btn-attack-target-${key}`}
@@ -14,7 +49,8 @@ export default function AttackTargetModal({ attackerName, walkers = [], onChoose
       style={{
         display: 'flex', alignItems: 'center', gap: '12px', textAlign: 'left', width: '100%',
         background: 'rgba(244, 63, 94, 0.08)', border: '1px solid rgba(244, 63, 94, 0.28)',
-        borderRadius: '10px', padding: '12px 14px', cursor: 'pointer', color: '#e2e8f0'
+        borderRadius: '10px', padding: '12px 14px', cursor: 'pointer', color: '#e2e8f0',
+        ...(indent ? { marginLeft: '22px', width: 'calc(100% - 22px)' } : null)
       }}
       onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(244, 63, 94, 0.18)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(244, 63, 94, 0.08)'; }}
@@ -54,14 +90,50 @@ export default function AttackTargetModal({ attackerName, walkers = [], onChoose
           </span>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          {row('player', 'The opponent', 'Damage hits their life total', <User size={16} style={{ color: '#fb7185' }} />,
-            () => onChoose(null))}
-          {walkers.map(w =>
-            row(w.instanceId, w.name, `Planeswalker · ${loyaltyOf(w)} loyalty`,
-              <Swords size={16} style={{ color: '#fb7185' }} />,
-              () => onChoose(w.instanceId)))}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '52vh', overflowY: 'auto' }}>
+          {rows.map(r => (
+            <div key={r.seat} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {/* The seat itself, keyed by SEAT ID: `btn-attack-target-ai`,
+                  `-ai2`, `-ai3`. The 0.3.0 R5 id was `btn-attack-target-player`
+                  for a row that meant "the opponent" — a name that becomes a
+                  lie the moment there are three of them, and that nothing
+                  outside this file reads (no driver, no test). A walker row
+                  keeps its instance id, as before. */}
+              {row(r.seat, r.name, r.sub, <User size={16} style={{ color: '#fb7185' }} />,
+                () => onChoose({ defender: r.seat, walkerId: null }))}
+              {(r.walkers || []).map(w =>
+                row(w.instanceId, w.name, `Planeswalker · ${loyaltyOf(w)} loyalty`,
+                  <Swords size={16} style={{ color: '#fb7185' }} />,
+                  () => onChoose({ defender: r.seat, walkerId: w.instanceId }),
+                  rows.length > 1))}
+            </div>
+          ))}
         </div>
+
+        {/* §6.4 — the first pick of a combat is the declaration's default;
+            later Swords clicks apply it silently until "Change Target" in
+            the attackers panel drops the tick and this opens again. (§6.4
+            asks for a per-card chevron instead; the card art belongs to 5A,
+            so the escape is a panel button for now — recorded as a
+            deviation.) Only worth offering when there is more than one seat
+            to choose between. */}
+        {rows.length > 1 && onSticky && (
+          <label
+            htmlFor="chk-attack-target-sticky"
+            style={{
+              display: 'flex', alignItems: 'center', gap: '8px', marginTop: '14px',
+              fontSize: '0.72rem', color: '#94a3b8', cursor: 'pointer'
+            }}
+          >
+            <input
+              id="chk-attack-target-sticky"
+              type="checkbox"
+              checked={!!sticky}
+              onChange={(e) => onSticky(e.target.checked)}
+            />
+            Same target for the rest of this declaration
+          </label>
+        )}
 
         <button
           onClick={onCancel}

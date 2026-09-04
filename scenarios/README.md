@@ -46,6 +46,47 @@ Every one of those calls the handler the UI calls. It is a remote control, not
 a second implementation — a parallel path would verify code no player runs, and
 0.4.2 Y1b found a bug that lived *only* in the real cast flow.
 
+### Saying which seat (a pod)
+
+Four verbs take an OPTIONAL seat. **Every old call means exactly what it always
+meant** — the two-seat behaviour is the default, and the seat argument is only
+ever needed where a third seat makes the question ambiguous.
+
+```js
+d.attack('Grizzly Bears', 'Serra Angel');   // declare both, at the one opponent
+d.attack('Grizzly Bears', 'ai2');           // ...at ai2 instead (CR 508.1b)
+d.mark('Grizzly Bears');                    // the Swords button: opens the
+                                            //   modal when there is a choice
+d.mark('Grizzly Bears', 'ai2');             // ...answers it without the modal
+d.block('Wall of Omens', 'Etali');          // both cards by name: the blocker
+                                            //   on YOUR board, the attacker on
+                                            //   any other seat's
+d.board();                                  // your battlefield
+d.board('ai2');                             // any seat's; an attacking creature
+                                            //   reads "(attacking → AI3)" only
+                                            //   when there is more than one
+                                            //   seat it could be attacking
+d.target('Deathrite Shaman', 'ai2');        // 'ai' by default, as before
+```
+
+- `attack(...names, defender?)` — the trailing argument is read as a seat only
+  when it is a seat at this table (`player`, `ai`, `ai2`, …), so it can never
+  swallow a card called something else. Every named creature is declared at
+  that seat; without it, whom each attacks is resolved as CR 508.1b says (its
+  own mark, its walker, or the sole opponent).
+- `mark(name, defender?)` is the Swords button, so with more than one thing to
+  attack and no `defender` it OPENS the attack modal and waits — which a
+  driver cannot click through. Pass the seat, or use `attack`.
+- `block(blocker, attacker)` resolves the blocker on your own board and the
+  attacker on any OTHER seat's, preferring one that is actually attacking —
+  a mirror match holds a same-named creature on both sides, and the pair has
+  to be two different seats or there is no block to make. It is refused, with
+  the reason in the log and a toast, when that attacker is not attacking the
+  blocker's seat (CR 509.1a) or when an earlier seat's block window is still
+  open (CR 101.4b).
+- `board(side)` and `target(name, side)` take any seat id; an id that is not
+  at this table falls back to the seat it always did (`player` and `player`).
+
 ## The format
 
 Everything is optional except `name`. Cards are named, never described — the
