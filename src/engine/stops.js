@@ -154,7 +154,11 @@ export const DEFAULT_STOPS = {
    * always asked for — a fight over a SPELL of yours — and an ability of yours
    * beneath is budgeted like any other window.
    *
-   * THE VALUE SPACE, in full, because 5A builds a control from it:
+   * THE VALUE SPACE, in full, because 5A builds a control from it
+   * (`SPELL_CAP_NAMED_VALUES` is the enumerable half, `isSpellCapValue` the
+   * whole predicate — FOURTH fix pass, problem 3's nit: `END_STEP_STOP_POLICIES`
+   * beside it is a frozen array a settings surface can map over, and this
+   * space existed only in this prose):
    *
    *   `'auto'`      (`SPELL_CAP_AUTO`, the default) — unlimited at two live
    *                 seats, ONE per turn above two.
@@ -174,6 +178,18 @@ export const DEFAULT_STOPS = {
    * stop off; this is a budget INSIDE it. 5A must label the control for the
    * window it governs — "stops for an opponent's spell, per opponent's turn"
    * — and must not offer `0` as "never stop".
+   *
+   * FOURTH fix pass (problem 3) — and "must not offer 0 as never stop" still
+   * understates `0`. It is not a floor on opponent-spell stops in an
+   * opponent's turn either: the counter-war exemption above is OUTSIDE the
+   * budget, so with `0` set, four opponent spells stacked over one SPELL of
+   * yours all stop and the counter stays at 0 (measured at four seats). `0`
+   * means "no stop for a FRESH opponent spell on another seat's turn", and a
+   * control that reads it as a number of waits per turn will be wrong in
+   * exactly the window the human cares about most. It is also not a floor in
+   * the other direction, for the reason the fourth pass exists: a window
+   * already granted is never taken back (`spellStopSpentOn`), so lowering the
+   * cap to `0` mid-turn leaves the stop the human is sitting in standing.
    */
   opponentSpellCapPerTurn: 'auto'
 };
@@ -201,6 +217,25 @@ export const SPELL_CAP_AUTO = 'auto';
  */
 export const SPELL_CAP_UNLIMITED = 'unlimited';
 
+/**
+ * The NAMED answers to "how many opponent-spell stops per opponent's turn?"
+ * — the enumerable half of `opponentSpellCapPerTurn`'s value space, beside
+ * `END_STEP_STOP_POLICIES` (FOURTH fix pass, problem 3's nit). The other half
+ * is every non-negative integer, which no array can list; `isSpellCapValue`
+ * is the whole predicate and `normalizeStops` is its only enforcer.
+ */
+export const SPELL_CAP_NAMED_VALUES = Object.freeze([SPELL_CAP_AUTO, SPELL_CAP_UNLIMITED]);
+
+/**
+ * Is `value` something `opponentSpellCapPerTurn` may hold? One of the two
+ * named values, or a non-negative integer. `Infinity` is deliberately NOT
+ * one: it is accepted by `normalizeStops` and rewritten to the sentinel (it
+ * cannot survive the settings blob's JSON round trip), so a control that
+ * offers it would be offering a value it can never read back.
+ */
+export const isSpellCapValue = (value) =>
+  SPELL_CAP_NAMED_VALUES.includes(value) || (Number.isInteger(value) && value >= 0);
+
 /** Fills in anything a stored settings blob is missing. */
 export const normalizeStops = (settings) => {
   const merged = {
@@ -226,8 +261,7 @@ export const normalizeStops = (settings) => {
   // a JSON round trip turns `Infinity` into `null` and would lose the intent.
   if (cap === Infinity) {
     merged.opponentSpellCapPerTurn = SPELL_CAP_UNLIMITED;
-  } else if (cap !== SPELL_CAP_AUTO && cap !== SPELL_CAP_UNLIMITED &&
-             !(Number.isInteger(cap) && cap >= 0)) {
+  } else if (!isSpellCapValue(cap)) {
     merged.opponentSpellCapPerTurn = DEFAULT_STOPS.opponentSpellCapPerTurn;
   }
   return merged;
@@ -305,6 +339,41 @@ export const isBudgetedSpellStop = (state, side) => {
   return !stack.slice(0, -1).some(item => item?.controller === side && isSpellObject(item));
 };
 
+/**
+ * FOURTH fix pass (problem 1) — has the budget ALREADY been spent on this
+ * object? `record` is `state.spellStopIds`: the instance ids of the objects
+ * the human's budgeted stops were spent on THIS TURN, cleared by the same
+ * turn wrap that clears the count (services/gameEngine.js).
+ *
+ * THE BUG THIS EXISTS FOR — the human's own stop was SELF-REVOKING. The cap
+ * read a bare count, and the table raises that count FOR THE VERY OBJECT it
+ * has just stopped on (`noteSpellStop`, Tabletop.jsx). The priority effect
+ * re-asks `shouldStop` whenever any of its deps changes, and two of them are
+ * live in-game controls — the stop settings themselves and `holdingPriority`
+ * — so one click of any stop toggle, or one hold-priority on and off, re-ran
+ * the ask against the IDENTICAL stack, found the count the first ask had
+ * caused, and auto-passed the human off the window they were sitting in with
+ * the answer in hand. That is the failure the second and third passes were
+ * both called in for, this time inside a single window rather than across
+ * two. It was invisible at two seats (the cap is Infinity there, so the
+ * comparison never binds) and invisible to the pins, because every one of
+ * them asked the second question about a DIFFERENT stack.
+ *
+ * The invariant the record restores, and the one to test against in future:
+ * **`shouldStop` is stable while the window stands.** A count alone cannot
+ * give that — "how many" cannot answer "is this a NEW one?" — so the state
+ * carries WHICH as well as HOW MANY, and this is the one predicate the
+ * budget's reader (`shouldStop`) and its writer (`noteSpellStopSeen`) share
+ * for it, exactly as they already share `isBudgetedSpellStop` for what may
+ * spend it. A record and a count are not the same fact stated twice: the
+ * count is what the turn wrap owns and 5A displays, and an object with no
+ * instance id spends the budget without being recordable (the writer's own
+ * corner), so the count is the authority on how many and the record only ever
+ * answers "this exact one, again".
+ */
+export const spellStopSpentOn = (record, instanceId) =>
+  instanceId != null && (record || []).includes(instanceId);
+
 // The cap off an ALREADY-normalised settings object. `shouldStop` normalises
 // once at the top and calls this; the export below is the door for a caller
 // holding a raw stored blob (5A's settings surface). Splitting them is what
@@ -322,7 +391,11 @@ const capOf = (state, stops) => {
  * counter itself is `state.spellStopsThisTurn`: the turn wrap resets it (2A,
  * services/gameEngine.js), the table increments it once per distinct
  * opponent spell the human actually stopped on (3A, services/tableSeats.js
- * `noteSpellStopSeen`), and this is the only reader.
+ * `noteSpellStopSeen`), and this is the only reader. Beside it rides
+ * `state.spellStopIds`, the ids of those same objects — one record, written
+ * by the writer and read by the reader, so a window already granted can
+ * never be revoked by the count it caused (`spellStopSpentOn`, FOURTH fix
+ * pass); the wrap clears the two together.
  *
  * `'auto'` is Infinity at two seats — the two-player game is unchanged and
  * the comparison below can never bind — and 1 in a pod. Live seats, not
@@ -380,7 +453,14 @@ export const shouldStop = (state, side, settings) => {
   // told "stop set for end", and an engine policy function must not depend
   // on its caller's filter to avoid the 0.4.0 W4 / 0.7.20 deadlock shape.
   // At two seats an elimination IS `gameOver`, so the line above answers
-  // first and the scenario logs cannot move.
+  // first. FOURTH fix pass (problem 2) — that used to end "…and the scenario
+  // logs cannot move", which is true for the wrong reason and a later reader
+  // would have built on it: no scenario log reaches this function AT ALL.
+  // All seven deterministic scenarios seat an AI in the player's chair
+  // (`player_seat_persona` in the driver), so the table's priority loop takes
+  // its `seatIsAi` branch for every seat and `shouldStop` is never called —
+  // `grep -c stops` is 0 in all seven baseline logs. Nothing driven covers
+  // one line of this module; its unit tests are the whole belt.
   if (isEliminated(state, side)) {
     return { stop: false, reason: 'you have left the game' };
   }
@@ -465,7 +545,17 @@ export const shouldStop = (state, side, settings) => {
       // a budget another seat spent; the scalar's shape belongs to 2A (the
       // reset) and 3A (the increment), which is why this pass documents the
       // limit rather than changing it under them.
-      if (state.activePlayer !== side && isBudgetedSpellStop(state, side)) {
+      //
+      //   FOURTH fix pass (problem 1) — and the budget is never re-charged
+      //   for a window it has already paid for. `spellStopSpentOn` reads the
+      //   record of WHICH objects this turn's stops were spent on, because
+      //   the table raises the count for the object the stop was granted
+      //   for, and every re-ask about that same object — a stop toggle
+      //   clicked, hold-priority flipped, any dep of the priority effect
+      //   moving — would otherwise find the count its own first answer
+      //   caused and pass the human off their own window. See the predicate.
+      if (state.activePlayer !== side && isBudgetedSpellStop(state, side) &&
+          !spellStopSpentOn(state.spellStopIds, top.instanceId)) {
         const cap = capOf(state, stops);
         const taken = state.spellStopsThisTurn || 0;
         if (taken >= cap) {

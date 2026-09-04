@@ -136,11 +136,11 @@ const rotateToLead = (order, lead) => {
  *
  * TWO SEATS IS THE SPECIAL CASE: for a `player` + `ai` pod led by `player`
  * the output has EXACTLY the key set and values `initializeGame` has always
- * written — no `turnOrder`, no `spellStopsThisTurn`, no `eliminationSweeps`
- * (those are written only for a pod of three or more, or when the seating is
- * not the default order), and the two-seat opening lines unchanged. Every
- * stored two-seat state stays the shape it was; the pod adds keys, never
- * changes one.
+ * written — no `turnOrder`, no `spellStopsThisTurn`/`spellStopIds`, no
+ * `eliminationSweeps` (those are written only for a pod of three or more, or
+ * when the seating is not the default order), and the two-seat opening lines
+ * unchanged. Every stored two-seat state stays the shape it was; the pod adds
+ * keys, never changes one.
  *
  * Other setup fields (`sandbox`) are the table's, not the state's, and are
  * not read here.
@@ -288,8 +288,12 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   if (n > 2 || turnOrder.some((seat, i) => seat !== DEFAULT_ORDER[i])) state.turnOrder = turnOrder;
   if (n > 2) {
     // §0.4 M11 — the human's opponent-spell stops this turn (the table
-    // increments it, engine/stops.js reads it, the turn wrap resets it).
+    // increments it, engine/stops.js reads it, the turn wrap resets it), and
+    // beside it the ids of the objects those stops were spent on (4D's fourth
+    // fix pass: the cap's reader needs WHICH as well as HOW MANY, or a re-ask
+    // about the window the human is sitting in revokes it).
     state.spellStopsThisTurn = 0;
+    state.spellStopIds = [];
     // §7 — the ordinal of the last elimination sweep (engine/elimination.js).
     state.eliminationSweeps = 0;
   }
@@ -601,7 +605,14 @@ export const progressPhase = (state) => {
     // with `|| 0`). Reset where the counter EXISTS — a pod seeds it, the
     // table mints it on the first increment — and never minted here for a
     // two-seat state that has none, so a two-seat save keeps its key set.
-    if (seats.length > 2 || 'spellStopsThisTurn' in updatedState) updatedState.spellStopsThisTurn = 0;
+    // 4D fourth fix pass — `spellStopIds`, the ids those stops were spent on,
+    // is half of the same record and is cleared in the same breath: a stale
+    // id would hand the next turn a free stop it never paid for. The two are
+    // always written together, so either key present resets both.
+    if (seats.length > 2 || 'spellStopsThisTurn' in updatedState || 'spellStopIds' in updatedState) {
+      updatedState.spellStopsThisTurn = 0;
+      updatedState.spellStopIds = [];
+    }
 
     newLogs.push(`--- Turn ${nextTurnNumber}: ${labelFor(nextActivePlayer)}'s Turn ---`);
   }

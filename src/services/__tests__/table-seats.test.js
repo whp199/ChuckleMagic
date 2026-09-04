@@ -813,6 +813,30 @@ describe('wave-4 fix pass (problem 7) — a spell stop counts once per OBJECT pe
     expect(seen.ids).toEqual(['A', 'B']);
     expect(seen.turn).toBe(4);
   });
+  it('4D fourth fix pass — the record lives in the STATE, so the cap’s reader shares it', () => {
+    // The caller (Tabletop's `noteSpellStop`) no longer keeps a component
+    // ref: it reads `{ turn, ids }` off the state it is about to update and
+    // writes `seen.ids` back beside the count. That is what lets
+    // `shouldStop` tell a re-ask about the window the human is SITTING IN
+    // from a request for a new one — before it, the count the table raised
+    // for an object revoked that object's own stop on the next re-render
+    // that touched the stop settings or `holdingPriority`.
+    const write = (state) => {
+      const r = noteSpellStopSeen({ turn: state.turnNumber ?? null, ids: state.spellStopIds || [] }, state, 'player');
+      return r.counted
+        ? { ...state, spellStopsThisTurn: (state.spellStopsThisTurn || 0) + 1, spellStopIds: r.seen.ids }
+        : state;
+    };
+    const four = write(withStack(fourSeats(), obj('A', 'ai2')));
+    expect([four.spellStopsThisTurn, four.spellStopIds]).toEqual([1, ['A']]);
+    expect(write(four)).toBe(four);              // the same window: nothing more is spent
+    expect(write({ ...four, stack: [obj('B', 'ai3')] }).spellStopIds).toEqual(['A', 'B']);
+    // Two seats take the identical path; the cap simply never reads it there.
+    const two = write(withStack(twoSeats(), obj('A', 'ai')));
+    expect([two.spellStopsThisTurn, two.spellStopIds]).toEqual([1, ['A']]);
+    expect(write(two)).toBe(two);
+  });
+
   it('the turn wrap clears the record, and the seat’s OWN object never counts', () => {
     const A = obj('A', 'ai');
     const first = noteSpellStopSeen({ turn: null, ids: [] }, withStack(fourSeats(), A), 'player');

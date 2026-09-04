@@ -19,7 +19,7 @@ import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zo
 import { swapSeats, swapLogLine } from '../engine/mirror';
 import { attackersAimedAt } from '../engine/attackers';
 import { normalizeStep } from '../engine/phases';
-import { isBudgetedSpellStop } from '../engine/stops';
+import { isBudgetedSpellStop, spellStopSpentOn } from '../engine/stops';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
 import { DELAYS, TRANSITION_KINDS, delayFor } from './pacing';
 
@@ -534,6 +534,18 @@ export const defaultQueueSeat = (state) => {
  * record, so the caller keeps no logic. The turn number clears it, the same
  * wrap that resets the counter (2A).
  *
+ * FOURTH fix pass (4D problem 1) — that record is no longer the caller's
+ * private ref: it lives in the state as `spellStopIds`, beside the count,
+ * because the CAP'S READER needs it too. A count alone cannot tell a re-ask
+ * about the window you are already sitting in from a request for a new one,
+ * and the table raises the count for the very object it just stopped on, so
+ * `shouldStop` was revoking the human's own stop on the next re-render that
+ * touched the stop settings or `holdingPriority`. The caller now hands this
+ * function `{ turn, ids }` read off the state it is about to update, and
+ * writes `seen.ids` back beside the incremented count; `spellStopSpentOn` in
+ * engine/stops.js is the single "already spent on this object" test both
+ * halves use.
+ *
  * 4D's fix passes narrowed "object" to "the window the budget governs", and
  * this is the WRITER half: only a stop the cap could have taken away may
  * spend it. Both halves call `isBudgetedSpellStop` in engine/stops.js — an
@@ -566,6 +578,6 @@ export const noteSpellStopSeen = (seen, state, side) => {
   // and is cleared by the wrap; at real turn lengths that is single digits,
   // so it is left uncapped — a cap could only lose a match and over-count.)
   const id = top.instanceId ?? null;
-  if (id !== null && ids.includes(id)) return { seen, counted: false, instanceId: id };
+  if (spellStopSpentOn(ids, id)) return { seen, counted: false, instanceId: id };
   return { seen: { turn, ids: id === null ? ids : [...ids, id] }, counted: true, instanceId: id };
 };

@@ -72,6 +72,11 @@ const fourSeatState = () => ({
   currentPhase: 'declareBlockers', attackersDeclared: true,
   blocksDeclaredBy: { ai2: true }, blocksDeclared: false,
   pendingTurnDrawEvent: 'ai2',
+  // 4D fourth fix pass — the ids of the objects the human's spell stops were
+  // spent on this turn. Not a seat-valued or seat-keyed field, so it needs no
+  // registration: rule 4 relabels an instance id ANYWHERE, values included,
+  // and this pins that a bare array of them at depth 0 is one of those places.
+  spellStopIds: ['ai2_s1', 'player_s2'],
   ...perSeat('player', {
     playerLife: 31,
     playerBattlefield: [
@@ -458,6 +463,9 @@ describe('0B — the ai2 view, field by field', () => {
       decidingSeat: 'ai2'
     });
     expect(v.stack[0].card.instanceId).toBe('ai_fp');
+    // A bare array of instance ids at depth 0 (4D's `spellStopIds`) is rule 4
+    // like any other id, and the involution above covers it for every pair.
+    expect(v.spellStopIds).toEqual(['ai_s1', 'player_s2']);
     expect(v.stack[0].triggerContext).toEqual({ eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's') });
     expect(v.stack[0].mutations).toEqual(s.stack[0].mutations);
     expect(v.pendingKeepSacrifice).toEqual({

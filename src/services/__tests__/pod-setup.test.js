@@ -143,6 +143,9 @@ describe('3F — the setup contract: one builder for the Start button and the en
     expect(seatsOf(s)).toEqual(['player', 'ai']);
     expect(s).not.toHaveProperty('turnOrder');
     expect(s).not.toHaveProperty('spellStopsThisTurn');
+    // 4D fourth fix pass — the ids the counter counted ride beside it, and a
+    // two-seat game carries neither half.
+    expect(s).not.toHaveProperty('spellStopIds');
     expect(s).not.toHaveProperty('ai2Life');
     expect(s.seats).toEqual({ player: { kind: 'ai', personaId: 'chandra' }, ai: { kind: 'ai', personaId: 'liliana' } });
     expect([s.playerLife, s.aiLife, s.opponentId]).toEqual([40, 35, 'liliana']);
@@ -218,7 +221,7 @@ describe('3F — the setup contract: one builder for the Start button and the en
     expect(s.ai2CommandZone.commander).toMatchObject({ name: 'Meren', owner: 'ai2' });
     expect(s.ai2CommandZone.commander.instanceId).toMatch(/^ai2_cmd_/);
     expect(s.ai3CommandZone.commander).toMatchObject({ name: 'Krenko', owner: 'ai3' });
-    expect(s).toMatchObject({ mulliganPhase: true, spellStopsThisTurn: 0, eliminationSweeps: 0 });
+    expect(s).toMatchObject({ mulliganPhase: true, spellStopsThisTurn: 0, spellStopIds: [], eliminationSweeps: 0 });
     expect(s.logHistory).toEqual([
       'Game Started!',
       'Player designated Commander: Kefka',

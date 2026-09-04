@@ -2039,7 +2039,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!passUntilEmpty) {
       const s = shouldStop(gameState, holder, stopSettings);
       if (s.stop) {
-        noteSpellStop(gameState, holder);
+        noteSpellStop(holder);
         return trace(`player stops: ${s.reason}`);
       }
     }
@@ -2057,14 +2057,30 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // B, stop on B, B resolves, A is on top again — and A is counted twice, so
   // 4D's per-turn cap would trip early. The record is every id seen this
   // turn, cleared by the turn number (`noteSpellStopSeen`, pure and pinned).
-  const spellStopCountedRef = useRef({ turn: null, ids: [] });
-  const noteSpellStop = (s, side) => {
-    const { seen, counted, instanceId } = noteSpellStopSeen(spellStopCountedRef.current, s, side);
-    if (!counted) return;
-    spellStopCountedRef.current = seen;
-    setGameState(prev => ((prev.stack || [])[(prev.stack || []).length - 1]?.instanceId === instanceId
-      ? { ...prev, spellStopsThisTurn: (prev.spellStopsThisTurn || 0) + 1 }
-      : prev));
+  //
+  // 4D FOURTH fix pass (problem 1) — that record moved out of a component ref
+  // and INTO the state, as `spellStopIds` beside the count, because the cap's
+  // reader needs it: `shouldStop` was granting the window and then, on the
+  // next re-ask about the same object (a stop toggle clicked, hold-priority
+  // flipped — both are deps of the priority effect above), finding the count
+  // its own first answer had caused and auto-passing the human off it. One
+  // record, written here and read there. It is also read INSIDE the updater
+  // now rather than off the effect's snapshot, which is what rule 11 asks
+  // for: `prev` is the committed state, so two calls before a render cannot
+  // both count the same object.
+  const noteSpellStop = (side) => {
+    setGameState(prev => {
+      const record = { turn: prev.turnNumber ?? null, ids: prev.spellStopIds || [] };
+      const { seen, counted, instanceId } = noteSpellStopSeen(record, prev, side);
+      if (!counted) return prev;
+      // The same commit-time re-check as before: the object must still be the
+      // one the stop was granted for. (An object with no instance id fails it
+      // and is not counted — `noteSpellStopSeen` says such a stop counts and
+      // is not recorded, but nothing on the table mints an id-less stack item
+      // and this guard has always been the stricter of the two.)
+      if ((prev.stack || [])[(prev.stack || []).length - 1]?.instanceId !== instanceId) return prev;
+      return { ...prev, spellStopsThisTurn: (prev.spellStopsThisTurn || 0) + 1, spellStopIds: seen.ids };
+    });
   };
 
   // "Pass until resolved" is a one-shot: it lapses the moment the stack is

@@ -492,12 +492,17 @@ describe('2A — the untap step, the sweeps and the identity guards', () => {
   });
 
   it('the wrap seeds every seat\'s per-turn trackers and resets spellStopsThisTurn; a step inside the turn keeps them', () => {
-    const s = fourSeat({ currentPhase: 'end', priorityPlayer: 'player', spellStopsThisTurn: 3, lifeLostThisTurn: { player: 5, ai3: 2 } });
+    const s = fourSeat({ currentPhase: 'end', priorityPlayer: 'player', spellStopsThisTurn: 3, spellStopIds: ['ai2_a', 'ai3_b'], lifeLostThisTurn: { player: 5, ai3: 2 } });
     const inside = progressPhase({ ...s, currentPhase: 'main1' });
     expect(inside.spellStopsThisTurn).toBe(3);
+    // 4D fourth fix pass — the ids the count counted are half of one record
+    // and are cleared in the same breath; a stale id would hand the next turn
+    // a free stop it never paid for.
+    expect(inside.spellStopIds).toEqual(['ai2_a', 'ai3_b']);
     expect(inside.lifeLostThisTurn).toEqual({ player: 5, ai3: 2 });
     const next = progressPhase(s);
     expect(next.spellStopsThisTurn).toBe(0);
+    expect(next.spellStopIds).toEqual([]);
     expect(next.lifeLostThisTurn).toEqual({ player: 0, ai: 0, ai2: 0, ai3: 0 });
     expect(next.damageToPlayersThisTurn).toEqual({ player: 0, ai: 0, ai2: 0, ai3: 0 });
     expect(next.spellsCastThisTurn).toEqual({
@@ -510,7 +515,9 @@ describe('2A — the untap step, the sweeps and the identity guards', () => {
     expect(two.lifeLostThisTurn).toEqual({ player: 0, ai: 0 });
     expect(two.spellsCastThisTurn).toEqual({ player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } });
     expect('spellStopsThisTurn' in two).toBe(false);
-    expect(progressPhase(twoSeat({ currentPhase: 'end', spellStopsThisTurn: 2 })).spellStopsThisTurn).toBe(0);
+    expect('spellStopIds' in two).toBe(false);
+    const minted = progressPhase(twoSeat({ currentPhase: 'end', spellStopsThisTurn: 2, spellStopIds: ['ai_a'] }));
+    expect([minted.spellStopsThisTurn, minted.spellStopIds]).toEqual([0, []]);
   });
 
   it('beginCombat resets every seat\'s field, including the stored defender of an attack and a proposal', () => {
