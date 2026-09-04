@@ -707,19 +707,38 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   const clauses = [];
   const muts = [];
   for (const { seat, answer } of answers) {
-    // Fix round 2, P2 — a seat that has left the game between answering and
-    // the settle is neither named nor acted on (CR 800.4a), the same filter
-    // the villainous settle got in fix round 1 and for the same reason: this
-    // is also the RESUMER's settle, rebuilt from a request that outlived the
-    // state it was parked in, so it filters rather than trusting the answers
-    // it was handed. `dropRequestsFor` prunes the answers on the one path
-    // that runs today (elimination.js), which is why nothing was observed —
-    // but the two settles must not disagree about who is still at the table.
-    // Fix round 3: this line is also PLAN-MANDATED, which fix round 2 filed as
-    // "non-blocking" without saying so. The plan's 4B test list asks for "an
+    // A seat that has left the game between answering and the settle is
+    // neither named nor acted on (CR 800.4a), the same filter the villainous
+    // settle carries and for the same reason: this is also the RESUMER's
+    // settle, rebuilt from a request that outlived the state it was parked
+    // in, so it filters rather than trusting the answers it was handed.
+    //
+    // FIX ROUND 4 — THIS LINE IS A LIVE FIX ON A REACHABLE POD PATH. Rounds 2
+    // and 3 both filed it as unobserved ("`dropRequestsFor` prunes the answers
+    // on the one path that runs today, which is why nothing was observed")
+    // and then as merely plan-mandated. Both readings were wrong, and the
+    // shape that breaks them is a MULTI-LOSER SWEEP. `sweepEliminatedSeats`
+    // (elimination.js) stamps EVERY loser eliminated, departs them all and
+    // announces, and only THEN runs `settleDepartedSeat` per loser — so the
+    // first loser's `dropRequestsFor` → `continuePast` settles this batch
+    // while its CO-LOSER is already stamped eliminated and still standing in
+    // `answers`, which only the departing seat's own entry was pruned from.
+    // Measured on the shipped API: four seats, `activePlayer: 'ai2'`, Birth of
+    // the Imperium chapter II controlled by ai3 → audience `['ai2','player',
+    // 'ai']`; ai2 answers by policy, the human parks with
+    // `answers: [{ seat: 'ai2', … }]` and `remainingSeats: ['ai']`; then
+    // `sweepEliminatedSeats({ …parked, playerLife: 0, ai2Life: 0 })` is
+    // ALLOWED (live 4 − losers 2 = 2) and departs `['player','ai2']`. With
+    // this line the log reads `… AI sacrifices "AI Beast 1".`; delete it and
+    // the same call reads `… AI2 controls 0 creature(s) — nothing is
+    // sacrificed. AI sacrifices "AI Beast 1".` — naming a seat that has left
+    // the game. Pinned below (`seats-multi-audience.test.js`, the fix-round-4
+    // block), and the pin fails if this line is reverted.
+    //
+    // It is ALSO plan-mandated — the plan's 4B test list asks for "an
     // eliminated seat mid-walk is skipped by `dropRequestsFor` AND THE SETTLE
-    // EXCLUDES IT"; the first half shipped with the step and this is the
-    // second, so 4B's acceptance list was short until it landed.
+    // EXCLUDES IT", and the step shipped only the first half — but the mandate
+    // is the smaller half of the reason, not the whole of it.
     if (isEliminated(state, seat)) continue;
     const { pool } = keepSacrificeFor(state, seat, shape);
     const doomed = keepSacrificeDoomed(pool, shape, answer);
@@ -752,6 +771,16 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   // into the walk — `subjectController` is read unvalidated. Unreachable in
   // the shipped build (events.js stamps `event.controller`), pinned at two and
   // four seats, and the reason this line stays.
+  //
+  // Fix round 4 adds the caveat round 3 left implicit: that unreachability
+  // rests entirely on CALLER DISCIPLINE. `eliminateSeat` is exported and
+  // carries no live-seat-count guard of its own — only its two non-test
+  // callers do (`concedeSeat` and `resolveGameEffect`, both gated on
+  // `others.length >= 2`), plus `sweepEliminatedSeats`'s own
+  // `live.length - losers.length < 2`. Calling `eliminateSeat` directly on a
+  // parked four-seat walk, three seats in a row, DOES land here with an empty
+  // batch (measured: the log reads the constant below). A future third caller
+  // that forgets the count is what this line covers.
   const line = clauses.length ? clauses.join(' ') : NO_SACRIFICER_LINE;
   return applyMutations(
     { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${line}`] },

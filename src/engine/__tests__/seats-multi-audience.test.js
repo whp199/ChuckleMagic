@@ -55,6 +55,10 @@ const { resolveScriptedItem } = await import('../resolution');
 // Fix round 2 — `hasContinuation` pins the structural reason the two-seat
 // game never reaches the resumer's settle. See the last block of this file.
 const { resumeRequest, dropRequestsFor, openRequestsOf, hasContinuation } = await import('../requests');
+// Fix round 4 — the REACHABLE route to the settle's departed-seat filter is a
+// multi-loser sweep, so the pin drives the shipped elimination API, not
+// `dropRequestsFor` by hand. See the last block of this file.
+const { sweepEliminatedSeats } = await import('../elimination');
 
 // ── real oracle text ────────────────────────────────────────────────────────
 
@@ -859,12 +863,17 @@ describe('4B fix round 1 — a keep-sacrifice audience that has left the game is
 // `gameOver` with `pendingKeepSacrifice` STILL SET and zero Birth trigger lines.
 // So the first three tests of this block — the one that calls
 // `dropRequestsFor` by hand and the two that hand-stamp `eliminated` and then
-// call `resumeRequest` — are UNIT pins of `keepSacrificeSettle` over a state
-// no elimination path builds. They are not reproductions of a reachable pod,
-// and a later reader must not treat them as one. (The FILTER they pin is
-// nonetheless plan-mandated: the plan's 4B test list asks for "an eliminated
-// seat mid-walk is skipped by `dropRequestsFor` and the settle excludes it",
-// and this settle is the second half of that sentence.)
+// call `resumeRequest` — are UNIT pins of `keepSacrificeSettle` over states no
+// SINGLE-loser elimination builds, and a later reader must not read the
+// EMPTY-BATCH half of them as a reachable pod.
+//
+// FIX ROUND 4 — but that sentence used to cover the DEPARTED-SEAT FILTER too,
+// and there it was false. A MULTI-LOSER sweep builds exactly that state
+// through the shipped API, and the reachable reproduction is now the first
+// test of the fix-round-4 block at the end of this file. Read it before
+// concluding anything about `isEliminated` in the settle: the filter is a live
+// fix, not a courtesy and not merely the second half of the plan's 4B test
+// line (which it also is).
 //
 // The settle's empty-batch guard is NOT dead code, though: the shape that does
 // reach it inline, with no elimination at all, is pinned in the last two tests
@@ -1063,5 +1072,124 @@ describe('4B fix round 3 — a step owner who is not at this table', () => {
     for (const zone of ['playerBattlefield', 'playerGraveyard', 'aiBattlefield', 'aiGraveyard']) {
       expect(res.state[zone]).toEqual(zone.endsWith('Graveyard') ? [] : before[zone]);
     }
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Fix round 4 — the settle's departed-seat filter is REACHABLE, through a
+// MULTI-LOSER SWEEP
+//
+// Rounds 2 and 3 both recorded `keepSacrificeSettle`'s `isEliminated` filter as
+// unobserved — round 2 as "`dropRequestsFor` prunes the answers on the one path
+// that runs today, which is why nothing was observed", round 3 as "plan-
+// mandated, not a courtesy". Both are wrong, and the counterexample needs no
+// hand-stamping at all.
+//
+// `sweepEliminatedSeats` (elimination.js) stamps EVERY loser of one
+// state-based check, departs them all and announces, and only THEN runs
+// `settleDepartedSeat` per loser. So the FIRST loser's `dropRequestsFor` →
+// `continuePast` settles the walk's batch at a moment when its CO-LOSER is
+// already stamped eliminated and STILL PRESENT in `answers` — `continuePast`
+// prunes only the departing seat's own entry. Two seats losing together is
+// allowed whenever two remain (`live.length - losers.length < 2` is the
+// refusal), so a four-seat pod reaches it.
+//
+// The first test below is that reproduction, driven end to end through the
+// shipped API. Delete `if (isEliminated(state, seat)) continue;` from
+// `keepSacrificeSettle` and it reads
+//   `… : AI2 controls 0 creature(s) — nothing is sacrificed. AI sacrifices "AI Beast 1".`
+// — a departed seat named in a log line, against CR 800.4a.
+// ────────────────────────────────────────────────────────────────────────────
+
+describe('4B fix round 4 — a co-loser of the same sweep is not named by the settle', () => {
+  const sweepBoard = () => ({
+    playerBattlefield: [beast('player', 1, 1), beast('player', 2, 4)],
+    aiBattlefield: [beast('ai', 1, 2), beast('ai', 2, 5)],
+    ai2Battlefield: [beast('ai2', 1, 3), beast('ai2', 2, 6)]
+  });
+
+  it('four seats, REACHABLE: the human and an already-answered seat lose together; only the live seat is named', () => {
+    // `activePlayer: 'ai2'` is the whole setup: it puts an AI seat BEFORE the
+    // human in APNAP order, so ai2's answer is already banked when the walk
+    // parks — which is what makes ai2 a co-loser whose answer outlives it.
+    const state = fourSeatState({ ...sweepBoard(), activePlayer: 'ai2' });
+    const item = birthItem('ai3');
+    const parked = resolveScriptedItem({ ...state, stack: [item] }, item, {}).state;
+    expect(parked.pendingKeepSacrifice.audience).toBe('player');
+    expect(parked.pendingKeepSacrifice.answers).toEqual([{ seat: 'ai2', answer: ['ai2_b1'] }]);
+    expect(parked.pendingKeepSacrifice.remainingSeats).toEqual(['ai']);
+
+    // No hand-stamping: the sweep is the shipped state-based departure.
+    const swept = sweepEliminatedSeats({ ...parked, playerLife: 0, ai2Life: 0 }, {});
+    expect(swept.changed).toBe(true);
+    expect(swept.departed).toEqual(['player', 'ai2']);
+    // …and ai2 WAS stamped before the settle ran, which is the premise.
+    expect(swept.state.seats.ai2.eliminated).toBeTruthy();
+
+    // The one line, and ai2 is absent from it in both spellings.
+    expect(triggerLines(swept.state, 'Birth of the Imperium')).toEqual([
+      '[Trigger] "Birth of the Imperium": AI sacrifices "AI Beast 1".'
+    ]);
+    expect(logOf(swept.state)).not.toMatch(/AI2 (sacrifices|controls)/);
+    // The live seat's own answer still applies; the departed seat moved no card.
+    expect(names(swept.state.aiGraveyard)).toEqual(['AI Beast 1']);
+    expect(swept.state.ai2Graveyard).toEqual([]);
+  });
+
+  it('two seats: a sweep can never settle this batch, and the duel’s line is the two-player line', () => {
+    // Two reasons, both pinned: at one audience the walk completes INLINE, so
+    // no batch survives a departure to be settled; and a sweep at two seats is
+    // refused outright (2 live − 1 loser = 1), so the co-loser shape has no
+    // two-seat spelling at all. The filter is therefore the identity here —
+    // this is the regression pin for the two-player log line.
+    const duel = twoSeatState({
+      playerBattlefield: [beast('player', 1, 1), beast('player', 2, 4)],
+      aiBattlefield: [beast('ai', 1, 2), beast('ai', 2, 5)]
+    });
+    const item = birthItem('player');
+    const res = resolveScriptedItem({ ...duel, stack: [item] }, item, {});
+
+    expect(res.requests).toBeUndefined();
+    expect(res.state.pendingKeepSacrifice).toBeFalsy();
+    expect(triggerLines(res.state, 'Birth of the Imperium')).toEqual([
+      '[Trigger] "Birth of the Imperium": AI sacrifices "AI Beast 1".'
+    ]);
+
+    const dying = { ...res.state, playerLife: 0 };
+    const swept = sweepEliminatedSeats(dying, {});
+    expect(swept.changed).toBe(false);
+    expect(swept.departed).toEqual([]);
+    expect(swept.state).toBe(dying);
+  });
+
+  // ── N14, pinned as a DEFECT and not as behaviour ──────────────────────────
+
+  it('DEFECT N14 (requests.js, 5A’s to fix — delete this pin when it is fixed): a second resumeRequest with a DIFFERENT answer sacrifices a SECOND permanent', () => {
+    // `d7e01cd`'s record said the re-entrant second call "moved no card ... in
+    // these shapes", blaming board depth. Board depth is not the variable —
+    // the ANSWER is, because the caller supplies it fresh on every call.
+    // Measured here on the exact two-creatures-a-seat board that record names.
+    const state = fourSeatState({ ...sweepBoard(), activePlayer: 'ai' });
+    const item = birthItem('ai3');
+    const parked = resolveScriptedItem({ ...state, stack: [item] }, item, {}).state;
+    const req = parked.pendingKeepSacrifice;
+
+    const once = resumeRequest(parked, req, ['player_b1'], {}).state;
+    expect(names(once.playerGraveyard)).toEqual(['PLAYER Beast 1']);
+
+    // The SAME parked request object, a DIFFERENT answer: the human's whole
+    // board is gone to one "sacrifices a creature" trigger.
+    const twice = resumeRequest(once, req, ['player_b2'], {}).state;
+    expect(names(twice.playerGraveyard)).toEqual(['PLAYER Beast 1', 'PLAYER Beast 2']);
+    expect(twice.playerBattlefield).toEqual([]);
+    expect(triggerLines(twice, 'Birth of the Imperium')[1])
+      .toContain('PLAYER sacrifices "PLAYER Beast 2".');
+
+    // The same answer twice is the harmless case the fix agent happened to
+    // measure — which is why the defect was recorded a size too small.
+    const twiceSame = resumeRequest(once, req, ['player_b1'], {}).state;
+    expect(names(twiceSame.playerGraveyard)).toEqual(['PLAYER Beast 1']);
+    expect(triggerLines(twiceSame, 'Birth of the Imperium')[1])
+      .toContain('PLAYER controls 1 creature(s) — nothing is sacrificed.');
   });
 });

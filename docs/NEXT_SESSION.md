@@ -161,7 +161,7 @@ a verifier verdict of `ok: false` with problems still open:
 | commit | what it touched |
 |---|---|
 | `cff821e` | 4A — a refused block reaching the screen; `d.block` picking two seats |
-| ~~`d7e01cd`~~ | 4B — a settle with nothing to settle; never naming a departed seat. **VERIFIED**: the code is right, the record was not — see §3a N13/N14 |
+| ~~`d7e01cd`~~ | 4B — a settle with nothing to settle; never naming a departed seat. **VERIFIED TWICE**: the code is right both times, the record was wrong both times — the empty-batch guard is not reachable the way it said (N13) and the departed-seat filter is reachable, through a multi-loser sweep, which two rounds said it was not (N13a). See §3a N13/N13a/N14 |
 | `6b56a14` | 4C — the table size never guessed in silence; a ragged row saying "undefined" |
 | `bf667e2` | 4D — a cap of 0 meaning what it says; a counter-war never capped away |
 | `5bb24cc` | wave-3 prelude — a run owning its own LIST, not its tag; flushing a departed seat's queue. **`ok: false`, problems open** |
@@ -758,27 +758,89 @@ events.js stamps `event.controller`, always a seat in `turnOrder` — so nothing
 was changed; the comment at the call site and the test block now say which
 shape is which.
 
-Also corrected: `d7e01cd`'s P2 (the settle skipping a departed seat) is
-**plan-mandated**, not a courtesy. The plan's 4B test list asks for "an
-eliminated seat mid-walk is skipped by `dropRequestsFor` and the settle
-excludes it"; the step shipped the first half only, so a plan-listed acceptance
-item of 4B was open from the merge until `d7e01cd`.
+**The empty-batch guard's unreachability rests on caller discipline**, which
+round 3 left implicit and the fourth round measured. `eliminateSeat` is
+EXPORTED and carries no live-seat-count guard of its own; only its two
+non-test callers do (`concedeSeat`, `resolveGameEffect`, both on
+`others.length >= 2`) plus `sweepEliminatedSeats`. Calling `eliminateSeat`
+directly on a parked four-seat walk — ai, then ai2, then the human — DOES
+reach the empty batch and logs `[Trigger] "Birth of the Imperium": there is no
+player to sacrifice anything.` The conclusion above holds today; a third caller
+that forgets the count is what the guard covers. Recorded beside the guard,
+no code change.
 
-### N14 · `resumeRequest` is re-entrant — the one genuine double-settle route
-**Found by the same verification; `src/engine/requests.js`, NOT `d7e01cd`'s
-file, and pre-existing.** Calling `resumeRequest` twice with the SAME parked
-request object settles the batch twice: `releaseSlot` clears the slot, but
-nothing marks the request itself spent. Measured on a four-seat Birth walk
-parked on the human — the second call writes a SECOND `[Trigger] "Birth of the
-Imperium"` event. In both boards tried (two and three creatures a seat) the
-second event moved no card, because the ids the first pass consumed are gone
-from the pool and the settle reports `AI controls N creature(s) — nothing is
-sacrificed.` So what is demonstrated is a duplicated, false log event and a
-second `applyMutations` over the same request, not (in these shapes) a double
-sacrifice. It belongs to whoever owns the call site — `Tabletop.jsx`, 4A/5A's
-file — and the 0.9.2 triage already paid for one StrictMode double-fire
-elsewhere (`c41bef5`), so it is a real candidate for 5A rather than a
-theoretical one.
+#### N13a · …but P2's story was wrong too, and P2 is a LIVE fix (fix round 4)
+Round 3's whole thesis was "the guard was right, the story about it was not",
+and it then shipped a second wrong story about the OTHER half of the same
+function. Four places asserted that the settle's departed-seat filter is
+exercised only by hand-stamped states — `resolution.js`'s "which is why
+nothing was observed" and its "this line is also PLAN-MANDATED",
+`seats-multi-audience.test.js`'s "UNIT pins … not reproductions of a reachable
+pod", and this entry's own "plan-mandated, not a courtesy". **All four were
+false: a four-seat MULTI-LOSER SWEEP builds that state through the shipped
+API.**
+
+`sweepEliminatedSeats` (`elimination.js`) stamps EVERY loser, departs them all,
+announces, and only THEN runs `settleDepartedSeat` per loser — so when the
+parked human and an already-answered seat lose in the SAME sweep, the first
+`settleDepartedSeat` → `dropRequestsFor` → `continuePast` settles the batch
+while the CO-LOSER is stamped eliminated and STILL PRESENT in `answers`
+(`continuePast` prunes only the departing seat's own entry).
+
+Repro, measured at `842b8fd`: four seats, `activePlayer: 'ai2'`, Birth of the
+Imperium chapter II controlled by ai3 → audience `['ai2','player','ai']`; ai2
+answers by policy, the human parks with `answers: [{ seat: 'ai2', answer:
+['ai2_b1'] }]` and `remainingSeats: ['ai']`; then
+`sweepEliminatedSeats({ ...parked, playerLife: 0, ai2Life: 0 })` is ALLOWED
+(live 4 − losers 2 = 2) and departs `['player','ai2']`. With the filter the log
+reads `[Trigger] "Birth of the Imperium": AI sacrifices "AI Beast 1".`; delete
+`if (isEliminated(state, seat)) continue;` and the same call reads
+`[Trigger] "Birth of the Imperium": AI2 controls 0 creature(s) — nothing is
+sacrificed. AI sacrifices "AI Beast 1".` — a seat that has left the game named
+in a log line, against CR 800.4a.
+
+So `d7e01cd`'s P2 was a **live defect fix on a reachable four-seat path**, not
+a courtesy and not merely a plan mandate (it is that as well). The
+reproduction is now the first test of the fix-round-4 block in
+`seats-multi-audience.test.js`, driven end to end through the elimination API
+with nothing hand-stamped, and it fails if the filter is reverted. The plan
+mandate stands unchanged: the 4B test list asks for "an eliminated seat
+mid-walk is skipped by `dropRequestsFor` and the settle excludes it", the step
+shipped the first half only, and `d7e01cd` closed the second.
+
+### N14 · `resumeRequest` is re-entrant — it settles twice, and the second settle CAN sacrifice a second permanent
+**Found by the same verification; `src/engine/requests.js` with its call site in
+`Tabletop.jsx`, NOT `d7e01cd`'s file, and pre-existing.** Calling
+`resumeRequest` twice with the SAME parked request object settles the batch
+twice: `releaseSlot` clears the slot, but nothing marks the request itself
+spent, so the second call writes a SECOND `[Trigger]` event and runs a second
+`applyMutations`.
+
+**Corrected in fix round 4 — the first write-up of this entry undersold it.**
+It said "in both boards tried (two and three creatures a seat) the second event
+moved no card … not (in these shapes) a double sacrifice", blaming board depth.
+**Board depth is not the variable; the ANSWER is.** The parked seat's answer is
+supplied fresh by the caller on every `resumeRequest` call, so two calls
+carrying DIFFERENT answers sacrifice twice. Measured on the exact
+two-creatures-a-seat board this entry named (four seats, Birth chapter II
+controlled by ai3, `activePlayer: 'ai'`):
+
+    resumeRequest(parked, req, ['player_b1'])  → playerGraveyard ['PLAYER Beast 1']
+    resumeRequest(that,   req, ['player_b2'])  → playerGraveyard ['PLAYER Beast 1','PLAYER Beast 2']
+                                                 playerBattlefield []
+
+— the human's whole board gone to a single "sacrifices a creature" trigger, and
+the second log line reads `… PLAYER sacrifices "PLAYER Beast 2".`, not the
+harmless "nothing is sacrificed" the old text promised. Only the SAME answer
+twice moves no card, which is the case the fix agent happened to measure. Read
+this as a **double sacrifice**, not as a duplicated false event.
+
+It belongs to whoever owns the call site — `Tabletop.jsx`, 4A/5A's file — and
+the 0.9.2 triage already paid for one StrictMode double-fire elsewhere
+(`c41bef5`), so it is a real candidate for 5A rather than a theoretical one.
+Both halves (different answer, same answer) are now pinned as a **defect**
+characterisation in the fix-round-4 block of `seats-multi-audience.test.js`;
+whoever fixes `resumeRequest` deletes that pin and says so.
 
 ---
 
