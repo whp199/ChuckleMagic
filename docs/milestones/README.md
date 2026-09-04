@@ -61,3 +61,4 @@ nothing was rewritten in the move.
 | 0.8.5 | [0.8.5 — "Legends"](legends-0805.md) |
 | 0.9.0 | [0.9.0 — "Around the Table"](around-the-table-0900.md) |
 | 0.9.1 | [0.9.1 — "Every Seat"](every-seat-0901.md) |
+| 0.9.2 | [0.9.2 — "Pods (practice)"](every-seat-0902.md) |

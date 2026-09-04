@@ -1,6 +1,6 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-01 · shipped version 0.7.19 "What It Deals"**
+**As of 2026-09-04 · shipped version 0.9.2 "Pods (practice)"**
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -29,8 +29,8 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **4358 passed** + 1 expected-fail, 275 files in the main checkout (measured 2026-09-03 on the wave-3 merge `0edcba6`, the 0.9.1 tree, not recalled). On a fresh worktree add **15 skipped**: `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured. History: 4041 + 1 / 267 at 0.9.0; 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
-| `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects; 0.8.0 added the seat effects, same reason; 0.9.1's 3A rewrite retired one) |
+| `npm test` | **4652 passed** + 1 expected-fail, 291 files in the main checkout (measured 2026-09-04 on the 0.9.2 tree `462dad1` by the tag-readiness pass, not recalled). On a fresh worktree it is **4637 passed + 1 expected-fail + 15 skipped**, the same 291 files and the same 4653 total (measured in the same session with `SCRYFALL_CACHE_ABSENT=1`): `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured, and check for the 15 skips before hunting a regression. History: 4358 + 1 / 275 at 0.9.1; 4041 + 1 / 267 at 0.9.0; 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
+| `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects, `Tabletop.jsx:843` and `:1560`; 0.8.0 added the seat effects, same reason; 0.9.1's 3A rewrite retired one) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **270/310 cards (87.1%) · 471/577 abilities (81.6%)** |
 | `coverage-report --presets` (the seven shipping decks) | **427/553 cards · 766/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 65/82, Mind Flayarrrs 56/82, Forces 59/83 |
@@ -44,6 +44,13 @@ provenance and goes.
 > time a row of this table has been wrong (see the 0.7.6 and 0.3.1 notes below),
 > and the pattern is always the same — it is written from what the last session
 > remembers rather than from a run. **Re-measure it at every tag.**
+>
+> **It nearly went stale a fourth time at 0.9.2.** The wave-4 chore commit
+> bumped `package.json` to 0.9.2 and wrote §2ar, but left this row reading
+> the 0.9.1 numbers (4358 / 275) and the document header reading "shipped
+> version 0.7.19". A completeness critic caught it before the tag, not after.
+> The lesson has not changed: the version bump and this row are ONE job.
+> Whoever writes the `chore: <version>` commit re-measures every row in it.
 
 **Release gotcha:** electron-builder leaves a release as a **draft** on every
 host it can publish to, so a "finished" build is invisible until it is
@@ -2135,8 +2142,8 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ## 2ar. 0.9.2 — "Pods (practice)" — SHIPPED 2026-09-04 (v0.9.2)
 
-Record in the series milestone (`docs/milestones/pods-0100.md`, written by
-wave 5). Seat-model wave 4 (the series plan's §13 tag after wave 4), steps
+Record in `docs/milestones/every-seat-0902.md`. Seat-model wave 4 (the
+series plan's §13 tag after wave 4), steps
 4A–4D: **a four-seat practice pod plays at the TABLE**, not only through the
 engine. **Combat per defender and per step in the UI** — the attack modal
 lists every seat a creature may attack and stamps the chosen defender, each
@@ -2167,8 +2174,20 @@ deterministic scenario logs are byte-identical, and the seventh differs only
 in the AI-vs-AI harness, where the `player` chair is played by a practice AI
 and now answers a keep-sacrifice by the same policy every other AI seat uses
 instead of through a modal. A real human's request for that trigger is
-byte-identical to 0.9.1's. Suite 4358 → 4577 (285 files); the seat-ternary
-allowlist 47 → 36, capitalised 0, and `src/engine/stops.js` reaches zero.
+byte-identical to 0.9.1's — but **"Let an AI play my seat" has shipped since
+0.8.0, so that mode DOES see the change** (§3). Suite 4358 → **4652** (291
+files, measured at the tag `462dad1`); the seat-ternary allowlist 47 → 36,
+capitalised 0, and `src/engine/stops.js` reaches zero.
+
+**What this tag does NOT give a player, said plainly.** The pod is seated
+only through the DEV-only `window.__chuckleSeatPod`, so a packaged build
+cannot start a four-seat game at all; and even on a dev server the table
+draws only two lanes, so a human in a pod never sees `ai2` or `ai3`. This
+is an under-the-hood release for anyone playing the shipped build, plus a
+pod a developer can drive. §3 carries the full list, including the four
+things wave 4 built but did not wire (the stop settings surface, 'brisk'
+pacing, table talk for `ai2`/`ai3`, the trigger-noise cap) and the one place
+the villainous walk bends CR 701.55d.
 
 ### The rules this release adds
 
@@ -2518,10 +2537,65 @@ Each of these was live in 0.2.2 and none had a failing test:
   A card that triggers at cleanup would need the real step.
 - **Interventions stay registry-driven.** "Unless that player pays" needs a choice
   UI, so Rhystic Study and friends remain hand-written entries.
-- **The pod's deliberate limits (0.9.1, the series plan's §14.2).** The pod
-  is seated only through the DEV-only `window.__chuckleSeatPod` — no home
-  screen controls, no table for four, no table talk for `ai2`/`ai3` until
-  waves 4–5. Table Speed `instant` is 50 ms, not 0: the loop's pass, the
+- **A POD IS NOT A PRODUCT YET (0.9.2). Two things, both plain.** *(a)* The
+  pod is seated only through `window.__chuckleSeatPod`, which is installed
+  behind `if (!import.meta.env.DEV) return undefined;`
+  (`src/components/HomeScreen.jsx`). There are no home-screen pod controls
+  until 0.10.0, so **in a packaged build a four-seat game cannot be started
+  at all** — no error, no hint, nothing on screen that says a pod exists.
+  Anyone who wants to play one runs the dev server. *(b)* Even there, **the
+  table renders exactly two lanes**: `<SeatLane seatId="ai">` and
+  `<SeatLane seatId="player">` are hardcoded in `Tabletop.jsx`. A human in a
+  four-seat pod sees one opponent's board for the whole game — `ai2` and
+  `ai3` play, block, attack and lose in the log and in the combat banner,
+  with no board, no nameplate and no life total drawn for them. `AttackLines`
+  silently draws nothing for a defender that has no seat anchor, so aiming an
+  attacker at `ai2` gives no per-creature feedback either; the banner's
+  "→ &lt;persona&gt;, you" is the only confirmation. **Nothing about 0.9.2
+  should be described to a player as "you can play a four-player game now".**
+  Both are wave 5's first job.
+
+- **What else wave 4 left deliberately unfinished (0.9.2, the series plan's
+  §14.2).** *(a)* **One stop per opponent's turn, and no way to ask for
+  more.** `opponentSpellCapPerTurn` defaults to `'auto'`, which is `Infinity`
+  at two live seats and **1** above two (`capOf`, `src/engine/stops.js`), and
+  `endStepStopPolicy` defaults to `'last'` — one empty-stack end-step wait
+  per round, immediately before your untap. Both are honoured by the engine
+  and **neither has a settings surface**: a pod player gets one response
+  window per opponent's turn and cannot change it (5A). *(b)* **'brisk'
+  pacing is computed but never requested.** `services/pacing.js` has the
+  three-speed table and the `involvesHuman` rule, but the shim in
+  `services/tableSeats.js` passes `involvesHuman: true` for every transition
+  and exports only `['normal', 'instant']`, so a pod's three AI turns still
+  run at the full 'normal' timings. *(c)* **Table talk is still silent for
+  `ai2` and `ai3`.** `services/tableTalk.js` is a pure module with no call
+  site for its resolver, its caps, its cooldown or `witnessFor`; only
+  `practicePick` is wired (into `services/gemini.js`). *(d)* A pod's
+  upkeep/ETB **trigger noise is uncapped** — the ability knob has no owner.
+  *(e)* **The villainous walk bends CR 701.55d in one pod case.** The rule
+  says each opponent's choice is carried out before the next one chooses. A
+  rung returns either a resolved state or a question, never both — so when
+  the walk has already applied an earlier opponent's option and then has to
+  ask the human, it is re-run in `simultaneous` mode: the same answers are
+  recorded, nothing is applied until the resumer settles them all in APNAP
+  order, and the board ends exactly where 701.55d puts it. What is lost is
+  only what a LATER chooser could see — an earlier opponent's option is not
+  yet carried out when they choose. The walk is untouched when the human
+  answers first (`src/engine/resolution.js`, the `VILLAINOUS_KEY` branch).
+
+- **One two-player behaviour DID change in 0.9.2, and only with "Let an AI
+  play my seat" on.** A keep-sacrifice trigger ("that player sacrifices all
+  but N", Archfiend of Depravity) is now answered by the same policy every
+  other AI seat uses — `if (seatIsAi(state, seat))` in the walk's `decide` —
+  instead of through the auto-answered modal. That mode has shipped since
+  0.8.0, so it is reachable in a two-player game; the AI keeps different
+  creatures than the modal's option 0 did, and the `archfiend-keep-sacrifice`
+  scenario log moves 46 lines because of it. **A human in the chair is
+  unaffected**: the parked request is byte-identical to 0.9.1's, verified by
+  running the same resolution with a human seat on both trees.
+
+- **The pod's deliberate limits (0.9.1, the series plan's §14.2).**
+  Table Speed `instant` is 50 ms, not 0: the loop's pass, the
   queue's resume and the auto-answer read refs synced after a commit, and
   at 0 ms three of six deterministic scenarios stalled. **The first mulligan
   is free at every table size** (`count − 1` bottomed) — the two-player game
@@ -2639,6 +2713,33 @@ time to find.
    spelling, because its mirror cannot rotate a seating it does not have.
 
 ## 5. Roadmap
+
+**0.9.2 "Pods (practice)" — SHIPPED 2026-09-04. Record in
+`docs/milestones/every-seat-0902.md`.** Seat-model wave 4: the four-seat
+practice pod plays at the TABLE rather than only through the engine —
+combat per defender and per step in the UI (the attack modal lists every
+legal defender, each attacked seat blocks in its own APNAP window, an
+illegal block is refused with the CR in the log and on screen, damage
+applies one step at a time against the post-SBA state), the seat that
+leaves including the human's (spectate or end, one prompt-closing list,
+standings on the game-over screen), the rungs that WALK collecting in APNAP
+order and settling once, pacing and table talk as pure modules
+(`services/pacing.js`, `services/tableTalk.js`), and the human's stops on
+three opponents' turns. **For anyone playing the SHIPPED build this is an
+under-the-hood release.** The pod is still seated only through the DEV-only
+`window.__chuckleSeatPod`, so a packaged build cannot reach one at all — no
+error, no hint, just no way in — and even on a dev server the table renders
+only TWO lanes (`<SeatLane seatId="ai">` is hardcoded), so a human in a
+four-seat pod never sees `ai2` or `ai3` on screen. Both are §3's to fix and
+wave 5's to build. **Next: wave 5 → 0.10.0 "The Pod"** (the home screen
+seats 2–4, three opponent lanes and the scoreboard matrix, the pass-order
+strip, the pacing control and digest, the table-talk panel, an LLM in every
+AI seat), then wave 6 → 0.10.1 "Table Manners". Wave 5 begins by
+adversarially verifying the six commits `docs/NEXT_SESSION.md` §0 names —
+four of wave 4's fix passes that merged on a reviewer's word alone, and two
+whose verifier returned problems that are still open — because the
+verify/fix loop always leaves its LAST fix unverified. The four-seat drive
+(§6) is a gate from 0.9.2 on, alongside the two-seat one.
 
 **0.9.1 "Every Seat" — SHIPPED 2026-09-03. Record in
 `docs/milestones/every-seat-0901.md`.** Seat-model wave 3: every AI seat is
@@ -3666,11 +3767,34 @@ opponent" / "target opponent" / "defending player" becoming real questions
 each opponent in turn). The AI executor already runs one queue per decision;
 it would run one per AI seat. The UI needs three opponent lanes and a table
 layout. This is the largest change since 0.4.0's priority machine and should
-be planned as its own series, not a milestone. **Status (2026-09-03):
-seat-model waves 0–3 shipped in 0.8.5, 0.9.0 and 0.9.1 — the engine plays N
-seats and a four-seat practice pod plays headless to a result through the
-DEV-only `window.__chuckleSeatPod`; the home screen, the table for four and
-table talk across the pod are waves 4–5 (0.9.2, 0.10.0).**
+be planned as its own series, not a milestone.
+
+**Status (2026-09-04): seat-model waves 0–4 shipped in 0.8.5, 0.9.0, 0.9.1
+and 0.9.2. The engine and the TABLE both play N seats** — priority, the turn
+pass, the APNAP walks, elimination in CR 800.4a order, combat per defender
+and per step through the real attack and block UI, the human's own
+elimination prompt, the rungs that collect and settle once, and the human's
+stops on three opponents' turns. **What a human still cannot do is SEE the
+pod, or reach one at all from a packaged build.** Two things stand between
+wave 4 and the goal, and neither is subtle:
+
+- **The table draws two lanes.** `<SeatLane seatId="ai">` and
+  `<SeatLane seatId="player">` are hardcoded in `Tabletop.jsx`, so a human
+  sitting in a four-seat pod sees one opponent's board all game. `ai2` and
+  `ai3` take their turns, block, attack and lose in the log and in the
+  banner, with no board, no nameplate and no life total on screen.
+  `AttackLines` draws nothing for a defender with no anchor, so aiming an
+  attacker at `ai2` gives no per-creature feedback — only the banner's
+  "→ <persona>, you".
+- **A pod is seated only by `window.__chuckleSeatPod`, which is DEV-only.**
+  There are no home-screen pod controls, so in the packaged AppImage the
+  four-seat game is unreachable and nothing on screen says why.
+
+Both are wave 5's first job (0.10.0 "The Pod": the home screen's seat cards,
+three lanes and the scoreboard matrix), together with the pacing control,
+the table-talk panel and an LLM in every AI seat. Until then the honest
+sentence is: **the pod is a developer's game, and the shipped product is
+still one human against one AI.**
 
 **2. An AI in the human seat — AI-vs-AI games. SHIPPED in 0.8.0 (S1–S4).**
 The home screen's "Let an AI play my seat" starts a two-AI match; a headless
@@ -3736,6 +3860,38 @@ exist for it, stripped from production by an `import.meta.env.DEV` guard
 
 A trace that ends in `ai auto-pass armed` followed by silence is a hang. One
 that ends in `player stops: your main1` is the game working.
+
+### The three committed drivers (0.9.0 W0 0C; the four-seat one is a GATE from 0.9.2)
+
+All three need a dev server on `APP_URL` and headless Chrome on `CDP_PORT`
+(`scripts/lib/cdp.mjs` says how to start both), and all three verify the DEV
+build — the `window.__chuckle` mirror and the `__chuckleSeatPod` entry they
+read are stripped from production.
+
+```bash
+# The seven deterministic two-player scenarios, logs + DOM, into one directory.
+# The gate is BYTE-IDENTITY against the previous release's capture, so keep
+# the baseline and diff with cmp; --speed defaults to 'normal' because that
+# is what the baseline was captured at.
+APP_URL="http://localhost:<P>/" CDP_PORT=<C> \
+  node scripts/drive-scenario.mjs --all --dom --out <dir>
+
+# The two-AI game to GAME OVER: "Let an AI play my seat" through the real
+# home screen, one line per state change, non-zero exit on a stall.
+MAX_MS=600000 node scripts/drive-aivai.mjs
+
+# THE FOUR-SEAT POD — a gate from 0.9.2 on. Seats the pod through the
+# DEV-only window.__chuckleSeatPod, polls every seat's life/board/eliminated
+# flag, prints the standings and asserts the series plan's §11.4 criteria.
+# 'vraska' is NOT a persona; the human chair's persona is --my-seat-persona.
+MAX_MS=900000 node scripts/drive-aivai.mjs --seats 4 \
+  --personas jace,liliana,chandra --my-seat-persona nissa
+```
+
+**`drive-scenario.mjs` does not pin the opponent PERSONA.** The seven DOM
+captures are byte-stable within one dev-server session and change
+wholesale — nameplate and every chat bubble — when the persona re-rolls
+across sessions. **Check the nameplate before investigating any DOM diff.**
 
 ### Debug capture — for bugs that only happen against a real model
 

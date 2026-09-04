@@ -2996,7 +2996,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // of them in APNAP order when the walk completes, so the board ends
       // exactly where 701.55d puts it. What is lost is only what a LATER
       // chooser could see: an earlier opponent's option is not yet carried out
-      // when they choose. Recorded as a limit (§14.2). The walk is untouched
+      // when they choose. Recorded as a limit in docs/PROJECT_STATE.md §3
+      // ("What else wave 4 left deliberately unfinished") — until 0.9.2 this
+      // comment cited the series plan's §14.2, which did not contain the
+      // claim, so a reader who went looking found nothing. The walk is untouched
       // when the human is first to answer — nothing had been applied — so the
       // common pod case keeps the printed order whole.
       const parked = walked.state === state
