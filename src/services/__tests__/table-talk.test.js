@@ -29,6 +29,19 @@ const POD = [
 /** Today's table. */
 const DUEL = [{ seat: 'player', short: 'Player' }, { seat: 'ai', short: 'Jace' }];
 
+/**
+ * The module with its "have I already warned about a missing `liveSeats`"
+ * flag unarmed. That flag is module state ON PURPOSE (the warn is once per
+ * session, because a chat gate asks every few seconds), so every test that
+ * wants to WATCH the console line takes its own copy of the module instead of
+ * depending on which test ran first — fix round 3 made a second call shape
+ * warn, and an order-dependent pin would have quietly stopped watching.
+ */
+const freshTableTalk = async () => {
+  vi.resetModules();
+  return import('../tableTalk');
+};
+
 describe('4C — the addressee resolver picks at most one seat', () => {
   it('never the speaker, however the other candidates point at it', () => {
     expect(resolveAddressee(POD, 'anything', { speaker: 'ai2', hurt: 'ai2', nextSeat: 'ai2' })).not.toBe('ai2');
@@ -151,6 +164,63 @@ describe('4C — the addressee resolver picks at most one seat', () => {
     expect(resolveAddressee(oddDuel, 'Dr. again', { speaker: 'ai' })).toBe('player');
     expect(resolveAddressee(oddDuel, 'anything at all', { speaker: 'player' })).toBe('ai');
   });
+
+  // FIX ROUND 3 (problem 7b). The other half of round 2's boundary fix — the
+  // mention's index is the match index PLUS the boundary character the regex
+  // consumed, which only matters for a short that starts with a non-word
+  // character — shipped with no test at all. It has one now: a short whose
+  // first character is not a word character is found, and its position in the
+  // line is the one the ordering rung sorts on.
+  it('a short that starts with a non-word character is named, and ordered by where it appears', () => {
+    const odd = [
+      { seat: 'player', short: 'Player' }, { seat: 'ai', short: 'Jace' },
+      { seat: 'ai2', short: '«Vess' }, { seat: 'ai3', short: 'Chandra' }
+    ];
+    // At the head of the line — the boundary consumes nothing there.
+    expect(resolveAddressee(odd, '«Vess, that was mine.', { speaker: 'ai', hurt: 'ai3' })).toBe('ai2');
+    // Mid-line, after a space the boundary DOES consume: still found...
+    expect(resolveAddressee(odd, 'ask «Vess about it', { speaker: 'ai', hurt: 'ai3' })).toBe('ai2');
+    // ...and still sorted by the mention's real position, both ways round.
+    expect(resolveAddressee(odd, '«Vess and Chandra both have answers.', { speaker: 'ai' })).toBe('ai2');
+    expect(resolveAddressee(odd, 'Chandra, ask «Vess about it.', { speaker: 'ai' })).toBe('ai3');
+    // Two seats: the one other seat answers, named or not.
+    const oddDuel = [{ seat: 'player', short: '«Vess' }, { seat: 'ai', short: 'Jace' }];
+    expect(resolveAddressee(oddDuel, '«Vess again', { speaker: 'ai' })).toBe('player');
+    expect(resolveAddressee(oddDuel, 'nothing named here', { speaker: 'ai' })).toBe('player');
+  });
+
+  // FIX ROUND 3 (problem 6) — a DECLARED LIMIT, pinned so it stays declared.
+  // `SIGIL_ONLY_NAMES` is an allowlist of six words, not a dictionary, so the
+  // round-1 misroute is still reachable for any persona short that is an
+  // ordinary English word — and the persona library builds one from a card
+  // name. Both general fixes cost more than the limit (see the comment beside
+  // the allowlist): a dictionary in a pure module, or a capitalisation rule
+  // that would drop a human's lowercase "jace, stop that". If someone closes
+  // the class, this test is the one that says so out loud.
+  it('a persona short that is an ordinary word still takes the line — a known limit', () => {
+    expect(normalizePersona({ name: 'Storm Crow' }).short).toBe('Storm');
+    const table = [
+      { seat: 'player', short: 'Player' }, { seat: 'ai', short: 'Jace' },
+      { seat: 'ai2', short: 'Storm' }, { seat: 'ai3', short: 'Chandra' }
+    ];
+    // The word, not the seat, is what the line is about — and the naming rung
+    // still beats both the hurt seat and the seat whose turn is next.
+    expect(resolveAddressee(table, 'That was a storm of removal.', {
+      speaker: 'ai', hurt: 'ai3', nextSeat: 'player'
+    })).toBe('ai2');
+    // The six allowlisted words are the ones that do NOT do this...
+    expect(resolveAddressee(table, 'Any player would have blocked that.', {
+      speaker: 'ai', hurt: 'ai3', nextSeat: 'player'
+    })).toBe('ai3');
+    // ...and the sigil names any seat unambiguously, which is 5A's chip.
+    expect(resolveAddressee(table, '@Storm, your turn to answer it.', {
+      speaker: 'ai', hurt: 'ai3'
+    })).toBe('ai2');
+    // Two seats: the one other seat answers whatever the word rung does.
+    const wordDuel = [{ seat: 'player', short: 'Player' }, { seat: 'ai', short: 'Storm' }];
+    expect(resolveAddressee(wordDuel, 'That was a storm of removal.', { speaker: 'ai' })).toBe('player');
+    expect(resolveAddressee(wordDuel, 'That was a storm of removal.', { speaker: 'player' })).toBe('ai');
+  });
 });
 
 describe('4C — at TWO seats the 0.8.0 S4 behaviour is the pin', () => {
@@ -215,6 +285,10 @@ describe('4C — the table cap and the cooldown', () => {
   // which is strictly more permissive than the absent key. An unknown size
   // must get the rules, not the exemption from them.
   it('an unknown table size keeps the caps rather than reading as a duel', () => {
+    // `undefined` is in this list AND warns since fix round 3 (it is what an
+    // absent key reads as); the spy is only here to keep that line off the
+    // test console — the warning itself is watched two tests down.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const spent = noteTalkLine(emptyTalkRecord(), { turn: 9, now: 0 });
     for (const liveSeats of [null, undefined, NaN, 0, [], 'four']) {
       expect(talkAllowance(spent, { turn: 9, now: 1, liveSeats }), String(liveSeats))
@@ -225,6 +299,7 @@ describe('4C — the table cap and the cooldown', () => {
       expect(talkAllowance(spent, { turn: 9, now: 1, liveSeats }), String(liveSeats))
         .toMatchObject({ ok: true, reason: null });
     }
+    warn.mockRestore();
   });
 
   // FIX ROUND 2 (problem 1). Fix round 1 routed an EXPLICIT unknown to the pod
@@ -234,15 +309,64 @@ describe('4C — the table cap and the cooldown', () => {
   // pins that at N=2 the caps never bind). The guess itself stays (assuming a
   // duel would switch every rule in the module off) but it is now visible in
   // the answer, and an ABSENT key says so on the console once.
-  it('an absent liveSeats key still gets the pod caps, reports the guess, and warns once', () => {
+  it('an absent liveSeats key still gets the pod caps, reports the guess, and warns once', async () => {
+    const talk = await freshTableTalk();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const spent = noteTalkLine(emptyTalkRecord(), { turn: 3, now: 0 });
-    expect(talkAllowance(spent, { turn: 4, now: 1000 }))
+    const spent = talk.noteTalkLine(talk.emptyTalkRecord(), { turn: 3, now: 0 });
+    expect(talk.talkAllowance(spent, { turn: 4, now: 1000 }))
       .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain('liveSeats');
     // Once per session, not once per line: a chat gate runs every few seconds.
-    talkAllowance(spent, { turn: 4, now: 2000 });
+    talk.talkAllowance(spent, { turn: 4, now: 2000 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  // FIX ROUND 3 (problem 1). `'liveSeats' in options` is TRUE for a key
+  // holding `undefined`, which is the commonest way to forget one in JS — an
+  // unpopulated ref, `liveSeats(state)` on a state that has not booted, a
+  // spread of an object that never had the key. So the shape the warning
+  // exists for reached the pod caps in complete silence, which is the defect
+  // round 2 said it had fixed. Both spellings warn now; an explicit `null`
+  // still does not, because that caller SAID it does not know.
+  it('a liveSeats key holding undefined is a forgotten one, not "I do not know"', async () => {
+    const talk = await freshTableTalk();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spent = talk.noteTalkLine(talk.emptyTalkRecord(), { turn: 3, now: 0 });
+    // Four seats: the pod caps, the guess disclosed, and the console line.
+    expect(talk.talkAllowance(spent, { turn: 4, now: 1000, liveSeats: undefined }))
+      .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('liveSeats');
+    // The same shape a real caller reaches it by: `{ ...state }` with no key.
+    expect(talk.talkAllowance(spent, { turn: 4, now: 1000, ...{} }).tableSize).toBeNull();
+    // TWO SEATS, which is what the warning is for: a duel wired this way is
+    // told, because it is being given the pod caps and would otherwise lose
+    // the reply it has posted since 0.2.2. Saying `2` gets the exemption.
+    expect(talk.talkAllowance(spent, { turn: 4, now: 1000, liveSeats: 2 }))
+      .toEqual({ ok: true, reason: null, linesThisTurn: 0, tableSize: 2 });
+    warn.mockRestore();
+  });
+
+  // FIX ROUND 3 (problem 2). `in` throws on a primitive, so round 2 turned a
+  // caller bug into a crash inside a gate 5A runs every few seconds — and the
+  // doc comment invited exactly that call by saying `liveSeats` was "the
+  // second thing every call site passes". A wrong answer that says it is a
+  // guess beats a TypeError.
+  it('a second argument that is not an options object is answered, not thrown', async () => {
+    const talk = await freshTableTalk();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spent = talk.noteTalkLine(talk.emptyTalkRecord(), { turn: 3, now: 0 });
+    for (const bad of [4, '4', null, true, ['player', 'ai', 'ai2', 'ai3']]) {
+      expect(() => talk.talkAllowance(spent, bad), String(bad)).not.toThrow();
+      // Read as "no options at all": the pod caps, and the guess disclosed.
+      expect(talk.talkAllowance(spent, bad), String(bad))
+        .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
+    }
+    // TWO SEATS: a duel passed POSITIONALLY is the one that used to be read as
+    // a duel by accident — it is a guess like any other, and it is warned.
+    expect(talk.talkAllowance(spent, ['player', 'ai']).tableSize).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });

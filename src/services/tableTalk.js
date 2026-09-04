@@ -68,10 +68,27 @@ const SEATS_WHEN_UNKNOWN = 4;
 // duel wired that way loses replies it has posted since 0.2.2 (plan §10.4
 // pins "at N=2 … the caps never bind"). The guess itself stays — assuming a
 // duel is worse, see `SEATS_WHEN_UNKNOWN` — but it is no longer silent: the
-// key has no default, the answer carries the size it decided on, and an
-// ABSENT key says so once on the console. An EXPLICIT `null`/`NaN`/`0`/`[]`
-// does not warn: that caller HAS said "I do not know the table size", which
-// is a fair thing to say and a different thing from forgetting to say it.
+// key has no default, the answer carries the size it decided on, and a caller
+// that never said says so once on the console.
+//
+// FIX ROUND 3 (problem 1). Round 2 asked `'liveSeats' in options`, which is
+// the wrong question: the commonest way to forget a key in JS is to pass it
+// holding `undefined` — an unpopulated ref, `liveSeats(state)` on a state that
+// has not booted, a spread of an object that never had the key — and `in`
+// answers TRUE for every one of those, so the exact call this warning exists
+// to catch (a duel wired without a size, losing the replies it has posted
+// since 0.2.2) went through it in silence. The question is the VALUE, since
+// `undefined` is precisely what an absent key reads as: both spellings warn.
+// An EXPLICIT `null`/`NaN`/`0`/`[]` still does not — that caller HAS said "I
+// do not know the table size", which is a fair thing to say and a different
+// thing from forgetting to say it.
+//
+// The line is once per SESSION and not once per call site: keying the flag on
+// a stack frame would be engine-dependent magic in a pure module, and this is
+// asked every few seconds by a chat gate. So the console line is the loud
+// first word, and `tableSize: null` in EVERY answer is the standing
+// disclosure — including to a second forgetful call site, which the console
+// never scolds but which can read the guess out of the answer it got.
 let warnedNoSeats = false;
 const warnMissingSeats = () => {
   if (warnedNoSeats) return;
@@ -102,16 +119,29 @@ const warnMissingSeats = () => {
  * exists for, not the exemption from them — and, when it never said anything
  * at all, one console line telling it to.
  *
- * `liveSeats` is therefore REQUIRED: it has no default, and the count (or the
- * `liveSeats(state)` array) is the second thing every call site passes.
+ * `liveSeats` is therefore the second thing every call site puts IN THE
+ * OPTIONS OBJECT — the count, or the array `engine/seats.liveSeats` returns.
+ * Omitting it is not fatal (the answer is the pod one, `tableSize: null` says
+ * so, and the console says it once), but it is a caller bug. The second
+ * argument is that options object and nothing else: `talkAllowance(record, 4)`
+ * and `talkAllowance(record, liveSeats(state))` are read as "no options at
+ * all" — warned, never thrown.
  */
 export const talkAllowance = (record, options = {}) => {
+  // FIX ROUND 3 (problem 2). Round 2's `in` throws on a primitive second
+  // argument (`talkAllowance(record, 4)`, which the paragraph above used to
+  // invite) and destructuring throws on `null`, so a caller bug inside a gate
+  // that runs every few seconds became a crash — worse than a wrong answer.
+  // Anything that is not an object is read as "no options"; an ARRAY passes
+  // this guard but carries none of the keys, so it lands in the same place.
+  // Both warn, like any other missing size.
+  const opts = options && typeof options === 'object' ? options : {};
   const {
     turn = null, now = 0,
     cap = TABLE_LINE_CAP, cooldownMs = REPLY_COOLDOWN_MS
-  } = options;
-  if (!('liveSeats' in options)) warnMissingSeats();
-  const tableSize = seatCountOf(options.liveSeats);
+  } = opts;
+  if (opts.liveSeats === undefined) warnMissingSeats();
+  const tableSize = seatCountOf(opts.liveSeats);
   const r = recordFor(record, turn);
   const answer = (ok, reason) => ({ ok, reason, linesThisTurn: r.linesThisTurn, tableSize });
   if ((tableSize ?? SEATS_WHEN_UNKNOWN) <= 2) return answer(true, null);
@@ -148,6 +178,18 @@ const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * (`labelFor` hands an un-personified seat "AI"/"AI2", and "the AI" is how
  * every persona's canned banter refers to an opponent), and `Table` because
  * `@Table` is 5A's address chip for "anyone", never a seat.
+ *
+ * A DECLARED LIMIT, not a claim to have closed the class. This is an
+ * allowlist, not a dictionary, so a persona whose short is some OTHER ordinary
+ * English word keeps the misroute: `normalizePersona({ name: 'Storm Crow' })`
+ * is short "Storm", and "that was a storm of removal" then names that seat
+ * ahead of both the hurt seat and the seat whose turn is next. The persona
+ * library lets a user type such a name, so the case is reachable. Both general
+ * fixes are worse than the limit: a dictionary is not something this module
+ * can carry, and requiring the mention to match the short's
+ * CAPITALISATION would cost a human typing "jace, stop that" the addressee it
+ * plainly meant — the case the naming rung exists for. `@` names any seat
+ * unambiguously, which is why 5A's address chip writes the sigil.
  */
 const SIGIL_ONLY_NAMES = new Set(['player', 'ai', 'table', 'opponent', 'you', 'everyone']);
 
@@ -176,7 +218,8 @@ const namedSeats = (seats, line) => {
     // word character follows, so a persona whose short ends in a `.` ("Dr.")
     // matched only when the next character was a letter — "Dr. is the threat"
     // never named it, and such a persona was permanently unnameable. The
-    // punctuation is its own boundary.
+    // punctuation is its own boundary — so "Dr.Who is the threat" does name
+    // the "Dr." seat, which is the right reading: the name ended at the dot.
     //
     // And the leading boundary CONSUMES a character, so the mention's index
     // is the match index plus that character: `exec` with the boundary as a

@@ -271,7 +271,12 @@ describe('4C — the chat prompt for N voices (§10.4)', () => {
     expect(prompt).not.toContain('undefined');
     // A missing number reads as the honest '?' rather than an invented total
     // (`Number(null)` is 0, which would have claimed a seat was dead).
-    expect(prompt).toContain('Liliana: life ?, 0 permanents');
+    //
+    // FIX ROUND 3 (problem 4). `boardSize` used to fall back to 0 while `life`
+    // fell back to '?', so the guard against inventing a total invented one
+    // itself: "0 permanents" tells the persona a seat's board is EMPTY when
+    // what is true is that nobody read it. Both unknowns read as '?' now.
+    expect(prompt).toContain('Liliana: life ?, ? permanents');
     // The nameless rows are not voices and do not inflate the table either.
     expect(prompt).toContain('at a 2-player table — Liliana.');
   });
@@ -285,6 +290,27 @@ describe('4C — the chat prompt for N voices (§10.4)', () => {
     }
   });
 
+  // FIX ROUND 3 (problem 5). The name guard was `String(row?.short ?? '')`,
+  // which removes the literal word "undefined" and nothing else — every other
+  // way a row goes ragged printed ITSELF as a seat's name, in the board block
+  // and in the "N-player table" seat list both. A name is a string or the row
+  // has no name, and a row with no name was already not a voice at this table.
+  it('a name that is not a string is not a name, in the board block or the seat list', () => {
+    const garbage = [{}, NaN, false, ['a', 'b'], 42, { toString: () => 'sneaky' }];
+    const prompt = compileChatPrompt(viewFor(smallPod(), 'ai'), [], 'hi', 'jace', {
+      others: [
+        ...garbage.map(short => ({ short, life: 40, boardSize: 3 })),
+        { short: 'Liliana', life: 18, boardSize: 6, commander: 'Meren of Clan Nel Toth' }
+      ]
+    });
+    for (const junk of ['[object Object]', 'NaN', 'false', 'a,b', '42', 'sneaky']) {
+      expect(prompt, junk).not.toContain(junk);
+    }
+    // One nameable seat is left, so the table is two, not seven.
+    expect(prompt).toContain('at a 2-player table — Liliana.');
+    expect(prompt).toContain('Liliana: life 18, 6 permanents, leading "Meren of Clan Nel Toth"');
+  });
+
   it('the guard is transparent: a well-formed row renders exactly as it did', () => {
     const view = viewFor(smallPod(), 'ai');
     const canonical = compileChatPrompt(view, [], 'Well played.', 'jace', { speaker: 'Liliana', others });
@@ -292,6 +318,20 @@ describe('4C — the chat prompt for N voices (§10.4)', () => {
     const loose = others.map(row => ({ ...row, life: String(row.life), boardSize: String(row.boardSize), seat: 'ai2' }));
     expect(compileChatPrompt(view, [], 'Well played.', 'jace', { speaker: 'Liliana', others: loose })).toBe(canonical);
     expect(canonical).toContain('Liliana: life 18, 6 permanents, leading "Meren of Clan Nel Toth"');
+  });
+
+  // FIX ROUND 3 (problem 3). The transparency claim above compares the guard
+  // against ITSELF with looser inputs, which cannot show that a well-formed
+  // pod row still renders what it rendered before the guard existed — only
+  // the TWO-SEAT prompts were pinned against captured files. This is the
+  // missing half: the whole four-seat chat prompt against a capture, and the
+  // capture was taken from 4C's pre-guard builder (`8480160:gemini.js`) and
+  // verified byte-identical to this tree's before it was committed. Any
+  // change to a well-formed row's rendering now fails here.
+  it('the four-seat chat prompt is byte-identical to the pre-guard capture', () => {
+    const history = [{ role: 'player', text: 'Nice board.' }, { role: 'ai', text: 'I know.' }];
+    expect(compileChatPrompt(viewFor(smallPod(), 'ai'), history, 'Your move?', 'jace', { speaker: 'Liliana', others }))
+      .toBe(readFileSync(SNAP('chat-pod'), 'utf8'));
   });
 });
 

@@ -1500,10 +1500,21 @@ export const compileChatPrompt = (gameState, history, playerMessage, personality
     if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
     return fallback;
   };
+  // FIX ROUND 3 (problems 4 and 5) — two holes in that guard, each of them the
+  // mistake it was written to stop: inventing a fact about a seat. `boardSize`
+  // fell back to 0, which asserts an EMPTY BOARD for a seat whose board is
+  // unknown — exactly the claim the comment above rejects for life two lines
+  // earlier — so it falls back to the same honest `?`. And a name was
+  // `String(row?.short ?? '')`, which deletes the literal word "undefined" and
+  // nothing else: `{ short: {} }` wrote "[object Object]: life 40, 3
+  // permanents" into the prompt AND into the "N-player table" seat list, and
+  // `NaN`, `false` and `['a','b']` each printed themselves as a seat's name. A
+  // name is a STRING or it is not a name, and a row without one is dropped
+  // like any other nameless row.
   const seatRow = (row) => ({
-    short: String(row?.short ?? '').trim(),
+    short: typeof row?.short === 'string' ? row.short.trim() : '',
     life: num(row?.life, '?'),
-    boardSize: num(row?.boardSize, 0),
+    boardSize: num(row?.boardSize, '?'),
     commander: typeof row?.commander === 'string' && row.commander.trim() !== '' ? row.commander : null
   });
   const rows = (Array.isArray(others) ? others : []).map(seatRow).filter(row => row.short !== '');
