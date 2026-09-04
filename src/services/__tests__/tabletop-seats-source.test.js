@@ -72,7 +72,15 @@ describe('3A — the transposition serves every seat; the rule-11 guards are wir
   });
   it('a pass is re-checked against the committed table in every branch; a step timer applies only to its step', () => {
     const pass = between('const passPriorityFor = (side, { manual = false } = {}) =>', 'const noteStalePass = ');
-    expect((pass.match(/dropped\(prev\) \? prev :/g) || []).length).toBe(3);   // RESOLVE, ADVANCE_STEP, HAND_OVER
+    // Wave-4 fix pass (problem 1) — three branches still consult `dropped`,
+    // but RESOLVE is no longer a bare ternary: it must also GATE the
+    // resolution it schedules, which used to run whether the pass applied or
+    // not. Two ternaries (ADVANCE_STEP, HAND_OVER) plus the guarded branch.
+    expect((pass.match(/dropped\(prev\)/g) || []).length).toBe(3);            // RESOLVE, ADVANCE_STEP, HAND_OVER
+    expect((pass.match(/dropped\(prev\) \? prev :/g) || []).length).toBe(2);  // ADVANCE_STEP, HAND_OVER
+    expect(pass).toContain('if (dropped(prev)) { passApplied = false; return prev; }');
+    expect(pass).toContain('setTimeout(() => { if (passApplied) resolveTopStackItemRef.current?.(); }, 0);');
+    expect(pass).not.toMatch(/\n\s*setTimeout\(\(\) => resolveTopStackItemRef\.current\?\.\(\), 0\);/);
     expect(pass).toContain('passIsStale(prev, live, side)');
     expect((SRC.match(/stepStillArmed\(prev, armed\) \? advanceStepFrom\(prev\) : prev/g) || []).length).toBe(3);   // passive step, end step, empty combat step
     expect(SRC).not.toMatch(/setGameState\(advanceStepFrom\((live|gameStateRef\.current \|\| gameState)\)\)/);
@@ -88,12 +96,41 @@ describe('3A — the transposition serves every seat; the rule-11 guards are wir
 
 describe('3A (fix pass) — the queue resumes for its tagged seat; every model call is counted; the funnel keys by seat', () => {
   const code = SRC.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-  it('no resume site names a seat itself: the three parked-queue resumes go through resumeAiQueue, which reads the tag', () => {
+  it('no resume site names a seat itself: ONE resume gate, one resume path, and it reads the tag', () => {
     expect(code).not.toMatch(/executeAiActionList\(aiActionQueueRef\.current/);
-    expect((code.match(/setTimeout\(resumeAiQueue, delayFor\('queueResume'\)\)/g) || []).length).toBe(3);   // the search, the Brainstorm, resumeAiQueueIfIdle
-    expect(code).toContain("executeAiActionList(queue, { seat: queueSeatOf(queue, aiQueueSeatRef.current) });");
+    // Wave-4 fix pass (problem 6) — there were THREE resume GATES and two of
+    // them read the render closure's `isAiExecuting`, the value
+    // `resumeAiQueueIfIdle`'s own comment says is routinely false while a
+    // queue is genuinely suspended. The library search and the Brainstorm now
+    // call that gate, so exactly one site arms the timer and exactly one
+    // reads `isAiExecutingRef`.
+    expect((code.match(/setTimeout\(resumeAiQueue, delayFor\('queueResume'\)\)/g) || []).length).toBe(1);   // resumeAiQueueIfIdle
+    expect((code.match(/resumeAiQueueIfIdle\(updated\);/g) || []).length).toBe(3);                          // the search, the Brainstorm, the look's `return` form
+    expect(code).not.toMatch(/updated\.stack\.length === 0 && isAiExecuting\b/);
+    expect(code).toContain('executeAiActionList(queueForSeat(queue, seat), { seat });');
     expect(code).toContain('runNext(0, tagQueue(actionsList, seat));');
     expect((code.match(/untagAction\(currentQueue\[/g) || []).length).toBe(2);   // the entry and the DECLARE_ATTACK look-ahead
+  });
+  it('one queue, N seats, one OWNER: every queue write a run makes goes through parkQueueFor (problem 2)', () => {
+    // No run may clear the shared queue wholesale: `setAiActionQueue([])`
+    // destroyed another seat's parked remainder. The six writes inside
+    // `executeAiActionList` (its two completions, the stack park, the two
+    // PASS_PHASE exits and the shouldPause park) are `parkQueueFor(seat, …)`,
+    // which re-appends every other seat's entries; the elimination flush is
+    // the one other writer and it filters by the TAG (problem 3).
+    const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
+    expect(run).not.toMatch(/setAiActionQueue\(/);
+    expect((run.match(/parkQueueFor\(seat\)/g) || []).length).toBe(4);      // the two completions and the two PASS_PHASE exits
+    expect((run.match(/parkQueueFor\(seat, currentQueue\.slice/g) || []).length).toBe(2);   // the stack park and the shouldPause park
+    expect(run).not.toMatch(/setIsAiExecuting\(false\)/);                   // the flag follows what is left parked
+    const flush = between('// Wave-4 fix pass (adversarial review of 3A, problem 3)', '}, [gameState?.seats]);');
+    expect(flush).toContain('const seat = queueSeatOf(queue, aiQueueSeatRef.current);');
+    expect(flush).toContain('const rest = queueWithoutSeat(queue, seat);');
+    expect(flush).toContain("aiQueueSeatRef.current = rest.length > 0 ? queueSeatOf(rest, 'ai') : 'ai';");
+  });
+  it('the mulligan modal asks mulliganBottomCount for every "how many go to the bottom" (problem 9)', () => {
+    expect(code).not.toMatch(/MulliganCount - 1/);
+    expect((code.match(/mulliganBottomCount\(/g) || []).length).toBe(11);   // 3 commit paths + 8 display/enable sites
   });
   it('every query site notes a model call at request time — actor, response, enactor and the three chat sites (6B’s four kinds)', () => {
     const sites = ['queryGeminiAi(', 'queryAiResponse(', 'queryAiEnactor(', 'queryAiChat('];

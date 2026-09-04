@@ -59,7 +59,7 @@ import {
   tableSpeedOf, delayForSpeed, hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
-  tagQueue, untagAction, queueSeatOf
+  tagQueue, untagAction, queueSeatOf, queueForSeat, queueWithoutSeat, parkedQueue, noteSpellStopSeen
 } from '../services/tableSeats';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
@@ -779,6 +779,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // question the table has not answered is a decision in flight whichever
   // slot carries it. `hasPendingSlot` (services/tableSeats.js) reads the
   // list; the autosave gate below reads the same function.
+  //
+  // Wave-4 fix pass (adversarial review of 3A, problem 4) — this IS a
+  // two-player behaviour change, and 3A's four declared deviations did not
+  // name it. Reading the list adds four slots the five hand-written checks
+  // never gated on: `pendingAsEntersChoice`, `pendingPlayerChoice`,
+  // `pendingTaxRequests` and `pendingWardRequests`. So the loop no longer
+  // auto-passes while a Rhystic Study tax modal, a ward modal or an as-enters
+  // choice is open — where before, the AI's spell could resolve out from
+  // under an unanswered Rhystic Study, which is exactly the bug this
+  // predicate exists to stop. It is KEPT (the plan sanctions the one list,
+  // §0.4 M15) and pinned instead: `table-seats.test.js` asserts
+  // `hasPendingSlot` for each of the four on a two-seat AND a four-seat
+  // state. None of the seven deterministic scenarios opens a tax, ward or
+  // as-enters modal, which is why the log diff stayed empty and no gate
+  // caught it.
   const pendingDecisionOf = (s) => !!(s && hasPendingSlot(s))
     // 0.7.3 review — the two GATE prompts are component state, invisible to
     // the state-carried requests above, so the auto-resolve loop kept
@@ -1566,18 +1581,37 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       handleResolveCombatDamage({});
     }, delayFor(pendingSeat ? 'blocks' : 'resolveCombat'));
     return () => clearTimeout(timer);
-  }, [gameState?.currentPhase, gameState?.stack, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.blocksDeclared, gameState?.blocksDeclaredBy, gameState?.priorityPlayer, gameState?.seats, gameState?.pendingDiscardRequest, gameState?.pendingCardPick, isAiThinking, isAiExecuting]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Wave-4 fix pass (adversarial review of 3A, problem 11) — the effect
+    // reads `zoneKey(attackerSide, 'Battlefield')` for ANY seat, so naming
+    // `playerBattlefield` and `aiBattlefield` left a pod's fields out of the
+    // dependency list; `laneFields` is the per-seat battlefield identity
+    // array, which changes identity exactly when some seat's field (or the
+    // seat list) does. At two seats it changes on precisely the two arrays it
+    // replaces, so the two-player timing is unchanged.
+  }, [gameState?.currentPhase, gameState?.stack, laneFields, gameState?.blocksDeclared, gameState?.blocksDeclaredBy, gameState?.priorityPlayer, gameState?.seats, gameState?.pendingDiscardRequest, gameState?.pendingCardPick, isAiThinking, isAiExecuting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 3A (§0.4 R7) — a queue PARKED for a seat that has since left the game
   // (CR 800.4a) is flushed; a running one flushes itself (`runNext`).
+  // Wave-4 fix pass (adversarial review of 3A, problem 3) — the seat comes
+  // from the queue's TAG, not from `aiQueueSeatRef`: the tag is what a resume
+  // reads (`resumeAiQueue`), the ref is only the fallback for a queue built
+  // before the tag existed (services/tableSeats.js), and with two seats'
+  // entries able to share the queue the two can name different seats — and
+  // then the flush tested the wrong seat's elimination. Only the departed
+  // seat's entries go; another seat's parked remainder stays, with the
+  // executing flag that wakes it. The ref is re-pointed at what is left.
   useEffect(() => {
     if (!gameState) return;
-    const seat = aiQueueSeatRef.current;
-    if ((aiActionQueueRef.current || []).length > 0 && isEliminated(gameState, seat)) {
-      record('queue', { note: `${labelFor(seat)} left the game — its parked queue is flushed` });
-      setAiActionQueue([]);
-      setIsAiExecuting(false);
-    }
+    const queue = aiActionQueueRef.current || [];
+    if (queue.length === 0) return;
+    const seat = queueSeatOf(queue, aiQueueSeatRef.current);
+    if (!isEliminated(gameState, seat)) return;
+    record('queue', { note: `${labelFor(seat)} left the game — its parked queue is flushed` });
+    const rest = queueWithoutSeat(queue, seat);
+    aiActionQueueRef.current = rest;
+    aiQueueSeatRef.current = rest.length > 0 ? queueSeatOf(rest, 'ai') : 'ai';
+    setAiActionQueue(rest);
+    setIsAiExecuting(rest.length > 0);
   }, [gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.8.0 S2 — an AI in the player's seat answers the prompts the resolver
@@ -1595,8 +1629,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // — EXCEPT the slots whose handlers read the real table outside their
   // functional update (`LENS_REFUSED_SLOTS`: the tax and the ward), which
   // are answered only for the player's chair; for any other seat the request
-  // is left open and noted once (unreachable in wave 3 — the invariant is
-  // stated in services/tableSeats.js).
+  // is left open and noted once. Wave-4 fix pass (problem 5) — and left open
+  // means the TABLE STOPS: the slot is in `PENDING_REQUEST_SLOTS`, which
+  // `pendingDecisionOf` reads, so the loop, the automation and the pass all
+  // wait on a question nothing will ever answer. Still unreachable in wave 3
+  // (the engine answers an AI payer's tax inline and only the human's own
+  // targeting raises a ward), and the invariant and its price are stated in
+  // services/tableSeats.js beside `LENS_REFUSED_SLOTS`.
   const componentPromptOpen = !!(castCostChoice || abilityCostChoice || targeting || manaPayment || modalChoice ||
     castModalChoice || payGatePrompt || mayGatePrompt || choicePrompt || damageOrderPrompt || reorderTop ||
     brainstormState?.isOpen || commanderChoice || manaColorChoice || xLifeChoice || abilityPicker ||
@@ -1610,7 +1649,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const key = `${gameState.turnNumber}/${answering.refused}/${answering.key}`;
       if (lensRefusedNotedRef.current !== key) {
         lensRefusedNotedRef.current = key;
-        record('seat', { note: `${answering.refused}-seat AI: ${answering.key} is not answered through the lens — left open` });
+        record('seat', { note: `${answering.refused}-seat AI: ${answering.key} is not answered through the lens — left open, and the table is stopped until it is` });
       }
       return;
     }
@@ -1780,14 +1819,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // stopped on an OPPONENT's stack object. Counted once per object (the loop
   // re-runs on every commit while the stop stands), reset by the turn wrap
   // (2A), read by the per-turn cap in engine/stops.js (4D), shown by 5A.
-  const spellStopCountedRef = useRef(null);
+  // Wave-4 fix pass (adversarial review of 3A, problem 7) — "once per object"
+  // was a SINGLE ref slot holding the last object's id, which is once per
+  // consecutive RUN of the same object: stop on the AI's A, it responds with
+  // B, stop on B, B resolves, A is on top again — and A is counted twice, so
+  // 4D's per-turn cap would trip early. The record is every id seen this
+  // turn, cleared by the turn number (`noteSpellStopSeen`, pure and pinned).
+  const spellStopCountedRef = useRef({ turn: null, ids: [] });
   const noteSpellStop = (s, side) => {
-    const stack = s?.stack || [];
-    const top = stack[stack.length - 1];
-    if (!top || top.controller === side) return;
-    if (spellStopCountedRef.current === top.instanceId) return;
-    spellStopCountedRef.current = top.instanceId;
-    setGameState(prev => ((prev.stack || [])[(prev.stack || []).length - 1]?.instanceId === top.instanceId
+    const { seen, counted, instanceId } = noteSpellStopSeen(spellStopCountedRef.current, s, side);
+    if (!counted) return;
+    spellStopCountedRef.current = seen;
+    setGameState(prev => ((prev.stack || [])[(prev.stack || []).length - 1]?.instanceId === instanceId
       ? { ...prev, spellStopsThisTurn: (prev.spellStopsThisTurn || 0) + 1 }
       : prev));
   };
@@ -2437,15 +2480,35 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     if (action === PASS_RESULT.RESOLVE) {
       if (manual) recordHistory();
+      // Wave-4 fix pass (adversarial review of 3A, problem 1) — the pass and
+      // its CONSEQUENCE are ONE decision. The resolution below used to run
+      // unconditionally, OUTSIDE the updater: a stale pass was correctly
+      // dropped (priority and `passedInSuccession` left alone) and the top of
+      // the stack resolved all the same — an object nobody had passed on.
+      // The sharpest case is the one `passIsStale` was written for: a new
+      // object was pushed while the pass was in flight, so the item this
+      // resolves is not even the one the pass was decided on, and
+      // `resolveTopStackItem` guards only on the modals and an empty stack.
+      // The flag is written from inside the updater, the only place that sees
+      // committed state (rule 11; the same shape as PASS_PHASE's `stackBusy`
+      // below) and read when the timer fires — so if the updater has not run
+      // by then the resolution still goes ahead, exactly as today: this guard
+      // can drop a resolution that should not happen, never strand one.
+      //
       // A functional update, so the resolution's own updaters (all seven of
       // them are functional) compose rather than clobber.
-      setGameState(prev => (dropped(prev) ? prev : {
-        ...prev,
-        priorityPlayer: state.priorityPlayer,
-        passedInSuccession: 0,
-        holdingPriority: false
-      }));
-      setTimeout(() => resolveTopStackItemRef.current?.(), 0);
+      let passApplied = true;
+      setGameState(prev => {
+        if (dropped(prev)) { passApplied = false; return prev; }
+        passApplied = true;
+        return {
+          ...prev,
+          priorityPlayer: state.priorityPlayer,
+          passedInSuccession: 0,
+          holdingPriority: false
+        };
+      });
+      setTimeout(() => { if (passApplied) resolveTopStackItemRef.current?.(); }, 0);
       return;
     }
 
@@ -2664,7 +2727,44 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const resumeAiQueue = () => {
     const queue = aiActionQueueRef.current || [];
     if (queue.length === 0) return;
-    executeAiActionList(queue, { seat: queueSeatOf(queue, aiQueueSeatRef.current) });
+    // Wave-4 fix pass (problem 2) — resume the tagged seat's OWN entries;
+    // another seat's parked remainder stays in the queue (`parkQueueFor`
+    // puts it back after every write) and is resumed on its own turn round
+    // the loop. At two seats `queueForSeat` is the whole queue.
+    const seat = queueSeatOf(queue, aiQueueSeatRef.current);
+    executeAiActionList(queueForSeat(queue, seat), { seat });
+  };
+
+  // Wave-4 fix pass (adversarial review of 3A, problem 2) — the ONE write
+  // through which a run leaves the shared queue. `rest` is what this seat has
+  // left to do (empty when the run is over); every OTHER seat's parked
+  // entries are appended back, because a run may consume only what it owns.
+  // Before this every exit was `setAiActionQueue([])` and a second seat's
+  // response list silently destroyed a first seat's parked remainder — one
+  // queue, one loop, N seats, but not one OWNER. Returns the new queue; the
+  // ref is synced here as well as by its effect, so this is the ONE place
+  // that decides what the queue holds and a park cannot read a value one
+  // commit behind its own previous write.
+  //
+  // This is reachable at TWO seats, not only in a pod, and it is the one
+  // visible two-player change of this pass: the AI in the player's chair
+  // answering a response window used to wipe the opponent's parked
+  // remainder, and the phase automation then asked the opponent for a FRESH
+  // decision. `windfall-symmetry` shows it — the game log is byte-identical
+  // (the AI plays the same cards either way), the dev trace loses the three
+  // lines of that redundant decision cycle and the table-talk panel one
+  // flavour line. Measured, not predicted; enumerated in the commit message.
+  const parkQueueFor = (seat, rest = []) => {
+    const live = aiActionQueueRef.current || [];
+    const next = parkedQueue(live, seat, rest);
+    const foreign = next.length - rest.length;
+    if (foreign > 0) {
+      record('queue', { note: `${labelFor(seat)} yields the queue — ${labelFor(queueSeatOf(next.slice(rest.length), seat))} still has ${foreign} parked entr${foreign === 1 ? 'y' : 'ies'}` });
+      if (rest.length === 0) aiQueueSeatRef.current = queueSeatOf(next, seat);
+    }
+    aiActionQueueRef.current = next;
+    setAiActionQueue(next);
+    return next;
   };
 
   const executeAiActionList = async (actionsList, { isResponse = false, seat = 'ai' } = {}) => {
@@ -2685,8 +2785,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // verb); the verb reset the flags, so this simply stops.
       if (tableGenRef.current !== gen) return;
       if (index >= currentQueue.length) {
-        setIsAiExecuting(false);
-        setAiActionQueue([]);
+        // Wave-4 fix pass (problem 2) — `isAiExecuting` stays TRUE while
+        // another seat's remainder is parked: that flag is what
+        // `resumeAiQueueIfIdle` reads when the stack next clears, and a queue
+        // parked with it false is a queue nothing ever wakes.
+        setIsAiExecuting(parkQueueFor(seat).length > 0);
         endUndoGroup();
         return;
       }
@@ -2695,8 +2798,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // of its queue is flushed. The parked case is the effect below.
       if (isEliminated(gameStateRef.current, seat)) {
         record('queue', { note: `${labelFor(seat)} left the game — its queue is flushed` });
-        setIsAiExecuting(false);
-        setAiActionQueue([]);
+        setIsAiExecuting(parkQueueFor(seat).length > 0);
         endUndoGroup();
         return;
       }
@@ -2705,7 +2807,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // A RESPONSE is exempt: it is being cast at the thing on the stack.
       const currentStack = gameStateRef.current?.stack || [];
       if (!isResponse && currentStack.length > 0) {
-        setAiActionQueue(currentQueue.slice(index));
+        parkQueueFor(seat, currentQueue.slice(index));
         return;
       }
 
@@ -2785,8 +2887,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             ...(normalizeStep(prev.currentPhase) === 'declareAttackers' ? progressPhase(prev) : prev),
             logHistory: [...prev.logHistory, note]
           }));
-          setIsAiExecuting(false);
-          setAiActionQueue([]);
+          setIsAiExecuting(parkQueueFor(seat).length > 0);
           endUndoGroup();
           return;
         }
@@ -2859,8 +2960,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // stack drains without the queue, and the phase-automation effect
         // re-asks once the AI's window reopens. It costs one extra decision.
         if (stackBusy) record('queue', { note: 'PASS_PHASE dropped — the stack was still busy' });
-        setIsAiExecuting(false);
-        setAiActionQueue([]);
+        setIsAiExecuting(parkQueueFor(seat).length > 0);
         endUndoGroup();
         return;
       }
@@ -2903,7 +3003,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       res?.toasts.forEach(t => toast(seat === 'ai' ? t.message : swapLogLine(t.message, seat, 'ai'), t.kind));
 
       if (res?.shouldPause) {
-        setAiActionQueue(currentQueue.slice(index + consumed));
+        parkQueueFor(seat, currentQueue.slice(index + consumed));
         return;
       }
 
@@ -3247,14 +3347,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 6. Reset searching flag
       updated.isSearchingLibrary = false;
 
-      // 7. If stack is now empty and AI is executing action queue, resume the queue
-      if (updated.stack.length === 0 && isAiExecuting) {
-        if (aiActionQueueRef.current?.length > 0) {
-          setTimeout(resumeAiQueue, delayFor('queueResume'));   // 3A — for the seat the queue is tagged with
-        } else {
-          setIsAiExecuting(false);
-        }
-      }
+      // 7. If stack is now empty and AI is executing action queue, resume the
+      // queue — wave-4 fix pass (adversarial review of 3A, problem 6): through
+      // `resumeAiQueueIfIdle`, the ONE resume gate, which reads
+      // `isAiExecutingRef` and not the render closure's `isAiExecuting`. This
+      // handler's closure copy is from an older render and is routinely false
+      // while the queue is genuinely suspended (the reason spelled out over
+      // `resumeAiQueueIfIdle`), so a tutor's search — the exact shape 3A's
+      // seat-tagged resume is about — could strand a parked queue with
+      // `isAiExecuting` stuck true and end nobody's turn. The gate also adds
+      // the two checks this copy never had: a modal and `isBrainstorming`.
+      resumeAiQueueIfIdle(updated);
 
       return {
         ...updated,
@@ -3918,14 +4021,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Reset brainstorming flag
       updated.isBrainstorming = false;
 
-      // Resume AI execution if queue exists and stack is empty
-      if (updated.stack.length === 0 && isAiExecuting) {
-        if (aiActionQueueRef.current?.length > 0) {
-          setTimeout(resumeAiQueue, delayFor('queueResume'));   // 3A — for the seat the queue is tagged with
-        } else {
-          setIsAiExecuting(false);
-        }
-      }
+      // Resume AI execution if queue exists and stack is empty — wave-4 fix
+      // pass (problem 6), through the one gate for the same reason as the
+      // library search above: this closure's `isAiExecuting` is an older
+      // render's and a Brainstorm parked mid-queue could strand it.
+      resumeAiQueueIfIdle(updated);
 
       return {
         ...updated,
@@ -10010,7 +10110,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 <div style={{ display: 'flex', justifycontent: 'space-between', alignItems: 'center' }}>
                   <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: '#e2e8f0' }}>
                     {gameState.playerMulliganState === 'putting_back' 
-                      ? `Select cards to put on the bottom (${selectedMulliganCards.length} of ${gameState.playerMulliganCount - 1} selected)`
+                      ? `Select cards to put on the bottom (${selectedMulliganCards.length} of ${mulliganBottomCount(gameState, gameState.playerMulliganCount)} selected)`
                       : "Your Starting Hand"}
                   </h3>
                   {gameState.playerMulliganState === 'putting_back' && (
@@ -10047,7 +10147,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             if (exists) {
                               return prev.filter(c => c.instanceId !== card.instanceId);
                             } else {
-                              const needed = gameState.playerMulliganCount - 1;
+                              // Wave-4 fix pass (adversarial review of 3A,
+                              // problem 9) — every "how many go to the
+                              // bottom" in this modal is `mulliganBottomCount`
+                              // now, the same function the two commit paths
+                              // call. Seven of the ten sites still spelled
+                              // `playerMulliganCount - 1` inline; they agree
+                              // today only because the function IS that
+                              // expression, and the moment the plan's
+                              // per-table-size rule lands (§13.3 rule 11) the
+                              // Confirm button's enable condition and the
+                              // prose would disagree with what is bottomed.
+                              const needed = mulliganBottomCount(gameState, gameState.playerMulliganCount);
                               if (prev.length >= needed) {
                                 return prev;
                               }
@@ -10159,7 +10270,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           ? `Kept after ${gameState.aiMulliganCount} mulligan${gameState.aiMulliganCount === 1 ? '' : 's'}`
                           : 'Kept opening hand')
                         : (gameState.aiMulliganCount > 0
-                          ? `Mulliganed to ${7 - Math.max(0, gameState.aiMulliganCount - 1)} — deciding…`
+                          ? `Mulliganed to ${7 - mulliganBottomCount(gameState, gameState.aiMulliganCount)} — deciding…`
                           : 'Deciding…')}
                     </span>
                   </div>
@@ -10178,8 +10289,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   {gameState.playerMulliganState === 'putting_back' && (
                     <div style={{ textAlign: 'center', color: '#cbd5e1', fontSize: '0.82rem', lineHeight: '1.5' }}>
                       <p style={{ color: '#fbbf24', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>London Mulligan Placement</p>
-                      <p>Since you took {gameState.playerMulliganCount} mulligan(s), you must put <strong>{gameState.playerMulliganCount - 1}</strong> card(s) onto the bottom of your library.</p>
-                      <p style={{ fontSize: '0.75rem', color: '#64748b' }}>Select {gameState.playerMulliganCount - 1} card(s) from your hand above to continue.</p>
+                      <p>Since you took {gameState.playerMulliganCount} mulligan(s), you must put <strong>{mulliganBottomCount(gameState, gameState.playerMulliganCount)}</strong> card(s) onto the bottom of your library.</p>
+                      <p style={{ fontSize: '0.75rem', color: '#64748b' }}>Select {mulliganBottomCount(gameState, gameState.playerMulliganCount)} card(s) from your hand above to continue.</p>
                     </div>
                   )}
                   {gameState.playerMulliganState === 'kept' && (
@@ -10308,7 +10419,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           });
                           setSelectedMulliganCards([]);
                         }}
-                        disabled={selectedMulliganCards.length !== (gameState.playerMulliganCount - 1)}
+                        disabled={selectedMulliganCards.length !== mulliganBottomCount(gameState, gameState.playerMulliganCount)}
                         className="btn-premium"
                         style={{ 
                           padding: '14px', 
@@ -10316,8 +10427,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           fontWeight: 700, 
                           width: '100%', 
                           justifyContent: 'center',
-                          opacity: selectedMulliganCards.length === (gameState.playerMulliganCount - 1) ? 1 : 0.45,
-                          cursor: selectedMulliganCards.length === (gameState.playerMulliganCount - 1) ? 'pointer' : 'not-allowed'
+                          opacity: selectedMulliganCards.length === mulliganBottomCount(gameState, gameState.playerMulliganCount) ? 1 : 0.45,
+                          cursor: selectedMulliganCards.length === mulliganBottomCount(gameState, gameState.playerMulliganCount) ? 'pointer' : 'not-allowed'
                         }}
                       >
                         Confirm Keep

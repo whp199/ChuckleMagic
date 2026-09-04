@@ -287,6 +287,18 @@ export const openPromptOf = (state, { componentPromptOpen = false } = {}) => {
  * them means solving the payment inside the update — 5A's, with the
  * nameplate surfaces. The invariant: a handler that reads the table outside
  * its functional update may answer only for the player's chair.
+ *
+ * Wave-4 fix pass (adversarial review of 3A, problem 5) — what a refusal
+ * COSTS, stated plainly because the comment above understated it: the slot
+ * is in `PENDING_REQUEST_SLOTS`, which `pendingDecisionOf` reads, so while
+ * the request stands the priority loop, the phase automation, the blocks
+ * window, the pass and the autosave are ALL stopped — and nothing ever
+ * clears it, so THE TABLE STOPS, permanently, and every later slot in
+ * `ANSWER_SLOT_ORDER` (a discard sitting behind a refused ward) is masked
+ * with it. That is the price of never answering on the wrong frame, and it
+ * is why this list may not grow: a rung that parks a tax or a ward for a
+ * non-human seat must be lens-safe FIRST. Pinned both halves in
+ * `__tests__/table-seats.test.js` ("a refused slot stops the table").
  */
 export const LENS_REFUSED_SLOTS = Object.freeze(['pendingTaxRequests', 'pendingWardRequests']);
 
@@ -333,3 +345,54 @@ export const untagAction = (entry) => {
 /** The seat a parked queue plays for: the first tagged entry's seat, else `fallback`. */
 export const queueSeatOf = (queue, fallback = 'ai') =>
   (Array.isArray(queue) ? queue : []).find(a => a && typeof a === 'object' && isSeatId(a[QUEUE_SEAT_TAG]))?.[QUEUE_SEAT_TAG] || fallback;
+
+/**
+ * Wave-4 fix pass (adversarial review of 3A, problem 2) — ONE queue, N seats,
+ * and OWNERSHIP as well as identity. The tag told a RESUME whose entries it
+ * was reading; it did not stop a second seat's run from destroying them.
+ * `executeAiActionList` ended every run with `setAiActionQueue([])` whatever
+ * was in it, so: ai2 parks its remainder on a resolution (`shouldPause`,
+ * `isAiExecuting` still true) → ai3 answers the same object in its own
+ * response window → ai3's list runs to completion → ai2's rest of turn is
+ * gone, silently, with no note. Reachable in a pod, where
+ * `practice-for-responses` answers every non-active seat's window.
+ *
+ * So the two halves of a queue: `queueForSeat` is what a run may read and
+ * consume (an UNTAGGED entry belongs to whoever is running — the pre-tag
+ * shape), `queueWithoutSeat` is what it may not touch, and `parkedQueue` is
+ * what the queue becomes when a run leaves `rest` behind: its own remainder
+ * first (so `queueSeatOf` names it, and it resumes first), then every other
+ * seat's parked entries, in order. At two seats there is only ever one seat's
+ * work in the queue and `parkedQueue(queue, seat, rest)` is `rest`.
+ */
+const tagOf = (entry) => (entry && typeof entry === 'object' && isSeatId(entry[QUEUE_SEAT_TAG]) ? entry[QUEUE_SEAT_TAG] : null);
+export const queueForSeat = (queue, seat) =>
+  (Array.isArray(queue) ? queue : []).filter(a => (tagOf(a) ?? seat) === seat);
+export const queueWithoutSeat = (queue, seat) =>
+  (Array.isArray(queue) ? queue : []).filter(a => (tagOf(a) ?? seat) !== seat);
+export const parkedQueue = (queue, seat, rest = []) =>
+  [...(Array.isArray(rest) ? rest : []), ...queueWithoutSeat(queue, seat)];
+
+// ─── The human's spell stops (§0.4 M11, 4D's per-turn cap) ──────────────────
+
+/**
+ * Wave-4 fix pass (adversarial review of 3A, problem 7) — should this stop
+ * increment `spellStopsThisTurn`? The counter is "how many times this turn
+ * the human stopped on an OPPONENT's stack object", read by 4D's per-turn
+ * cap, and it is counted ONCE PER OBJECT PER TURN. 3A kept the last object's
+ * id in a single ref slot, which is once per CONSECUTIVE RUN of the same
+ * object: stop on the AI's A, it responds with B, stop on B (the slot is now
+ * B), B resolves, A is on top again — and A is counted twice, so 4D's cap
+ * would trip a stop early. `seen` is the caller's record; the answer is the
+ * next record, so the caller keeps no logic. The turn number clears it, the
+ * same wrap that resets the counter (2A).
+ */
+export const noteSpellStopSeen = (seen, state, side) => {
+  const stack = state?.stack || [];
+  const top = stack[stack.length - 1];
+  if (!top || top.controller === side) return { seen, counted: false, instanceId: null };
+  const turn = state?.turnNumber ?? null;
+  const ids = seen && seen.turn === turn && Array.isArray(seen.ids) ? seen.ids : [];
+  if (ids.includes(top.instanceId)) return { seen, counted: false, instanceId: top.instanceId };
+  return { seen: { turn, ids: [...ids, top.instanceId] }, counted: true, instanceId: top.instanceId };
+};

@@ -14,7 +14,8 @@ import {
   hasPendingSlot, chairView, chairUpdate, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, ANSWER_SLOT_ORDER, openPromptOf,
-  LENS_REFUSED_SLOTS, answeringSeatOf, QUEUE_SEAT_TAG, tagQueue, untagAction, queueSeatOf
+  LENS_REFUSED_SLOTS, answeringSeatOf, QUEUE_SEAT_TAG, tagQueue, untagAction, queueSeatOf,
+  queueForSeat, queueWithoutSeat, parkedQueue, noteSpellStopSeen
 } from '../tableSeats';
 import { viewFor, mirrorState, mirrorLogLine } from '../../engine/mirror';
 import { PENDING_REQUEST_SLOTS } from '../../engine/requests';
@@ -498,5 +499,164 @@ describe('3A — the lens refuses the tax and the ward for any seat but the play
     }
     expect(answeringSeatOf(aiPlayed(twoSeats({ pendingTaxRequests: [tax(undefined)] })))).toEqual({ seat: 'player', key: 'pendingTaxRequests', refused: null });
     expect(answeringSeatOf(aiPlayed(twoSeats({ pendingWardRequests: [ward(undefined)] })))).toEqual({ seat: 'player', key: 'pendingWardRequests', refused: null });
+  });
+});
+
+// ─── Wave-4 fix pass — the adversarial review of 3A (d9f862d) ───────────────
+//
+// Four of the reviewer's findings are decisions that can be stated purely, so
+// they are pinned here rather than described in a comment: what the one slot
+// list now pauses the table for (problem 4), what a refused lens COSTS
+// (problem 5), who owns which entries of the one shared queue (problem 2),
+// and how often a stop counts (problem 7). Every case has its two-seat
+// regression beside it.
+
+describe('wave-4 fix pass (problem 4) — the one slot list pauses the loop for four slots the five hand-written checks never saw', () => {
+  // `pendingDecisionOf` reads `hasPendingSlot`, so the loop, the phase
+  // automation, the blocks window, the pass and the autosave all wait on
+  // these. It is an UNDECLARED two-player change in 3A and it is kept
+  // deliberately: before it, the AI's spell could resolve out from under an
+  // unanswered Rhystic Study tax.
+  const NEWLY_GATED = {
+    pendingAsEntersChoice: { seat: 'player', card: { name: 'Sunhome Stalwart' }, options: ['a', 'b'] },
+    pendingPlayerChoice: { type: 'choosePlayer', who: 'player', among: ['ai', 'ai2'] },
+    pendingTaxRequests: [{ type: 'taxChoice', side: 'player', cost: { generic: 1 } }],
+    pendingWardRequests: [{ who: 'player', cost: { generic: 2 } }]
+  };
+  it('each of the four pauses the table at four seats and at two, and an empty table pauses for none', () => {
+    for (const [key, value] of Object.entries(NEWLY_GATED)) {
+      expect(hasPendingSlot(fourSeats({ [key]: value })), key).toBe(true);
+      expect(hasPendingSlot(twoSeats({ [key]: value })), `two seats: ${key}`).toBe(true);
+    }
+    expect(hasPendingSlot(fourSeats())).toBe(false);
+    expect(hasPendingSlot(twoSeats())).toBe(false);
+    // the five 3A replaced still pause, at both table sizes
+    for (const key of ['pendingDiscardRequest', 'pendingLookRequest', 'pendingKeepSacrifice', 'pendingCardPick']) {
+      expect(hasPendingSlot(fourSeats({ [key]: { count: 1 } })), key).toBe(true);
+      expect(hasPendingSlot(twoSeats({ [key]: { count: 1 } })), `two seats: ${key}`).toBe(true);
+    }
+    expect(hasPendingSlot(twoSeats({ pendingLandRequests: [{ side: 'player' }] }))).toBe(true);
+  });
+  it('an empty list value is not a pending decision (a cleared slot must not stop the table)', () => {
+    expect(hasPendingSlot(fourSeats({ pendingTaxRequests: [], pendingWardRequests: [], pendingLandRequests: [] }))).toBe(false);
+    expect(hasPendingSlot(twoSeats({ pendingTaxRequests: [] }))).toBe(false);
+  });
+});
+
+describe('wave-4 fix pass (problem 5) — a refused lens does not leave a request open, it STOPS THE TABLE', () => {
+  const tax2 = (side) => ({ type: 'taxChoice', side, cardName: 'Rhystic Study', cost: { generic: 1 } });
+  it('the same state is BOTH unanswerable and pending: nothing clears it, so the loop never runs again', () => {
+    // the two halves the reviewer measured, in one assertion — this is the
+    // price of `LENS_REFUSED_SLOTS`, and the reason the list may not grow
+    // until the tax and the ward solve their payment inside the update (5A).
+    const stuck = fourSeats({ pendingTaxRequests: [tax2('ai2')] });
+    expect(answeringSeatOf(stuck)).toEqual({ seat: null, key: 'pendingTaxRequests', refused: 'ai2' });
+    expect(hasPendingSlot(stuck)).toBe(true);
+  });
+  it('a refused slot MASKS every later slot in the answer order — the discard behind it is never answered either', () => {
+    const masked = fourSeats({
+      pendingTaxRequests: [tax2('ai2')],
+      pendingDiscardRequest: { side: 'ai3', count: 1 }
+    });
+    expect(ANSWER_SLOT_ORDER.indexOf('pendingDiscardRequest')).toBeLessThan(ANSWER_SLOT_ORDER.indexOf('pendingTaxRequests'));
+    // the discard sorts EARLIER, so it is answered first and the tax is only
+    // reached once the discard is gone — the mask is the other order:
+    expect(answeringSeatOf(masked)).toEqual({ seat: 'ai3', key: 'pendingDiscardRequest', refused: null });
+    const behind = fourSeats({
+      pendingKeepSacrifice: null,
+      pendingTaxRequests: [tax2('ai2')],
+      pendingWardRequests: [{ who: 'ai3', cost: { generic: 2 } }]
+    });
+    expect(answeringSeatOf(behind)).toEqual({ seat: null, key: 'pendingTaxRequests', refused: 'ai2' });   // the ward behind it is never reached
+  });
+  it('two seats: unreachable — the only chair a tax or a ward is raised for is the human one, and an AI in it answers on the real table', () => {
+    expect(answeringSeatOf(aiPlayed(twoSeats({ pendingTaxRequests: [tax2('player')] })))).toEqual({ seat: 'player', key: 'pendingTaxRequests', refused: null });
+    expect(answeringSeatOf(twoSeats({ pendingTaxRequests: [tax2('player')] }))).toBeNull();
+  });
+});
+
+describe('wave-4 fix pass (problem 2) — one queue, N seats, and a run consumes only what it OWNS', () => {
+  const q = (seat, ...types) => tagQueue(types.map(type => ({ type })), seat);
+  it('four seats: ai3 running its own list may not destroy ai2’s parked remainder', () => {
+    const mixed = [...q('ai2', 'PLAY_LAND', 'CAST_SPELL'), ...q('ai3', 'CAST_SPELL')];
+    expect(queueForSeat(mixed, 'ai3').map(a => a[QUEUE_SEAT_TAG])).toEqual(['ai3']);
+    expect(queueWithoutSeat(mixed, 'ai3').map(a => a[QUEUE_SEAT_TAG])).toEqual(['ai2', 'ai2']);
+    // ai3's run ends leaving nothing of its own: ai2's two entries survive,
+    // in order, and `queueSeatOf` now names ai2 — so the resume is ai2's.
+    const left = parkedQueue(mixed, 'ai3');
+    expect(left).toEqual(q('ai2', 'PLAY_LAND', 'CAST_SPELL'));
+    expect(queueSeatOf(left, 'ai')).toBe('ai2');
+    // ai3 parks its own remainder instead: its own work comes FIRST, so it
+    // resumes first and ai2 waits its turn.
+    const parked = parkedQueue(mixed, 'ai3', q('ai3', 'CAST_SPELL'));
+    expect(parked.map(a => a[QUEUE_SEAT_TAG])).toEqual(['ai3', 'ai2', 'ai2']);
+    expect(queueSeatOf(parked, 'ai')).toBe('ai3');
+  });
+  it('four seats: the elimination flush drops only the departed seat’s entries', () => {
+    const mixed = [...q('ai2', 'PLAY_LAND'), ...q('ai3', 'CAST_SPELL'), ...q('ai2', 'PASS_PHASE')];
+    const rest = queueWithoutSeat(mixed, 'ai2');
+    expect(rest).toEqual(q('ai3', 'CAST_SPELL'));
+    expect(queueSeatOf(rest, 'ai')).toBe('ai3');
+    expect(queueForSeat(rest, 'ai2')).toEqual([]);   // nothing of the departed seat's is left to run
+  });
+  it('an UNTAGGED entry belongs to whoever is running (the pre-tag shape), and a foreign tag is never consumed', () => {
+    const legacy = [{ type: 'PLAY_LAND' }, ...q('ai2', 'CAST_SPELL')];
+    expect(queueForSeat(legacy, 'ai')).toEqual([{ type: 'PLAY_LAND' }]);
+    expect(queueWithoutSeat(legacy, 'ai')).toEqual(q('ai2', 'CAST_SPELL'));
+    expect(queueForSeat(null, 'ai')).toEqual([]);
+    expect(queueWithoutSeat(undefined, 'ai')).toEqual([]);
+    expect(parkedQueue(null, 'ai')).toEqual([]);
+  });
+  it('two seats: only ever one seat’s work is in the queue, so parking is exactly the remainder and nothing is kept back', () => {
+    const own = q('ai', 'PLAY_LAND', 'CAST_SPELL', 'PASS_PHASE');
+    expect(queueForSeat(own, 'ai')).toEqual(own);
+    expect(queueWithoutSeat(own, 'ai')).toEqual([]);
+    expect(parkedQueue(own, 'ai', own.slice(1))).toEqual(own.slice(1));
+    expect(parkedQueue(own, 'ai')).toEqual([]);
+    // the AI-played player chair, the other two-seat queue owner
+    const mine = q('player', 'PLAY_LAND');
+    expect(queueForSeat(mine, 'player')).toEqual(mine);
+    expect(parkedQueue(mine, 'player')).toEqual([]);
+  });
+});
+describe('wave-4 fix pass (problem 7) — a spell stop counts once per OBJECT per turn, not once per consecutive run', () => {
+  const withStack = (base, ...items) => ({ ...base, stack: items });
+  const obj = (instanceId, controller) => ({ instanceId, controller, card: { name: instanceId } });
+  it('four seats: the human stops on ai2’s A, ai3 responds with B, B resolves, A is top again — A is counted ONCE', () => {
+    const A = obj('A', 'ai2');
+    const B = obj('B', 'ai3');
+    let seen = { turn: null, ids: [] };
+    const step = (state) => {
+      const r = noteSpellStopSeen(seen, state, 'player');
+      seen = r.seen;
+      return r.counted;
+    };
+    expect(step(withStack(fourSeats(), A))).toBe(true);          // stop on A
+    expect(step(withStack(fourSeats(), A))).toBe(false);         // the loop re-runs while the stop stands
+    expect(step(withStack(fourSeats(), A, B))).toBe(true);       // stop on B
+    expect(step(withStack(fourSeats(), A))).toBe(false);         // B resolved; A is top again — the 3A ref counted this twice
+    expect(seen.ids).toEqual(['A', 'B']);
+    expect(seen.turn).toBe(4);
+  });
+  it('the turn wrap clears the record, and the seat’s OWN object never counts', () => {
+    const A = obj('A', 'ai');
+    const first = noteSpellStopSeen({ turn: null, ids: [] }, withStack(fourSeats(), A), 'player');
+    expect(first.counted).toBe(true);
+    expect(noteSpellStopSeen(first.seen, withStack(fourSeats(), A), 'player').counted).toBe(false);
+    expect(noteSpellStopSeen(first.seen, withStack(fourSeats({ turnNumber: 5 }), A), 'player').counted).toBe(true);
+    // the human's own spell is not an opponent's
+    expect(noteSpellStopSeen({ turn: null, ids: [] }, withStack(fourSeats(), obj('A', 'player')), 'player').counted).toBe(false);
+    expect(noteSpellStopSeen({ turn: null, ids: [] }, fourSeats(), 'player')).toEqual({ seen: { turn: null, ids: [] }, counted: false, instanceId: null });
+  });
+  it('two seats: the same answers — one stop per opponent object, cleared by the wrap', () => {
+    const A = obj('A', 'ai');
+    const B = obj('B', 'ai');
+    let seen = { turn: null, ids: [] };
+    const step = (state) => { const r = noteSpellStopSeen(seen, state, 'player'); seen = r.seen; return r.counted; };
+    expect(step(withStack(twoSeats(), A))).toBe(true);
+    expect(step(withStack(twoSeats(), A))).toBe(false);
+    expect(step(withStack(twoSeats(), A, B))).toBe(true);
+    expect(step(withStack(twoSeats(), A))).toBe(false);
+    expect(seen).toEqual({ turn: 4, ids: ['A', 'B'] });
   });
 });
