@@ -1,0 +1,250 @@
+// src/services/tableTalk.js — one table, four voices (four-seat series, wave
+// 4, step 4C; plan §10.4, §0.4 P2).
+//
+// THE PROBLEM THIS SOLVES. At two seats table talk is a conversation: the AI
+// says something, the other voice answers, at most once a turn. Fan the same
+// rule out over four seats and every line is heard by three personas who each
+// answer it — the panel becomes a transcript nobody reads, and (with a
+// connected provider) three model calls per remark. So every unprompted line
+// gets AT MOST ONE addressee, chosen here, under a per-turn cap and a
+// cooldown, and the taunts get a WITNESS rule so the persona who speaks is the
+// one the event happened to.
+//
+// PURE. Seat ids, counts and timestamps in; a seat id, a boolean or a number
+// out. No refs, no timers, no React, no model — Tabletop holds the transcripts
+// and the timers (5A wires them) and asks these questions. That is what lets
+// `__tests__/table-talk.test.js` pin four-seat pacing on values instead of
+// watching a browser.
+//
+// THE TWO-SEAT PIN. 0.8.0 S4's behaviour is the floor: at two live seats the
+// one other seat answers, once per turn, and neither the table cap nor the
+// cooldown can bind (there is only ever one reactive line per turn to cap).
+// Every rule below that could silence a two-seat table says so explicitly.
+
+import { delayFor } from './pacing';
+
+/**
+ * Reactive lines per turn, table-wide, BEYOND the acting seat's own play
+ * lines: a seat narrating its own turn is not "the table reacting", so the
+ * dialogue that rides an actor's decision is not counted here — this caps the
+ * cross-talk it provokes.
+ */
+export const TABLE_LINE_CAP = 2;
+
+/** No two reactive lines closer together than this, table-wide. */
+export const REPLY_COOLDOWN_MS = 6000;
+
+/** A reply is posted after `chatReply` plus a deterministic jitter, 1.5-4 s at 'normal'. */
+export const REPLY_JITTER_FACTOR = 5 / 3;   // 1500 + 1500 × 5/3 = 4000
+
+// ─── The record ─────────────────────────────────────────────────────────────
+
+/**
+ * The whole bookkeeping the caps need: the turn the counter belongs to, how
+ * many reactive lines that turn has had, and when the last one was posted.
+ * `lastLineAt` deliberately survives a turn change — the cooldown is a
+ * wall-clock rule about how fast the panel scrolls, not a per-turn budget.
+ */
+export const emptyTalkRecord = () => ({ turn: null, linesThisTurn: 0, lastLineAt: null });
+
+const recordFor = (record, turn) => {
+  const r = record || emptyTalkRecord();
+  return r.turn === turn ? r : { ...r, turn, linesThisTurn: 0 };
+};
+
+/**
+ * May the table post one more reactive line right now?
+ *
+ * `{ ok, reason }` — `reason` is `'cap'` or `'cooldown'` when it may not, so a
+ * caller (and a test) can say WHICH rule bound. Both rules are switched off at
+ * two live seats: there the only possible reactive line is the one other
+ * seat's single reply per turn, which the per-seat rule already limits, and
+ * capping it further would silence a two-player game that has talked since
+ * 0.2.2.
+ */
+export const talkAllowance = (record, {
+  turn = null, now = 0, liveSeats = 4,
+  cap = TABLE_LINE_CAP, cooldownMs = REPLY_COOLDOWN_MS
+} = {}) => {
+  const seats = Array.isArray(liveSeats) ? liveSeats.length : Number(liveSeats);
+  const r = recordFor(record, turn);
+  if (Number.isFinite(seats) && seats <= 2) return { ok: true, reason: null, linesThisTurn: r.linesThisTurn };
+  if (r.linesThisTurn >= cap) return { ok: false, reason: 'cap', linesThisTurn: r.linesThisTurn };
+  if (r.lastLineAt !== null && now - r.lastLineAt < cooldownMs) {
+    return { ok: false, reason: 'cooldown', linesThisTurn: r.linesThisTurn };
+  }
+  return { ok: true, reason: null, linesThisTurn: r.linesThisTurn };
+};
+
+/** The record after one reactive line was posted. Never mutates the one passed in. */
+export const noteTalkLine = (record, { turn = null, now = 0 } = {}) => {
+  const r = recordFor(record, turn);
+  return { turn, linesThisTurn: r.linesThisTurn + 1, lastLineAt: now };
+};
+
+// ─── The addressee resolver ─────────────────────────────────────────────────
+
+const normalizeTable = (table) => (Array.isArray(table) ? table : [])
+  .map(entry => (typeof entry === 'string' ? { seat: entry, short: '' } : entry))
+  .filter(entry => entry && entry.seat);
+
+const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The seat whose persona is NAMED in the line — `@Jace`, or just "Jace" as a
+ * word. The FIRST name mentioned wins (a line that answers Jace and mentions
+ * Liliana in passing is addressed to Jace); a tie at the same index goes to
+ * the longer name, so a persona called "Jace" never steals a line meant for a
+ * custom "Jace Beleren".
+ */
+const namedSeat = (seats, line) => {
+  const text = String(line || '');
+  if (!text) return null;
+  let best = null;
+  for (const { seat, short } of seats) {
+    const name = String(short || '').trim();
+    if (!name) continue;
+    const at = text.search(new RegExp(`(?:^|[^\\w])@?${escapeRe(name)}\\b`, 'i'));
+    if (at < 0) continue;
+    if (!best || at < best.at || (at === best.at && name.length > best.len)) best = { seat, at, len: name.length };
+  }
+  return best?.seat || null;
+};
+
+/**
+ * WHO, if anyone, answers this line (plan §10.4 item 2). At most one seat, so
+ * a remark never fans out into three model calls.
+ *
+ * `table` is every seat at the table as `{ seat, short }` in TURN ORDER (a
+ * bare seat-id array is accepted when no name matching is wanted). The
+ * candidates are tried in order: the persona named in the text; the seat the
+ * accompanying play HURT (attacked or targeted this turn); the seat whose turn
+ * is NEXT; and finally round-robin — the first eligible seat after the speaker
+ * in turn order, which is what makes a human's `@Table` message always get
+ * exactly one answer.
+ *
+ * Never the speaker. Never a seat that has left the game. Never a seat that
+ * already replied this turn (the per-seat rate limit — 0.8.0's rule, now
+ * keyed by seat id).
+ *
+ * `acting` — the seat taking its turn — is excluded too, because its own actor
+ * call already carries a `dialogue` line and asking it to react as well is the
+ * second model call this module exists to avoid. That is a POD rule: at two
+ * live seats it is skipped, because every line a two-seat table generates
+ * comes FROM the acting seat (the actor's dialogue), so excluding it there
+ * could only silence the reply that 0.8.0 S4 shipped.
+ */
+export const resolveAddressee = (table, line, {
+  speaker = null, hurt = null, nextSeat = null,
+  repliedThisTurn = [], eliminated = [], acting = null
+} = {}) => {
+  const seats = normalizeTable(table);
+  const gone = new Set(eliminated || []);
+  const replied = new Set(repliedThisTurn || []);
+  const live = seats.filter(s => !gone.has(s.seat));
+  const soloTable = live.length === 2;
+  const eligible = (seat) => !!seat && live.some(s => s.seat === seat) &&
+    seat !== speaker && !replied.has(seat) && (soloTable || seat !== acting);
+
+  for (const candidate of [namedSeat(live, line), hurt, nextSeat]) {
+    if (eligible(candidate)) return candidate;
+  }
+  // Round-robin: walk the turn order from the seat after the speaker. A
+  // speaker who is not at this table (a spectator's line) starts at the top.
+  if (live.length === 0) return null;
+  const start = live.findIndex(s => s.seat === speaker);
+  for (let i = 1; i <= live.length; i += 1) {
+    const seat = live[(start + i + live.length) % live.length].seat;
+    if (eligible(seat)) return seat;
+  }
+  return null;
+};
+
+// ─── The witness rule for taunts (plan §10.4 item 4) ────────────────────────
+
+/**
+ * Which persona SPEAKS an event taunt. Before this the one AI opponent spoke
+ * every one, which in a pod reads as a narrator; the rule is that the taunt
+ * belongs to the seat the event happened to.
+ *
+ * `voices` is the seats that can speak it (the AI seats, un-muted), in turn
+ * order; `eliminated` prunes it. Returns null when nobody has standing, and
+ * the caller says nothing — silence is a better answer than the wrong voice.
+ *
+ * - `boardWipe`  — `lostBySeat: {seat: permanents lost}`: the seat that lost
+ *   the most. Nobody lost anything → nobody is bitter → null.
+ * - `commanderCast` — `caster` and `hasLine: {seat: bool}`: one OTHER seat,
+ *   preferring a persona that actually has a `taunts.commanderCast` line, so
+ *   the pick is not wasted on a persona with nothing to say.
+ * - `lowLife` — `lowSeat`, `dealtBy`, `lifeBySeat`: the seat that dealt the
+ *   damage; failing that (the human dropped itself, or the dealer has left)
+ *   the HEALTHIEST seat, which is the one with the standing to gloat.
+ */
+export const witnessFor = (eventKind, facts = {}) => {
+  const gone = new Set(facts.eliminated || []);
+  const voices = (facts.voices || []).filter(seat => !gone.has(seat));
+  if (voices.length === 0) return null;
+
+  if (eventKind === 'boardWipe') {
+    const lost = facts.lostBySeat || {};
+    let best = null;
+    for (const seat of voices) {
+      const n = Number(lost[seat]) || 0;
+      if (n > 0 && (!best || n > best.n)) best = { seat, n };
+    }
+    return best?.seat || null;
+  }
+
+  if (eventKind === 'commanderCast') {
+    const others = voices.filter(seat => seat !== facts.caster);
+    const hasLine = facts.hasLine || {};
+    return others.find(seat => hasLine[seat]) || others[0] || null;
+  }
+
+  if (eventKind === 'lowLife') {
+    const others = voices.filter(seat => seat !== facts.lowSeat);
+    if (others.length === 0) return null;
+    if (facts.dealtBy && others.includes(facts.dealtBy)) return facts.dealtBy;
+    const life = facts.lifeBySeat || {};
+    return others.reduce((best, seat) => ((Number(life[seat]) || 0) > (Number(life[best]) || 0) ? seat : best), others[0]);
+  }
+
+  return null;
+};
+
+// ─── Practice mode ──────────────────────────────────────────────────────────
+
+// FNV-1a, 32-bit. Any seed shape a caller has to hand — a line of text, a
+// turn number, a card name, a seat id — becomes one stable index, so a
+// practice game says the same thing on the same board every run and the
+// drivers can diff its transcripts.
+const hashOf = (seed) => {
+  if (typeof seed === 'number' && Number.isFinite(seed)) return Math.abs(Math.trunc(seed));
+  const text = String(seed ?? '');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+};
+
+/** One line from a canned pool, deterministic per seed; null for an empty pool. */
+export const practicePick = (pool, seed) => {
+  const list = (Array.isArray(pool) ? pool : []).filter(line => typeof line === 'string' && line.trim() !== '');
+  if (list.length === 0) return null;
+  return list[hashOf(seed) % list.length];
+};
+
+/**
+ * How long before an unprompted reply is posted: the `chatReply` beat plus a
+ * deterministic jitter, so two personas answering the same turn do not type in
+ * lockstep — 1.5-4 s at 'normal', scaled by the table speed like every other
+ * delay, and exactly 0 at 'instant' (a chat bubble reads no board, so it is
+ * the one kind with no measured floor — see `pacing.js`).
+ */
+export const replyDelay = (seed, options = {}) => {
+  const base = delayFor('chatReply', options);
+  if (base <= 0) return 0;
+  return base + Math.round(base * REPLY_JITTER_FACTOR * ((hashOf(seed) % 1000) / 1000));
+};

@@ -19,6 +19,42 @@ import { personaPromptOf } from './personas';
 // live, so the two-seat prompts are byte-identical (seats-prompts pins them).
 import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman, seatPersonaId } from '../engine/seats';
 import { chooseOpponent, threatScores } from '../engine/threat';
+import { attackersAimedAt } from '../engine/attackers';
+
+/**
+ * 4C (plan §8.2) — THE BOARD BUDGET, in characters of rendered prompt.
+ *
+ * At two seats the actor prompt is one opponent's board; at four it is three,
+ * and a late-game pod with thirty permanents apiece would send the model more
+ * oracle text than it can usefully attend to (and pay for it every decision
+ * cycle). Above this ceiling the seats that are NOT part of the decision in
+ * front of the model — anything but the acting seat, the ACTIVE seat and the
+ * seats being ATTACKED right now — drop to a one-line summary per permanent
+ * (id, name, type, current P/T, counters, tapped) and keep no rules text.
+ *
+ * The number, measured on this builder with real oracle text (the boards in
+ * `__tests__/prompt-budget.test.js`): a TWO-seat prompt is 21k characters at
+ * ten permanents a side, 34k at twenty, 47k at thirty. §8.2's target is that a
+ * whole pod stays within ~1.6× a two-seat game, so 60k characters ≈ 15k tokens
+ * is the line — a four-seat prompt runs unbudgeted up to twenty permanents
+ * apiece (52k) and summarises past that, which lands a thirty-permanent pod at
+ * 40k, BELOW what the same boards cost at two seats.
+ *
+ * It is a TRIGGER, not a hard cap: a prompt is never truncated mid-section and
+ * a seat the decision needs is never summarised, so a genuinely enormous board
+ * can still exceed it (a two-seat board of forty permanents a side is 61k and
+ * is sent whole — the byte-identity pin outranks the budget). It is checked
+ * against the rendered string rather than estimated, because the
+ * rules-and-schema block below is most of a small prompt and none of a big
+ * one.
+ *
+ * At two seats the budget can never bind: `legacy` renders exactly the 0.8.x
+ * prompt whatever its length (the byte-identity pin).
+ */
+export const PROMPT_BUDGET_CHARS = 60_000;
+
+/** The first pass over the actor prompt: nothing summarised. */
+const NO_BRIEF = new Set();
 
 // 0.7.12 Z4 — what the three LLM rungs can SEE about a permanent's counters and
 // its real power and toughness. Both were wrong, at all three prompt builders.
@@ -184,7 +220,24 @@ export const compileGameStatePrompt = (gameState, personality) => {
 
   const personalityPrompt = getPersonalityPrompt(personality);
 
-  return `
+  // 4C (§8.2) — one permanent in a summarised board: everything an action
+  // needs to NAME it and judge it, and no oracle text. The `[ID: …]` prefix
+  // stays (the plan's line reads "name — P/T, counters, tapped"): dropping the
+  // id would put a whole seat's board out of reach of every removal spell the
+  // model holds, which is a rules change rather than a budget, and the type
+  // line stays for the same reason — "destroy target creature" has to be able
+  // to tell a creature from an enchantment.
+  const formatZoneBrief = (cards) => {
+    if (!cards || cards.length === 0) return 'Empty';
+    return cards.map(c => {
+      const eff = getStats(c, boardStatics?.get?.(c.instanceId));
+      const pt = (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined)
+        ? '' : ` — ${eff.power}/${eff.toughness}`;
+      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${c.typeLine}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}`;
+    }).join('\n');
+  };
+
+  const render = (brief) => `
 ${legacy
     ? 'You are playing Magic: The Gathering (Commander format) against a human player. '
     : `You are playing Magic: The Gathering (Commander format) at a ${liveSeats(gameState).length}-player table against ${opponents.map(s => (seatIsHuman(gameState, s) ? `a human player (seat "${s}")` : seatTag(s))).join(', ')}. Every other seat is your opponent; each of them can attack you and any of the others, and the last seat standing wins.`}
@@ -346,7 +399,7 @@ ${formatZone(aiBattlefield, false)}
 ${legacy
     ? `-- PLAYER BATTLEFIELD (Opponent) --\n${formatZone(playerBattlefield, false)}`
     : opponents.map(s =>
-      `-- ${seatShortOf(gameState, s).toUpperCase()} BATTLEFIELD (${seatIsHuman(gameState, s) ? 'the human player' : 'opponent'}, seat "${s}", life ${rowOf(s).life}, cmdr dmg from you ${rowOf(s).cmdFromMe || 0}, hand ${rowOf(s).hand || 0}) --\n${formatZone(zoneOf(s, 'Battlefield'), false)}`
+      `-- ${seatShortOf(gameState, s).toUpperCase()} BATTLEFIELD (${seatIsHuman(gameState, s) ? 'the human player' : 'opponent'}, seat "${s}", life ${rowOf(s).life}, cmdr dmg from you ${rowOf(s).cmdFromMe || 0}, hand ${rowOf(s).hand || 0}${brief.has(s) ? ', SUMMARISED — names, types and current stats only' : ''}) --\n${brief.has(s) ? formatZoneBrief(zoneOf(s, 'Battlefield')) : formatZone(zoneOf(s, 'Battlefield'), false)}`
     ).join('\n\n')}
 
 -- OPPONENT PLANESWALKERS (attackable) --
@@ -483,6 +536,19 @@ Only return legal actions. Keep your mana math accurate. If you have no actions 
 
 IMPORTANT: A rules validator checks every action you output. Illegal actions (unaffordable spells, extra lands, tapped or summoning-sick attackers, invalid zones) are DROPPED and logged publicly as rule violations — attempting them only wastes your turn. When you cast a spell, the engine automatically taps your mana sources to pay for it; casting anything you cannot afford with your untapped sources plus floating pool will be rejected.
 `;
+
+  // 4C — the budget, applied ONCE and measured on the rendered string. The
+  // seats the decision in front of the model is actually about keep their
+  // oracle text: the acting seat (its own board is never in `opponents`), the
+  // ACTIVE seat, and every seat with a creature aimed at it right now — so a
+  // combat is never decided from a summary. `legacy` short-circuits before the
+  // second render can exist: a two-seat prompt is byte-identical whatever its
+  // length.
+  const full = render(NO_BRIEF);
+  if (legacy || full.length <= PROMPT_BUDGET_CHARS) return full;
+  const keepFull = new Set([activePlayer, ...opponents.filter(s => attackersAimedAt(gameState, s).length > 0)]);
+  const brief = new Set(opponents.filter(s => !keepFull.has(s)));
+  return brief.size === 0 ? full : render(brief);
 };
 
 /**
@@ -816,10 +882,30 @@ export const RESPONSE_ACTION_TYPES = new Set([
 // 3C — the fourth argument `options = { seat, persona, responsePolicy }`
 // (plan §0.4 M12, Appendix C) on every query function: `seat` is the REAL
 // seat the view was taken for and `persona` the id it plays as — both go on
-// the debug record; `responsePolicy` is accepted and unused here (4C reads
-// it). Every call that predates the argument behaves exactly as before.
+// the debug record. Every call that predates the argument behaves exactly as
+// before.
+//
+// 4C (§8.5, §0.4 P6) — and `responsePolicy` is read HERE, the one place it
+// means anything. Every stack object opens a gated response window per live
+// AI seat: at two seats that is one model call, which is today's game and
+// stays `'llm'`. In a pod it is three, per object, and the human's own turn
+// would wait on three round-trips for every spell it casts. Under
+// `'practice-for-responses'` the PRACTICE actor answers instead — the same
+// `generateDummyResponse` a practice game uses, on the same view, with no
+// network — so a pod costs one model call per decision cycle.
+//
+// It applies to a NON-ACTIVE seat only, and the check is made here rather
+// than trusted to the caller: `gameState` is the responder's own VIEW, in
+// which it is `ai`, so "am I the active seat?" is `activePlayer === 'ai'` and
+// this function can enforce §8.5's rule itself. The seat whose TURN it is
+// keeps its model — its window is the one where a response is a decision
+// rather than a formality — so passing the policy in from a seat's own turn
+// (3A does, at the one site where its own guard has already said no) can
+// never silently downgrade it.
 export const queryAiResponse = async (apiKey, gameState, personality, options = {}) => {
-  if (getAiConfig()?.provider === 'practice') {
+  const practiceAnswers = options.responsePolicy === 'practice-for-responses' &&
+    gameState?.activePlayer !== 'ai';
+  if (getAiConfig()?.provider === 'practice' || practiceAnswers) {
     return generateDummyResponse(gameState);
   }
   const res = await queryGeminiAi(apiKey, gameState, personality, options);
@@ -1366,7 +1452,23 @@ const practiceChat = (personality, playerMessage) => {
 export const practiceTaunt = (personality, eventKind) =>
   getOpponent(personality).taunts[eventKind] || null;
 
-const compileChatPrompt = (gameState, history, playerMessage, personality, { speaker = null } = {}) => {
+/**
+ * The chat prompt. 4C (plan §10.4, §8.2) — `options` is
+ * `{ speaker, others: [{ short, life, boardSize, commander }] }`.
+ *
+ * `others` is what makes this prompt survive a pod. The two-seat board block
+ * below is two battlefields written out by name, which at four seats would be
+ * four lists of thirty card names in a prompt whose whole job is one punchy
+ * sentence — most of the tokens, none of the flavour. So a pod gets ONE LINE
+ * PER SEAT instead: who they are, life, how big their board is, what they lead
+ * with. That is everything table talk is actually about (who is winning, who
+ * to needle) and it is a fixed size whatever the boards are doing.
+ *
+ * Without `others` the text is EXACTLY the 0.8.x prompt, byte for byte — a
+ * two-seat game and the 0.8.0 across-the-table variant both render what they
+ * always rendered (`seats-prompts` pins both against captured files).
+ */
+export const compileChatPrompt = (gameState, history, playerMessage, personality, { speaker = null, others = null } = {}) => {
   const personalityPrompt = getPersonalityPrompt(personality);
   // 0.8.0 S4 — table talk between two AIs: the other voice is another
   // planeswalker, named, not "the player". Its lines still arrive in the
@@ -1374,15 +1476,28 @@ const compileChatPrompt = (gameState, history, playerMessage, personality, { spe
   const other = speaker ? speaker.toUpperCase() : 'PLAYER';
   const recent = (history || []).slice(-8).map(m =>
     `${m.role === 'player' ? other : 'YOU'}: ${m.text}`).join('\n');
-  const board = [
-    `AI life: ${gameState.aiLife}, Player life: ${gameState.playerLife}`,
-    `AI battlefield: ${(gameState.aiBattlefield || []).map(c => c.name).join(', ') || 'empty'}`,
-    `Player battlefield: ${(gameState.playerBattlefield || []).map(c => c.name).join(', ') || 'empty'}`,
-    `Turn: ${gameState.activePlayer}, phase: ${gameState.currentPhase}`
-  ].join('\n');
+  const table = Array.isArray(others) && others.length > 0 ? others : null;
+  const oneLiner = (row) => `${row.short}: life ${row.life}, ${row.boardSize} permanent${row.boardSize === 1 ? '' : 's'}` +
+    `${row.commander ? `, leading "${row.commander}"` : ''}`;
+  const board = table
+    ? [
+      `You: life ${gameState.aiLife}, ${(gameState.aiBattlefield || []).length} permanent${(gameState.aiBattlefield || []).length === 1 ? '' : 's'}` +
+        `${gameState.aiCommandZone?.commander?.name ? `, leading "${gameState.aiCommandZone.commander.name}"` : ''}`,
+      ...table.map(oneLiner),
+      `Turn: ${gameState.activePlayer}, phase: ${gameState.currentPhase}`
+    ].join('\n')
+    : [
+      `AI life: ${gameState.aiLife}, Player life: ${gameState.playerLife}`,
+      `AI battlefield: ${(gameState.aiBattlefield || []).map(c => c.name).join(', ') || 'empty'}`,
+      `Player battlefield: ${(gameState.playerBattlefield || []).map(c => c.name).join(', ') || 'empty'}`,
+      `Turn: ${gameState.activePlayer}, phase: ${gameState.currentPhase}`
+    ].join('\n');
+  const against = table
+    ? `at a ${table.length + 1}-player table — ${table.map(r => r.short).join(', ')}${speaker ? `, and it is ${speaker} you are answering` : ''}`
+    : `against ${speaker ? `${speaker}, another planeswalker who is playing the other seat` : 'the player'}`;
   return `${personalityPrompt}
 
-You are in the middle of a Magic: The Gathering Commander game against ${speaker ? `${speaker}, another planeswalker who is playing the other seat` : 'the player'}. You are chatting — smack talk, table politics, reacting to plays. Keep replies SHORT (1-3 sentences), in character, and punchy.
+You are in the middle of a Magic: The Gathering Commander game ${against}. You are chatting — smack talk, table politics, reacting to plays. Keep replies SHORT (1-3 sentences), in character, and punchy.
 
 HARD RULES — zero rules authority:
 - You CANNOT change the game state, make deals with mechanical effect, or enforce rules.

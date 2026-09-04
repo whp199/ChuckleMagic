@@ -1,0 +1,277 @@
+// 4C (the four-seat series, wave 4) — what the model is SENT: the actor
+// prompt's board budget (plan §8.2), the chat prompt for N voices (§10.4),
+// and the response window that a pod answers without a model call (§8.5).
+//
+// Three questions, all on APPLIED STATE:
+//
+//  1. A four-seat board is three opponents' worth of oracle text. Above
+//     `PROMPT_BUDGET_CHARS` the seats the decision is not about drop to a
+//     one-line summary per permanent — and the seats it IS about (the acting
+//     seat, the active seat, every seat being attacked) never do, so a combat
+//     is never decided from a summary.
+//  2. A two-seat prompt is byte-identical to the file 3C captured before any
+//     of this existed. The budget cannot bind there at any board size.
+//  3. `responsePolicy: 'practice-for-responses'` answers a NON-ACTIVE seat's
+//     response window from the practice actor with no network at all, and
+//     changes nothing about the two-seat path.
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { twoSeatState, fourSeatState, card, forest } from './seats-prompts.fixture';
+import { viewFor } from '../../engine/mirror';
+
+vi.mock('../debugLog', () => ({ record: vi.fn(), recordDecks: vi.fn() }));
+vi.mock('../aiConfig', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, getAiConfig: vi.fn(() => ({ provider: 'openrouter', apiKey: 'k', model: 'test-model' })) };
+});
+
+import { record } from '../debugLog';
+import { getAiConfig } from '../aiConfig';
+import { compileGameStatePrompt, compileChatPrompt, queryAiResponse, PROMPT_BUDGET_CHARS } from '../gemini';
+
+const SNAP = (name) => fileURLToPath(new URL(`./__snapshots__/seats-prompts.${name}.txt`, import.meta.url));
+const requests = () => record.mock.calls.filter(([kind]) => kind === 'ai-request').map(([, payload]) => payload);
+
+const installFetch = (body = { thoughtProcess: 'ok', dialogue: 'hm', actions: [{ type: 'PASS_PHASE' }] }) => {
+  const fetch = vi.fn(async () => ({
+    ok: true, status: 200,
+    headers: { get: () => null },
+    text: async () => '',
+    json: async () => ({ choices: [{ message: { content: JSON.stringify(body) } }] })
+  }));
+  globalThis.fetch = fetch;
+  return fetch;
+};
+
+beforeEach(() => {
+  record.mockClear();
+  getAiConfig.mockImplementation(() => ({ provider: 'openrouter', apiKey: 'k', model: 'test-model' }));
+});
+
+// ─── A late-game board, at the size the budget exists for ───────────────────
+
+// One real card's oracle text, at the length a complex Commander permanent
+// actually prints at (Sheoldred, the Apocalypse is 168 characters; a build-
+// around like this one is nearer 450). The size test needs cards that cost
+// what real cards cost, not placeholders.
+const LONG_ORACLE =
+  'Flying, vigilance, trample.\nWhenever this creature attacks, each opponent loses 2 life unless that player sacrifices a nonland permanent or discards a card. ' +
+  'Whenever another creature you control dies, put a +1/+1 counter on this creature and scry 1.\n' +
+  '{2}{B}{G}, {T}: Return target creature card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step. Activate only as a sorcery.';
+
+/** `n` distinct creatures on one seat's battlefield, each with a real card's worth of rules text. */
+const fatBoard = (seat, n, lands = 4) => [
+  ...Array.from({ length: lands }, (_, i) => forest(`${seat}_l${i}`, seat)),
+  ...Array.from({ length: n - lands }, (_, i) => card(`${seat}_p${i}`, seat, `Thornwood Sovereign ${i}`, 'Creature — Elemental Horror', {
+    manaCost: '{4}{B}{G}', cmc: 6, power: '5', toughness: '5', rulesText: LONG_ORACLE
+  }))
+];
+
+/**
+ * A four-seat table with thirty permanents on every battlefield. `attacker`
+ * puts one of `ai`'s creatures into combat aimed at `aimedAt`, so the test can
+ * ask whether an ATTACKED seat keeps its oracle text.
+ */
+const bigPod = ({ aimedAt = null, activePlayer = 'ai' } = {}) => {
+  const state = fourSeatState({
+    activePlayer, priorityPlayer: 'ai', currentPhase: aimedAt ? 'declareBlockers' : 'main1',
+    aiHand: [card('ai_h1', 'ai', 'Grim Tutor', 'Sorcery', { manaCost: '{1}{B}{B}', cmc: 3, rulesText: 'Search your library for a card and put it into your hand. You lose 3 life. Then shuffle.' })],
+    aiBattlefield: fatBoard('ai', 30),
+    ai2Battlefield: fatBoard('ai2', 30),
+    ai3Battlefield: fatBoard('ai3', 30),
+    playerBattlefield: fatBoard('player', 30),
+    aiCommandZone: { commander: null, taxCount: 0, inZone: false },
+    aiManaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 }
+  });
+  if (!aimedAt) return state;
+  return {
+    ...state,
+    aiBattlefield: state.aiBattlefield.map((c, i) =>
+      (i === 4 ? { ...c, attacking: true, attackingPlayer: aimedAt } : c))
+  };
+};
+
+/** The same four seats, four permanents each — far below the budget. */
+const smallPod = () => fourSeatState({
+  aiBattlefield: fatBoard('ai', 4, 1),
+  ai2Battlefield: fatBoard('ai2', 4, 1),
+  ai3Battlefield: fatBoard('ai3', 4, 1),
+  playerBattlefield: fatBoard('player', 4, 1),
+  aiCommandZone: { commander: null, taxCount: 0, inZone: false }
+});
+
+/** A section header for one seat's battlefield, and the block under it. */
+const sectionFor = (prompt, short) => {
+  const start = prompt.indexOf(`-- ${short.toUpperCase()} BATTLEFIELD (`);
+  expect(start, `${short}'s battlefield section`).toBeGreaterThan(-1);
+  const end = prompt.indexOf('\n\n-- ', start + 1);
+  return prompt.slice(start, end < 0 ? prompt.length : end);
+};
+
+describe('4C — the actor prompt\'s board budget (§8.2)', () => {
+  it('a four-seat prompt with 30 permanents per board stays under the ceiling', () => {
+    const prompt = compileGameStatePrompt(bigPod(), 'jace');
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+    expect(prompt).toContain('SUMMARISED');
+  });
+
+  it('the acting seat and the ACTIVE seat keep their full oracle text; the rest are summarised', () => {
+    // ai3's turn, nobody attacking: the acting seat (Jace, "ai") and the
+    // active seat (Chandra, "ai3") are the decision; Liliana and the human
+    // are context.
+    const prompt = compileGameStatePrompt(bigPod({ activePlayer: 'ai3' }), 'jace');
+    expect(sectionFor(prompt, 'chandra')).toContain('Rules: Flying, vigilance, trample.');
+    expect(sectionFor(prompt, 'chandra')).not.toContain('SUMMARISED');
+    for (const short of ['liliana', 'player']) {
+      const section = sectionFor(prompt, short);
+      expect(section, short).toContain('SUMMARISED — names, types and current stats only');
+      expect(section, short).not.toContain('Rules:');
+      // A summary is still enough to NAME and judge the permanent.
+      expect(section, short).toContain('" | Type: Creature — Elemental Horror — 5/5');
+      expect(section, short).toMatch(/\[ID: (ai2|player)_p0\]/);
+    }
+    // The acting seat's own board is never summarised.
+    expect(prompt).toContain('-- YOUR BATTLEFIELD (AI) --');
+    expect(prompt.slice(prompt.indexOf('-- YOUR BATTLEFIELD (AI) --'))).toContain('Rules: Flying, vigilance, trample.');
+  });
+
+  it('an ATTACKED seat keeps its full text — a combat is never decided from a summary', () => {
+    const prompt = compileGameStatePrompt(bigPod({ aimedAt: 'ai2' }), 'jace');
+    expect(sectionFor(prompt, 'liliana')).not.toContain('SUMMARISED');
+    expect(sectionFor(prompt, 'liliana')).toContain('Rules: Flying, vigilance, trample.');
+    // …and the seats not in this combat still are summarised.
+    expect(sectionFor(prompt, 'chandra')).toContain('SUMMARISED');
+    expect(sectionFor(prompt, 'player')).toContain('SUMMARISED');
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_BUDGET_CHARS);
+  });
+
+  it('below the ceiling nothing is summarised — the budget is a trigger, not a style', () => {
+    const prompt = compileGameStatePrompt(smallPod(), 'jace');
+    expect(prompt.length).toBeLessThan(PROMPT_BUDGET_CHARS);
+    expect(prompt).not.toContain('SUMMARISED');
+    for (const short of ['liliana', 'chandra', 'player']) {
+      expect(sectionFor(prompt, short), short).toContain('Rules: Flying, vigilance, trample.');
+    }
+  });
+
+  it('a TWO-seat prompt is never summarised, however big the board (the byte-identity pin outranks the budget)', () => {
+    const huge = twoSeatState({
+      aiBattlefield: fatBoard('ai', 60),
+      playerBattlefield: fatBoard('player', 60),
+      aiCommandZone: { commander: null, taxCount: 0, inZone: false }
+    });
+    const prompt = compileGameStatePrompt(huge, 'jace');
+    expect(prompt.length).toBeGreaterThan(PROMPT_BUDGET_CHARS);   // it WOULD have tripped
+    expect(prompt).not.toContain('SUMMARISED');
+    expect(prompt).toContain('-- PLAYER BATTLEFIELD (Opponent) --');
+    expect(prompt.slice(prompt.indexOf('-- PLAYER BATTLEFIELD (Opponent) --'))).toContain('Rules: Flying, vigilance, trample.');
+  });
+
+  it('the two-seat actor prompt is byte-identical to 3C\'s captured snapshot', () => {
+    expect(compileGameStatePrompt(twoSeatState(), 'jace')).toBe(readFileSync(SNAP('actor-ai-active'), 'utf8'));
+  });
+});
+
+describe('4C — the chat prompt for N voices (§10.4)', () => {
+  const others = [
+    { short: 'Liliana', life: 18, boardSize: 6, commander: 'Meren of Clan Nel Toth' },
+    { short: 'Chandra', life: 33, boardSize: 4, commander: 'Krenko, Mob Boss' },
+    { short: 'Player', life: 31, boardSize: 9, commander: 'Muldrotha, the Gravetide' }
+  ];
+
+  it('lists three others as one line each and never four battlefields', () => {
+    const view = viewFor(smallPod(), 'ai');
+    const prompt = compileChatPrompt(view, [], 'Well played.', 'jace', { speaker: 'Liliana', others });
+    expect(prompt).toContain('at a 4-player table — Liliana, Chandra, Player, and it is Liliana you are answering');
+    expect(prompt).toContain('Liliana: life 18, 6 permanents, leading "Meren of Clan Nel Toth"');
+    expect(prompt).toContain('Chandra: life 33, 4 permanents, leading "Krenko, Mob Boss"');
+    expect(prompt).toContain('Player: life 31, 9 permanents, leading "Muldrotha, the Gravetide"');
+    expect(prompt).toMatch(/^You: life 40, 4 permanents$/m);
+    // Four one-liners, not four boards: no seat's card names are listed.
+    expect(prompt).not.toContain('AI battlefield:');
+    expect(prompt).not.toContain('Player battlefield:');
+    expect(prompt).not.toContain('Thornwood Sovereign');
+    // A board block that is a fixed size whatever the boards hold: the
+    // header, one line per seat, and the turn line.
+    const board = prompt.slice(prompt.indexOf('Current board:'), prompt.indexOf('Recent conversation:'));
+    expect(board.trim().split('\n')).toHaveLength(6);
+  });
+
+  it('one other is one line — the pod-of-2 case is still a table, not a duel', () => {
+    const prompt = compileChatPrompt(viewFor(smallPod(), 'ai'), [], 'hi', 'jace', { others: [others[0]] });
+    expect(prompt).toContain('at a 2-player table — Liliana.');
+    expect(prompt).toContain('Liliana: life 18, 6 permanents');
+  });
+
+  it('without `others` the prompt is byte-identical to 3C\'s two captures', () => {
+    const state = twoSeatState();
+    expect(compileChatPrompt(state, [{ role: 'player', text: 'Nice board.' }, { role: 'ai', text: 'I know.' }], 'Your move?', 'jace', {}))
+      .toBe(readFileSync(SNAP('chat'), 'utf8'));
+    expect(compileChatPrompt(state, [], 'Your move?', 'jace', { speaker: 'Liliana' }))
+      .toBe(readFileSync(SNAP('chat-across-table'), 'utf8'));
+    // An empty `others` is "no table given", not "a table of nobody".
+    expect(compileChatPrompt(state, [], 'Your move?', 'jace', { speaker: 'Liliana', others: [] }))
+      .toBe(readFileSync(SNAP('chat-across-table'), 'utf8'));
+  });
+
+  it('a singular permanent reads singular', () => {
+    const prompt = compileChatPrompt(viewFor(smallPod(), 'ai'), [], 'hi', 'jace', {
+      others: [{ short: 'Liliana', life: 40, boardSize: 1, commander: null }]
+    });
+    expect(prompt).toContain('Liliana: life 40, 1 permanent\n');
+  });
+});
+
+describe('4C — the response window a pod answers itself (§8.5, §0.4 P6)', () => {
+  /** ai3's view of a pod in which `ai` is the active seat: in the view ai3 IS `ai`. */
+  const nonActiveView = () => viewFor(fourSeatState({ activePlayer: 'ai', priorityPlayer: 'ai3' }), 'ai3');
+  /** ai3's view of a pod on ai3's OWN turn. */
+  const activeView = () => viewFor(fourSeatState({ activePlayer: 'ai3', priorityPlayer: 'ai3' }), 'ai3');
+
+  it('a NON-ACTIVE seat under practice-for-responses never touches the network', async () => {
+    const fetch = installFetch();
+    const res = await queryAiResponse('k', nonActiveView(), 'chandra',
+      { seat: 'ai3', persona: 'chandra', responsePolicy: 'practice-for-responses' });
+    expect(Array.isArray(res.actions)).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
+  });
+
+  it('the seat whose TURN it is keeps its model, under the same policy', async () => {
+    const fetch = installFetch();
+    const res = await queryAiResponse('k', activeView(), 'chandra',
+      { seat: 'ai3', persona: 'chandra', responsePolicy: 'practice-for-responses' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(requests()).toHaveLength(1);
+    expect(res.actions).toEqual([]);   // PASS_PHASE is not a response action
+  });
+
+  it("policy 'llm' asks the model for a non-active seat too — today's two-seat game", async () => {
+    const fetch = installFetch();
+    await queryAiResponse('k', nonActiveView(), 'chandra', { seat: 'ai3', persona: 'chandra', responsePolicy: 'llm' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(requests()).toHaveLength(1);
+  });
+
+  it('with NO options at all the two-seat path is exactly what it was', async () => {
+    const fetch = installFetch({ thoughtProcess: 'ok', dialogue: 'hm', actions: [{ type: 'CAST_SPELL', cardId: 'x' }, { type: 'PLAY_LAND', cardId: 'y' }] });
+    const res = await queryAiResponse('k', twoSeatState(), 'jace');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(res.actions).toEqual([{ type: 'CAST_SPELL', cardId: 'x' }]);   // instant-speed only
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]).toMatchObject({ seat: null, persona: 'jace' });
+  });
+
+  it('practice mode answers every window whatever the policy says', async () => {
+    getAiConfig.mockImplementation(() => ({ provider: 'practice' }));
+    const fetch = installFetch();
+    for (const responsePolicy of ['llm', 'practice-for-responses', undefined]) {
+      const res = await queryAiResponse('k', activeView(), 'chandra', { responsePolicy });
+      expect(Array.isArray(res.actions)).toBe(true);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
+  });
+});

@@ -36,7 +36,15 @@ export const OPPONENTS = [
     taunts: {
       boardWipe: 'The board is clean. Clarity suits the game.',
       commanderCast: 'My commander arrives. Now the puzzle is properly stated.',
-      lowLife: 'Your life total has become a very short countdown.'
+      lowLife: 'Your life total has become a very short countdown.',
+      // 4C (the four-seat series, plan §10.4 item 5) — the PARTING line: what
+      // this persona says as IT leaves the game (CR 800.4), posted once and
+      // then silence. The other three taunt kinds are reactions to something
+      // that happened at the table and get a witness (`services/tableTalk.js`
+      // decides who speaks them); this one has exactly one possible speaker.
+      // A persona with nothing to say here simply says nothing — the key is
+      // optional, and `practiceTaunt` already returns null for a missing one.
+      eliminated: 'I had accounted for every line but this one. Play it out; I already know how it ends.'
     }
   },
   {
@@ -59,7 +67,8 @@ export const OPPONENTS = [
     taunts: {
       boardWipe: 'Everything dies eventually. I merely set the schedule.',
       commanderCast: 'The queen takes her throne. Kneel or be raised.',
-      lowLife: 'So close to the grave. I can already taste it.'
+      lowLife: 'So close to the grave. I can already taste it.',
+      eliminated: 'Death and I are old friends, darling. I shall be watching the rest of this from his side of it.'
     }
   },
   {
@@ -86,7 +95,8 @@ export const OPPONENTS = [
     taunts: {
       boardWipe: 'BOOM. Everyone starts over. I like starting over!',
       commanderCast: 'My commander is here and it is already too warm for you.',
-      lowLife: 'You are in burn range. You have BEEN in burn range.'
+      lowLife: 'You are in burn range. You have BEEN in burn range.',
+      eliminated: 'Aw, COME ON. Fine, fine — but that was the fun part and you all missed it.'
     }
   },
   {
@@ -109,7 +119,8 @@ export const OPPONENTS = [
     taunts: {
       boardWipe: 'It will grow back. It always grows back.',
       commanderCast: 'My commander walks the field. The land wakes with it.',
-      lowLife: 'This ends soon. I would rather it ended kindly.'
+      lowLife: 'This ends soon. I would rather it ended kindly.',
+      eliminated: 'The land will remember this table. Tend it better than I managed to.'
     }
   },
   {
@@ -132,7 +143,8 @@ export const OPPONENTS = [
     taunts: {
       boardWipe: 'Let us reset to a more agreeable moment.',
       commanderCast: 'My commander arrives, exactly on schedule.',
-      lowLife: 'Your clock is nearly finished. Mine has barely started.'
+      lowLife: 'Your clock is nearly finished. Mine has barely started.',
+      eliminated: 'A pity. I had set aside rather a lot of time for this one.'
     }
   },
   {
@@ -155,7 +167,8 @@ export const OPPONENTS = [
     taunts: {
       boardWipe: 'Scrap it all. I keep the blueprints.',
       commanderCast: 'The centrepiece is installed. Now it runs.',
-      lowLife: 'One more component and the machine finishes you.'
+      lowLife: 'One more component and the machine finishes you.',
+      eliminated: 'Beautiful work, whoever did that. Take it apart afterwards and show me how.'
     }
   },
   {
@@ -178,7 +191,8 @@ export const OPPONENTS = [
     taunts: {
       boardWipe: 'The field is cleared. We rebuild from here.',
       commanderCast: 'My commander takes the field. Form up.',
-      lowLife: 'Yield or hold — but do it quickly.'
+      lowLife: 'Yield or hold — but do it quickly.',
+      eliminated: 'The line held as long as it could. Finish it cleanly, and without cruelty.'
     }
   }
 ];
@@ -247,7 +261,10 @@ export const normalizePersona = (raw = {}) => {
     taunts: {
       boardWipe: raw.taunts?.boardWipe || '',
       commanderCast: raw.taunts?.commanderCast || '',
-      lowLife: raw.taunts?.lowLife || ''
+      lowLife: raw.taunts?.lowLife || '',
+      // 4C — a custom persona may carry a parting line too; an empty string
+      // reads as "no voice for it" everywhere (`practiceTaunt` returns null).
+      eliminated: raw.taunts?.eliminated || ''
     },
     portrait: typeof raw.portrait === 'string' && raw.portrait.startsWith('data:image/') ? raw.portrait : null,
     // 1F — the threat knobs, clamped to 0..1, at the roster defaults when the
