@@ -279,16 +279,41 @@ export const swapLogLine = (line, a, b) => {
     // WRITES IT BACK to the state, so a mistranslated line is what the game
     // log then says. Observed live in `davros-villainous-ai-facing`, where
     // 4B worked around it one rung at a time (`theSeat`, engine/resolution.js);
-    // this closes it for every line. The function is its own inverse again,
-    // which is the property the mirror is defined by.
+    // this closes it for every line. It restored the property the mirror is
+    // defined by — its own inverse — for the SEATS. It did not restore it for
+    // the article's case, which is the paragraph below.
     // Both prose forms are matched case-insensitively, which is what this
     // branch already did for `the player` alone: a line that opens a sentence
     // with "The AI …" is the same prose, and 0.8.0 answered "The player …"
     // with the lower-case "the AI" for exactly that reason.
+    //
+    // SECOND fix pass, 0.9.2 — and the ARTICLE'S CASE now survives the swap.
+    // The triage pass's message claimed "the function is its own inverse
+    // again"; the adversarial rules review found the two shapes where it was
+    // not. `swapLogLine('The AI shrugs at the player.')` returned 'the player
+    // shrugs at the AI.' — correct seats, but the sentence lost its opening
+    // capital, and a second pass could never put it back, so the line never
+    // returned to its own bytes. Sentence-initial prose is REACHABLE at two
+    // seats: engine/resolution.js builds `const Who = { player: 'You', ai:
+    // 'The AI' }[…]` and pushes "`${Who}` mills N; …" straight into
+    // `logHistory`, which `chairUpdate` then relabels IN PLACE for a chair an
+    // AI is playing. Cost was one letter's case — no rules consequence — but
+    // the involution is the property this whole module is defined by, and a
+    // claim about it should be true rather than nearly true.
+    //
+    // The placeholder carries the case of the ARTICLE only (`@@Bc@@` for a
+    // capitalised `The`), because the article is the only token whose case
+    // varies in anything the engine emits: `the AI` / `The AI` / `the player`
+    // / `The player`. The rest still normalises — a line SHOUTING "THE AI"
+    // comes back "The player", and no caller writes one. So the involution
+    // holds for every line this engine can produce, which is the honest
+    // scope; it is not a general case-preserving transform.
+    const cased = (tag) => (m) => (m[0] === 'T' ? `@@${tag}c@@` : `@@${tag}@@`);
     return s
-      .replace(/\bthe player\b/gi, '@@B@@').replace(/\bthe AI\b/gi, '@@P@@')
+      .replace(/\bthe player\b/gi, cased('B')).replace(/\bthe AI\b/gi, cased('P'))
       .replace(/\bPLAYER\b/g, '@@A@@').replace(/\bAI\b/g, 'PLAYER').replace(/@@A@@/g, 'AI')
-      .replace(/@@B@@/g, 'the AI').replace(/@@P@@/g, 'the player');
+      .replace(/@@Bc@@/g, 'The AI').replace(/@@B@@/g, 'the AI')
+      .replace(/@@Pc@@/g, 'The player').replace(/@@P@@/g, 'the player');
   }
   const A = labelOf(a);
   const B = labelOf(b);

@@ -77,10 +77,39 @@ describe('swapLogLine — the (player, ai) prose survives exactly one swap', () 
       'the AI attacks the player',
       'the player attacks the AI',
       'the AI draws a card.',
-      'PLAYER discards 1 card(s): "Grizzly Bears". AI passes priority.'
+      'PLAYER discards 1 card(s): "Grizzly Bears". AI passes priority.',
+      // ADDED by the second fix pass, 0.9.2 — the two shapes the adversarial
+      // rules review found still broken after the triage pass claimed the
+      // involution was restored. A sentence-initial `The AI` came back
+      // lower-case (`the player …`), so a second pass could not restore the
+      // bytes. Sentence-initial prose is two-seat reachable: resolution.js
+      // pushes "`${Who}` mills N; …" with `Who === 'The AI'` into
+      // `logHistory`, and `chairUpdate` relabels it in place.
+      'The AI shrugs at the player.',
+      'The player shrugs at the AI.',
+      'The AI attacks. The player blocks.',
+      'The AI mills 3; you lose life equal to their total mana value'
     ]) {
       expect(mirrorLogLine(mirrorLogLine(line))).toBe(line);
     }
+  });
+
+  it('carries the ARTICLE’s case across the swap, and normalises nothing else', () => {
+    // Second fix pass, 0.9.2. The article is the only token whose case varies
+    // in anything this engine emits (`the AI` / `The AI` / `the player` /
+    // `The player`), so that is exactly what the placeholder carries.
+    expect(swapLogLine('The AI mills 3.', 'player', 'ai')).toBe('The player mills 3.');
+    expect(swapLogLine('The player mills 3.', 'player', 'ai')).toBe('The AI mills 3.');
+    // NEGATIVE CONTROL, deliberately asserting the limit rather than an
+    // ideal: a line SHOUTING the prose still normalises to the sentence-case
+    // form, and is therefore NOT round-tripped. Nothing writes one — if a
+    // caller ever does, this assertion is the thing that has to change, and
+    // it says so here rather than in a bug report.
+    expect(swapLogLine('THE AI shrugs.', 'player', 'ai')).toBe('The player shrugs.');
+    // The other standing normalisation, unchanged since the triage pass: the
+    // bare LABEL token inside the prose form comes back as prose.
+    expect(swapLogLine('the PLAYER faces the villainous choice', 'player', 'ai'))
+      .toBe('the AI faces the villainous choice');
   });
 
   it('leaves every other pair’s prose alone — unless the pair NAMES that seat', () => {

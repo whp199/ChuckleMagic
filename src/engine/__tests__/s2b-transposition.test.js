@@ -670,9 +670,18 @@ describe('0B — two-seat regression: the (player, ai) transposition is the 0.8.
     expect(LEGACY.mirrorLogLine('the AI draws a card.')).toBe('the AI draws a card.');
     expect(mirrorLogLine('the AI draws a card.')).toBe('the player draws a card.');
     expect(LEGACY.mirrorLogLine('The AI cast "Card s".')).toBe('the AI cast "Card s".');
-    expect(mirrorLogLine('The AI cast "Card s".')).toBe('the player cast "Card s".');
-    // …and the mirror is its own inverse again, which is what defines it.
+    // CHANGED by the second fix pass, 0.9.2 — this expectation used to read
+    // 'the player cast …', encoding a normalisation the triage pass had
+    // inherited from 0.8.0 without meaning to: a sentence-initial `The AI`
+    // came back lower-case, so the line could never return to its own bytes
+    // and the involution below was true only for the lines it happened to
+    // list. The article's case now survives, which is what 0.8.0 never did in
+    // EITHER direction (its answer, one line up, does not even swap the seat).
+    expect(mirrorLogLine('The AI cast "Card s".')).toBe('The player cast "Card s".');
+    // …and the mirror is its own inverse again, which is what defines it —
+    // for the capitalised shape too, which is the half that was still broken.
     expect(mirrorLogLine(mirrorLogLine('the AI draws a card.'))).toBe('the AI draws a card.');
+    expect(mirrorLogLine(mirrorLogLine('The AI cast "Card s".'))).toBe('The AI cast "Card s".');
   });
   it('a two-seat state is a four-seat state with two seats: a pair naming an absent seat relabels and round-trips', () => {
     const s = twoSeatState();

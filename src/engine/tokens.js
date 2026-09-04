@@ -40,10 +40,17 @@
  *    in the list above, reading "which CR 707.2 says ARE copiable" — the wrong
  *    direction, and it closed the second of the two routes to a chosen type
  *    while the entry funnel had closed the first. CR 707.2's copiable values
- *    include characteristics set by "as … enters" abilities THAT SET
- *    CHARACTERISTICS, which is the Clone-style "enters as a copy of" clause,
- *    not "choose a creature type". The Adaptive Automaton rulings split it two
- *    ways and this engine now does too:
+ *    are the printed values "as modified by other copy effects, by its
+ *    face-down status, and by 'as … enters' and 'as … is turned face up'
+ *    abilities that set characteristics" — a list of SEPARATE modifiers, and
+ *    the second fix pass of 0.9.2 corrected this gloss, which used to read the
+ *    as-enters clause and the Clone-style "enters as a copy of" clause as one
+ *    thing. They are not: an "enters as a copy of" effect is covered by
+ *    "other copy effects". What matters here is the narrower word in the
+ *    clause that DOES apply — "that SET CHARACTERISTICS". "As this enters,
+ *    choose a creature type" sets no characteristic; it makes a choice that a
+ *    static ability then reads. So the choice is not copiable, and the
+ *    Adaptive Automaton rulings split it two ways. This engine now does too:
  *      – a permanent that ENTERS as a copy makes its OWN choice as it enters,
  *        so the token is asked (or stamped by policy) by `stampEntering`, the
  *        shared entry chain the token minter now runs;

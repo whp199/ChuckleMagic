@@ -20,10 +20,21 @@ npm test && npm run lint && npm run build
 
 **Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
 (81.6%); presets **427**/553 cards · **766**/1015 abilities; top-1000
-**736**/1000 cards · **1319**/1781 abilities. Suite: **4650 + 1 expected
-fail, 291 files**. Lint: 0 errors, 2 standing warnings. Measured on the
-0.9.2 tree, not recalled. **Diff per card** with `scripts/coverage-diff.mjs`
-against the JSON you saved before touching anything.
+**736**/1000 cards · **1319**/1781 abilities. Suite: **4651 + 1 expected
+fail, 291 files** — but see the cache note below. Lint: 0 errors, 2 standing
+warnings. Measured on the 0.9.2 tree, not recalled. **Diff per card** with
+`scripts/coverage-diff.mjs` against the JSON you saved before touching
+anything.
+
+> **The suite baseline assumes `.scryfall-cache/` is present.** It is
+> gitignored, like `deck-playtest.txt`, so on a clean checkout the number is
+> **4636 passed + 1 expected fail + 15 SKIPPED**, still 291 files. Every one
+> of the 15 is `zg-compound-self-dies > ZG — real-cards.js matches live
+> Scryfall > <card> is verbatim`, which reads the cache at run time and skips
+> without it (`SCRYFALL_CACHE_ABSENT=1 npm test` forces that path
+> deliberately). Both numbers were measured in the same session. **A 15-test
+> shortfall against 4651 is the missing cache, not a regression** — check for
+> the skips before hunting one.
 
 > **The merged corpus is `deck-playtest.txt --merge`, NOT `--presets --merge`.**
 > Run the wrong one and `coverage-diff.mjs` reports ~239 "cards only in
