@@ -59,7 +59,8 @@ import {
   tableSpeedOf, delayForSpeed, hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
-  tagQueue, untagAction, queueSeatOf, queueForSeat, queueWithoutSeat, parkedQueue, noteSpellStopSeen
+  tagQueue, untagAction, queueSeatOf, queueForSeat, adoptUntagged, parkedQueue,
+  flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
@@ -1600,16 +1601,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // then the flush tested the wrong seat's elimination. Only the departed
   // seat's entries go; another seat's parked remainder stays, with the
   // executing flag that wakes it. The ref is re-pointed at what is left.
+  // SECOND fix pass (problem 2) — EVERY departed seat, not the one tag the
+  // queue happens to lead with. `queueSeatOf` reads the FIRST tagged entry
+  // and `parkedQueue` deliberately puts the parking seat's own remainder
+  // first, so the shape the fix creates hides a departed seat behind a live
+  // one; two seats leaving in the same sweep flushed one and left the other,
+  // and this effect only re-runs when `seats` changes again. `defaultQueueSeat`
+  // replaces the literal `'ai'` the ref was re-pointed at, which can itself
+  // name a seat that has left.
   useEffect(() => {
     if (!gameState) return;
     const queue = aiActionQueueRef.current || [];
     if (queue.length === 0) return;
-    const seat = queueSeatOf(queue, aiQueueSeatRef.current);
-    if (!isEliminated(gameState, seat)) return;
-    record('queue', { note: `${labelFor(seat)} left the game — its parked queue is flushed` });
-    const rest = queueWithoutSeat(queue, seat);
+    const { queue: rest, departed } = flushDepartedSeats(queue, gameState, aiQueueSeatRef.current);
+    if (departed.length === 0) return;
+    departed.forEach(seat => record('queue', { note: `${labelFor(seat)} left the game — its parked queue is flushed` }));
     aiActionQueueRef.current = rest;
-    aiQueueSeatRef.current = rest.length > 0 ? queueSeatOf(rest, 'ai') : 'ai';
+    aiQueueSeatRef.current = queueSeatOf(rest, defaultQueueSeat(gameState));
     setAiActionQueue(rest);
     setIsAiExecuting(rest.length > 0);
   }, [gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2731,8 +2739,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // another seat's parked remainder stays in the queue (`parkQueueFor`
     // puts it back after every write) and is resumed on its own turn round
     // the loop. At two seats `queueForSeat` is the whole queue.
+    // SECOND fix pass (problem 1) — `adoptUntagged` FIRST, so the entries the
+    // run is handed ARE the entries the queue holds: ownership is by identity
+    // from here on, and a pre-tag entry cannot be copied into a run that then
+    // never consumes the original (the resume would arm itself on it forever).
     const seat = queueSeatOf(queue, aiQueueSeatRef.current);
-    executeAiActionList(queueForSeat(queue, seat), { seat });
+    const shared = adoptUntagged(queue, seat);
+    if (shared !== queue) { aiActionQueueRef.current = shared; setAiActionQueue(shared); }
+    executeAiActionList(queueForSeat(shared, seat), { seat });
   };
 
   // Wave-4 fix pass (adversarial review of 3A, problem 2) — the ONE write
@@ -2754,9 +2768,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // (the AI plays the same cards either way), the dev trace loses the three
   // lines of that redundant decision cycle and the table-talk panel one
   // flavour line. Measured, not predicted; enumerated in the commit message.
-  const parkQueueFor = (seat, rest = []) => {
+  //
+  // SECOND fix pass (problem 1) — and "what it owns" is the RUN's list
+  // (`owned`), not everything carrying its TAG. The first pass deleted every
+  // entry tagged `seat` that was not in `rest`, so the SAME seat's second run
+  // — a response window answered while its turn queue sat parked — wiped that
+  // parked queue on the way out. `parkedQueue` now removes `owned` by
+  // IDENTITY and leaves the rest of the queue alone whoever it belongs to.
+  const parkQueueFor = (seat, rest = [], owned = rest) => {
     const live = aiActionQueueRef.current || [];
-    const next = parkedQueue(live, seat, rest);
+    const next = parkedQueue(live, owned, rest);
     const foreign = next.length - rest.length;
     if (foreign > 0) {
       record('queue', { note: `${labelFor(seat)} yields the queue — ${labelFor(queueSeatOf(next.slice(rest.length), seat))} still has ${foreign} parked entr${foreign === 1 ? 'y' : 'ies'}` });
@@ -2774,6 +2795,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 3A — and every entry is tagged with it (`tagQueue`), so a parked
     // remainder knows its seat; the ref is the tag's fallback.
     aiQueueSeatRef.current = seat;
+    // SECOND fix pass (problem 1) — the list this run OWNS, tagged once and
+    // held for the run's whole life: every `parkQueueFor` below gives back
+    // exactly these entries and touches nothing else in the shared queue. A
+    // response run's list is in no queue, so it takes nothing away; a resumed
+    // run's list IS the queue's own objects (`adoptUntagged` then
+    // `queueForSeat`; `tagQueue` returns an already-tagged entry unchanged),
+    // so identity removes exactly what it ran.
+    const owned = tagQueue(actionsList, seat);
     const gen = tableGenRef.current;
     // One undo snapshot covers the whole AI action segment
     beginUndoGroup();
@@ -2789,7 +2818,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // another seat's remainder is parked: that flag is what
         // `resumeAiQueueIfIdle` reads when the stack next clears, and a queue
         // parked with it false is a queue nothing ever wakes.
-        setIsAiExecuting(parkQueueFor(seat).length > 0);
+        setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0);
         endUndoGroup();
         return;
       }
@@ -2798,7 +2827,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // of its queue is flushed. The parked case is the effect below.
       if (isEliminated(gameStateRef.current, seat)) {
         record('queue', { note: `${labelFor(seat)} left the game — its queue is flushed` });
-        setIsAiExecuting(parkQueueFor(seat).length > 0);
+        setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0);
         endUndoGroup();
         return;
       }
@@ -2807,7 +2836,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // A RESPONSE is exempt: it is being cast at the thing on the stack.
       const currentStack = gameStateRef.current?.stack || [];
       if (!isResponse && currentStack.length > 0) {
-        parkQueueFor(seat, currentQueue.slice(index));
+        parkQueueFor(seat, currentQueue.slice(index), owned);
         return;
       }
 
@@ -2887,7 +2916,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             ...(normalizeStep(prev.currentPhase) === 'declareAttackers' ? progressPhase(prev) : prev),
             logHistory: [...prev.logHistory, note]
           }));
-          setIsAiExecuting(parkQueueFor(seat).length > 0);
+          setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0);
           endUndoGroup();
           return;
         }
@@ -2960,7 +2989,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // stack drains without the queue, and the phase-automation effect
         // re-asks once the AI's window reopens. It costs one extra decision.
         if (stackBusy) record('queue', { note: 'PASS_PHASE dropped — the stack was still busy' });
-        setIsAiExecuting(parkQueueFor(seat).length > 0);
+        setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0);
         endUndoGroup();
         return;
       }
@@ -3003,14 +3032,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       res?.toasts.forEach(t => toast(seat === 'ai' ? t.message : swapLogLine(t.message, seat, 'ai'), t.kind));
 
       if (res?.shouldPause) {
-        parkQueueFor(seat, currentQueue.slice(index + consumed));
+        parkQueueFor(seat, currentQueue.slice(index + consumed), owned);
         return;
       }
 
       runNext(index + consumed, currentQueue);
     };
 
-    runNext(0, tagQueue(actionsList, seat));
+    runNext(0, owned);
   };
 
   // Anything the opponent says — the line that comes back with a play, an

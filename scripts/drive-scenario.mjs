@@ -33,6 +33,16 @@
 // compared with a baseline captured at the SAME speed. 'instant' is for
 // speed, not for the diff.
 //
+// What the difference actually IS, since the wave-4 fix pass got this wrong
+// once and the wrong answer names a bug that does not exist: at 'instant'
+// koma-each-upkeep loses two `PLAYER passes priority.` lines, and that is a
+// timing ORDER difference — a response window or a PASS_PHASE not reached in
+// the two turns the run covers — NOT the rule-11 stale-pass guard dropping a
+// pass. The guard cannot drop that line: both emitters write it outside the
+// dropped-pass path (runAiResponse logs before `passPriorityFor`, and the
+// queue's PASS_PHASE branch returns early on a busy stack or a lost priority
+// and never consults the guard at all). Same conclusion, right reason.
+//
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
 
 import { readFile } from 'node:fs/promises';

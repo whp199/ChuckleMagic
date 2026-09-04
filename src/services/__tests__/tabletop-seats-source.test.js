@@ -107,8 +107,14 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     expect((code.match(/setTimeout\(resumeAiQueue, delayFor\('queueResume'\)\)/g) || []).length).toBe(1);   // resumeAiQueueIfIdle
     expect((code.match(/resumeAiQueueIfIdle\(updated\);/g) || []).length).toBe(3);                          // the search, the Brainstorm, the look's `return` form
     expect(code).not.toMatch(/updated\.stack\.length === 0 && isAiExecuting\b/);
-    expect(code).toContain('executeAiActionList(queueForSeat(queue, seat), { seat });');
-    expect(code).toContain('runNext(0, tagQueue(actionsList, seat));');
+    // Second fix pass (problem 1) — the resume adopts every untagged entry
+    // BEFORE it splits, so the objects the run is handed are the objects the
+    // queue holds and ownership can be by identity.
+    expect(code).toContain('const shared = adoptUntagged(queue, seat);');
+    expect(code).toContain('executeAiActionList(queueForSeat(shared, seat), { seat });');
+    expect(code).toContain('const owned = tagQueue(actionsList, seat);');
+    expect(code).toContain('runNext(0, owned);');
+    expect(code).not.toMatch(/runNext\(0, tagQueue\(/);
     expect((code.match(/untagAction\(currentQueue\[/g) || []).length).toBe(2);   // the entry and the DECLARE_ATTACK look-ahead
   });
   it('one queue, N seats, one OWNER: every queue write a run makes goes through parkQueueFor (problem 2)', () => {
@@ -118,15 +124,26 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // PASS_PHASE exits and the shouldPause park) are `parkQueueFor(seat, …)`,
     // which re-appends every other seat's entries; the elimination flush is
     // the one other writer and it filters by the TAG (problem 3).
+    //
+    // Second fix pass (problem 1) — and every one of the six passes `owned`,
+    // the list the run was handed: a park removes THAT, by identity, and
+    // nothing else. Without it a park deleted every entry carrying the seat's
+    // tag, so a response run destroyed the same seat's parked turn queue.
     const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
     expect(run).not.toMatch(/setAiActionQueue\(/);
-    expect((run.match(/parkQueueFor\(seat\)/g) || []).length).toBe(4);      // the two completions and the two PASS_PHASE exits
-    expect((run.match(/parkQueueFor\(seat, currentQueue\.slice/g) || []).length).toBe(2);   // the stack park and the shouldPause park
+    expect((run.match(/parkQueueFor\(seat, \[\], owned\)/g) || []).length).toBe(4);   // the two completions and the two PASS_PHASE exits
+    expect((run.match(/parkQueueFor\(seat, currentQueue\.slice\([^)]*\), owned\)/g) || []).length).toBe(2);   // the stack park and the shouldPause park
+    expect((run.match(/parkQueueFor\(/g) || []).length).toBe(6);           // …and those six are ALL of them: no park without its owner
     expect(run).not.toMatch(/setIsAiExecuting\(false\)/);                   // the flag follows what is left parked
+    // Second fix pass (problem 2) — the flush reads EVERY tag. `queueSeatOf`
+    // names the FIRST tagged entry and `parkedQueue` puts the parking seat's
+    // own remainder first, so a departed seat hides behind a live one.
     const flush = between('// Wave-4 fix pass (adversarial review of 3A, problem 3)', '}, [gameState?.seats]);');
-    expect(flush).toContain('const seat = queueSeatOf(queue, aiQueueSeatRef.current);');
-    expect(flush).toContain('const rest = queueWithoutSeat(queue, seat);');
-    expect(flush).toContain("aiQueueSeatRef.current = rest.length > 0 ? queueSeatOf(rest, 'ai') : 'ai';");
+    expect(flush).toContain('const { queue: rest, departed } = flushDepartedSeats(queue, gameState, aiQueueSeatRef.current);');
+    expect(flush).toContain('if (departed.length === 0) return;');
+    expect(flush).toContain('aiQueueSeatRef.current = queueSeatOf(rest, defaultQueueSeat(gameState));');
+    expect(flush).not.toMatch(/isEliminated\(gameState, seat\)/);
+    expect(flush).not.toMatch(/: 'ai';/);                                   // never re-point the ref at a seat that may have left
   });
   it('the mulligan modal asks mulliganBottomCount for every "how many go to the bottom" (problem 9)', () => {
     expect(code).not.toMatch(/MulliganCount - 1/);

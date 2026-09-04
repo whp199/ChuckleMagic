@@ -299,6 +299,20 @@ export const openPromptOf = (state, { componentPromptOpen = false } = {}) => {
  * is why this list may not grow: a rung that parks a tax or a ward for a
  * non-human seat must be lens-safe FIRST. Pinned both halves in
  * `__tests__/table-seats.test.js` ("a refused slot stops the table").
+ *
+ * SECOND fix pass (problem 6) — and the list is not the only way to stop the
+ * table; there is a second, one predicate away. `pendingAsEntersChoice` is
+ * the one member of `PENDING_REQUEST_SLOTS` with NO entry in
+ * `ANSWER_SLOT_ORDER`, so parked for a non-human seat it would stop the loop,
+ * the automation, the pass and the autosave exactly as a refused slot does —
+ * and without even the `record('seat', …)` note, because `answeringSeatOf`
+ * returns null for it. It is safe today for a reason outside this file:
+ * mutations.js parks it only under `seatIsHuman(state, seat) &&
+ * !overrides.asEntersAnswer`, and the transposition swaps the `seats` map, so
+ * no lens can make an AI seat read as human. The invariant is the same one —
+ * a rung that parks a slot for a non-human seat needs a way to answer it
+ * FIRST — and the gap is pinned as a tripwire in the tests, so a slot added
+ * to one list and not the other fails a test rather than stopping a table.
  */
 export const LENS_REFUSED_SLOTS = Object.freeze(['pendingTaxRequests', 'pendingWardRequests']);
 
@@ -357,21 +371,109 @@ export const queueSeatOf = (queue, fallback = 'ai') =>
  * gone, silently, with no note. Reachable in a pod, where
  * `practice-for-responses` answers every non-active seat's window.
  *
- * So the two halves of a queue: `queueForSeat` is what a run may read and
- * consume (an UNTAGGED entry belongs to whoever is running — the pre-tag
- * shape), `queueWithoutSeat` is what it may not touch, and `parkedQueue` is
- * what the queue becomes when a run leaves `rest` behind: its own remainder
- * first (so `queueSeatOf` names it, and it resumes first), then every other
- * seat's parked entries, in order. At two seats there is only ever one seat's
- * work in the queue and `parkedQueue(queue, seat, rest)` is `rest`.
+ * So the two halves of a queue: `queueForSeat` is what a run may read (an
+ * UNTAGGED entry belongs to whoever is running — the pre-tag shape) and
+ * `queueWithoutSeat` is what it may not read.
  */
 const tagOf = (entry) => (entry && typeof entry === 'object' && isSeatId(entry[QUEUE_SEAT_TAG]) ? entry[QUEUE_SEAT_TAG] : null);
 export const queueForSeat = (queue, seat) =>
   (Array.isArray(queue) ? queue : []).filter(a => (tagOf(a) ?? seat) === seat);
 export const queueWithoutSeat = (queue, seat) =>
   (Array.isArray(queue) ? queue : []).filter(a => (tagOf(a) ?? seat) !== seat);
-export const parkedQueue = (queue, seat, rest = []) =>
-  [...(Array.isArray(rest) ? rest : []), ...queueWithoutSeat(queue, seat)];
+
+/**
+ * SECOND fix pass (adversarial review of the first one, problem 1) — the tag
+ * says whose work an entry is; it does not say which RUN is holding it, and
+ * the first pass conflated the two. `parkedQueue(queue, seat, rest)` deleted
+ * EVERY entry tagged `seat` that was not in `rest`, so a seat that answered a
+ * response window while its OWN turn queue sat parked destroyed that queue on
+ * the way out: `parkQueueFor(seat)` with nothing left to park means "I am
+ * done", and it read as "everything of mine is done". Same seat, two runs,
+ * one queue — reachable at TWO seats, and the exact defect class the first
+ * pass claimed to close for the cross-seat case only. The chain: the `ai`
+ * seat's turn queue parks on a busy stack; the human's chair responds so the
+ * top of the stack is not `ai`'s; the loop opens `ai`'s response window (it
+ * deliberately never gates on `isAiExecuting`); `runAiResponse` runs a fresh
+ * list to completion; the parked turn remainder is gone and the phase
+ * automation asks for a redundant FRESH decision — one extra model call.
+ *
+ * So ownership is by the RUN, not by the tag. `owned` is the list the run was
+ * handed (`tagQueue(actionsList, seat)`, held for the run's whole life by
+ * `executeAiActionList`); a park removes exactly those entries — BY IDENTITY
+ * — and puts `rest` (always a tail of `owned`) back in front, so the seat's
+ * own work resumes first and `queueSeatOf` names it. Everything else in the
+ * queue, whoever it belongs to and however it got there, is untouched. A
+ * response run owns nothing that was parked, so it takes nothing away.
+ *
+ * Identity is exact in both directions: a resume hands the run the very
+ * objects the queue holds (`queueForSeat` after `adoptUntagged`, and
+ * `tagQueue` returns an entry unchanged when its tag already matches), and a
+ * fresh model list's entries are in no queue at all.
+ */
+export const parkedQueue = (queue, owned, rest = []) => {
+  const mine = new Set(Array.isArray(owned) ? owned : []);
+  const kept = (Array.isArray(queue) ? queue : []).filter(entry => !mine.has(entry));
+  return [...(Array.isArray(rest) ? rest : []), ...kept];
+};
+
+/**
+ * The queue with every UNTAGGED entry adopted by `seat`. The resume calls it
+ * once, before it splits the queue, so that from there on the objects a run is
+ * handed are the objects the queue holds. Without it `tagQueue` would COPY an
+ * untagged entry, the run would own the copy, the original would never be
+ * consumed, and the resume gate would arm itself on the same entry forever.
+ * Nothing writes an untagged entry today (every write is `parkedQueue` over a
+ * tagged list) — which is exactly why the loop it would cause is closed here
+ * rather than discovered later. The same array back when there is nothing to
+ * adopt.
+ */
+export const adoptUntagged = (queue, seat) => {
+  const list = Array.isArray(queue) ? queue : [];
+  if (list.every(entry => tagOf(entry))) return list;
+  return list.map(entry => (tagOf(entry) || !entry || typeof entry !== 'object'
+    ? entry
+    : { ...entry, [QUEUE_SEAT_TAG]: seat }));
+};
+
+/**
+ * SECOND fix pass (problem 2) — CR 800.4a for a PARKED queue: EVERY departed
+ * seat's entries go, not just the one seat a single tag happens to name. The
+ * first pass read `queueSeatOf(queue, …)`, the FIRST tagged entry's seat,
+ * while `parkedQueue` deliberately puts the parking seat's own remainder
+ * first — so the very shape the fix creates hides a departed seat behind a
+ * live one, and with two seats leaving in the same sweep it flushed whichever
+ * came first and left the other's entries behind, with `isAiExecuting` true
+ * for a queue nothing would ever run (`triggerAiDecision` is gated on that
+ * flag; only a resolution's `resumeAiQueueIfIdle` unsticks it, a beat later).
+ * `fallback` is the seat an untagged entry is attributed to (the component's
+ * ref — the pre-tag shape); with none, an untagged entry is kept. `departed`
+ * is the seats whose entries went, in queue order, so the caller notes each.
+ * The SAME array back when nothing departed, so a caller can compare it by
+ * identity and leave its flags alone.
+ */
+export const flushDepartedSeats = (queue, state, fallback = null) => {
+  const list = Array.isArray(queue) ? queue : [];
+  const departed = [];
+  const kept = list.filter(entry => {
+    const seat = tagOf(entry) || fallback;
+    if (!seat || !isEliminated(state, seat)) return true;
+    if (!departed.includes(seat)) departed.push(seat);
+    return false;
+  });
+  return departed.length > 0 ? { queue: kept, departed } : { queue: list, departed };
+};
+
+/**
+ * The seat a queue with no tag of its own is attributed to: `'ai'` whenever
+ * that seat is an AI still in the game — every two-seat game, and every pod
+ * until the opponent leaves — else the first live AI seat, else `'ai'`. The
+ * first fix pass re-pointed the component's ref at the literal `'ai'` after a
+ * flush, which can itself name a seat that has left (problem 2's nit).
+ */
+export const defaultQueueSeat = (state) => {
+  if (!state || (seatIsAi(state, 'ai') && !isEliminated(state, 'ai'))) return 'ai';
+  return liveSeats(state).find(seat => seatIsAi(state, seat)) || 'ai';
+};
 
 // ─── The human's spell stops (§0.4 M11, 4D's per-turn cap) ──────────────────
 
@@ -393,6 +495,17 @@ export const noteSpellStopSeen = (seen, state, side) => {
   if (!top || top.controller === side) return { seen, counted: false, instanceId: null };
   const turn = state?.turnNumber ?? null;
   const ids = seen && seen.turn === turn && Array.isArray(seen.ids) ? seen.ids : [];
-  if (ids.includes(top.instanceId)) return { seen, counted: false, instanceId: top.instanceId };
-  return { seen: { turn, ids: [...ids, top.instanceId] }, counted: true, instanceId: top.instanceId };
+  // SECOND fix pass (problem 5) — an object with no `instanceId` is not "the
+  // same object" as every other one. Keying on `undefined` and testing with
+  // `includes` made two different anonymous stack items count as one, so the
+  // second was silently not counted and 4D's per-turn cap would UNDER-count.
+  // An unidentifiable stop counts and is NOT recorded — it can never be
+  // matched again, which is the honest answer. Unreachable while every stack
+  // item is minted with an id; this is the shape of the record, not a live
+  // case. (`ids` grows with the DISTINCT objects stopped on inside one turn
+  // and is cleared by the wrap; at real turn lengths that is single digits,
+  // so it is left uncapped — a cap could only lose a match and over-count.)
+  const id = top.instanceId ?? null;
+  if (id !== null && ids.includes(id)) return { seen, counted: false, instanceId: id };
+  return { seen: { turn, ids: id === null ? ids : [...ids, id] }, counted: true, instanceId: id };
 };

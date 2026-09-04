@@ -15,7 +15,8 @@ import {
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, ANSWER_SLOT_ORDER, openPromptOf,
   LENS_REFUSED_SLOTS, answeringSeatOf, QUEUE_SEAT_TAG, tagQueue, untagAction, queueSeatOf,
-  queueForSeat, queueWithoutSeat, parkedQueue, noteSpellStopSeen
+  queueForSeat, queueWithoutSeat, parkedQueue, adoptUntagged, flushDepartedSeats,
+  defaultQueueSeat, noteSpellStopSeen
 } from '../tableSeats';
 import { viewFor, mirrorState, mirrorLogLine } from '../../engine/mirror';
 import { PENDING_REQUEST_SLOTS } from '../../engine/requests';
@@ -578,26 +579,20 @@ describe('wave-4 fix pass (problem 5) — a refused lens does not leave a reques
 describe('wave-4 fix pass (problem 2) — one queue, N seats, and a run consumes only what it OWNS', () => {
   const q = (seat, ...types) => tagQueue(types.map(type => ({ type })), seat);
   it('four seats: ai3 running its own list may not destroy ai2’s parked remainder', () => {
-    const mixed = [...q('ai2', 'PLAY_LAND', 'CAST_SPELL'), ...q('ai3', 'CAST_SPELL')];
+    const mine = q('ai3', 'CAST_SPELL');
+    const mixed = [...q('ai2', 'PLAY_LAND', 'CAST_SPELL'), ...mine];
     expect(queueForSeat(mixed, 'ai3').map(a => a[QUEUE_SEAT_TAG])).toEqual(['ai3']);
     expect(queueWithoutSeat(mixed, 'ai3').map(a => a[QUEUE_SEAT_TAG])).toEqual(['ai2', 'ai2']);
     // ai3's run ends leaving nothing of its own: ai2's two entries survive,
     // in order, and `queueSeatOf` now names ai2 — so the resume is ai2's.
-    const left = parkedQueue(mixed, 'ai3');
+    const left = parkedQueue(mixed, mine);
     expect(left).toEqual(q('ai2', 'PLAY_LAND', 'CAST_SPELL'));
     expect(queueSeatOf(left, 'ai')).toBe('ai2');
     // ai3 parks its own remainder instead: its own work comes FIRST, so it
     // resumes first and ai2 waits its turn.
-    const parked = parkedQueue(mixed, 'ai3', q('ai3', 'CAST_SPELL'));
+    const parked = parkedQueue(mixed, mine, mine);
     expect(parked.map(a => a[QUEUE_SEAT_TAG])).toEqual(['ai3', 'ai2', 'ai2']);
     expect(queueSeatOf(parked, 'ai')).toBe('ai3');
-  });
-  it('four seats: the elimination flush drops only the departed seat’s entries', () => {
-    const mixed = [...q('ai2', 'PLAY_LAND'), ...q('ai3', 'CAST_SPELL'), ...q('ai2', 'PASS_PHASE')];
-    const rest = queueWithoutSeat(mixed, 'ai2');
-    expect(rest).toEqual(q('ai3', 'CAST_SPELL'));
-    expect(queueSeatOf(rest, 'ai')).toBe('ai3');
-    expect(queueForSeat(rest, 'ai2')).toEqual([]);   // nothing of the departed seat's is left to run
   });
   it('an UNTAGGED entry belongs to whoever is running (the pre-tag shape), and a foreign tag is never consumed', () => {
     const legacy = [{ type: 'PLAY_LAND' }, ...q('ai2', 'CAST_SPELL')];
@@ -605,18 +600,170 @@ describe('wave-4 fix pass (problem 2) — one queue, N seats, and a run consumes
     expect(queueWithoutSeat(legacy, 'ai')).toEqual(q('ai2', 'CAST_SPELL'));
     expect(queueForSeat(null, 'ai')).toEqual([]);
     expect(queueWithoutSeat(undefined, 'ai')).toEqual([]);
-    expect(parkedQueue(null, 'ai')).toEqual([]);
+    expect(parkedQueue(null, [])).toEqual([]);
   });
-  it('two seats: only ever one seat’s work is in the queue, so parking is exactly the remainder and nothing is kept back', () => {
-    const own = q('ai', 'PLAY_LAND', 'CAST_SPELL', 'PASS_PHASE');
-    expect(queueForSeat(own, 'ai')).toEqual(own);
-    expect(queueWithoutSeat(own, 'ai')).toEqual([]);
-    expect(parkedQueue(own, 'ai', own.slice(1))).toEqual(own.slice(1));
-    expect(parkedQueue(own, 'ai')).toEqual([]);
-    // the AI-played player chair, the other two-seat queue owner
+});
+
+// ─── The second fix pass (adversarial review of the first) ──────────────────
+
+describe('second fix pass (problem 1) — ownership is the RUN’s list, not the TAG: a seat’s two runs share the queue', () => {
+  const q = (seat, ...types) => tagQueue(types.map(type => ({ type })), seat);
+  it('two seats: a response run may not consume the SAME seat’s parked turn queue', () => {
+    // The first fix pass wrote "at two seats there is only ever one seat's
+    // work in the queue"; its own problem-2 paragraph says the opposite, and
+    // both miss the sharper case — the destroyer and the destroyed are the
+    // same seat. `ai` parks its turn remainder on a busy stack, the human's
+    // chair responds so the top of the stack is not `ai`'s, the loop opens
+    // `ai`'s response window (it never gates on `isAiExecuting`), and that
+    // fresh list runs to completion. `parkQueueFor('ai')` used to mean
+    // "everything of mine is done".
+    const parkedTurn = q('ai', 'CAST_SPELL', 'ATTACK', 'PASS_PHASE');
+    const response = q('ai', 'CAST_SPELL');                      // a fresh model list, in no queue
+    expect(parkedQueue(parkedTurn, response)).toEqual(parkedTurn);          // the response run ends: the turn queue stands
+    expect(parkedQueue(parkedTurn, parkedTurn)).toEqual([]);                // the turn run itself ends: it consumed its own list
+    expect(parkedQueue(parkedTurn, parkedTurn, parkedTurn.slice(1))).toEqual(parkedTurn.slice(1));  // …or parks its tail
+    // a response run that parks its own remainder puts it in FRONT of the
+    // turn queue, and the next resume runs both, in that order
+    const parked = parkedQueue(parkedTurn, response, response);
+    expect(parked).toEqual([...response, ...parkedTurn]);
+    expect(queueForSeat(parked, 'ai')).toEqual(parked);
+    // the AI-played player chair, the other two-seat owner, is untouched either way
     const mine = q('player', 'PLAY_LAND');
-    expect(queueForSeat(mine, 'player')).toEqual(mine);
-    expect(parkedQueue(mine, 'player')).toEqual([]);
+    expect(parkedQueue([...mine, ...parkedTurn], response)).toEqual([...mine, ...parkedTurn]);
+    expect(parkedQueue([...mine, ...parkedTurn], parkedTurn)).toEqual(mine);
+  });
+  it('four seats: ai2’s response run leaves ai2’s parked turn AND ai3’s parked remainder alone', () => {
+    const turn = q('ai2', 'CAST_SPELL', 'PASS_PHASE');
+    const theirs = q('ai3', 'PLAY_LAND');
+    const queue = [...turn, ...theirs];
+    const response = q('ai2', 'CAST_SPELL');
+    expect(parkedQueue(queue, response)).toEqual(queue);
+    expect(parkedQueue(queue, response, response)).toEqual([...response, ...turn, ...theirs]);
+    // and ai2's own turn run still consumes exactly its own list
+    expect(parkedQueue(queue, turn)).toEqual(theirs);
+    expect(parkedQueue(queue, turn, turn.slice(1))).toEqual([...turn.slice(1), ...theirs]);
+  });
+  it('identity, not equality: two entries that look alike are two entries', () => {
+    const a = q('ai', 'PLAY_LAND');
+    const twin = q('ai', 'PLAY_LAND');            // deep-equal, different objects
+    expect(twin).toEqual(a);
+    expect(parkedQueue(a, twin)).toEqual(a);      // the twin's run owns nothing of `a`
+    expect(parkedQueue(a, a)).toEqual([]);
+  });
+  it('adoptUntagged makes the resume’s split identity-exact, and is a no-op on a tagged queue', () => {
+    const tagged = q('ai2', 'PLAY_LAND', 'CAST_SPELL');
+    expect(adoptUntagged(tagged, 'ai2')).toBe(tagged);                     // same array back
+    const legacy = [{ type: 'PLAY_LAND' }, ...q('ai3', 'CAST_SPELL')];
+    const shared = adoptUntagged(legacy, 'ai');
+    expect(shared.map(a => a[QUEUE_SEAT_TAG])).toEqual(['ai', 'ai3']);
+    expect(shared[1]).toBe(legacy[1]);                                     // a tagged entry is not copied
+    // the whole point: what the run is handed IS what the queue holds, so
+    // the run's completion actually empties it (before, tagQueue copied the
+    // untagged entry and the original was never consumed — the resume gate
+    // would arm itself on it forever).
+    const mine = tagQueue(queueForSeat(shared, 'ai'), 'ai');
+    expect(mine[0]).toBe(shared[0]);
+    expect(parkedQueue(shared, mine)).toEqual(q('ai3', 'CAST_SPELL'));
+    expect(adoptUntagged(null, 'ai')).toEqual([]);
+  });
+  it('two seats: a plain turn queue behaves exactly as before — park the tail, finish, empty', () => {
+    const own = q('ai', 'PLAY_LAND', 'CAST_SPELL', 'PASS_PHASE');
+    expect(adoptUntagged(own, 'ai')).toBe(own);
+    expect(queueForSeat(own, 'ai')).toEqual(own);
+    expect(parkedQueue(own, own, own.slice(1))).toEqual(own.slice(1));
+    expect(parkedQueue(own, own)).toEqual([]);
+    const mine = q('player', 'PLAY_LAND');
+    expect(parkedQueue(mine, mine)).toEqual([]);
+  });
+});
+
+describe('second fix pass (problem 2) — the elimination flush reads EVERY tag, not the first', () => {
+  const q = (seat, ...types) => tagQueue(types.map(type => ({ type })), seat);
+  it('four seats: a departed seat behind a live one is still flushed', () => {
+    // the shape `parkedQueue` itself creates: the parking seat's own
+    // remainder first, every other seat's behind it. `queueSeatOf` names
+    // ai3, so the first pass early-returned and ai2's entries survived its
+    // elimination.
+    const queue = parkedQueue(q('ai2', 'CAST_SPELL', 'PASS_PHASE'), [], q('ai3', 'PLAY_LAND'));
+    expect(queue.map(a => a[QUEUE_SEAT_TAG])).toEqual(['ai3', 'ai2', 'ai2']);
+    expect(queueSeatOf(queue, 'ai')).toBe('ai3');
+    const out2 = flushDepartedSeats(queue, eliminated(fourSeats(), 'ai2'), 'ai');
+    expect(out2.departed).toEqual(['ai2']);
+    expect(out2.queue).toEqual(q('ai3', 'PLAY_LAND'));
+  });
+  it('four seats: two seats leaving in the same sweep both go, in queue order', () => {
+    const queue = [...q('ai2', 'CAST_SPELL'), ...q('ai3', 'PLAY_LAND'), ...q('ai2', 'PASS_PHASE')];
+    const both = eliminated(eliminated(fourSeats(), 'ai2'), 'ai3');
+    const out = flushDepartedSeats(queue, both, 'ai');
+    expect(out.departed).toEqual(['ai2', 'ai3']);
+    expect(out.queue).toEqual([]);
+    // a live seat's entries stay, with the executing flag that wakes them
+    const mixed = [...q('ai2', 'CAST_SPELL'), ...q('ai', 'PLAY_LAND')];
+    const kept = flushDepartedSeats(mixed, both, 'ai');
+    expect(kept.departed).toEqual(['ai2']);
+    expect(kept.queue).toEqual(q('ai', 'PLAY_LAND'));
+    expect(queueSeatOf(kept.queue, defaultQueueSeat(both))).toBe('ai');
+  });
+  it('nothing departed: the SAME array back, so the effect leaves the flags alone', () => {
+    const queue = [...q('ai2', 'CAST_SPELL'), ...q('ai3', 'PLAY_LAND')];
+    const out = flushDepartedSeats(queue, fourSeats(), 'ai');
+    expect(out.queue).toBe(queue);
+    expect(out.departed).toEqual([]);
+    expect(flushDepartedSeats(null, fourSeats(), 'ai').queue).toEqual([]);
+  });
+  it('an untagged entry is attributed to the fallback seat, and kept when there is none', () => {
+    const legacy = [{ type: 'PLAY_LAND' }, ...q('ai3', 'CAST_SPELL')];
+    const gone = eliminated(fourSeats(), 'ai2');
+    expect(flushDepartedSeats(legacy, gone, 'ai2').queue).toEqual(q('ai3', 'CAST_SPELL'));
+    expect(flushDepartedSeats(legacy, gone, 'ai2').departed).toEqual(['ai2']);
+    expect(flushDepartedSeats(legacy, gone).queue).toBe(legacy);           // no fallback: nothing is attributed
+  });
+  it('two seats: the opponent leaving flushes its queue and names a live seat as the default', () => {
+    const own = q('ai', 'PLAY_LAND', 'CAST_SPELL');
+    expect(flushDepartedSeats(own, twoSeats(), 'ai').queue).toBe(own);     // still in the game: untouched
+    const out = flushDepartedSeats(own, eliminated(twoSeats(), 'ai'), 'ai');
+    expect(out).toEqual({ queue: [], departed: ['ai'] });
+    // the ref the first pass re-pointed at the literal 'ai' — which is the
+    // seat that just left. `defaultQueueSeat` names one that is still here.
+    expect(defaultQueueSeat(twoSeats())).toBe('ai');
+    expect(defaultQueueSeat(aiPlayed(twoSeats()))).toBe('ai');
+    expect(defaultQueueSeat(eliminated(aiPlayed(fourSeats()), 'ai'))).toBe('player');
+    expect(defaultQueueSeat(eliminated(fourSeats(), 'ai'))).toBe('ai2');
+    expect(defaultQueueSeat(null)).toBe('ai');
+  });
+});
+
+describe('second fix pass (problem 6) — the slot with no answerer is a tripwire', () => {
+  it('pendingAsEntersChoice is the ONE request slot outside ANSWER_SLOT_ORDER', () => {
+    // A slot in `PENDING_REQUEST_SLOTS` with no answerer stops the table for
+    // any non-human addressee exactly as a LENS_REFUSED_SLOT does — and
+    // without even the note, since `answeringSeatOf` returns null for it.
+    // Safe today only because mutations.js parks it under
+    // `seatIsHuman(state, seat)`; this fails if a slot is added to one list
+    // and not the other.
+    const unanswered = PENDING_REQUEST_SLOTS.map(s => s.key).filter(k => !ANSWER_SLOT_ORDER.includes(k));
+    expect(unanswered).toEqual(['pendingAsEntersChoice']);
+    for (const key of ANSWER_SLOT_ORDER) expect(PENDING_REQUEST_SLOTS.map(s => s.key)).toContain(key);
+  });
+  it('four seats: an as-enters choice parked for ai2 is invisible to the answerer — the slot behind it is taken instead', () => {
+    const state = fourSeats({
+      pendingAsEntersChoice: { cardId: 'ai2_1', cardName: 'X', kind: 'mode', controller: 'ai2', options: [] },
+      pendingDiscardRequest: { side: 'ai2', count: 1, sourceName: 'X' }
+    });
+    expect(openPromptOf(state).key).toBe('pendingDiscardRequest');
+    expect(answeringSeatOf(state)).toEqual({ seat: 'ai2', key: 'pendingDiscardRequest', refused: null });
+    // alone, it is not offered at all — and `hasPendingSlot` still stops the
+    // table on it, which is the whole hazard.
+    const alone = fourSeats({ pendingAsEntersChoice: { cardId: 'ai2_1', cardName: 'X', kind: 'mode', controller: 'ai2', options: [] } });
+    expect(openPromptOf(alone)).toBeNull();
+    expect(answeringSeatOf(alone)).toBeNull();
+    expect(hasPendingSlot(alone)).toBe(true);
+  });
+  it('two seats: the human’s own as-enters choice is the component’s to answer, as before', () => {
+    const state = twoSeats({ pendingAsEntersChoice: { cardId: 'player_1', cardName: 'X', kind: 'mode', controller: 'player', options: [] } });
+    expect(openPromptOf(state)).toBeNull();
+    expect(openPromptOf(state, { componentPromptOpen: true })).toEqual({ key: 'component', request: null, addressee: 'player' });
+    expect(hasPendingSlot(state)).toBe(true);
   });
 });
 describe('wave-4 fix pass (problem 7) — a spell stop counts once per OBJECT per turn, not once per consecutive run', () => {
@@ -658,5 +805,24 @@ describe('wave-4 fix pass (problem 7) — a spell stop counts once per OBJECT pe
     expect(step(withStack(twoSeats(), A, B))).toBe(true);
     expect(step(withStack(twoSeats(), A))).toBe(false);
     expect(seen).toEqual({ turn: 4, ids: ['A', 'B'] });
+  });
+  it('second fix pass (problem 5): two objects with NO instanceId are two objects, not one', () => {
+    // `ids.includes(undefined)` matched the second anonymous item, so it was
+    // silently not counted and 4D's per-turn cap would UNDER-count. An
+    // unidentifiable stop counts and is not recorded — it can never be
+    // matched again. Unreachable while every stack item is minted with an id.
+    const anon = (name, controller) => ({ controller, card: { name } });
+    const first = noteSpellStopSeen({ turn: null, ids: [] }, withStack(fourSeats(), anon('A', 'ai2')), 'player');
+    expect(first).toEqual({ seen: { turn: 4, ids: [] }, counted: true, instanceId: null });
+    const second = noteSpellStopSeen(first.seen, withStack(fourSeats(), anon('B', 'ai3')), 'player');
+    expect(second.counted).toBe(true);
+    expect(second.seen.ids).toEqual([]);
+    // and an identified object mixed in is still counted once
+    const third = noteSpellStopSeen(second.seen, withStack(fourSeats(), obj('C', 'ai2')), 'player');
+    expect(third.counted).toBe(true);
+    expect(noteSpellStopSeen(third.seen, withStack(fourSeats(), obj('C', 'ai2')), 'player').counted).toBe(false);
+    // two seats: the same answers
+    expect(noteSpellStopSeen({ turn: null, ids: [] }, withStack(twoSeats(), anon('A', 'ai')), 'player').counted).toBe(true);
+    expect(noteSpellStopSeen({ turn: 4, ids: [] }, withStack(twoSeats(), anon('A', 'ai')), 'player').counted).toBe(true);
   });
 });
