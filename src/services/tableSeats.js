@@ -18,7 +18,7 @@ import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zo
 import { swapSeats, swapLogLine } from '../engine/mirror';
 import { attackersAimedAt } from '../engine/attackers';
 import { normalizeStep } from '../engine/phases';
-import { isSpellObject } from '../engine/stops';
+import { isBudgetedSpellStop } from '../engine/stops';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
 
 // ─── Pacing (§10.7, §0.4 P1) ────────────────────────────────────────────────
@@ -490,17 +490,23 @@ export const defaultQueueSeat = (state) => {
  * record, so the caller keeps no logic. The turn number clears it, the same
  * wrap that resets the counter (2A).
  *
- * 4D's fix pass (problem 2) narrowed "object" to "spell", and this is the
- * WRITER half of that: the cap governs opponents' spells, so only an
- * opponent's spell may spend it. Both halves read `isSpellObject` from
- * engine/stops.js, because a budget whose reader and writer disagree about
- * what spends it is the defect itself — an opponent's upkeep trigger used to
- * spend the human's only window for the whole turn.
+ * 4D's fix passes narrowed "object" to "the window the budget governs", and
+ * this is the WRITER half: only a stop the cap could have taken away may
+ * spend it. Both halves call `isBudgetedSpellStop` in engine/stops.js — an
+ * opponent's SPELL with nothing of yours underneath it — because a budget
+ * whose reader and writer disagree about what spends it is the defect
+ * itself: an opponent's upkeep trigger used to spend the human's only window
+ * for the whole turn, and (SECOND fix pass, problem 5) a counter-war over
+ * the human's OWN spell used to spend the window an opponent's next threat
+ * would have wanted. The one clause the reader keeps to itself is "on
+ * another seat's turn", which the turn wrap makes invisible here (2A resets
+ * the counter at every turn, so a count raised during the human's own turn
+ * is never read).
  */
 export const noteSpellStopSeen = (seen, state, side) => {
   const stack = state?.stack || [];
   const top = stack[stack.length - 1];
-  if (!top || top.controller === side || !isSpellObject(top)) {
+  if (!isBudgetedSpellStop(state, side)) {
     return { seen, counted: false, instanceId: null };
   }
   const turn = state?.turnNumber ?? null;

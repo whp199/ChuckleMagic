@@ -848,4 +848,25 @@ describe('wave-4 fix pass (problem 7) — a spell stop counts once per OBJECT pe
     expect(noteSpellStopSeen(seen, withStack(twoSeats(), { ...trigger, controller: 'ai' }), 'player').counted).toBe(false);
     expect(noteSpellStopSeen(seen, withStack(twoSeats(), obj('S', 'ai')), 'player').counted).toBe(true);
   });
+  it('4D SECOND fix pass (problem 5): a counter-war over the human’s OWN spell spends nothing', () => {
+    // The budget is "opponents' own spells I already interrupted this turn".
+    // An opponent's spell sitting on top of one of the human's is a fight
+    // over the HUMAN's spell, and engine/stops.js never caps that window —
+    // so it must not spend the budget either, or the opponent's next threat
+    // is auto-passed by a window the human never got to skip. Reader and
+    // writer share `isBudgetedSpellStop`, which is the whole point.
+    const seen = { turn: null, ids: [] };
+    const mine = obj('M', 'player');
+    const theirs = obj('T', 'ai2');
+    const other = obj('O', 'ai3');
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), mine, theirs), 'player'))
+      .toEqual({ seen, counted: false, instanceId: null });
+    // Anywhere beneath, not just directly beneath.
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), other, mine, theirs), 'player').counted).toBe(false);
+    // With nothing of the human's underneath it, the same spell counts.
+    expect(noteSpellStopSeen(seen, withStack(fourSeats(), other, theirs), 'player').counted).toBe(true);
+    // two seats: the same answers.
+    expect(noteSpellStopSeen(seen, withStack(twoSeats(), mine, obj('T', 'ai')), 'player').counted).toBe(false);
+    expect(noteSpellStopSeen(seen, withStack(twoSeats(), obj('T', 'ai')), 'player').counted).toBe(true);
+  });
 });

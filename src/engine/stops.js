@@ -128,11 +128,25 @@ export const DEFAULT_STOPS = {
    * opponent's SPELL on the stack. `'auto'` — the default — is unlimited at
    * two seats (today's behaviour, byte for byte) and ONE per turn in a pod,
    * where three opponents cast three times as much and every stop is a wait
-   * the human did not ask for. A number overrides it; `0` is "never".
+   * the human did not ask for. A number overrides it.
    *
-   * Neither your own turn nor an opponent's triggered or activated ability
-   * is governed by it — see the two conditions in `shouldStop`'s stack
-   * branch for why each is out.
+   * SECOND fix pass (problem 1) — this block used to say `0` is "never", one
+   * line above saying your own turn and every ability are outside the cap.
+   * Both could not be true, and the settings surface 5A builds off this
+   * comment would have shipped a control that lies. What is true:
+   *
+   *   the cap governs exactly ONE window — an opponent's SPELL, on another
+   *   seat's TURN, with nothing of YOURS underneath it on the stack
+   *   (`isBudgetedSpellStop`, the one predicate its reader and its writer
+   *   share). `0` means "never stop in THAT window". Your own turn, an
+   *   opponent's triggered or activated ability, a counter-war over your own
+   *   spell, your own end step, every step stop and `holdingPriority` are
+   *   all outside it and answer exactly as they always did.
+   *
+   * `opponentSpell: false` is the switch that turns the whole opponent-object
+   * stop off; this is a budget INSIDE it. 5A must label the control for the
+   * window it governs — "stops for an opponent's spell, per opponent's turn"
+   * — and must not offer `0` as "never stop".
    */
   opponentSpellCapPerTurn: 'auto'
 };
@@ -188,6 +202,47 @@ export const normalizeStops = (settings) => {
  */
 export const isSpellObject = (item) =>
   !!item?.card && !item.isTrigger && !item.isAbility && !item.card.isTrigger && !item.card.isAbility;
+
+/**
+ * SECOND fix pass (problem 5) — is the stop `side` is being offered right
+ * now the KIND of stop the per-turn budget is about? This is the one
+ * predicate the budget's reader (`shouldStop`, below) and its writer
+ * (services/tableSeats.js `noteSpellStopSeen`) both call, so the two can
+ * never disagree about what spends the budget — the exact defect the first
+ * fix pass was called in for.
+ *
+ * Three clauses, and the third is the one this pass adds:
+ *
+ *   an opponent's object   — your own spell was never stopped for.
+ *   a SPELL, not an ability — a pod's upkeep triggers are constant and would
+ *     otherwise spend the whole turn's budget before an opponent had cast
+ *     anything. They keep the two-player answer (stop, subject to
+ *     `opponentSpell` and `canRespond`).
+ *   nothing of YOURS underneath it — an opponent's spell sitting on top of
+ *     one of your objects is a fight over YOUR spell, not a fresh threat you
+ *     may safely ignore. The first fix pass wrote that argument into the
+ *     comment beside the cap and then implemented only half of it ("your own
+ *     turn"), so the failure it described still happened verbatim in the
+ *     normal case for instants: on an opponent's turn you cast removal, they
+ *     counter it, and with the budget already spent you were auto-passed off
+ *     the counter-war with the answer still in hand. Anywhere beneath, not
+ *     just directly beneath: [their spell, your response, their counter] is
+ *     the same fight.
+ *
+ * Not a clause here, on purpose: "on another seat's turn". That one is the
+ * READER's alone (`shouldStop` tests `activePlayer !== side` beside this
+ * call) and it is provably invisible to the writer — the turn wrap clears
+ * the counter at EVERY turn (services/gameEngine.js), so a count raised
+ * during your own turn is gone before any other seat's turn can read it.
+ * Adding it here would only churn the writer's pins for no behaviour.
+ */
+export const isBudgetedSpellStop = (state, side) => {
+  const stack = state?.stack || [];
+  const top = stack[stack.length - 1];
+  if (!top || top.controller === side) return false;
+  if (!isSpellObject(top)) return false;
+  return !stack.slice(0, -1).some(item => item?.controller === side);
+};
 
 // The cap off an ALREADY-normalised settings object. `shouldStop` normalises
 // once at the top and calls this; the export below is the door for a caller
@@ -251,6 +306,22 @@ export const shouldStop = (state, side, settings) => {
   if (!state || state.gameOver || state.mulliganPhase) {
     return { stop: false, reason: 'no live game' };
   }
+  // SECOND fix pass (problem 3) — a seat that has LEFT the game is never
+  // waited for, and this is checked before `holdingPriority`, which outranks
+  // everything else and would otherwise park the table on a corpse. The
+  // first pass added exactly these guards to `turnActionAvailable` for
+  // exactly this argument and did not apply it to the far larger export
+  // beside it. Unreachable on today's one live path (Tabletop's
+  // `playerStoppedIn` resolves the human seat through `liveSeats`, and the
+  // priority loop only asks about a seat holding priority) — but 4D's own
+  // `endStepStopPolicy: 'every'` invented a state where a departed seat is
+  // told "stop set for end", and an engine policy function must not depend
+  // on its caller's filter to avoid the 0.4.0 W4 / 0.7.20 deadlock shape.
+  // At two seats an elimination IS `gameOver`, so the line above answers
+  // first and the scenario logs cannot move.
+  if (isEliminated(state, side)) {
+    return { stop: false, reason: 'you have left the game' };
+  }
   if (state.priorityPlayer !== side) {
     return { stop: false, reason: 'does not hold priority' };
   }
@@ -305,8 +376,8 @@ export const shouldStop = (state, side, settings) => {
       // that turn auto-passes. At two seats the cap is Infinity and the
       // comparison is unreachable.
       //
-      // TWO conditions, both from the fix pass, both the plan's own words
-      // ("1 per OPPONENT TURN … the second opponent SPELL of a turn"):
+      // TWO conditions, both the plan's own words ("1 per OPPONENT TURN …
+      // the second opponent SPELL of a turn"):
       //
       //   `activePlayer !== side` — the budget is spent on OTHER seats'
       //   turns. On your own turn an opponent's object is a RESPONSE to
@@ -318,17 +389,28 @@ export const shouldStop = (state, side, settings) => {
       //   clears it at EVERY turn, so nothing it counted there is still
       //   there when the next seat's turn is read.
       //
-      //   `isSpellObject(top)` — an ability is not a spell. A pod's upkeep
-      //   triggers are constant and would otherwise spend the whole turn's
-      //   budget before an opponent had cast anything. They keep the
-      //   two-player answer (stop, subject to `opponentSpell` and
-      //   `canRespond`); if that proves too talkative in a pod it wants a
-      //   knob of its own rather than this one's, because a spell's window
-      //   and an ability's are not interchangeable.
-      if (state.activePlayer !== side && isSpellObject(top)) {
+      //   `isBudgetedSpellStop` — an opponent's SPELL with nothing of yours
+      //   underneath it; the predicate's own comment argues each clause, and
+      //   `noteSpellStopSeen` spends the budget on exactly the same answer.
+      //
+      // The counter is a single scalar and this read is seat-generic, but
+      // `state.spellStopsThisTurn` means "how many times THIS TURN THE HUMAN
+      // stopped" (plan §0.4 M11): one human seat writes it (3A, through the
+      // table's `noteSpellStop`) and this is its only reader, which the one
+      // caller — `playerStoppedIn` on `humanSeat` — asks only about that
+      // seat. If a later wave consults stops for an AI seat as well, this
+      // read must be keyed per seat FIRST or one seat will be auto-passed by
+      // a budget another seat spent; the scalar's shape belongs to 2A (the
+      // reset) and 3A (the increment), which is why this pass documents the
+      // limit rather than changing it under them.
+      if (state.activePlayer !== side && isBudgetedSpellStop(state, side)) {
         const cap = capOf(state, stops);
         const taken = state.spellStopsThisTurn || 0;
         if (taken >= cap) {
+          // SECOND fix pass (problem 2) — "already stopped for an opponent 0×
+          // this turn" is nonsense, and it reached the table's auto-pass
+          // trace. A cap of 0 never stopped for anything; say that instead.
+          if (cap === 0) return { stop: false, reason: "the opponent-spell cap is 0 on another seat's turn" };
           return { stop: false, reason: `already stopped for an opponent ${taken}× this turn` };
         }
       }

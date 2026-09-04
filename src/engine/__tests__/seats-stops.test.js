@@ -28,7 +28,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   shouldStop, normalizeStops, turnActionAvailable, hasTurnBasedAction,
-  spellStopCapOf, endStepStopOwed, isSpellObject,
+  spellStopCapOf, endStepStopOwed, isSpellObject, isBudgetedSpellStop,
   DEFAULT_STOPS, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, STOP_MODES
 } from '../stops';
 import { noteSpellStopSeen } from '../../services/tableSeats';
@@ -241,10 +241,16 @@ describe('4D — the per-turn cap on opponent-spell stops', () => {
     const two = (over) => twoSeat({ currentPhase: 'main1', stack: [spellBy('ai')], ...over });
     expect(shouldStop(two({ spellStopsThisTurn: 1 }), 'player', capped(2)).stop).toBe(true);
     expect(shouldStop(two({ spellStopsThisTurn: 2 }), 'player', capped(2)).stop).toBe(false);
-    // Zero is "never stop for an opponent's object", the same answer
-    // `opponentSpell: false` gives — with its own reason.
+    // Zero is "never stop for an opponent's SPELL on another seat's turn".
+    // SECOND fix pass (problem 2) — this pinned "already stopped for an
+    // opponent 0× this turn", which is nonsense in a string the table's
+    // auto-pass trace shows the player: at a cap of 0 nothing was ever
+    // stopped for. The reason changed; the answer did not.
     expect(shouldStop(two({ spellStopsThisTurn: 0 }), 'player', capped(0)))
-      .toEqual({ stop: false, reason: 'already stopped for an opponent 0× this turn' });
+      .toEqual({ stop: false, reason: "the opponent-spell cap is 0 on another seat's turn" });
+    // …and the counted reason is still the counted one.
+    expect(shouldStop(two({ spellStopsThisTurn: 3 }), 'player', capped(1)))
+      .toEqual({ stop: false, reason: 'already stopped for an opponent 3× this turn' });
     // Four seats, uncapped by hand.
     expect(shouldStop(fourSeat({ currentPhase: 'main1', stack: [spellBy('ai')], spellStopsThisTurn: 7 }), 'player', capped(99)).stop).toBe(true);
   });
@@ -285,8 +291,15 @@ describe('4D — the per-turn cap on opponent-spell stops', () => {
     // An explicit cap does not reach your own turn either.
     expect(shouldStop(mine({ spellStopsThisTurn: 4 }), 'player', { ...DEFAULT_STOPS, opponentSpellCapPerTurn: 1 }))
       .toEqual(OPPONENT_OBJECT_STOP);
-    // The same table, the same spent counter, on an OPPONENT's turn: capped.
-    expect(shouldStop(mine({ activePlayer: 'ai2', spellStopsThisTurn: 1 }), 'player', DEFAULT_STOPS))
+    // The same table, the same spent counter, on an OPPONENT's turn: capped
+    // — with nothing of the human's under the opponent's spell. (SECOND fix
+    // pass, problem 5: this line used to keep the human's own spell
+    // underneath, which is now an exemption of its own, so it proved the
+    // turn condition and the stack condition at once and neither cleanly.)
+    expect(shouldStop(fourSeat({
+      activePlayer: 'ai2', priorityPlayer: 'player', currentPhase: 'main1',
+      stack: [spellBy('ai'), spellBy('ai2')], spellStopsThisTurn: 1
+    }), 'player', DEFAULT_STOPS))
       .toEqual({ stop: false, reason: 'already stopped for an opponent 1× this turn' });
   });
 
@@ -341,6 +354,141 @@ describe('4D — the per-turn cap on opponent-spell stops', () => {
     expect(step([spellBy('ai2')]).stop).toBe(false);                  // the second spell passes
     expect(counter).toBe(1);
   });
+
+  // ── SECOND fix pass, problem 1: what a cap of `0` actually means ────────
+  //
+  // The setting's doc block said "`0` is never" two lines above saying that
+  // neither your own turn nor an ability is governed by the cap. Both could
+  // not be true, and 5A is going to build a settings control from that
+  // comment. These are the answers a cap of 0 really gives, so the label it
+  // ships with can be checked against them rather than against prose.
+  it('a cap of 0 is "never for an opponent SPELL on another seat\'s turn", not "never"', () => {
+    const nil = { ...DEFAULT_STOPS, opponentSpellCapPerTurn: 0 };
+    const theirs = (over) => fourSeat({ currentPhase: 'main1', activePlayer: 'ai3', ...over });
+    // The one window it governs is gone…
+    expect(shouldStop(theirs({ stack: [spellBy('ai3')] }), 'player', nil))
+      .toEqual({ stop: false, reason: "the opponent-spell cap is 0 on another seat's turn" });
+    // …and everything outside that window answers as it always did: your own
+    // turn, an opponent's trigger, an opponent's activated ability, a
+    // counter-war over your own spell, and every step stop.
+    expect(shouldStop(fourSeat({ currentPhase: 'main1', activePlayer: 'player', stack: [spellBy('ai3')] }), 'player', nil))
+      .toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(theirs({ stack: [triggerBy('ai3')] }), 'player', nil)).toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(theirs({ stack: [abilityBy('ai2')] }), 'player', nil)).toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(theirs({ stack: [ownSpell, spellBy('ai3')] }), 'player', nil)).toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(fourSeat(), 'player', nil)).toEqual(END_STEP_STOP);
+    expect(shouldStop(fourSeat({ holdingPriority: true }), 'player', nil)).toEqual({ stop: true, reason: 'holding priority' });
+  });
+
+  it('two-seat regression: a hand-set 0 takes the stack stop and nothing else', () => {
+    const nil = { ...DEFAULT_STOPS, opponentSpellCapPerTurn: 0 };
+    expect(shouldStop(twoSeat({ currentPhase: 'main1', stack: [spellBy('ai')] }), 'player', nil))
+      .toEqual({ stop: false, reason: "the opponent-spell cap is 0 on another seat's turn" });
+    expect(shouldStop(twoSeat({ currentPhase: 'main1', stack: [triggerBy('ai')] }), 'player', nil))
+      .toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(twoSeat(), 'player', nil)).toEqual(END_STEP_STOP);
+    // The DEFAULT at two seats is untouched by any of this.
+    expect(shouldStop(twoSeat({ currentPhase: 'main1', stack: [spellBy('ai')] }), 'player', DEFAULT_STOPS))
+      .toEqual(OPPONENT_OBJECT_STOP);
+  });
+
+  // ── SECOND fix pass, problem 5: the counter-war over YOUR OWN spell ─────
+  //
+  // The first fix pass wrote this failure into the comment beside the cap —
+  // "you cast, get countered, decline to fight over it, and then be
+  // auto-passed off the next fight that same turn with the answer still in
+  // hand" — and then exempted only your own TURN, which is not when you cast
+  // instants. On an opponent's turn the same sentence still described the
+  // shipped behaviour. The exemption is now the shape the argument asks for:
+  // an opponent's spell sitting on top of one of YOURS.
+  it("an opponent's spell on top of YOURS is never capped away — the fight is yours", () => {
+    const war = (over) => fourSeat({
+      currentPhase: 'main1', activePlayer: 'ai3', priorityPlayer: 'player',
+      stack: [ownSpell, spellBy('ai2')], ...over
+    });
+    expect(shouldStop(war({ spellStopsThisTurn: 1 }), 'player', DEFAULT_STOPS)).toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(war({ spellStopsThisTurn: 9 }), 'player', { ...DEFAULT_STOPS, opponentSpellCapPerTurn: 1 }))
+      .toEqual(OPPONENT_OBJECT_STOP);
+    // Anywhere beneath, not just directly beneath: [their spell, your
+    // response, their counter] is the same fight.
+    expect(shouldStop(war({ stack: [spellBy('ai'), ownSpell, spellBy('ai2')], spellStopsThisTurn: 3 }), 'player', DEFAULT_STOPS))
+      .toEqual(OPPONENT_OBJECT_STOP);
+    // …and with nothing of yours on the stack the cap binds, as it must.
+    expect(shouldStop(war({ stack: [spellBy('ai'), spellBy('ai2')], spellStopsThisTurn: 1 }), 'player', DEFAULT_STOPS))
+      .toEqual({ stop: false, reason: 'already stopped for an opponent 1× this turn' });
+  });
+
+  it('reader and writer together: the counter-war spends nothing, so the next threat still stops', () => {
+    // ai3's turn. The human casts an instant, ai2 answers it, the human
+    // stops on that answer; then ai3 casts a threat and then ai casts one.
+    // Walk the counter exactly as the table does.
+    let seen = { turn: 5, ids: [] };
+    let counter = 0;
+    const step = (stack) => {
+      const s = fourSeat({ currentPhase: 'main1', activePlayer: 'ai3', stack, spellStopsThisTurn: counter });
+      const res = shouldStop(s, 'player', DEFAULT_STOPS);
+      if (res.stop) {
+        const note = noteSpellStopSeen(seen, s, 'player');
+        seen = note.seen;
+        if (note.counted) counter += 1;
+      }
+      return res;
+    };
+    expect(step([ownSpell, spellBy('ai2')])).toEqual(OPPONENT_OBJECT_STOP); // the counter-war
+    expect(counter).toBe(0);                                                // …spends nothing
+    expect(step([spellBy('ai3')])).toEqual(OPPONENT_OBJECT_STOP);           // ai3's own threat, stopped
+    expect(counter).toBe(1);                                                // …and THAT spends it
+    expect(step([spellBy('ai')]).stop).toBe(false);                         // the second one passes
+    expect(counter).toBe(1);
+  });
+
+  it('two-seat regression: the counter-war and the writer answer the same before and after', () => {
+    const war = (over) => twoSeat({
+      currentPhase: 'main1', activePlayer: 'ai', priorityPlayer: 'player',
+      stack: [ownSpell, spellBy('ai')], ...over
+    });
+    expect(shouldStop(war(), 'player', DEFAULT_STOPS)).toEqual(OPPONENT_OBJECT_STOP);
+    expect(shouldStop(war({ spellStopsThisTurn: 5 }), 'player', DEFAULT_STOPS)).toEqual(OPPONENT_OBJECT_STOP);
+    // The writer's two-seat answer for a plain opponent spell is unchanged,
+    // and the counter is never read there anyway.
+    const seen = { turn: 4, ids: [] };
+    expect(noteSpellStopSeen(seen, twoSeat({ stack: [spellBy('ai')] }), 'player').counted).toBe(true);
+    expect(spellStopCapOf(twoSeat(), DEFAULT_STOPS)).toBe(Infinity);
+  });
+});
+
+describe('4D SECOND fix pass — a seat that has left the game is never waited for', () => {
+  // The guard the first fix pass added to `turnActionAvailable`, applied to
+  // the far larger export beside it. Today's one caller filters a dead seat
+  // out (Tabletop's `playerStoppedIn` resolves the human seat through
+  // `liveSeats`, and the loop only asks about a seat holding priority), so
+  // none of these is reachable from the table — but 4D's own
+  // `endStepStopPolicy: 'every'` invented the state, and an engine policy
+  // function must not depend on its caller's filter to avoid the 0.4.0 W4 /
+  // 0.7.20 deadlock shape.
+  const GONE = { stop: false, reason: 'you have left the game' };
+  const dead = (over = {}) => eliminate(fourSeat(over), 'player');
+
+  it('four seats: every branch that used to stop for a departed seat now passes', () => {
+    expect(shouldStop(dead({ currentPhase: 'end', activePlayer: 'ai3' }), 'player', withPolicy('every'))).toEqual(GONE);
+    expect(shouldStop(dead({ currentPhase: 'main1', activePlayer: 'ai3', stack: [spellBy('ai3')] }), 'player', DEFAULT_STOPS)).toEqual(GONE);
+    expect(shouldStop(dead({ currentPhase: 'main1', activePlayer: 'player' }), 'player', DEFAULT_STOPS)).toEqual(GONE);
+    // It is checked before the two answers that outrank every setting.
+    expect(shouldStop(dead({ holdingPriority: true }), 'player', DEFAULT_STOPS)).toEqual(GONE);
+    expect(shouldStop(dead(), 'player', { ...DEFAULT_STOPS, mode: STOP_MODES.FULL })).toEqual(GONE);
+    // A live seat at a table where somebody else left is untouched.
+    expect(shouldStop(eliminate(fourSeat(), 'ai2'), 'player', DEFAULT_STOPS)).toEqual(END_STEP_STOP);
+  });
+
+  it('two-seat regression: a live seat answers exactly as it did, and gameOver still answers first', () => {
+    expect(shouldStop(twoSeat(), 'player', DEFAULT_STOPS)).toEqual(END_STEP_STOP);
+    expect(shouldStop(twoSeat({ currentPhase: 'main1', stack: [spellBy('ai')] }), 'player', DEFAULT_STOPS))
+      .toEqual(OPPONENT_OBJECT_STOP);
+    // At two seats an elimination IS the end of the game, so the line above
+    // the new guard answers first and no scenario log line can move.
+    expect(shouldStop(twoSeat({ gameOver: true }), 'player', DEFAULT_STOPS))
+      .toEqual({ stop: false, reason: 'no live game' });
+  });
 });
 
 describe('4D — what the cap counts as a spell', () => {
@@ -358,6 +506,28 @@ describe('4D — what the cap counts as a spell', () => {
     // No card at all is not a spell, and neither is nothing.
     expect(isSpellObject({ controller: 'ai' })).toBe(false);
     expect(isSpellObject(undefined)).toBe(false);
+  });
+
+  // SECOND fix pass — the ONE predicate the cap's reader and its writer both
+  // call. `isSpellObject` is the primitive; this is the window.
+  it('the budgeted window: an opponent SPELL with nothing of yours beneath it', () => {
+    const at = (...stack) => fourSeat({ stack });
+    expect(isBudgetedSpellStop(at(spellBy('ai2')), 'player')).toBe(true);
+    expect(isBudgetedSpellStop(at(spellBy('ai'), spellBy('ai2')), 'player')).toBe(true);
+    expect(isBudgetedSpellStop(at(triggerBy('ai2'), spellBy('ai3')), 'player')).toBe(true);
+    // Not a spell on top.
+    expect(isBudgetedSpellStop(at(triggerBy('ai2')), 'player')).toBe(false);
+    expect(isBudgetedSpellStop(at(abilityBy('ai2')), 'player')).toBe(false);
+    // Yours on top, and yours anywhere beneath.
+    expect(isBudgetedSpellStop(at(ownSpell), 'player')).toBe(false);
+    expect(isBudgetedSpellStop(at(ownSpell, spellBy('ai2')), 'player')).toBe(false);
+    expect(isBudgetedSpellStop(at(spellBy('ai'), ownSpell, spellBy('ai2')), 'player')).toBe(false);
+    // Nothing on the stack, and no state at all.
+    expect(isBudgetedSpellStop(at(), 'player')).toBe(false);
+    expect(isBudgetedSpellStop(undefined, 'player')).toBe(false);
+    // Seat-generic: ai2 asks the same question about its own objects.
+    expect(isBudgetedSpellStop(at(spellBy('ai2'), spellBy('ai3')), 'ai2')).toBe(false);
+    expect(isBudgetedSpellStop(at(spellBy('ai'), spellBy('ai3')), 'ai2')).toBe(true);
   });
 });
 
