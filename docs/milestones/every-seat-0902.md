@@ -237,7 +237,24 @@ as "no trigger at all for either side".
 | seat-ternary allowlist | 47 (0 capitalised) | **36** (0 capitalised), 7 files |
 | deterministic scenarios | 7 pinned | **7/7 logs AND 7/7 DOM captures byte-identical** |
 | two-seat practice drive | GAME OVER 31 s | GAME OVER `player:life` in 49 s · 0 stalls · 0 refusals |
-| four-seat practice pod | GAME OVER, 77 s and 73 s | GAME OVER `ai3:life` in 77 s · **12/12 §11.4 criteria `[ok]`** · 2 seats left mid-game, 3 out at the end · 0 stalls |
+| four-seat practice pod | GAME OVER, 77 s and 73 s | GAME OVER `ai3:life` in 77 s · **12/12 §11.4 criteria `[ok]`** (one run; shuffle-dependent — see the note below) · 2 seats left mid-game, 3 out at the end · 0 stalls |
+
+> **The four-seat drive is NON-DETERMINISTIC and has been observed to FAIL.**
+> It shuffles real preset decks, so its winner, its wall time and which seats
+> leave differ every run — the figures recorded here are one run, not a pin.
+> On the 0.9.2 release tree it failed once and passed once from the same
+> command: the failing run reached GAME OVER in 76 s with 0 stalls and 11 of
+> 12 criteria, and broke only on "no validator refusal but the known one",
+> twice refusing `CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's
+> "Shiny Impetus"` (the Aura branch of `aiValidation.js`, `ai2` acting at T4
+> main2). `canTarget` is seat-agnostic — it reads shroud, hexproof when the
+> sides differ, and protection from the source's colours — so the refusal is
+> either a static attributed to the wrong controller under the seat
+> transposition (a real pod bug) or the practice actor proposing a host that
+> is genuinely illegal (harmless). **It is undiagnosed, and it is the first
+> item of the next wave's prelude.** Re-run the drive before treating a single
+> failure as a regression, and record which run you are quoting.
+
 
 Coverage is unchanged by design: the series adds seats, not card text. Every
 number above was measured on the tag tree `462dad1` by the tag-readiness

@@ -2741,6 +2741,21 @@ whose verifier returned problems that are still open — because the
 verify/fix loop always leaves its LAST fix unverified. The four-seat drive
 (§6) is a gate from 0.9.2 on, alongside the two-seat one.
 
+**The four-seat drive is a GATE and it is NON-DETERMINISTIC.** It shuffles
+real preset decks, so the winner, the wall time and which seats leave differ
+every run; any figure recorded for it is one run, not a pin. On the 0.9.2
+release tree it failed once and passed once from the same command — the
+failing run reached GAME OVER in 76 s with 0 stalls and 11 of 12 criteria,
+breaking only on "no validator refusal but the known one", twice refusing
+`CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's "Shiny
+Impetus"` (the Aura branch of `aiValidation.js`, `ai2` acting). `canTarget`
+is seat-agnostic — shroud, hexproof when the sides differ, protection from
+the source's colours — so it is either a static attributed to the wrong
+controller under the seat transposition (a real pod bug) or the practice
+actor proposing a genuinely illegal host (harmless). Undiagnosed, and the
+first item of wave 5's prelude. Re-run before calling a single failure a
+regression, and say which run you are quoting.
+
 **0.9.1 "Every Seat" — SHIPPED 2026-09-03. Record in
 `docs/milestones/every-seat-0901.md`.** Seat-model wave 3: every AI seat is
 served by one code path, the compiler knows four audiences, the table routes

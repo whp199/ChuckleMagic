@@ -28,7 +28,8 @@ all three coverage corpora diffed 0 regressions / 0 gains against the wave-4
 merge. The four driven gates on the same tree: all seven deterministic
 scenarios byte-identical in BOTH `.log` and `.dom.html`; the two-AI drive
 `GAME OVER player:life` in 49 s with 0 stalls and 0 refusals; the four-seat
-pod `GAME OVER ai3:life` in 77 s with all 12 §11.4 criteria `[ok]`, 2 seats
+pod `GAME OVER ai3:life` in 77 s with all 12 §11.4 criteria `[ok]` (ONE run —
+the drive shuffles real decks and HAS been seen to fail; see below), 2 seats
 leaving mid-game and 0 stalls. **Diff per card** with
 `scripts/coverage-diff.mjs` against the JSON you saved before touching
 anything.
@@ -61,7 +62,24 @@ three opponents' turns. Plus the owner's own reported bug from a live 0.9.1
 game: the token mint never went through the battlefield-entry funnel, so a
 token copy of Roaming Throne was never asked which creature type it is — and
 four more entry duties a token silently skipped went with it (`stampEntering`
-is now the one chain both paths call). **The four-seat drive is a GATE from
+is now the one chain both paths call). 
+**The four-seat drive is NON-DETERMINISTIC and has been observed to FAIL.**
+It shuffles real preset decks, so its winner, its wall time and which seats
+leave differ every run — the figures recorded here are one run, not a pin.
+On the 0.9.2 release tree it failed once and passed once from the same
+command: the failing run reached GAME OVER in 76 s with 0 stalls and 11 of
+12 criteria, and broke only on "no validator refusal but the known one",
+twice refusing `CAST_SPELL: "Dwynen's Elite" can't be targeted by the AI's
+"Shiny Impetus"` (the Aura branch of `aiValidation.js`, `ai2` acting at T4
+main2). `canTarget` is seat-agnostic — it reads shroud, hexproof when the
+sides differ, and protection from the source's colours — so the refusal is
+either a static attributed to the wrong controller under the seat
+transposition (a real pod bug) or the practice actor proposing a host that
+is genuinely illegal (harmless). **It is undiagnosed, and it is the first
+item of the next wave's prelude.** Re-run the drive before treating a single
+failure as a regression, and record which run you are quoting.
+
+**The four-seat drive is a GATE from
 this release on** and passed twice at the merge (65 s and 67 s, every §11.4
 criterion), as did the DOM-driven three-seat E2E with a human in the chair.
 
