@@ -34,10 +34,25 @@
  *  · the `keywords` array — CREATE_TOKEN has no such field, so a copy falls
  *    back to `hasKeyword`'s oracle-text regex and inherits the 0.6.3 H4
  *    "grants versus has" hazard.
- *  · as-enters choices (`chosenType`, `chosenColor`), which CR 707.2 says ARE
- *    copiable.
- *  · its own ETB. `mutations.js` states that limit in-code at the entry path:
- *    tokens minted this way do not fire their own enters triggers.
+ *
+ * WHAT IT DOES NOT COPY BY RULE, corrected in 0.9.2:
+ *  · as-enters choices (`chosenType`, `chosenColor`). This entry used to sit
+ *    in the list above, reading "which CR 707.2 says ARE copiable" — the wrong
+ *    direction, and it closed the second of the two routes to a chosen type
+ *    while the entry funnel had closed the first. CR 707.2's copiable values
+ *    include characteristics set by "as … enters" abilities THAT SET
+ *    CHARACTERISTICS, which is the Clone-style "enters as a copy of" clause,
+ *    not "choose a creature type". The Adaptive Automaton rulings split it two
+ *    ways and this engine now does too:
+ *      – a permanent that ENTERS as a copy makes its OWN choice as it enters,
+ *        so the token is asked (or stamped by policy) by `stampEntering`, the
+ *        shared entry chain the token minter now runs;
+ *      – a permanent that BECOMES a copy while already on the battlefield does
+ *        not enter, so it gets no choice and no chosen type at all
+ *        (`BECOME_COPY` copies neither, and nothing prompts).
+ *    Inheriting the source's answer would be wrong in both halves.
+ *  · its own ETB, which is not this module's to give: `mutations.js`
+ *    CREATE_TOKEN fires one `etb` per token (0.7.6 V4) after the mint.
  *
  * A missing source returns null rather than a token of nothing — silence is the
  * safe answer, and every caller already branches on it.
@@ -71,6 +86,14 @@ export const tokenCopySpec = (source, { controller, amount = 1 } = {}) => {
     color: source.color || '',
     rulesText: source.rulesText || '',
     imageUrl: source.imageUrl || '',
+    // 0.9.2 — PRINTED LOYALTY, a copiable value (CR 707.2) that the mint had
+    // no field for. A token copy of a planeswalker therefore reached the
+    // battlefield with no loyalty counters at all, and `hasKnownLoyalty` reads
+    // that as "we never learned its loyalty" rather than zero — so the SBA
+    // sweep left it alone forever, which is the immortal walker
+    // planeswalkers.js's own header warns about. `withStartingLoyalty` in the
+    // shared entry chain stamps it now; this is the value it stamps from.
+    ...(source.loyalty !== undefined && source.loyalty !== null ? { loyalty: source.loyalty } : {}),
     amount,
     custom: true
   };

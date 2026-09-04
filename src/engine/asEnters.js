@@ -8,9 +8,16 @@
 //   * an as-enters choice is applied AS the permanent enters, so that window
 //     does not exist.
 //
-// So it is stamped inside `enterBattlefield`, the single battlefield-entry
-// path, right beside `seedEnterCounters` — which is CR 614.1c and has been
-// doing exactly this since 0.2.x.
+// So it is stamped inside `stampEntering` (mutations.js), right beside
+// `seedEnterCounters` — which is CR 614.1c and has been doing exactly this
+// since 0.2.x.
+//
+// 0.9.2 — it used to say "inside `enterBattlefield`, the single
+// battlefield-entry path", and that was only true of cards. `CREATE_TOKEN`
+// appended straight to the battlefield array, so a token copy of Roaming
+// Throne was never asked (reported from a real game). The chain is now one
+// exported function both paths call; the sentence above is the reason it has
+// to be one.
 //
 // ---------------------------------------------------------------------------
 // How the player gets asked, given that enterBattlefield is synchronous
@@ -155,3 +162,54 @@ export const withAsEntersChoice = (card, kind, answer) => {
 /** What a permanent chose as it entered, if anything. */
 export const chosenValueOf = (card) =>
   card?.chosenType || card?.chosenColor || card?.chosenMode || null;
+
+// ---------------------------------------------------------------------------
+// A BATCH of choices through ONE slot (0.9.2)
+// ---------------------------------------------------------------------------
+//
+// "Create two tokens that are copies of Roaming Throne" is ONE mint and TWO
+// CR 614.12 choices, and `pendingAsEntersChoice` is a single slot on state.
+// The 0.6.0 E8c lesson is exactly this shape: two stacked questions in one
+// slot silently overwrote each other and one was never asked. So the slot
+// grows a queue — and grows it the way requests.js stamps a walk's
+// continuation, only when there IS a remainder:
+//
+//   * one choice  → the request object this slot has always held, byte for
+//     byte, with no `rest` field. Every pin, `pendingDecisionOf`,
+//     `isSafeToSave`, `dropRequestsFor` and the modal read it unchanged.
+//   * N choices   → the same head, plus `rest: [choice, …]` in the order they
+//     entered. The component answers the head and puts `rest[0]` in its place
+//     (`nextAsEntersChoice`), so the last one asked is the last one answered
+//     and none is dropped.
+//
+// A choice arriving while one is already open JOINS the queue rather than
+// replacing it — that is the overwrite this pair exists to make impossible.
+
+const flatten = (request) => {
+  if (!request || typeof request !== 'object') return [];
+  const rest = Array.isArray(request.rest) ? request.rest : [];
+  const head = { ...request };
+  delete head.rest;
+  return [head, ...rest.flatMap(r => flatten(r))];
+};
+
+const relink = (queue) => {
+  if (queue.length === 0) return null;
+  const [head, ...rest] = queue;
+  return rest.length > 0 ? { ...head, rest } : head;
+};
+
+/**
+ * Park `choices` in `pendingAsEntersChoice`, keeping whatever is already
+ * open. Returns the same state reference when there is nothing to park.
+ */
+export const queueAsEntersChoices = (state, choices = []) => {
+  const list = (Array.isArray(choices) ? choices : [choices]).filter(Boolean);
+  if (list.length === 0) return state;
+  const queued = [...flatten(state?.pendingAsEntersChoice), ...list.flatMap(c => flatten(c))];
+  return { ...state, pendingAsEntersChoice: relink(queued) };
+};
+
+/** The slot once its head has been answered: `rest[0]` in its place, or null. */
+export const nextAsEntersChoice = (request) =>
+  relink(flatten(request).slice(1));

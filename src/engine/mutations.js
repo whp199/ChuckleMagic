@@ -51,7 +51,7 @@ import { collectReplacements, replaceMutation, replaceCounterAmount } from './re
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
-import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, COLORS, CARD_TYPES } from './asEnters';
+import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, queueAsEntersChoices, COLORS, CARD_TYPES } from './asEnters';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
 import { turnOrdinal, windowExpiry, endStepKeyOf } from './phases';
@@ -603,6 +603,255 @@ const addCounterToLast = (state, controller, instanceId, kind) => {
 const bestCloneTarget = (candidates) => [...candidates].sort((a, b) =>
   ((Number(b.power) || 0) + (b.cmc || 0)) - ((Number(a.power) || 0) + (a.cmc || 0)))[0];
 
+/**
+ * 0.9.2 — THE ENTRY STAMPING CHAIN. One function; both entry paths call it.
+ *
+ * THE PROJECT'S OWN RULE, and this is the evidence for it: a funnel must own
+ * its invariant, not delegate it to call sites. `enterBattlefield` was "THE
+ * single battlefield-entry path" in its own docstring and in name only —
+ * `CREATE_TOKEN` appended straight to the battlefield array — so every duty of
+ * entering was re-implemented inside the token block ONE AT A TIME, each after
+ * its own live bug report: `seedEnterCounters` (0.7.23 ZO), the `tokenEnters`
+ * event (0.6.2) and then the per-token `etb` (0.7.6 V4), the entry ordinal
+ * (0.8.5 S19), the delayed sacrifice stamp (0.8.4 S16). Four patches across
+ * four releases, and the fifth arrived from a real game on 0.9.1: two token
+ * copies of Roaming Throne were never asked to choose a creature type
+ * (CR 614.12) and were inert as Thrones for the rest of the game. Delegation
+ * does not hold. So the chain is written once, here, and a duty added to it is
+ * added to both paths forever.
+ *
+ * NOTHING IS OMITTED FOR A TOKEN, and no caller judges what applies: every
+ * helper below is its own discriminator. `withStartingLoyalty` returns the
+ * card untouched when there is no printed loyalty — a token has none unless it
+ * copied a planeswalker, and `tokenCopySpec` now carries `loyalty` when it
+ * did; `withFirstLoreCounter` when it is not a Saga; `seedEnterCountersX` and
+ * `diceEntrySeed` when the text prints no such clause; the CR 614.1c
+ * replacement pass when the board holds no replacement.
+ *
+ * The two things that genuinely DIFFER are the callers' and are stated at both
+ * call sites rather than silently dropped here:
+ *  · the ETB. `enterBattlefield` fires one `etb` for the card it inserted;
+ *    `CREATE_TOKEN` fires one `tokenEnters` per BATCH ("one or more tokens")
+ *    and one `etb` per TOKEN, under a nesting cap. This function fires none,
+ *    so neither path can fire twice.
+ *  · `freshOnEntry`. A card arriving from another zone is a new object and
+ *    must lose its previous life (CR 400.7); a token is minted new and has no
+ *    previous life to scrub. That scrub therefore stays in `enterBattlefield`,
+ *    above the shaping literal it belongs to.
+ *
+ * `card` is already SHAPED by its caller — counters/tapped/summoningSickness
+ * decided, `wasCast` stamped, `timesKicked` handed in for this entry only.
+ *
+ * Returns `{ card, logs, choice, entryOrdinal, rolled }`:
+ *   card         the stamped card, ready to push onto the battlefield
+ *   logs         this entry's lines, in the order they must appear
+ *   choice       a `pendingAsEntersChoice` for a human seat, else null. The
+ *                caller parks it with `queueAsEntersChoices`, which is what
+ *                lets a BATCH of choices survive a single slot
+ *   entryOrdinal the ordinal this card took (0.8.5 S19); the caller writes it
+ *                back to `state.entryOrdinal`, threading `ordinal` for a batch
+ *   rolled       how many dice the entry roll rolled, so the caller can emit
+ *                `diceRolled` once the permanent is actually on the battlefield
+ */
+export const stampEntering = (state, card, controller, {
+  // A FORCED answer to the as-enters choice: no prompt opens, and the answer
+  // is logged as the automatic stamp it is. The clone resume and the scenario
+  // loader supply one; a token mint never does.
+  asEntersAnswer = undefined,
+  // The running entry ordinal, for a BATCH: each token of one mint takes its
+  // own, in mint order, so the last minted is the newest. Defaults to the
+  // state's counter, which is the single-entry case.
+  ordinal = undefined
+} = {}) => {
+  const seat = asSeat(controller, 'ai');
+  const logs = [];
+  // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
+  // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
+  // replacement pass below still sees what it seeded.
+  let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
+    seedEnterCountersX(seedEnterCounters(card), state, controller)));
+  // The seeder has spent it; the permanent that stays on the battlefield must
+  // not carry it, or the next entry would seed a second helping.
+  if (cardToInsert.timesKicked !== undefined) {
+    cardToInsert = { ...cardToInsert };
+    delete cardToInsert.timesKicked;
+  }
+
+  // 0.7.19 — Neverwinter Hydra: "As this creature enters, roll X d6. It enters
+  // with a number of +1/+1 counters on it equal to the total of those results."
+  //
+  // A CR 614.1c entry replacement like seedEnterCounters right above, and it
+  // sits in the same chain for the same reason: the counters must exist before
+  // the replacement pass below, or a Doubling Season would not see them.
+  //
+  // X is the cast's X, which freshOnEntry deliberately preserves. X = 0 rolls
+  // NOTHING (CR: zero dice), seeds nothing and emits no event — an honest
+  // zero, not a refusal. A token copy has no X at all, so it is that honest
+  // zero (CR 707.2: a copy of a permanent copies no X), which is why this
+  // belongs in the shared chain rather than behind a "cards only" gate.
+  // `performRoll` is what makes a Barbarian Class on the same battlefield
+  // apply here too, which is the whole point of routing every roll site
+  // through one function.
+  const entrySeed = diceEntrySeed(cardToInsert);
+  let rolled = 0;
+  if (entrySeed) {
+    const count = entrySeed.countFrom === 'x'
+      ? Math.max(0, parseInt(cardToInsert.xValue, 10) || 0)
+      : entrySeed.countFrom;
+    const roll = performRoll(state, controller, entrySeed.sides, count);
+    rolled = roll.results.length;
+    logs.push(...rollLogLines(roll, {
+      controller, sides: entrySeed.sides, label: cardToInsert.name
+    }));
+    const total = roll.kept.reduce((n, v) => n + v, 0);
+    if (total > 0) {
+      const counters = { ...normalizeCounters(cardToInsert) };
+      counters['+1/+1'] = (counters['+1/+1'] || 0) + total;
+      cardToInsert = { ...cardToInsert, counters };
+    }
+    // States what the ROLL produced, not what finally lands: the CR 614.1c
+    // replacement pass a few lines below may double it, and it logs its own
+    // note when it does. A line that can be contradicted by the next one is
+    // worse than no line at all.
+    logs.push(`[Dice] "${cardToInsert.name}": the results total ${total} — that many +1/+1 counters as it enters.`);
+  }
+
+  // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
+  // ENTERS with (and a planeswalker's starting loyalty — the canonical
+  // Doubling Season ruling) are counters being PUT on it, but they are
+  // stamped on the card object above and never exist as an ADD_COUNTER
+  // mutation, so the layer in front of applyMutations' switch never saw
+  // them. Ask it directly, with the side given explicitly; the entering
+  // card itself is not yet in `state`, so its own text cannot replace its
+  // own entry, which is CR-correct.
+  //
+  // 0.9.2 — and a TOKEN entering with counters is the same ruling: a Scute
+  // Swarm copy or a Hydra token under a Doubling Season enters doubled. The
+  // token path never ran this pass, which is why it did not.
+  {
+    const enterReplacements = collectReplacements(state);
+    if (enterReplacements.length > 0) {
+      const seeded = normalizeCounters(cardToInsert);
+      const grown = { ...seeded };
+      const notes = [];
+      Object.keys(seeded).forEach(type => {
+        const res = replaceCounterAmount(state, controller, cardToInsert, type, seeded[type], enterReplacements);
+        grown[type] = res.amount;
+        notes.push(...res.notes);
+      });
+      if (notes.length > 0) {
+        cardToInsert = { ...cardToInsert, counters: grown };
+        logs.push(...notes);
+      }
+    }
+  }
+
+  // 0.7.9 X2 — a choice the engine cannot OFFER should be visible, not silent.
+  //
+  // Reported live: "Serra's Emissary did ETB with no option to pick what card
+  // type I and my creatures gain protection from." It is a real CR 614.12
+  // choice, and `asEntersChoice` serves exactly four domains — creature type,
+  // colour, card type and a named mode — so "choose a nonland card name"
+  // matches none and the whole block below is skipped. Corpus cards landing
+  // outside: Serra's Emissary (protection from a card type, unserved),
+  // Phyrexian Revoker (a nonland card name), Sewer Nemesis (a player).
+  //
+  // WHY A LOG LINE AND NOT THE CHOICE. Offering it would be worse. Serra's
+  // payoff is "protection from the chosen card type", and protection is
+  // implemented for COLOURS only: `protectionFrom` returns [] even with the
+  // type stamped, `hasKeyword(card,'protection')` is false because Scryfall
+  // gives the card keywords ["Flying"], and statics.js has no channel for
+  // granting protection to "creatures you control" at all. A modal that
+  // changes nothing is the rule-9 half-resolve this project fears most — and
+  // the coverage report scores an as-enters clause served on nothing more than
+  // `asEntersChoice() != null`, so shipping the prompt alone would BUY a
+  // coverage point for a field no code reads and hide the card from the
+  // roadmap that would remind anyone to finish it.
+  //
+  // So: claim nothing, and say so out loud. One line, no coverage movement.
+  const entersChoice = asEntersChoice(cardToInsert);
+  let choice = null;
+  if (!entersChoice && /\bas\s+(this|[^,.]{0,40})\s*\w*\s*enters[^.]*,\s*choose\b/i.test(cardToInsert.rulesText || '')) {
+    logs.push(`"${cardToInsert.name}" asks you to choose as it enters — the engine cannot make that choice yet, so it has no effect.`);
+  }
+  // 0.5.0 B2 / CR 614.12 — "As ~ enters, choose …" is a REPLACEMENT, applied
+  // as the permanent enters, so it is stamped BEFORE the card reaches the
+  // battlefield array. A trigger would use the stack and leave a window in
+  // which Cavern of Souls is in play with no chosen type; there is no such
+  // window here. Sits beside seedEnterCounters, which is CR 614.1c and has
+  // been doing exactly this since 0.2.x.
+  if (entersChoice) {
+    // CR 614.12 grants the choice on EVERY entry — a card returning from a
+    // blink or reanimation is a new object. (0.5.1 review: the old
+    // `!chosenValueOf` guard made the choice once per LIFETIME, silently
+    // keeping the stale answer and never reopening the prompt.) The
+    // previous life's answer survives only as the DEFAULT for the fresh
+    // choice, so the player's prompt reopens pre-filled with what they
+    // picked last time rather than the engine's guess.
+    const previous = chosenValueOf(cardToInsert);
+    const fresh = { ...cardToInsert };
+    delete fresh.chosenType;
+    delete fresh.chosenColor;
+    delete fresh.chosenMode;               // 0.6.5 K2 — same per-ENTRY rule
+    const answer = asEntersAnswer || previous
+      || defaultAsEntersAnswer(state, controller, entersChoice);
+    cardToInsert = withAsEntersChoice(fresh, entersChoice.kind, answer);
+    // The player gets to change it. The card is already stamped, so the game
+    // is never in a state where the choice is missing — a default that can be
+    // corrected is a different thing from the engine quietly deciding.
+    // Asked of the SEAT the entry writes (see the clone gate in
+    // enterBattlefield), and ONLY of a human seat: `pendingAsEntersChoice` is
+    // the one member of PENDING_REQUEST_SLOTS with no entry in
+    // ANSWER_SLOT_ORDER, so parking it for an AI seat would stop the table
+    // (services/tableSeats.js states that invariant and pins it).
+    if (seatIsHuman(state, seat) && !asEntersAnswer) {
+      choice = {
+        cardId: cardToInsert.instanceId,
+        cardName: cardToInsert.name,
+        kind: entersChoice.kind,
+        chosen: answer,
+        // 0.9.2 — the seat whose battlefield the answer is written back to.
+        // The slot's addressee spec has read `controller` first since wave 1;
+        // it was simply never stamped, and the component's handler hardcoded
+        // `playerBattlefield`.
+        controller: seat,
+        options: entersChoice.kind === 'creatureType'
+          ? creatureTypeOptions(state, controller)
+          // 0.6.5 K2 — a named mode's options come off the card itself.
+          : entersChoice.kind === 'mode'
+            ? entersChoice.options
+            // 0.8.4 S16 — a card type (Reflections of Littjara).
+            : entersChoice.kind === 'cardType'
+              ? CARD_TYPES
+              : COLORS
+      };
+    } else {
+      // 0.9.2 — SAY WHAT WAS CHOSEN, for every seat. An answer stamped by
+      // `defaultAsEntersAnswer` logged nothing, so the reported game's log had
+      // zero `[As enters]` lines against seven token mints and two Roaming
+      // Throne casts, and read as "no trigger at all for either side" when the
+      // opponent's Throne had in fact chosen. Which type an opponent's Throne
+      // named is exactly the fact a player needs to know which triggers
+      // double. The human's own line (`[As enters] "X": Elf.`, Tabletop's
+      // handler) keeps its wording; this is its automatic sibling and names
+      // the seat, because in a pod there are three of them.
+      logs.push(`[As enters] "${cardToInsert.name}": ${answer} — ${labelFor(seat)} chooses.`);
+    }
+  }
+
+  // 0.8.5 S19 — the ENTRY ORDINAL, the legend rule's own ordering field
+  // (CR 704.5j's last tie-break keeps the newest duplicate). Battlefield
+  // ARRAY ORDER is presentation-only — services/reorderBattlefield.js states
+  // the invariant and names this rule as the one that must carry its own
+  // field — so "which entered last" is stamped on the object from a counter
+  // the state carries, never read off an index a cosmetic drag can change.
+  // Stamped fresh on every entry (a returning card is a new object).
+  const enteredAt = (ordinal !== undefined ? ordinal : (state.entryOrdinal || 0)) + 1;
+  cardToInsert = { ...cardToInsert, enteredAt };
+
+  return { card: cardToInsert, logs, choice, entryOrdinal: enteredAt, rolled };
+};
+
 export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
   // The seat whose zones this entry writes; the bias is the zone helper's.
   const seat = asSeat(controller, 'ai');
@@ -682,186 +931,38 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // not, and the stamp is written fresh on every entry so nothing earlier
   // can leak through. "When The One Ring enters, if you cast it" reads it.
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry };
-  // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
-  // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
-  // replacement pass below still sees what it seeded.
-  let cardToInsert = withFirstLoreCounter(withStartingLoyalty(seedEnterCountersX(seedEnterCounters({
+  // 0.9.2 — THE ONE CHAIN (see `stampEntering` above). Everything from the
+  // counter seeds through the CR 614.1c replacement pass, the as-enters choice
+  // and the entry ordinal is stated there, once, and the token minter calls
+  // exactly the same function. What stays here is what genuinely belongs to a
+  // CARD arriving from another zone: the shaping literal (this entry's tapped/
+  // sickness overrides, the kicker count handed to the seeder for this entry
+  // only) and, above it, freshOnEntry's CR 400.7 scrub.
+  const stamped = stampEntering(state, {
     ...arriving,
-    // 0.7.19 — handed to the seeder for this entry only, then dropped below.
+    // 0.7.19 — handed to the seeder for this entry only, then dropped inside.
     ...(timesKicked !== undefined ? { timesKicked } : {}),
     counters: normalizeCounters(arriving),
     tapped: overrides.tapped !== undefined ? overrides.tapped : false,
     summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
-  }), state, controller)));
-  // The seeder has spent it; the permanent that stays on the battlefield must
-  // not carry it, or the next entry would seed a second helping.
-  if (cardToInsert.timesKicked !== undefined) {
-    cardToInsert = { ...cardToInsert };
-    delete cardToInsert.timesKicked;
-  }
-
-  // 0.7.19 — Neverwinter Hydra: "As this creature enters, roll X d6. It enters
-  // with a number of +1/+1 counters on it equal to the total of those results."
-  //
-  // A CR 614.1c entry replacement like seedEnterCounters right above, and it
-  // sits in the same chain for the same reason: the counters must exist before
-  // the replacement pass below, or a Doubling Season would not see them.
-  //
-  // X is the cast's X, which freshOnEntry deliberately preserves. X = 0 rolls
-  // NOTHING (CR: zero dice), seeds nothing and emits no event — an honest
-  // zero, not a refusal. `performRoll` is what makes a Barbarian Class on the
-  // same battlefield apply here too, which is the whole point of routing every
-  // roll site through one function.
-  const entrySeed = diceEntrySeed(cardToInsert);
-  const entryRollLogs = [];
-  let entryRolled = 0;
-  if (entrySeed) {
-    const count = entrySeed.countFrom === 'x'
-      ? Math.max(0, parseInt(cardToInsert.xValue, 10) || 0)
-      : entrySeed.countFrom;
-    const roll = performRoll(state, controller, entrySeed.sides, count);
-    entryRolled = roll.results.length;
-    entryRollLogs.push(...rollLogLines(roll, {
-      controller, sides: entrySeed.sides, label: cardToInsert.name
-    }));
-    const total = roll.kept.reduce((n, v) => n + v, 0);
-    if (total > 0) {
-      const counters = { ...normalizeCounters(cardToInsert) };
-      counters['+1/+1'] = (counters['+1/+1'] || 0) + total;
-      cardToInsert = { ...cardToInsert, counters };
-    }
-    // States what the ROLL produced, not what finally lands: the CR 614.1c
-    // replacement pass a few lines below may double it, and it logs its own
-    // note when it does. A line that can be contradicted by the next one is
-    // worse than no line at all.
-    entryRollLogs.push(`[Dice] "${cardToInsert.name}": the results total ${total} — that many +1/+1 counters as it enters.`);
-  }
-
-  // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
-  // ENTERS with (and a planeswalker's starting loyalty — the canonical
-  // Doubling Season ruling) are counters being PUT on it, but they are
-  // stamped on the card object above and never exist as an ADD_COUNTER
-  // mutation, so the layer in front of applyMutations' switch never saw
-  // them. Ask it directly, with the side given explicitly; the entering
-  // card itself is not yet in `state`, so its own text cannot replace its
-  // own entry, which is CR-correct.
-  const enterReplacementNotes = [];
-  {
-    const enterReplacements = collectReplacements(state);
-    if (enterReplacements.length > 0) {
-      const seeded = normalizeCounters(cardToInsert);
-      const grown = { ...seeded };
-      Object.keys(seeded).forEach(type => {
-        const res = replaceCounterAmount(state, controller, cardToInsert, type, seeded[type], enterReplacements);
-        grown[type] = res.amount;
-        enterReplacementNotes.push(...res.notes);
-      });
-      if (enterReplacementNotes.length > 0) {
-        cardToInsert = { ...cardToInsert, counters: grown };
-      }
-    }
-  }
-
-  // 0.5.0 B2 / CR 614.12 — "As ~ enters, choose …" is a REPLACEMENT, applied
-  // as the permanent enters, so it is stamped BEFORE the card reaches the
-  // battlefield array. A trigger would use the stack and leave a window in
-  // which Cavern of Souls is in play with no chosen type; there is no such
-  // window here. Sits beside seedEnterCounters, which is CR 614.1c and has
-  // been doing exactly this since 0.2.x.
-  const entersChoice = asEntersChoice(cardToInsert);
-  let pendingChoice = null;
-  let unservedChoiceNote = null;
-  // 0.7.9 X2 — a choice the engine cannot OFFER should be visible, not silent.
-  //
-  // Reported live: "Serra's Emissary did ETB with no option to pick what card
-  // type I and my creatures gain protection from." It is a real CR 614.12
-  // choice, and `asEntersChoice` serves exactly three domains — creature type,
-  // colour, and a named mode — so "choose a card type" matches none and the
-  // whole block below is skipped. Three corpus cards land outside: Serra's
-  // Emissary (a card type), Phyrexian Revoker (a nonland card name), Sewer
-  // Nemesis (a player).
-  //
-  // WHY A LOG LINE AND NOT THE CHOICE. Offering it would be worse. Serra's
-  // payoff is "protection from the chosen card type", and protection is
-  // implemented for COLOURS only: `protectionFrom` returns [] even with the
-  // type stamped, `hasKeyword(card,'protection')` is false because Scryfall
-  // gives the card keywords ["Flying"], and statics.js has no channel for
-  // granting protection to "creatures you control" at all. A modal that
-  // changes nothing is the rule-9 half-resolve this project fears most — and
-  // the coverage report scores an as-enters clause served on nothing more than
-  // `asEntersChoice() != null`, so shipping the prompt alone would BUY a
-  // coverage point for a field no code reads and hide the card from the
-  // roadmap that would remind anyone to finish it.
-  //
-  // So: claim nothing, and say so out loud. One line, no coverage movement.
-  if (!entersChoice && /\bas\s+(this|[^,.]{0,40})\s*\w*\s*enters[^.]*,\s*choose\b/i.test(cardToInsert.rulesText || '')) {
-    unservedChoiceNote = `"${cardToInsert.name}" asks you to choose as it enters — the engine cannot make that choice yet, so it has no effect.`;
-  }
-  if (entersChoice) {
-    // CR 614.12 grants the choice on EVERY entry — a card returning from a
-    // blink or reanimation is a new object. (0.5.1 review: the old
-    // `!chosenValueOf` guard made the choice once per LIFETIME, silently
-    // keeping the stale answer and never reopening the prompt.) The
-    // previous life's answer survives only as the DEFAULT for the fresh
-    // choice, so the player's prompt reopens pre-filled with what they
-    // picked last time rather than the engine's guess.
-    const previous = chosenValueOf(cardToInsert);
-    const fresh = { ...cardToInsert };
-    delete fresh.chosenType;
-    delete fresh.chosenColor;
-    delete fresh.chosenMode;               // 0.6.5 K2 — same per-ENTRY rule
-    const answer = overrides.asEntersAnswer || previous
-      || defaultAsEntersAnswer(state, controller, entersChoice);
-    cardToInsert = withAsEntersChoice(fresh, entersChoice.kind, answer);
-    // The player gets to change it. The card is already stamped, so the game
-    // is never in a state where the choice is missing — a default that can be
-    // corrected is a different thing from the engine quietly deciding.
-    // Asked of the SEAT the entry writes (see the clone gate above).
-    if (seatIsHuman(state, seat) && !overrides.asEntersAnswer) {
-      pendingChoice = {
-        cardId: cardToInsert.instanceId,
-        cardName: cardToInsert.name,
-        kind: entersChoice.kind,
-        chosen: answer,
-        options: entersChoice.kind === 'creatureType'
-          ? creatureTypeOptions(state, controller)
-          // 0.6.5 K2 — a named mode's options come off the card itself.
-          : entersChoice.kind === 'mode'
-            ? entersChoice.options
-            // 0.8.4 S16 — a card type (Reflections of Littjara).
-            : entersChoice.kind === 'cardType'
-              ? CARD_TYPES
-              : COLORS
-      };
-    }
-  }
-
-  // 0.8.5 S19 — the ENTRY ORDINAL, the legend rule's own ordering field
-  // (CR 704.5j's last tie-break keeps the newest duplicate). Battlefield
-  // ARRAY ORDER is presentation-only — services/reorderBattlefield.js states
-  // the invariant and names this rule as the one that must carry its own
-  // field — so "which entered last" is stamped on the object from a counter
-  // the state carries, never read off an index a cosmetic drag can change.
-  // Stamped fresh on every entry (a returning card is a new object).
-  const enteredAt = (state.entryOrdinal || 0) + 1;
-  cardToInsert = { ...cardToInsert, enteredAt };
+  }, controller, { asEntersAnswer: overrides.asEntersAnswer });
+  let cardToInsert = stamped.card;
+  const entryRolled = stamped.rolled;
   let updated = {
     ...state,
-    entryOrdinal: enteredAt,
+    entryOrdinal: stamped.entryOrdinal,
     [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
   };
-  if (pendingChoice) updated.pendingAsEntersChoice = pendingChoice;
+  // 0.9.2 — JOINS whatever is already open rather than replacing it (the
+  // 0.6.0 E8c overwrite); `queueAsEntersChoices` documents the queue shape.
+  if (stamped.choice) updated = queueAsEntersChoices(updated, [stamped.choice]);
   // The roll's numbers go in FIRST, before the counters they produced are
   // reported anywhere: a result the player cannot check is the one thing this
-  // engine's dice rules refuse to allow.
-  if (entryRollLogs.length > 0) {
-    updated.logHistory = [...(updated.logHistory || []), ...entryRollLogs];
-  }
-  if (enterReplacementNotes.length > 0) {
-    updated.logHistory = [...(updated.logHistory || []), ...enterReplacementNotes];
-  }
-  if (unservedChoiceNote) {
-    updated.logHistory = [...(updated.logHistory || []), unservedChoiceNote];
+  // engine's dice rules refuse to allow. `stampEntering` returns them in that
+  // order, with the CR 614.1c replacement notes and the unserved-choice line
+  // behind them, exactly as this block appended them.
+  if (stamped.logs.length > 0) {
+    updated.logHistory = [...(updated.logHistory || []), ...stamped.logs];
   }
 
   // 0.7.12 Z7 — a NON-LAND permanent that says it enters tapped.
@@ -1341,6 +1442,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 // exact-name token fetch when this arrives empty.
                 imageUrl: mut.imageUrl || '',
                 rulesText: rulesText || `${power || 1}/${toughness || 1} token creature.`,
+                // 0.9.2 — a token copy of a PLANESWALKER carries its printed
+                // loyalty (tokenCopySpec supplies it); `withStartingLoyalty` in
+                // the shared entry chain turns it into counters. Absent for
+                // every other mint, which is what makes that helper a no-op
+                // there rather than a caller's decision.
+                ...(mut.loyalty !== undefined && mut.loyalty !== null ? { loyalty: mut.loyalty } : {}),
                 tapped: !!mut.tapped,
                 counters: 0,
                 summoningSickness: true,
@@ -1351,10 +1458,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
           // 0.7.23 ZO — a token COPY enters with what its text says it enters
           // with (CR 614.1c): four Esix copies of Deep Forest Hermit arrived
-          // with no time counters and would never have vanished. The seeder is
-          // the same one a cast permanent goes through in enterBattlefield;
-          // seeded in place so every later read of `newTokens` sees it.
-          newTokens.forEach((tok, i) => { newTokens[i] = seedEnterCounters(tok); });
+          // with no time counters and would never have vanished.
+          //
+          // 0.9.2 — that seeder was ONE duty of entering, re-implemented here;
+          // the whole chain now runs below, through `stampEntering`, the same
+          // function `enterBattlefield` calls. Seeded there rather than here
+          // so nothing can be added to one path and not the other again.
           // 0.8.4 S16 — a token AURA enters attached: a copy of an Aura spell
           // resolving (CR 111.13, 303.4) names its host or its player on the
           // mint. Honoured only for an Aura, and only for a host on a
@@ -1388,16 +1497,53 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const after = endStepKeyOf(updated, destController);
             newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, atNextEndStep: { action: mut.atNextEndStep, after } }; });
           }
-          // 0.8.5 S19 — the entry ordinal (see enterBattlefield): each token
-          // of one mint takes its own, in mint order, so the last minted is
-          // the newest — the one the legend rule keeps when nothing else
-          // tells two copies apart.
+          // 0.9.2 — THE ENTRY FUNNEL, once per token, and the reason this
+          // block stopped growing a duty per release: `stampEntering` is the
+          // one chain, and `enterBattlefield` calls the same function on the
+          // same line. It brings with it everything the token path never had
+          // — the CR 614.12 as-enters choice (reported live: two token copies
+          // of Roaming Throne were never asked to name a creature type), a
+          // planeswalker copy's starting loyalty, a Saga copy's first lore
+          // counter, seedEnterCountersX, the entry roll, and the CR 614.1c
+          // replacement pass that lets a Doubling Season double the counters a
+          // token enters with — as well as seedEnterCounters (0.7.23 ZO) and
+          // the entry ordinal (0.8.5 S19) it used to state for itself.
+          //
+          // Per TOKEN, threading the ordinal: each token of one mint takes its
+          // own, in mint order, so the last minted is the newest — the one the
+          // legend rule keeps when nothing else tells two copies apart. Every
+          // token reads the SAME pre-mint board (they enter simultaneously),
+          // which is what `enterBattlefield` does for a single entry.
+          //
+          // The two duties this function deliberately does NOT do are this
+          // block's own and are right below: the batch's `tokenEnters` event
+          // and each token's `etb`. A token's etb must fire exactly once and
+          // it fires there.
+          const entryChoices = [];
+          // Held back until AFTER the mint's own line: "[As enters] …" reads as
+          // a note on a creation the player has just been told about, and a
+          // line that explains something not yet announced reads backwards.
+          const entryLogs = [];
+          let entryRolledForTokens = 0;
           {
             let ordinal = updated.entryOrdinal || 0;
-            newTokens.forEach((tok, i) => { ordinal += 1; newTokens[i] = { ...tok, enteredAt: ordinal }; });
+            newTokens.forEach((tok, i) => {
+              const stamped = stampEntering(updated, tok, destController, { ordinal });
+              newTokens[i] = stamped.card;
+              ordinal = stamped.entryOrdinal;
+              entryRolledForTokens += stamped.rolled;
+              entryLogs.push(...stamped.logs);
+              if (stamped.choice) entryChoices.push(stamped.choice);
+            });
             updated.entryOrdinal = ordinal;
           }
           updated[fieldKey] = [...(updated[fieldKey] || []), ...newTokens];
+          // 0.9.2 — a BATCH of choices through a single slot. Two token copies
+          // of Roaming Throne are two questions and `pendingAsEntersChoice`
+          // holds one; `queueAsEntersChoices` keeps the head's shape and hangs
+          // the remainder off it, so neither is dropped (the 0.6.0 E8c lesson:
+          // two stacked triggers in one slot silently overwrote each other).
+          if (entryChoices.length > 0) updated = queueAsEntersChoices(updated, entryChoices);
           // 0.8.4 S16 (verifier) — a mint stamped `notCreated` (CR 111.13: a
           // copy of a permanent spell becoming a token) was not created, so
           // "creates N token(s)" would misreport it; the fallback that stamps
@@ -1406,6 +1552,21 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`${labelFor(destController)} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.${
               mut.atNextEndStep === 'sacrifice' ? ' Sacrificed at the beginning of the next end step.'
                 : mut.atNextEndStep === 'exile' ? ' Exiled at the beginning of the next end step.' : ''}`);
+          }
+          if (entryLogs.length > 0) logs.push(...entryLogs);
+          // 0.9.2 — the entry roll is a ROLL, and "whenever you roll one or
+          // more dice" watches it (Barbarian Class, Vrondiss). Emitted after
+          // the tokens are on the battlefield, the ordering enterBattlefield
+          // keeps, and ONCE for the batch. Zero dice emit nothing: no roll
+          // happened — which is every token copy of the one corpus card that
+          // prints an entry roll, since its count is an X a copy does not have.
+          if (entryRolledForTokens > 0) {
+            const currentLogs = logs.splice(0, logs.length);
+            const evD = emitEvent({ ...updated, logHistory: currentLogs },
+              { type: 'diceRolled', controller: destController }, ctx);
+            updated = evD.state;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
           }
           // 0.6.2 audit — "whenever one or more TOKENS you control enter"
           // (Marneus Calgar). Tokens never went through enterBattlefield, so

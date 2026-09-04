@@ -34,6 +34,7 @@ import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFo
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
 import { tokenCopySpec } from '../engine/tokens';
+import { nextAsEntersChoice } from '../engine/asEnters';
 import AttackTargetModal from './AttackTargetModal';
 import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '../engine/targeting';
 import { ownerOf } from '../engine/ownership';
@@ -538,11 +539,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // field a creature type does: "the chosen type" is one phrase.
       const key = ({ creatureType: 'chosenType', cardType: 'chosenType', mode: 'chosenMode' })[req.kind] || 'chosenColor';
       const changed = answer && answer !== req.chosen;
+      // 0.9.2 — the seat whose battlefield the answer lands on. The slot has
+      // always been the human chair's and that chair is `player`, so this is
+      // `playerBattlefield` exactly as it was; the request now STATES the seat
+      // (the slot's addressee spec has read `controller` first since wave 1)
+      // rather than the handler assuming it, and a saved game from before the
+      // stamp reads the same default.
+      const fieldKey = zoneKey(asSeat(req.controller, 'player'), 'Battlefield');
+      // 0.9.2 — a BATCH: "create two tokens that are copies of Roaming Throne"
+      // is two CR 614.12 choices through one slot. The remainder rides on the
+      // answered request as `rest`; `nextAsEntersChoice` promotes its head, so
+      // the modal reopens for the second token instead of the question being
+      // dropped. `null` when there is no remainder — the shape this line has
+      // always written.
       return {
         ...prev,
-        playerBattlefield: (prev.playerBattlefield || []).map(c =>
+        [fieldKey]: (prev[fieldKey] || []).map(c =>
           c.instanceId === req.cardId ? { ...c, [key]: answer || req.chosen } : c),
-        pendingAsEntersChoice: null,
+        pendingAsEntersChoice: nextAsEntersChoice(req),
         logHistory: [...prev.logHistory,
           `[As enters] "${req.cardName}": ${answer || req.chosen}${changed ? '' : ' (kept)'}.`]
       };
@@ -9987,12 +10001,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           gating the game behind a bespoke one. */}
       {gameState?.pendingAsEntersChoice && (
         <ModalChoiceModal
+          /* 0.9.2 — keyed on the permanent being asked about, so a BATCH (two
+             token copies of one mint) remounts the modal for the second: the
+             component keeps its selection in local state, and without this the
+             next question would open with the previous answer highlighted. */
+          key={gameState.pendingAsEntersChoice.cardId}
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
             gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'choose a creature type'
               : gameState.pendingAsEntersChoice.kind === 'cardType' ? 'choose a card type'
                 : gameState.pendingAsEntersChoice.kind === 'mode' ? 'choose a mode'
-                  : 'choose a color'}`}
+                  : 'choose a color'}${
+            /* Only when there IS a remainder — one choice reads exactly as it
+               always has. */
+            (gameState.pendingAsEntersChoice.rest || []).length > 0
+              ? ` (${(gameState.pendingAsEntersChoice.rest || []).length} more to choose)` : ''}`}
           modes={gameState.pendingAsEntersChoice.options}
           min={1}
           max={1}
