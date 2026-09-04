@@ -200,14 +200,43 @@ export const turnSeatOf = (state) => {
  * button instead of the timer. At two seats: the one other seat when the
  * active seat's creatures attack, as before.
  */
+const attackedSeatsOf = (state) => {
+  const attackerSeat = state?.activePlayer || null;
+  return apnapOrder(state).filter(s => s !== attackerSeat && attackersAimedAt(state, s).length > 0);
+};
+
 export const blockWindowOf = (state) => {
   const attackerSeat = state?.activePlayer || null;
-  const attacked = apnapOrder(state).filter(s => s !== attackerSeat && attackersAimedAt(state, s).length > 0);
+  const attacked = attackedSeatsOf(state);
   const declaredBy = state?.blocksDeclaredBy || {};
   const pendingSeat = state?.blocksDeclared ? null : (attacked.find(s => !declaredBy[s]) || null);
   const humanInvolved = [attackerSeat, ...attacked]
     .some(s => !!s && seatIsHuman(state, s) && !isEliminated(state, s));
   return { attackerSeat, attacked, pendingSeat, humanInvolved };
+};
+
+/**
+ * CR 509.1a / 101.4b (§6.3, §0.4 R16) — `blockWindowOf`'s DUAL: one seat's
+ * declaration recorded, and the aggregate recomputed from it. Returns the
+ * two fields to spread onto the state, never the whole state, so the two
+ * writers can put their own log line beside it:
+ *
+ *   · an AI seat, from `handleAiDeclareBlockers` on that seat's view (the
+ *     seat is `ai` in there; the transposition carries the key back);
+ *   · the HUMAN seat, from the "Confirm Blocks" press — the half of §6.3
+ *     that the first cut of 4A left unwritten, which parked `pendingSeat`
+ *     on the human's own seat forever and disabled the only button that
+ *     advances a pod's combat.
+ *
+ * `blocksDeclared` is true when EVERY attacked seat is in the map, which at
+ * two seats is the single flag the single exit has always written: with
+ * `attacked === ['ai']`, `recordBlocksDeclared(state, 'ai')` is exactly
+ * `{ blocksDeclared: true, blocksDeclaredBy: { ai: true } }`.
+ */
+export const recordBlocksDeclared = (state, seat) => {
+  const blocksDeclaredBy = { ...(state?.blocksDeclaredBy || {}), [seat]: true };
+  const blocksDeclared = attackedSeatsOf(state).every(s => !!blocksDeclaredBy[s]);
+  return { blocksDeclared, blocksDeclaredBy };
 };
 
 // ─── The mulligan (§5, CR 103.5; §0.4 R11) ─────────────────────────────────

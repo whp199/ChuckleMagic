@@ -39,7 +39,7 @@ import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '..
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
 import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
-import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, apnapOrder, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent } from '../engine/seats';
+import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
 // 4A (§0.4 M20) — `dropRequestsFor` is how the ONE closer drops the
@@ -64,7 +64,7 @@ import { viewFor, fromView, swapLogLine } from '../engine/mirror';
 // auto-answer's addressee), pinned on applied state by their own tests.
 import {
   tableSpeedOf, delayForSpeed, hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
-  passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf,
+  passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, recordBlocksDeclared,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
   tagQueue, untagAction, queueSeatOf, queueForSeat, adoptUntagged, parkedQueue,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
@@ -1279,8 +1279,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // helper, so the combat HUD, the block refusal and the standings all say
   // the same thing; and it asks `seatIsHuman`, not "is the id 'player'", so
   // the 0.8.0 harness (an AI in the human's chair) reads as a persona.
-  const seatShort = (seat) => (seatIsHuman(gameStateRef.current || gameState, seat)
-    ? 'you' : getOpponent(personaFor(seat)).short);
+  // Wave-4 fix pass (architecture rule 11) — the state-taking form, so a
+  // handler naming a seat from INSIDE a `setGameState` updater reads `prev`
+  // rather than `gameStateRef.current`, which lags a `setGameState` made in
+  // the same tick. `seatShort` is the render/handler-scope convenience.
+  const seatShortIn = (state, seat) => (seatIsHuman(state, seat)
+    ? 'you' : getOpponent(seatPersonaId(state, seat) || aiPersonality).short);
+  const seatShort = (seat) => seatShortIn(gameStateRef.current || gameState, seat);
   const seatPossessive = (seat) => (seatIsHuman(gameStateRef.current || gameState, seat)
     ? 'Your' : `${getOpponent(personaFor(seat)).short}'s`);
   // The write: the updater runs on the seat's view and the result is
@@ -6963,6 +6968,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   const handleBlockAttacker = (blockerId, attackerId) => {
     recordHistory();
+    // Wave-4 fix pass — the refusal is COMPUTED inside the updater (against
+    // the freshest `prev`) and TOASTED outside it: StrictMode double-invokes
+    // updaters in development, so a toast fired in there shows twice in the
+    // build the drivers verify. The log line does not double — the updater is
+    // pure with respect to `prev`, and React keeps one result.
+    let refusal = null;
     setGameState(prev => {
       // 4A — both cards through `findPermanent` rather than "is it on the
       // player's field, then the other one is on the AI's": at a pod the
@@ -6983,12 +6994,31 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // aimed at Liliana looks exactly like the swing aimed at you.
       const aimedAt = defenderOf(prev, attacker, attackerAt.seat);
       if (aimedAt !== blockerAt.seat) {
-        const reason = `"${attacker.name}" is attacking ${seatShort(aimedAt)}, not ${seatShort(blockerAt.seat)}.`;
-        toast(reason, 'error');
+        refusal = `"${attacker.name}" is attacking ${seatShortIn(prev, aimedAt)}, not ${seatShortIn(prev, blockerAt.seat)}.`;
         return {
           ...prev,
-          logHistory: [...prev.logHistory, `Combat: illegal block refused — ${reason}`]
+          logHistory: [...prev.logHistory, `Combat: illegal block refused — ${refusal}`]
         };
+      }
+
+      // CR 101.4b (§6.3, §0.4 R16) — and only IN ITS OWN WINDOW. Several
+      // defenders declare in APNAP order and a later one is entitled to see
+      // the earlier declarations, so a seat whose window has not opened yet
+      // may not assign. A pod-only refusal: at two seats there is one window
+      // and `pendingSeat` is the blocker's own seat throughout it, so this
+      // cannot fire — the two-seat click path is untouched. Blocks are still
+      // editable after the window closes (`pendingSeat` null), which is what
+      // two seats have always allowed.
+      if (liveSeats(prev).length > 2) {
+        const win = blockWindowOf(prev);
+        if (win.pendingSeat && win.pendingSeat !== blockerAt.seat) {
+          const who = seatShortIn(prev, win.pendingSeat);
+          refusal = `Blocks are declared in turn — ${who === 'you' ? 'you have' : `${who} has`} not declared yet.`;
+          return {
+            ...prev,
+            logHistory: [...prev.logHistory, `Combat: block refused out of turn — ${refusal}`]
+          };
+        }
       }
 
       // Refuse an illegal block HERE, where the player is making it — not
@@ -7039,6 +7069,32 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         [blockerFieldKey]: updatedBlockers,
         [attackerFieldKey]: updatedAttackers,
         logHistory: [...prev.logHistory, `Combat: "${blocker.name}" blocks "${attacker.name}"`]
+      };
+    });
+    if (refusal) toast(refusal, 'error');
+  };
+
+  /**
+   * The HUMAN's block window closes (§6.3, CR 509.1a / 101.4b, §0.4 R16).
+   *
+   * Wave-4 fix pass — the missing half of §6.3. An AI seat's declaration is
+   * stamped by `handleAiDeclareBlockers`; the human's was stamped by nothing
+   * at all, so in a pod where the human was one of the attacked seats
+   * `blockWindowOf(state).pendingSeat` named the human's own seat forever,
+   * the aggregate never flipped, and "Resolve Damage & Clash" — the only
+   * control that advances combat — stayed disabled. This is the press.
+   *
+   * Pod-only, like the button it sits behind: at two seats there is one
+   * window and pressing Resolve with nothing blocked is a legal "no blocks",
+   * which is what the scenarios and the drivers have always done.
+   */
+  const handleConfirmBlocks = (seat) => {
+    setGameState(prev => {
+      if (blockWindowOf(prev).pendingSeat !== seat) return prev;
+      return {
+        ...prev,
+        ...recordBlocksDeclared(prev, seat),
+        logHistory: [...prev.logHistory, `Combat: ${labelFor(seat)} has declared blockers.`]
       };
     });
   };
@@ -7157,11 +7213,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const attackerSeat = prev.activePlayer;
       const attackerKey = zoneKey(attackerSeat, 'Battlefield');
       const aimedAtMe = new Set(attackersAimedAt(prev, 'ai').map(c => c.instanceId));
-      const declaredBy = { ...(prev.blocksDeclaredBy || {}), ai: true };
-      const everyDeclared = apnapOrder(prev)
-        .filter(s => s !== attackerSeat && attackersAimedAt(prev, s).length > 0)
-        .every(s => !!declaredBy[s]);
-      const declared = { blocksDeclared: everyDeclared, blocksDeclaredBy: declaredBy };
+      // Wave-4 fix pass — the same pure dual the human's "Confirm Blocks"
+      // press uses (`recordBlocksDeclared`, services/tableSeats.js), so the
+      // two writers cannot drift; the numbers it returns here are exactly
+      // the ones this updater computed inline before.
+      const declared = recordBlocksDeclared(prev, 'ai');
       let updatedAiBattlefield = prev.aiBattlefield.map(c => ({ ...c }));
       let updatedPlayerBattlefield = (prev[attackerKey] || []).map(c => ({ ...c, blockedBy: c.blockedBy || [] }));
       const logs = [...prev.logHistory, "AI is declaring blockers..."];
@@ -7614,6 +7670,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // this attacking", and nothing here decides anything.
   const podTable = !!gameState && liveSeats(gameState).length > 2;
   const combatWindow = gameState ? blockWindowOf(gameState) : { attackerSeat: null, attacked: [], pendingSeat: null, humanInvolved: false };
+  // Wave-4 fix pass (§6.3, CR 509.1a / 101.4b) — which of the three things
+  // the combat button is right now. All three are null at two seats and in
+  // sandbox, where the button is what it has always been: "Resolve Damage &
+  // Clash", enabled, with no `disabled` attribute in the DOM.
+  //   · `blockConfirmSeat` — the HUMAN's window is the open one: the press
+  //     records its declaration and hands the window on.
+  //   · `blockWaitSeat`    — an AI seat's window is open: the phase effect
+  //     (or "AI Declare Blockers") answers it; the button waits.
+  const podBlockWindow = podTable && !sandboxMode && !!combatWindow.pendingSeat ? combatWindow.pendingSeat : null;
+  const blockConfirmSeat = podBlockWindow && seatIsHuman(gameState, podBlockWindow) ? podBlockWindow : null;
+  const blockWaitSeat = podBlockWindow && !blockConfirmSeat ? podBlockWindow : null;
   // §0.4 M21 — TODAY'S TEXT AT TWO SEATS, to the character; the defenders are
   // named only when a third seat makes "who is being attacked" a question.
   const combatBannerText = (() => {
@@ -8803,6 +8870,38 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         >
                           Clear Marks
                         </button>
+
+                        {/* §6.4, corrected in the wave-4 fix pass — the way
+                            OUT of "same target for the rest of this
+                            declaration". The modal's tick makes later Swords
+                            clicks take the remembered seat silently; the
+                            comment that promised a per-card chevron to
+                            re-open the modal described a control that was
+                            never built (the card art is 5A's file). This is
+                            the control: it drops the tick, so the next mark
+                            asks again, and it keeps the remembered defender
+                            for the compelled creatures CR 508.1d hands the
+                            declaration. Pod-only — at two seats the tick is
+                            never offered, so it never renders. */}
+                        {podTable && attackDefault?.sticky && (
+                          <button
+                            id="btn-attack-retarget"
+                            onClick={() => setAttackDefault(prev => (prev ? { ...prev, sticky: false } : prev))}
+                            title={`Marks are going at ${seatShort(attackDefault.defender)} — ask again for the next one.`}
+                            style={{
+                              background: 'rgba(255, 255, 255, 0.05)',
+                              border: '1px solid rgba(255, 255, 255, 0.1)',
+                              color: '#e2e8f0',
+                              borderRadius: '8px',
+                              padding: '6px 12px',
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Change Target
+                          </button>
+                        )}
                       </>
                     )
                   ) : (
@@ -8864,15 +8963,30 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {activePlayer === 'player' && (
+                  {(activePlayer === 'player' || !!blockWaitSeat) && (
                     <button
                       // 4A (§6.3, CR 509.1a) — the AI seat whose blocks
                       // window is open, in APNAP order (`blockWindowOf`);
                       // at two seats that is always `ai`, as before.
-                      onClick={() => handleAiDeclareBlockers({
-                        seat: (combatWindow.pendingSeat && seatIsAi(gameState, combatWindow.pendingSeat))
-                          ? combatWindow.pendingSeat : 'ai'
-                      })}
+                      //
+                      // Wave-4 fix pass — two corrections. (1) In a pod the
+                      // fallback is a NO-OP rather than a hard-coded `ai`:
+                      // pressing it once every attacked seat had declared
+                      // re-ran `ai`'s assignment outside its own window.
+                      // (2) It is also offered while an AI seat's window is
+                      // open on somebody ELSE's turn, so a human who is one
+                      // of the attacked seats has a manual way past a seat
+                      // whose automatic declaration has not fired. Neither
+                      // is visible at two seats: there the render condition
+                      // is `activePlayer === 'player'` exactly as before
+                      // (`blockWaitSeat` is null) and the seat is `ai`.
+                      onClick={() => {
+                        const seat = combatWindow.pendingSeat && seatIsAi(gameState, combatWindow.pendingSeat)
+                          ? combatWindow.pendingSeat
+                          : (podTable ? null : 'ai');
+                        if (seat) handleAiDeclareBlockers({ seat });
+                        else toast('No AI seat has blockers to declare right now.', 'info');
+                      }}
                       style={{
                         background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
                         border: 'none',
@@ -8895,18 +9009,27 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   )}
 
                   <button
-                    onClick={() => handleResolveCombatDamage()}
-                    // 4A (§6.3, CR 509.1a) — every ATTACKED seat declares in
-                    // its own window before damage; the button waits for the
-                    // last of them. Only in a pod: at two seats there is one
-                    // window and pressing Resolve with no blocks declared is
-                    // a legal "no blocks", which is what the drivers and the
-                    // scenarios have always done (`disabled={false}` emits no
-                    // attribute, so the two-seat DOM is unchanged).
-                    disabled={podTable && !!combatWindow.pendingSeat}
-                    title={podTable && combatWindow.pendingSeat
-                      ? `Waiting on ${seatShort(combatWindow.pendingSeat)} to declare blockers.`
-                      : undefined}
+                    // 4A (§6.3, CR 509.1a), corrected in the wave-4 fix pass
+                    // — every ATTACKED seat declares in its own window before
+                    // damage, and this is BOTH presses: while the human's own
+                    // window is the open one the button confirms its blocks
+                    // (the §6.3 writer that the first cut left out, without
+                    // which the button disabled itself against a flag only it
+                    // could set); once every attacked seat has declared it
+                    // resolves. Only in a pod: at two seats there is one
+                    // window, `blockConfirmSeat`/`blockWaitSeat` are null, the
+                    // label and the click are what they always were, and
+                    // `disabled={false}` emits no attribute, so the two-seat
+                    // DOM is unchanged.
+                    onClick={() => (blockConfirmSeat
+                      ? handleConfirmBlocks(blockConfirmSeat)
+                      : handleResolveCombatDamage())}
+                    disabled={!!blockWaitSeat}
+                    title={blockWaitSeat
+                      ? `Waiting on ${seatShort(blockWaitSeat)} to declare blockers.`
+                      : blockConfirmSeat
+                        ? 'Lock in your blocks so the rest of the table can declare.'
+                        : undefined}
                     style={{
                       background: 'linear-gradient(135deg, #10b981, #059669)',
                       border: 'none',
@@ -8924,7 +9047,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     }}
                   >
                     <Sparkles size={11} />
-                    Resolve Damage & Clash
+                    {blockConfirmSeat ? 'Confirm Blocks' : 'Resolve Damage & Clash'}
                   </button>
                 </div>
 
@@ -10467,6 +10590,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // 4A (§7) — how a standings row names its seat. Unused at two
           // seats, where the screen is the one it has always been.
           seatLabel={(seat) => (seatIsHuman(gameState, seat) ? 'You' : getOpponent(personaFor(seat)).short)}
+          // The chair the camera sits at, which decides the highlighted row
+          // and the Victory/Defeat key. It is `'player'` at every table size
+          // — the seat ids are fixed and the camera never moves — and is
+          // passed rather than left to the component's default so the screen
+          // does not carry a hard-coded seat id of its own.
+          mySeat="player"
         />
       )}
 

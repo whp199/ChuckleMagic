@@ -27,12 +27,14 @@ import { loyaltyOf } from '../engine/planeswalkers';
  * declaration" tick: the first pick of a combat sets the declaration's
  * default defender, and later Swords clicks take it silently (Tabletop keeps
  * the flag; this only draws it). The tick is hidden when there is nothing to
- * choose between.
+ * choose between, and Tabletop's "Change Target" button drops it again.
  *
  * AT TWO SEATS WITH NO WALKER Tabletop never opens this: one row is not a
  * question. With a walker it opens exactly as it always did — one opponent
- * row reading "The opponent", the walkers under it — which is what keeps the
- * 0.3.0 R5 flow and its `btn-attack-target-*` ids unchanged.
+ * row reading "The opponent", the walkers under it, the tick withheld — the
+ * 0.3.0 R5 flow, click for click. The one visible change there is the SEAT
+ * row's id: `btn-attack-target-player` became `btn-attack-target-<seat id>`
+ * (lines below say why), which nothing outside this file reads.
  */
 export default function AttackTargetModal({
   attackerName, rows = [], onChoose, onCancel, sticky = false, onSticky = null
@@ -109,9 +111,12 @@ export default function AttackTargetModal({
         </div>
 
         {/* §6.4 — the first pick of a combat is the declaration's default;
-            later Swords clicks apply it silently and the card's chevron
-            re-opens this for that one creature. Only worth offering when
-            there is more than one seat to choose between. */}
+            later Swords clicks apply it silently until "Change Target" in
+            the attackers panel drops the tick and this opens again. (§6.4
+            asks for a per-card chevron instead; the card art belongs to 5A,
+            so the escape is a panel button for now — recorded as a
+            deviation.) Only worth offering when there is more than one seat
+            to choose between. */}
         {rows.length > 1 && onSticky && (
           <label
             htmlFor="chk-attack-target-sticky"
