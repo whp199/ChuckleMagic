@@ -14,7 +14,7 @@
 // single inline exit wrote before the step.
 
 import { describe, it, expect } from 'vitest';
-import { blockWindowOf, recordBlocksDeclared } from '../tableSeats';
+import { blockWindowOf, classicBlockerSeat, recordBlocksDeclared } from '../tableSeats';
 
 const SEATS = ['player', 'ai', 'ai2', 'ai3'];
 const card = (seat, id, name, over = {}) => ({
@@ -145,5 +145,62 @@ describe('4A — the human declares blockers too (CR 509.1a / 101.4b, §0.4 R16)
     expect(blockWindowOf(quiet).attacked).toEqual([]);
     expect(blockWindowOf(quiet).pendingSeat).toBeNull();
     expect(recordBlocksDeclared(quiet, 'ai')).toEqual({ blocksDeclared: true, blocksDeclaredBy: { ai: true } });
+  });
+});
+
+// Round 3 of the fix pass (the adversarial verifier's problem 2) — THE
+// FALLBACK SEAT OF "AI DECLARE BLOCKERS".
+//
+// The button answers `blockWindowOf().pendingSeat` when a window is open and
+// falls back to the hard-coded `'ai'` otherwise, which is what that button
+// has meant at a two-seat table since 0.1. The guard on the fallback used to
+// be "are there more than two LIVE seats" — and a four-seat pod worn down to
+// two survivors satisfies it: the press then ran `handleAiDeclareBlockers`
+// on `'ai'` even when that seat had left the game, writing
+// `blocksDeclaredBy.ai` and an `AI is declaring blockers...` line for a seat
+// that is not at the table any more, where the intended no-op toast never
+// fired. The table's SIZE is the right question and it never shrinks.
+describe('the fallback seat of "AI Declare Blockers" (verifier problem 2)', () => {
+  it('TWO SEATS: it is `ai`, exactly as it has been since 0.1', () => {
+    expect(classicBlockerSeat(twoSeats())).toBe('ai');
+    // Mid-combat, no window open (the aggregate already set) — still `ai`:
+    // this is the press that has always re-run the opponent's assignment at
+    // a classic table, and nothing about that changes.
+    const declared = twoSeats({
+      playerBattlefield: [attacking(card('player', 'a1', 'Bear'))],
+      blocksDeclared: true, blocksDeclaredBy: { ai: true }
+    });
+    expect(blockWindowOf(declared).pendingSeat).toBeNull();
+    expect(classicBlockerSeat(declared)).toBe('ai');
+  });
+
+  it('FOUR SEATS: null, whether three are live or only two', () => {
+    expect(classicBlockerSeat(fourSeats())).toBeNull();
+    // THE BUG. Two of the four have left, so `liveSeats(...).length > 2` is
+    // false and the old guard called this a two-seat table again.
+    const worn = eliminate(eliminate(fourSeats(), 'ai2'), 'ai3');
+    expect(worn.turnOrder).toHaveLength(4);
+    expect(classicBlockerSeat(worn)).toBeNull();
+  });
+
+  it('FOUR SEATS: null even when `ai` itself is the seat that left', () => {
+    // The verifier's drive: `ai` and `ai2` eliminated, the human active. The
+    // old guard returned `'ai'` — a departed seat — from this state.
+    const worn = eliminate(eliminate(fourSeats(), 'ai'), 'ai2');
+    expect(classicBlockerSeat(worn)).toBeNull();
+  });
+
+  it('TWO SEATS with `ai` gone: null, never a departed seat', () => {
+    // Unreachable while the game plays on (at two seats a departure IS the
+    // game ending), but the predicate says the true thing anyway rather than
+    // relying on a caller's timing.
+    expect(classicBlockerSeat(eliminate(twoSeats(), 'ai'))).toBeNull();
+  });
+
+  it('a human in the `ai` chair, and a missing state: null', () => {
+    const hotSeat = twoSeats();
+    expect(classicBlockerSeat({ ...hotSeat, seats: { ...hotSeat.seats, ai: { kind: 'human', personaId: null } } })).toBeNull();
+    expect(classicBlockerSeat(null)).toBeNull();
+    expect(classicBlockerSeat(undefined)).toBeNull();
   });
 });

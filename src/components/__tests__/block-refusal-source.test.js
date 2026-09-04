@@ -101,16 +101,46 @@ describe('4A — the block refusals reach the screen, exactly once (§6.3)', () 
 });
 
 describe('4A — the harness resolves a block to TWO seats (§0.4 M27)', () => {
-  it("d.block() ranks both cards: the blocker on the human's board, the attacker anywhere else", () => {
-    // A mirror match holds a same-named creature on both boards, so an
-    // unranked "first battlefield holding one" search resolved the ATTACKER
-    // to the caller's own copy and the block became a silent no-op at two
-    // seats. `findPermanentNamed` is pinned on applied state in
-    // engine/__tests__/seats-find-named.test.js; this is the call site.
-    expect(CODE).toContain("const b = findAnywhere(blocker, { prefer: h => h.seat === 'player' });");
+  // CHANGED in round 3 of the fix pass, and this is the reason: round 2
+  // asked for the blocker with `prefer: h => h.seat === 'player'`, which
+  // `findPermanentNamed` documents as a RANK and not a filter. A blocker name
+  // absent from the human's board therefore fell through to an opponent's
+  // permanent, and the attacker — searched on every seat but that one — then
+  // resolved to the human's own creature: `d.block('Swamp','Grizzly Bears')`
+  // on the two-seat mirror wrote `Combat: "Swamp" blocks "Grizzly Bears"`,
+  // set `blocking` on a land, aimed it at a creature that was not attacking,
+  // and threw nothing. `onlySeat` is the filter that half meant all along.
+  it("d.block() searches the two halves differently: the blocker ONLY on the human's board, the attacker anywhere else", () => {
+    expect(CODE).toContain("const b = findAnywhere(blocker, { onlySeat: 'player' });");
     expect(CODE).toContain('const a = findAnywhere(attacker, { exceptSeat: b.seat, prefer: h => !!h.card.attacking });');
     expect(CODE).toContain('return handleBlockAttacker(b.card.instanceId, a.card.instanceId);');
+    // The blocker half must not be a RANK — that is the defect itself.
+    expect(CODE).not.toContain("findAnywhere(blocker, { prefer:");
     // The search itself is the engine's, not a second copy in the component.
     expect(declarationOf('findAnywhere')).toContain('findPermanentNamed(state, name, opts)');
+  });
+
+  it('a miss on the human\'s own board raises the pre-4A error, naming that board', () => {
+    // `No "Swamp" in playerBattlefield. Present: …` — the message
+    // `find(name, 'playerBattlefield')` raised before 4A, word for word, so a
+    // scenario script that asks for a blocker the human does not have gets
+    // its old failure back instead of a silent wrong block.
+    const decl = declarationOf('findAnywhere');
+    expect(decl).toContain('if (opts?.onlySeat) {');
+    expect(decl).toContain('const key = zoneKey(opts.onlySeat, \'Battlefield\');');
+    expect(decl).toMatch(/No "\$\{name\}" in \$\{key\}\. Present:/);
+  });
+});
+
+describe('the fallback seat of "AI Declare Blockers" (round 3, verifier problem 2)', () => {
+  it('the press reads `classicBlockerSeat`, never a hard-coded seat behind a live-count guard', () => {
+    // `podTable` is `liveSeats(...) > 2`, so a four-seat pod worn down to two
+    // survivors read as a classic table again and the fallback named `'ai'`
+    // even when that seat had left the game. The predicate is the table's
+    // SIZE now, and it lives in services/tableSeats.js where applied state
+    // can reach it (services/__tests__/seats-block-declarations.test.js).
+    expect(CODE).toContain('const classicAiBlockerSeat = classicBlockerSeat(gameState);');
+    expect(CODE).toContain(': classicAiBlockerSeat;');
+    expect(CODE).not.toContain("(podTable ? null : 'ai')");
   });
 });

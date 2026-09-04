@@ -11,6 +11,16 @@
 // for both cards and returned the state unchanged — no block, no log line,
 // no error, on the table shape this project has driven since 0.1.
 //
+// ROUND 3 (the adversarial verifier's problem 1) — and the knob that says
+// "on this board" has to be able to say NO. Round 2 asked for the blocker
+// with `prefer: h => h.seat === 'player'`, which is a RANK: a name absent
+// from the human's board fell through to somebody else's copy, so
+// `d.block('Swamp', 'Grizzly Bears')` on the mirror board blocked with the
+// OPPONENT's Swamp and, the attacker being searched `exceptSeat` that seat,
+// aimed it at the human's own non-attacking Grizzly Bears. A log line, no
+// throw, no refusal. `onlySeat` is the FILTER the caller meant, and the two
+// kinds of knob are pinned apart below.
+//
 // Applied state only: real battlefields under real zone keys, at four seats
 // and at two, and the two-seat rows are pinned against the field lookup they
 // replace (`playerBattlefield.find(...)` / `aiBattlefield.find(...)`).
@@ -47,10 +57,10 @@ describe('4A — findPermanentNamed: the seat matters as much as the name (§0.4
     // it: both copies exist and the player's comes first.
     expect(findPermanentNamed(st, 'Grizzly Bears')).toMatchObject({ seat: 'player', card: { instanceId: 'player_2' } });
 
-    // The block pair: the blocker prefers the human's chair, the attacker is
-    // looked for anywhere BUT the blocker's seat. Two different seats, which
-    // is the whole precondition of a block (CR 509.1).
-    const blocker = findPermanentNamed(st, 'Wall of Omens', { prefer: h => h.seat === 'player' });
+    // The block pair: the blocker is ON the human's chair and nowhere else,
+    // the attacker is looked for anywhere BUT the blocker's seat. Two
+    // different seats, which is the whole precondition of a block (CR 509.1).
+    const blocker = findPermanentNamed(st, 'Wall of Omens', { onlySeat: 'player' });
     const attacker = findPermanentNamed(st, 'Grizzly Bears', { exceptSeat: blocker.seat, prefer: h => !!h.card.attacking });
     expect(blocker.seat).toBe('player');
     expect(attacker.seat).toBe('ai');
@@ -65,7 +75,7 @@ describe('4A — findPermanentNamed: the seat matters as much as the name (§0.4
     // card, or a scenario written against the old verb changed meaning.
     const wasBlocker = st.playerBattlefield.find(c => c.name.toLowerCase() === 'wall of omens');
     const wasAttacker = st.aiBattlefield.find(c => c.name.toLowerCase() === 'grizzly bears');
-    const blocker = findPermanentNamed(st, 'Wall of Omens', { prefer: h => h.seat === 'player' });
+    const blocker = findPermanentNamed(st, 'Wall of Omens', { onlySeat: 'player' });
     const attacker = findPermanentNamed(st, 'Grizzly Bears', { exceptSeat: blocker.seat, prefer: h => !!h.card.attacking });
     expect(blocker.card).toEqual(wasBlocker);
     expect(attacker.card).toEqual(wasAttacker);
@@ -89,12 +99,14 @@ describe('4A — findPermanentNamed: the seat matters as much as the name (§0.4
       .toMatchObject({ seat: 'ai2' });
   });
 
-  it('four seats: a third seat attacking a third seat is reachable, and the human chair is only a PREFERENCE', () => {
+  it('four seats: a third seat attacking a third seat is reachable, and `prefer` never excludes', () => {
     const st = POD4();
     // ai3's Serra Angel — on no board the two-seat lookup would have read.
     expect(findPermanentNamed(st, 'Serra Angel', { exceptSeat: 'player' })).toMatchObject({ seat: 'ai3' });
-    // The blocker preference is a rank, not a filter: a creature the human
-    // does NOT have still resolves, on the seat that does have it.
+    // `prefer` is a RANK: a creature NO hit satisfies still resolves, on the
+    // seat that does have it. This is the documented meaning — and it is
+    // exactly why the round-2 blocker lookup was wrong to use it (round 3's
+    // section below), not a bug in the ranking.
     expect(findPermanentNamed(st, 'Llanowar Elves', { prefer: h => h.seat === 'player' })).toMatchObject({ seat: 'ai' });
   });
 
@@ -118,5 +130,122 @@ describe('4A — findPermanentNamed: the seat matters as much as the name (§0.4
     // Excluding the only seat that holds it is a miss, not the other copy.
     const only = table(['player', 'ai'], { player: [], ai: [card('ai', 'Serra Angel', 1)] });
     expect(findPermanentNamed(only, 'Serra Angel', { exceptSeat: 'ai' })).toBe(null);
+  });
+});
+
+// Round 3 (the adversarial verifier's problem 1) — `onlySeat` is a FILTER,
+// and `prefer` is a RANK, and the block verb needs one of each.
+describe('findPermanentNamed: onlySeat filters, prefer ranks (round 3)', () => {
+  // The verifier's board, card for card: a two-seat MIRROR in which the AI
+  // holds a Swamp the human does not, and both seats hold a Grizzly Bears.
+  const VERIFIER2 = () => table(['player', 'ai'], {
+    player: [card('player', 'Wall of Omens', 1), card('player', 'Grizzly Bears', 2),
+      card('player', 'Forest', 3), card('player', 'Forest', 4)],
+    ai: [card('ai', 'Grizzly Bears', 1, { attacking: true, tapped: true }),
+      card('ai', 'Wall of Omens', 2), card('ai', 'Swamp', 3, { tapped: true })]
+  });
+
+  it('TWO SEATS: a blocker the human does not have is a MISS, not the opponent\'s copy', () => {
+    const st = VERIFIER2();
+    // THE BUG, stated as the two calls the dev verb makes. As a RANK the
+    // predicate walked past the human's empty result to the AI's Swamp...
+    const ranked = findPermanentNamed(st, 'Swamp', { prefer: h => h.seat === 'player' });
+    expect(ranked).toMatchObject({ seat: 'ai' });
+    // ...whereupon the attacker, searched on every seat BUT that one,
+    // resolved to the human's own Grizzly Bears, which is not attacking.
+    const wrongAttacker = findPermanentNamed(st, 'Grizzly Bears', { exceptSeat: ranked.seat, prefer: h => !!h.card.attacking });
+    expect(wrongAttacker).toMatchObject({ seat: 'player' });
+    expect(wrongAttacker.card.attacking).toBeUndefined();
+
+    // THE FIX. As a FILTER there is nothing to find, and the verb throws
+    // rather than blocking with a land on behalf of the opponent.
+    expect(findPermanentNamed(st, 'Swamp', { onlySeat: 'player' })).toBe(null);
+  });
+
+  it('TWO SEATS: the pair the verb really makes is the human\'s blocker and the attacking copy', () => {
+    const st = VERIFIER2();
+    const b = findPermanentNamed(st, 'Wall of Omens', { onlySeat: 'player' });
+    const a = findPermanentNamed(st, 'Grizzly Bears', { exceptSeat: b.seat, prefer: h => !!h.card.attacking });
+    expect(b).toMatchObject({ seat: 'player', card: { instanceId: 'player_1' } });
+    expect(a).toMatchObject({ seat: 'ai', card: { instanceId: 'ai_1' } });
+    expect(a.card.attacking).toBe(true);
+    // And it is the field lookup the verb used before 4A, card for card.
+    expect(b.card).toEqual(st.playerBattlefield.find(c => c.name === 'Wall of Omens'));
+  });
+
+  it('FOUR SEATS: onlySeat reads one board however many hold the name', () => {
+    const st = POD4();
+    // Three seats hold a Grizzly Bears; `onlySeat` picks the human's, which
+    // is neither first-in-seat-order-among-opponents nor the attacking one.
+    expect(findPermanentNamed(st, 'Grizzly Bears', { onlySeat: 'player' }))
+      .toMatchObject({ seat: 'player', card: { instanceId: 'player_2' } });
+    expect(findPermanentNamed(st, 'Grizzly Bears', { onlySeat: 'ai2' }))
+      .toMatchObject({ seat: 'ai2', card: { instanceId: 'ai2_1' } });
+    // A name on OTHER boards only is a miss — the pod shape of the bug: at a
+    // pod the round-2 lookup could reach any of three wrong seats.
+    expect(findPermanentNamed(st, 'Serra Angel', { onlySeat: 'player' })).toBe(null);
+    expect(findPermanentNamed(st, 'Llanowar Elves', { onlySeat: 'player' })).toBe(null);
+    // The block pair at a pod: the human's blocker, the attacker on a third
+    // seat's board, and the two seats are still different.
+    const b = findPermanentNamed(st, 'Wall of Omens', { onlySeat: 'player' });
+    const a = findPermanentNamed(st, 'Serra Angel', { exceptSeat: b.seat, prefer: h => !!h.card.attacking });
+    expect(b.seat).toBe('player');
+    expect(a.seat).toBe('ai3');
+  });
+
+  it('FOUR SEATS: an eliminated seat named by onlySeat reads its (empty) board, not a neighbour\'s', () => {
+    const departed = { ...POD4(), ai2Battlefield: [] };
+    expect(findPermanentNamed(departed, 'Grizzly Bears', { onlySeat: 'ai2' })).toBe(null);
+  });
+
+  it('onlySeat and exceptSeat together, and an unknown seat: null, never a fallback', () => {
+    const st = POD4();
+    // Contradictory knobs mean nothing survives; a seat that is not at the
+    // table means the same. Neither may quietly widen the search.
+    expect(findPermanentNamed(st, 'Grizzly Bears', { onlySeat: 'player', exceptSeat: 'player' })).toBe(null);
+    expect(findPermanentNamed(st, 'Grizzly Bears', { onlySeat: 'ai9' })).toBe(null);
+    // `prefer` alongside `onlySeat` still only ranks WITHIN that board.
+    const two = table(['player', 'ai'], {
+      player: [card('player', 'Grizzly Bears', 1), card('player', 'Grizzly Bears', 2, { attacking: true })],
+      ai: [card('ai', 'Grizzly Bears', 1, { attacking: true })]
+    });
+    expect(findPermanentNamed(two, 'Grizzly Bears', { onlySeat: 'player', prefer: h => !!h.card.attacking }))
+      .toMatchObject({ seat: 'player', card: { instanceId: 'player_2' } });
+  });
+});
+
+// The verifier's problem 5 — a TIEBREAK the old fixtures could not reach.
+// Every table above puts `player` at `turnOrder[0]`, and `seatsOf` returns
+// `turnOrder`, so `prefer: h => h.seat === 'player'` was indistinguishable
+// from `hits[0]` in all of them: the rank was never exercised as a rank.
+describe('findPermanentNamed: an AI on the play, so seat order and the rank disagree', () => {
+  // The AI took the first turn. `seatsOf` is turn order, so `ai` is scanned
+  // FIRST and the human's copy is the second hit, not the first.
+  const AI_ON_THE_PLAY = () => table(['ai', 'player'], {
+    ai: [card('ai', 'Grizzly Bears', 1, { attacking: true, tapped: true }), card('ai', 'Swamp', 2)],
+    player: [card('player', 'Grizzly Bears', 1), card('player', 'Wall of Omens', 2)]
+  });
+
+  it('unranked it is the AI\'s copy — seat order, and seat order is turn order', () => {
+    expect(findPermanentNamed(AI_ON_THE_PLAY(), 'Grizzly Bears')).toMatchObject({ seat: 'ai' });
+  });
+
+  it('`prefer` really does outrank seat order here, and `onlySeat` gives the same answer', () => {
+    const st = AI_ON_THE_PLAY();
+    expect(findPermanentNamed(st, 'Grizzly Bears', { prefer: h => h.seat === 'player' })).toMatchObject({ seat: 'player' });
+    expect(findPermanentNamed(st, 'Grizzly Bears', { onlySeat: 'player' })).toMatchObject({ seat: 'player' });
+    // Where they part company is the MISS: the rank falls back to the AI's
+    // Swamp, the filter finds nothing. This is the whole bug, on the board
+    // that makes both knobs visibly different from `hits[0]`.
+    expect(findPermanentNamed(st, 'Swamp', { prefer: h => h.seat === 'player' })).toMatchObject({ seat: 'ai' });
+    expect(findPermanentNamed(st, 'Swamp', { onlySeat: 'player' })).toBe(null);
+  });
+
+  it('the block pair with the AI on the play: the human blocks the AI\'s attacker', () => {
+    const st = AI_ON_THE_PLAY();
+    const b = findPermanentNamed(st, 'Wall of Omens', { onlySeat: 'player' });
+    const a = findPermanentNamed(st, 'Grizzly Bears', { exceptSeat: b.seat, prefer: h => !!h.card.attacking });
+    expect(b.seat).toBe('player');
+    expect(a).toMatchObject({ seat: 'ai', card: { instanceId: 'ai_1' } });
   });
 });

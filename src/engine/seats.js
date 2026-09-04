@@ -254,20 +254,35 @@ export const findPermanent = (state, id) => {
  *
  * Wave-4 fix pass — every board this playtester ships plays a MIRROR, so a
  * bare name matches on BOTH sides and "the first seat holding one" is the
- * wrong answer as often as the right one. Two knobs decide it, and a caller
- * that passes neither gets exactly `allOf(state, 'Battlefield')` order:
+ * wrong answer as often as the right one. Three knobs decide it, and a caller
+ * that passes none gets exactly `allOf(state, 'Battlefield')` order:
  *
- *   exceptSeat — skip this seat entirely (the attacker being blocked is
- *                never on the blocker's own board, CR 509.1)
- *   prefer     — rank the survivors: the first hit satisfying the predicate
- *                wins, and seat order still breaks the tie
+ *   onlySeat   — a FILTER: search this seat's battlefield and no other, so a
+ *                name absent from it is a MISS (null) rather than somebody
+ *                else's copy
+ *   exceptSeat — a FILTER the other way: skip this seat entirely (the
+ *                attacker being blocked is never on the blocker's own board,
+ *                CR 509.1)
+ *   prefer     — a RANK, never a filter: the first hit satisfying the
+ *                predicate wins, and seat order still breaks the tie, so a
+ *                name NO hit satisfies still resolves — to the first one
+ *
+ * ROUND 3 of the fix pass adds `onlySeat`, and the distinction above is the
+ * whole reason. Round 2 asked for "the blocker on the human's own board"
+ * with `prefer: h => h.seat === 'player'` — a rank where a filter was meant
+ * — so `d.block('Swamp', …)` at a two-seat mirror walked past the human's
+ * empty result and returned the OPPONENT's Swamp, and the attacker (searched
+ * `exceptSeat` that seat) then resolved to the human's own creature. A land
+ * "blocked" a creature that was not attacking, with a log line and no
+ * refusal. A knob that means "on this board" has to be able to say no.
  */
-export const findPermanentNamed = (state, name, { exceptSeat = null, prefer = null } = {}) => {
+export const findPermanentNamed = (state, name, { onlySeat = null, exceptSeat = null, prefer = null } = {}) => {
   if (name == null) return null;
   const wanted = String(name).toLowerCase();
   const hits = [];
   for (const seat of seatsOf(state)) {
     if (seat === exceptSeat) continue;
+    if (onlySeat != null && seat !== onlySeat) continue;
     for (const card of (state?.[zoneKey(seat, 'Battlefield')] || [])) {
       if (card?.name?.toLowerCase() === wanted) hits.push({ card, seat });
     }

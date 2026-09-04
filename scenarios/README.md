@@ -77,13 +77,14 @@ d.target('Deathrite Shaman', 'ai2');        // 'ai' by default, as before
 - `mark(name, defender?)` is the Swords button, so with more than one thing to
   attack and no `defender` it OPENS the attack modal and waits — which a
   driver cannot click through. Pass the seat, or use `attack`.
-- `block(blocker, attacker)` resolves the blocker on your own board and the
-  attacker on any OTHER seat's, preferring one that is actually attacking —
-  a mirror match holds a same-named creature on both sides, and the pair has
-  to be two different seats or there is no block to make. It is refused, with
-  the reason in the log and a toast, when that attacker is not attacking the
-  blocker's seat (CR 509.1a) or when an earlier seat's block window is still
-  open (CR 101.4b).
+- `block(blocker, attacker)` resolves the blocker on your own board **and only
+  there** — a name you do not have raises `No "…" in playerBattlefield`, the
+  error this verb has always raised — and the attacker on any OTHER seat's,
+  preferring one that is actually attacking. A mirror match holds a same-named
+  creature on both sides, and the pair has to be two different seats or there
+  is no block to make. It is refused, with the reason in the log and a toast,
+  when that attacker is not attacking the blocker's seat (CR 509.1a) or when
+  an earlier seat's block window is still open (CR 101.4b).
 - `board(side)` and `target(name, side)` take any seat id; an id that is not
   at this table falls back to the seat it always did (`player` and `player`).
 

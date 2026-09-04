@@ -65,7 +65,7 @@ import { viewFor, fromView, swapLogLine } from '../engine/mirror';
 // auto-answer's addressee), pinned on applied state by their own tests.
 import {
   tableSpeedOf, delayForSpeed, hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
-  passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, recordBlocksDeclared,
+  passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, classicBlockerSeat, recordBlocksDeclared,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
   tagQueue, untagAction, queueSeatOf, queueForSeat, adoptUntagged, parkedQueue,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
@@ -187,6 +187,18 @@ const LANE_HANDLER_NAMES = [
 //            resolution, so resolving the next stack item under them silently
 //            clobbers the first. The rest are the human's own turn actions;
 //            gating the loop on them would be a two-player behaviour change.
+//   answerable — the AI-in-the-human-chair auto-answer (`answerFor`) has an
+//            arm for this prompt, so `componentPromptOpen` may report it as
+//            the question the table is waiting on. `true`, or the NAME of a
+//            game-state flag that must also be set (librarySearch's modal is
+//            only the auto-answer's while `isSearchingLibrary`). A prompt with
+//            NO arm must not be marked: `openPromptOf` returns the component
+//            prompt ahead of every state-carried slot, so marking one the
+//            answerer cannot answer would mask a real request behind it.
+//            Round 3 of the fix pass (verifier problem 3) turned this flag
+//            into the one list's business — it was a fourth hand-written list
+//            of prompt names, and round 2 widened the list it belongs to from
+//            18 names to 24 without touching it.
 const CLOSED_LIBRARY_SEARCH = Object.freeze({
   isOpen: false, card: null, controller: 'player', sourceCardName: '', subtype: '',
   fetchSubtypes: null, basicOnly: false, maxLands: 1, slotConfig: [], rulesText: '',
@@ -197,23 +209,23 @@ const CLOSED_BRAINSTORM = Object.freeze({
 });
 const CLOSED_KICKER = Object.freeze({ isOpen: false, card: null, onConfirm: null });
 const COMPONENT_PROMPTS = Object.freeze([
-  { state: 'castCostChoice', closed: null },
-  { state: 'abilityCostChoice', closed: null },
-  { state: 'targeting', closed: null },
-  { state: 'manaPayment', closed: null },
-  { state: 'modalChoice', closed: null },
-  { state: 'castModalChoice', closed: null },
-  { state: 'payGatePrompt', closed: null, gates: true },
-  { state: 'mayGatePrompt', closed: null, gates: true },
-  { state: 'choicePrompt', closed: null },
-  { state: 'manaColorChoice', closed: null },
-  { state: 'xLifeChoice', closed: null },
-  { state: 'abilityPicker', closed: null },
-  { state: 'commanderChoice', closed: null },
-  { state: 'damageOrderPrompt', closed: null },
-  { state: 'reorderTop', closed: null },
-  { state: 'brainstormState', closed: CLOSED_BRAINSTORM, open: 'isOpen' },
-  { state: 'librarySearch', closed: CLOSED_LIBRARY_SEARCH, open: 'isOpen' },
+  { state: 'castCostChoice', closed: null, answerable: true },
+  { state: 'abilityCostChoice', closed: null, answerable: true },
+  { state: 'targeting', closed: null, answerable: true },
+  { state: 'manaPayment', closed: null, answerable: true },
+  { state: 'modalChoice', closed: null, answerable: true },
+  { state: 'castModalChoice', closed: null, answerable: true },
+  { state: 'payGatePrompt', closed: null, gates: true, answerable: true },
+  { state: 'mayGatePrompt', closed: null, gates: true, answerable: true },
+  { state: 'choicePrompt', closed: null, answerable: true },
+  { state: 'manaColorChoice', closed: null, answerable: true },
+  { state: 'xLifeChoice', closed: null, answerable: true },
+  { state: 'abilityPicker', closed: null, answerable: true },
+  { state: 'commanderChoice', closed: null, answerable: true },
+  { state: 'damageOrderPrompt', closed: null, answerable: true },
+  { state: 'reorderTop', closed: null, answerable: true },
+  { state: 'brainstormState', closed: CLOSED_BRAINSTORM, open: 'isOpen', answerable: true },
+  { state: 'librarySearch', closed: CLOSED_LIBRARY_SEARCH, open: 'isOpen', answerable: 'isSearchingLibrary' },
   { state: 'attackTarget', closed: null },
   // Wave-4 fix pass, round 2 — THE SIX CAST-TIME CHOICES, which round 1 left
   // spelled out in `isSafeToSave` on the reasoning that "nothing addresses
@@ -224,8 +236,15 @@ const COMPONENT_PROMPTS = Object.freeze([
   // pod relies on ("autosave keeps running while `gameOver` is null") for the
   // rest of the game. Neither carries `gates`, so `pendingDecisionOf` — the
   // priority loop's gate — is byte-identical; the only new behaviour is that
-  // `closePromptsFor` reaches them, which needs three or more seats (at two,
-  // a seat's departure IS the game ending).
+  // `closePromptsFor` reaches them, and its one caller fires on the HUMAN's
+  // departure with two or more seats still live, i.e. never below three seats
+  // at the table (at two, a seat's departure IS the game ending). Round 3
+  // (verifier problem 6) says "at the table" where round 2 said "live", which
+  // is the same set for this caller and the accurate way to put it.
+  //
+  // None of the six is `answerable`: `answerFor` has no arm for them, and a
+  // prompt the auto-answer cannot answer must not be reported as the open
+  // one (see the flag's note above).
   { state: 'kickerPrompt', closed: CLOSED_KICKER, open: 'isOpen' },
   { state: 'squadPrompt', closed: null },
   { state: 'multikickerPrompt', closed: null },
@@ -738,6 +757,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   /** Is any prompt in `COMPONENT_PROMPTS` open? `only` narrows it (the loop's gates). */
   const anyComponentPrompt = (only = null) => COMPONENT_PROMPTS.some(spec =>
     (!only || only(spec)) && promptIsOpen(spec, promptBag[spec.state]?.[0]));
+  /**
+   * Close every open prompt in `COMPONENT_PROMPTS`, each to its own `closed`
+   * value. The list's second named reader (`anyComponentPrompt` is the
+   * first), and round 3 of the fix pass (verifier problem 3) is why it is a
+   * function rather than a loop inside its one caller: the scenario `load`
+   * verb had a FIFTH hand-written list of prompt names doing the same job
+   * from twelve of the twenty-four, so a Brainstorm, a library search or a
+   * kicker question left open by one scenario stayed on screen over the next.
+   */
+  const closeComponentPrompts = () => COMPONENT_PROMPTS.forEach(spec => {
+    const entry = promptBag[spec.state];
+    if (entry && promptIsOpen(spec, entry[0])) entry[1](spec.closed);
+  });
 
   const [selectedMulliganCards, setSelectedMulliganCards] = useState([]);
 
@@ -1815,10 +1847,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // (the engine answers an AI payer's tax inline and only the human's own
   // targeting raises a ward), and the invariant and its price are stated in
   // services/tableSeats.js beside `LENS_REFUSED_SLOTS`.
-  const componentPromptOpen = !!(castCostChoice || abilityCostChoice || targeting || manaPayment || modalChoice ||
-    castModalChoice || payGatePrompt || mayGatePrompt || choicePrompt || damageOrderPrompt || reorderTop ||
-    brainstormState?.isOpen || commanderChoice || manaColorChoice || xLifeChoice || abilityPicker ||
-    (gameState?.isSearchingLibrary && librarySearch?.isOpen));
+  //
+  // Round 3 of the fix pass (verifier problem 3) — THROUGH THE ONE LIST. This
+  // was a fourth hand-written list of prompt names, and round 2 widened
+  // `COMPONENT_PROMPTS` from 18 to 24 without it: seven names diverged. It is
+  // the `answerable` flag now, so the seventeen it reports are exactly the
+  // seventeen `answerFor` has an arm for (pinned by
+  // `__tests__/pending-slots-source.test.js`), and this reads the same
+  // seventeen values it read before — including librarySearch's, which is the
+  // auto-answer's only while `isSearchingLibrary` is set.
+  const componentPromptOpen = anyComponentPrompt(spec => spec.answerable === true
+    || (typeof spec.answerable === 'string' && !!gameState?.[spec.answerable]));
   const answering = gameState ? answeringSeatOf(gameState, { componentPromptOpen }) : null;
   const answeringSeat = answering?.seat || null;
   const lensRefusedNotedRef = useRef(null);
@@ -2062,10 +2101,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // — its parked requests are the sweep's business.
   const closePromptsFor = (seat) => {
     if (seat === 'player') {
-      COMPONENT_PROMPTS.forEach(spec => {
-        const entry = promptBag[spec.state];
-        if (entry && promptIsOpen(spec, entry[0])) entry[1](spec.closed);
-      });
+      closeComponentPrompts();
       setActiveBlockingCreatureId(null);
     }
     setGameState(prev => (prev && hasPendingSlot(prev)
@@ -7767,6 +7803,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const podBlockWindow = podTable && !sandboxMode && !!combatWindow.pendingSeat ? combatWindow.pendingSeat : null;
   const blockConfirmSeat = podBlockWindow && seatIsHuman(gameState, podBlockWindow) ? podBlockWindow : null;
   const blockWaitSeat = podBlockWindow && !blockConfirmSeat ? podBlockWindow : null;
+  // Round 3 of the fix pass (verifier problem 2) — "AI Declare Blockers"
+  // falls back to `'ai'` only at the CLASSIC two-seat table, and the test for
+  // that is the table's SIZE, not its live-seat count: `classicBlockerSeat`
+  // (services/tableSeats.js) says why, and is pinned there on both shapes.
+  // At two seats it is `'ai'`, as it has always been — nothing in the
+  // two-player render or click changes.
+  const classicAiBlockerSeat = classicBlockerSeat(gameState);
   // §0.4 M21 — TODAY'S TEXT AT TWO SEATS, to the character; the defenders are
   // named only when a third seat makes "who is being attacked" a question.
   const combatBannerText = (() => {
@@ -7991,12 +8034,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // `block`'s ATTACKER to the caller's OWN copy at two seats, whereupon
     // `handleBlockAttacker` saw one seat for both cards and returned `prev`
     // — no block, no log line, no error, on the table shape 0.1 has always
-    // driven. `findPermanentNamed` (engine/seats.js) takes the two knobs
-    // that decide it, and is pinned there on applied state.
+    // driven. `findPermanentNamed` (engine/seats.js) takes the knobs that
+    // decide it, and is pinned there on applied state — round 3 adds the
+    // third, `onlySeat`, because a RANK cannot say "on this board and no
+    // other" and round 2 used one where it meant that.
     const findAnywhere = (name, opts = undefined) => {
       const state = live();
       const hit = findPermanentNamed(state, name, opts);
       if (!hit) {
+        // Round 3 — a MISS on `onlySeat` says which board it looked at and
+        // lists it, which is the message `find(name, 'playerBattlefield')`
+        // raised before 4A, word for word: a scenario script that asked for
+        // a blocker the human does not have gets its old error back.
+        if (opts?.onlySeat) {
+          const key = zoneKey(opts.onlySeat, 'Battlefield');
+          const board = state?.[key] || [];
+          throw new Error(`No "${name}" in ${key}. Present: ${board.map(c => c.name).join(', ') || '(empty)'}`);
+        }
         const scope = opts?.exceptSeat ? ` outside ${opts.exceptSeat}` : '';
         throw new Error(`No "${name}" on any battlefield${scope}. Present: ${allOf(state, 'Battlefield').map(c => c.name).join(', ') || '(empty)'}`);
       }
@@ -8065,18 +8119,27 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         handleDeclareAttacker(find(name, 'playerBattlefield').instanceId, 'player',
           defender === undefined ? undefined : null, defender),
       confirmAttackers: () => handleConfirmAttackers('player'),
-      // Both cards by name over EVERY battlefield: at a pod the attacker
-      // being blocked (or refused, CR 509.1a) may be on a third seat's board.
+      // The blocker is YOURS and the attacker is somebody else's — the
+      // two-seat meaning this verb has always had, and the only reading that
+      // makes sense at a pod either. So the two halves are searched
+      // DIFFERENTLY, and round 3 of the wave-4 fix pass is the difference:
       //
-      // The two-seat meaning is the one it has always had — the blocker is
-      // YOUR creature and the attacker is the other side's — and the ranking
-      // is what says so at any table size: the blocker prefers the human's
-      // chair (this API drives that seat), and the attacker is looked for on
-      // the other seats only, preferring one that is actually attacking. A
-      // mirror match holds a same-named creature on both boards, and without
-      // that the attacker resolved to the caller's own copy.
+      //   blocker  — `onlySeat: 'player'`, a FILTER. This API drives the
+      //              human's chair and blocks are declared by the defending
+      //              player; a name that is not on your board is a MISS with
+      //              the pre-4A error, never somebody else's copy.
+      //   attacker — every OTHER seat's board (at a pod it may be a third
+      //              seat's), ranked so a creature that is actually attacking
+      //              beats an idle mirror copy of the same name.
+      //
+      // Round 2 asked for the blocker with `prefer: h => h.seat === 'player'`,
+      // which is a rank and not a filter: `d.block('Swamp','Grizzly Bears')`
+      // on a mirror board fell through to the OPPONENT's Swamp, whereupon
+      // the attacker — searched `exceptSeat: 'ai'` — resolved to the human's
+      // own Grizzly Bears, and a land "blocked" a creature that was not
+      // attacking. Log line, no throw, no toast, no refusal.
       block: (blocker, attacker) => {
-        const b = findAnywhere(blocker, { prefer: h => h.seat === 'player' });
+        const b = findAnywhere(blocker, { onlySeat: 'player' });
         const a = findAnywhere(attacker, { exceptSeat: b.seat, prefer: h => !!h.card.attacking });
         return handleBlockAttacker(b.card.instanceId, a.card.instanceId);
       },
@@ -8307,13 +8370,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           : !loaded.seats ? { ...loaded, seats: seated }
             : (!namesPlayer && seated.player) ? { ...loaded, seats: { ...loaded.seats, player: { ...seated.player } } }
               : loaded;
-        setTargeting(null); setManaPayment(null); setCastCostChoice(null);
-        setModalChoice(null); setCastModalChoice(null); setAbilityPicker(null); setAbilityCostChoice(null);
-        setCommanderChoice(null); setAttackTarget(null); setReanimatePick(null);
-        // 0.7.3 — the two gate prompts were missing from this clear list; a
-        // pay/may question left over from the previous scenario would apply
-        // its answer to a board where the source no longer exists.
-        setPayGatePrompt(null); setMayGatePrompt(null);
+        // Round 3 of the wave-4 fix pass (verifier problem 3) — THROUGH THE
+        // ONE LIST. This was a hand-written list of eleven prompt names, and
+        // the reason it existed is stated right above ("a targeting session
+        // left over from the previous scenario would attach itself to a card
+        // that no longer exists") — which is exactly as true of the twelve it
+        // did not name, among them a Brainstorm, a library search and the six
+        // cast-time choices. 0.7.3 had already had to add two of them by
+        // hand. `closeComponentPrompts` is the list's reader, so a prompt
+        // added to `COMPONENT_PROMPTS` is cleared here from the day it is
+        // born.
+        closeComponentPrompts();
         setActiveBlockingCreatureId(null); setAiActionQueue([]);
         // 3A — a decision, response or queue in flight for the OLD board
         // (at Table Speed 'instant' the host match is mid-turn by the time a
@@ -9081,10 +9148,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       // window is open, in APNAP order (`blockWindowOf`);
                       // at two seats that is always `ai`, as before.
                       //
-                      // Wave-4 fix pass — two corrections. (1) In a pod the
-                      // fallback is a NO-OP rather than a hard-coded `ai`:
+                      // Wave-4 fix pass — two corrections. (1) Away from the
+                      // classic two-seat table the fallback is a NO-OP rather
+                      // than a hard-coded `ai` (`classicAiBlockerSeat`, whose
+                      // round-3 correction is written out beside it):
                       // pressing it once every attacked seat had declared
-                      // re-ran `ai`'s assignment outside its own window.
+                      // re-ran `ai`'s assignment outside its own window, and
+                      // at a pod worn down to two survivors it re-ran a seat
+                      // that had left the game.
                       // (2) It is also offered while an AI seat's window is
                       // open on somebody ELSE's turn, so a human who is one
                       // of the attacked seats has a manual way past a seat
@@ -9095,7 +9166,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       onClick={() => {
                         const seat = combatWindow.pendingSeat && seatIsAi(gameState, combatWindow.pendingSeat)
                           ? combatWindow.pendingSeat
-                          : (podTable ? null : 'ai');
+                          : classicAiBlockerSeat;
                         if (seat) handleAiDeclareBlockers({ seat });
                         else toast('No AI seat has blockers to declare right now.', 'info');
                       }}

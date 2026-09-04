@@ -70,11 +70,13 @@ const declarationOf = (src, name) => {
   throw new Error(`unterminated declaration for ${name}`);
 };
 
+/** One row per `COMPONENT_PROMPTS` entry, read out of the source, in order. */
+const componentPromptEntries = () => declarationOf(CODE, 'COMPONENT_PROMPTS')
+  .split('\n').filter(l => /state:\s*'/.test(l))
+  .map(l => ({ name: l.match(/state:\s*'([A-Za-z]+)'/)[1], answerable: /\banswerable:/.test(l) }));
+
 /** The names in `COMPONENT_PROMPTS`, read out of the source, in order. */
-const componentPromptNames = () => {
-  const block = declarationOf(CODE, 'COMPONENT_PROMPTS');
-  return [...block.matchAll(/state:\s*'([A-Za-z]+)'/g)].map(m => m[1]);
-};
+const componentPromptNames = () => componentPromptEntries().map(e => e.name);
 
 const THE_THREE = ['pendingDecisionOf', 'isSafeToSave', 'closePromptsFor'];
 
@@ -118,11 +120,19 @@ describe('4A — the one list of request slots and the one list of component pro
     expect(TABLE_SEATS).toMatch(/export const hasPendingSlot[\s\S]{0,120}PENDING_REQUEST_SLOTS/);
     expect(REQUESTS).toMatch(/export const dropRequestsFor[\s\S]{0,400}PENDING_REQUEST_SLOTS/);
     expect(declarationOf(CODE, 'anyComponentPrompt')).toContain('COMPONENT_PROMPTS');
+    // Round 3 of the fix pass — the list's SECOND named reader, so the
+    // closer and the scenario loader clear the same twenty-four names.
+    expect(declarationOf(CODE, 'closeComponentPrompts')).toContain('COMPONENT_PROMPTS.forEach');
+    expect(declarationOf(CODE, 'closeComponentPrompts')).toContain('promptIsOpen(');
   });
 
   it('each of the three predicates reaches BOTH lists, through a named reader of each', () => {
     const stateReader = /hasPendingSlot\(|dropRequestsFor\(/;
-    const promptReader = /anyComponentPrompt\(|COMPONENT_PROMPTS\./;
+    // CHANGED in round 3 of the fix pass: `closeComponentPrompts` is the
+    // list's second named reader, extracted so the scenario `load` verb can
+    // stop keeping a fifth hand-written copy of the prompt names. The rule
+    // this asserts is unchanged — "reaches the list through a named reader".
+    const promptReader = /anyComponentPrompt\(|closeComponentPrompts\(|COMPONENT_PROMPTS\./;
     for (const name of THE_THREE) {
       const body = declarationOf(CODE, name);
       expect(body, `${name} reads PENDING_REQUEST_SLOTS`).toMatch(stateReader);
@@ -145,11 +155,88 @@ describe('4A — the one list of request slots and the one list of component pro
 
   it('closePromptsFor closes the component prompts and drops the seat\'s parked requests', () => {
     const body = declarationOf(CODE, 'closePromptsFor');
-    expect(body).toContain('COMPONENT_PROMPTS.forEach');
-    expect(body).toContain('promptIsOpen(');
+    // CHANGED in round 3: the forEach moved one function out, into
+    // `closeComponentPrompts` — the reader the scenario loader shares — and
+    // the loop itself is asserted there ("the two readers really do read
+    // their lists"). What matters here is that the closer reaches both lists.
+    expect(body).toContain('closeComponentPrompts();');
     expect(body).toContain('dropRequestsFor(');
     // It takes the SEAT, not "the human": the closer is the departure's, and
     // the departure is any seat's (CR 800.4a).
     expect(body).toMatch(/const closePromptsFor = \(seat\)/);
+  });
+});
+
+// ROUND 3 of the fix pass (the adversarial verifier's problem 3) — THE TWO
+// LISTS THAT WERE STILL HIDING.
+//
+// The rule above is "exactly TWO lists and no third place", and the round-2
+// pin only reached the three predicates. Two more hand-written copies of the
+// prompt names survived it, and round 2 widened `COMPONENT_PROMPTS` from 18
+// names to 24 without touching either:
+//
+//   · `componentPromptOpen` — a fourth list, feeding `openPromptOf` /
+//     `answeringSeatOf`, i.e. WHOSE ANSWER the table is waiting on. It is the
+//     `answerable` flag on the one list now.
+//   · the scenario `load` verb's clear list — a fifth, which named eleven of
+//     the twenty-four, so a Brainstorm, a library search or a kicker question
+//     left open by one scenario stayed on screen over the next. It calls
+//     `closeComponentPrompts` now.
+describe('round 3 — componentPromptOpen and the scenario loader read the one list too', () => {
+  it('componentPromptOpen is derived from the list, and spells out no prompt name', () => {
+    const decl = declarationOf(CODE, 'componentPromptOpen');
+    expect(decl).toContain('anyComponentPrompt(');
+    for (const name of componentPromptNames()) {
+      expect(decl, `componentPromptOpen spells out "${name}" instead of reading the list`).not.toContain(name);
+    }
+  });
+
+  it('`answerable` marks EXACTLY the prompts the auto-answer has an arm for', () => {
+    // THE INVARIANT. `openPromptOf` returns the component prompt ahead of
+    // every state-carried slot, so a prompt reported open that `answerFor`
+    // cannot answer would mask a real request behind it and stop the table.
+    // The seven round 2 added — attackTarget and the six cast-time choices —
+    // have no arm, which is why widening the fourth list to match the one
+    // list would have been the wrong repair.
+    const body = declarationOf(CODE, 'answerFor');
+    const entries = componentPromptEntries();
+    expect(entries).toHaveLength(24);
+    expect(entries.filter(e => e.answerable)).toHaveLength(17);
+    for (const { name, answerable } of entries) {
+      expect(body.includes(name), answerable
+        ? `${name} is marked answerable but answerFor has no arm for it`
+        : `answerFor has an arm for ${name} but it is not marked answerable`).toBe(answerable);
+    }
+    // The seven with no arm, named, so a later step that adds one has to
+    // come back here and say so.
+    expect(entries.filter(e => !e.answerable).map(e => e.name)).toEqual([
+      'attackTarget', 'kickerPrompt', 'squadPrompt', 'multikickerPrompt',
+      'reanimatePick', 'overloadChoice', 'evokeChoice'
+    ]);
+  });
+
+  it('librarySearch is answerable only while `isSearchingLibrary`, and says so in the list', () => {
+    // The one entry whose flag is a game-state field name rather than `true`
+    // — `answerFor`'s own arm is `s.isSearchingLibrary && librarySearch?.isOpen`,
+    // and the fourth list carried that conjunct by hand.
+    const block = declarationOf(CODE, 'COMPONENT_PROMPTS');
+    expect(block).toMatch(/state: 'librarySearch',[^\n]*answerable: 'isSearchingLibrary'/);
+    expect(declarationOf(CODE, 'answerFor')).toContain('s.isSearchingLibrary && librarySearch?.isOpen');
+    expect(declarationOf(CODE, 'componentPromptOpen')).toContain('gameState?.[spec.answerable]');
+  });
+
+  it('the scenario loader clears prompts through the list, not through a fifth copy', () => {
+    // The `load` verb is not a `const NAME =` declaration, so it is read as
+    // the slice between its own key and the `save:` verb that follows it.
+    const from = CODE.indexOf('load: async (spec) => {');
+    const to = CODE.indexOf("save: (name = 'captured'", from);
+    expect(from, 'the scenario load verb').toBeGreaterThan(-1);
+    expect(to, 'the scenario save verb after it').toBeGreaterThan(from);
+    const load = CODE.slice(from, to);
+    expect(load).toContain('closeComponentPrompts();');
+    for (const name of componentPromptNames()) {
+      const setter = `set${name[0].toUpperCase()}${name.slice(1)}(`;
+      expect(load, `the loader spells out ${setter} instead of reading the list`).not.toContain(setter);
+    }
   });
 });

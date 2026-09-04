@@ -210,6 +210,28 @@ export const blockWindowOf = (state) => {
 };
 
 /**
+ * The seat "AI Declare Blockers" falls back to when no block window is open:
+ * `'ai'` at the CLASSIC TWO-SEAT TABLE, where that button has meant "the
+ * opponent declares" since 0.1, and null anywhere else — a pod answers the
+ * press from `blockWindowOf().pendingSeat` or not at all.
+ *
+ * Round 3 of the wave-4 fix pass (verifier problem 2). The fallback used to
+ * be guarded by "are there more than two LIVE seats", which is the wrong
+ * question: a four-seat pod worn down to two survivors reads as a two-seat
+ * game again, so the press ran `handleAiDeclareBlockers` on the hard-coded
+ * `'ai'` even when that seat had LEFT the game — an `AI is declaring
+ * blockers...` line and a `blocksDeclaredBy.ai` for a departed seat, where
+ * the intended no-op toast never fired. The table's SIZE is what decides
+ * this, and it never shrinks: `seatsOf` is `turnOrder`, and an eliminated
+ * seat keeps its place in it. The seat is checked for being a live AI too,
+ * so a two-seat table with a human in the `ai` chair (a shape nothing ships
+ * today) gets the toast rather than a misroute.
+ */
+export const classicBlockerSeat = (state) => (
+  state && seatsOf(state).length === 2 && seatIsAi(state, 'ai') && !isEliminated(state, 'ai') ? 'ai' : null
+);
+
+/**
  * CR 509.1a / 101.4b (§6.3, §0.4 R16) — `blockWindowOf`'s DUAL: one seat's
  * declaration recorded, and the aggregate recomputed from it. Returns the
  * two fields to spread onto the state, never the whole state, so the two
