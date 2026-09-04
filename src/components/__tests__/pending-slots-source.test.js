@@ -81,13 +81,24 @@ const THE_THREE = ['pendingDecisionOf', 'isSafeToSave', 'closePromptsFor'];
 describe('4A — the one list of request slots and the one list of component prompts (§0.4 M20)', () => {
   it('COMPONENT_PROMPTS is the plan\'s list, and every entry has a state, a closed value and a bag entry', () => {
     const names = componentPromptNames();
-    // The eighteen §7 names, exactly. A prompt added to the component that is
-    // NOT here is a prompt the eliminated seat's closer will not close.
+    // The §7 names, exactly. A prompt added to the component that is NOT here
+    // is a prompt the eliminated seat's closer will not close.
+    //
+    // CHANGED in the wave-4 fix pass, and this is the reason: the plan's §7
+    // list is eighteen, and the first cut of 4A left the six cast-time
+    // choices out of it on the reasoning that nothing addresses them to a
+    // seat. They are still the human CHAIR's modals — an eliminated human
+    // keeps one on screen over the spectate banner, and `isSafeToSave` reads
+    // them, so one left open stops the pod's autosave for good. None of them
+    // carries `gates`, so the priority loop is untouched. Twenty-four now,
+    // and the eighteen are still the first eighteen, in the plan's order.
     expect(names).toEqual([
       'castCostChoice', 'abilityCostChoice', 'targeting', 'manaPayment', 'modalChoice',
       'castModalChoice', 'payGatePrompt', 'mayGatePrompt', 'choicePrompt', 'manaColorChoice',
       'xLifeChoice', 'abilityPicker', 'commanderChoice', 'damageOrderPrompt', 'reorderTop',
-      'brainstormState', 'librarySearch', 'attackTarget'
+      'brainstormState', 'librarySearch', 'attackTarget',
+      'kickerPrompt', 'squadPrompt', 'multikickerPrompt', 'reanimatePick',
+      'overloadChoice', 'evokeChoice'
     ]);
     const block = declarationOf(CODE, 'COMPONENT_PROMPTS');
     expect([...block.matchAll(/closed:/g)]).toHaveLength(names.length);

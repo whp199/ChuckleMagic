@@ -39,7 +39,7 @@ import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '..
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
 import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
-import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent } from '../engine/seats';
+import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent, findPermanentNamed } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
 // 4A (§0.4 M20) — `dropRequestsFor` is how the ONE closer drops the
@@ -194,6 +194,7 @@ const CLOSED_LIBRARY_SEARCH = Object.freeze({
 const CLOSED_BRAINSTORM = Object.freeze({
   isOpen: false, card: null, controller: 'player', resolveItem: null, newStack: null
 });
+const CLOSED_KICKER = Object.freeze({ isOpen: false, card: null, onConfirm: null });
 const COMPONENT_PROMPTS = Object.freeze([
   { state: 'castCostChoice', closed: null },
   { state: 'abilityCostChoice', closed: null },
@@ -212,7 +213,24 @@ const COMPONENT_PROMPTS = Object.freeze([
   { state: 'reorderTop', closed: null },
   { state: 'brainstormState', closed: CLOSED_BRAINSTORM, open: 'isOpen' },
   { state: 'librarySearch', closed: CLOSED_LIBRARY_SEARCH, open: 'isOpen' },
-  { state: 'attackTarget', closed: null }
+  { state: 'attackTarget', closed: null },
+  // Wave-4 fix pass, round 2 — THE SIX CAST-TIME CHOICES, which round 1 left
+  // spelled out in `isSafeToSave` on the reasoning that "nothing addresses
+  // them to a seat, so the eliminated seat's closer has nothing to close".
+  // That was wrong twice over. They are modals rendered for the human CHAIR,
+  // so an eliminated human keeps one on screen over the spectate banner; and
+  // because `isSafeToSave` reads them, one left open stops the autosave the
+  // pod relies on ("autosave keeps running while `gameOver` is null") for the
+  // rest of the game. Neither carries `gates`, so `pendingDecisionOf` — the
+  // priority loop's gate — is byte-identical; the only new behaviour is that
+  // `closePromptsFor` reaches them, which needs three or more seats (at two,
+  // a seat's departure IS the game ending).
+  { state: 'kickerPrompt', closed: CLOSED_KICKER, open: 'isOpen' },
+  { state: 'squadPrompt', closed: null },
+  { state: 'multikickerPrompt', closed: null },
+  { state: 'reanimatePick', closed: null },
+  { state: 'overloadChoice', closed: null },
+  { state: 'evokeChoice', closed: null }
 ]);
 /** Is one COMPONENT_PROMPTS entry open, given its current value? */
 const promptIsOpen = (spec, value) => (spec.open ? !!value?.[spec.open] : !!value);
@@ -327,11 +345,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const [squadPrompt, setSquadPrompt] = useState(null);
   // 0.7.19 — how many times to pay Multikicker. Same shape as squadPrompt.
   const [multikickerPrompt, setMultikickerPrompt] = useState(null);
-  const [kickerPrompt, setKickerPrompt] = useState({
-    isOpen: false,
-    card: null,
-    onConfirm: null
-  });
+  // The closed record is `CLOSED_KICKER` (module level, beside the list): the
+  // shape is written once, so the closer and the initial value cannot drift.
+  const [kickerPrompt, setKickerPrompt] = useState(CLOSED_KICKER);
 
   // Manual mana payment overlay (auto-tap fallback / X spells)
   const [manaPayment, setManaPayment] = useState(null); // { card, cost, isKicked, isCommander, reasonHint }
@@ -697,7 +713,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     reorderTop: [reorderTop, setReorderTop],
     brainstormState: [brainstormState, setBrainstormState],
     librarySearch: [librarySearch, setLibrarySearch],
-    attackTarget: [attackTarget, setAttackTarget]
+    attackTarget: [attackTarget, setAttackTarget],
+    kickerPrompt: [kickerPrompt, setKickerPrompt],
+    squadPrompt: [squadPrompt, setSquadPrompt],
+    multikickerPrompt: [multikickerPrompt, setMultikickerPrompt],
+    reanimatePick: [reanimatePick, setReanimatePick],
+    overloadChoice: [overloadChoice, setOverloadChoice],
+    evokeChoice: [evokeChoice, setEvokeChoice]
   };
   /** Is any prompt in `COMPONENT_PROMPTS` open? `only` narrows it (the loop's gates). */
   const anyComponentPrompt = (only = null) => COMPONENT_PROMPTS.some(spec =>
@@ -1384,20 +1406,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // is what's currently driving the turn forward (see docs/milestones/save-resume-041.md).
   // Debounced so a burst of committed mutations (e.g. the untap step, or the
   // AI's queue draining) doesn't write on every single one.
-  // 4A (§0.4 M20) — the eighteen prompts this used to spell out are
+  // 4A (§0.4 M20) — the prompts this used to spell out are
   // `COMPONENT_PROMPTS`, the one list `pendingDecisionOf` and
   // `closePromptsFor` read too; the predicate is the same one, prompt for
   // prompt (0.4.1's rule stands: never autosave while a picker is open,
   // because only `gameState` is serialised and a half-answered prompt would
-  // be dropped on resume). The six below are NOT in that list and stay
-  // spelled out — they are cast-time cost choices and modal flags with no
-  // parked request behind them, so nothing addresses them to a seat and the
-  // eliminated seat's closer has nothing to close.
+  // be dropped on resume). The wave-4 fix pass moved the last six — the
+  // cast-time choices — into the list as well: they are the human chair's
+  // modals like the rest, and one left open by a seat that has LEFT the game
+  // would stop this autosave for the remainder of the pod. What is still
+  // spelled out here is not a prompt at all: a judge panel, a token tool and
+  // two in-flight flags, none of which a departure closes.
   const isSafeToSave = Boolean(gameState) && !gameState.gameOver
     && !isAiThinking && !isAiExecuting && aiActionQueue.length === 0
-    && !anyComponentPrompt()
-    && !kickerPrompt.isOpen && !squadPrompt && !multikickerPrompt
-    && !reanimatePick && !overloadChoice && !evokeChoice && !isJudgeModalOpen
+    && !anyComponentPrompt() && !isJudgeModalOpen
     // Four-seat series 3A (§0.4 M15) — every state-carried request slot, from
     // the one list (`PENDING_REQUEST_SLOTS`); the as-enters choice was the one
     // spelled out here before.
@@ -4423,7 +4445,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         isOpen: true,
         card: card,
         onConfirm: (isKicked) => {
-          setKickerPrompt({ isOpen: false, card: null, onConfirm: null });
+          setKickerPrompt(CLOSED_KICKER);
           executeCastSpell(card, isKicked);
         }
       });
@@ -6968,108 +6990,119 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   const handleBlockAttacker = (blockerId, attackerId) => {
     recordHistory();
-    // Wave-4 fix pass — the refusal is COMPUTED inside the updater (against
-    // the freshest `prev`) and TOASTED outside it: StrictMode double-invokes
-    // updaters in development, so a toast fired in there shows twice in the
-    // build the drivers verify. The log line does not double — the updater is
-    // pure with respect to `prev`, and React keeps one result.
+    // Wave-4 fix pass, round 2 — the refusal is COMPUTED inside the updater
+    // (against the freshest `prev`), TOASTED outside it, and the updater is
+    // FLUSHED so that "outside it" still means "in this tick".
+    //
+    // Round 1 moved the toast out and left the flush behind, which silently
+    // deleted it: `recordHistory()` above has already scheduled an update on
+    // this fiber, so React skips its eager-state path and runs this updater
+    // during the LATER render — `refusal` was still null on the line that
+    // reads it, and a refused block reached the game log and nothing else.
+    // `flushSync` is what `commitAttackers` uses for exactly this shape and
+    // exactly this reason. Toasting outside the updater is also what keeps
+    // StrictMode's double-invoke from showing every refusal twice, which is
+    // why `declErr` — the illegal-block message, which DID double — is
+    // hoisted the same way rather than fired in there.
     let refusal = null;
-    setGameState(prev => {
-      // 4A — both cards through `findPermanent` rather than "is it on the
-      // player's field, then the other one is on the AI's": at a pod the
-      // attacker may be on a third seat's board and the pair of fields is
-      // not a two-way choice.
-      const blockerAt = findPermanent(prev, blockerId);
-      const attackerAt = findPermanent(prev, attackerId);
-      if (!blockerAt || !attackerAt || blockerAt.seat === attackerAt.seat) return prev;
-      const blockerFieldKey = zoneKey(blockerAt.seat, 'Battlefield');
-      const attackerFieldKey = zoneKey(attackerAt.seat, 'Battlefield');
+    flushSync(() => {
+      setGameState(prev => {
+        // 4A — both cards through `findPermanent` rather than "is it on the
+        // player's field, then the other one is on the AI's": at a pod the
+        // attacker may be on a third seat's board and the pair of fields is
+        // not a two-way choice.
+        const blockerAt = findPermanent(prev, blockerId);
+        const attackerAt = findPermanent(prev, attackerId);
+        if (!blockerAt || !attackerAt || blockerAt.seat === attackerAt.seat) return prev;
+        const blockerFieldKey = zoneKey(blockerAt.seat, 'Battlefield');
+        const attackerFieldKey = zoneKey(attackerAt.seat, 'Battlefield');
 
-      const blocker = blockerAt.card;
-      const attacker = attackerAt.card;
+        const blocker = blockerAt.card;
+        const attacker = attackerAt.card;
 
-      // CR 509.1a — ONLY THE ATTACKED PLAYER'S CREATURES MAY BLOCK. At two
-      // seats this cannot fire: the sole opponent is the defender of every
-      // attacker. At a pod it is the commonest mistake there is — the swing
-      // aimed at Liliana looks exactly like the swing aimed at you.
-      const aimedAt = defenderOf(prev, attacker, attackerAt.seat);
-      if (aimedAt !== blockerAt.seat) {
-        refusal = `"${attacker.name}" is attacking ${seatShortIn(prev, aimedAt)}, not ${seatShortIn(prev, blockerAt.seat)}.`;
-        return {
-          ...prev,
-          logHistory: [...prev.logHistory, `Combat: illegal block refused — ${refusal}`]
-        };
-      }
-
-      // CR 101.4b (§6.3, §0.4 R16) — and only IN ITS OWN WINDOW. Several
-      // defenders declare in APNAP order and a later one is entitled to see
-      // the earlier declarations, so a seat whose window has not opened yet
-      // may not assign. A pod-only refusal: at two seats there is one window
-      // and `pendingSeat` is the blocker's own seat throughout it, so this
-      // cannot fire — the two-seat click path is untouched. Blocks are still
-      // editable after the window closes (`pendingSeat` null), which is what
-      // two seats have always allowed.
-      if (liveSeats(prev).length > 2) {
-        const win = blockWindowOf(prev);
-        if (win.pendingSeat && win.pendingSeat !== blockerAt.seat) {
-          const who = seatShortIn(prev, win.pendingSeat);
-          refusal = `Blocks are declared in turn — ${who === 'you' ? 'you have' : `${who} has`} not declared yet.`;
+        // CR 509.1a — ONLY THE ATTACKED PLAYER'S CREATURES MAY BLOCK. At two
+        // seats this cannot fire: the sole opponent is the defender of every
+        // attacker. At a pod it is the commonest mistake there is — the swing
+        // aimed at Liliana looks exactly like the swing aimed at you.
+        const aimedAt = defenderOf(prev, attacker, attackerAt.seat);
+        if (aimedAt !== blockerAt.seat) {
+          refusal = `"${attacker.name}" is attacking ${seatShortIn(prev, aimedAt)}, not ${seatShortIn(prev, blockerAt.seat)}.`;
           return {
             ...prev,
-            logHistory: [...prev.logHistory, `Combat: block refused out of turn — ${refusal}`]
+            logHistory: [...prev.logHistory, `Combat: illegal block refused — ${refusal}`]
           };
         }
-      }
 
-      // Refuse an illegal block HERE, where the player is making it — not
-      // three clicks later at "Resolve Damage & Clash". Reported live: a
-      // single creature was allowed to block a menace attacker, logged as a
-      // successful block, and only rejected at damage time by an alert() that
-      // never reached the game log. Sits inside handleBlockAttacker rather
-      // than the click handler so the scripted path gets it too.
-      const declErr = blockDeclarationError(attacker, blocker, {
-        currentBlockerIds: attacker.blockedBy || [],
-        sideCreatures: prev[blockerFieldKey],
-        // 0.6.0 E6 — a statics-granted "can't be blocked" (Aqueous Form on
-        // the attacker) must refuse the block at declaration too.
-        staticsMap: computeStatics(prev),
-        // 0.7.1 Q6 — landwalk is not a property of the two creatures alone.
-        // The BLOCKER's own battlefield is the defending player's board.
-        defendingField: prev[blockerFieldKey]
-      });
-      if (declErr) {
-        toast(declErr, 'error');
-        return {
-          ...prev,
-          logHistory: [...prev.logHistory, `Combat: illegal block refused — ${declErr}`]
-        };
-      }
-
-      // Update blocker
-      const updatedBlockers = prev[blockerFieldKey].map(c => {
-        if (c.instanceId === blockerId) {
-          return { ...c, blocking: attackerId };
-        }
-        return c;
-      });
-
-      // Update attacker
-      const updatedAttackers = prev[attackerFieldKey].map(c => {
-        if (c.instanceId === attackerId) {
-          const blockedBy = c.blockedBy || [];
-          if (!blockedBy.includes(blockerId)) {
-            return { ...c, blockedBy: [...blockedBy, blockerId] };
+        // CR 101.4b (§6.3, §0.4 R16) — and only IN ITS OWN WINDOW. Several
+        // defenders declare in APNAP order and a later one is entitled to see
+        // the earlier declarations, so a seat whose window has not opened yet
+        // may not assign. A pod-only refusal: at two seats there is one window
+        // and `pendingSeat` is the blocker's own seat throughout it, so this
+        // cannot fire — the two-seat click path is untouched. Blocks are still
+        // editable after the window closes (`pendingSeat` null), which is what
+        // two seats have always allowed.
+        if (liveSeats(prev).length > 2) {
+          const win = blockWindowOf(prev);
+          if (win.pendingSeat && win.pendingSeat !== blockerAt.seat) {
+            const who = seatShortIn(prev, win.pendingSeat);
+            refusal = `Blocks are declared in turn — ${who === 'you' ? 'you have' : `${who} has`} not declared yet.`;
+            return {
+              ...prev,
+              logHistory: [...prev.logHistory, `Combat: block refused out of turn — ${refusal}`]
+            };
           }
         }
-        return c;
-      });
 
-      return {
-        ...prev,
-        [blockerFieldKey]: updatedBlockers,
-        [attackerFieldKey]: updatedAttackers,
-        logHistory: [...prev.logHistory, `Combat: "${blocker.name}" blocks "${attacker.name}"`]
-      };
+        // Refuse an illegal block HERE, where the player is making it — not
+        // three clicks later at "Resolve Damage & Clash". Reported live: a
+        // single creature was allowed to block a menace attacker, logged as a
+        // successful block, and only rejected at damage time by an alert() that
+        // never reached the game log. Sits inside handleBlockAttacker rather
+        // than the click handler so the scripted path gets it too.
+        const declErr = blockDeclarationError(attacker, blocker, {
+          currentBlockerIds: attacker.blockedBy || [],
+          sideCreatures: prev[blockerFieldKey],
+          // 0.6.0 E6 — a statics-granted "can't be blocked" (Aqueous Form on
+          // the attacker) must refuse the block at declaration too.
+          staticsMap: computeStatics(prev),
+          // 0.7.1 Q6 — landwalk is not a property of the two creatures alone.
+          // The BLOCKER's own battlefield is the defending player's board.
+          defendingField: prev[blockerFieldKey]
+        });
+        if (declErr) {
+          refusal = declErr;
+          return {
+            ...prev,
+            logHistory: [...prev.logHistory, `Combat: illegal block refused — ${declErr}`]
+          };
+        }
+
+        // Update blocker
+        const updatedBlockers = prev[blockerFieldKey].map(c => {
+          if (c.instanceId === blockerId) {
+            return { ...c, blocking: attackerId };
+          }
+          return c;
+        });
+
+        // Update attacker
+        const updatedAttackers = prev[attackerFieldKey].map(c => {
+          if (c.instanceId === attackerId) {
+            const blockedBy = c.blockedBy || [];
+            if (!blockedBy.includes(blockerId)) {
+              return { ...c, blockedBy: [...blockedBy, blockerId] };
+            }
+          }
+          return c;
+        });
+
+        return {
+          ...prev,
+          [blockerFieldKey]: updatedBlockers,
+          [attackerFieldKey]: updatedAttackers,
+          logHistory: [...prev.logHistory, `Combat: "${blocker.name}" blocks "${attacker.name}"`]
+        };
+      });
     });
     if (refusal) toast(refusal, 'error');
   };
@@ -7891,14 +7924,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // `find(name, 'aiBattlefield')` is still there and still means that one
     // zone; this is for the verbs that cannot know which board a card is on
     // (`block`, at a pod).
-    const findAnywhere = (name) => {
-      const wanted = String(name).toLowerCase();
+    //
+    // Wave-4 fix pass, round 2 — the search is RANKED, not "the first seat
+    // holding one". Every board this playtester ships plays a MIRROR, so a
+    // bare name matches on both sides: the round-1 first-hit search resolved
+    // `block`'s ATTACKER to the caller's OWN copy at two seats, whereupon
+    // `handleBlockAttacker` saw one seat for both cards and returned `prev`
+    // — no block, no log line, no error, on the table shape 0.1 has always
+    // driven. `findPermanentNamed` (engine/seats.js) takes the two knobs
+    // that decide it, and is pinned there on applied state.
+    const findAnywhere = (name, opts = undefined) => {
       const state = live();
-      for (const seat of seatsOf(state)) {
-        const hit = (state?.[zoneKey(seat, 'Battlefield')] || []).find(c => c.name?.toLowerCase() === wanted);
-        if (hit) return hit;
+      const hit = findPermanentNamed(state, name, opts);
+      if (!hit) {
+        const scope = opts?.exceptSeat ? ` outside ${opts.exceptSeat}` : '';
+        throw new Error(`No "${name}" on any battlefield${scope}. Present: ${allOf(state, 'Battlefield').map(c => c.name).join(', ') || '(empty)'}`);
       }
-      throw new Error(`No "${name}" on any battlefield. Present: ${allOf(state, 'Battlefield').map(c => c.name).join(', ') || '(empty)'}`);
+      return hit;
     };
     /** Is this trailing argument a seat id rather than a card name? */
     const isSeatIdArg = (state, v) => typeof v === 'string' && seatsOf(state).includes(v);
@@ -7965,9 +8007,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       confirmAttackers: () => handleConfirmAttackers('player'),
       // Both cards by name over EVERY battlefield: at a pod the attacker
       // being blocked (or refused, CR 509.1a) may be on a third seat's board.
-      block: (blocker, attacker) => handleBlockAttacker(
-        findAnywhere(blocker).instanceId,
-        findAnywhere(attacker).instanceId),
+      //
+      // The two-seat meaning is the one it has always had — the blocker is
+      // YOUR creature and the attacker is the other side's — and the ranking
+      // is what says so at any table size: the blocker prefers the human's
+      // chair (this API drives that seat), and the attacker is looked for on
+      // the other seats only, preferring one that is actually attacking. A
+      // mirror match holds a same-named creature on both boards, and without
+      // that the attacker resolved to the caller's own copy.
+      block: (blocker, attacker) => {
+        const b = findAnywhere(blocker, { prefer: h => h.seat === 'player' });
+        const a = findAnywhere(attacker, { exceptSeat: b.seat, prefer: h => !!h.card.attacking });
+        return handleBlockAttacker(b.card.instanceId, a.card.instanceId);
+      },
       // — priority and phases —
       pass: () => passPriorityFor('player', { manual: true }),
       passUntilResolved: () => passUntilResolved(),
