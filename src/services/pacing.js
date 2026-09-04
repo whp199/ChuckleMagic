@@ -107,6 +107,12 @@ export const normalizeSpeed = (stored) => (SPEEDS.includes(stored) ? stored : 'n
  */
 export const seatCountOf = (liveSeats) => {
   if (Array.isArray(liveSeats)) return liveSeats.length > 0 ? liveSeats.length : null;
+  // FIX ROUND 4. `Number(true)` is 1 — finite, positive, and ≤ 2 — so a
+  // boolean read as a ONE-SEAT TABLE and took `talkAllowance`'s duel
+  // exemption, without even the console line an unknown size gets, which is
+  // the same "a silent guess about the table size" this parser exists to stop.
+  // A count is a number or the digits of one; nothing else is a count.
+  if (typeof liveSeats !== 'number' && typeof liveSeats !== 'string') return null;
   const n = Number(liveSeats);
   return Number.isFinite(n) && n > 0 ? n : null;
 };

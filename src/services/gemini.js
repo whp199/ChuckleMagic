@@ -110,11 +110,26 @@ const seatRank = (seat) => (seat in SEAT_RANK ? SEAT_RANK[seat] : 1 + (Number(St
 const playerFirst = (seats) => [...seats].sort((a, b) => seatRank(a) - seatRank(b));
 const aiFirst = (seats) => [...seats].sort((a, b) => (a === 'ai' ? -1 : b === 'ai' ? 1 : seatRank(a) - seatRank(b)));
 
-// The name the actor prompt gives a seat: the human's chair by its seat, an
-// AI seat by its persona's short name, a seat with no persona by its log
-// token. `getOpponent` falls back to the default persona for an unknown id,
-// which must not name a stranger's seat after it — hence the id check.
-const seatShortOf = (state, seat) => {
+/**
+ * The name the actor prompt gives a seat: the human's chair by its seat, an
+ * AI seat by its persona's short name, a seat with no persona by its log
+ * token. `getOpponent` falls back to the default persona for an unknown id,
+ * which must not name a stranger's seat after it — hence the id check.
+ *
+ * FIX ROUND 4 (problem 4). EXPORTED, because this is the one function that
+ * decides what a seat is called and it had exactly one consumer inside this
+ * file. `tableTalk.resolveAddressee` wants the same names as a
+ * `[{ seat, short }]` table, and a caller that cannot import the rule has to
+ * rewrite it — three lines with a persona-library fallback in them, which is
+ * how two answers to "what is this seat called" start disagreeing.
+ *
+ * Note the direction: this turns a SEAT ID into a display name.
+ * `compileChatPrompt`'s `speaker` option is the display name (it goes into
+ * prose the model reads); `resolveAddressee`'s `speaker` is the seat id (it is
+ * compared against seats). A caller wiring both passes `seat` to one and
+ * `seatShortOf(state, seat)` to the other.
+ */
+export const seatShortOf = (state, seat) => {
   if (seatIsHuman(state, seat)) return 'Player';
   const personaId = seatPersonaId(state, seat);
   const persona = personaId ? getOpponent(personaId) : null;
@@ -1465,6 +1480,13 @@ export const practiceTaunt = (personality, eventKind) =>
 /**
  * The chat prompt. 4C (plan §10.4, §8.2) — `options` is
  * `{ speaker, others: [{ short, life, boardSize, commander }] }`.
+ *
+ * `speaker` here is a persona SHORT NAME — "Liliana", `seatShortOf`'s answer —
+ * not a seat id, because it is written into English the model reads ("and it
+ * is Liliana you are answering"). `tableTalk.resolveAddressee` takes the same
+ * word `speaker` for a SEAT ID; a caller wiring both converts with
+ * `seatShortOf`. Passing `'ai2'` here is not an error, it just puts "AI2" in
+ * the prompt where a name belongs.
  *
  * `others` is what makes this prompt survive a pod. The two-seat board block
  * below is two battlefields written out by name, which at four seats would be

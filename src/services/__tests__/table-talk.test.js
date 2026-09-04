@@ -18,6 +18,12 @@ import {
   replyDelay, TABLE_LINE_CAP, REPLY_COOLDOWN_MS
 } from '../tableTalk';
 import { OPPONENTS, getOpponent, normalizePersona } from '../opponents';
+// Aliased on purpose: `liveSeats` is the name of an OPTION several tests below
+// bind as a loop variable, and the engine helper must stay reachable inside
+// them. Imported at all because fix round 4 pins what that helper actually
+// hands this gate on a state that has not booted.
+import { liveSeats as liveSeatsOf } from '../../engine/seats';
+import { twoSeatState, fourSeatState } from './seats-prompts.fixture';
 
 /** The four-seat table in turn order: the human, Jace, Liliana, Chandra. */
 const POD = [
@@ -388,6 +394,45 @@ describe('4C — the table cap and the cooldown', () => {
     warn.mockRestore();
   });
 
+  // FIX ROUND 4 (problem 2). Round 3 asked `=== undefined`, which is one
+  // accident shape out of several: `[]` is what an unpopulated `useRef([])` or
+  // `useState([])` holds and `0` is what `.length` on one gives, and both took
+  // the pod caps with NOTHING on the console — the same forgetful caller the
+  // line exists for, silent again. The question is the ANSWER now: a value
+  // that is not a positive table size is a caller that did not say, however it
+  // is spelled.
+  it('a value that is not a table size is a forgotten one too, however it is spelled', async () => {
+    for (const [label, liveSeats] of [['[]', []], ['0', 0], ['NaN', NaN], ['"four"', 'four'], ['true', true], ['{}', {}]]) {
+      const talk = await freshTableTalk();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const spent = talk.noteTalkLine(talk.emptyTalkRecord(), { turn: 3, now: 0 });
+      // Four seats' rules on an unknown table, and the guess disclosed.
+      expect(talk.talkAllowance(spent, { turn: 4, now: 1000, liveSeats }), label)
+        .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
+      expect(warn, label).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0]), label).toContain('liveSeats');
+      warn.mockRestore();
+    }
+  });
+
+  it('the duel that forgot with an empty array is told, and the one that named its size is not', async () => {
+    const talk = await freshTableTalk();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spent = talk.noteTalkLine(talk.emptyTalkRecord(), { turn: 3, now: 0 });
+    // THE TWO-SEAT REGRESSION this whole guard exists for: a duel wired from
+    // an unpopulated ref loses the exemption it has had since 0.2.2, and now
+    // hears about it once instead of losing its replies in silence.
+    expect(talk.talkAllowance(spent, { turn: 4, now: 1000, liveSeats: [] }))
+      .toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: null });
+    expect(warn).toHaveBeenCalledTimes(1);
+    // Handing over the seats it actually has is the exemption, silently, and
+    // the count is unchanged: only WHO IS SCOLDED moved in round 4.
+    expect(talk.talkAllowance(spent, { turn: 4, now: 1000, liveSeats: ['player', 'ai'] }))
+      .toEqual({ ok: true, reason: null, linesThisTurn: 0, tableSize: 2 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('the record is never mutated and a turn change zeroes only the count', () => {
     const before = noteTalkLine(emptyTalkRecord(), { turn: 7, now: 500 });
     const frozen = { ...before };
@@ -395,6 +440,89 @@ describe('4C — the table cap and the cooldown', () => {
     expect(before).toEqual(frozen);
     expect(after).toEqual({ turn: 8, linesThisTurn: 1, lastLineAt: 900 });
     expect(emptyTalkRecord()).toEqual({ turn: null, linesThisTurn: 0, lastLineAt: null });
+  });
+});
+
+// FIX ROUND 4 (problem 1). Round 3's comment named "`liveSeats(state)` on a
+// state that has not booted" as one of the shapes that produce `undefined` and
+// are therefore caught by the warning. It is not one: it produces the DUEL,
+// which is the single answer that switches both caps off, reported as a KNOWN
+// `tableSize: 2` and with nothing on the console — the opposite of the shape
+// described, and worse than it.
+//
+// It stays a declared limit rather than a fix, because the engine cannot tell
+// the two apart and must not try: a two-seat game writes NO `turnOrder` (only
+// a pod does), so `seatsOf`'s fallback is right for every real duel and wrong
+// only before a table exists. The caller's rule is "ask this gate only while a
+// game is in progress"; these three states are pinned so the claim is checked.
+describe('4C — what `engine/seats.liveSeats` hands this gate (fix round 4)', () => {
+  it('an unbooted state reads as the duel, a two-seat game IS the duel, a pod is four', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spent = noteTalkLine(emptyTalkRecord(), { turn: 3, now: 0 });
+    const ask = (state) => talkAllowance(spent, { turn: 4, now: 1000, liveSeats: liveSeatsOf(state) });
+
+    // NOT booted: `seatsOf` falls back to `DEFAULT_ORDER`, so the gate is told
+    // "two" with confidence and takes the exemption. THE DECLARED LIMIT.
+    expect(liveSeatsOf(null)).toEqual(['player', 'ai']);
+    expect(liveSeatsOf(undefined)).toEqual(['player', 'ai']);
+    expect(ask(null)).toEqual({ ok: true, reason: null, linesThisTurn: 0, tableSize: 2 });
+
+    // A two-seat game — no `turnOrder`, exactly what one writes — is the same
+    // answer, and there it is RIGHT: this is the duel keeping the replies it
+    // has posted since 0.2.2, and the reason the fallback cannot become
+    // "unknown" to close the case above.
+    expect(liveSeatsOf(twoSeatState())).toEqual(['player', 'ai']);
+    expect(ask(twoSeatState())).toEqual({ ok: true, reason: null, linesThisTurn: 0, tableSize: 2 });
+
+    // A pod says four, and gets the caps.
+    expect(liveSeatsOf(fourSeatState())).toEqual(['player', 'ai', 'ai2', 'ai3']);
+    expect(ask(fourSeatState())).toEqual({ ok: false, reason: 'cooldown', linesThisTurn: 0, tableSize: 4 });
+    // A pod down to two live seats is a duel again, and exempt again.
+    expect(ask(fourSeatState({}, { eliminated: ['ai2', 'ai3'] })))
+      .toEqual({ ok: true, reason: null, linesThisTurn: 0, tableSize: 2 });
+
+    // None of these is a "you forgot": every one of them named a size, which
+    // is exactly why the unbooted state is silent and why it is a limit.
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
+// FIX ROUND 4 (problem 4). `AI` was sigil-only because `labelFor` names an
+// un-personified seat by its log token — and it names the third and fourth
+// such seats `AI2`/`AI3`, which the allowlist did not have. So the round-1
+// misroute survived at the one seat shape only a pod produces: the naming rung
+// is the FIRST rung, so a line ABOUT that seat stole the reply from the seat
+// the play actually hurt.
+describe('4C — an un-personified pod seat is named by its log token', () => {
+  /** `seatShortOf` on a pod seat with no persona: `labelFor`'s answer. */
+  const UNNAMED_POD = [
+    { seat: 'player', short: 'Player' },
+    { seat: 'ai', short: 'Jace' },
+    { seat: 'ai2', short: 'AI2' },
+    { seat: 'ai3', short: 'Chandra' }
+  ];
+
+  it('"the AI2 board" is prose about a seat, not a line addressed to it', () => {
+    expect(resolveAddressee(UNNAMED_POD, 'The AI2 board is the problem here.', { speaker: 'ai', hurt: 'ai3' }))
+      .toBe('ai3');
+    // The sigil still names it, like every other sigil-only word.
+    expect(resolveAddressee(UNNAMED_POD, '@AI2, you are wide open.', { speaker: 'ai', hurt: 'ai3' }))
+      .toBe('ai2');
+    // A persona in the same chair is still nameable without one.
+    expect(resolveAddressee(POD, 'Liliana is the problem here.', { speaker: 'ai', hurt: 'ai3' }))
+      .toBe('ai2');
+  });
+
+  it('no two-seat line moves: a duel has no seat called "AI2"', () => {
+    // A duel's seats are `player` and `ai`, so the new rule cannot fire there.
+    // Whatever the line says, the answer is the one other eligible seat, which
+    // is what it was before round 4.
+    const duel = [{ seat: 'player', short: 'Player' }, { seat: 'ai', short: 'AI' }];
+    for (const line of ['The AI2 board is the problem.', '@AI2, look out.', 'The AI has this.', '@Player, your turn.']) {
+      expect(resolveAddressee(duel, line, { speaker: 'ai' }), line).toBe('player');
+      expect(resolveAddressee(duel, line, { speaker: 'player' }), line).toBe('ai');
+    }
   });
 });
 

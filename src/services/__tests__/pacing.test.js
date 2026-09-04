@@ -158,6 +158,21 @@ describe('4C — whom the transition involves decides the speed', () => {
     expect(seatCountOf(['player', 'ai', 'ai2'])).toBe(3);
   });
 
+  // FIX ROUND 4. Found by widening `tableTalk`'s "you did not name a size"
+  // test past `undefined`: `Number(true)` is 1, so a boolean was a ONE-SEAT
+  // table — finite, positive and ≤ 2, which is `talkAllowance`'s duel
+  // exemption, taken silently because the value parsed. A count is a number
+  // or the digits of one; a boolean, an object and a boxed number are not.
+  it('a boolean is not a table size, however cheerfully Number() converts it', () => {
+    for (const junk of [true, false, {}, { length: 4 }, () => 4]) {
+      expect(seatCountOf(junk), String(junk)).toBeNull();
+      expect(speedFor({ speed: 'normal', involvesHuman: false, liveSeats: junk }), String(junk)).toBe('normal');
+    }
+    // The numeric spellings a real caller uses are untouched.
+    expect(seatCountOf('4')).toBe(4);
+    expect(seatCountOf(2)).toBe(2);
+  });
+
   it('the default is the conservative one: a caller that has not worked out the flag gets today\'s numbers', () => {
     expect(speedFor({ speed: 'normal', liveSeats: 4 })).toBe('normal');
     expect(delayFor('action', { speed: 'normal', liveSeats: 4 })).toBe(1200);

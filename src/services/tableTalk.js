@@ -15,9 +15,9 @@
 // and the timers (5A wires them) and asks these questions. That is what lets
 // `__tests__/table-talk.test.js` pin four-seat pacing on values instead of
 // watching a browser. The ONE side effect in the file is a single
-// `console.warn` the first time `talkAllowance` is asked to decide without a
-// table size (see there) — a silent guess about the table size is the exact
-// defect this module has been reviewed for twice.
+// `console.warn` the first time `talkAllowance` is handed something that is
+// not a table size (see there) — a silent guess about the table size is the
+// exact defect this module has been reviewed for four rounds running.
 //
 // THE TWO-SEAT PIN. 0.8.0 S4's behaviour is the floor: at two live seats the
 // one other seat answers, once per turn, and neither the table cap nor the
@@ -73,15 +73,44 @@ const SEATS_WHEN_UNKNOWN = 4;
 //
 // FIX ROUND 3 (problem 1). Round 2 asked `'liveSeats' in options`, which is
 // the wrong question: the commonest way to forget a key in JS is to pass it
-// holding `undefined` — an unpopulated ref, `liveSeats(state)` on a state that
-// has not booted, a spread of an object that never had the key — and `in`
-// answers TRUE for every one of those, so the exact call this warning exists
-// to catch (a duel wired without a size, losing the replies it has posted
-// since 0.2.2) went through it in silence. The question is the VALUE, since
-// `undefined` is precisely what an absent key reads as: both spellings warn.
-// An EXPLICIT `null`/`NaN`/`0`/`[]` still does not — that caller HAS said "I
-// do not know the table size", which is a fair thing to say and a different
-// thing from forgetting to say it.
+// holding `undefined` — an unpopulated ref, a destructured prop nobody passed,
+// a spread of an object that never had the key — and `in` answers TRUE for
+// every one of those, so the exact call this warning exists to catch (a duel
+// wired without a size, losing the replies it has posted since 0.2.2) went
+// through it in silence. The question is the VALUE, since `undefined` is
+// precisely what an absent key reads as: both spellings warn.
+//
+// FIX ROUND 4 (problem 2). `=== undefined` was still only one accident shape.
+// `[]` is what an unpopulated `useRef([])`/`useState([])` holds and `0` is
+// what `.length` on one gives, and both took the pod caps with NOTHING on the
+// console — the same forgetful call, and the doc below had declared them "an
+// explicit I-do-not-know" only because `seatCountOf` happens to map them to
+// null. So the question is now the ANSWER: a value that is not a positive
+// table size is a caller that did not say, however it is spelled. The one
+// exception is an explicit `null`, which is the WORD for "I do not know" —
+// it is what `seatCountOf` returns for an unknown size and what this function
+// reports as `tableSize` — so a caller that says it is answered, not scolded.
+//
+// WHAT `engine/seats.liveSeats` ACTUALLY DOES BEFORE A GAME EXISTS, because
+// round 3's comment named it as a shape this warning catches and it is not
+// one. `liveSeats(null)` — `liveSeats(gameStateRef.current)` before boot —
+// returns `['player', 'ai']`, because `seatsOf` falls back to `DEFAULT_ORDER`
+// for any state with no usable `turnOrder`. That is a CONFIDENT TWO, and two
+// is the one answer that switches both caps off: the answer reads
+// `tableSize: 2`, not null, and nothing is printed. It is worse than the
+// silence round 3 fixed, and it is a DECLARED LIMIT rather than a hole this
+// module can close, because the engine cannot tell those two states apart
+// either and must not try: a two-seat game writes no `turnOrder` at all (only
+// a pod does — see `scenario.js`), so the fallback is the right answer for
+// every real duel and wrong only before the table exists. Rejecting a state
+// without `turnOrder` would take the duel exemption away from every
+// two-player game — the regression this whole guard exists to prevent.
+//
+// The caller's rule instead: ask this gate only while a game is in progress.
+// Pre-boot there is no transcript to post into and no chat timer armed, so
+// the wrong answer is unreachable — and `__tests__/table-talk.test.js` pins
+// the whole chain (unbooted, a two-seat game, a booted pod) so that stays a
+// checked claim rather than an asserted one.
 //
 // The line is once per SESSION and not once per call site: keying the flag on
 // a stack frame would be engine-dependent magic in a pure module, and this is
@@ -90,12 +119,25 @@ const SEATS_WHEN_UNKNOWN = 4;
 // disclosure — including to a second forgetful call site, which the console
 // never scolds but which can read the guess out of the answer it got.
 let warnedNoSeats = false;
-const warnMissingSeats = () => {
+/**
+ * What the caller handed over, named without trusting it: `String(value)`
+ * throws on a symbol and runs a hostile `toString`, and this string is going
+ * on a console the developer reads.
+ */
+const describeSeats = (value) => {
+  if (value === undefined) return 'nothing at all';
+  if (Array.isArray(value)) return `an array of ${value.length}`;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'string') return `the string "${value}"`;
+  return `a ${typeof value}`;
+};
+const warnMissingSeats = (value) => {
   if (warnedNoSeats) return;
   warnedNoSeats = true;
   console.warn(
-    'tableTalk.talkAllowance: no `liveSeats` given — assuming a pod, so the table cap ' +
-    'and the cooldown bind. Pass the live seat count (2 at a duel, where the caps must never bind).'
+    `tableTalk.talkAllowance: \`liveSeats\` was not a table size (got ${describeSeats(value)}) — ` +
+    'assuming a pod, so the table cap and the cooldown bind. Pass the live seat count (2 at a duel, ' +
+    'where the caps must never bind), or an explicit `null` to say you do not know.'
   );
 };
 
@@ -112,17 +154,20 @@ const warnMissingSeats = () => {
  * further would silence a two-player game that has talked since 0.2.2.
  *
  * That exemption is the one dangerous answer in this module, so an UNKNOWN
- * table size never gets it: `seatCountOf` returns null for `null`, `NaN`, `0`
- * and `[]` (a bare `Number(null)` would be 0 — finite, ≤ 2, and therefore
- * "duel"), and null falls back to the POD default, where both caps bind. A
- * caller that has not worked out the table size gets the rules this module
- * exists for, not the exemption from them — and, when it never said anything
- * at all, one console line telling it to.
+ * table size never gets it: `seatCountOf` returns null for `null`, `NaN`, `0`,
+ * `[]` and a boolean (a bare `Number(null)` would be 0 and `Number(true)` 1 —
+ * both finite, both ≤ 2, and therefore "duel"), and null falls back to the POD
+ * default, where both caps bind. A caller that has not worked out the table
+ * size gets the rules this module exists for, not the exemption from them —
+ * and, when it never said anything at all, one console line telling it to.
  *
  * `liveSeats` is therefore the second thing every call site puts IN THE
  * OPTIONS OBJECT — the count, or the array `engine/seats.liveSeats` returns.
- * Omitting it is not fatal (the answer is the pod one, `tableSize: null` says
- * so, and the console says it once), but it is a caller bug. The second
+ * Anything that is not a positive count — an absent key, `undefined`, `[]`,
+ * `0`, `NaN`, a word — is read as a caller that DID NOT SAY: the pod answer,
+ * `tableSize: null`, and the console line once per session. An explicit
+ * `null` is how a caller SAYS it does not know, and gets the same answer
+ * without the line. Neither is fatal, but both are caller bugs. The second
  * argument is that options object and nothing else: `talkAllowance(record, 4)`
  * and `talkAllowance(record, liveSeats(state))` are read as "no options at
  * all" — warned, never thrown.
@@ -140,8 +185,11 @@ export const talkAllowance = (record, options = {}) => {
     turn = null, now = 0,
     cap = TABLE_LINE_CAP, cooldownMs = REPLY_COOLDOWN_MS
   } = opts;
-  if (opts.liveSeats === undefined) warnMissingSeats();
   const tableSize = seatCountOf(opts.liveSeats);
+  // FIX ROUND 4 (problem 2) — see above: the test is the ANSWER, not the
+  // spelling, so every shape that failed to name a size is told once. Only an
+  // explicit `null` is a caller SAYING it does not know.
+  if (tableSize === null && opts.liveSeats !== null) warnMissingSeats(opts.liveSeats);
   const r = recordFor(record, turn);
   const answer = (ok, reason) => ({ ok, reason, linesThisTurn: r.linesThisTurn, tableSize });
   if ((tableSize ?? SEATS_WHEN_UNKNOWN) <= 2) return answer(true, null);
@@ -176,8 +224,9 @@ const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * addresses the human, and a human seat that has been given a real name
  * matches on that name like any persona. `AI` is here for the same reason
  * (`labelFor` hands an un-personified seat "AI"/"AI2", and "the AI" is how
- * every persona's canned banter refers to an opponent), and `Table` because
- * `@Table` is 5A's address chip for "anyone", never a seat.
+ * every persona's canned banter refers to an opponent — the numbered ones are
+ * `LOG_TOKEN_NAME_RE` below rather than three more strings), and `Table`
+ * because `@Table` is 5A's address chip for "anyone", never a seat.
  *
  * A DECLARED LIMIT, not a claim to have closed the class. This is an
  * allowlist, not a dictionary, so a persona whose short is some OTHER ordinary
@@ -192,6 +241,17 @@ const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * unambiguously, which is why 5A's address chip writes the sigil.
  */
 const SIGIL_ONLY_NAMES = new Set(['player', 'ai', 'table', 'opponent', 'you', 'everyone']);
+
+// FIX ROUND 4 (problem 4). `AI` was on that list because `labelFor` names an
+// un-personified seat by its log token — and `labelFor` names the THIRD and
+// FOURTH such seats `AI2` and `AI3`, which the list did not have, so the
+// inconsistency was the round-1 misroute again at a pod-only seat: "the AI2
+// board is the problem" is prose ABOUT that seat, and the naming rung is the
+// first rung, so it took the line ahead of the seat the play actually hurt.
+// One rule for the whole family instead of three more strings. Reachable only
+// in a pod (a duel's seats are `player` and `ai`), so no two-seat line moves.
+const LOG_TOKEN_NAME_RE = /^ai\d+$/;
+const sigilOnly = (lowerName) => SIGIL_ONLY_NAMES.has(lowerName) || LOG_TOKEN_NAME_RE.test(lowerName);
 
 /**
  * Every seat whose persona is NAMED in the line — `@Jace`, or just "Jace" as a
@@ -212,7 +272,7 @@ const namedSeats = (seats, line) => {
   for (const { seat, short } of seats) {
     const name = String(short || '').trim();
     if (!name) continue;
-    const sigil = SIGIL_ONLY_NAMES.has(name.toLowerCase()) ? '@' : '@?';
+    const sigil = sigilOnly(name.toLowerCase()) ? '@' : '@?';
     // FIX ROUND 2 (problem 3). The trailing boundary is `\b` only when the
     // name ENDS in a word character. `\b` after punctuation asserts that a
     // word character follows, so a persona whose short ends in a `.` ("Dr.")
@@ -238,8 +298,18 @@ const namedSeats = (seats, line) => {
  * a remark never fans out into three model calls.
  *
  * `table` is every seat at the table as `{ seat, short }` in TURN ORDER (a
- * bare seat-id array is accepted when no name matching is wanted). The
- * candidates are tried in order: the personas named in the text, earliest
+ * bare seat-id array is accepted when no name matching is wanted). `short` is
+ * whatever `gemini.seatShortOf(state, seat)` says — exported for this, so the
+ * rule for a seat's display name lives in one place instead of being
+ * reimplemented by the caller that builds this list.
+ *
+ * TWO SENSES OF `speaker`, and a caller wires both in one code path: HERE it
+ * is a SEAT ID (`'ai2'`), because everything this function compares is a seat;
+ * in `gemini.compileChatPrompt` it is a persona SHORT NAME (`'Liliana'`),
+ * because that one goes into English prose the model reads. `seatShortOf` is
+ * the conversion, in that direction only.
+ *
+ * The candidates are tried in order: the personas named in the text, earliest
  * mention first (a name that is a common word — "Player" — counts only with
  * the `@` sigil); the seat the accompanying play HURT (attacked or targeted
  * this turn); the seat whose turn is NEXT; and finally round-robin — the first

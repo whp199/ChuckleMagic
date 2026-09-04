@@ -29,7 +29,8 @@ vi.mock('../aiConfig', async (importOriginal) => {
 
 import { record } from '../debugLog';
 import { getAiConfig } from '../aiConfig';
-import { compileGameStatePrompt, compileChatPrompt, queryAiChat, queryAiResponse, PROMPT_BUDGET_CHARS } from '../gemini';
+import { compileGameStatePrompt, compileChatPrompt, queryAiChat, queryAiResponse, seatShortOf, PROMPT_BUDGET_CHARS } from '../gemini';
+import { resolveAddressee } from '../tableTalk';
 import { getOpponent } from '../opponents';
 
 const SNAP = (name) => fileURLToPath(new URL(`./__snapshots__/seats-prompts.${name}.txt`, import.meta.url));
@@ -332,6 +333,67 @@ describe('4C — the chat prompt for N voices (§10.4)', () => {
     const history = [{ role: 'player', text: 'Nice board.' }, { role: 'ai', text: 'I know.' }];
     expect(compileChatPrompt(viewFor(smallPod(), 'ai'), history, 'Your move?', 'jace', { speaker: 'Liliana', others }))
       .toBe(readFileSync(SNAP('chat-pod'), 'utf8'));
+  });
+});
+
+// FIX ROUND 4 (problem 4). `seatShortOf` is the ONE function that decides what
+// a seat is called — the human's chair "Player", an AI seat its persona's
+// short, a seat with no persona its log token — and it had a single consumer
+// inside gemini.js. `tableTalk.resolveAddressee` wants exactly those names as
+// a `[{ seat, short }]` table, so a caller that could not import the rule had
+// to rewrite it, persona lookup and unknown-id fallback and all. Exported so
+// the two modules cannot start disagreeing about a seat's name.
+describe('4C — one rule names a seat, and both modules use it', () => {
+  const nameTable = (state) => (state.turnOrder || ['player', 'ai'])
+    .map(seat => ({ seat, short: seatShortOf(state, seat) }));
+
+  it('names every seat of a pod and both seats of a duel', () => {
+    expect(nameTable(fourSeatState()))
+      .toEqual([
+        { seat: 'player', short: 'Player' },
+        { seat: 'ai', short: 'Jace' },
+        { seat: 'ai2', short: 'Liliana' },
+        { seat: 'ai3', short: 'Chandra' }
+      ]);
+    // The two-seat board, which carries no `seats` record at all: the human's
+    // chair and, with no `opponentId`, the log token.
+    expect(nameTable(twoSeatState())).toEqual([
+      { seat: 'player', short: 'Player' },
+      { seat: 'ai', short: 'AI' }
+    ]);
+    expect(seatShortOf(twoSeatState({ opponentId: 'liliana' }), 'ai')).toBe('Liliana');
+  });
+
+  it('an un-personified pod seat is "AI2", which is why the sigil rule covers it', () => {
+    const unnamed = fourSeatState({
+      seats: {
+        player: { kind: 'human', personaId: null },
+        ai: { kind: 'ai', personaId: 'jace' },
+        ai2: { kind: 'ai', personaId: null },
+        ai3: { kind: 'ai', personaId: 'chandra' }
+      }
+    });
+    expect(seatShortOf(unnamed, 'ai2')).toBe('AI2');
+    // The end-to-end of the round-4 naming fix: the table this function builds,
+    // and a line ABOUT that seat going to the seat the play hurt instead.
+    expect(resolveAddressee(nameTable(unnamed), 'The AI2 board is the problem.', { speaker: 'ai', hurt: 'ai3' }))
+      .toBe('ai3');
+    expect(resolveAddressee(nameTable(unnamed), '@AI2, you are wide open.', { speaker: 'ai', hurt: 'ai3' }))
+      .toBe('ai2');
+  });
+
+  it('the two senses of `speaker` are the two ends of this conversion', () => {
+    // `resolveAddressee` compares SEAT IDS; `compileChatPrompt` writes a NAME
+    // into prose. The same wiring passes `seat` to one and its short to the
+    // other, and this is the pin that says so.
+    const pod = fourSeatState();
+    const to = resolveAddressee(nameTable(pod), 'Someone deal with that.', { speaker: 'ai', hurt: 'ai2' });
+    expect(to).toBe('ai2');
+    const prompt = compileChatPrompt(viewFor(pod, 'ai2'), [], 'Someone deal with that.', 'liliana', {
+      speaker: seatShortOf(pod, 'ai'),
+      others: [{ short: 'Player', life: 40, boardSize: 0 }]
+    });
+    expect(prompt).toContain('and it is Jace you are answering');
   });
 });
 
