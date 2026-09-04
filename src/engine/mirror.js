@@ -249,9 +249,28 @@ export const swapLogLine = (line, a, b) => {
   const s = String(line || '');
   if (!isPair(a, b)) return s;
   if (isLegacyPair(a, b)) {
+    // Triage pass, 0.9.2 — the PROSE is taken out of the line BEFORE the
+    // labels are swapped, which is what the non-legacy branch below has
+    // always done with `@@P@@`. This branch used to swap the labels first
+    // and the prose second, so each pass fed the other: `the AI` became
+    // `the PLAYER` (pass 1), which the prose pass then read as `the player`
+    // and turned back into `the AI` — a no-op — and `the PLAYER` was swapped
+    // TWICE and arrived inverted. Both are reachable at TWO seats, in the
+    // shipped "let an AI play my seat" mode: `chairUpdate`
+    // (services/tableSeats.js) relabels every line a seat's view writes and
+    // WRITES IT BACK to the state, so a mistranslated line is what the game
+    // log then says. Observed live in `davros-villainous-ai-facing`, where
+    // 4B worked around it one rung at a time (`theSeat`, engine/resolution.js);
+    // this closes it for every line. The function is its own inverse again,
+    // which is the property the mirror is defined by.
+    // Both prose forms are matched case-insensitively, which is what this
+    // branch already did for `the player` alone: a line that opens a sentence
+    // with "The AI …" is the same prose, and 0.8.0 answered "The player …"
+    // with the lower-case "the AI" for exactly that reason.
     return s
+      .replace(/\bthe player\b/gi, '@@B@@').replace(/\bthe AI\b/gi, '@@P@@')
       .replace(/\bPLAYER\b/g, '@@A@@').replace(/\bAI\b/g, 'PLAYER').replace(/@@A@@/g, 'AI')
-      .replace(/\bthe player\b/gi, '@@B@@').replace(/\bthe AI\b/g, 'the player').replace(/@@B@@/g, 'the AI');
+      .replace(/@@B@@/g, 'the AI').replace(/@@P@@/g, 'the player');
   }
   const A = labelOf(a);
   const B = labelOf(b);

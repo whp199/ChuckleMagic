@@ -611,8 +611,16 @@ describe('0B — two-seat regression: the (player, ai) transposition is the 0.8.
       { type: 'DECLARE_ATTACK', target: 'Player', cardId: 'ai_k', walkerId: 'player_w' },
       { type: 'ACTIVATE_ABILITY', cardId: 'ai_c', targets: ['player_a', 'ai_b'], side: 'ai' }
     ]) expect(mirrorAction(a)).toEqual(LEGACY.mirrorAction(a));
+    // TRIAGE PASS, 0.9.2 — two lines LEFT this list, and the assertion they
+    // moved to is the next test's third numbered difference. They are the two
+    // that carry the prose form `the AI`, which 0.8.0 answered by returning
+    // the line UNCHANGED: it swapped the labels first, so `the AI` had already
+    // become `the PLAYER` by the time the prose pass ran, and that pass then
+    // turned it straight back. Byte-for-byte agreement with a wrong answer is
+    // not the property this test is protecting, and `chairUpdate` writes these
+    // lines into the game log. Everything else here still agrees exactly.
     for (const line of [
-      'PLAYER casts "Bolt". AI passes priority.', 'the player draws a card.', 'the AI draws a card.', 'The AI cast "Card s".',
+      'PLAYER casts "Bolt". AI passes priority.', 'the player draws a card.',
       'AI: No untapped creatures available to block.', '=== GAME OVER: AI wins (life) ===', 'PLAYER is declaring blockers...', ''
     ]) expect(mirrorLogLine(line)).toBe(LEGACY.mirrorLogLine(line));
   });
@@ -637,6 +645,23 @@ describe('0B — two-seat regression: the (player, ai) transposition is the 0.8.
     expect(typeof mirrorState(proto).stack[0].target).toBe('string');
     // 5. a non-seat in the pair is "nothing to do" (the 0.8.0 mirror had no
     //    seat argument to get wrong); see the "total" block above
+    // 6. TRIAGE PASS, 0.9.2 — the prose form `the AI` is TRANSLATED. 0.8.0
+    //    swapped the labels before the prose, so by the time its prose pass
+    //    ran, `the AI` had already become `the PLAYER` and the pass turned it
+    //    straight back: the line came out unchanged, still naming the seat it
+    //    named on the VIEW. The other prose direction was swapped twice and
+    //    arrived inverted. Both are two-seat defects rather than curiosities,
+    //    because `chairUpdate` (services/tableSeats.js) writes a view's log
+    //    lines back into the state whenever an AI plays the human's chair —
+    //    the whole argument, and the applied-state proof, is in
+    //    engine/__tests__/mirror-legacy-prose. The prose is taken out first
+    //    now, exactly as the non-legacy branch has always done with `@@P@@`.
+    expect(LEGACY.mirrorLogLine('the AI draws a card.')).toBe('the AI draws a card.');
+    expect(mirrorLogLine('the AI draws a card.')).toBe('the player draws a card.');
+    expect(LEGACY.mirrorLogLine('The AI cast "Card s".')).toBe('the AI cast "Card s".');
+    expect(mirrorLogLine('The AI cast "Card s".')).toBe('the player cast "Card s".');
+    // …and the mirror is its own inverse again, which is what defines it.
+    expect(mirrorLogLine(mirrorLogLine('the AI draws a card.'))).toBe('the AI draws a card.');
   });
   it('a two-seat state is a four-seat state with two seats: a pair naming an absent seat relabels and round-trips', () => {
     const s = twoSeatState();

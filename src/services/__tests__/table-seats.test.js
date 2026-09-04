@@ -167,11 +167,18 @@ describe('3A — the transposition write (§8.3): chairUpdate', () => {
     const next = chairUpdate(prev, 'player', 'ai', updater);
     expect(next).toEqual(old);
     expect(next.playerGraveyard.map(c => c.instanceId)).toEqual(['player_p1']);
-    // the second line is the mirror's own answer (0B's `mirrorLogLine`, pinned
-    // by s2-mirror): the label swap runs before the case-insensitive prose
-    // swap, so "the AI … the player" reads "the AI … the AI" — as before 3A
+    // The second line is the mirror's own answer (0B's `mirrorLogLine`), and
+    // this assertion MOVED in the 0.9.2 triage pass — the reason, in full, is
+    // in engine/__tests__/mirror-legacy-prose. It used to read
+    // 'the AI shrugs at the AI', because the legacy branch swapped the LABELS
+    // before the PROSE and each pass ate the other's output: 'the AI' came
+    // back unchanged and 'the player' was swapped into a second 'the AI'. The
+    // line named one seat twice and the other not at all, and `chairUpdate`
+    // WRITES it into the state, so that is what the game log said in the
+    // shipped "let an AI play my seat" mode. The prose is taken out first
+    // now, so the two halves swap exactly once each.
     expect(next.logHistory).toEqual(['PLAYER discards "Forest".', mirrorLogLine('the AI shrugs at the player')]);
-    expect(next.logHistory[1]).toBe('the AI shrugs at the AI');
+    expect(next.logHistory[1]).toBe('the player shrugs at the AI');
     expect(chairView(prev, 'player', 'ai')).toEqual(mirrorState(prev));
   });
 });
@@ -601,6 +608,27 @@ describe('wave-4 fix pass (problem 2) — one queue, N seats, and a run consumes
     expect(queueForSeat(null, 'ai')).toEqual([]);
     expect(queueWithoutSeat(undefined, 'ai')).toEqual([]);
     expect(parkedQueue(null, [])).toEqual([]);
+  });
+  // TRIAGE PASS, 0.9.2 — WHY THE COMPONENT FILTERS A MODEL'S LIST BEFORE THE
+  // QUEUE SEES IT (reported by the wave-3 review of `5bb24cc`, P5). A falsy
+  // entry has no tag and cannot be given one, so the two halves of ownership
+  // both read it wrong: `queueForSeat` treats an untagged entry as the
+  // running seat's — correct for the pre-tag shape, wrong for a null, which
+  // EVERY seat then claims — and `parkedQueue` removes by `Set` membership,
+  // and every null is the same member. So one seat's park deletes another
+  // seat's null along with its own. The fix is at the source (`Tabletop.jsx`
+  // filters both AI paths now, pinned in `triage-two-seat-source`); this is
+  // the reason it has to be there rather than here — an entry with no
+  // identity cannot be owned, and inventing an owner for it downstream would
+  // only move the guess.
+  it('a falsy entry is claimed by every seat and shared by every Set — which is why it never reaches the queue', () => {
+    const mine = tagQueue([null, { type: 'CAST_SPELL' }], 'ai2');
+    const theirs = tagQueue([null], 'ai3');
+    const queue = [...mine, ...theirs];
+    expect(tagQueue([null], 'ai2')).toEqual([null]);            // no tag can ride it
+    expect(queueForSeat(queue, 'ai2')).toHaveLength(3);         // …so ai2 claims ai3's too
+    expect(queueForSeat(queue, 'ai3')).toHaveLength(2);
+    expect(parkedQueue(queue, mine)).toEqual([]);               // …and takes it on the way out
   });
 });
 

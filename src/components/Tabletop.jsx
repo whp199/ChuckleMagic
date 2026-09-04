@@ -81,7 +81,7 @@ import {
   canActivateLoyalty, markLoyaltyActivated,
   planeswalkersOn
 } from '../engine/planeswalkers';
-import { resolveScriptedItem, resolveWithFallback, legalTargetsForSpec } from '../engine/resolution';
+import { resolveScriptedItem, resolveWithFallback, legalTargetsForSpec, keepSacrificePolicy } from '../engine/resolution';
 import { getEffectTargetSpec } from '../engine/effects';
 import { isAiHandRevealed, isPlayerHandRevealed } from '../engine/visibility';
 import { resolveLandChoice } from '../engine/landEntry';
@@ -3443,8 +3443,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       announceAiHealth(response.failure);
       sayInChat(response.dialogue, seat);
 
-      // Execute response list sequentially
-      executeAiActionList(response.actions || [{ "type": "PASS_PHASE" }], { seat });
+      // Execute response list sequentially.
+      // Triage pass, 0.9.2 — `.filter(Boolean)`, the guard `runAiResponse`
+      // has above and this path did not. A falsy entry in a model's list is
+      // refused by the validator ("Malformed action.") but it reaches the
+      // shared QUEUE first, and there a non-object entry belongs to nobody
+      // and to everybody: `queueForSeat` reads `tagOf(null) ?? seat`, so
+      // every seat claims it, and `parkedQueue` removes it by `Set`
+      // membership, so one seat's park deletes another seat's copy along
+      // with its own. Two seats reach that shape whenever an AI plays the
+      // human's chair. One list, one owner: keep the nulls out.
+      executeAiActionList((response.actions || [{ "type": "PASS_PHASE" }]).filter(Boolean), { seat });
     } catch (e) {
       console.error(e);
       setIsAiThinking(false);
@@ -9867,9 +9876,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
       {/* 0.6.0 E8b — pick which creatures SURVIVE Archfiend of Depravity.
-          Cancel is not an escape (the sacrifice is mandatory): it keeps the
-          biggest, the same policy the AI uses. Candidates are read LIVE so a
-          resumed save shows the current board. */}
+          Cancel is not an escape (the sacrifice is mandatory): it answers with
+          the same policy the AI uses. Candidates are read LIVE so a resumed
+          save shows the current board.
+          Triage pass, 0.9.2 — through the ENGINE's `keepSacrificePolicy`, not
+          a second copy of it. The copy that used to live here sliced
+          `ksReq.keep`, and the request sets `keep` to NULL on the "sacrifices
+          N of their choice" printing (engine/resolution.js
+          `keepSacrificeDecide`): `slice(0, null)` is `[]`, the completion
+          handler read the empty answer as "nothing was chosen to go", and
+          cancelling Birth of the Imperium's chapter II — two seats, a real
+          human, a shipped preset deck — sacrificed nothing at all. The keep
+          printing is unmoved: the policy keeps the same `ksCount` biggest the
+          slice did. */}
       {gameState?.pendingKeepSacrifice && (() => {
         const ksReq = gameState.pendingKeepSacrifice;
         const ksCandidates = sacrificePool(gameState.playerBattlefield, ksReq.filter || 'creature');
@@ -9881,13 +9900,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             candidates={ksCandidates}
             sourceName={`${ksReq.sourceCardName} — choose ${ksCount} to ${ksSacrificing ? 'SACRIFICE' : 'KEEP'}`}
             onConfirm={handleCompleteKeepSacrifice}
-            onCancel={() => {
-              const biggest = [...ksCandidates]
-                .sort((a, b) => (parseInt(b.power, 10) || 0) - (parseInt(a.power, 10) || 0))
-                .slice(0, ksReq.keep)
-                .map(c => c.instanceId);
-              handleCompleteKeepSacrifice(biggest);
-            }}
+            onCancel={() => handleCompleteKeepSacrifice(keepSacrificePolicy(
+              ksCandidates, ksSacrificing ? { sacrifice: ksCount } : { keep: ksCount }))}
           />
         );
       })()}

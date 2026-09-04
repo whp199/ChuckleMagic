@@ -651,8 +651,20 @@ const keepSacrificeDoomed = (pool, shape, answer) => {
     .sort(byPowerDesc);
 };
 
-/** The AI's answer, in the modal's language: the ids it selects. */
-const keepSacrificePolicy = (pool, shape) => {
+/**
+ * The AI's answer, in the modal's language: the ids it selects.
+ *
+ * Triage pass, 0.9.2 — EXPORTED, because the human's modal needs the same
+ * answer when it is CANCELLED. "That player sacrifices …" is an instruction,
+ * not a may (CR 701, Sacrifice — cited by name; the number moves between
+ * editions), so Cancel is not an escape: it answers with this policy, which
+ * is the sentence the modal's own comment has always made. The hand-rolled
+ * copy in the component read `req.keep`, which the request sets to `null` on
+ * a "sacrifices N of their choice" printing — `slice(0, null)` is `[]` — so
+ * cancelling Birth of the Imperium's chapter II sacrificed NOTHING at two
+ * seats. One policy, one reading of the answer.
+ */
+export const keepSacrificePolicy = (pool, shape) => {
   const going = sacrificeCountFor(shape, pool.length);
   const ranked = [...pool].sort(byPowerDesc);
   const doomed = ranked.slice(pool.length - going);
