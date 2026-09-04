@@ -18,6 +18,7 @@ import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zo
 import { swapSeats, swapLogLine } from '../engine/mirror';
 import { attackersAimedAt } from '../engine/attackers';
 import { normalizeStep } from '../engine/phases';
+import { isBudgetedSpellStop } from '../engine/stops';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
 
 // ─── Pacing (§10.7, §0.4 P1) ────────────────────────────────────────────────
@@ -480,19 +481,34 @@ export const defaultQueueSeat = (state) => {
 /**
  * Wave-4 fix pass (adversarial review of 3A, problem 7) — should this stop
  * increment `spellStopsThisTurn`? The counter is "how many times this turn
- * the human stopped on an OPPONENT's stack object", read by 4D's per-turn
- * cap, and it is counted ONCE PER OBJECT PER TURN. 3A kept the last object's
- * id in a single ref slot, which is once per CONSECUTIVE RUN of the same
- * object: stop on the AI's A, it responds with B, stop on B (the slot is now
- * B), B resolves, A is on top again — and A is counted twice, so 4D's cap
- * would trip a stop early. `seen` is the caller's record; the answer is the
- * next record, so the caller keeps no logic. The turn number clears it, the
- * same wrap that resets the counter (2A).
+ * the human stopped on an OPPONENT's SPELL", read by 4D's per-turn cap, and
+ * it is counted ONCE PER OBJECT PER TURN. 3A kept the last object's id in a
+ * single ref slot, which is once per CONSECUTIVE RUN of the same object:
+ * stop on the AI's A, it responds with B, stop on B (the slot is now B), B
+ * resolves, A is on top again — and A is counted twice, so 4D's cap would
+ * trip a stop early. `seen` is the caller's record; the answer is the next
+ * record, so the caller keeps no logic. The turn number clears it, the same
+ * wrap that resets the counter (2A).
+ *
+ * 4D's fix passes narrowed "object" to "the window the budget governs", and
+ * this is the WRITER half: only a stop the cap could have taken away may
+ * spend it. Both halves call `isBudgetedSpellStop` in engine/stops.js — an
+ * opponent's SPELL with nothing of yours underneath it — because a budget
+ * whose reader and writer disagree about what spends it is the defect
+ * itself: an opponent's upkeep trigger used to spend the human's only window
+ * for the whole turn, and (SECOND fix pass, problem 5) a counter-war over
+ * the human's OWN spell used to spend the window an opponent's next threat
+ * would have wanted. The one clause the reader keeps to itself is "on
+ * another seat's turn", which the turn wrap makes invisible here (2A resets
+ * the counter at every turn, so a count raised during the human's own turn
+ * is never read).
  */
 export const noteSpellStopSeen = (seen, state, side) => {
   const stack = state?.stack || [];
   const top = stack[stack.length - 1];
-  if (!top || top.controller === side) return { seen, counted: false, instanceId: null };
+  if (!isBudgetedSpellStop(state, side)) {
+    return { seen, counted: false, instanceId: null };
+  }
   const turn = state?.turnNumber ?? null;
   const ids = seen && seen.turn === turn && Array.isArray(seen.ids) ? seen.ids : [];
   // SECOND fix pass (problem 5) — an object with no `instanceId` is not "the
