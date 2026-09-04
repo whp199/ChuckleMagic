@@ -1007,7 +1007,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // other.
     //
     // Ordered BEFORE the Saga sweep: the draw itself is what triggers, and CR
-    // 714.2's lore counter is the turn-based action that follows the step.
+    // 714.3c's lore counter is the turn-based action that follows the step.
     if (live.pendingTurnDrawEvent) {
       const drawer = live.pendingTurnDrawEvent;
       const cleared = { ...live, pendingTurnDrawEvent: undefined };
@@ -1018,11 +1018,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if ((live.stack || []).length > (cleared.stack || []).length) return live;
     }
 
-    // 0.6.5 K4 — CR 714.3: after the active player's DRAW step, each Saga they
-    // control gets a lore counter and fires the chapter it reached. A
-    // turn-based action, so it rides the same latch as everything else that
-    // leaves a step exactly once — without that the scan re-adds a counter on
-    // every re-entry and the Saga runs to its final chapter in one step.
+    // 0.6.5 K4 — CR 714.3c: each Saga the active player controls gets a lore
+    // counter and fires the chapter it reached. A turn-based action, so it
+    // rides the same latch as everything else that leaves a step exactly once
+    // — without that the scan re-adds a counter on every re-entry and the Saga
+    // runs to its final chapter in one step.
+    //
+    // KNOWN TIMING DEVIATION, named in 0.9.2's third fix pass rather than
+    // fixed, because moving it moves a pinned scenario log: CR 714.3c puts the
+    // counter on "as a player's precombat main phase begins", and this sweep
+    // runs as the DRAW step ends — one step early. Visible in the
+    // `saga-chapters` capture, where the lore line and the chapter's
+    // resolution both sit between "entering DRAW Phase" and "entering MAIN1
+    // Phase". Harmless in this engine's step model (nothing is castable in the
+    // window it moves through) and cosmetic in the log, but it is a deviation
+    // and not the rule. Carried as N12.
     //
     // And it HOLDS the step when a chapter goes on the stack, which is 0.5.1's
     // rule: the draw step is not over until that chapter resolves.

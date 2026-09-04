@@ -726,6 +726,13 @@ describe('0.7.19 dice — Neverwinter Hydra rolls as it enters', () => {
     expect(inPlay.counters['+1/+1'] ?? 0).toBe(0);
     expect(queue, 'no die was consumed').toHaveLength(3);
     expect(res.stack.some(i => /Barbarian Class/.test(i.card?.name || ''))).toBe(false);
+    // 0.9.2 — and it says nothing. This assertion is new because the entry
+    // roll joined the shared entry chain in 0.9.2, which handed the pair of
+    // lines it used to write here ("rolls no dice", "the results total 0") to
+    // every TOKEN copy of an entry-roll card as well. Nothing happened, on
+    // either path, so nothing is reported. The it-title above already claimed
+    // this ("rolls nothing, seeds nothing"); only the log was not asserted.
+    expect(res.logHistory.join('\n')).not.toMatch(/\[Dice\]/);
   });
 
   it('a Barbarian Class on the same side rolls one more and drops the lowest', () => {

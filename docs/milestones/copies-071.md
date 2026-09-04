@@ -64,6 +64,15 @@ lifting `source.power` is CR 707-faithful. The `keywords` array, as-enters
 choices (CR 707.2 says those **are** copiable) and the copy's own ETB are **real
 gaps**, named as gaps.
 
+> **0.9.2 corrects the middle one, and this record keeps the mistake visible.**
+> CR 707.2 does *not* say an as-enters choice is copiable. Its clause covers
+> "as … enters" abilities **that set power and toughness**, and "choose a
+> creature type" sets neither; CR 614.12's worked example has a token copy of
+> Voice of All choose its own colour as it is created. So a token copy makes
+> its OWN choice and inherits nothing — which is exactly the bug a player hit
+> on the tagged 0.9.1 build. The rule is stated in full in `tokens.js`.
+
+
 Scute Swarm's registry entry is left alone on purpose: it is an exact NAMED
 override with hardcoded text, and it has no card object to copy from.
 

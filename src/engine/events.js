@@ -783,7 +783,8 @@ export const EVENT_CATALOG = {
       ? `[Trigger] "${names[0]}" Enters the Battlefield! Pushing its ETB ability onto the Stack.`
       : `[Trigger] "${event?.subject?.name}" enters — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
-  // 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b/714.3b).
+  // 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b; 714.3b is read
+  // ahead, miscited here until 0.9.2).
   //
   // 'subject': ONLY the Saga that gained the counter listens. A scan would give
   // every Saga on the battlefield a chapter trigger every time any one of them

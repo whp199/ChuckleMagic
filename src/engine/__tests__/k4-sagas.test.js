@@ -5,9 +5,15 @@
 // the counter UI and the CR 614 replacement layer work on a Saga without being
 // told one exists. What is genuinely new is only the timing.
 //
-//   CR 714.2   a lore counter as it enters
-//   CR 714.3   a lore counter after its controller's draw step
+//   CR 714.3a  a lore counter as it enters (an intrinsic replacement effect)
+//   CR 714.3c  a lore counter as its controller's precombat main phase begins
+//              — this engine runs the sweep as the DRAW step ends, one step
+//              early; the deviation is named at the call site in Tabletop.jsx
 //   CR 714.2b  the chapter whose number the counter reached triggers
+//
+// The first two numbers were wrong here (714.2 is the chapter SYMBOL keyword)
+// until 0.9.2's third fix pass corrected them against the printed rules. Titles
+// and comments only — no assertion in this file changed.
 //   CR 714.4   sacrifice past the final chapter — but only once that chapter
 //              has LEFT THE STACK
 //
@@ -70,7 +76,7 @@ describe('K4 — the card is read', () => {
 });
 
 describe('K4 — the counters', () => {
-  it('CR 714.2 — enters with its first lore counter', () => {
+  it('CR 714.3a — enters with its first lore counter', () => {
     expect(loreOf(withFirstLoreCounter(saga()))).toBe(1);
   });
 
@@ -78,7 +84,7 @@ describe('K4 — the counters', () => {
     expect(loreOf(withFirstLoreCounter(saga(2)))).toBe(2);
   });
 
-  it('CR 714.3 — advances by one', () => {
+  it('CR 714.3c — advances by one', () => {
     expect(loreOf(withNextLoreCounter(saga(1)))).toBe(2);
   });
 });

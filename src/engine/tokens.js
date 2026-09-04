@@ -39,24 +39,46 @@
  *  · as-enters choices (`chosenType`, `chosenColor`). This entry used to sit
  *    in the list above, reading "which CR 707.2 says ARE copiable" — the wrong
  *    direction, and it closed the second of the two routes to a chosen type
- *    while the entry funnel had closed the first. CR 707.2's copiable values
- *    are the printed values "as modified by other copy effects, by its
- *    face-down status, and by 'as … enters' and 'as … is turned face up'
- *    abilities that set characteristics" — a list of SEPARATE modifiers, and
- *    the second fix pass of 0.9.2 corrected this gloss, which used to read the
- *    as-enters clause and the Clone-style "enters as a copy of" clause as one
- *    thing. They are not: an "enters as a copy of" effect is covered by
- *    "other copy effects". What matters here is the narrower word in the
- *    clause that DOES apply — "that SET CHARACTERISTICS". "As this enters,
- *    choose a creature type" sets no characteristic; it makes a choice that a
- *    static ability then reads. So the choice is not copiable, and the
- *    Adaptive Automaton rulings split it two ways. This engine now does too:
+ *    while the entry funnel had closed the first. The CONCLUSION has been right
+ *    since that fix; the stated REASON was wrong twice, so here is the rule as
+ *    it is actually printed, read off the Comprehensive Rules effective
+ *    2026-08-07 rather than recalled. CR 707.2's copiable values are the
+ *    printed values "as modified by other copy effects, by its face-down
+ *    status, and by 'as . . . enters' and 'as . . . is turned face up'
+ *    abilities that set power and toughness (and may also set additional
+ *    characteristics)". THE GATE IS POWER AND TOUGHNESS — not characteristics
+ *    in general, which is what the two earlier glosses here said. CR 613.2a
+ *    says it a second time on its own authority: those abilities "generate
+ *    copiable effects if they set power and toughness, even if they also
+ *    define other characteristics". "As this enters, choose a creature type"
+ *    sets neither power nor toughness, so it generates no copiable effect at
+ *    all and the choice is not copiable.
+ *
+ *    The misquote was not merely imprecise, it argued the wrong way: a chosen
+ *    type DOES reach a characteristic in this engine (`effectiveTypeLine` adds
+ *    it in layer 4), so on the wording "abilities that set characteristics"
+ *    one could have argued the choice across. On the printed wording one
+ *    cannot. And the parenthetical is the reason the gate is worded that way:
+ *    an ability may set additional characteristics and still be copiable, but
+ *    ONLY if it sets P/T too.
+ *
+ *    The authority for what this engine does is CR 614.12's own worked
+ *    example, which is about a TOKEN — stronger evidence than the Adaptive
+ *    Automaton rulings an earlier draft of this comment cited for it, which do
+ *    not mention copies at all:
+ *      "Voice of All says 'As this creature enters, choose a color' … An
+ *       effect creates a token that's a copy of Voice of All. As that token
+ *       is created, the token's controller chooses a color for it."
+ *    So the split this engine implements:
  *      – a permanent that ENTERS as a copy makes its OWN choice as it enters,
  *        so the token is asked (or stamped by policy) by `stampEntering`, the
  *        shared entry chain the token minter now runs;
  *      – a permanent that BECOMES a copy while already on the battlefield does
- *        not enter, so it gets no choice and no chosen type at all
- *        (`BECOME_COPY` copies neither, and nothing prompts).
+ *        not enter, so no "as … enters" replacement applies to it at all: CR
+ *        614.1c/614.12 are about a permanent ENTERING, and CR 707.4 says the
+ *        change "doesn't cause enters-the-battlefield … abilities to
+ *        trigger". It gets no choice and no chosen type (`BECOME_COPY` copies
+ *        neither, and nothing prompts).
  *    Inheriting the source's answer would be wrong in both halves.
  *  · its own ETB, which is not this module's to give: `mutations.js`
  *    CREATE_TOKEN fires one `etb` per token (0.7.6 V4) after the mint.

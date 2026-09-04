@@ -146,7 +146,8 @@ export const fireCardsExiled = (state, side, ctx = {}) =>
   emitEvent(state, { type: 'cardsExiled', controller: side }, ctx).state;
 
 /**
- * 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b/714.3b).
+ * 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b; 714.3b is READ
+ * AHEAD and was cited here by mistake until 0.9.2's third fix pass).
  *
  * Carries no chapter number: every chapter of the Saga matches the same trigger
  * text, and `abilityIsLive` picks the one whose stage equals the lore count. The
@@ -157,8 +158,11 @@ export const fireSagaChapter = (state, card, controller, ctx = {}) =>
   emitEvent(state, { type: 'sagaChapter', controller, subject: card }, ctx).state;
 
 /**
- * 0.6.5 K4 — CR 714.3: after its controller's draw step, every Saga they
- * control gets a lore counter and fires the chapter that counter reached.
+ * 0.6.5 K4 — CR 714.3c: every Saga its controller controls gets a lore
+ * counter and fires the chapter that counter reached. The rule's timing is "as
+ * that player's precombat main phase begins"; this engine's caller runs the
+ * sweep as the DRAW step ends, one step early — a deviation named at the call
+ * site rather than papered over here.
  *
  * Every counter goes on BEFORE any chapter is emitted. Firing as we walk would
  * let chapter I of one Saga resolve — and change the board — while a second
@@ -693,10 +697,22 @@ export const stampEntering = (state, card, controller, {
   // the replacement pass below, or a Doubling Season would not see them.
   //
   // X is the cast's X, which freshOnEntry deliberately preserves. X = 0 rolls
-  // NOTHING (CR: zero dice), seeds nothing and emits no event — an honest
-  // zero, not a refusal. A token copy has no X at all, so it is that honest
-  // zero (CR 707.2: a copy of a permanent copies no X), which is why this
-  // belongs in the shared chain rather than behind a "cards only" gate.
+  // NOTHING (CR: zero dice), seeds nothing, emits no event and — since 0.9.2's
+  // third fix pass — SAYS nothing either: an honest zero, not a refusal. A
+  // token copy has no X at all, so it is that honest zero (CR 707.2: a copy of
+  // a permanent copies no X), which is why this belongs in the shared chain
+  // rather than behind a "cards only" gate.
+  //
+  // The silence is the fix for what that chain made visible. 2d51bcd claimed
+  // this roll "seeds nothing and emits no event" for a token, and both halves
+  // were true — but it still pushed TWO lines the token path had never
+  // written, `[Dice] AI rolls no dice for "…"` and `[Dice] "…": the results
+  // total 0 …`, on every token copy of a card that prints an entry roll (the
+  // corpus has one, and an Esix-style copy reaches it at TWO seats). Nothing
+  // happened, so nothing is reported. A line that narrates a non-event is the
+  // same defect as a line that contradicts the next one, which is why the
+  // totals line below is worded the way it is.
+  //
   // `performRoll` is what makes a Barbarian Class on the same battlefield
   // apply here too, which is the whole point of routing every roll site
   // through one function.
@@ -708,9 +724,11 @@ export const stampEntering = (state, card, controller, {
       : entrySeed.countFrom;
     const roll = performRoll(state, controller, entrySeed.sides, count);
     rolled = roll.results.length;
-    logs.push(...rollLogLines(roll, {
-      controller, sides: entrySeed.sides, label: cardToInsert.name
-    }));
+    if (rolled > 0) {
+      logs.push(...rollLogLines(roll, {
+        controller, sides: entrySeed.sides, label: cardToInsert.name
+      }));
+    }
     const total = roll.kept.reduce((n, v) => n + v, 0);
     if (total > 0) {
       const counters = { ...normalizeCounters(cardToInsert) };
@@ -721,7 +739,9 @@ export const stampEntering = (state, card, controller, {
     // replacement pass a few lines below may double it, and it logs its own
     // note when it does. A line that can be contradicted by the next one is
     // worse than no line at all.
-    logs.push(`[Dice] "${cardToInsert.name}": the results total ${total} — that many +1/+1 counters as it enters.`);
+    if (rolled > 0) {
+      logs.push(`[Dice] "${cardToInsert.name}": the results total ${total} — that many +1/+1 counters as it enters.`);
+    }
   }
 
   // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
@@ -913,8 +933,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   }
   // A planeswalker arrives with its printed loyalty (0.3.0 R5); loyalty is
   // just another entry in the typed counters map.
-  // 0.6.5 K4 — CR 714.2: a Saga arrives with its first lore counter already on
-  // it, so chapter I is live the moment it is on the battlefield and the
+  // 0.6.5 K4 — CR 714.3a: a Saga arrives with its first lore counter already on
+  // it (the intrinsic "This Saga enters with a lore counter on it", a CR 614.1c
+  // replacement), so chapter I is live the moment it is on the battlefield and the
   // chapter event (emitted by the caller, after entry) finds exactly one live
   // chapter. Stamped here rather than as an ADD_COUNTER mutation for the same
   // reason a planeswalker's starting loyalty is: it is part of ENTERING.

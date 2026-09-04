@@ -7,10 +7,19 @@
 //
 // What is genuinely new is only the timing:
 //
-//   CR 714.2  as it enters, put a lore counter on it
-//   CR 714.3  after your draw step, put a lore counter on it
-//   CR 714.2b/3b  when the counter arrives and its number equals a chapter's,
-//                 that chapter ability triggers
+//   CR 714.3a  as it enters, put a lore counter on it — an intrinsic
+//              "This Saga enters with a lore counter on it", which is a
+//              CR 614.1c replacement effect, not a trigger
+//   CR 714.3c  as its controller's PRECOMBAT MAIN PHASE begins, put one more
+//              lore counter on it (a turn-based action)
+//   CR 714.2b  when the counter arrives and its number equals a chapter's,
+//              that chapter ability triggers
+//
+// The citations above were wrong until 0.9.2's third fix pass, which read them
+// off the Comprehensive Rules rather than from memory: 714.2 defines the
+// CHAPTER SYMBOL as a keyword ability and 714.3b is READ AHEAD, neither of
+// which is what this module was citing them for. The behaviour never depended
+// on the numbers; a wrong rule number in a comment is still a wrong rule.
 //   CR 714.4  sacrifice it when its lore count is at least its final chapter
 //             AND no chapter ability of it is on the stack
 //
@@ -48,7 +57,7 @@ export const finalChapter = (card) => {
 };
 
 /**
- * CR 714.2 — the first lore counter, put on as it enters.
+ * CR 714.3a — the first lore counter, put on as it enters.
  *
  * Idempotent, like `withStartingLoyalty`: a Saga that already carries lore
  * (returning mid-effect, or a scenario board) keeps what it has.
@@ -58,7 +67,14 @@ export const withFirstLoreCounter = (card) => {
   return { ...card, counters: { ...normalizeCounters(card), lore: 1 } };
 };
 
-/** CR 714.3 — one more lore counter. */
+/**
+ * CR 714.3c — one more lore counter.
+ *
+ * The rule puts it on as the controller's PRECOMBAT MAIN PHASE begins. This
+ * engine's caller runs the sweep as the DRAW step ends instead, one step early
+ * — see the note at that call site (Tabletop.jsx). Named here so the next
+ * reader does not take this function's placement as the rule.
+ */
 export const withNextLoreCounter = (card) => {
   if (!isSaga(card)) return card;
   return { ...card, counters: { ...normalizeCounters(card), lore: loreOf(card) + 1 } };

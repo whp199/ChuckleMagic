@@ -397,7 +397,15 @@ skipped a mandatory sacrifice); the legacy AND non-legacy `swapLogLine`
 branches; a falsy model action reaching the shared queue untagged; the token
 entry funnel (`stampEntering`); the auto-answer's third copy of the
 keep-sacrifice policy; the as-enters drop line's under-count; the unpinned
-scenario persona.
+scenario persona. **And by the third pass:** the entry dice roll's two "nothing
+happened" log lines, which the shared entry chain handed to every token copy of
+an entry-roll card (two-seat reachable, cosmetic, now silent); plus the rule
+CITATIONS in `tokens.js`, `sagas.js`, `mutations.js`, `events.js`,
+`Tabletop.jsx` and two test files, which were wrong or invented — the Adaptive
+Automaton rulings cited for the copy split say nothing about copies, CR 707.2's
+gate is power and toughness rather than characteristics in general, and the
+Saga counters are 714.3a/714.3c rather than 714.2/714.3. No behaviour depended
+on any of them; a wrong rule number in a comment is still a wrong rule.
 
 ### N1 · A trigger's resolve rung re-reads the WHOLE printing — LATENT, not live
 `src/engine/effects.js:1340` and its siblings read
@@ -467,9 +475,13 @@ budget the human spent. Unreachable today (one caller, on the human seat).
 ### N6 · `noteSpellStopSeen`'s "counts but is not recorded" half is unimplemented
 `src/services/tableSeats.js` returns `{counted: true, instanceId: null}` for a
 stack top with no `instanceId`, and its only caller gates the increment on an
-equality that `null` can never satisfy — so the counter never moves, while the
-ref is written before the guard. Unreachable while every stack item is minted
-with an id.
+equality that `null` can never satisfy (`prev.stack.at(-1)?.instanceId ===
+instanceId` is `undefined === null`) — so the counter never moves. Unreachable
+while every stack item is minted with an id. **The write ordering is NOT part
+of this**: an earlier draft of this note added "while the ref is written before
+the guard", which is not true of the tree — `Tabletop.jsx`'s `noteSpellStop`
+returns on `!counted` first and writes the ref after. Trimmed in the third
+0.9.2 fix pass so nobody goes hunting for a bug that is already right.
 
 ### N7 · A pod's trigger noise is uncapped and the knob has no owner
 The opponent-spell cap was narrowed twice against §5's "an opponent's OBJECT":
@@ -532,6 +544,21 @@ test fails and says so.
   only a test sets it. Kept because it is the second conjunct of the gate that
   keeps `pendingAsEntersChoice` from parking for a non-human seat. Do not
   read it as a live path; the docstring now says so.
+
+### N12 · A Saga's recurring lore counter goes on one step early
+**Two-seat reachable, cosmetic, and deliberately NOT fixed in 0.9.2.** CR 714.3c
+puts it on "as a player's precombat main phase begins"; this engine's sweep
+(`Tabletop.jsx`, the `normalizeStep(...) === 'draw'` latch) runs as the DRAW
+step ends. Visible in the pinned `saga-chapters` capture: the lore line and the
+chapter's whole resolution sit between `entering DRAW Phase` and `entering
+MAIN1 Phase`. Found in the third 0.9.2 fix pass while correcting the Saga rule
+citations, which were wrong in eight places (714.2 is the chapter SYMBOL
+keyword; the first counter is 714.3a and the recurring one 714.3c). **Moving it
+moves that scenario baseline**, which is why it is carried rather than fixed on
+the way to a tag: it is a one-line condition plus a re-baseline of seven logs,
+and it wants its own change. Harmless in this engine's step model — nothing is
+castable in the window it moves through — but it is a deviation, and the call
+site now says so instead of citing the wrong rule at it.
 
 ---
 

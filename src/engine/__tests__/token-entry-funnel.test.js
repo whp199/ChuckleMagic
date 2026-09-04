@@ -26,8 +26,8 @@
 //   · the chosen type reaches its READERS — the trigger doubling in
 //     replacements.js, the type addition, and the cost discount in statics.js.
 //     A stamp nothing reads is this project's "tested but wired to nothing";
-//   · CR 707.2 / the Adaptive Automaton split: a permanent that ENTERS as a
-//     copy makes its OWN choice; one that BECOMES a copy gets none;
+//   · CR 707.2 / CR 614.12's Voice of All example: a permanent that ENTERS as
+//     a copy makes its OWN choice; one that BECOMES a copy gets none;
 //   · the four other stamps the token path never had — a planeswalker copy's
 //     starting loyalty, a Saga copy's first lore counter, seedEnterCountersX,
 //     and the CR 614.1c replacement pass (Doubling Season on entering
@@ -351,7 +351,15 @@ describe('the chosen type reaches its READERS, not just its field', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-describe('CR 707.2 — the Adaptive Automaton split', () => {
+// Renamed in the third 0.9.2 fix pass: this describe used to be called "the
+// Adaptive Automaton split", and Adaptive Automaton's three published rulings
+// (all 2024-11-08, fetched and read) say nothing about copies, clones or
+// tokens — the citation was invented. What these two tests assert is CR 707.2
+// (the choice is not copiable: it sets no power and toughness) plus CR 614.12's
+// own worked example (a token copy of Voice of All is asked for a colour as it
+// is created). The ASSERTIONS are unchanged; only the name and its authority
+// are. tokens.js carries the rule text in full.
+describe('CR 707.2 / CR 614.12 — enters as a copy chooses, becomes a copy does not', () => {
   it('a permanent that ENTERS as a copy makes its OWN choice', () => {
     const clone = {
       instanceId: 'clone', name: 'Clone', typeLine: 'Creature — Shapeshifter',
@@ -395,8 +403,9 @@ describe('CR 707.2 — the Adaptive Automaton split', () => {
 
   it('a token copy does NOT inherit the source\'s answer — it chooses fresh', () => {
     // tokenCopySpec used to file this under "CR 707.2 says ARE copiable",
-    // which is the wrong direction: that clause is about "enters as a copy of",
-    // not "choose a creature type".
+    // which is the wrong direction: the "as … enters" clause in CR 707.2 makes
+    // a copiable effect only for abilities that set POWER AND TOUGHNESS
+    // (CR 613.2a says the same), and "choose a creature type" sets neither.
     const source = throne('src', { chosenType: 'Dragon' });
     const spec = tokenCopySpec(source, { controller: 'player', amount: 1 });
     expect(spec.chosenType).toBeUndefined();
@@ -426,7 +435,10 @@ describe('the four other stamps the token path never had', () => {
     expect(loyaltyOf(token)).toBe(5);
   });
 
-  it('a token copy of a SAGA enters with its first lore counter (CR 714.2)', () => {
+  // CR 714.3a, not 714.2 as this title used to say: 714.2 defines the chapter
+  // symbol as a keyword ability; 714.3a is the intrinsic "This Saga enters with
+  // a lore counter on it". Title only — the assertions are untouched.
+  it('a token copy of a SAGA enters with its first lore counter (CR 714.3a)', () => {
     const kiora = {
       instanceId: 'kiora', name: 'Kiora Bests the Sea God',
       typeLine: 'Enchantment — Saga', manaCost: '{5}{U}{U}', cmc: 7,
@@ -622,5 +634,40 @@ describe('a departing seat’s QUEUED as-enters batch is reported by its real si
     const after = dropRequestsFor(before, 'ai2', {});
     expect(after.pendingAsEntersChoice).toEqual(before.pendingAsEntersChoice);
     expect(after.logHistory.filter(l => /asEnters|Throne/.test(l))).toEqual([]);
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// The entry DICE roll joined the shared chain in 2d51bcd, whose DEVIATION 1
+// called a token's roll "an honest zero" that "seeds nothing and emits no
+// event". Both halves were true and neither was the whole story: the chain
+// still wrote TWO log lines the token path had never written. Two seats reach
+// it — the corpus prints exactly one entry-roll card and an Esix-style copy of
+// it is an ordinary two-player play — so it is fixed rather than carried. The
+// same guard covers the CARD path (a cast with X = 0, silent since 0.9.2); that
+// half is pinned where the X = 0 case has always lived, in dice-inline.
+const HYDRA = 'As this creature enters, roll X d6. It enters with a number of +1/+1 counters on it equal to the total of those results.\nTrample\nWard {4} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {4}.)';
+
+describe('a token copy rolls no entry dice, and says nothing about it', () => {
+  const hydra = (over = {}) => ({
+    instanceId: 'hydra', name: 'Neverwinter Hydra', typeLine: 'Creature — Hydra',
+    manaCost: '{X}{G}{G}', cmc: 4, power: '0', toughness: '0',
+    rulesText: HYDRA, counters: {}, owner: 'player', ...over
+  });
+
+  it('mints with no [Dice] line at all, and the 0/0 dies as it should', () => {
+    const source = hydra();
+    const spec = tokenCopySpec(source, { controller: 'ai', amount: 1 });
+    // CR 707.2 copies "the value of X" only for an object on the STACK; a
+    // permanent has no X, so the copy rolls zero dice — the roll the chain
+    // makes is real, and its result is nothing. Printed 0/0 with no counters
+    // to show for it, so the SBA sweep takes it, which is the right ending and
+    // is what the two suppressed lines used to narrate on the way there.
+    const s = apply(twoSeats({ aiBattlefield: [source] }), [spec], 'ai');
+    expect(log(s)).not.toMatch(/\[Dice\]/);
+    expect((s.aiBattlefield || []).some(c => c.isToken)).toBe(false);
+    // The mint's own line still lands: silence is about the non-event, not
+    // about the token.
+    expect(log(s)).toMatch(/creates 1 "Neverwinter Hydra" token/);
   });
 });
