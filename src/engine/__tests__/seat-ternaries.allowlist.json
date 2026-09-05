@@ -1,14 +1,14 @@
 {
-  "src/components/TableTalkPanel.jsx": {
-    "ternaries": 4,
-    "capitalised": 0
-  },
   "src/components/FixNamesModal.jsx": {
     "ternaries": 1,
     "capitalised": 0
   },
+  "src/components/TableTalkPanel.jsx": {
+    "ternaries": 4,
+    "capitalised": 0
+  },
   "src/components/Tabletop.jsx": {
-    "ternaries": 23,
+    "ternaries": 20,
     "capitalised": 0
   },
   "src/engine/ownership.js": {
