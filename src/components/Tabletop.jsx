@@ -227,6 +227,41 @@ const LANE_HANDLER_NAMES = [
   'acceptPracticeFallback', 'dismissPracticeOffer'
 ];
 
+// 5A fix round 2 (verifier problem 8) — WHAT A LANE'S MEMO COMPARES. Every
+// object-valued prop `laneProps` hands a pod lane must keep its identity
+// while the state it is derived from does, or `React.memo(SeatLane)` meets a
+// freshly built array or object on every commit and skips nothing (measured:
+// four lanes × every commit of a ten-turn pod, the departed seat's 44px rail
+// included). The three derived props that were rebuilt per render — the
+// commander-damage popover rows, the "out" rail's view and the choose-player
+// prompt — are built ONCE per state object here, keyed by the state itself:
+// every input they read is the state (the seats, the commander-damage row,
+// the departure record, the parked request), so a state identity is exactly
+// the cache key they need, and a state that is no longer referenced takes
+// its entry with it. The prompt's `onPick` goes through the stable handler
+// bag for the same reason: a fresh closure per render is a fresh prop.
+// Below the early return, so no hook; the plan's own shape for this is the
+// state-keyed WeakMap `computeStatics` uses (§10.6 item 3).
+const laneViewCache = new WeakMap();
+const laneViewsFor = (state) => {
+  let views = laneViewCache.get(state);
+  if (!views) {
+    views = { cmdRows: new Map(), eliminated: new Map(), prompt: new Map() };
+    laneViewCache.set(state, views);
+  }
+  return views;
+};
+const cachedView = (map, key, build) => {
+  if (map.has(key)) return map.get(key);
+  const value = build();
+  map.set(key, value);
+  return value;
+};
+// The empty slices a lane falls back to when a seat's zone is absent, ONE
+// instance each: a `|| []` written inline is a new array per render.
+const EMPTY_LIST = Object.freeze([]);
+const EMPTY_COMMAND_ZONE = Object.freeze({ inZone: false, commander: null, taxCount: 0 });
+
 // Four-seat series, step 4A (plan §7, §0.4 M20) — THE ONE LIST of this
 // component's own prompts, the half of "is a decision in flight?" that does
 // not live in game state. `PENDING_REQUEST_SLOTS` (engine/requests.js) is the
@@ -1394,6 +1429,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const root = (window.__chuckle = window.__chuckle || {});
     if (!root.perf) root.perf = { rendersByLane: {}, lastCommitMs: 0 };
     root.perf.lastCommitMs = Math.round((performance.now() - renderStartedAt) * 100) / 100;
+    // 5A fix round 2 (problem 8) — the commits themselves, so a lane's skip
+    // rate is a subtraction (`commits - rendersByLane[seat]`) rather than an
+    // inference from four equal counts.
+    root.perf.commits = (root.perf.commits || 0) + 1;
   });
 
   // 0.9.0 W1 1G — the SeatLane handler bag: built once (see LANE_HANDLER_NAMES),
@@ -1509,11 +1548,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const humanPriorityOrdinalRef = useRef(null);
   // 5A (§10.7) — EVERY fixed AI delay in this file. `involvesHuman` is decided
   // at the call site (the header of this file says how); the human's chosen
-  // speed and the live seat count are read here, at fire time.
+  // speed and the table's size are read here, at fire time.
+  // Fix round 2 (verifier problem 2) — the size is the table AS SEATED, the
+  // same rule the conversation keys on (`isPodTable`, §13.3 rule 11): a
+  // four-seat pod worn down to two live seats is still a pod, and its
+  // AI-to-AI transitions keep the pod default 'brisk' rather than falling to
+  // the human's 'normal' the moment the third seat leaves. The option is
+  // named for the live count (pacing.js) because at a table that never
+  // shrinks the two are the same number; a duel (seated two) is unchanged.
   const delayFor = (kind, involvesHuman = true) => pacedDelay(kind, {
     speed: tableSpeedRef.current,
     involvesHuman,
-    liveSeats: liveSeats(gameStateRef.current || gameState).length
+    liveSeats: seatsOf(gameStateRef.current || gameState).length
   });
   const humanAtTable = (s = gameStateRef.current || gameState) => !!humanSeat(s);
   const liveFor = (seat) => viewFor(gameStateRef.current || gameState, seat);
@@ -2140,7 +2186,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Board wipe: creatures on both sides drop by 3+ in one transition
     if (prev.creatures >= 3 && creatures <= prev.creatures - 3) {
       const lostBySeat = Object.fromEntries(seats.map(s => [s, Math.max(0, (prev.creaturesBySeat?.[s] || 0) - creaturesBySeat[s])]));
-      maybeTaunt('boardWipe', 'a board wipe just cleared the battlefield', { lostBySeat });
+      // Addressed to the wipe's caster — the active seat, which is who
+      // casts a wrath in all but the instant-speed case (fix round 2,
+      // problem 3: one addressee per line).
+      maybeTaunt('boardWipe', 'a board wipe just cleared the battlefield', { lostBySeat, about: gameState.activePlayer });
     }
     // AI commander entered the battlefield this transition (at two seats the
     // one opponent's, as always; in a pod any AI seat's)
@@ -2149,12 +2198,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       : (prev.aiCmdInZone && !aiCmdInZone ? ['ai'] : []);
     if (casters.length > 0) {
       const hasLine = Object.fromEntries(seats.map(s => [s, !!(seatIsAi(gameState, s) && getOpponent(personaFor(s)).taunts?.commanderCast)]));
-      maybeTaunt('commanderCast', 'the AI commander just entered the battlefield', { caster: casters[0], hasLine });
+      maybeTaunt('commanderCast', 'the AI commander just entered the battlefield', { caster: casters[0], hasLine, about: casters[0] });
     }
     // Player dropped below 10 life
     if (prev.playerLife >= 10 && playerLife < 10 && playerLife > 0) {
       const dealtBy = gameState.activePlayer !== 'player' && seatIsAi(gameState, gameState.activePlayer) ? gameState.activePlayer : null;
-      maybeTaunt('lowLife', "the player's life total dropped below 10", { lowSeat: 'player', dealtBy, lifeBySeat });
+      maybeTaunt('lowLife', "the player's life total dropped below 10", { lowSeat: 'player', dealtBy, lifeBySeat, about: 'player' });
     }
 
     prevBoardRef.current = { creatures, aiCmdInZone, playerLife, creaturesBySeat, cmdInZoneBySeat, lifeBySeat };
@@ -4045,7 +4094,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const persona = personaFor(seat);
     const speaker = from ? seatShortOf(st, from) : getOpponent(personaFor(seat === 'player' ? 'ai' : 'player')).short;
     const wait = pod
-      ? replyDelay(`${seat}|${turn}|${heard}`, { speed: tableSpeedRef.current, involvesHuman: true, liveSeats: liveSeats(st).length })
+      ? replyDelay(`${seat}|${turn}|${heard}`, { speed: tableSpeedRef.current, involvesHuman: true, liveSeats: talkTableSize(st) })
       : 0;
     const gen = tableGenRef.current;
     const go = () => {
@@ -4153,11 +4202,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     lastTauntTurnRef.current = turn;
     const persona = pod ? personaFor(speakerSeat) : aiPersonality;
+    // ONE addressee per line (§10.4, fix round 2 problem 3): the seat the
+    // event is about — the wipe's caster, the commander's owner, the seat
+    // whose life fell — when it is a seat at this table other than the
+    // speaker. A pod only: a duel's entries carry `to: null` as they did.
+    const to = pod && facts.about && facts.about !== speakerSeat && seatsOf(st).includes(facts.about) ? facts.about : null;
     if (getAiConfig()?.provider === 'practice') {
       const line = practiceTaunt(persona, eventKind);
       if (line) {
-        setChatHistory(prev => [...prev, chatEntry(speakerSeat, line, { kind: 'taunt', to: facts.about || null })]);
-        noteAudit(speakerSeat, 'taunt', { to: facts.about || null, text: line });
+        setChatHistory(prev => [...prev, chatEntry(speakerSeat, line, { kind: 'taunt', to })]);
+        noteAudit(speakerSeat, 'taunt', { to, text: line });
         if (pod) rememberTableTalk(speakerSeat, line);
       }
       return;
@@ -4170,8 +4224,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       : [st, chatHistory, `[event: ${seed || eventKind}]`, persona];
     queryAiChat(apiKey, ...args)
       .then(res => {
-        setChatHistory(prev => [...prev, chatEntry(speakerSeat, res.reply, { kind: 'taunt', to: facts.about || null })]);
-        noteAudit(speakerSeat, 'taunt', { to: facts.about || null, text: res.reply });
+        setChatHistory(prev => [...prev, chatEntry(speakerSeat, res.reply, { kind: 'taunt', to })]);
+        noteAudit(speakerSeat, 'taunt', { to, text: res.reply });
         if (pod) rememberTableTalk(speakerSeat, res.reply);
       })
       .catch(() => {})
@@ -8569,6 +8623,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (zone?.instanceId === id) return zone.name;
     return findPermanent(gameState, id)?.card?.name || zone?.name || null;
   };
+  // Fix round 2 (problem 8) — the views a lane's memo compares, built once
+  // per state object (`laneViewsFor`, above the component): the popover
+  // rows, the "out" rail's view, the choose-player prompt.
+  const laneViews = laneViewsFor(gameState);
+  // The popover rows: one per attacking commander, a departed owner's hidden
+  // (§0.4 R14). Read from the state alone, so cached by it.
+  const cmdRowsOf = (seatId) => cachedView(laneViews.cmdRows, seatId, () => {
+    const cmdRow = gameState.commanderDamage?.[seatId] || {};
+    const rows = Object.entries(cmdRow)
+      .filter(([id, n]) => Number.isFinite(n) && n > 0 && !(ownerOfCommanderId(id) && isEliminated(gameState, ownerOfCommanderId(id))))
+      .map(([id, n]) => ({ commanderId: id, name: commanderNameOf(id), ownerShort: ownerOfCommanderId(id) ? seatShortIn(gameState, ownerOfCommanderId(id)) : null, amount: n }));
+    return rows.length > 0 ? rows : EMPTY_LIST;
+  });
   const seatViewOf = (seatId) => {
     const human = seatIsHuman(gameState, seatId);
     const mine = isCameraSeat(seatId);
@@ -8588,10 +8655,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       life: gameState[zoneKey(seatId, 'Life')],
       tax: gameState[zoneKey(seatId, 'CommandZone')]?.taxCount || 0,
       cmdDamage: Math.max(0, ...Object.values(cmdRow), 0),
-      // the popover rows: one per attacking commander, a departed owner's hidden (§0.4 R14)
-      cmdRows: Object.entries(cmdRow)
-        .filter(([id, n]) => Number.isFinite(n) && n > 0 && !(ownerOfCommanderId(id) && isEliminated(gameState, ownerOfCommanderId(id))))
-        .map(([id, n]) => ({ commanderId: id, name: commanderNameOf(id), ownerShort: ownerOfCommanderId(id) ? seatShortIn(gameState, ownerOfCommanderId(id)) : null, amount: n })),
+      cmdRows: cmdRowsOf(seatId),
       hand: (gameState[zoneKey(seatId, 'Hand')] || []).length,
       thinking: (isAiThinking || isAiExecuting) && thinkingSeat === seatId,
       hasPriority: !gameState.mulliganPhase && !gameState.gameOver && gameState.priorityPlayer === seatId,
@@ -8616,13 +8680,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // turn order. An AI in the chair is answered by the auto-answer, as before.
   const playerPrompt = gameState.pendingPlayerChoice && seatIsHuman(gameState, 'player') && !isEliminated(gameState, 'player')
     ? gameState.pendingPlayerChoice : null;
-  const promptFor = (seatId) => (playerPrompt && (playerPrompt.among || []).includes(seatId)
+  // Cached per state (problem 8): the request is the state's, and `onPick`
+  // reaches the latest `handlePlayerChoice` through the stable handler bag
+  // rather than closing over this render's.
+  const promptFor = (seatId) => cachedView(laneViews.prompt, seatId, () => (playerPrompt && (playerPrompt.among || []).includes(seatId)
     ? {
       hotkey: String(seatsOf(gameState).indexOf(seatId) + 1),
-      onPick: () => handlePlayerChoice(seatId),
+      onPick: () => laneHandlers.choosePlayer(seatId),
       label: `"${playerPrompt.sourceCardName || 'Choose a player'}" — choose ${isCameraSeat(seatId) ? 'yourself' : seatShortIn(gameState, seatId)} (key ${seatsOf(gameState).indexOf(seatId) + 1})`
     }
-    : null);
+    : null));
   const promptHotkeys = playerPrompt
     ? Object.fromEntries((playerPrompt.among || []).map(seat => [seat, String(seatsOf(gameState).indexOf(seat) + 1)]))
     : {};
@@ -8701,9 +8768,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (rec.reason === 'effect') return 'an effect';
     return rec.reason === 'decking' ? 'decked' : rec.reason === 'concede' ? 'conceded' : rec.reason || null;
   };
-  const eliminatedViewOf = (seatId, rec) => (rec
+  // Cached per state (problem 8): an "out" rail that was handed a fresh
+  // `{ turn, reason, label }` every render re-rendered on every commit for
+  // the rest of the game, the one lane with nothing left to draw.
+  const eliminatedViewOf = (seatId, rec) => cachedView(laneViews.eliminated, seatId, () => (rec
     ? { turn: eliminatedTurnOf(rec), reason: rec.reason, label: eliminatedLabelOf(seatId) }
-    : null);
+    : null));
   // Every prop one opponent lane takes (the `ai` lane at two seats is spelled
   // out in the JSX below, exactly as it was, so the N=2 DOM is untouched).
   const laneProps = (seatId) => {
@@ -8718,15 +8788,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       life: view.life,
       protection: gameState.playerProtection?.[seatId] || null,
       phasedOutCount: (gameState[zoneKey(seatId, 'PhasedOut')] || []).length,
-      commandZone: gameState[zoneKey(seatId, 'CommandZone')] || { inZone: false, commander: null, taxCount: 0 },
+      // The fallbacks are the module's one instance each (problem 8): the
+      // slices are the state's own references, so a lane whose seat nothing
+      // touched sees the same props and the memo skips it.
+      commandZone: gameState[zoneKey(seatId, 'CommandZone')] || EMPTY_COMMAND_ZONE,
       cmdDamage: view.cmdDamage,
       manaPool: gameState[zoneKey(seatId, 'ManaPool')],
-      library: gameState[zoneKey(seatId, 'Library')] || [],
-      graveyard: gameState[zoneKey(seatId, 'Graveyard')] || [],
-      exile: gameState[zoneKey(seatId, 'Exile')] || [],
-      hand: gameState[zoneKey(seatId, 'Hand')] || [],
+      library: gameState[zoneKey(seatId, 'Library')] || EMPTY_LIST,
+      graveyard: gameState[zoneKey(seatId, 'Graveyard')] || EMPTY_LIST,
+      exile: gameState[zoneKey(seatId, 'Exile')] || EMPTY_LIST,
+      hand: gameState[zoneKey(seatId, 'Hand')] || EMPTY_LIST,
       handRevealed: seatId === 'ai' ? aiHandRevealed : isAiHandRevealed({ playerBattlefield: fieldsOfOthers(seatId), aiHand: gameState[zoneKey(seatId, 'Hand')] || [] }),
-      field: gameState[zoneKey(seatId, 'Battlefield')] || [],
+      field: gameState[zoneKey(seatId, 'Battlefield')] || EMPTY_LIST,
       fields: laneFields,
       targeting,
       activeBlockingCreatureId,
@@ -9204,6 +9277,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // exactly what the modal's Confirm does (solve against every source,
       // then the same handler), so the harness drives an X spell the way a
       // player does rather than through a second implementation.
+      // 5A fix round 2 (problem 5) — answer a parked "choose a player" the way
+      // a nameplate click or a number key does; refuses a seat the request
+      // did not offer, the way `pickCards` refuses an unknown name.
+      choosePlayer: (seat) => {
+        const req = live()?.pendingPlayerChoice;
+        if (!req) throw new Error('No choose-a-player prompt is open.');
+        const among = Array.isArray(req.among) ? req.among : [];
+        if (!among.includes(seat)) throw new Error(`"${seat}" is not offered by "${req.sourceCardName || 'Choose a player'}". Offered: ${among.join(', ') || '(none)'}`);
+        return handlePlayerChoice(seat);
+      },
       payX: (x = 0) => {
         const req = manaPayment;
         if (!req) throw new Error('No mana-payment prompt is open.');
@@ -9286,6 +9369,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           const cp = live().pendingCardPick;
           return { kind: 'cardPick', source: cp.sourceCardName, zone: cp.zone, count: cp.count, min: cp.min, action: cp.action, label: cp.label, chained: !!cp.then, candidates: cardPickPool(live(), cp).map(c => c.name) };
         }
+        // 5A fix round 2 (verifier problem 5) — the ONE request this step
+        // made answerable on the nameplates was invisible here: a driver saw
+        // `null` while the loop was parked on it. Same shape as the other
+        // state-carried requests below.
+        if (live()?.pendingPlayerChoice) {
+          const pc = live().pendingPlayerChoice;
+          return { kind: 'playerChoice', source: pc.sourceCardName, purpose: pc.purpose || null, who: pc.who || null, among: pc.among || [], prompt: pc.prompt || null };
+        }
         if (manaColorChoice) return { kind: 'manaColor', card: manaColorChoice.card?.name };
         if (xLifeChoice) return { kind: 'xLife', card: xLifeChoice.card?.name, max: xLifeChoice.maxLife };
         if (abilityPicker) return { kind: 'abilityPicker', card: abilityPicker.card?.name };
@@ -9336,11 +9427,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 3A — and a POD spec that does not name the player's seat keeps the
         // session's record for it too (an AI-played chair stays AI-played
         // when the three-seat fixture loads), the spec's other seats as read.
+        // 5A fix round 2 (verifier problem 5) — WHO sits is the session's;
+        // HOW they left is the previous board's. A record kept from the
+        // session carries that game's `eliminated` and `spectating` stamps,
+        // and a human who lost the last game stayed a spectator in every
+        // scenario loaded after it. The kept records are reseated: kind and
+        // persona stay, the departure does not.
+        const reseat = (rec) => {
+          if (!rec || typeof rec !== 'object') return rec;
+          const kept = { ...rec };
+          delete kept.eliminated;
+          delete kept.spectating;
+          return kept;
+        };
+        const reseatAll = (recs) => Object.fromEntries(Object.entries(recs).map(([id, rec]) => [id, reseat(rec)]));
         const seated = live()?.seats;
         const namesPlayer = Array.isArray(spec?.seats) && spec.seats.some(e => e?.id === 'player');
         const state = !seated ? loaded
-          : !loaded.seats ? { ...loaded, seats: seated }
-            : (!namesPlayer && seated.player) ? { ...loaded, seats: { ...loaded.seats, player: { ...seated.player } } }
+          : !loaded.seats ? { ...loaded, seats: reseatAll(seated) }
+            : (!namesPlayer && seated.player) ? { ...loaded, seats: { ...loaded.seats, player: reseat(seated.player) } }
               : loaded;
         // Round 3 of the wave-4 fix pass (verifier problem 3) — THROUGH THE
         // ONE LIST. This was a hand-written list of TWELVE prompt names (round
@@ -10320,7 +10425,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             hasPriority={!gameState.mulliganPhase && !gameState.gameOver && gameState.priorityPlayer === 'player'}
             prompt={promptFor('player')}
             newSince={podSized ? humanPriorityOrdinalRef.current : null}
-            cmdRows={podSized ? seatViewOf('player').cmdRows : null}
+            cmdRows={podSized ? cmdRowsOf('player') : null}
+            targetCount={podSized ? targetCountOf('player') : null}
           />
         </div>
 

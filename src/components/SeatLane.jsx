@@ -72,6 +72,10 @@ import { labelFor } from '../engine/seats';
 // `newSince` (a pod only) is the entry ordinal the human last held priority
 // at: a permanent that entered after it wears a brief "new" ring (§0.4 P3),
 // read off the `enteredAt` stamp every permanent already carries.
+// `targetCount` (a pod only, crosshair mode) is the number of legal targets
+// on this lane; a lane that holds NONE dims to 0.5 in every layout (§10.3,
+// §0.4 P5 — fix round 2, problem 1), so the eye goes to the lanes that can
+// answer the spell. Null when there is no crosshair or the count is unknown.
 
 // Tiny top-card preview for graveyard/exile piles; falls back to a name label
 // when the card has no image (tokens, offline-database cards).
@@ -436,8 +440,11 @@ function SeatLane({
   }
 
   // The RAIL: the seat collapsed to 64px — portrait, life, hand, thumbnails.
+  // One thumbnail per stacked group (0.7.13: identical permanents draw as
+  // one), and — fix round 2, problem 4 — the group's count on it, so a
+  // rail's reader can count lands the way the lane's `x2` badge lets them.
   if (layout === 'rail') {
-    const cards = [...nonlandGroups, ...landGroups].map(g => g.rep);
+    const groups = [...nonlandGroups, ...landGroups];
     return (
       <div
         data-cm-seat-lane={seatId}
@@ -451,7 +458,7 @@ function SeatLane({
           border: isActive ? `2px solid ${accent}b3` : `1px solid ${accent}40`,
           boxShadow: isActive ? `0 0 18px ${accent}40` : 'none',
           borderRadius: '14px', background: 'rgba(0, 0, 0, 0.22)',
-          opacity: isActive ? 1 : 0.8
+          opacity: targetCount === 0 ? 0.5 : (isActive ? 1 : 0.8)
         }}
       >
         <div data-cm-seat={seatId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
@@ -478,11 +485,11 @@ function SeatLane({
             of what is scrolled out of view (`content-visibility: auto`), and
             thumbnails that load lazily. */}
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', width: '100%', contentVisibility: 'auto' }}>
-          {cards.map(card => (
+          {groups.map(({ rep: card, count }) => (
             <div
               key={card.instanceId}
               data-cm-card={card.instanceId}
-              title={card.name}
+              title={count > 1 ? `${card.name} ×${count}` : card.name}
               onClickCapture={(e) => {
                 if (targeting) { e.stopPropagation(); handlers.targetSelected(card, seatId); return; }
                 if (activeBlockingCreatureId) { e.stopPropagation(); handlers.blockTargetSelected(card.instanceId); }
@@ -490,6 +497,7 @@ function SeatLane({
               onMouseEnter={() => handlers.hover?.(card)}
               onMouseLeave={() => handlers.hover?.(null)}
               style={{
+                position: 'relative',
                 width: '39px', height: '55px', borderRadius: '4px', overflow: 'hidden', flexShrink: 0,
                 border: card.attacking ? '1.5px solid #ef4444' : '1px solid rgba(255,255,255,0.12)',
                 transform: card.tapped ? 'rotate(12deg)' : 'none',
@@ -497,6 +505,16 @@ function SeatLane({
               }}
             >
               <ZonePreview card={card} filter={card.tapped ? 'brightness(0.65)' : undefined} lazy />
+              {count > 1 && (
+                <span data-cm-stack-count={count} style={{
+                  position: 'absolute', bottom: '1px', left: '1px', zIndex: 2,
+                  background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                  fontSize: '0.46rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px',
+                  border: '1px solid rgba(148, 163, 184, 0.5)', lineHeight: 1.4
+                }}>
+                  x{count}
+                </span>
+              )}
             </div>
           ))}
         </div>
@@ -533,7 +551,7 @@ function SeatLane({
             ? `inset 0 0 30px ${accent}26, 0 0 25px ${accent}40, 0 8px 32px rgba(0, 0, 0, 0.4)`
             : `inset 0 0 30px ${accent}0f, 0 8px 32px rgba(0, 0, 0, 0.4)`,
           borderRadius: '16px',
-          opacity: isActive ? 1.0 : (focused ? 0.9 : 0.7),
+          opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : (focused ? 0.9 : 0.7)),
           transition: 'all 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
         }}>
         {portraitUrl && (
@@ -658,7 +676,7 @@ function SeatLane({
       border: isActive ? theme.activeBorder : theme.idleBorder,
       boxShadow: isActive ? theme.activeShadow : theme.idleShadow,
       borderRadius: '16px',
-      opacity: isActive ? 1.0 : 0.65,
+      opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : 0.65),
       transition: 'all 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
     }}>
       {/* The opponent's portrait, watermarked across their half of the

@@ -376,3 +376,71 @@ describe('5A fix round 1 — a pod stays a pod in the table talk', () => {
     expect(body).toContain("if (audit.chain.some(e => e.kind === 'greeting' && e.seat === seat)) return;");
   });
 });
+
+// 5A fix round 2 (verifiers 1 and 2, problems 1–5 and 8) — the lane props a
+// pod hands `React.memo(SeatLane)` keep their identity per state object, the
+// pacing keys its pod default on the table as seated, a taunt names the seat
+// it is about, the crosshair dims a lane with nothing to click, the rail
+// counts a stack, and the dev API sees and answers a parked player choice.
+// Source pins again: the behaviour gates are the drivers (the four-seat
+// drive's `__chuckle.perf.rendersByLane` is where the memo is measured).
+describe('5A fix round 2 — what a lane\'s memo compares, and the pod rules that key on the seated table', () => {
+  const code = SRC.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  const LANE = readFileSync(fileURLToPath(new URL('../../components/SeatLane.jsx', import.meta.url)), 'utf8');
+  it('every fixed delay keys the pod default on the seated count — no pacing site reads the live count', () => {
+    const body = between('const delayFor = (kind, involvesHuman = true) => pacedDelay(kind, {', '});');
+    expect(body).toContain('liveSeats: seatsOf(gameStateRef.current || gameState).length');
+    expect(code).not.toMatch(/liveSeats: liveSeats\(/);
+    // the reply delay too (the talk sites already decided on `talkTableSize`)
+    expect(code).toMatch(/replyDelay\(`\$\{seat\}\|\$\{turn\}\|\$\{heard\}`, \{ speed: tableSpeedRef\.current, involvesHuman: true, liveSeats: talkTableSize\(st\) \}\)/);
+  });
+  it('the popover rows, the "out" view and the choose-player prompt are cached per state object, and the prompt answers through the stable bag', () => {
+    expect(code).toContain('const laneViewCache = new WeakMap();');
+    expect(code).toContain('const laneViews = laneViewsFor(gameState);');
+    expect(code).toContain('const cmdRowsOf = (seatId) => cachedView(laneViews.cmdRows, seatId, () => {');
+    expect(code).toContain('cmdRows: cmdRowsOf(seatId),');
+    expect(code).toContain("cmdRows={podSized ? cmdRowsOf('player') : null}");
+    expect(code).toContain('const promptFor = (seatId) => cachedView(laneViews.prompt, seatId, () => (playerPrompt');
+    expect(code).toContain('onPick: () => laneHandlers.choosePlayer(seatId),');
+    expect(code).not.toContain('onPick: () => handlePlayerChoice(seatId)');
+    expect(code).toContain('const eliminatedViewOf = (seatId, rec) => cachedView(laneViews.eliminated, seatId, () => (rec');
+    // no inline `|| []` / `|| { … }` fallback in the props a pod lane takes
+    const props = between('  const laneProps = (seatId) => {', '\n  };\n');
+    for (const [key, zone] of [['library', 'Library'], ['graveyard', 'Graveyard'], ['exile', 'Exile'], ['hand', 'Hand'], ['field', 'Battlefield']]) {
+      expect(props, key).toContain(`${key}: gameState[zoneKey(seatId, '${zone}')] || EMPTY_LIST`);
+    }
+    expect(props).toContain("commandZone: gameState[zoneKey(seatId, 'CommandZone')] || EMPTY_COMMAND_ZONE");
+    expect(props).not.toMatch(/\|\| \{ inZone/);
+  });
+  it('a taunt is addressed to the seat the event is about, and only in a pod', () => {
+    const body = between('const maybeTaunt = ', '\n  };\n');
+    expect(body).toContain('const to = pod && facts.about && facts.about !== speakerSeat && seatsOf(st).includes(facts.about) ? facts.about : null;');
+    expect(body).not.toContain('facts.about || null');
+    expect((body.match(/\{ kind: 'taunt', to \}/g) || []).length).toBe(2);
+    // the watcher names it: the wipe's caster, the commander's owner, the low seat
+    expect(code).toMatch(/maybeTaunt\('boardWipe', [^)]*about: gameState\.activePlayer \}\)/);
+    expect(code).toMatch(/maybeTaunt\('commanderCast', [^)]*about: casters\[0\] \}\)/);
+    expect(code).toMatch(/maybeTaunt\('lowLife', [^)]*about: 'player' \}\)/);
+  });
+  it('the dev API sees a parked player choice, answers it, and load() drops the previous game\'s departure stamps', () => {
+    const prompt = between('      prompt: () => {', '\n      },\n');
+    expect(prompt).toContain("return { kind: 'playerChoice', source: pc.sourceCardName");
+    expect(code).toContain('      choosePlayer: (seat) => {');
+    const load = between('      load: async (spec) => {', 'closeComponentPrompts();');
+    expect(load).toContain('delete kept.eliminated;');
+    expect(load).toContain('delete kept.spectating;');
+    expect(load).toContain('seats: reseatAll(seated)');
+    expect(load).toContain('player: reseat(seated.player)');
+    expect(load).not.toContain('player: { ...seated.player }');
+  });
+  it('SeatLane dims a lane with no legal target to 0.5 in every layout, and a rail thumbnail carries its stack count', () => {
+    const lane = LANE.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    expect(lane).toContain('opacity: targetCount === 0 ? 0.5 : (isActive ? 1 : 0.8)');                       // the rail
+    expect(lane).toContain('opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : (focused ? 0.9 : 0.7))');   // the lane
+    expect(lane).toContain('opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : 0.65)');                    // the column (mine, in a pod)
+    expect(lane).toContain('{groups.map(({ rep: card, count }) => (');
+    expect(lane).toContain('<span data-cm-stack-count={count} style={{');
+    // …and my own lane is handed the count in a pod only
+    expect(code).toContain("targetCount={podSized ? targetCountOf('player') : null}");
+  });
+});
