@@ -4159,18 +4159,52 @@ across sessions. **Check the nameplate before investigating any DOM diff.**
 
 ### The four-seat headless recipe (the series plan's §11.4, as the tree runs it)
 
-The gate from 0.9.2 on, reproduced here so nobody has to open the plan.
-Three substitutions from the plan's text, all deliberate: the human chair's
-persona is `nissa` (the plan's `vraska` is not a persona); Chrome's
-profile directory is "a fresh temporary directory" rather than the plan's
-phrase for the session's untracked working area — that word is one of the
-anonymity tripwire's own patterns (below) and a tracked document must never
-match it; and item 5's model id is `google/gemini-3.8-flash` where the plan
-wrote `google/gemini-3.7-flash`, because 3.8 is `DEFAULT_OPENROUTER_MODEL`
-in `src/services/aiConfig.js` (the default since 0.8.5, as this section's
-opening says) and a recipe must name the model the tree actually drives.
-Item 5 also says `--capture`, the driver's flag, for the plan's "Debug
-capture on".
+The gate from 0.9.2 on, reproduced here so nobody has to open the plan —
+reproduced as the tree RUNS it, not word for word: the ports are
+parametrised, item 4 lists the criteria in the driver's own words and
+order, and the plan's line-number and memory citations are dropped. Every
+edit against §11.4's text, item by item, so a reader holding the plan can
+tell the two apart:
+
+- **Item 1** — `5173` became `-- --port <P> --strictPort`, with "pick a
+  free pair from `ss -ltnp`" and the reason `pkill -f` is banned (it
+  matches the shell that runs it); the ban is set in bold.
+- **Item 2** — `9222` became `<C>`; `--no-first-run --disable-gpu
+  about:blank` added (the line `scripts/lib/cdp.mjs` puts in its error when
+  no Chrome answers on the port).
+- **Item 3** — the `APP_URL=… CDP_PORT=<C>` prefix added (the driver reads
+  both, defaulting to 5173 and 9222); the human chair's persona is `nissa`
+  (the plan's `vraska` is not a persona); Chrome's profile directory is "a
+  fresh temporary directory" rather than the plan's phrase for the
+  session's untracked working area — that word is one of the anonymity
+  tripwire's own patterns (below) and a tracked document must never match
+  it; "the DEV-only entry of §10.5" became "the DEV-only entry
+  `HomeScreen.jsx` installs"; the sentence on 5B's home-screen E2E flag is
+  added (the plan's name for it would match the same tripwire); inside the
+  quoted `__chuckleSeatPod` call and the poll list only whitespace and
+  punctuation differ.
+- **Item 4** — the criteria are the twelve the driver asserts, in its
+  words and order: the plan lists eleven and has no `the table seated the
+  pod`; its "within one transition" is the driver's "at every poll"; its
+  "(0.8.0: an untargeted activation)" became the `KNOWN_REJECTION_RE` /
+  `aiSingleTargetFor` note; its `liveSeats` is dropped (a `seats.js`
+  helper, not a mirror key — the live count is the tenth criterion's).
+  The plan's last criterion, the chat audit, is not a driver check and
+  stands as its own sentence.
+- **Item 5** — `google/gemini-3.8-flash` for the plan's
+  `google/gemini-3.7-flash`, because 3.8 is `DEFAULT_OPENROUTER_MODEL` in
+  `src/services/aiConfig.js` (the default since 0.8.5, as this section's
+  opening says) and a recipe must name the model the tree actually drives;
+  `--capture`, the driver's flag, for "Debug capture on"; the plan's
+  `debugLog.js` line citation dropped (line numbers drift; the reason it
+  gave stays).
+- **Item 6** — the plan's pointer to a memory file and its "added in 1C"
+  dropped (a tracked document cites nothing outside the tree; the
+  fixture's origin is in the record's W1); the note on reading
+  `getComputedStyle` / `getBoundingClientRect` through CDP instead of
+  screenshots added; "5B adds one click-through of the home screen's pod
+  controls" reworded to name `drive-aivai.mjs`'s mode; the plan's "aimed
+  at me" is "aimed at you".
 
 1. `npm run dev -- --port <P> --strictPort` (pick a free pair from
    `ss -ltnp`; kill by pid from `ss -ltnp` afterwards; **never `pkill -f`**
@@ -4194,24 +4228,33 @@ capture on".
    `activePlayer`, `priorityPlayer`, `passedInSuccession`, every seat's
    life / board size / eliminated flag (keys from `turnOrder`), stack
    depth, the last two log lines, `__chuckleFlags`, the pending slots.
-4. Pass criteria, all asserted by the driver and printed as a `POD SUMMARY`
-   with one `[ok]`/`[FAIL]` line each: `GAME OVER` reached with standings;
-   zero `STALL`; every seat reached `MulliganState === 'kept'` before turn
-   1; every seat took at least one turn (`activePlayer` cycled through all
-   four ids in `turnOrder` order); at least one declaration carried an
-   `attackingPlayer` that was not `'player'` (an AI attacked another AI);
-   every `leaves the game` line was followed within one transition by the
-   departed seat's battlefield, hand and library being empty and the live
-   count shrinking by one; at least one seat was eliminated BEFORE the game
-   ended (a pod of four cannot end on a first loss); no seat was eliminated
-   by commander damage summed across two different commanders; `passedInSuccession`
-   never exceeded the live-seat count; no validator rejection other than the
-   practice actor's own known one (seat-agnostic since the wave-5 prelude —
-   and with `aiSingleTargetFor` in place it should never fire; do NOT widen
-   `KNOWN_REJECTION_RE` for an Aura-branch `CAST_SPELL` refusal, the validator
-   is right); no `queue owns it` trace line repeated more than 40 times in a
-   row for one seat (the deadlock signature); the chat audit under §10.4's
-   caps (`--chat-audit`, 5B) once 5A wires the table talk.
+4. Pass criteria — the twelve the driver asserts and prints as a `POD
+   SUMMARY`, one `[ok]`/`[FAIL]` line each, in its words and order:
+   `GAME OVER with standings`; `zero STALL`; `the table seated the pod`
+   (`turnOrder` is the config's seats — the entry minted what it was
+   given); `every seat kept before turn 1` (`MulliganState === 'kept'`);
+   `every seat took a turn, the first round in order` (`activePlayer`
+   cycled through all four ids in `turnOrder` order; the order is not
+   checked when a seat left during the first round); `an AI seat attacked
+   another AI seat` (a declaration carried an `attackingPlayer` that was
+   not `'player'`); `an eliminated seat's zones were empty at every poll`
+   (`<seat>Battlefield`, `<seat>Hand` and `<seat>Library` empty in every
+   state the driver saw the seat eliminated in — the 800.4a sweep is
+   atomic); `a seat left the game before the end` (a pod of four cannot
+   end on a first loss); `no loss to two commanders summed` (§0.4 R18: no
+   seat eliminated by commander damage summed across two different
+   commanders); `passedInSuccession never exceeded the live count`; `no
+   validator refusal but the known one` (the practice actor's untargeted
+   activation, `KNOWN_REJECTION_RE`, seat-agnostic since the wave-5
+   prelude — and with `aiSingleTargetFor` in place it should never fire;
+   do NOT widen the pattern for an Aura-branch `CAST_SPELL` refusal, the
+   validator is right); `no queue-owns-it run of 40+` (the deadlock
+   signature: one seat's `queue owns it` trace line more than 40 times in
+   a row). The plan's last criterion — no chat line and no `AI`-labelled
+   log line for `ai2`/`ai3` until 5A, then the §10.4 caps — is NOT a
+   driver check: the state mirror carries no chat, so it is 5B's
+   `--chat-audit`, which reads `window.__chuckle.chatAudit` at GAME OVER
+   once 5A wires the table talk it audits.
 5. For the live-model check (wave 6): the same drive with `ai_config =
    {provider: 'openrouter', model: 'google/gemini-3.8-flash'}` and
    `--capture`; the driver calls `__chuckle.debug.snapshot()` at GAME OVER

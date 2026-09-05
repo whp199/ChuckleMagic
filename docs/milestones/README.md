@@ -62,4 +62,4 @@ nothing was rewritten in the move.
 | 0.9.0 | [0.9.0 — "Around the Table"](around-the-table-0900.md) |
 | 0.9.1 | [0.9.1 — "Every Seat"](every-seat-0901.md) |
 | 0.9.2 | [0.9.2 — "Pods (practice)"](every-seat-0902.md) |
-| 0.10.0 | [0.10.0 — "The Pod" — the four-seat series record, waves 0–5](pods-0100.md) |
+| 0.10.0 | [0.10.0 — "The Pod"](pods-0100.md) |
