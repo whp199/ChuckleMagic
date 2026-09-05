@@ -48,6 +48,34 @@ export const enchantAudience = (card) => {
 /** "an artifact" / "a creature" — the scope word with its article, for a log line. */
 const anOf = (scope) => `${/^[aeiou]/.test(String(scope)) ? 'an' : 'a'} ${scope}`;
 
+/**
+ * The card an "Enchant player" Aura becomes when it enchants NOBODY: the
+ * refusal reason, and no attachment stamp of any kind.
+ *
+ * Wave-4 fix pass 2 (verifier P1) — the three refusal arms of
+ * `attachAuraOnResolve` used to spread the card and add `attachRefused`,
+ * which left whatever `attachedToPlayer`/`attachedToName` the CARD OBJECT
+ * already carried in place. That is not a hypothetical shape: the entry
+ * scrub in `mutations.js` deliberately excludes both fields (they are the
+ * attachment an entry is MAKING, handed in by the caller, not residue), so a
+ * Curse that was attached, left the battlefield and was recast still carries
+ * its old stamps on the card in hand. `resolution.js` then prints the
+ * enters-line off `attachedToName` and the log said
+ *   `… enters the Battlefield attached to "AI2".`
+ *   `[Aura] …: PLAYER has left the game — it enchants no one …`
+ * back to back — the exact self-contradiction the refusal exists to remove —
+ * and the permanent sat on the battlefield stamped onto a live seat nobody
+ * chose until the same SBA pass swept it. `attachedTo` goes with them: one
+ * shape for "attached to nothing", whichever arm produced it.
+ */
+const enchantsNobody = (card, why) => {
+  const out = { ...card, attachRefused: why };
+  delete out.attachedTo;
+  delete out.attachedToPlayer;
+  delete out.attachedToName;
+  return out;
+};
+
 /** Legality of a host permanent for this aura's scope, read off the host's
  *  OWN type line (see `sweepOrphanedAuras` for why not a derived one). */
 export const canEnchant = (aura, host) => {
@@ -81,7 +109,7 @@ export const attachAuraOnResolve = (card, item, state) => {
     // through below attached the Curse to the controller's first live
     // opponent — a seat nobody chose, on a player the sweep then had no
     // reason to bin, under a log line that said it enchanted no one.
-    if (item?.attachRefused) return { ...card, attachRefused: item.attachRefused };
+    if (item?.attachRefused) return enchantsNobody(card, item.attachRefused);
     const enchanted = item.attachedToPlayer || opponentsOf(state, item.controller)[0];
     // Wave-4 fix (§0.4 R14) — a stamped seat that has LEFT the game is not
     // honoured. 3B stamps `attachedToPlayer` at cast time, so the seat can
@@ -94,13 +122,13 @@ export const attachAuraOnResolve = (card, item, state) => {
     // `isEliminated`, not `liveSeats`, so a seat the state does not seat at
     // all (a hand-built fixture naming `ai2` on a two-key state) reads as it
     // always has.
-    if (enchanted && isEliminated(state, enchanted)) return { ...card, attachRefused: 'departed' };
+    if (enchanted && isEliminated(state, enchanted)) return enchantsNobody(card, 'departed');
     // 0.8.4 S18 — a player with protection from everything can't be
     // enchanted (CR 702.16h): the Curse enters attached to nothing, and the
     // CR 704.5m sweep bins it — the same end an Aura whose target vanished
     // meets, which is what the rules say happens to a spell whose only
     // target became illegal.
-    if (isPlayerProtected(state, enchanted)) return { ...card, attachRefused: 'protection' };
+    if (isPlayerProtected(state, enchanted)) return enchantsNobody(card, 'protection');
     // The badge names the seat by its log token (`PLAYER`, `AI`, `AI2`) — the
     // same token every log line uses, so the transposition can relabel it.
     return { ...card, attachedToPlayer: enchanted, attachedToName: labelFor(enchanted) };

@@ -3914,40 +3914,58 @@ registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
     const among = [...new Set(Array.isArray(request?.among) ? request.among : [])].filter(s => live.includes(s));
     const answered = asSeat((Array.isArray(answers) ? answers : []).find(a => a?.seat === request?.audience)?.answer, null);
     let settledAnswers = answers;
+    // Wave-4 fix (verifier PROBLEMS 1 and 2) — the CHOOSER has left the game.
+    // It is not asked again (`seatIsHuman` reads the seat's kind, not its
+    // `eliminated` stamp, so the re-park below used to fire for a corpse and
+    // `settleDepartedSeat`'s second sweep then nulled the slot, taking
+    // `payload.rest` with it and losing every mutation after the choice in
+    // silence). The atom declines — nobody chose.
+    //
+    // Wave-4 fix pass (verifier P2) — and `payload.rest` GOES WITH IT, with a
+    // line. The first fix applied the tail, which meant re-entering
+    // `applyMutations` with the DEPARTED seat as its controller: every
+    // mutation of a compiled batch defaults its controller and most default
+    // their target to it, so the tail wrote into a seat CR 800.4a clause 1
+    // had already emptied. Measured: a `CHANGE_LIFE {target:'player',-50}`
+    // tail took a departed seat's life 40 → -10 AFTER `=== PLAYER leaves the
+    // game (life) ===`, and `standingsFor` reads `state[zoneKey(seat,
+    // 'Life')]` LIVE at game-over time, so the final standings — and wave 5's
+    // scoreboard matrix — printed a life total that seat never had; a
+    // `DRAW_CARDS {controller:'player'}` tail stamped `playerDeckedOut` and
+    // logged `PLAYER attempts to draw from an empty library — that's a game
+    // loss!` about a seat already stamped `eliminated`. That is exactly the
+    // wrong-status-line class this whole fix is named after. There is no live
+    // seat to attribute the tail to (it is ONE effect with ONE controller,
+    // and that controller is gone), and "apply the parts that do not name the
+    // corpse" is the per-mutation seat-guessing that produced the bug: the
+    // rest of the effect goes with the player whose effect it was, and the
+    // log says so.
+    //
+    // Wave-4 fix pass 2 (verifier P2) — and the arm is HOISTED above the
+    // stale-answer branch it used to sit inside. Inside it, a VALID answer
+    // for a corpse skipped the guard entirely and `rest` was applied with the
+    // departed seat as its controller — the exact write this arm exists to
+    // remove, reached by the one route that does not go through "the answer
+    // is stale". Measured before the hoist: a four-seat `CHOOSE_PLAYER among
+    // ai,ai2,ai3` + `CHANGE_LIFE {target:'ai3',-7}` batch with `player`
+    // stamped eliminated, resumed with the perfectly legal answer `'ai2'`,
+    // took ai3 40 → 33 and logged no departure line at all. The rule is the
+    // ARM's, not the route's: the other three seat-departure arms
+    // (resolution.js's Defiler settle and rung resumer, the applier's own
+    // park) guard at the top of settle, and this one now agrees. No
+    // production route reaches the difference — `dropRequestsFor` nulls the
+    // slot before anything can answer, and `Tabletop`'s `handlePlayerChoice`
+    // reads the now-null slot — so this makes a rule total rather than fixing
+    // a live bug.
+    if (isEliminated(state, controller)) {
+      const name = request?.sourceCardName || 'An effect';
+      const tail = rest.length > 0 ? ' the rest of the effect goes with it.' : ' the effect does nothing.';
+      return withLine(state, `[Request] "${name}": ${labelFor(controller)} has left the game — no player is chosen;${tail}`);
+    }
     if (!(answered && among.includes(answered))) {
       const name = request?.sourceCardName || 'An effect';
       // Wave-4 fix — liveness, not candidacy (see `staleAnswerReason`).
       const why = staleAnswerReason(state, answered);
-      // Wave-4 fix (verifier PROBLEMS 1 and 2) — the CHOOSER has left the
-      // game. It is not asked again (`seatIsHuman` reads the seat's kind, not
-      // its `eliminated` stamp, so the re-park below used to fire for a
-      // corpse and `settleDepartedSeat`'s second sweep then nulled the slot,
-      // taking `payload.rest` with it and losing every mutation after the
-      // choice in silence). The atom declines — nobody chose.
-      //
-      // Wave-4 fix pass (verifier P2) — and `payload.rest` GOES WITH IT,
-      // with a line. The first fix applied the tail, which meant re-entering
-      // `applyMutations` with the DEPARTED seat as its controller: every
-      // mutation of a compiled batch defaults its controller and most default
-      // their target to it, so the tail wrote into a seat CR 800.4a clause 1
-      // had already emptied. Measured: a `CHANGE_LIFE {target:'player',-50}`
-      // tail took a departed seat's life 40 → -10 AFTER `=== PLAYER leaves
-      // the game (life) ===`, and `standingsFor` reads `state[zoneKey(seat,
-      // 'Life')]` LIVE at game-over time, so the final standings — and wave
-      // 5's scoreboard matrix — printed a life total that seat never had; a
-      // `DRAW_CARDS {controller:'player'}` tail stamped `playerDeckedOut` and
-      // logged `PLAYER attempts to draw from an empty library — that's a game
-      // loss!` about a seat already stamped `eliminated`. That is exactly the
-      // wrong-status-line class this whole fix is named after. There is no
-      // live seat to attribute the tail to (it is ONE effect with ONE
-      // controller, and that controller is gone), and "apply the parts that
-      // do not name the corpse" is the per-mutation seat-guessing that
-      // produced the bug: the rest of the effect goes with the player whose
-      // effect it was, and the log says so.
-      if (isEliminated(state, controller)) {
-        const tail = rest.length > 0 ? ' the rest of the effect goes with it.' : ' the effect does nothing.';
-        return withLine(state, `[Request] "${name}": ${labelFor(controller)} has left the game — no player is chosen;${tail}`);
-      }
       if (among.length === 0) return applyRest(withLine(state, `"${name}": ${why} — there is no legal player to choose; the effect does nothing.`));
       if (among.length > 1 && seatIsHuman(state, controller)) {
         return { ...withLine(state, `[Request] "${name}": ${why} — ${labelFor(controller)} chooses again.`), pendingPlayerChoice: { ...request, among } };

@@ -132,6 +132,7 @@ import { swapSeats, viewFor } from '../mirror';
 import { fireTriggers } from '../../services/triggers';
 import { aimSeats, aimOrder, aimFieldKeys } from '../polarity';
 import { attachAuraOnResolve, enchantAudience, sweepOrphanedAuras } from '../auras';
+import { stampPlayerProtection } from '../playerProtection';
 import { emitEvent } from '../events';
 import { eliminateSeat } from '../elimination';
 import { compileAbilities } from '../abilities';
@@ -2031,6 +2032,69 @@ describe('wave 4 — the seat that must CHOOSE has itself left the game: no choi
     expect(twoSeatState().aiLife).toBe(40);
   });
 
+  // ─── fix pass 2 (verifier P2): the guard is the ARM's, not the route's
+  //
+  // The departed-chooser arm of the CHOOSE_PLAYER resumer sat INSIDE
+  // `if (!(answered && among.includes(answered)))`, so the one route that
+  // does not go through "the answer is stale" — a perfectly VALID answer,
+  // arriving for a controller who has since left — skipped it entirely and
+  // applied `payload.rest` with the corpse as its controller. That is the
+  // exact write the arm exists to remove. Measured before the hoist: the
+  // four-seat batch below, resumed with `'ai2'`, took ai3 40 → 33 and logged
+  // no departure line at all. Hoisted above the branch, so every answer meets
+  // it. No production route reaches the difference (`dropRequestsFor` nulls
+  // the slot before anything can answer; Tabletop's `handlePlayerChoice`
+  // reads the now-null slot), which is why this is a rule made total and not
+  // a behaviour change any shipped path can see.
+  it("the applier's resumer: a VALID answer for a chooser that has left is refused too, and the rest goes with it", () => {
+    const parked = applyMutations(fourSeatState(), [choose(['ai', 'ai2', 'ai3']), rest], 'player', {});
+    expect(parked.pendingPlayerChoice.among).toEqual(['ai', 'ai2', 'ai3']);
+    const dead = withEliminated(parked, 'player');
+    const answered = resumeRequest(dead, dead.pendingPlayerChoice, 'ai2', {});
+    expect(answered.state.ai2Life).toBe(40);              // the atom declined: nobody chose
+    expect(answered.state.ai3Life).toBe(40);              // the rest went with the seat that owned it
+    expect([answered.state.playerLife, answered.state.aiLife]).toEqual([40, 40]);
+    expect(answered.state.logHistory[answered.state.logHistory.length - 1])
+      .toBe('[Request] "Probe": PLAYER has left the game — no player is chosen; the rest of the effect goes with it.');
+    // …and every OTHER key of the state is untouched, deep: refusing writes
+    // nothing but its line and the emptied slot.
+    expect(answered.state).toEqual({
+      ...dead,
+      pendingPlayerChoice: null,
+      logHistory: [...dead.logHistory, '[Request] "Probe": PLAYER has left the game — no player is chosen; the rest of the effect goes with it.']
+    });
+    // An empty tail says so, same arm, same route.
+    const bare = applyMutations(fourSeatState(), [choose(['ai', 'ai2', 'ai3'])], 'player', {});
+    const deadBare = withEliminated(bare, 'player');
+    expect(resumeRequest(deadBare, deadBare.pendingPlayerChoice, 'ai2', {}).state.logHistory)
+      .toContain('[Request] "Probe": PLAYER has left the game — no player is chosen; the effect does nothing.');
+    // TWO SEATS, a LIVE human chooser answering validly: the arm is never
+    // entered and the whole state is byte-identical to the pre-hoist answer —
+    // a DEEP pin, not a `toMatchObject` (the wave-4 verifier's P5: the
+    // two-seat halves of this block were all shallow).
+    const start = seatedTwoState();
+    const twoParked = applyMutations(start, [{ ...choose(['player', 'ai']), controller: 'player' }, { type: 'CHANGE_LIFE', target: 'ai', amount: -7 }], 'player', {});
+    expect(twoParked).toEqual({
+      ...start,
+      logHistory: ['"Probe": PLAYER chooses a player.'],
+      pendingPlayerChoice: {
+        type: 'choosePlayer', who: 'player', controller: 'player', purpose: 'discard',
+        among: ['player', 'ai'], sourceCardName: 'Probe', prompt: null,
+        resumeKey: CHOOSE_PLAYER_KEY,
+        payload: { rest: [{ type: 'CHANGE_LIFE', target: 'ai', amount: -7 }], innerResumeKey: INNER },
+        audience: 'player', remainingSeats: [], answers: [], mode: 'simultaneous'
+      }
+    });
+    const twoAnswered = resumeRequest(twoParked, twoParked.pendingPlayerChoice, 'ai', {});
+    expect(twoAnswered.state).toEqual({
+      ...start,
+      aiLife: 31,                                          // -2 from the atom, -7 from the rest
+      lifeLostThisTurn: { player: 0, ai: 9 },
+      logHistory: ['"Probe": PLAYER chooses a player.', 'AI life total changes by -2 (New: 38 HP).', 'AI life total changes by -7 (New: 31 HP).'],
+      pendingPlayerChoice: null
+    });
+  });
+
   // Wave-4 fix pass (verifier P4) — the FOURTH arm, which the first fix's own
   // summary claimed to have covered and had not; it was declared as deferred
   // in NEXT_SESSION §N4, now closed. Chaos Defiler chains one `cardPick` per
@@ -2233,6 +2297,113 @@ describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchan
     // a live seat: honoured, not refused — liveness, not candidacy.
     const self = resolve(fourSeatState(), spellItem(card('Ban of Creatures', 'Enchantment — Aura', ENCHANT_OPPONENT, { owner: 'ai', instanceId: 'ai_ban' }), 'ai', { attachedToPlayer: 'ai' }));
     expect(self.state.aiBattlefield[0]).toMatchObject({ attachedToPlayer: 'ai', attachedToName: 'AI' });
+  });
+
+  // ─── fix pass 2 (verifier P1): the CARD's own stale stamp, not the item's
+  //
+  // Every refusal test above hands `attachAuraOnResolve` a CLEAN card, so
+  // `{ ...card, attachRefused }` looked like "attached to nothing". It is not,
+  // for a card that has been attached BEFORE: the entry scrub in mutations.js
+  // deliberately excludes `attachedTo`/`attachedToName` (they are the
+  // attachment an entry is MAKING, handed in by the caller), so a Curse that
+  // attached, left the battlefield and was recast still carries its old
+  // stamps in hand — `applyMutations(s, [MOVE_CARD → hand])` on an attached
+  // Curse is measured below and keeps both. The enters-line reads
+  // `attachedToName`, so the log printed
+  //   … enters the Battlefield attached to "AI2".
+  //   [Aura] …: PLAYER has left the game — it enchants no one …
+  // back to back, and the permanent sat stamped onto a live seat nobody chose
+  // until the same SBA pass swept it. All three refusal arms strip the stamps
+  // now, so the two lines can never disagree.
+  describe('a refusal strips the CARD\'s own stale attachment stamp — the enters-line cannot contradict the [Aura] line', () => {
+    // The stamps a previous attachment left on the card itself.
+    const staleOpulence = (seat) => ({ ...opulence(seat), attachedToPlayer: 'ai2', attachedToName: 'AI2' });
+
+    it('the zone change that produces the shape really does keep both stamps', () => {
+      const attached = { ...opulence('player'), attachedToPlayer: 'ai2', attachedToName: 'AI2' };
+      const bounced = applyMutations(fourSeatState({ playerBattlefield: [attached] }),
+        [{ type: 'MOVE_CARD', cardId: attached.instanceId, to: 'hand' }], 'player', {});
+      expect(bounced.playerHand[0]).toMatchObject({ attachedToPlayer: 'ai2', attachedToName: 'AI2' });
+    });
+
+    it('four seats, the item-carried refusal: the human leaves mid-choice and the Curse enters attached to nothing', () => {
+      const item = spellItem(staleOpulence('player'), 'player');
+      const parked = resolveScriptedItem(stacked(fourSeatState(), item), item, {});
+      expect(parked.state.pendingPlayerChoice).toMatchObject({ purpose: 'curse', among: ['player', 'ai', 'ai2', 'ai3'] });
+      const gone = dropRequestsFor(withEliminated(parked.state, 'player'), 'player', {});
+      const entered = gone.playerBattlefield.find(c => c.name === 'Curse of Opulence');
+      expect(entered).toMatchObject({ attachRefused: 'departed' });
+      expect(entered.attachedToPlayer).toBeUndefined();
+      expect(entered.attachedToName).toBeUndefined();
+      expect(entered.attachedTo).toBeUndefined();
+      // The two lines agree, and no live seat was enchanted by a choice
+      // nobody made.
+      expect(gone.logHistory).toContain('[Stack Resolve] "Curse of Opulence" resolves and enters the Battlefield.');
+      expect(gone.logHistory.some(l => /enters the Battlefield attached to/.test(l))).toBe(false);
+      expect(gone.logHistory).toContain('[Aura] "Curse of Opulence": PLAYER has left the game — it enchants no one and the CR 704.5m sweep puts it into the graveyard.');
+      const swept = sweepOrphanedAuras(gone);
+      expect(swept.playerBattlefield).toEqual([]);
+      expect(swept.playerGraveyard.map(c => c.name)).toEqual(['Curse of Opulence']);
+      expect(swept.logHistory[swept.logHistory.length - 1]).toMatch(/the player it would enchant has left the game/);
+    });
+
+    it('four seats, the departed-STAMP arm: the item names a corpse and the card names its old host', () => {
+      const s = withEliminated(fourSeatState(), 'ai3');
+      const res = resolve(s, spellItem(staleOpulence('ai'), 'ai', { attachedToPlayer: 'ai3' }));
+      const entered = res.state.aiBattlefield.find(c => c.name === 'Curse of Opulence');
+      expect(entered).toMatchObject({ attachRefused: 'departed' });
+      expect(entered.attachedToPlayer).toBeUndefined();
+      expect(entered.attachedToName).toBeUndefined();
+      expect(log(res)).toContain('[Stack Resolve] "Curse of Opulence" resolves and enters the Battlefield.');
+      expect(log(res)).not.toMatch(/enters the Battlefield attached to/);
+    });
+
+    // The protection arm is the one refusal a TWO-SEAT game reaches: the
+    // other two need a pod (the rung's choice block is gated on `inPod`, and
+    // a two-seat elimination is game over). It had the identical hole, so
+    // this half is a two-player fix and is declared as one.
+    it('two seats, the protection arm: a recast Curse on a protected opponent enters attached to nothing', () => {
+      const s = stampPlayerProtection(seatedTwoState(), 'ai', { everything: true, source: "Teferi's Protection" });
+      const res = resolve(s, spellItem(staleOpulence('player'), 'player'));
+      const entered = res.state.playerBattlefield[0];
+      expect(entered).toMatchObject({ name: 'Curse of Opulence', attachRefused: 'protection' });
+      expect(entered.attachedToPlayer).toBeUndefined();
+      expect(entered.attachedToName).toBeUndefined();
+      expect(log(res)).toContain('[Stack Resolve] "Curse of Opulence" resolves and enters the Battlefield.');
+      expect(log(res)).not.toMatch(/attached to "AI2"/);
+      const swept = sweepOrphanedAuras(res.state);
+      expect(swept.playerBattlefield).toEqual([]);
+      expect(swept.playerGraveyard.map(c => c.name)).toEqual(['Curse of Opulence']);
+      // A CLEAN card on the same protected seat is unchanged — the only thing
+      // this fix moves is the stale stamp.
+      const clean = resolve(s, spellItem(opulence('player'), 'player'));
+      expect(clean.state.playerBattlefield[0]).toEqual(entered);
+      expect(clean.state.logHistory).toEqual(res.state.logHistory);
+    });
+
+    // The pure transformer, all three arms, on a card that carries the stamps
+    // — and the unrefused arm still stamps exactly as it always did.
+    it('`attachAuraOnResolve`: every refusal returns one shape, at four seats and at two', () => {
+      // "Attached to nothing" is the ABSENCE of all three keys, deep — the
+      // refused card is the bare Curse plus its reason and nothing else.
+      const nothing = (c, why, base) => expect(c).toEqual({ ...base, attachRefused: why });
+      nothing(attachAuraOnResolve(staleOpulence('ai'), { controller: 'ai', attachedToPlayer: 'ai3', attachRefused: 'nobody' }, fourSeatState()), 'nobody', opulence('ai'));
+      nothing(attachAuraOnResolve(staleOpulence('ai'), { controller: 'ai', attachedToPlayer: 'ai3' }, withEliminated(fourSeatState(), 'ai3')), 'departed', opulence('ai'));
+      nothing(attachAuraOnResolve(staleOpulence('player'), { controller: 'player' },
+        stampPlayerProtection(seatedTwoState(), 'ai', { everything: true })), 'protection', opulence('player'));
+      // A stale `attachedTo` (a permanent host from a previous life) goes the
+      // same way: one shape for "attached to nothing", whichever arm made it.
+      nothing(attachAuraOnResolve({ ...opulence('ai'), attachedTo: 'ai_bear', attachedToName: 'Bear' },
+        { controller: 'ai', attachRefused: 'nobody' }, fourSeatState()), 'nobody', opulence('ai'));
+      // Unrefused: the stamp is REPLACED, never merged with the stale one.
+      const live = attachAuraOnResolve(staleOpulence('ai'), { controller: 'ai', attachedToPlayer: 'ai3' }, fourSeatState());
+      expect(live).toMatchObject({ attachedToPlayer: 'ai3', attachedToName: 'AI3' });
+      expect(live.attachRefused).toBeUndefined();
+      // Two seats, both live and unprotected: byte-identical to the pre-fix
+      // answer — the whole card, deep.
+      const two = attachAuraOnResolve(opulence('player'), { controller: 'player' }, seatedTwoState());
+      expect(two).toEqual({ ...opulence('player'), attachedToPlayer: 'ai', attachedToName: 'AI' });
+    });
   });
 });
 

@@ -728,7 +728,25 @@ test fails and says so.
   the docstring or filter the seat by name.
 * `CHOOSE_PLAYER`'s two arms default `rest`'s controller differently (batch
   controller vs the chooser). They agree only because the emitter sets them
-  equal; pick one and say which.
+  equal (`abilities.js` sets `mut.controller` to the batch controller); pick
+  one and say which. **The consequence, measured in the second fix pass of
+  `fe34490` (verifier P6b):** the resumer's departed-chooser arm keys on the
+  CHOOSER, so a hand-written batch whose chooser has left but whose batch
+  controller is a live OTHER seat drops that live seat's own tail. Not
+  production-reachable (the emitter's equality, plus `CHOOSE_PLAYER` sitting
+  on `aiValidation.js`'s model deny list). Pick one when this is picked up;
+  the DISCARD itself is deliberate and is recorded in §7.
+* `chosenSeatFor`'s STAMPED arm refuses on `isEliminated`, so a stamp naming a
+  seat the state does not seat AT ALL (`'ai2'` on the seatless two-key
+  fixture) is now honoured and the caller reads zones that do not exist —
+  where before the second fix pass of `fe34490` it refused with the false line
+  `AI2 has left the game`. Both readings are wrong for that shape; the arm
+  keeps the rule the other five arms use rather than growing a sixth. No
+  shipped path reaches it: a production state always carries `turnOrder` and
+  always seats a stamped seat. Recorded in the wave-5 verification of
+  `93440fc` (P3), which corrected that commit's claim that the change "can
+  only ever make a seatless fixture read as it did BEFORE `fe34490`" — for
+  this arm it does not; it moves the shape to a state it was never in.
 * `aimSeats` (`polarity.js`) never checks the CONTROLLER's own liveness,
   though its docstring says "the LIVE seats".
 * The scoop confirm still reads "Scoop — concede this game to `<persona>`?"
@@ -985,6 +1003,21 @@ the "Discard (n / n)" button); restart the dev server before any UI A/B.
 
 ## 7. Known-and-deliberate, so nobody "fixes" them
 
+- **A compiled batch's `payload.rest` is DROPPED when the seat that must
+  CHOOSE has left the game**, with the line `… has left the game — no player
+  is chosen; the rest of the effect goes with it.` Decided in the fix pass of
+  `fe34490` (verifier P2) and pinned at four seats and at two. `fe34490`
+  applied the tail, which re-entered `applyMutations` with a corpse as its
+  controller: a `CHANGE_LIFE {target:'player',-50}` tail took a departed
+  seat's life 40 → -10 AFTER its `=== PLAYER leaves the game (life) ===` line
+  (and `standingsFor` reads life LIVE at game-over time, so the final
+  standings — and wave 5's scoreboard matrix — printed a total that seat never
+  had), and a `DRAW_CARDS {controller:'player'}` tail stamped
+  `playerDeckedOut` and logged a game-loss line on a seat already stamped
+  `eliminated`. It is ONE effect with ONE controller and that controller is
+  gone; "apply the parts that do not name the corpse" is the per-mutation
+  seat-guessing that produced the bug. The same rule holds at all four
+  departure arms. Not a lost mutation to go hunting for.
 - **A transformed permanent keeps its printed image and menu**; only the engine
   knows it is a land now. The fan's red badge is the cue. A "transformed" chip
   on the card is a reasonable next UI touch.
