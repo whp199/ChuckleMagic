@@ -50,14 +50,24 @@
 //   - no `queue owns it` trace line repeated 40+ times in a row (the
 //     deadlock signature)
 // The chat audit (--chat-audit, 5B): at GAME OVER the DEV-only
-// `window.__chuckle.chatAudit` (5A exposes it — `{ turn: { <turn>: { <seat>:
-// count } }, chain: [{ turn, from, to, … }] }`, the reactive lines per seat
-// per turn and the reply chain) is read and the plan's §10.4 caps asserted:
-//   - at most ONE unprompted reply per seat per turn
-//   - at most TWO reactive lines per turn table-wide (TABLE_LINE_CAP)
+// `window.__chuckle.chatAudit` (5A exposes it — `turns: { <turn>: { <seat>:
+// n } }` counts EVERY line kind, `kinds: { <turn>: { <seat>: { play, reply,
+// taunt, greeting, parting, human } } }` splits them, `reactive: { <turn>:
+// n }` is replies + taunts, `chain: [{ turn, seat, kind, to, text, at }]` the
+// last 400 lines, `caps` the numbers the table enforces) is read and the
+// plan's §10.4 caps asserted OVER THE KINDS THEY GOVERN:
+//   - at most ONE unprompted reply per seat per turn (`kinds[t][seat].reply`)
+//   - at most TWO reactive lines per turn table-wide (`reactive[t]`)
 //   - no seat answers itself; no line from a seat not at the table
+// Never over `turns`: it counts the acting seat's own play lines and the
+// greetings, which a compliant game exceeds on turn 1 (the wave-5
+// integration found the first cut asserting the caps over that total).
+// A `turn` is the engine's `turnNumber`, the ROUND — every seat's turn in a
+// round shares it — so the caps bind per round, stricter than per turn.
 // The state mirror carries no chat, so without the audit the flag FAILS
-// its first row ("chat audit exposed") rather than guessing.
+// its first row ("chat audit exposed") rather than guessing. The per-turn
+// table (one line per round: reactive lines, then each seat's kinds) is
+// printed under the rows.
 //
 // The home-screen E2E (--e2e-home, 5B — §0.4 M5): the ONE drive that goes
 // in through the real controls instead of the entry — Seats "4" on the
@@ -228,47 +238,79 @@ const longestQueueRun = (trace) => {
 };
 
 /**
- * The §10.4 caps over the audit 5A exposes. `audit` is whatever
- * `window.__chuckle.chatAudit` held (an object, or a function's result) —
- * `turn` (or `turns` / `byTurn`) maps a turn number to `{ seat: count }`;
- * `chain` (or `replies`) lists the reactive lines `{ turn, from, to }` (the
- * seat fields may be named `speaker` / `addressee`). `order` is the table.
- * Returns the POD-SUMMARY-shaped rows and a one-line summary.
+ * The §10.4 caps over the audit 5A exposes (the header says its shape).
+ * The per-seat cap is over REPLIES (`kinds[t][seat].reply`) and the table
+ * cap over `reactive[t]`; when either map is absent the chain's `kind`
+ * field is the fallback, and a chain without one cannot be audited and
+ * says so. `order` is the table. Returns the POD-SUMMARY-shaped rows, a
+ * one-line summary and `table`: one preformatted line per turn.
  */
 const auditChat = (audit, order) => {
   const rows = [];
   if (!audit || typeof audit !== 'object') {
     rows.push(['chat audit exposed (window.__chuckle.chatAudit)', false, 'not on this tree — 5A exposes it']);
-    return { rows, summary: 'chat audit: not exposed' };
+    return { rows, summary: 'chat audit: not exposed', table: [] };
   }
-  const byTurn = audit.turn || audit.turns || audit.byTurn || {};
-  const chain = audit.chain || audit.replies || audit.reactive || [];
+  const seatCap = Number(audit.caps?.perSeatReplies) || SEAT_REPLY_CAP;
+  const tableCap = Number(audit.caps?.tableReactive) || TABLE_LINE_CAP;
+  const chain = Array.isArray(audit.chain) ? audit.chain : [];
+  const refused = Array.isArray(audit.refused) ? audit.refused : [];
   const seatOf = (e, keys) => { for (const k of keys) if (e && e[k] != null) return String(e[k]); return null; };
+  const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  let kinds = isMap(audit.kinds) ? audit.kinds : null;
+  let reactive = isMap(audit.reactive) ? audit.reactive : null;
+  let source = 'kinds/reactive';
+  if (!kinds || !reactive) {
+    if (!chain.some(e => e && e.kind != null)) {
+      rows.push(['chat audit exposed (window.__chuckle.chatAudit)', false, 'neither kinds/reactive nor a chain with a kind — the caps cannot be read']);
+      return { rows, summary: 'chat audit: unreadable shape', table: [] };
+    }
+    source = 'chain';
+    kinds = {};
+    reactive = {};
+    chain.forEach(e => {
+      const seat = seatOf(e, ['seat', 'from', 'speaker']);
+      if (!seat) return;
+      const t = String(e.turn);
+      const k = String(e.kind);
+      kinds[t] = kinds[t] || {};
+      kinds[t][seat] = kinds[t][seat] || {};
+      kinds[t][seat][k] = (kinds[t][seat][k] || 0) + 1;
+      if (k === 'reply' || k === 'taunt') reactive[t] = (reactive[t] || 0) + 1;
+    });
+  }
+  const turns = [...new Set([...Object.keys(kinds), ...Object.keys(reactive)])].sort((a, b) => Number(a) - Number(b));
   let maxSeat = 0;
   let maxTurn = 0;
   const overSeat = [];
   const overTurn = [];
-  const turns = Object.keys(byTurn);
+  const table = [];
+  const KIND_TAGS = [['play', 'p'], ['reply', 'r'], ['taunt', 't'], ['greeting', 'g'], ['parting', 'x'], ['human', 'h']];
   turns.forEach(t => {
-    const counts = byTurn[t] && typeof byTurn[t] === 'object' ? byTurn[t] : {};
-    let total = 0;
-    Object.entries(counts).forEach(([seat, n]) => {
-      const c = Number(n) || 0;
-      total += c;
-      if (c > maxSeat) maxSeat = c;
-      if (c > SEAT_REPLY_CAP) overSeat.push(`T${t} ${label(seat)}×${c}`);
+    const perSeat = isMap(kinds[t]) ? kinds[t] : {};
+    const r = Number(reactive[t]) || 0;
+    if (r > maxTurn) maxTurn = r;
+    if (r > tableCap) overTurn.push(`T${t} ${r} reactive`);
+    const seats = order && order.length ? [...order, ...Object.keys(perSeat).filter(s => !order.includes(s))] : Object.keys(perSeat);
+    const cells = seats.map(seat => {
+      const k = isMap(perSeat[seat]) ? perSeat[seat] : {};
+      const replies = Number(k.reply) || 0;
+      if (replies > maxSeat) maxSeat = replies;
+      if (replies > seatCap) overSeat.push(`T${t} ${label(seat)}×${replies}`);
+      const tags = KIND_TAGS.filter(([kind]) => Number(k[kind]) > 0).map(([kind, tag]) => `${tag}${k[kind]}`).join(' ');
+      return `${label(seat)} ${tags || '-'}`;
     });
-    if (total > maxTurn) maxTurn = total;
-    if (total > TABLE_LINE_CAP) overTurn.push(`T${t} ${total} lines`);
+    const refusedHere = refused.filter(e => String(e.turn) === t).length;
+    table.push(`T${t}: reactive ${r}/${tableCap}${refusedHere ? ` (${refusedHere} refused)` : ''} · ${cells.join(' · ')}`);
   });
-  const selfReplies = chain.filter(e => { const f = seatOf(e, ['from', 'speaker', 'seat']); const to = seatOf(e, ['to', 'addressee', 'target']); return f && to && f === to; });
-  const strangers = order ? chain.filter(e => { const f = seatOf(e, ['from', 'speaker', 'seat']); return f && !order.includes(f); }) : [];
-  rows.push(['chat audit exposed (window.__chuckle.chatAudit)', true, `${turns.length} turn(s) with reactive lines, chain of ${chain.length}`]);
-  rows.push([`at most ${SEAT_REPLY_CAP} unprompted reply per seat per turn`, overSeat.length === 0, overSeat.length ? overSeat.slice(0, 4).join('; ') : `max ${maxSeat}`]);
-  rows.push([`at most ${TABLE_LINE_CAP} reactive lines per turn table-wide`, overTurn.length === 0, overTurn.length ? overTurn.slice(0, 4).join('; ') : `max ${maxTurn}`]);
+  const selfReplies = chain.filter(e => { const f = seatOf(e, ['seat', 'from', 'speaker']); const to = seatOf(e, ['to', 'addressee', 'target']); return f && to && f === to; });
+  const strangers = order ? chain.filter(e => { const f = seatOf(e, ['seat', 'from', 'speaker']); return f && !order.includes(f); }) : [];
+  rows.push(['chat audit exposed (window.__chuckle.chatAudit)', true, `${turns.length} turn(s), chain of ${chain.length}, ${refused.length} refused, caps read from ${source}`]);
+  rows.push([`at most ${seatCap} unprompted reply per seat per turn`, overSeat.length === 0, overSeat.length ? overSeat.slice(0, 4).join('; ') : `max ${maxSeat}`]);
+  rows.push([`at most ${tableCap} reactive lines per turn table-wide`, overTurn.length === 0, overTurn.length ? overTurn.slice(0, 4).join('; ') : `max ${maxTurn}`]);
   rows.push(['no seat answers itself', selfReplies.length === 0, selfReplies.length ? `${selfReplies.length} self-replies` : (chain.length ? '' : 'no chain to check')]);
   if (order) rows.push(['no line from a seat not at the table', strangers.length === 0, strangers.length ? strangers.slice(0, 3).map(e => JSON.stringify(e)).join('; ') : '']);
-  return { rows, summary: `chat audit: ${turns.length} turn(s) with reactive lines · max per seat ${maxSeat} · max per turn ${maxTurn} · chain ${chain.length}` };
+  return { rows, summary: `chat audit: ${turns.length} turn(s) · max replies per seat per turn ${maxSeat}/${seatCap} · max reactive per turn ${maxTurn}/${tableCap} · chain ${chain.length} · refused ${refused.length} (p play · r reply · t taunt · g greeting · x parting · h human)`, table };
 };
 
 /** Click one element by selector; throws when it is absent or disabled. */
@@ -542,6 +584,7 @@ const main = async () => {
     console.log('CHAT AUDIT');
     audit.rows.forEach(([name, ok, note]) => console.log(`  [${ok ? 'ok' : 'FAIL'}] ${name}${note ? ` — ${note}` : ''}`));
     console.log(`  ${audit.summary}`);
+    audit.table.forEach(line => console.log(`    ${line}`));
     const failed = audit.rows.filter(([, ok]) => !ok);
     if (failed.length) { pass = false; why = `${why}; chat audit: ${failed.map(([n]) => n).join('; ')}`; }
   }
@@ -579,7 +622,7 @@ const main = async () => {
     ];
     console.log(`POD SUMMARY (${want.length} seats: ${want.join(',')})`);
     checks.forEach(([name, ok, note]) => console.log(`  [${ok ? 'ok' : 'FAIL'}] ${name}${note ? ` — ${note}` : ''}`));
-    if (audit) console.log(`  ${audit.summary}`);
+    if (audit) { console.log(`  ${audit.summary}`); audit.table.forEach(line => console.log(`    ${line}`)); }
     if (leaveLines.length) leaveLines.forEach(l => console.log(`  ${l}`));
     const failed = checks.filter(([, ok]) => !ok);
     pass = failed.length === 0 && !overCap;
