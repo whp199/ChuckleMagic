@@ -444,3 +444,98 @@ describe('5A fix round 2 — what a lane\'s memo compares, and the pod rules tha
     expect(code).toContain("targetCount={podSized ? targetCountOf('player') : null}");
   });
 });
+
+// 6A (the four-seat series, wave 6; plan §10.6 items 5–7, §0.4 M25, §3
+// items 24/26/31/32) — folded passes keep the capture, the trace and the
+// log; the lanes off focus render less; the three player-lens blemishes.
+// Source pins again (the component has no DOM runner): the engine half is
+// `engine/__tests__/fold-passes.test.js`, the behaviour gates are the
+// drivers and the 6A probe's numbers in the step report.
+describe('6A — one commit for a round of passes: the fold keeps the capture, the trace and the log', () => {
+  const code = SRC.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  const LANE = readFileSync(fileURLToPath(new URL('../../components/SeatLane.jsx', import.meta.url)), 'utf8');
+  const RIBBON = readFileSync(fileURLToPath(new URL('../../components/PhaseTracker.jsx', import.meta.url)), 'utf8');
+  it('passPriorityFor applies the round through foldPasses with the table\'s canPass, and nothing else in the component calls passPriority for the loop', () => {
+    const pass = between('const passPriorityFor = (side, { manual = false } = {}) =>', 'const noteStalePass = ');
+    expect(pass).toContain('const { state, action, folded } = foldPasses(');
+    expect(pass).toContain('{ canPass: foldablePass });');
+    expect(pass).toContain('noteFoldedPasses(live, folded);');
+    expect(pass).not.toMatch(/\bpassPriority\(/);
+    // the three branches are unchanged — the fold's `state`/`action` are the last pass's
+    expect((pass.match(/dropped\(prev\)/g) || []).length).toBe(3);
+    expect(code).toMatch(/import \{[^}]*\bfoldPasses\b[^}]*\} from '\.\.\/engine\/priority'/);
+    // the queue's PASS_PHASE keeps its own inline pass (its log line is its own)
+    expect((code.match(/const \{ state, action \} = passPriority\(base\);/g) || []).length).toBe(1);
+  });
+  it('canPass is the loop\'s own answer for the next holder: an AI seat, no turn-based window, no response — asked of the state, never of a render', () => {
+    const fn = between('const foldablePass = (s, seat) => {', '\n  };\n');
+    expect(fn).toContain('if (!seatIsAi(s, seat)) return false;');
+    expect(fn).toContain('const view = viewFor(s, seat);');
+    expect(fn).toContain("if (hasTurnBasedAction(view, 'ai')) return false;");
+    expect(fn).toContain("if (aiHasResponseWindow(view) && canRespond(view, 'ai')) return false;");
+    expect(fn).not.toMatch(/gameState\b|Ref\.current/);
+  });
+  it('every folded seat gets its two trace lines and two capture entries, in order, in the loop\'s vocabulary — and NO log line (§0.4 M25; the deterministic log is the gate)', () => {
+    const fn = between('const noteFoldedPasses = (live, folded) => {', '\n  };\n');
+    expect(fn).toContain('folded.slice(1).forEach((seat) => {');
+    expect(fn).toContain('passes += 1;');
+    expect(fn).toContain('const at = `${live.currentPhase}/${seat}/${passes}`;');
+    expect(fn).toContain('const tag = traceTagOf(seat);');
+    expect(fn).toContain('for (const why of [`loop for ${seat}`, `${tag} auto-pass armed`]) {');
+    expect(fn).toContain("record('priority', { at, decision: why, stack });");
+    expect(fn).toContain('(window.__chuckleTrace = window.__chuckleTrace || []).push(`${at} ${why}`);');
+    expect(fn).not.toMatch(/addLog|logHistory|passes priority/);
+    // the loop writes the same vocabulary through the same helper
+    expect(code).toContain('const traceTagOf = (seat) =>');
+    expect((code.match(/traceTagOf\((holder|seat)\)/g) || []).length).toBe(2);
+    expect(code).toContain('trace(`${tag} auto-pass armed`);');
+    expect(code).toContain('trace(`loop for ${holder}`);');
+    // …and the pass counters the probe reads
+    expect(fn).toContain('perf.passes.applied += folded.length;');
+    expect(fn).toContain('perf.passes.folded += Math.max(0, folded.length - 1);');
+  });
+  it('__chuckle.perf reports ms per commit, the pass-priority commits alone and the passes, beside the lanes\' renders and the model calls', () => {
+    const perf = between('const ensurePerf = () => {', '\n};\n');
+    for (const field of ['rendersByLane', 'lastCommitMs', 'llmCallsByTurn', 'commitMs', 'passCommitMs', 'passes']) expect(perf).toContain(`perf.${field}`);
+    expect(code).toContain('const isPassCommit = (prev, next) =>');
+    expect(code).toContain('if (isPassCommit(gameStateRef.current, gameState)) {');
+    expect(code).toContain('bumpMs(perf.commitMs, ms);');
+    expect(code).toContain('bumpMs(perf.passCommitMs, ms);');
+  });
+  it('keys 1–4 ignore a keypress while any component prompt, the zone browser, the token creator, the judge modal or the settings pop-out is open (§3 item 26)', () => {
+    expect(code).toContain('keyGuardRef.current = anyComponentPrompt() || judgePanelOpen || isJudgeModalOpen || tokenCreatorOpen || !!zoneBrowser;');
+    const effect = between('const req = gameState?.pendingPlayerChoice;', 'laneHandlersRef.current.choosePlayer?.(seat);');
+    expect(effect).toContain('if (keyGuardRef.current) return;');
+  });
+  it('the game-over card wears the winning seat\'s persona in a pod (or the seat that took you out), and the duel\'s one opponent at two seats (§3 item 31)', () => {
+    const face = between('const gameOverFace = (() => {', '\n  })();\n');
+    expect(face).toContain('if (!over || !podSized) return null;');
+    expect(face).toContain('let seat = winner && seatIsAi(gameState, winner) ? winner : null;');
+    expect(face).toContain("const rec = seatOf(gameState, 'player').eliminated;");
+    expect(face).toContain('return seat ? getOpponent(personaFor(seat)) : null;');
+    expect(code).toContain('opponent={podSized ? gameOverFace : opponent}');
+  });
+  it('the ribbon says "Waiting for your blocks" while the human\'s blockers window is the open one, and "AI Deciding..." otherwise (§3 item 32)', () => {
+    expect(code).toContain("waitingLabel={blockConfirmSeat ? 'Waiting for your blocks' : null}");
+    expect(RIBBON).toContain("{waitingLabel || 'AI Deciding...'}");
+    expect(RIBBON).toContain('waitingLabel = null');
+  });
+  it('a pod on a short window gives the top row the larger share; the duel keeps the even split (§3 item 24)', () => {
+    expect(code).toContain("gridTemplateRows: podLanes && viewportHeight <= 900 ? 'minmax(300px, 1.5fr) auto 1fr' : '1fr auto 1fr',");
+    expect(code).toContain('const onResize = () => { setViewportWidth(window.innerWidth); setViewportHeight(window.innerHeight); };');
+  });
+  it('a pod lane off focus and off the pointer draws LiteCards; the column layout (the duel) never does (§10.6 item 5)', () => {
+    const lane = LANE.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    expect(lane).toContain("const lite = layout === 'lane' && !focused && !hovered;");
+    expect(lane).toContain('{lite ? <LiteCard key={card.instanceId} card={card} onHover={handlers.hover} /> : (');
+    expect(lane).toContain('function LiteCard({ card, onHover }) {');
+    expect(lane).toContain('data-cm-card-lite="1"');
+    expect(lane).toMatch(/className="card-art-img" draggable=\{false\} loading="lazy"/);
+    expect(lane).toContain('onMouseEnter: () => { setHovered(true); handlers.hoverSeat?.(seatId); },');
+    // the wrapper that targeting and the block lines click stays the lane's, outside the swap
+    expect(lane).toContain('data-cm-card={card.instanceId}');
+    // no ability compile in the lite path
+    const liteFn = LANE.slice(LANE.indexOf('function LiteCard('), LANE.indexOf('const THEMES = {'));
+    expect(liteFn).not.toMatch(/activatableAbilities|orphanedManaAbilities|CardWidget/);
+  });
+});

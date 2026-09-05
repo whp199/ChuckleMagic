@@ -73,7 +73,7 @@ import {
 } from '../services/tableSeats';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, canAttackSeat, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
-import { passPriority, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
+import { passPriority, foldPasses, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
 import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, SPELL_CAP_UNLIMITED } from '../engine/stops';
 // 5A (plan §10.7) — the pacing table itself: every fixed AI delay in this
 // file is `delayFor(kind, involvesHuman)` below, which reads the human's
@@ -153,6 +153,52 @@ const transitionInvolvesHuman = (state) => {
   if (top && top.targetCardId && (state[zoneKey(human, 'Battlefield')] || []).some(c => c.instanceId === top.targetCardId)) return true;
   try { return canRespond(state, human); } catch { return true; }
 };
+
+// The trace's name for an AI seat (the vocabulary the drivers read since
+// 0.8.0): the AI in the player's chair is `player-seat AI`, every other seat
+// its id. One helper, because 6A's folded passes write the same lines the
+// loop writes (`noteFoldedPasses`), and the two must never disagree.
+const traceTagOf = (seat) => (seat === 'player' ? 'player-seat AI' : seat);
+
+// 6A (plan §10.6 item 7) — `window.__chuckle.perf`, the ONE dev counter
+// object, with every field it reports guaranteed present: the per-lane
+// render counts SeatLane bumps (`rendersByLane`), the commits and the last
+// commit's ms the layout effect writes, the model calls `noteLlmCall`
+// counts, and — new in 6A — `commitMs` (every commit's ms: count, total,
+// max), `passCommitMs` (the same for the commits that were a PRIORITY PASS
+// and nothing else — the §10.6 budget's transition, classified by
+// `isPassCommit` below) and `passes` (how many priority passes the table
+// applied, how many of them were folded into another's commit, and how many
+// commits carried a fold). Whoever reaches the object first creates it
+// (SeatLane's `devPerf` does the same); this adds what is missing without
+// replacing what is there. DEV only at every call site.
+const ensurePerf = () => {
+  const root = (window.__chuckle = window.__chuckle || {});
+  const perf = (root.perf = root.perf || {});
+  if (!perf.rendersByLane) perf.rendersByLane = {};
+  if (!Number.isFinite(perf.lastCommitMs)) perf.lastCommitMs = 0;
+  if (!perf.llmCallsByTurn) perf.llmCallsByTurn = {};
+  if (!perf.llmCallsByKind) perf.llmCallsByKind = {};
+  if (!perf.llmCallsBySeat) perf.llmCallsBySeat = {};
+  if (!perf.commitMs) perf.commitMs = { n: 0, totalMs: 0, maxMs: 0 };
+  if (!perf.passCommitMs) perf.passCommitMs = { n: 0, totalMs: 0, maxMs: 0, last: 0 };
+  if (!perf.passes) perf.passes = { applied: 0, folded: 0, chains: 0 };
+  return perf;
+};
+const bumpMs = (slot, ms) => {
+  slot.n += 1;
+  slot.totalMs = Math.round((slot.totalMs + ms) * 100) / 100;
+  if (ms > slot.maxMs) slot.maxMs = ms;
+};
+// A commit that moved priority and NOTHING else the lanes draw: same step,
+// same turn, the same stack and every battlefield the same reference. That
+// is the transition §10.6 budgets at 16 ms with a hundred permanents on the
+// table — the one a pod makes most often, and the one the fold removes.
+const isPassCommit = (prev, next) => !!prev && !!next && prev !== next &&
+  prev.priorityPlayer !== next.priorityPlayer &&
+  prev.currentPhase === next.currentPhase && prev.turnNumber === next.turnNumber &&
+  prev.stack === next.stack &&
+  seatsOf(next).every(seat => prev[zoneKey(seat, 'Battlefield')] === next[zoneKey(seat, 'Battlefield')]);
 
 // 5A (plan §10.4 item 6, §11.4) — the dev chat audit: how many lines each seat
 // posted per turn, by kind, and the reply chain, so a driver (5B's
@@ -461,8 +507,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const [thinkingSeat, setThinkingSeat] = useState(null);
   // 5A (§10.1) — the board column's width, for the rail collapse below 1280px.
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1600));
+  // 6A (PROJECT_STATE §3 item 24) — and its height, for the pod row's share
+  // of a short window (`podRows` below the lanes).
+  const [viewportHeight, setViewportHeight] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 1000));
   useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth);
+    const onResize = () => { setViewportWidth(window.innerWidth); setViewportHeight(window.innerHeight); };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -1415,7 +1464,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // compare deltas across transitions, not absolutes.
     // 3A — `llmCallsByTurn` / `llmCallsBySeat`: model calls, counted at the
     // call sites (`noteLlmCall`); the practice actor is free.
-    const perf = window.__chuckle?.perf || { rendersByLane: {}, lastCommitMs: 0, llmCallsByTurn: {}, llmCallsByKind: {}, llmCallsBySeat: {} };
+    // 6A — `ensurePerf` (above the component) is the one shape; whatever
+    // SeatLane or the layout effect created first is kept and completed.
+    const perf = ensurePerf();
     // 5A (§10.4) — the chat audit, the SAME object the component mutates.
     window.__chuckle = { ...(window.__chuckle || {}), do: delegate, debug, perf, chatAudit: chatAuditRef.current };
   }, []);
@@ -1426,13 +1477,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // whole table's cost per transition. No dependency list: every commit.
   useLayoutEffect(() => {
     if (!import.meta.env.DEV) return;
-    const root = (window.__chuckle = window.__chuckle || {});
-    if (!root.perf) root.perf = { rendersByLane: {}, lastCommitMs: 0 };
-    root.perf.lastCommitMs = Math.round((performance.now() - renderStartedAt) * 100) / 100;
+    const perf = ensurePerf();
+    const ms = Math.round((performance.now() - renderStartedAt) * 100) / 100;
+    perf.lastCommitMs = ms;
     // 5A fix round 2 (problem 8) — the commits themselves, so a lane's skip
     // rate is a subtraction (`commits - rendersByLane[seat]`) rather than an
     // inference from four equal counts.
-    root.perf.commits = (root.perf.commits || 0) + 1;
+    perf.commits = (perf.commits || 0) + 1;
+    // 6A (§10.6 item 7) — ms per commit, in aggregate and for the commits
+    // that were a priority pass and nothing else. `gameStateRef` is synced
+    // by the passive effect above, which runs AFTER this layout effect, so
+    // here it still holds the state the previous commit drew: the pair this
+    // commit moved between.
+    bumpMs(perf.commitMs, ms);
+    if (isPassCommit(gameStateRef.current, gameState)) {
+      bumpMs(perf.passCommitMs, ms);
+      perf.passCommitMs.last = ms;
+    }
   });
 
   // 0.9.0 W1 1G — the SeatLane handler bag: built once (see LANE_HANDLER_NAMES),
@@ -2282,11 +2343,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 5A (§10.3) — keys 1–4 answer a "choose a player" prompt in turn order
   // (only `among` seats are live). The nameplates and the scoreboard rows
   // are the click surfaces for the same answer.
+  // 6A (PROJECT_STATE §3 item 26) — the keys are the table's, not a
+  // modal's: while any component prompt, the zone browser, the token
+  // creator, the judge modal or the Judge & Rules Office pop-out (the
+  // settings) is open, a keypress is theirs and answers nothing here. Read
+  // through a ref filled every render, so the effect keeps its two deps and
+  // never closes over a stale prompt.
+  const keyGuardRef = useRef(false);
+  keyGuardRef.current = anyComponentPrompt() || judgePanelOpen || isJudgeModalOpen || tokenCreatorOpen || !!zoneBrowser;
   useEffect(() => {
     const req = gameState?.pendingPlayerChoice;
     if (!req || !seatIsHuman(gameState, 'player')) return undefined;
     const onKey = (e) => {
       if (!/^[1-4]$/.test(e.key) || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+      if (keyGuardRef.current) return;
       const seat = seatsOf(gameState)[Number(e.key) - 1];
       if (!seat || !(req.among || []).includes(seat)) return;
       e.preventDefault();
@@ -2364,7 +2434,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const view = viewFor(gameState, holder);
       // The trace vocabulary the drivers read: `ai …` and `player-seat AI …`
       // as before, `ai2 …` / `ai3 …` for the pod's seats.
-      const tag = holder === 'player' ? 'player-seat AI' : holder;
+      const tag = traceTagOf(holder);
       // 3A — an AI seat at its own declare-attackers step with the
       // declaration already made and NOTHING deciding, executing or parked
       // for it (a scenario loaded mid-declaration, a save resumed there)
@@ -3189,14 +3259,79 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // `manual` distinguishes a click from the loop's auto-pass, and only a
   // click records undo history — a snapshot per auto-passed window would bury
   // every real decision under dozens of empty ones.
+  // 6A (plan §10.6 item 6, §0.4 M25, P6) — may the NEXT holder's pass be
+  // folded into this commit? The loop's own answer for that seat, asked of
+  // the state the previous pass produced (never of a render): an AI seat —
+  // never a human, whose stops and whose click are its own — with no
+  // turn-based window (the queue owns those) and no response it could make
+  // (the model or the practice actor would be asked). Anything else ends
+  // the fold and the loop runs for that seat exactly as it does today; the
+  // idle-declaration and in-flight-response cases the loop also reads are
+  // left to it on purpose — a fold may only take a window the loop would
+  // have auto-passed for the plain reason "nothing to do".
+  const foldablePass = (s, seat) => {
+    if (!seatIsAi(s, seat)) return false;
+    const view = viewFor(s, seat);
+    if (hasTurnBasedAction(view, 'ai')) return false;
+    if (aiHasResponseWindow(view) && canRespond(view, 'ai')) return false;
+    return true;
+  };
+
+  // 6A (§0.4 M25) — a folded seat's window never renders, so the loop never
+  // traces it. Its lines are written HERE, in order, exactly as the loop
+  // would have written them — `loop for <seat>` then `<tag> auto-pass
+  // armed`, at the step/holder/count that window would have shown — into
+  // the same two places (the debug capture's `priority` entries and the dev
+  // trace), so `latest.json` and the trace the drivers read cannot tell a
+  // folded round from an unfolded one. The GAME LOG is untouched: the
+  // loop's auto-pass has never written a log line (only an AI declining its
+  // response window and the queue's PASS_PHASE say "passes priority"), and
+  // a folded one must not start — `drive-scenario` diffs the log byte for
+  // byte. `folded[0]` is the holder, whose window DID render and trace.
+  // Written before the commit, outside the updater (updaters double-run
+  // under StrictMode); a fold the rule-11 guard then drops is followed by
+  // its `stale pass dropped` line like any other pass.
+  const noteFoldedPasses = (live, folded) => {
+    if (import.meta.env.DEV) {
+      const perf = ensurePerf();
+      perf.passes.applied += folded.length;
+      perf.passes.folded += Math.max(0, folded.length - 1);
+      if (folded.length > 1) perf.passes.chains += 1;
+    }
+    if (folded.length <= 1) return;
+    const stack = (live.stack || []).length;
+    let passes = live.passedInSuccession || 0;
+    folded.slice(1).forEach((seat) => {
+      passes += 1;
+      const at = `${live.currentPhase}/${seat}/${passes}`;
+      const tag = traceTagOf(seat);
+      for (const why of [`loop for ${seat}`, `${tag} auto-pass armed`]) {
+        record('priority', { at, decision: why, stack });
+        if (import.meta.env.DEV) {
+          (window.__chuckleTrace = window.__chuckleTrace || []).push(`${at} ${why}`);
+          if (window.__chuckleTrace.length > 60) window.__chuckleTrace.shift();
+        }
+      }
+    });
+  };
+
   const passPriorityFor = (side, { manual = false } = {}) => {
     const live = gameStateRef.current || gameState;
     if (!live || live.gameOver || live.mulliganPhase) return;
     if (live.isSearchingLibrary || live.isBrainstorming || pendingDecisionOf(live)) return;
     if (live.priorityPlayer !== side) return;
 
-    const { state, action } = passPriority(
-      live.holdingPriority ? { ...live, holdingPriority: false } : live);
+    // 6A — ONE COMMIT FOR A ROUND OF PASSES. `foldPasses` applies this
+    // seat's pass and then every following AI seat's that `foldablePass`
+    // allows, stopping before a settle, at a human, at a responder and at a
+    // hold; `state` and `action` are the last applied pass's, so the three
+    // branches below are unchanged. At two seats the second pass always
+    // settles, so nothing there is ever folded (fold-passes.test.js pins
+    // the deep-equality) and no two-player timing moves.
+    const { state, action, folded } = foldPasses(
+      live.holdingPriority ? { ...live, holdingPriority: false } : live,
+      { canPass: foldablePass });
+    noteFoldedPasses(live, folded);
 
     // Four-seat series 3A (architecture rule 11) — the pass was decided on
     // `live`, the committed state the ref held when the timer fired; the
@@ -8768,6 +8903,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (rec.reason === 'effect') return 'an effect';
     return rec.reason === 'decking' ? 'decked' : rec.reason === 'concede' ? 'conceded' : rec.reason || null;
   };
+  // 6A (PROJECT_STATE §3 item 31) — whose face the game-over card wears in
+  // a POD: the seat that took the table when an AI seat won; when the game
+  // goes on without you (you left), the seat whose commander took you out;
+  // otherwise nobody — `GameOverScreen` then shows your own face, as it
+  // does for a win or a draw. At a duel the card keeps `opponent`, the one
+  // AI seat, which IS the winner or the loser there (the DOM gate's screen).
+  const gameOverFace = (() => {
+    const over = gameState.gameOver;
+    if (!over || !podSized) return null;
+    const winner = over.winner && over.winner !== 'draw' ? over.winner : null;
+    let seat = winner && seatIsAi(gameState, winner) ? winner : null;
+    if (!seat && !winner) {
+      const rec = seatOf(gameState, 'player').eliminated;
+      const owner = rec?.by ? ownerOfCommanderId(rec.by) : null;
+      seat = owner && seatIsAi(gameState, owner) ? owner : null;
+    }
+    return seat ? getOpponent(personaFor(seat)) : null;
+  })();
   // Cached per state (problem 8): an "out" rail that was handed a fresh
   // `{ turn, reason, label }` every render re-rendered on every commit for
   // the rest of the game, the one lane with nothing left to draw.
@@ -9599,6 +9752,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           /* 5A — the ACTIVE seat's persona (at two seats the one opponent) */
           opponent={activePlayer !== 'player' && activeSeatView.persona ? activeSeatView.persona : opponent}
           passOrder={passOrderStrip}
+          // 6A (§3 item 32) — while the table waits on YOUR blocks the
+          // button says so, whoever holds priority; null at a duel.
+          waitingLabel={blockConfirmSeat ? 'Waiting for your blocks' : null}
           thinkingLine={thinkingLine}
           tableSpeed={tableSpeed}
           onTableSpeed={setTableSpeed}
@@ -9624,7 +9780,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <div style={{
           flex: 1,
           display: 'grid',
-          gridTemplateRows: '1fr auto 1fr',
+          // 6A (PROJECT_STATE §3 item 24) — a POD on a short window gives
+          // the top row the larger share: three lanes stacked header over
+          // battlefield need ~300px before the focused lane shows one full
+          // card row and its lands without scrolling, and at 900px tall an
+          // even split left it ~230px. The duel keeps the even split — its
+          // DOM is the gate — and so does a tall window.
+          gridTemplateRows: podLanes && viewportHeight <= 900 ? 'minmax(300px, 1.5fr) auto 1fr' : '1fr auto 1fr',
           gap: '8px',
           overflow: 'hidden',
           marginBottom: '8px'
@@ -11956,7 +12118,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           turnNumber={turnNumber}
           playerLife={playerLife}
           aiLife={aiLife}
-          opponent={opponent}
+          // 6A (§3 item 31) — the face that gets the last word: a pod's
+          // winner (or the seat that took you out), the duel's one opponent.
+          opponent={podSized ? gameOverFace : opponent}
           onNewGame={onExitGame}
           onDismiss={() => setGameOverDismissed(true)}
           // 4A (§7) — how a standings row names its seat. Unused at two

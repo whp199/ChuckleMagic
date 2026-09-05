@@ -148,6 +148,69 @@ export const passPriority = (state) => {
   };
 };
 
+/**
+ * 6A (the four-seat series; plan §10.6 item 6, §0.4 M25, §5) — a ROUND of
+ * passes in one call, for one commit.
+ *
+ * `passPriority` decides one pass. In a pod the table's loop used to commit
+ * every one of them — a render of every lane, a timer, a render, a timer —
+ * for three AI seats that each had nothing to do: the round on an empty
+ * stack was four commits and four beats of the pacing table (§0.4 P6). This
+ * applies the holder's pass and then keeps applying `passPriority` while the
+ * NEXT holder's pass may be folded in, and stops:
+ *
+ *   - before a pass that would SETTLE (`passedInSuccession + 1 >=` the live
+ *     count — CR 117.4's condition, the integer against the live count that
+ *     `passPriority` itself reads; §0.4 R15): a settle resolves the top of
+ *     the stack or ends the step, both of which belong to the caller's beat
+ *     and branch. At two seats the second pass is always the settling one,
+ *     so a two-seat fold is exactly one `passPriority` — the same state, the
+ *     same action;
+ *   - at a holder `canPass(state, seat)` refuses — the caller's question,
+ *     asked of the state the previous pass produced: the table asks "an AI
+ *     seat with no turn-based window and no response it could make"; a human
+ *     holder is never folded past (its stops and its click are its own);
+ *   - when `holdingPriority` is set — the human asked for the next window;
+ *   - at a hand-over to nobody.
+ *
+ * A seat that has left the game is stepped past the way `passPriority`
+ * steps past it — not a pass, not counted, not named. `folded` names every
+ * seat whose pass WAS applied, the holder first, in order, so the caller can
+ * write the trace, the capture and the log line each of those windows would
+ * have produced (§0.4 M25: folding must not collapse the capture the
+ * drivers read). `state` and `action` are exactly the last applied pass's,
+ * so a caller that branches on `passPriority`'s result branches on this one
+ * unchanged.
+ *
+ * Pure, like everything above it; nothing here reads a view or a queue.
+ */
+export const foldPasses = (state, { canPass } = {}) => {
+  const first = passPriority(state);
+  if (first.action === PASS_RESULT.NONE) return { ...first, folded: [] };
+  const holder = state.priorityPlayer;
+  // The holder's own pass — the caller decided it (a click, the loop's
+  // timer, an AI declining its window); a departed holder was stepped past.
+  const folded = isEliminated(state, holder) ? [] : [holder];
+  if (typeof canPass !== 'function') return { ...first, folded };
+
+  let cur = first;
+  // A bound on the walk: every seat at most once past the holder, plus the
+  // departed seats a hand-over may step past. The settle check below ends
+  // every real round before this does; the bound is for a state that lies.
+  let guard = seatsOf(state).length * 2;
+  while (cur.action === PASS_RESULT.HAND_OVER && guard-- > 0) {
+    const s = cur.state;
+    const next = s.priorityPlayer;
+    if (!next || s.holdingPriority) break;
+    if (isEliminated(s, next)) { cur = passPriority(s); continue; }   // stepped past: not a pass
+    if ((s.passedInSuccession || 0) + 1 >= liveSeats(s).length) break;   // the next pass settles
+    if (!canPass(s, next)) break;
+    cur = passPriority(s);
+    folded.push(next);
+  }
+  return { state: cur.state, action: cur.action, folded };
+};
+
 // ---------------------------------------------------------------------------
 // canRespond — the primitive that makes real priority affordable
 // ---------------------------------------------------------------------------

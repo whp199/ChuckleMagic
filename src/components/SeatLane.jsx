@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, RefreshCw, RotateCcw, Shuffle, Pin } from 'lucide-react';
 import CardWidget from './CardWidget';
 import AttachmentFan from './AttachmentFan';
 import PlayerNameplate from './PlayerNameplate';
-import { MANA_COLORS } from '../services/rules';
+import { MANA_COLORS, normalizeCounters, counterTypeMeta } from '../services/rules';
+import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { stackPermanents } from '../services/stackPermanents';
 import { isAura } from '../engine/auras';
 import { isEquipment } from '../engine/equipment';
@@ -125,6 +126,83 @@ const filterBattlefield = (cards, landsOnly) => {
   });
 };
 
+// 6A (plan §10.6 item 5) — LOWER FIDELITY OFF FOCUS. A pod lane that is
+// neither focused nor under the pointer draws each permanent as THIS instead
+// of a CardWidget: the same 130×182 box (so the lane's scale and margins are
+// untouched), the art (lazy), the tapped rotation and badge, the attacking /
+// blocking frame and badge, the token marker, the loyalty and the counter
+// chips — every fact a glance at an unfocused board needs — and none of the
+// per-render work a CardWidget does for a card nobody is about to click: no
+// ability compile (`activatableAbilities` + `orphanedManaAbilities` per
+// render, uncached), no action menu, no flip button, no counter buttons.
+// The lane's own `onMouseEnter` (hover focuses a lane, and the lane also
+// remembers `hovered` itself, for a pinned table) swaps the full widgets in
+// before any click can land, so nothing a person does on a lane changes;
+// the `[data-cm-card]` wrapper with its `onClickCapture` (targeting, block
+// lines) is the lane's and stays. The card preview on hover stays too. A
+// two-seat table has no 'lane' layout, so its DOM never sees this.
+function LiteCard({ card, onHover }) {
+  const counters = Object.entries(normalizeCounters(card));
+  const walker = isPlaneswalker(card);
+  return (
+    <div
+      className="mtg-card-container"
+      data-cm-card-lite="1"
+      onDragStart={(e) => e.preventDefault()}
+      style={{ width: '130px', height: '182px', position: 'relative' }}
+      onMouseEnter={() => onHover && onHover(card)}
+      onMouseLeave={() => onHover && onHover(null)}
+    >
+      <div
+        className={`mtg-card ${card.tapped ? 'tapped' : ''}`}
+        style={{
+          width: '100%', height: '100%', boxSizing: 'border-box', borderRadius: '8px', overflow: 'hidden',
+          border: card.attacking ? '2px solid #ef4444' : card.blocking ? '2px solid #3b82f6'
+            : card.isToken ? '1.5px dashed rgba(203, 213, 225, 0.6)' : '1px solid rgba(255,255,255,0.08)',
+          boxShadow: card.attacking ? '0 0 16px rgba(239, 68, 68, 0.85), inset 0 0 8px rgba(239, 68, 68, 0.4)'
+            : card.blocking ? '0 0 16px rgba(59, 130, 246, 0.85), inset 0 0 8px rgba(59, 130, 246, 0.4)' : 'none'
+        }}
+      >
+        {card.imageUrl ? (
+          <img src={card.imageUrl} alt={card.name || 'card'} className="card-art-img" draggable={false} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'fill' }} />
+        ) : (
+          <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', padding: '6px', boxSizing: 'border-box', fontSize: '0.7rem', background: 'linear-gradient(160deg, #1e1b2e, #0f0b14)', color: '#e2e8f0' }}>
+            <div style={{ fontWeight: 'bold', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '3px', marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{card.name || 'Unknown Card'}</div>
+            <div style={{ fontSize: '0.58rem', color: '#94a3b8', fontStyle: 'italic', flex: 1 }}>{card.typeLine || ''}</div>
+            {card.power != null && card.toughness != null && (
+              <div style={{ alignSelf: 'flex-end', background: 'rgba(0,0,0,0.5)', padding: '1px 4px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.1)', fontWeight: 'bold', fontSize: '0.62rem' }}>{card.power}/{card.toughness}</div>
+            )}
+          </div>
+        )}
+        {card.isToken && (
+          <div style={{ position: 'absolute', bottom: '4px', left: '50%', transform: 'translateX(-50%)', background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(203, 213, 225, 0.55)', color: '#cbd5e1', borderRadius: '6px', padding: '0px 6px', fontSize: '0.46rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'Outfit', pointerEvents: 'none', zIndex: 5 }}>Token</div>
+        )}
+        {walker && (
+          <div title={`${loyaltyOf(card)} loyalty`} style={{ position: 'absolute', bottom: '4px', right: '4px', backgroundColor: 'rgba(15, 23, 42, 0.92)', border: '2px solid #e2e8f0', borderRadius: '50%', minWidth: '26px', height: '26px', padding: '0 4px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#f8fafc', fontWeight: 900, fontSize: '0.74rem', boxShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>{loyaltyOf(card)}</div>
+        )}
+        {card.tapped && (
+          <div style={{ position: 'absolute', top: '4px', right: '4px', backgroundColor: 'rgba(239, 68, 68, 0.85)', border: '1px solid #ef4444', borderRadius: '50%', width: '18px', height: '18px' }} />
+        )}
+        {(card.attacking || card.blocking) && (
+          <div title={card.attacking ? 'Attacking' : 'Blocking'} style={{ position: 'absolute', top: '4px', left: '4px', backgroundColor: card.attacking ? 'rgba(239, 68, 68, 0.95)' : 'rgba(59, 130, 246, 0.95)', border: `1.5px solid ${card.attacking ? '#ef4444' : '#3b82f6'}`, borderRadius: '50%', width: '20px', height: '20px', boxShadow: `0 0 8px ${card.attacking ? '#ef4444' : '#3b82f6'}`, zIndex: 10 }} />
+        )}
+        {counters.length > 0 && (
+          <div style={{ position: 'absolute', bottom: '6px', left: '6px', display: 'flex', flexDirection: 'column', gap: '3px', zIndex: 10 }}>
+            {counters.map(([type, n]) => {
+              const meta = counterTypeMeta(type);
+              return (
+                <div key={type} title={`${n} ${type} counter(s)`} style={{ backgroundColor: meta.color, border: `1.5px solid ${meta.border}`, borderRadius: '6px', padding: '2px 4px', color: 'white', fontSize: '0.68rem', fontWeight: 800, fontFamily: 'Outfit' }}>
+                  {type === '+1/+1' ? `+${n}` : `${meta.abbrev} ${n}`}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // The two tints, exactly as the two rows had them: the opponent's row is the
 // arena purple, mine is cyan. Nothing else about the frame differs.
 const THEMES = {
@@ -216,6 +294,12 @@ function SeatLane({
   const mine = variant === 'mine';
   const theme = THEMES[variant];
   const podLane = layout === 'lane' || layout === 'rail';
+  // 6A (§10.6 item 5) — is the pointer over this lane? Hover already asks
+  // Tabletop to focus the lane (`hoverSeat`), but a PINNED table keeps its
+  // focus elsewhere, so the lane remembers the hover itself: full widgets
+  // whenever it is focused OR under the pointer, `LiteCard`s otherwise.
+  const [hovered, setHovered] = useState(false);
+  const lite = layout === 'lane' && !focused && !hovered;
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -317,6 +401,7 @@ function SeatLane({
             position: 'relative'
           }}
       >
+        {lite ? <LiteCard key={card.instanceId} card={card} onHover={handlers.hover} /> : (
         <CardWidget
           key={card.instanceId}
           card={card}
@@ -329,6 +414,7 @@ function SeatLane({
           onActivateAbility={mine ? handlers.activateAbility : undefined}
           zone="battlefield"
         />
+        )}
         {attached.length > 0 && (
           <span
             title={`${attached.map(a => a.name).join(', ')} — click to ${fannedHostId === card.instanceId ? 'collapse' : 'fan out'}`}
@@ -406,8 +492,8 @@ function SeatLane({
   const accent = persona?.accent || '#c084fc';
   const seatTitle = persona ? `${persona.short} — ${persona.title}` : labelFor(seatId);
   const focusHandlers = {
-    onMouseEnter: () => handlers.hoverSeat?.(seatId),
-    onMouseLeave: () => handlers.hoverSeat?.(null)
+    onMouseEnter: () => { setHovered(true); handlers.hoverSeat?.(seatId); },
+    onMouseLeave: () => { setHovered(false); handlers.hoverSeat?.(null); }
   };
 
   // An ELIMINATED seat: 44px, greyed, the reason it left, nothing mounted.
