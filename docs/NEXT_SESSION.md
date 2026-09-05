@@ -62,11 +62,12 @@ entry counts **114 model calls for 29 turns** — actor 95, chat 16, enactor
 / 8 per round; in the capture's 4000-entry window (rounds 2–8, 94
 requests) every complete AI turn made at least **3 actor calls** (one per
 decision cycle — main 1, declare attackers, main 2 — plus one re-query
-after each executed batch), at most 5, and the busiest turn made **6**
-(round 6, `ai2`: 5 actor + 1 enactor); the AI-played human chair's turn
-carried 2 `chat` calls every round. What holds is §8.5's "one call per
+after each executed batch), at most 5, and three turns made **6** (round
+6 `ai2`: 5 actor + 1 enactor; the AI-played human chair in rounds 7 and
+8: 4 actor + 2 chat); that chair's turn carried 2 `chat` calls every
+round. What holds is §8.5's "one call per
 decision cycle", not §11.4's "per turn". Latency: actor median 11.4 s,
-mean 15.3 s, max 44.4 s (n = 79); chat median 4.5 s; enactor median
+mean 15.3 s, max 44.4 s (n = 79); chat median 4.4 s; enactor median
 15.4 s. Prompts: actor 15.9k–25.6k chars (mean 21.1k), enactor
 21.6k–25.9k, chat 2.2k–2.6k. The three `enactor` requests carry
 `seat: null, persona: null` (§3 item 35 — `Tabletop.jsx`'s one

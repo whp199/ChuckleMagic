@@ -2215,11 +2215,11 @@ refusal lines, all the model's — and PASS on the other eleven and the
 audit. **The plan's per-turn call ceiling (≤ 1 actor + 1 enactor +
 1 response + 1 chat) is NOT met:** the `session` entry counts 114 model
 calls for 29 turns (actor 95, chat 16, enactor 3, response 0 —
-`practice-for-responses`; 14–18 per round), every complete AI turn made
-3–5 actor calls (one per decision cycle plus a re-query per executed
-batch), the busiest turn 6; §8.5's "one call per decision cycle" is what
-holds. Actor latency median 11.4 s, mean 15.3 s, max 44.4 s; chat median
-4.5 s; enactor 15.4 s; actor prompts 15.9k–25.6k chars. The spot-read
+`practice-for-responses`; 14–18 per round, 8 in the truncated last),
+every complete AI turn made 3–5 actor calls (one per decision cycle plus a
+re-query per executed batch), three turns 6; §8.5's "one call per
+decision cycle" is what holds. Actor latency median 11.4 s, mean 15.3 s, max 44.4 s; chat median
+4.4 s; enactor 15.4 s; actor prompts 15.9k–25.6k chars. The spot-read
 held (three opponent sections by persona with the relabelled ids, three
 one-liners, the `Suggested target` line, in every seat's first prompt).
 The capture says `version: 0.10.0` — the tree was unbumped at drive time —
@@ -2229,8 +2229,9 @@ and the key scan on it printed 0.
 trace lines and turn numbers in the record):
 
 1. **The model proposes plays the validator refuses, and the prompt gives
-   it no way to see the commonest one** (item 33): seven `DECLARE_ATTACK`s
-   with a creature that entered that turn — Avenger of Zendikar, Koma's
+   it no way to see the commonest one** (item 33): eight `DECLARE_ATTACK`s
+   with a creature that entered that turn (four cast that turn, four
+   tokens made that turn) — Avenger of Zendikar, Koma's
    Coil and two Plant tokens in round 6 (`ai`, capture entries 2710–2713),
    Murkfiend Liege, Koma's Coil and Scute Swarm in round 7 (`ai`,
    3447–3449), Thunderbreak Regent in round 7 (`ai3`, 3624). The actor
@@ -2244,7 +2245,7 @@ trace lines and turn numbers in the record):
    but the known one" was written for the practice actor and FAILS a live
    game on this alone.
 2. **The per-turn ceiling is not met** (item 34): 3–5 actor calls per
-   complete AI turn, 6 calls in the busiest, 114 for 29 turns.
+   complete AI turn, 6 calls in each of the three busiest, 114 for 29 turns.
 3. **The enactor's request carries no seat or persona** (item 35): all
    three enactor calls, `ai2`'s in rounds 4–6, record `null` for both.
 4. The capture's 4000-entry window held rounds 2–8: the first round had
@@ -3083,7 +3084,7 @@ Each of these was live in 0.2.2 and none had a failing test:
   33. **A live model proposes plays the validator refuses, and the actor
       prompt does not mark summoning sickness.** The 0.10.1 live drive
       (§2at; one game against `google/gemini-3.8-flash`) drew ten
-      `[Validator] Rejected` lines: seven `DECLARE_ATTACK`s with a creature
+      `[Validator] Rejected` lines: eight `DECLARE_ATTACK`s with a creature
       that entered that same turn (Avenger of Zendikar, Koma's Coil ×2,
       Plant ×2, Murkfiend Liege, Scute Swarm, Thunderbreak Regent — rounds
       6 and 7), two `TAP_CARD`s on a Forest the same batch's `CAST_SPELL`
@@ -3104,10 +3105,12 @@ Each of these was live in 0.2.2 and none had a failing test:
       actor is asked once per decision cycle — main 1, declare attackers,
       main 2, and again after every executed batch — so a complete AI turn
       makes at least 3 actor calls (measured 3–5; 2 in the truncated last
-      turn), the busiest turn made 6 (5 actor + 1 enactor), the AI-played
-      human chair's turn carried 2 `chat` calls every round, and the one
-      game cost 114 calls for 29 turns (actor 95, chat 16, enactor 3,
-      response 0 under `practice-for-responses`; 14–18 per round). §8.5's
+      turn), three turns made 6 (round 6 `ai2`: 5 actor + 1 enactor; the
+      AI-played human chair in rounds 7 and 8: 4 actor + 2 chat), that
+      chair's turn carried 2 `chat` calls every round, and the one game
+      cost 114 calls for 29 turns (actor 95, chat 16, enactor 3, response
+      0 under `practice-for-responses`; 14–18 per round, 8 in the
+      truncated eighth). §8.5's
       "one call per decision cycle" is what holds. Actor latency median
       11.4 s, max 44.4 s, so a round of four seats is three to five minutes
       of model time. Whether to restate the ceiling per decision cycle or
