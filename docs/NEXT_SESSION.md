@@ -143,6 +143,14 @@ ROUND, so the caps bind per round.
   a player reading the log beside the digest maps AI2 to its persona
   themselves. Code-only, found by the tag's player read-through; §3 item
   30; a 6A candidate.
+- **At a pod's end the game-over card shows the wrong portrait** —
+  `GameOverScreen` is handed the `ai` seat's persona whatever seat won, so
+  "Saheeli takes the table" sat under Jace's portrait on the production
+  bundle (§3 item 31). 6A: pass the winning seat's persona.
+- **"AI Deciding…" while the table waits on your blocks** — press Pass
+  Priority in your blockers window before Confirm Blocks and the ribbon's
+  label goes stale until Confirm Blocks / Resolve Damage & Clash (§3 item
+  32). 6A: "Waiting for your blocks" while `blockConfirmSeat` is set.
 - **The tax/ward lens is still refused** (`LENS_REFUSED_SLOTS`): 5A did not
   make them lens-safe as the plan's §14.2 said it would; still unreachable
   in a pod, so carried, not live (§3 item 16).
@@ -403,7 +411,7 @@ and `google-chrome-stable --headless=new --remote-debugging-port=9222
   (every seat kept and took a turn, an AI attacked an AI, a departed seat's
   zones empty within one transition, no pass count above the live count, the
   chat audit under the §10.4 caps with `--chat-audit`; `--e2e-home` clicks
-  the real home-screen controls once and asserts turn 2). About 60–100 s at
+  the real home-screen controls once and asserts turn 2). About 50–100 s at
   Table Speed instant (the recorded runs: 84, 98 and 85 s on the prelude;
   90 and 62 s on the merge; 77 s on the tag's document commits).
 - `node scripts/coverage-diff.mjs before.json after.json` — per-card and

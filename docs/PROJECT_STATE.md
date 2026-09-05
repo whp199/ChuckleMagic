@@ -2898,8 +2898,12 @@ Each of these was live in 0.2.2 and none had a failing test:
       the key effect ignores only a focused INPUT/TEXTAREA — so with the
       settings pop-out or the zone browser open a stray keypress answers
       the card. Gate it on `anyComponentPrompt` when it bites.
-  27. **The home screen's and the ribbon's own localStorage keys are
-      recorded only here:** `pod_size` (written at every Start — 2 at a
+  27. **The 0.10.0 additions to the home screen's and the ribbon's
+      localStorage keys, listed together only here** (the duel keys —
+      `last_player_deck_v2`, `last_ai_deck_v2`, their `_name_v2` twins,
+      `last_opponent_id`, `player_seat_ai`, `player_seat_persona`,
+      `starting_life_player`, `starting_life_ai` — were never listed
+      either): `pod_size` (written at every Start — 2 at a
       duel — and read at boot, so a profile that once started a pod boots
       into the pod screen), `pod_order`, `pod_roll_first`,
       `last_seat3_deck_v2` / `last_seat4_deck_v2`, `last_seat3_deck_name_v2`
@@ -2925,6 +2929,19 @@ Each of these was live in 0.2.2 and none had a failing test:
       reading the log beside the digest maps AI2 to its persona themselves.
       Code-only, found by the tag's player read-through of the release
       notes; a 6A candidate.
+  31. **At a pod's end the game-over card shows the wrong portrait.**
+      `GameOverScreen` is handed `opponent` — the `ai` seat's persona —
+      whatever seat won (`Tabletop.jsx` passes `opponent={opponent}`), so
+      "Saheeli takes the table" can sit under Jace's portrait. Player-
+      visible and cosmetic; seen on the production bundle by the tag's
+      player lens; 6A: pass the winning seat's persona.
+  32. **The ribbon reads "AI Deciding…" while the table waits on YOUR
+      blocks** if you press Pass Priority in your blockers window before
+      Confirm Blocks: `PhaseTracker`'s label keys on `isAI &&
+      !playerHasPriority` while `blockConfirmSeat` is what the table is
+      waiting for. Confirm Blocks, then Resolve Damage & Clash, resumes it
+      at once. 6A: say "Waiting for your blocks" while `blockConfirmSeat`
+      is set.
 
 ---
 
@@ -3121,7 +3138,7 @@ per turn, NEXT_SESSION and this file brought current, the version to
 0.10.1). Carried into it from the wave-5 merge: the uncapped trigger noise
 (N7), the scoop confirm keyed on the live count, the DEV `load()` digest
 toast, the standing `ToastHost` setState-in-render warning, and §3 items
-23–29 (the chat caps per ROUND, the lane floor, the "new" ring, keys 1–4
+23–32 (the chat caps per ROUND, the lane floor, the "new" ring, keys 1–4
 under a modal, the localStorage keys, the greeting beat, a resumed pod
 undriven) and item 30 (the log names pod seats by id).
 
