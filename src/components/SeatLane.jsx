@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { Eye, RefreshCw, RotateCcw, Shuffle } from 'lucide-react';
+import { Eye, RefreshCw, RotateCcw, Shuffle, Pin } from 'lucide-react';
 import CardWidget from './CardWidget';
 import AttachmentFan from './AttachmentFan';
 import PlayerNameplate from './PlayerNameplate';
@@ -50,6 +50,28 @@ import { labelFor } from '../engine/seats';
 // component RENDERS from may be read through the bag — a handler reads the
 // live state only when an event fires; a render-time read through a ref
 // would be stale under the memo.
+//
+// 5A (the four-seat series, plan §10.1, §10.6 item 5) — FOUR LAYOUTS, one
+// component. `layout` picks them:
+//   'column' — today's row (the 300px | 1fr | 120px grid): the seat the camera
+//              sits at always, and the ONE opponent of a two-seat table. Its
+//              JSX is untouched — the N=2 DOM dump is this step's gate.
+//   'lane'   — a pod opponent: a HEADER band (nameplate with the `hand N`
+//              chip, a mini zone strip of 36×50 piles, the legal-target count
+//              in crosshair mode, the stack badge, the pin) over the
+//              BATTLEFIELD lane (non-lands never-shrink, lands pinned at the
+//              bottom, the persona watermark at the right edge). Scales
+//              0.72/0.36 focused, 0.56/0.30 unfocused (`focused`).
+//   'rail'   — the same seat collapsed to 64px below a 1280px board column:
+//              portrait, life, hand count, a thumbnail column that keeps the
+//              `[data-cm-card]` wrappers and `onClickCapture`, so targeting
+//              and block lines keep working; click focuses.
+//   'out'    — an eliminated seat: a 44px rail for the rest of the game
+//              (greyed portrait, `OUT · turn 7 · Chandra's commander`), no
+//              CardWidget mounted.
+// `newSince` (a pod only) is the entry ordinal the human last held priority
+// at: a permanent that entered after it wears a brief "new" ring (§0.4 P3),
+// read off the `enteredAt` stamp every permanent already carries.
 
 // Tiny top-card preview for graveyard/exile piles; falls back to a name label
 // when the card has no image (tokens, offline-database cards).
@@ -168,10 +190,24 @@ function SeatLane({
   fallbackAnswered = false,
   fallbackOpponent = false,
   suppressDragClickRef,    // mine: the drag-end click suppressor (a ref, stable)
-  handlers
+  handlers,
+  // 5A — see the header: the layout, the focus, and the per-seat HUD facts
+  // the pod layouts show (every one absent at a two-seat table).
+  layout = 'column',
+  focused = false,
+  pinned = false,
+  hasPriority = false,
+  stackCount = 0,          // objects on the stack this seat controls
+  targetCount = null,      // crosshair mode: legal targets on this lane, else null
+  eliminated = null,       // { turn, reason, label } for the 'out' rail
+  newSince = null,         // the entry ordinal the human last held priority at (a pod)
+  cmdRows = null,          // the commander-damage popover rows (a pod)
+  prompt = null,           // { hotkey, onPick, label } while a choose-player prompt names this seat
+  dropSeat = false         // a pod: the lane is a drop target for "attack this player"
 }) {
   const mine = variant === 'mine';
   const theme = THEMES[variant];
+  const podLane = layout === 'lane' || layout === 'rail';
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -222,11 +258,24 @@ function SeatLane({
   // being a creature; the attackers I block are always on an opponent's
   // lane, so my own land row never needed the branch and keeps its plain
   // cursor).
-  const renderPermanent = (lands, { rep, count: stackCount, members: stackMembers }, card, fanIndex) => {
+  // 5A — the pod lane's card scale: focused 0.72/0.36, unfocused 0.56/0.30
+  // (§10.1), with the negative margins that pull a 130×182 CardWidget's box
+  // in to its scaled size, the way the column layout's literal margins do.
+  const podScale = (lands) => {
+    const s = focused ? (lands ? 0.36 : 0.72) : (lands ? 0.30 : 0.56);
+    return { s, my: -Math.round(182 * (1 - s) / 2), mx: -Math.round(130 * (1 - s) / 2) };
+  };
+
+  const renderPermanent = (lands, { rep, count: groupCount, members: stackMembers }, card, fanIndex) => {
     const attached = attachedTo(card.instanceId);
     const blockable = lands ? !mine : true;
+    const isNew = newSince !== null && Number.isFinite(card.enteredAt) && card.enteredAt > newSince;
+    const crosshair = lands
+      ? (targeting || (blockable && activeBlockingCreatureId)) ? 'crosshair' : 'default'
+      : (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default';
+    const scaled = podLane ? podScale(lands) : null;
     return (
-      <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div key={card.instanceId} className={isNew ? 'cm-new-ring' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <div
         data-cm-card={card.instanceId}
         onPointerDown={mine
@@ -248,7 +297,9 @@ function SeatLane({
             handlers.blockTargetSelected(card.instanceId);
           }
         }}
-        style={lands
+        style={scaled
+          ? { transform: `scale(${scaled.s})`, transformOrigin: 'center center', margin: `${scaled.my}px ${scaled.mx}px`, cursor: crosshair, position: 'relative' }
+          : lands
           ? { transform: 'scale(0.68)', transformOrigin: 'center center', margin: '-22px -16px', cursor: (targeting || (blockable && activeBlockingCreatureId)) ? 'crosshair' : 'default', position: 'relative' }
           : {
             transform: 'scale(0.85)',
@@ -283,21 +334,21 @@ function SeatLane({
             ✦{attached.length}
           </span>
         )}
-        {stackCount > 1 && fannedStackId !== rep.instanceId && (
-          <span onClick={(e) => { e.stopPropagation(); handlers.setFannedStack(rep.instanceId); }} title={lands ? `${stackCount} identical permanents — click to fan them out` : `${stackCount} identical tokens — click to fan them out and act on any of them`} style={{
+        {groupCount > 1 && fannedStackId !== rep.instanceId && (
+          <span onClick={(e) => { e.stopPropagation(); handlers.setFannedStack(rep.instanceId); }} title={lands ? `${groupCount} identical permanents — click to fan them out` : `${groupCount} identical tokens — click to fan them out and act on any of them`} style={{
             position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
             background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
             fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
             borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
             boxShadow: '0 1px 4px rgba(0,0,0,0.7)', cursor: 'pointer'
           }}>
-            x{stackCount}
+            x{groupCount}
           </span>
         )}
         {fannedStackId === rep.instanceId && fanIndex === 0 && (
           <span
             onClick={(e) => { e.stopPropagation(); handlers.setFannedStack(null); }}
-            title={`Collapse the ${stackCount} identical permanents back into a stack`}
+            title={`Collapse the ${groupCount} identical permanents back into a stack`}
             style={{
               position: 'absolute', bottom: '2px', left: '2px', zIndex: 3, cursor: 'pointer',
               background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
@@ -305,7 +356,7 @@ function SeatLane({
               borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
               boxShadow: '0 1px 4px rgba(0,0,0,0.7)'
             }}>
-            ▲ x{stackCount}
+            ▲ x{groupCount}
           </span>
         )}
       </div>
@@ -340,8 +391,252 @@ function SeatLane({
   // log label, so a third seat reads `Browse AI2 graveyard` without an edit.
   const zoneOwner = mine ? 'your' : labelFor(seatId);
 
+  // ── 5A — the pod layouts (never at a two-seat table) ─────────────────────
+  const accent = persona?.accent || '#c084fc';
+  const seatTitle = persona ? `${persona.short} — ${persona.title}` : labelFor(seatId);
+  const focusHandlers = {
+    onMouseEnter: () => handlers.hoverSeat?.(seatId),
+    onMouseLeave: () => handlers.hoverSeat?.(null)
+  };
+
+  // An ELIMINATED seat: 44px, greyed, the reason it left, nothing mounted.
+  if (layout === 'out') {
+    return (
+      <div
+        data-cm-seat-lane={seatId}
+        data-cm-seat-out="1"
+        title={`${persona?.short || labelFor(seatId)} — out of the game${eliminated?.label ? ` (${eliminated.label})` : ''}`}
+        style={{
+          position: 'relative', width: '44px', minWidth: '44px', overflow: 'hidden',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', padding: '8px 0',
+          border: '1px solid rgba(255,255,255,0.06)', borderRadius: '14px',
+          background: 'rgba(0, 0, 0, 0.25)', opacity: 0.55, filter: 'grayscale(0.85)'
+        }}
+      >
+        <div data-cm-seat={seatId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+          {portraitUrl
+            ? <img src={portraitUrl} alt={persona?.short || ''} style={{ width: '30px', height: '30px', borderRadius: '50%', objectFit: 'cover', objectPosition: 'center top', border: '2px solid rgba(148, 163, 184, 0.4)' }} />
+            : <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: 'rgba(148, 163, 184, 0.2)' }} />}
+        </div>
+        <span style={{
+          writingMode: 'vertical-rl', transform: 'rotate(180deg)', fontSize: '0.56rem', fontWeight: 800,
+          color: '#94a3b8', fontFamily: 'Outfit', letterSpacing: '0.08em', textTransform: 'uppercase', whiteSpace: 'nowrap'
+        }}>
+          {`OUT${eliminated?.turn != null ? ` · turn ${eliminated.turn}` : ''}${eliminated?.label ? ` · ${eliminated.label}` : ''}`}
+        </span>
+      </div>
+    );
+  }
+
+  // The RAIL: the seat collapsed to 64px — portrait, life, hand, thumbnails.
+  if (layout === 'rail') {
+    const cards = [...nonlandGroups, ...landGroups].map(g => g.rep);
+    return (
+      <div
+        data-cm-seat-lane={seatId}
+        data-cm-seat-rail="1"
+        onClick={() => handlers.focusSeat?.(seatId)}
+        title={`${seatTitle} — click to focus`}
+        {...focusHandlers}
+        style={{
+          position: 'relative', width: '64px', minWidth: '64px', overflow: 'hidden', cursor: 'pointer',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', padding: '8px 0',
+          border: isActive ? `2px solid ${accent}b3` : `1px solid ${accent}40`,
+          boxShadow: isActive ? `0 0 18px ${accent}40` : 'none',
+          borderRadius: '14px', background: 'rgba(0, 0, 0, 0.22)',
+          opacity: isActive ? 1 : 0.8
+        }}
+      >
+        <div data-cm-seat={seatId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+          {portraitUrl
+            ? <img src={portraitUrl} alt={persona?.short || ''} className={`avatar-badge${thinking ? ' is-thinking' : ''}${hasPriority ? ' is-priority' : ''}`} style={{ width: '36px', height: '36px', '--plate-accent': `${accent}99`, '--plate-glow': `${accent}4d` }} />
+            : <div className={`avatar-badge${hasPriority ? ' is-priority' : ''}`} style={{ width: '36px', height: '36px', background: `${accent}44`, color: accent, '--plate-accent': `${accent}99`, '--plate-glow': `${accent}4d` }}>{(persona?.short || '?').slice(0, 1)}</div>}
+          <span style={{ fontSize: '0.9rem', fontWeight: 900, fontFamily: 'Outfit', color: life <= 10 ? '#fb7185' : accent, lineHeight: 1 }}>{life}</span>
+          <span style={{ fontSize: '0.5rem', fontWeight: 700, color: '#64748b' }}>hand {hand.length}</span>
+          {prompt && (
+            <span className="nameplate-chip" data-cm-choose-seat={seatId}
+              onClick={(e) => { e.stopPropagation(); prompt.onPick?.(); }}
+              style={{ color: '#fde68a', border: '1px solid rgba(253, 230, 138, 0.7)', background: 'rgba(253, 230, 138, 0.12)', fontWeight: 900, cursor: 'pointer' }}>
+              {prompt.hotkey || '✓'}
+            </span>
+          )}
+        </div>
+        {stackCount > 0 && (
+          <span title={`${stackCount} object${stackCount === 1 ? '' : 's'} on the stack`} style={{ fontSize: '0.5rem', fontWeight: 900, color: '#fbbf24', border: '1px solid rgba(251, 191, 36, 0.4)', borderRadius: '8px', padding: '0 5px' }}>⚡{stackCount}</span>
+        )}
+        {targetCount !== null && (
+          <span data-cm-target-count={targetCount} style={{ fontSize: '0.5rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : '#475569', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '0 5px' }}>{targetCount} tgt</span>
+        )}
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', width: '100%' }}>
+          {cards.map(card => (
+            <div
+              key={card.instanceId}
+              data-cm-card={card.instanceId}
+              title={card.name}
+              onClickCapture={(e) => {
+                if (targeting) { e.stopPropagation(); handlers.targetSelected(card, seatId); return; }
+                if (activeBlockingCreatureId) { e.stopPropagation(); handlers.blockTargetSelected(card.instanceId); }
+              }}
+              onMouseEnter={() => handlers.hover?.(card)}
+              onMouseLeave={() => handlers.hover?.(null)}
+              style={{
+                width: '39px', height: '55px', borderRadius: '4px', overflow: 'hidden', flexShrink: 0,
+                border: card.attacking ? '1.5px solid #ef4444' : '1px solid rgba(255,255,255,0.12)',
+                transform: card.tapped ? 'rotate(12deg)' : 'none',
+                cursor: (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default'
+              }}
+            >
+              <ZonePreview card={card} filter={card.tapped ? 'brightness(0.65)' : undefined} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // The LANE: header band over the battlefield.
+  if (layout === 'lane') {
+    const pile = (label, count, onClick, child, extraStyle = {}) => (
+      <div onClick={onClick} title={`Browse ${zoneOwner} ${label.toLowerCase()}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', cursor: onClick ? 'pointer' : 'default' }}>
+        <div className={onClick ? 'zone-pile-clickable' : undefined} style={{ width: '36px', height: '50px', borderRadius: '4px', overflow: 'hidden', position: 'relative', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: 'rgba(0,0,0,0.3)', ...extraStyle }}>
+          {child}
+          {Number.isFinite(count) && (
+            <span style={{ position: 'absolute', bottom: '1px', right: '1px', background: 'rgba(0,0,0,0.85)', color: '#e2e8f0', fontSize: '0.46rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px' }}>{count}</span>
+          )}
+        </div>
+        <span style={{ fontSize: '0.5rem', color: '#64748b', fontWeight: 600 }}>{label}</span>
+      </div>
+    );
+    return (
+      <div
+        data-cm-seat-lane={seatId}
+        data-cm-seat-focus={focused ? '1' : '0'}
+        {...focusHandlers}
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          minWidth: 0,
+          border: isActive ? `2px solid ${accent}b3` : `1px solid ${accent}40`,
+          boxShadow: isActive
+            ? `inset 0 0 30px ${accent}26, 0 0 25px ${accent}40, 0 8px 32px rgba(0, 0, 0, 0.4)`
+            : `inset 0 0 30px ${accent}0f, 0 8px 32px rgba(0, 0, 0, 0.4)`,
+          borderRadius: '16px',
+          opacity: isActive ? 1.0 : (focused ? 0.9 : 0.7),
+          transition: 'all 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
+        }}>
+        {portraitUrl && (
+          <img src={portraitUrl} alt="" aria-hidden="true" className={`opponent-watermark${isActive ? ' is-active' : ''}`} />
+        )}
+        {offline && !fallbackAnswered && (
+          <div data-cm-ai-offline-banner="1" style={{
+            position: 'absolute', bottom: '10px', left: '50%', transform: 'translateX(-50%)', zIndex: 40, maxWidth: '96%',
+            display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', borderRadius: '10px',
+            background: 'rgba(76, 5, 25, 0.92)', border: '1px solid rgba(244, 63, 94, 0.55)', boxShadow: '0 6px 24px rgba(0,0,0,0.45)'
+          }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ color: '#fecdd3', fontWeight: 800, fontSize: '0.7rem', lineHeight: 1.3 }}>{offline.title}</div>
+              <div style={{ color: '#fda4af', fontSize: '0.62rem', lineHeight: 1.35, marginTop: '2px' }}>{offline.detail}</div>
+            </div>
+            <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+              <button onClick={handlers.acceptPracticeFallback} style={{ background: 'rgba(52, 211, 153, 0.16)', color: '#6ee7b7', border: '1px solid rgba(52, 211, 153, 0.5)', borderRadius: '7px', padding: '5px 8px', fontSize: '0.62rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>Use built-in</button>
+              <button onClick={handlers.dismissPracticeOffer} style={{ background: 'transparent', color: '#fda4af', border: '1px solid rgba(244, 63, 94, 0.35)', borderRadius: '7px', padding: '5px 8px', fontSize: '0.62rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>Keep trying</button>
+            </div>
+          </div>
+        )}
+
+        {/* HEADER band */}
+        <div style={{
+          position: 'relative', zIndex: 30, display: 'flex', alignItems: 'center', gap: '10px',
+          padding: '6px 10px', borderBottom: '1px solid rgba(255,255,255,0.05)', backgroundColor: 'rgba(0, 0, 0, 0.18)', flexWrap: 'wrap'
+        }}>
+          <div data-cm-seat={seatId} onClick={() => handlers.focusSeat?.(seatId)} style={{ cursor: 'pointer' }}>
+            <PlayerNameplate
+              side={seatId}
+              name={persona.short}
+              subtitle={persona.title}
+              accent={persona.accent}
+              avatarUrl={portraitUrl}
+              previewOpponent={persona}
+              thinking={thinking}
+              offline={offline}
+              fallbackOpponent={fallbackOpponent}
+              life={life}
+              isActive={isActive}
+              protection={protection}
+              phasedOut={phasedOutCount}
+              tax={commandZone.taxCount}
+              cmdDamage={cmdDamage}
+              floating={floating}
+              onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
+              hasPriority={hasPriority}
+              handCount={hand.length}
+              cmdRows={cmdRows}
+              prompt={prompt}
+            />
+          </div>
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'flex-start' }}>
+            {pile('Library', library.length, undefined, <div className="card-back" style={{ width: '100%', height: '100%' }} />)}
+            {pile('Cmd', undefined, undefined,
+              commandZone.inZone && commandZone.commander
+                ? <ZonePreview card={commandZone.commander} />
+                : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155', fontSize: '0.42rem', fontWeight: 700 }}>—</div>,
+              commandZone.inZone && commandZone.commander ? {} : { border: '1px dashed rgba(255,255,255,0.08)' })}
+            {pile('Grave', graveyard.length, () => handlers.openZoneBrowser(seatId, 'graveyard'),
+              graveyard.length > 0 ? <ZonePreview card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" /> : null)}
+            {pile('Exile', exile.length, () => handlers.openZoneBrowser(seatId, 'exile'),
+              exile.length > 0 ? <ZonePreview card={exile[exile.length - 1]} filter="sepia(0.4) saturate(1.2)" /> : null,
+              { border: '1px solid rgba(244, 63, 94, 0.35)' })}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginLeft: 'auto', alignItems: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+              {stackCount > 0 && (
+                <span data-cm-stack-count={stackCount} title={`${stackCount} object${stackCount === 1 ? '' : 's'} on the stack`} style={{ fontSize: '0.55rem', fontWeight: 900, color: '#fbbf24', border: '1px solid rgba(251, 191, 36, 0.45)', background: 'rgba(251, 191, 36, 0.1)', borderRadius: '8px', padding: '1px 6px' }}>⚡ {stackCount} on stack</span>
+              )}
+              {targetCount !== null && (
+                <span data-cm-target-count={targetCount} title="Legal targets on this lane" style={{ fontSize: '0.55rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : '#475569', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '1px 6px' }}>{targetCount} target{targetCount === 1 ? '' : 's'}</span>
+              )}
+              <button
+                onClick={() => handlers.pinSeat?.(pinned ? null : seatId)}
+                title={pinned ? 'Unpin — let the focus follow the game again' : 'Pin this lane as the focused one'}
+                style={{ background: pinned ? `${accent}33` : 'none', border: `1px solid ${pinned ? accent : 'rgba(255,255,255,0.1)'}`, color: pinned ? accent : '#64748b', cursor: 'pointer', padding: '2px 4px', borderRadius: '6px', display: 'flex', alignItems: 'center' }}
+              >
+                <Pin size={10} />
+              </button>
+            </div>
+            {handRevealed && (
+              <span style={{ fontSize: '0.5rem', color: '#fbbf24', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>hand revealed</span>
+            )}
+          </div>
+        </div>
+
+        {/* A revealed hand fans as an overlay strip */}
+        {handRevealed && hand.length > 0 && (
+          <div style={{ position: 'relative', zIndex: 20, display: 'flex', gap: '2px', padding: '4px 10px', overflowX: 'auto', background: 'rgba(0,0,0,0.35)', borderBottom: '1px solid rgba(251, 191, 36, 0.2)' }}>
+            {hand.map((c) => (
+              <div key={c.instanceId} title={c.name} style={{ transform: 'scale(0.34)', transformOrigin: 'top left', width: '130px', height: '182px', marginRight: '-86px', marginBottom: '-120px', borderRadius: '6px', boxShadow: c.revealed ? '0 0 8px rgba(251, 191, 36, 0.5)' : 'none' }}>
+                <CardWidget card={c} onHover={handlers.hover} canInteract={false} showActionsMenu={false} />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* BATTLEFIELD lane */}
+        <div style={{ flex: 1, minHeight: 0, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', background: theme.laneGlow, position: 'relative', zIndex: 1 }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'flex-start', minHeight: '60px' }}>
+            {renderRow(false)}
+          </div>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', borderTop: theme.landRule, paddingTop: '6px', minHeight: '30px' }}>
+            {renderRow(true)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={mine ? 'glass-panel' : undefined} style={{
+    <div className={mine ? 'glass-panel' : undefined} data-cm-seat-lane={dropSeat ? seatId : undefined} style={{
       position: 'relative',
       display: 'grid',
       gridTemplateColumns: '300px 1fr 120px',
@@ -450,6 +745,9 @@ function SeatLane({
           cmdDamage={cmdDamage}
           floating={floating}
           onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
+          hasPriority={hasPriority}
+          cmdRows={cmdRows}
+          prompt={prompt}
         />
       </div>
       {/* Zone decks */}

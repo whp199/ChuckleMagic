@@ -788,4 +788,95 @@ h1, h2, h3, h4, h5, h6 {
   z-index: 60 !important;
 }
 
+/* ── 5A (the four-seat series, plan §10.2 / §10.1) — the pod's HUD marks ──
+   Every rule here is ADDITIVE: a class a two-seat table never sets, or one
+   it sets only when it already means the same thing (`is-priority`). */
+
+/* Priority: a STEADY ring on the avatar of the seat the table waits on —
+   distinct from the `is-thinking` pulse. Priority used to be invisible in
+   the DOM; with three AIs the human must see whom the table waits on. */
+.avatar-badge.is-priority {
+  outline: 2px solid var(--plate-accent, rgba(56, 189, 248, 0.6));
+  outline-offset: 2px;
+}
+
+/* A nameplate that answers a "choose a player" prompt. */
+.player-nameplate.is-choosable {
+  cursor: pointer;
+  border-color: rgba(253, 230, 138, 0.85);
+  animation: chooseSeatPulse 1.4s infinite ease-in-out;
+}
+
+@keyframes chooseSeatPulse {
+  0%, 100% { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 14px rgba(253, 230, 138, 0.3); }
+  50% { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 30px rgba(253, 230, 138, 0.7); }
+}
+
+/* The pass-order strip's dots (PhaseTracker, a pod only). */
+.pass-order-dot {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.6rem;
+  font-weight: 900;
+  color: var(--dot-accent, #94a3b8);
+  background: rgba(8, 5, 14, 0.9);
+  border: 2px solid var(--dot-accent, #94a3b8);
+  opacity: 0.45;
+  transition: opacity 0.25s ease, box-shadow 0.25s ease;
+}
+
+.pass-order-dot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.pass-order-dot.is-passed {
+  opacity: 1;
+}
+
+.pass-order-dot.is-holder {
+  opacity: 1;
+  overflow: visible;
+  box-shadow: 0 0 0 2px rgba(8, 5, 14, 0.9), 0 0 0 4px var(--dot-accent, #94a3b8);
+}
+
+.pass-order-dot.is-thinking {
+  opacity: 1;
+  animation: passDotThinking 1.2s infinite ease-in-out;
+}
+
+@keyframes passDotThinking {
+  0%, 100% { box-shadow: 0 0 4px var(--dot-accent, #94a3b8); }
+  50% { box-shadow: 0 0 14px var(--dot-accent, #94a3b8); }
+}
+
+.pass-order-dot.is-out {
+  opacity: 0.2;
+  filter: grayscale(1);
+}
+
+/* "New since my last priority": a brief ring on a permanent that entered
+   after the human last held priority (SeatLane, a pod only). */
+.cm-new-ring > [data-cm-card] {
+  outline: 2px solid rgba(253, 230, 138, 0.85);
+  outline-offset: -2px;
+  border-radius: 8px;
+  animation: newSinceRing 2.4s ease-out forwards;
+}
+
+@keyframes newSinceRing {
+  0% { outline-color: rgba(253, 230, 138, 0.95); }
+  80% { outline-color: rgba(253, 230, 138, 0.6); }
+  100% { outline-color: rgba(253, 230, 138, 0.35); }
+}
+
 

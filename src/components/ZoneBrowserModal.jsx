@@ -16,6 +16,11 @@ export default function ZoneBrowserModal({
   // this player cast from where they sit (Villainous Wealth's impulse
   // exile). Separate from pickMode, which returns a card to a zone.
   castMode = null,
+  // 5A (the four-seat series) — `{ options: [{ id, label, accent }], onPick }`:
+  // the SEAT PICKER a pod's browser shows in its header, one button per seat
+  // labelled by persona, so the same zone of every seat is one click away.
+  // Absent at two seats (the browser opens on the pile you clicked).
+  seatPicker = null,
   onHover,
   onReturnToHand,
   onReturnToBattlefield,
@@ -63,6 +68,28 @@ export default function ZoneBrowserModal({
               : showActions ? ' · sandbox: click a card action to move it' : ''}
           </span>
         </div>
+        {/* 5A — the seat picker sits beside Close only when a pod sent one;
+            without it the header is exactly the two-seat header. */}
+        {seatPicker && !pickMode && (
+          <div data-cm-zone-seats="1" style={{ display: 'flex', gap: '4px', marginLeft: 'auto', marginRight: '10px' }}>
+            {seatPicker.options.map(opt => (
+              <button
+                key={opt.id}
+                onClick={() => seatPicker.onPick(opt.id)}
+                className="btn-secondary"
+                title={`${opt.label}'s ${zoneName}`}
+                style={{
+                  padding: '5px 10px', fontSize: '0.66rem', fontWeight: 800,
+                  borderColor: opt.id === side ? (opt.accent || '#a78bfa') : undefined,
+                  color: opt.id === side ? (opt.accent || '#c4b5fd') : undefined,
+                  background: opt.id === side ? 'rgba(139, 92, 246, 0.16)' : undefined
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           onClick={onClose}
           className="btn-secondary"

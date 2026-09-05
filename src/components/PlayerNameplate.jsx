@@ -14,8 +14,24 @@ import PortraitPreview from './PortraitPreview';
 // by hand rather than switching to <OpponentPortrait> because the badge carries
 // its own `avatar-badge` CSS — the is-opponent size step and the is-thinking
 // pulse — which that component knows nothing about.
+//
+// 5A (the four-seat series, plan §10.2) — the plate is ONE seat's HUD at any
+// table size. What it gained, every one of them opt-in so a two-seat table
+// renders byte-for-byte what it did:
+//   `hasPriority`  — a steady ring on the avatar (`.avatar-badge.is-priority`),
+//                    distinct from the `is-thinking` pulse: priority used to be
+//                    invisible in the DOM, and with three AIs the human must see
+//                    whom the table waits on.
+//   `handCount`    — the `hand N` chip, for the pod lane whose header has no
+//                    hand column (the two-seat column layout keeps its own).
+//   `cmdRows`      — the rows behind `Cmdr N/21`: one per attacking commander,
+//                    shown as a popover on hover (eliminated attackers' rows
+//                    are filtered by the caller before they arrive).
+//   `prompt`       — `{ hotkey, onPick, label }` while a "choose a player"
+//                    question names this seat: the plate lights with an accent
+//                    ring and a `choose · N` label, and a click answers it.
 export default function PlayerNameplate({
-  side,           // 'player' | 'ai'
+  side,           // 'player' | 'ai' | 'ai2' | …
   name,
   life,
   isActive,
@@ -45,10 +61,16 @@ export default function PlayerNameplate({
   // battlefield itself cannot show — the phased-out permanents are gone
   // from it by design.
   protection = null,
-  phasedOut = 0
+  phasedOut = 0,
+  // 5A — see the header.
+  hasPriority = false,
+  handCount = null,
+  cmdRows = null,
+  prompt = null
 }) {
   const [hover, setHover] = useState(null);   // the mouseenter position, or null
-  const isAI = side === 'ai';
+  const [cmdHover, setCmdHover] = useState(false);
+  const isAI = side !== 'player';
   const tint = accent || (isAI ? '#c084fc' : '#38bdf8');
   const vars = {
     '--plate-accent': `${tint}99`,
@@ -63,19 +85,25 @@ export default function PlayerNameplate({
         onMouseLeave: () => setHover(null)
       }
     : {};
+  const badgeClass = `avatar-badge${isAI ? ' is-opponent' : ''}${thinking ? ' is-thinking' : ''}${previewOpponent ? ' is-previewable' : ''}${hasPriority ? ' is-priority' : ''}`;
 
   return (
-    <div className={`player-nameplate${isActive ? ' is-active' : ''}`} style={vars}>
+    <div
+      className={`player-nameplate${isActive ? ' is-active' : ''}${prompt ? ' is-choosable' : ''}`}
+      style={vars}
+      onClick={prompt ? (e) => { e.stopPropagation(); prompt.onPick?.(); } : undefined}
+      title={prompt ? (prompt.label || 'Choose this player') : undefined}
+    >
       {avatarUrl ? (
         <img
-          className={`avatar-badge${isAI ? ' is-opponent' : ''}${thinking ? ' is-thinking' : ''}${previewOpponent ? ' is-previewable' : ''}`}
+          className={badgeClass}
           src={avatarUrl}
           alt={name}
           {...avatarHover}
         />
       ) : (
         <div
-          className={`avatar-badge${isAI ? ' is-opponent' : ''}${thinking ? ' is-thinking' : ''}${previewOpponent ? ' is-previewable' : ''}`}
+          className={badgeClass}
           style={{ background: `radial-gradient(circle at 50% 30%, ${tint}66, rgba(6, 4, 11, 0.95) 72%)`, color: tint }}
           {...avatarHover}
         >
@@ -166,11 +194,31 @@ export default function PlayerNameplate({
           )}
           {cmdDamage > 0 && (
             <span className="nameplate-chip" title="Highest combat damage from a single commander (21 loses the game)"
+              onMouseEnter={cmdRows && cmdRows.length > 0 ? () => setCmdHover(true) : undefined}
+              onMouseLeave={cmdRows && cmdRows.length > 0 ? () => setCmdHover(false) : undefined}
               style={{
                 color: cmdDamage >= 15 ? '#fb7185' : '#94a3b8',
-                border: `1px solid ${cmdDamage >= 15 ? 'rgba(244, 63, 94, 0.45)' : 'rgba(255,255,255,0.15)'}`
+                border: `1px solid ${cmdDamage >= 15 ? 'rgba(244, 63, 94, 0.45)' : 'rgba(255,255,255,0.15)'}`,
+                ...(cmdRows && cmdRows.length > 0 ? { position: 'relative', cursor: 'help' } : {})
               }}>
               Cmdr {cmdDamage}/21
+              {cmdHover && cmdRows && cmdRows.length > 0 && (
+                <span
+                  data-cm-cmd-popover="1"
+                  style={{
+                    position: 'absolute', top: '110%', left: 0, zIndex: 80,
+                    display: 'flex', flexDirection: 'column', gap: '3px',
+                    background: 'rgba(8, 5, 14, 0.96)', border: '1px solid rgba(255,255,255,0.14)',
+                    borderRadius: '8px', padding: '6px 9px', whiteSpace: 'nowrap',
+                    boxShadow: '0 8px 24px rgba(0,0,0,0.6)', fontWeight: 700, textTransform: 'none', letterSpacing: 0
+                  }}>
+                  {cmdRows.map(row => (
+                    <span key={row.commanderId} style={{ color: row.amount >= 15 ? '#fb7185' : '#cbd5e1', fontSize: '0.6rem' }}>
+                      {row.name || 'a commander'}{row.ownerShort ? ` (${row.ownerShort})` : ''} · {row.amount}/21
+                    </span>
+                  ))}
+                </span>
+              )}
             </span>
           )}
           {floating.map(({ color, count }) => (
@@ -179,6 +227,18 @@ export default function PlayerNameplate({
               {`{${color}}`}×{count}
             </span>
           ))}
+          {Number.isFinite(handCount) && (
+            <span className="nameplate-chip" data-cm-hand-count={handCount} title={`${handCount} card${handCount === 1 ? '' : 's'} in hand`}
+              style={{ color: '#c084fc', border: '1px solid rgba(192, 132, 252, 0.35)' }}>
+              hand {handCount}
+            </span>
+          )}
+          {prompt && (
+            <span className="nameplate-chip" data-cm-choose-seat={side}
+              style={{ color: '#fde68a', border: '1px solid rgba(253, 230, 138, 0.7)', background: 'rgba(253, 230, 138, 0.12)', fontWeight: 900 }}>
+              choose{prompt.hotkey ? ` · ${prompt.hotkey}` : ''}
+            </span>
+          )}
           {!subtitle && tax === 0 && cmdDamage === 0 && floating.length === 0 && (
             <span style={{ fontSize: '0.58rem', color: '#475569', fontWeight: 600 }}>
               {isActive ? 'Active turn' : 'Waiting'}

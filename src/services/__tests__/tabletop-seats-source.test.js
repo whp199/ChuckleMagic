@@ -11,7 +11,11 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { TABLE_DELAYS } from '../tableSeats';
+// 5A — the shim (`TABLE_DELAYS`) is gone; the one table is `pacing.DELAYS`
+// and the kinds Tabletop arms a timer for are `TRANSITION_KINDS`.
+import { DELAYS, TRANSITION_KINDS } from '../pacing';
+
+const TABLE_DELAYS = Object.fromEntries(TRANSITION_KINDS.map(kind => [kind, DELAYS[kind]]));
 
 const SRC = readFileSync(fileURLToPath(new URL('../../components/Tabletop.jsx', import.meta.url)), 'utf8');
 const between = (from, to) => {
@@ -59,14 +63,23 @@ describe('3A — every AI delay comes from the table (§10.7, rule 12)', () => {
     expect(offenders, offenders.map(o => o.line).join('\n')).toEqual([]);
     expect(literals.length).toBeGreaterThan(0);
   });
-  it('every delayFor(kind) names a kind in TABLE_DELAYS, and every kind in the table is used', () => {
+  it('every delayFor(kind, …) names a kind in the table, and every transition kind in the table is used', () => {
+    // 5A — changed on purpose: every call now carries a SECOND argument, the
+    // per-transition `involvesHuman` flag (§10.7), so the kind is followed by
+    // a comma rather than the closing paren, and the component's wrapper is
+    // `delayFor(kind, involvesHuman)` over `pacing.delayFor` (imported as
+    // `pacedDelay` so this regex never reads the pure module's call as a
+    // dynamic kind).
     const code = SRC.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-    const used = new Set([...code.matchAll(/delayFor\('([A-Za-z]+)'\)/g)].map(m => m[1]));
-    const dynamic = [...code.matchAll(/delayFor\(([^')][^)]*)\)/g)].map(m => m[1]).filter(a => a !== 'kind');
+    const used = new Set([...code.matchAll(/\bdelayFor\('([A-Za-z]+)'[,)]/g)].map(m => m[1]));
+    const dynamic = [...code.matchAll(/\bdelayFor\(([^')][^)]*)\)/g)].map(m => m[1]).filter(a => a !== 'kind');
     for (const kind of used) expect(Object.keys(TABLE_DELAYS), `delayFor('${kind}')`).toContain(kind);
     // the three dynamic reads (the mulligan seat, the blocks window, the pass) pick between named kinds
     expect(dynamic.length).toBe(3);
     for (const kind of Object.keys(TABLE_DELAYS)) expect(SRC, `TABLE_DELAYS.${kind} unused`).toContain(`'${kind}'`);
+    // …and the flag is never left to its default: every call site says whether the human is in the transition.
+    expect((code.match(/\bdelayFor\('[A-Za-z]+'\)/g) || []).length).toBe(0);
+    expect(code).toContain('import { delayFor as pacedDelay');
   });
 });
 
@@ -118,7 +131,8 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // now pinned harder, since the slot itself makes a second schedule a
     // no-op. `resumeAiQueueIfIdle` and every run exit arm THROUGH it.
     expect((code.match(/resumeAiQueue\(\);/g) || []).length).toBe(1);                                       // armQueueResume's timer, and nothing else calls it
-    expect((code.match(/delayFor\('queueResume'\)/g) || []).length).toBe(1);                                // …scheduled in one place
+    // 5A — the call carries the per-transition `involvesHuman` flag now (`delayFor('queueResume', …)`).
+    expect((code.match(/delayFor\('queueResume',/g) || []).length).toBe(1);                                // …scheduled in one place
     expect(code).toContain('const armQueueResume = () => {');
     // SECOND fix pass (problem 4) — changed on purpose: the slot still allows
     // only one timer, but an arm that meets it occupied is REMEMBERED rather

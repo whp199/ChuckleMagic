@@ -9,8 +9,13 @@
 // value the two-seat game gets is the value it got before the step.
 
 import { describe, it, expect } from 'vitest';
+// 5A — the 3A delay shim (`TABLE_DELAYS` / `tableSpeedOf` / `delayForSpeed`)
+// is gone from tableSeats.js: Tabletop reads `pacing.delayFor` directly, so
+// the delay-table pins below read the pure module and assert that the shim
+// is no longer exported (a second copy of the numbers is what the shim was).
+import { INSTANT_MS, DELAYS, TRANSITION_KINDS, delayFor } from '../pacing';
+import * as tableSeats from '../tableSeats';
 import {
-  INSTANT_MS, TABLE_DELAYS, tableSpeedOf, delayForSpeed,
   hasPendingSlot, chairView, chairUpdate, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, ANSWER_SLOT_ORDER, openPromptOf,
@@ -71,24 +76,25 @@ const eliminated = (s, seat) => ({ ...s, seats: { ...s.seats, [seat]: { ...s.sea
 const aiPlayed = (s) => ({ ...s, seats: { ...s.seats, player: { kind: 'ai', personaId: 'vraska' } } });
 
 describe('3A — the delay table (§10.7)', () => {
+  // 5A — changed on purpose: the table this used to read through the shim is
+  // `pacing.DELAYS`, at the same numbers, and the shim itself is gone.
   it("'normal' is exactly the constants that sat inline before the step", () => {
-    expect(TABLE_DELAYS).toEqual({
+    const table = Object.fromEntries(TRANSITION_KINDS.map(kind => [kind, DELAYS[kind]]));
+    expect(table).toEqual({
       action: 1200, stagger: 800, step: 800, endStep: 1000, passEmpty: 260, passStack: 700, queueResume: 800,
       response: 500, passPhase: 1000, mulliganAi: 1500, mulliganSeat: 1200, blocks: 600, resolveCombat: 900,
       autoStep: 350, autoAnswer: 350
     });
-    for (const [kind, ms] of Object.entries(TABLE_DELAYS)) expect(delayForSpeed(kind, 'normal')).toBe(ms);
+    for (const [kind, ms] of Object.entries(table)) expect(delayFor(kind, { speed: 'normal' })).toBe(ms);
   });
   it("'instant' is INSTANT_MS for every kind; an unknown kind gets the step beat", () => {
-    for (const kind of Object.keys(TABLE_DELAYS)) expect(delayForSpeed(kind, 'instant')).toBe(INSTANT_MS);
-    expect(delayForSpeed('noSuchKind', 'normal')).toBe(TABLE_DELAYS.step);
+    for (const kind of TRANSITION_KINDS) expect(delayFor(kind, { speed: 'instant' })).toBe(INSTANT_MS);
+    expect(delayFor('noSuchKind', { speed: 'normal' })).toBe(DELAYS.step);
   });
-  it('the stored speed normalises: anything but instant is normal (brisk arrives with 5A)', () => {
-    expect(tableSpeedOf(null)).toBe('normal');
-    expect(tableSpeedOf(undefined)).toBe('normal');
-    expect(tableSpeedOf('instant')).toBe('instant');
-    expect(tableSpeedOf('brisk')).toBe('normal');
-    expect(delayForSpeed('passEmpty', undefined)).toBe(260);
+  it('5A — the two-speed shim is gone from tableSeats.js: no second copy of the numbers', () => {
+    for (const name of ['TABLE_DELAYS', 'TABLE_SPEEDS', 'tableSpeedOf', 'delayForSpeed', 'INSTANT_MS']) {
+      expect(tableSeats[name], name).toBeUndefined();
+    }
   });
 });
 
