@@ -286,8 +286,9 @@ as "no trigger at all for either side".
 
 
 Coverage is unchanged by design: the series adds seats, not card text. Every
-number above was measured on the tag tree `462dad1` by the tag-readiness
-pass, not carried forward from a report — which is the rule §1 of
+number above was measured on `462dad1` by the tag-readiness pass (the
+`v0.9.2` tag was then cut three document commits above it, on `da699a4`),
+not carried forward from a report — which is the rule §1 of
 `docs/PROJECT_STATE.md` exists to enforce, and which this tag came within one
 commit of breaking for the fourth time.
 

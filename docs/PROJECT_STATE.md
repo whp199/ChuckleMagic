@@ -29,7 +29,7 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **4755 passed** + 1 expected-fail, 291 files in the main checkout (measured 2026-09-05 on the 0.10.0 tree — the wave-5 merge — by its integrator, not recalled; 4747 + 1 on the wave-5 prelude `8f8750e`, 4652 + 1 at the 0.9.2 tag `462dad1`). On a fresh worktree **15 of these skip** (4740 + 1 + 15 at 0.10.0; 4637 + 1 + 15 at 0.9.2), the same 291 files and the same total (measured in the same session with `SCRYFALL_CACHE_ABSENT=1`): `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured, and check for the 15 skips before hunting a regression. History: 4358 + 1 / 275 at 0.9.1; 4041 + 1 / 267 at 0.9.0; 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
+| `npm test` | **4755 passed** + 1 expected-fail, 291 files in the main checkout (measured 2026-09-05 on the 0.10.0 tree — the wave-5 merge — by its integrator, not recalled; 4747 + 1 on the wave-5 prelude `8f8750e`, 4652 + 1 at `462dad1`, the tree the 0.9.2 tag-readiness pass measured; the `v0.9.2` tag itself sits three document commits above it, on `da699a4`, one of which only reworded a comment in `resolution.js`). On a fresh worktree **15 of these skip** (4740 + 1 + 15 at 0.10.0; 4637 + 1 + 15 at 0.9.2), the same 291 files and the same total (measured in the same session with `SCRYFALL_CACHE_ABSENT=1`): `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured, and check for the 15 skips before hunting a regression. History: 4358 + 1 / 275 at 0.9.1; 4041 + 1 / 267 at 0.9.0; 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
 | `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects, `Tabletop.jsx:1017` and `:1848` at 0.10.0 — they were 843/1560 at 0.9.2 and 875/1633 on the wave-5 prelude; the lines move with the file, the count does not; 0.8.0 added the seat effects, same reason; 0.9.1's 3A rewrite retired one) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **270/310 cards (87.1%) · 471/577 abilities (81.6%)** |
@@ -2182,10 +2182,10 @@ milestone record, `scenarios/README.md`, the README's feature line.
 
 **The two-player game is unchanged, and the gate says so exactly.** All
 seven deterministic scenario logs are byte-identical to the wave-5 prelude's
-captures; the seven DOM captures differ in exactly two hunks each, both
-additive and identical across the seven — the speed control's root
-(`<div data-cm-speed>` with three `data-cm-speed-option` buttons) and the
-footer's build-date text — no changed class, no reordered node, no wrapper.
+captures; the seven DOM captures differ in exactly two hunks each, identical
+across the seven — the speed control's root ADDED (`<div data-cm-speed>`
+with three `data-cm-speed-option` buttons) and the footer's build-stamp
+text REPLACED — no changed class, no reordered node, no wrapper.
 The two-seat HOME SCREEN gains one additive root (the seats/presets strip,
 `data-cm-pod-strip`) that moves the two panels down 56 px: §10.5 mandates
 the control on the two-seat screen, so a literal pixel identity was not
@@ -2203,11 +2203,14 @@ expected fail, 291 files (measured on the merge and re-measured before the
 tag); lint 0 errors, the 2 standing warnings (now `Tabletop.jsx:1017` and
 `:1848`); coverage 0 regressions / 0 gains on all three corpora; the
 seat-ternary allowlist 36 → **33** (Tabletop 23 → 20), capitalised 0. The
-two-AI drive GAME OVER in 30 s and 40 s (0 stalls, 0 refusals); the
-four-seat drive GAME OVER **twice** (90 s and 62 s), every §11.4 criterion,
-the chat audit under the caps in both (max 1 reply per seat per round, max
-2 reactive per round); the home-screen E2E to turn 2 in 9 s; the three pod
-fixtures driven at 'instant'.
+two-AI drive GAME OVER in 40 s (0 stalls, 0 refusals; 31 s again on the
+tag's document commits — the earlier 30 s run reached GAME OVER clean but
+under the pre-`6a1406f` driver, whose duel table-cap line failed it); the
+four-seat drive GAME OVER **twice** (90 s and 62 s; 77 s again on the
+document commits), every §11.4 criterion, the chat audit under the caps in
+each (max 1 reply per seat per round, max 2 reactive per round); the
+home-screen E2E to turn 2 in 9 s; the three pod fixtures driven at
+'instant'.
 
 **What the merge fixed itself, and what it accepted.** 5B's `--chat-audit`
 asserted the caps over `turns[t][seat]` — the count of EVERY line kind — so
@@ -2279,7 +2282,9 @@ and now answers a keep-sacrifice by the same policy every other AI seat uses
 instead of through a modal. A real human's request for that trigger is
 byte-identical to 0.9.1's — but **"Let an AI play my seat" has shipped since
 0.8.0, so that mode DOES see the change** (§3). Suite 4358 → **4652** (291
-files, measured at the tag `462dad1`); the seat-ternary allowlist 47 → 36,
+files, measured at `462dad1`, the tag-readiness tree — the `v0.9.2` tag
+itself sits three document commits above it, on `da699a4`); the
+seat-ternary allowlist 47 → 36,
 capitalised 0, and `src/engine/stops.js` reaches zero.
 
 **What this tag does NOT give a player, said plainly.** The pod is seated
@@ -2912,6 +2917,14 @@ Each of these was live in 0.2.2 and none had a failing test:
       has resumed a pod; chat history, mutes, the address chip and the
       "new" ring's baseline are component state and restart empty on
       resume. With item 21 that is two human-seat E2Es worth a wave-6 slot.
+  30. **The game log names pod seats by their id, not their persona:**
+      `services/gameEngine.js` writes the turn header through
+      `engine/seats.js`'s `labelFor`, which upper-cases the seat id, so the
+      log reads `--- Turn 1: AI2's Turn ---` while the lanes, scoreboard,
+      rails, toasts, digest and chat all say the persona's name; a player
+      reading the log beside the digest maps AI2 to its persona themselves.
+      Code-only, found by the tag's player read-through of the release
+      notes; a 6A candidate.
 
 ---
 
@@ -3109,7 +3122,8 @@ per turn, NEXT_SESSION and this file brought current, the version to
 (N7), the scoop confirm keyed on the live count, the DEV `load()` digest
 toast, the standing `ToastHost` setState-in-render warning, and §3 items
 23–29 (the chat caps per ROUND, the lane floor, the "new" ring, keys 1–4
-under a modal, the localStorage keys, a resumed pod undriven).
+under a modal, the localStorage keys, the greeting beat, a resumed pod
+undriven) and item 30 (the log names pod seats by id).
 
 **0.9.2 "Pods (practice)" — SHIPPED 2026-09-04. Record in
 `docs/milestones/every-seat-0902.md`.** Seat-model wave 4: the four-seat

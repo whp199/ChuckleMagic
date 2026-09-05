@@ -1,7 +1,7 @@
 # Next session — start here
 
 **Written 2026-09-05 at v0.10.0 "The Pod" — the wave-5 merge `c63783f` plus
-the tag commit that corrected these documents.**
+the document commits above it that corrected these documents.**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
@@ -15,9 +15,10 @@ screen, 5C the documents) merged on 2026-09-05 with `--no-ff`, every gate
 green on the merged tree, and the integrator's `chore: 0.10.0` commit bumped
 the version. Nothing is half-merged, no branch is orphaned, no worktree
 survives. The completeness critic returned readyToTag with no blocker and a
-list of stale document lines; the commit after `chore: 0.10.0` corrected
-them and carries the v0.10.0 tag (the gitgud release memory: build locally,
-explicit refspecs only).
+list of stale document lines; the document commits after `chore: 0.10.0`
+corrected them (the second pass re-read the release notes as a player would
+and re-drove both practice games), and the last of them carries the v0.10.0
+tag (the gitgud release memory: build locally, explicit refspecs only).
 
 **Measured on the merged tree, not recalled** — suite **4755 passed + 1
 expected fail, 291 files** (4747 + 1 on the prelude; 15 skip without
@@ -26,16 +27,23 @@ warnings, now at `Tabletop.jsx:1017` and `:1848`; `vite build` clean; the
 seat-ternary allowlist 36 → **33** (Tabletop 23 → 20), capitalised 0; the
 seven deterministic scenario logs **byte-identical** to the prelude's
 `fixpass-0902-base` capture and the seven DOM captures differing in exactly
-two ADDITIVE hunks each (the speed control's `data-cm-speed` root with its
-three `data-cm-speed-option` buttons, and the footer's build-date text);
+two hunks each — one ADDED subtree (the speed control's `data-cm-speed` root
+with its three `data-cm-speed-option` buttons) and one REPLACED text node
+(the footer's build stamp, `v0.9.2 · 2026-09-04` → `v0.10.0 · 2026-09-05`);
 coverage **0 regressions and 0 gains** on all three corpora (presets
 427/553 · 766/1015, top-1000 736/1000 · 1319/1781, merged 270/310 ·
-471/577); the two-AI drive GAME OVER in 30 s and 40 s (0 stalls, 0
-refusals); **the four-seat pod GAME OVER twice** — 90 s (`player:life`, AI3
-and AI left) and 62 s (`ai2:life`, AI and PLAYER left), every §11.4
-criterion, 0 refusals, the chat audit under the §10.4 caps in both (max 1
-reply per seat per round, max 2 reactive per round); the home-screen E2E
-(`--e2e-home`) to turn 2 in 9 s; the three pod fixtures driven at 'instant'.
+471/577); the two-AI drive GAME OVER in 40 s on the merge and in 31 s on
+the document commits above it (0 stalls, 0 refusals, the chat audit `[ok]`
+both times — an earlier 30 s run reached GAME OVER with 0 stalls and 0
+refusals too, but under the driver before `6a1406f`, whose verdict line was
+the duel table-cap assertion that commit stopped asserting at two seats, so
+it is not counted as a pass); **the four-seat pod GAME OVER three times** —
+90 s (`player:life`, AI3 and AI left) and 62 s (`ai2:life`, AI and PLAYER
+left) on the merge, 77 s (`ai:life`, AI2 and PLAYER left) on the document
+commits, every §11.4 criterion, 0 refusals, the chat audit under the §10.4
+caps in all three (max 1 reply per seat per round, max 2 reactive per
+round); the home-screen E2E (`--e2e-home`) to turn 2 in 9 s; the three pod
+fixtures driven at 'instant'.
 
 **The baselines for wave 6** are the captures the integrator took on the
 `chore: 0.10.0` tree: the seven scenarios' `.log` and `.dom.html` in the
@@ -118,14 +126,23 @@ ROUND, so the caps bind per round.
 - **The home screen's own localStorage keys** (`pod_size`, `pod_order`,
   `pod_roll_first`, `last_seat3/4_deck_v2`, `last_seat3/4_deck_name_v2`,
   `starting_life_seat3/4`, `last_seat3/4_persona`, and `table_speed`, now
-  written by the ribbon) are recorded in §3 item 27 and nowhere else; a
-  profile that once started a pod boots into the pod screen.
+  written by the ribbon) are recorded together only in §3 item 27
+  (`table_speed` also appears in §6's four-seat recipe, which the driver
+  sets to `"instant"`); a profile that once started a pod boots into the
+  pod screen.
 - **Small code-only deviations, harmless:** greetings are spaced by the
   `chatReply` beat (1.5 s at normal) rather than §10.4's 1.2 s; the pod
   combat banner names defenders without portraits; the matrix never
   collapses (the sidebar is fixed); in the two-AI harness the opponent's
   avatar no longer pulses while the chair AI thinks (`thinkingSeat ===
   'ai'`) — harness-only, so nobody hunts it as a regression.
+- **The game log names pod seats by id** — `--- Turn 1: AI2's Turn ---`
+  (`services/gameEngine.js` writes the header through `engine/seats.js`'s
+  `labelFor`, which upper-cases the seat id) while the lanes,
+  scoreboard, rails, toasts, digest and chat all say the persona's name, so
+  a player reading the log beside the digest maps AI2 to its persona
+  themselves. Code-only, found by the tag's player read-through; §3 item
+  30; a 6A candidate.
 - **The tax/ward lens is still refused** (`LENS_REFUSED_SLOTS`): 5A did not
   make them lens-safe as the plan's §14.2 said it would; still unreachable
   in a pod, so carried, not live (§3 item 16).
@@ -166,13 +183,16 @@ build` clean. **Measured on the wave-5 merge `c63783f` by the integrator
 and re-measured by the launcher before the tag, not recalled**; all three
 coverage corpora diffed 0 regressions / 0 gains against the wave-4 merge.
 The driven gates on the same tree: all seven deterministic scenarios
-byte-identical in `.log`, their `.dom.html` differing in exactly two
-ADDITIVE hunks each (the speed control's root, the footer's build date);
-the two-AI drive `GAME OVER` in 30 s and 40 s with 0 stalls and 0
-refusals; the four-seat pod `GAME OVER` twice (90 s and 62 s) with all 12
-§11.4 criteria `[ok]` and the chat audit under the caps; the home-screen
-E2E to turn 2 in 9 s. **Diff per card** with `scripts/coverage-diff.mjs`
-against the JSON you saved before touching anything.
+byte-identical in `.log`, their `.dom.html` differing in exactly two hunks
+each (the speed control's root ADDED, the footer's build stamp REPLACED);
+the two-AI drive `GAME OVER` in 40 s with 0 stalls and 0 refusals (31 s
+again on the document commits above the merge; the earlier 30 s run reached
+GAME OVER clean but failed the pre-`6a1406f` driver's duel table-cap line,
+so it is not a pass); the four-seat pod `GAME OVER` twice (90 s and 62 s;
+77 s again on the document commits) with all 12 §11.4 criteria `[ok]` and
+the chat audit under the caps; the home-screen E2E to turn 2 in 9 s.
+**Diff per card** with `scripts/coverage-diff.mjs` against the JSON you
+saved before touching anything.
 
 > **The suite baseline assumes `.scryfall-cache/` is present.** It is
 > gitignored, like `deck-playtest.txt`, so on a clean checkout **15 of the
@@ -383,8 +403,9 @@ and `google-chrome-stable --headless=new --remote-debugging-port=9222
   (every seat kept and took a turn, an AI attacked an AI, a departed seat's
   zones empty within one transition, no pass count above the live count, the
   chat audit under the §10.4 caps with `--chat-audit`; `--e2e-home` clicks
-  the real home-screen controls once and asserts turn 2). About 60–90 s at
-  Table Speed instant.
+  the real home-screen controls once and asserts turn 2). About 60–100 s at
+  Table Speed instant (the recorded runs: 84, 98 and 85 s on the prelude;
+  90 and 62 s on the merge; 77 s on the tag's document commits).
 - `node scripts/coverage-diff.mjs before.json after.json` — per-card and
   per-ability regressions and gains between two `coverage-report --json`
   files; exits 1 on any regression.
