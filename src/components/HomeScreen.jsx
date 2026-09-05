@@ -252,7 +252,12 @@ export default function HomeScreen({
   // seated twice); the reason shows beside the footer until the next change.
   const [startError, setStartError] = useState('');
   // The seats the owner edited by hand since boot or the last preset — a
-  // preset never overwrites one of these without asking.
+  // preset never overwrites one of these without asking. An edit is a deck
+  // picked from the box, a persona chosen, a life or a commander changed — at
+  // the duel's two panels as much as at a pod's cards (the 0.10.0 fix pass:
+  // the duel's opponent tile and life inputs did not count, and Shuffle
+  // replaced them unasked). Your chair's AI toggle and its persona are not
+  // an edit a preset can overwrite — every preset seats around them.
   const editedRef = useRef(new Set());
   const touched = (id) => { editedRef.current.add(id); setStartError(''); };
 
@@ -916,7 +921,7 @@ export default function HomeScreen({
                     the deck you&apos;ll be playing
                   </div>
                 </div>
-                <LifeInput value={life.player} onChange={v => { setLife(prev => ({ ...prev, player: v })); }} />
+                <LifeInput value={life.player} onChange={v => { touched('player'); setLife(prev => ({ ...prev, player: v })); }} />
               </div>
 
               <DeckSlot
@@ -925,7 +930,7 @@ export default function HomeScreen({
                 accent="#38bdf8"
                 onOpenDeckBox={() => setDeckBoxSide('player')}
                 onRetry={() => resolve('player', sides.player.text)}
-                onCommanderChange={name => patch('player', { commanderName: name })}
+                onCommanderChange={name => { touched('player'); patch('player', { commanderName: name }); }}
               />
 
               <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -955,7 +960,7 @@ export default function HomeScreen({
                     the planeswalker the AI plays as
                   </div>
                 </div>
-                <LifeInput value={life.ai} onChange={v => { setLife(prev => ({ ...prev, ai: v })); }} />
+                <LifeInput value={life.ai} onChange={v => { touched('ai'); setLife(prev => ({ ...prev, ai: v })); }} />
               </div>
 
               {/* roster */}
@@ -980,7 +985,7 @@ export default function HomeScreen({
                   return (
                     <button
                       key={o.id}
-                      onClick={() => setOpponentId(o.id)}
+                      onClick={() => { touched('ai'); setOpponentId(o.id); }}
                       title={`${o.name} — ${o.tagline}`}
                       style={{
                         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px',
@@ -1059,7 +1064,7 @@ export default function HomeScreen({
                 accent={opponent.accent}
                 onOpenDeckBox={() => setDeckBoxSide('ai')}
                 onRetry={() => resolve('ai', sides.ai.text)}
-                onCommanderChange={name => patch('ai', { commanderName: name })}
+                onCommanderChange={name => { touched('ai'); patch('ai', { commanderName: name }); }}
               />
             </section>
           </div>
@@ -1089,7 +1094,7 @@ export default function HomeScreen({
                   accent={you ? '#38bdf8' : persona.accent}
                   onOpenDeckBox={() => setDeckBoxSide(id)}
                   onRetry={() => resolve(id, sides[id].text)}
-                  onCommanderChange={name => patch(id, { commanderName: name })}
+                  onCommanderChange={name => { touched(id); patch(id, { commanderName: name }); }}
                   life={life[id]}
                   onLifeChange={v => { touched(id); setLife(prev => ({ ...prev, [id]: v })); }}
                   persona={persona}
