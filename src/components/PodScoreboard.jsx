@@ -1,0 +1,195 @@
+import React from 'react';
+
+// 5A (the four-seat series, plan §10.2) — THE SCOREBOARD, one row per seat.
+//
+// At two seats this is the sidebar's slim life readout, byte for byte: the
+// two rows Tabletop has always built (`rows[0]` you, `rows[1]` the opponent)
+// with the `VS` between them — the N=2 DOM dump is this step's gate, so that
+// branch is the old JSX moved here unchanged. In a pod (`pod`) the panel is a
+// TABLE: one row per seat in turn order (accent dot glowing when active, a ▶
+// priority marker, the name, the life, the curse chip searched across every
+// OTHER seat's field), eliminated rows struck through, and under them the
+// COMMANDER-DAMAGE MATRIX (rows = defender, columns = each seat's commander
+// as a thumbnail; amber at 15, red `OUT` at 21; a departed seat's row and
+// column dropped).
+//
+// It OWNS NO STATE. `rows`, `matrix` and `prompt` are derived by Tabletop
+// during render; the only things it does back are the two clicks: a row
+// answering a "choose a player" prompt (`prompt.onPick`) and nothing else.
+//
+//   rows    — [{ id, label, color, life, active, curses: [card], hasPriority,
+//               eliminated: { turn, reason } | null, isMine }] in turn order
+//   matrix  — { columns: [{ commanderId, seat, name, imageUrl, color, short }],
+//               cells: { [defenderId]: { [commanderId]: n } } } | null
+//   prompt  — { among: [seatId], hotkeys: { [seatId]: '1' }, onPick } | null
+export default function PodScoreboard({ rows = [], pod = false, matrix = null, prompt = null }) {
+  if (!pod) {
+    return (
+      <div className="glass-panel" style={{
+        padding: '10px 18px',
+        flexShrink: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-around',
+        gap: '10px',
+        border: '1.5px solid rgba(255, 255, 255, 0.06)',
+        backgroundColor: 'rgba(12, 8, 18, 0.85)'
+      }}>
+        {rows.map((row, i) => {
+          const curses = row.curses || [];
+          return (
+          <React.Fragment key={row.id}>
+            {i === 1 && (
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#334155', fontFamily: 'Outfit' }}>VS</span>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span style={{
+                width: '9px', height: '9px', borderRadius: '50%', flexShrink: 0,
+                backgroundColor: row.color,
+                boxShadow: row.active ? `0 0 10px ${row.color}` : 'none',
+                opacity: row.active ? 1 : 0.5
+              }} />
+              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#cbd5e1', fontFamily: 'Outfit' }}>
+                {row.label}
+              </span>
+              {curses.length > 0 && (
+                <span
+                  title={curses.map(c => `${c.name} (enchanting you)`).join('\n')}
+                  style={{
+                    fontSize: '0.5rem', fontWeight: 900, color: '#e879f9',
+                    background: 'rgba(232, 121, 249, 0.12)', border: '1px solid rgba(232, 121, 249, 0.4)',
+                    padding: '1px 6px', borderRadius: '8px', textTransform: 'uppercase', letterSpacing: '0.05em',
+                    cursor: 'default'
+                  }}>
+                  ☠ Cursed{curses.length > 1 ? ` ×${curses.length}` : ''}
+                </span>
+              )}
+              <span style={{
+                fontSize: '1.55rem', fontWeight: 900, fontFamily: 'Outfit', color: row.color,
+                textShadow: `0 0 12px ${row.color}55`, minWidth: '40px', textAlign: 'center'
+              }}>
+                {row.life}
+              </span>
+            </div>
+          </React.Fragment>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const columns = (matrix?.columns || []);
+  const cells = matrix?.cells || {};
+  const liveRows = rows.filter(r => !r.eliminated);
+  const anyDamage = liveRows.some(r => columns.some(c => (cells[r.id]?.[c.commanderId] || 0) > 0));
+
+  return (
+    <div className="glass-panel" data-cm-scoreboard="pod" style={{
+      padding: '10px 14px',
+      flexShrink: 0,
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '6px',
+      border: '1.5px solid rgba(255, 255, 255, 0.06)',
+      backgroundColor: 'rgba(12, 8, 18, 0.85)'
+    }}>
+      {rows.map(row => {
+        const curses = row.curses || [];
+        const choosable = !!prompt && (prompt.among || []).includes(row.id);
+        const hotkey = choosable ? prompt.hotkeys?.[row.id] : null;
+        const out = !!row.eliminated;
+        return (
+          <div
+            key={row.id}
+            data-cm-score-row={row.id}
+            role={choosable ? 'button' : undefined}
+            onClick={choosable ? () => prompt.onPick(row.id) : undefined}
+            title={choosable
+              ? `Choose ${row.label}${hotkey ? ` (key ${hotkey})` : ''}`
+              : (out ? `Out${row.eliminated.turn != null ? ` — turn ${row.eliminated.turn}` : ''}${row.eliminated.label ? ` · ${row.eliminated.label}` : ''}` : undefined)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '8px',
+              padding: '3px 6px', borderRadius: '8px',
+              opacity: out ? 0.45 : 1,
+              textDecoration: out ? 'line-through' : 'none',
+              cursor: choosable ? 'pointer' : 'default',
+              border: choosable ? '1px solid rgba(253, 230, 138, 0.7)' : '1px solid transparent',
+              background: choosable ? 'rgba(253, 230, 138, 0.08)' : (row.active ? `${row.color}12` : 'transparent')
+            }}
+          >
+            <span style={{
+              width: '9px', height: '9px', borderRadius: '50%', flexShrink: 0,
+              backgroundColor: row.color,
+              boxShadow: row.active ? `0 0 10px ${row.color}` : 'none',
+              opacity: row.active ? 1 : 0.5
+            }} />
+            <span style={{ width: '10px', fontSize: '0.6rem', color: row.color, flexShrink: 0 }}>
+              {row.hasPriority && !out ? '▶' : ''}
+            </span>
+            <span style={{ fontSize: '0.78rem', fontWeight: 800, color: out ? '#64748b' : '#cbd5e1', fontFamily: 'Outfit', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+              {row.label}
+            </span>
+            {curses.length > 0 && !out && (
+              <span
+                title={curses.map(c => `${c.name} (enchanting ${row.isMine ? 'you' : row.label})`).join('\n')}
+                style={{
+                  fontSize: '0.5rem', fontWeight: 900, color: '#e879f9',
+                  background: 'rgba(232, 121, 249, 0.12)', border: '1px solid rgba(232, 121, 249, 0.4)',
+                  padding: '1px 6px', borderRadius: '8px', textTransform: 'uppercase', letterSpacing: '0.05em',
+                  cursor: 'default'
+                }}>
+                ☠ Cursed{curses.length > 1 ? ` ×${curses.length}` : ''}
+              </span>
+            )}
+            {choosable && (
+              <span style={{ fontSize: '0.52rem', fontWeight: 900, color: '#fde68a', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                choose{hotkey ? ` · ${hotkey}` : ''}
+              </span>
+            )}
+            <span style={{
+              fontSize: '1.25rem', fontWeight: 900, fontFamily: 'Outfit', color: out ? '#64748b' : row.color,
+              textShadow: out ? 'none' : `0 0 12px ${row.color}55`, minWidth: '36px', textAlign: 'right'
+            }}>
+              {out ? 'OUT' : row.life}
+            </span>
+          </div>
+        );
+      })}
+
+      {anyDamage && columns.length > 0 && (
+        <div data-cm-cmd-matrix="1" style={{ marginTop: '2px', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '6px' }}>
+          <div style={{ fontSize: '0.52rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px', fontFamily: 'Outfit' }}>
+            Commander damage
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: `minmax(64px, 1fr) repeat(${columns.length}, 28px)`, gap: '2px 4px', alignItems: 'center' }}>
+            <span />
+            {columns.map(col => (
+              <span key={col.commanderId} title={`${col.name || 'commander'} (${col.short})`} style={{ display: 'flex', justifyContent: 'center' }}>
+                {col.imageUrl
+                  ? <img src={col.imageUrl} alt={col.name || ''} style={{ width: '18px', height: '18px', borderRadius: '4px', objectFit: 'cover', objectPosition: 'center 20%', border: `1px solid ${col.color}88` }} />
+                  : <span style={{ width: '18px', height: '18px', borderRadius: '4px', background: `${col.color}44`, border: `1px solid ${col.color}88`, fontSize: '0.5rem', color: col.color, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900 }}>{(col.short || '?').slice(0, 1)}</span>}
+              </span>
+            ))}
+            {liveRows.map(row => (
+              <React.Fragment key={row.id}>
+                <span style={{ fontSize: '0.6rem', fontWeight: 700, color: '#94a3b8', fontFamily: 'Outfit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {row.label}
+                </span>
+                {columns.map(col => {
+                  const n = cells[row.id]?.[col.commanderId] || 0;
+                  const own = col.seat === row.id;
+                  const color = n >= 21 ? '#fb7185' : n >= 15 ? '#fbbf24' : n > 0 ? '#cbd5e1' : '#334155';
+                  return (
+                    <span key={col.commanderId} data-cm-cmd-cell={`${row.id}:${col.commanderId}`} style={{ textAlign: 'center', fontSize: '0.62rem', fontWeight: 800, color: own ? '#1f2937' : color, fontFamily: 'Outfit' }}>
+                      {own ? '·' : n >= 21 ? 'OUT' : n}
+                    </span>
+                  );
+                })}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

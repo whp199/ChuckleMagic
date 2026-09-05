@@ -1,7 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { Terminal } from 'lucide-react';
 
-export default function GameLog({ logHistory }) {
+// 5A (the four-seat series, plan §10.2) — the SEAT LABEL a log line opens
+// with, when it opens with one: `PLAYER`, `AI`, `AI2`, `AI3`. A line is
+// tinted by that label alone — the two-seat colours (cyan for PLAYER, purple
+// for AI) are what they have always been, and a pod seat's lines take its
+// persona accent from `accents` (`{ AI2: '#a855f7', … }`), so a scroll back
+// through three opponents' turns can be read by colour. The `\b` matters:
+// "AI2 casts" is AI2's line, not AI's.
+const SEAT_LABEL_RE = /^(PLAYER|AI\d*)\b/;
+
+export default function GameLog({ logHistory, accents = null }) {
   const containerRef = useRef(null);
 
   // Auto-scroll the log's own container to the newest entry. scrollTop (not
@@ -22,7 +31,7 @@ export default function GameLog({ logHistory }) {
         marginTop: '10px'
       };
     }
-    
+
     // 0.7.16 — checked BEFORE the side prefixes, because "[AI OFFLINE]" is not
     // an AI ACTION and must not be purple, and because without this it falls
     // all the way to the gray default at the bottom of this function — QUIETER
@@ -41,7 +50,15 @@ export default function GameLog({ logHistory }) {
     if (text.startsWith('PLAYER')) {
       return { color: '#38bdf8' }; // Cyan player logs
     }
-    
+
+    // 5A — a pod seat's label (AI2, AI3) takes its persona accent when the
+    // table sent one; the two-seat `AI` keeps its purple, so no two-player
+    // line changes colour.
+    const label = SEAT_LABEL_RE.exec(text)?.[1];
+    if (label && label !== 'AI' && accents?.[label]) {
+      return { color: accents[label] };
+    }
+
     if (text.startsWith('AI')) {
       return { color: '#c084fc' }; // Purple AI logs
     }

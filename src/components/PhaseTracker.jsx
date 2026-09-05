@@ -11,9 +11,33 @@ import { RIBBON_GROUPS, groupOf, labelOf, isCombatStep } from '../engine/phases'
 // presents the same model.
 const PHASES = RIBBON_GROUPS;
 
+// 5A (plan §10.7) — the three table speeds, slowest first, as the control
+// offers them. The labels are the words the plan uses; the values are what
+// `services/pacing.js` reads.
+// Short labels, because the ribbon is already the widest strip on the screen
+// and this control sits beside HOLD on every game: `1×` normal, `3×` brisk
+// (a third of the wait), `⚡` instant. The titles say the words.
+const SPEED_LABELS = { normal: '1×', brisk: '3×', instant: '⚡' };
+const SPEED_TITLES = {
+  normal: 'Table speed: normal — every AI transition at the pace a two-player game has always had.',
+  brisk: 'Table speed: brisk — about a third of the wait between AI transitions (a round of three AI turns in 20–30 s).',
+  instant: 'Table speed: instant — no waiting between AI transitions at all. The headless drivers run here.'
+};
+
 // Arena-style phase ribbon: compact horizontal step strip with a glowing
 // current step, click-a-future-step to auto-pass to it, and a skip-to-end
 // shortcut. Accent tints follow whoever holds the turn.
+//
+// 5A (plan §10.2) — the ribbon serves a pod: `opponent` is the ACTIVE seat's
+// persona (Tabletop passes the record behind whichever AI seat holds the
+// turn; at two seats that is the one opponent, as before), `passOrder` is the
+// PASS-ORDER strip (one dot per live seat from the active seat, filled as each
+// passes in succession — CR 117.4 made visible — the priority holder ringed,
+// a thinking dot pulsing), `thinkingLine` the sentence under it, and
+// `tableSpeed`/`onTableSpeed` the TABLE SPEED control beside HOLD. The strip
+// and the sentence render only when the caller sends them (a pod); the speed
+// control renders for every game — it is the one new root a two-seat table
+// gains from this step, by design.
 export default function PhaseTracker({
   currentPhase,
   activePlayer,
@@ -38,9 +62,18 @@ export default function PhaseTracker({
   // 0.6.2 — conceding. It lived at the bottom of the settings pop-out, three
   // clicks deep, which is the wrong place for the one control a player reaches
   // for when they have decided the game is over.
-  onScoop
+  onScoop,
+  // 5A — see the header.
+  passOrder = null,
+  thinkingLine = null,
+  tableSpeed = null,
+  onTableSpeed = null,
+  speeds = ['normal', 'brisk', 'instant']
 }) {
-  const isAI = activePlayer === 'ai';
+  // 5A — "the AI's turn" is any seat but the camera's: at two seats that is
+  // exactly `activePlayer === 'ai'`, as it was; in a pod `ai2`/`ai3` used to
+  // fall through to "Your Turn".
+  const isAI = activePlayer !== 'player';
   const currentGroup = groupOf(currentPhase);
   const currentIndex = PHASES.findIndex(p => p.key === currentGroup);
 
@@ -61,6 +94,7 @@ export default function PhaseTracker({
 
   const canControl = !isAI; // player only steers their own turn
   const atEnd = currentPhase === 'end';
+  const showPassOrder = Array.isArray(passOrder) && passOrder.length > 2;
 
   return (
     <div className="glass-panel" style={{
@@ -94,6 +128,34 @@ export default function PhaseTracker({
           <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
             Turn {turnNumber}
           </span>
+          {/* 5A — the PASS-ORDER strip (§10.2): who has passed, who holds
+              priority, who is thinking. Under the turn counter, where it
+              takes no room from the ribbon. Pod-only: at two seats the answer
+              is always "the other one" and the strip would be two dots. */}
+          {showPassOrder && (
+            <div data-cm-pass-order="1" style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '4px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {passOrder.map(seat => (
+                  <span
+                    key={seat.id}
+                    data-cm-pass-seat={seat.id}
+                    title={`${seat.short}${seat.eliminated ? ' — out' : seat.hasPriority ? ' — holds priority' : seat.passed ? ' — passed' : seat.thinking ? ' — thinking' : ''}`}
+                    className={`pass-order-dot${seat.passed ? ' is-passed' : ''}${seat.hasPriority ? ' is-holder' : ''}${seat.thinking ? ' is-thinking' : ''}${seat.eliminated ? ' is-out' : ''}`}
+                    style={{ '--dot-accent': seat.accent }}
+                  >
+                    {seat.portraitUrl
+                      ? <img src={seat.portraitUrl} alt="" aria-hidden="true" />
+                      : <span>{(seat.short || '?').slice(0, 1)}</span>}
+                  </span>
+                ))}
+              </div>
+              {thinkingLine && (
+                <span data-cm-thinking-line="1" style={{ fontSize: '0.56rem', fontWeight: 700, color: '#94a3b8', fontStyle: 'italic', whiteSpace: 'nowrap', maxWidth: '190px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {thinkingLine}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -130,6 +192,38 @@ export default function PhaseTracker({
 
       {/* Turn controls */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {/* 5A — TABLE SPEED (§10.7). Three speeds, one setting, every AI
+            delay in the game reads it; a transition between two AI seats in a
+            pod already runs brisk on its own (pacing.js), so this is the
+            human's own pace — normal by default, as it has always been. */}
+        {onTableSpeed && (
+          <div data-cm-speed={tableSpeed || 'normal'} title="Table speed — how long the table waits between AI transitions." style={{
+            display: 'flex', alignItems: 'center', gap: '2px', padding: '2px',
+            borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)'
+          }}>
+            {speeds.map(speed => {
+              const on = (tableSpeed || 'normal') === speed;
+              return (
+                <button
+                  key={speed}
+                  type="button"
+                  data-cm-speed-option={speed}
+                  onClick={() => onTableSpeed(speed)}
+                  title={SPEED_TITLES[speed] || speed}
+                  style={{
+                    padding: '4px 7px', fontSize: '0.6rem', fontWeight: 800, fontFamily: 'Outfit',
+                    borderRadius: '6px', cursor: 'pointer', letterSpacing: '0.03em', textTransform: 'uppercase',
+                    background: on ? 'rgba(167, 139, 250, 0.22)' : 'transparent',
+                    border: on ? '1px solid rgba(167, 139, 250, 0.55)' : '1px solid transparent',
+                    color: on ? '#c4b5fd' : '#64748b'
+                  }}
+                >
+                  {SPEED_LABELS[speed] || speed}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {onScoop && (
           <button
             onClick={onScoop}

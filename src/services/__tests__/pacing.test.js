@@ -23,7 +23,8 @@ import {
   DELAYS, TRANSITION_KINDS, INSTANT_MS, BRISK_FACTOR, SPEEDS,
   normalizeSpeed, speedFor, delayFor, seatCountOf
 } from '../pacing';
-import { TABLE_DELAYS, delayForSpeed, tableSpeedOf } from '../tableSeats';
+// 5A — the shim these pins used to read is deleted; see the last describe.
+import * as tableSeats from '../tableSeats';
 
 describe("4C — 'normal' is today's game, to the millisecond", () => {
   it('the eight numbers §10.7 measured are the eight numbers in the table', () => {
@@ -180,22 +181,20 @@ describe('4C — whom the transition involves decides the speed', () => {
   });
 });
 
-describe('4C — 3A\'s shim still speaks for Tabletop, now over this table', () => {
-  it('tableSeats re-exports exactly the TRANSITION kinds, at the same numbers', () => {
-    expect(Object.keys(TABLE_DELAYS).sort()).toEqual([...TRANSITION_KINDS].sort());
-    for (const kind of TRANSITION_KINDS) expect(TABLE_DELAYS[kind], kind).toBe(DELAYS[kind]);
-    // `chatReply` is a pacing kind but not a transition Tabletop arms, and the
-    // source pin asserts every key of TABLE_DELAYS appears in the component.
-    expect(TABLE_DELAYS.chatReply).toBeUndefined();
-  });
-
-  it('the shim keeps its two speeds and never speeds a transition up on its own', () => {
-    expect(tableSpeedOf('brisk')).toBe('normal');         // until 5A ships the control
-    for (const [kind, ms] of Object.entries(TABLE_DELAYS)) {
-      expect(delayForSpeed(kind, 'normal'), kind).toBe(ms);
-      expect(delayForSpeed(kind, 'brisk'), kind).toBe(ms);
-      expect(delayForSpeed(kind, 'instant'), kind).toBe(INSTANT_MS);
+describe('5A — 3A\'s shim is gone; Tabletop reads this table directly', () => {
+  // 5A — changed on purpose. 4C pinned that tableSeats.js re-exported the
+  // TRANSITION kinds at the same numbers and mapped 'brisk' to 'normal'
+  // "until 5A ships the control". The control shipped, Tabletop calls
+  // `delayFor(kind, { speed, involvesHuman, liveSeats })` per transition, and
+  // the shim was deleted rather than left as a second copy of the numbers.
+  it('tableSeats no longer exports the two-speed view', () => {
+    for (const name of ['TABLE_DELAYS', 'TABLE_SPEEDS', 'tableSpeedOf', 'delayForSpeed', 'INSTANT_MS']) {
+      expect(tableSeats[name], name).toBeUndefined();
     }
-    expect(delayForSpeed('noSuchKind', 'normal')).toBe(DELAYS.step);
+  });
+  it("'brisk' is honoured by the table itself now, at every size", () => {
+    for (const kind of TRANSITION_KINDS) {
+      expect(delayFor(kind, { speed: 'brisk', involvesHuman: true, liveSeats: 2 }), kind).toBe(Math.round(DELAYS[kind] * BRISK_FACTOR));
+    }
   });
 });

@@ -12,8 +12,9 @@
 // ref, a timer or the DOM; the component passes in what it knows.
 //
 // Imports the engine's vocabulary (seats, the transposition, the stored
-// defender, the step names, the one list of request slots) and — since 4C —
-// the pacing table it used to carry itself (`services/pacing.js`, pure).
+// defender, the step names, the one list of request slots). The pacing table
+// it carried as a shim until 5A is `services/pacing.js` (pure) and is read
+// by Tabletop directly.
 
 import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zoneKey, isSeatId } from '../engine/seats';
 import { swapSeats, swapLogLine } from '../engine/mirror';
@@ -21,39 +22,19 @@ import { attackersAimedAt } from '../engine/attackers';
 import { normalizeStep } from '../engine/phases';
 import { isBudgetedSpellStop, spellStopSpentOn } from '../engine/stops';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
-import { DELAYS, TRANSITION_KINDS, delayFor } from './pacing';
 
-// ─── Pacing — the shim over services/pacing.js (§10.7, §0.4 P1) ─────────────
+// ─── Pacing (§10.7, §0.4 P1) ─────────────────────────────────────────────
 //
-// 3A shipped the numbers here as a stand-in; 4C moved them to their own pure
-// module (`services/pacing.js`), which is the real table: three speeds, the
-// `involvesHuman` rule, and `INSTANT_MS` with the measurement that justifies
-// it. What is left here is the TWO-SPEED VIEW Tabletop reads today — its
-// `delayFor(kind)` shim reads `localStorage.table_speed` and knows nothing
-// about who a transition involves — so the component keeps compiling and its
-// source pin keeps checking exactly the kinds it arms. 5A deletes this block
-// and calls `pacing.delayFor(kind, { speed, involvesHuman, liveSeats })`
-// per transition.
-//
-// `TABLE_DELAYS` is deliberately the TRANSITION kinds only: `chatReply` is in
-// the pacing table but is not a transition Tabletop arms a timer for (5A's
-// table-talk panel is its first caller), and the source pin asserts that every
-// kind in this object appears in Tabletop.jsx.
-export { INSTANT_MS } from './pacing';
-export const TABLE_DELAYS = Object.freeze(
-  Object.fromEntries(TRANSITION_KINDS.map(kind => [kind, DELAYS[kind]]))
-);
-/** The speeds THIS shim understands; the third ('brisk') arrives with 5A's control. */
-export const TABLE_SPEEDS = Object.freeze(['normal', 'instant']);
-/** The stored `table_speed` normalised: anything but 'instant' is 'normal' until 5A. */
-export const tableSpeedOf = (stored) => (stored === 'instant' ? 'instant' : 'normal');
-/**
- * The delay for one kind of transition at one speed. `involvesHuman: true` —
- * the shim cannot tell, and the human's chosen speed is the conservative
- * answer: no transition silently speeds up before 5A computes the flag.
- */
-export const delayForSpeed = (kind, speed) =>
-  delayFor(kind, { speed: tableSpeedOf(speed), involvesHuman: true });
+// 3A shipped the delay numbers here as a stand-in; 4C moved them to their own
+// pure module (`services/pacing.js`: three speeds, the `involvesHuman` rule,
+// and `INSTANT_MS` with the measurement that justifies it); 5A deleted the
+// two-speed shim that used to sit here (`TABLE_DELAYS` / `TABLE_SPEEDS` /
+// `tableSpeedOf` / `delayForSpeed`) once Tabletop called
+// `pacing.delayFor(kind, { speed, involvesHuman, liveSeats })` per transition
+// itself. Nothing about pacing lives in this file any more — a reader who
+// wants a number goes to pacing.js, and the source pin in
+// `__tests__/tabletop-seats-source.test.js` reads `DELAYS`/`TRANSITION_KINDS`
+// from there.
 
 // ─── The one list of request slots (§0.4 M15, M20) ─────────────────────────
 

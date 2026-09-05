@@ -10,12 +10,17 @@ const QUICK_TOKENS = [
   { name: 'Soldier', power: 1, toughness: 1, rulesText: '1/1 white Soldier creature token.' }
 ];
 
+// 5A (the four-seat series) — the side picker at a two-seat table, exactly as
+// it was. A pod passes `sides` — one entry per seat, labelled by persona
+// (`For Liliana`) — and the buttons are that list instead.
+const DEFAULT_SIDES = [{ id: 'player', label: 'For You' }, { id: 'ai', label: 'For the AI' }];
+
 /**
  * Manual token creation — the tabletop escape hatch for any token the engine
  * doesn't create automatically. Removal is the card's normal Destroy button
  * (tokens cease to exist when they leave the battlefield).
  */
-export default function TokenCreatorModal({ onCreate, onClose }) {
+export default function TokenCreatorModal({ onCreate, onClose, sides = DEFAULT_SIDES }) {
   const [name, setName] = useState('Elf Warrior');
   const [power, setPower] = useState(1);
   const [toughness, setToughness] = useState(1);
@@ -120,7 +125,7 @@ export default function TokenCreatorModal({ onCreate, onClose }) {
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: '6px' }}>
-            {[['player', 'For You'], ['ai', 'For the AI']].map(([value, label]) => (
+            {sides.map(({ id: value, label }) => (
               <button
                 key={value}
                 onClick={() => setSide(value)}

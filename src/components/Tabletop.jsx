@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
 import PhaseTracker from './PhaseTracker';
-import AiChatPanel from './AiChatPanel';
+import TableTalkPanel from './TableTalkPanel';
+import PodScoreboard from './PodScoreboard';
 import GameLog from './GameLog';
 import { initializeGame, initializeGameFromSeats, progressPhase, moveCardBetweenZones, createEmptyManaPool, shuffle, generateInstanceId } from '../services/gameEngine';
 import {
@@ -40,7 +41,7 @@ import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '..
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
 import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
-import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent, findPermanentNamed } from '../engine/seats';
+import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, nextSeatAfter, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent, findPermanentNamed } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
 // 4A (§0.4 M20) — `dropRequestsFor` is how the ONE closer drops the
@@ -64,7 +65,7 @@ import { viewFor, fromView, swapLogLine } from '../engine/mirror';
 // window and its rule-11 guards, the blocks window, the mulligan order, the
 // auto-answer's addressee), pinned on applied state by their own tests.
 import {
-  tableSpeedOf, delayForSpeed, hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
+  hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, classicBlockerSeat, recordBlocksDeclared,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
   tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue, runOwnsQueued,
@@ -73,7 +74,15 @@ import {
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, canAttackSeat, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
 import { passPriority, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
-import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES } from '../engine/stops';
+import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, SPELL_CAP_UNLIMITED } from '../engine/stops';
+// 5A (plan §10.7) — the pacing table itself: every fixed AI delay in this
+// file is `delayFor(kind, involvesHuman)` below, which reads the human's
+// chosen Table Speed and the live seat count and asks `pacing.delayFor`.
+import { delayFor as pacedDelay, normalizeSpeed, SPEEDS } from '../services/pacing';
+// 5A (plan §10.4) — one table, four voices: the addressee resolver, the
+// per-turn caps and the cooldown, the witness rule for taunts, the reply
+// delay. Pure; this file holds the transcripts and the timers.
+import { talkAllowance, noteTalkLine, emptyTalkRecord, resolveAddressee, witnessFor, replyDelay, TABLE_LINE_CAP, REPLY_COOLDOWN_MS } from '../services/tableTalk';
 import { record, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog, snapshot as debugSnapshot } from '../services/debugLog';
 import { saveMatch, clearMatch } from '../services/matchPersistence';
 import { loadScenario, toScenario } from '../services/scenario';
@@ -94,7 +103,7 @@ import AttackLines from './AttackLines';
 import CardPreview from './CardPreview';
 import { toast } from './Toast';
 import { VERSION_LABEL } from '../services/appInfo';
-import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt } from '../services/gemini';
+import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt, seatShortOf } from '../services/gemini';
 import { getAiConfig, enableSessionPracticeMode, clearSessionProvider, isSessionPracticeMode } from '../services/aiConfig';
 import { failureLogLine, describeAiFailure, resetAiHealth } from '../services/aiHealth';
 import { Eye, Flame, Sparkles, Swords, Shield, Scale, RotateCcw } from 'lucide-react';
@@ -111,17 +120,65 @@ import ScenarioPanel from './ScenarioPanel';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 
 // Four-seat series, step 3A (plan §10.7, §0.4 P1) — every fixed AI delay in
-// this file reads through `delayFor(kind)`. The table, the 'instant' value
-// and the reasons are in services/tableSeats.js (`TABLE_DELAYS`: today's
-// constants at 'normal'); this shim only reads the stored Table Speed
-// (`localStorage.table_speed` — the headless drivers set 'instant'). 5A
-// replaces it with the pacing table's policy. A fixed sleep added elsewhere
-// in this file is a bug (rule 12) — the source pin in
+// this file reads through `delayFor(kind, involvesHuman)`, defined inside the
+// component (it reads the Table Speed the human chose and the live seat
+// count). 5A replaced 3A's two-speed shim with the pacing table's own policy:
+// a transition that INVOLVES the human runs at the chosen speed; one strictly
+// between two AI seats runs 'brisk' in a pod (`pacing.speedFor`), and at two
+// seats keeps today's numbers. A fixed sleep added elsewhere in this file is a
+// bug (rule 12) — the source pin in
 // services/__tests__/tabletop-seats-source.test.js says so.
-const tableSpeed = () => {
-  try { return tableSpeedOf(localStorage.getItem('table_speed')); } catch { return 'normal'; }
+//
+// `transitionInvolvesHuman(state)` is the one answer to "is the human in this
+// transition?" for the kinds that cannot say more precisely themselves: the
+// human is the active seat, holds priority, has a response window it can use
+// (`canRespond`), is attacked by a declared attacker, or is the target of the
+// object on top of the stack. The combat timers ask `blockWindowOf`'s own
+// `humanInvolved` instead, and the mulligan asks whether a human sits at the
+// table at all. A state with no human (every headless drive) never involves
+// one, which is what lets a four-AI pod run brisk end to end.
+const transitionInvolvesHuman = (state) => {
+  if (!state) return true;
+  const human = humanSeat(state);
+  if (!human) return false;
+  if (state.activePlayer === human || state.priorityPlayer === human) return true;
+  if (attackersAimedAt(state, human).length > 0) return true;
+  // Fix round 1 (verifier 2, problem 20a) — the fallback guards BOTH reads:
+  // `(state.stack || [])[state.stack.length - 1]` threw on a state with no
+  // `stack` (unreachable from `initializeGame`/`loadScenario`, which always
+  // write `stack: []`, but an effect that throws is an ErrorBoundary).
+  const stack = state.stack || [];
+  const top = stack[stack.length - 1];
+  if (top && (top.targetSide === human || top.targetPlayer === human)) return true;
+  if (top && top.targetCardId && (state[zoneKey(human, 'Battlefield')] || []).some(c => c.instanceId === top.targetCardId)) return true;
+  try { return canRespond(state, human); } catch { return true; }
 };
-const delayFor = (kind) => delayForSpeed(kind, tableSpeed());
+
+// 5A (plan §10.4 item 6, §11.4) — the dev chat audit: how many lines each seat
+// posted per turn, by kind, and the reply chain, so a driver (5B's
+// `--chat-audit`) or a person at the console can assert the §10.4 caps:
+// at most ONE unprompted reply per seat per turn, at most TABLE_LINE_CAP
+// reactive lines per turn table-wide. `turns[turn][seat]` is the count the
+// plan names; `kinds` and `chain` are the detail behind it. Installed on
+// `window.__chuckle.chatAudit` (DEV only) as the SAME object, mutated in
+// place, so a reader always sees the live record.
+const emptyChatAudit = () => ({
+  caps: { perSeatReplies: 1, tableReactive: TABLE_LINE_CAP, cooldownMs: REPLY_COOLDOWN_MS },
+  turns: {},        // { [turn]: { [seat]: count } }
+  kinds: {},        // { [turn]: { [seat]: { play, reply, taunt, greeting, parting, human } } }
+  reactive: {},     // { [turn]: n } — replies + taunts, the lines the table cap governs
+  chain: [],        // [{ turn, seat, kind, to, text, at }]
+  refused: []       // [{ turn, seat, reason, at }] — a reply the caps or the cooldown refused
+});
+
+// 5A — the chair the camera sits at, and a transcript entry's ROLE for it:
+// the human's side of the panel (`'player'`) for that chair, `'ai'` for every
+// other seat. Named once so neither is a bare two-seat collapse at a call
+// site (the seat-ternary tripwire, 0A).
+const CAMERA_SEAT = 'player';
+const isCameraSeat = (seat) => seat === CAMERA_SEAT;
+const CHAT_ROLES = Object.freeze({ [CAMERA_SEAT]: 'player' });
+const chatRoleOf = (seat) => CHAT_ROLES[seat] || 'ai';
 
 // 3A — the possessive in "PLAYER looks at the top N card(s) of … library":
 // the human's own, the one opponent's as before, a pod seat's by its label.
@@ -157,6 +214,11 @@ const GHOST_ZONE_CHROME = {
 // SeatLane.jsx says what each one does; the assignment just before the JSX
 // says which handler answers to which name.
 const LANE_HANDLER_NAMES = [
+  // 5A — the pod lanes' focus: hover previews, click focuses, the pin pins;
+  // and the "choose a player" answer the keyboard effect reaches through
+  // the ref (fix round 1, problem 20b: every name the assignment carries is
+  // in this list, so the bag and the ref never disagree).
+  'focusSeat', 'pinSeat', 'hoverSeat', 'choosePlayer',
   'hover', 'targetSelected', 'blockTargetSelected', 'battlefieldCardAction',
   'tapToggle', 'addCounter', 'removeCounter', 'moveToZone', 'activateAbility',
   'beginCardDrag', 'setFannedHost', 'setFannedStack', 'openZoneBrowser',
@@ -164,6 +226,41 @@ const LANE_HANDLER_NAMES = [
   'libraryTool', 'castCommander', 'recoverCommander', 'untapAll', 'exitGame',
   'acceptPracticeFallback', 'dismissPracticeOffer'
 ];
+
+// 5A fix round 2 (verifier problem 8) — WHAT A LANE'S MEMO COMPARES. Every
+// object-valued prop `laneProps` hands a pod lane must keep its identity
+// while the state it is derived from does, or `React.memo(SeatLane)` meets a
+// freshly built array or object on every commit and skips nothing (measured:
+// four lanes × every commit of a ten-turn pod, the departed seat's 44px rail
+// included). The three derived props that were rebuilt per render — the
+// commander-damage popover rows, the "out" rail's view and the choose-player
+// prompt — are built ONCE per state object here, keyed by the state itself:
+// every input they read is the state (the seats, the commander-damage row,
+// the departure record, the parked request), so a state identity is exactly
+// the cache key they need, and a state that is no longer referenced takes
+// its entry with it. The prompt's `onPick` goes through the stable handler
+// bag for the same reason: a fresh closure per render is a fresh prop.
+// Below the early return, so no hook; the plan's own shape for this is the
+// state-keyed WeakMap `computeStatics` uses (§10.6 item 3).
+const laneViewCache = new WeakMap();
+const laneViewsFor = (state) => {
+  let views = laneViewCache.get(state);
+  if (!views) {
+    views = { cmdRows: new Map(), eliminated: new Map(), prompt: new Map() };
+    laneViewCache.set(state, views);
+  }
+  return views;
+};
+const cachedView = (map, key, build) => {
+  if (map.has(key)) return map.get(key);
+  const value = build();
+  map.set(key, value);
+  return value;
+};
+// The empty slices a lane falls back to when a seat's zone is absent, ONE
+// instance each: a `|| []` written inline is a new array per render.
+const EMPTY_LIST = Object.freeze([]);
+const EMPTY_COMMAND_ZONE = Object.freeze({ inZone: false, commander: null, taxCount: 0 });
 
 // Four-seat series, step 4A (plan §7, §0.4 M20) — THE ONE LIST of this
 // component's own prompts, the half of "is a decision in flight?" that does
@@ -327,7 +424,48 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const [isAiExecuting, setIsAiExecuting] = useState(false);
   // Two-way chat (0.2.2 Q6): { role: 'player'|'ai', text } history, flavor only
   const [chatHistory, setChatHistory] = useState([]);
-  const [isChatThinking, setIsChatThinking] = useState(false);
+  // 5A (§10.4) — the seats composing a message right now, so a pod's panel
+  // can say WHO is typing; `isChatThinking` is the two-seat panel's one bit.
+  const [typingSeats, setTypingSeats] = useState([]);
+  const isChatThinking = typingSeats.length > 0;
+  const setTyping = (seat, on) => setTypingSeats(prev => (on
+    ? (prev.includes(seat) ? prev : [...prev, seat])
+    : prev.filter(s => s !== seat)));
+  // 5A — per-persona mutes (the header portraits) beside the table-wide one;
+  // and the address chip (`'table'` or a seat id) the human's message carries.
+  const [mutedSeats, setMutedSeats] = useState([]);
+  const mutedSeatsRef = useRef(mutedSeats);
+  useEffect(() => { mutedSeatsRef.current = mutedSeats; }, [mutedSeats]);
+  const [chatAddress, setChatAddress] = useState('table');
+  // 5A (§10.7) — TABLE SPEED: the human's chosen pace, read by every
+  // `delayFor` below through the ref (timers and async runs never see a
+  // stale closure). Stored under the key the headless drivers set.
+  const [tableSpeed, setTableSpeedState] = useState(() => {
+    try { return normalizeSpeed(localStorage.getItem('table_speed')); } catch { return 'normal'; }
+  });
+  const tableSpeedRef = useRef(tableSpeed);
+  useEffect(() => { tableSpeedRef.current = tableSpeed; }, [tableSpeed]);
+  const setTableSpeed = (speed) => {
+    const next = normalizeSpeed(speed);
+    setTableSpeedState(next);
+    try { localStorage.setItem('table_speed', next); } catch { /* full */ }
+  };
+  // 5A (§10.1) — the focused opponent lane: the pin wins, then a hover
+  // preview, then the game's own answer (computed at render); the last
+  // computed focus is remembered so the row does not jump between questions.
+  const [focusPin, setFocusPin] = useState(null);
+  const [focusHover, setFocusHover] = useState(null);
+  const lastFocusRef = useRef(null);
+  // 5A (§10.2) — WHICH AI seat is deciding or executing, for the per-seat
+  // thinking dot; the two booleans below say THAT one is.
+  const [thinkingSeat, setThinkingSeat] = useState(null);
+  // 5A (§10.1) — the board column's width, for the rail collapse below 1280px.
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1600));
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   // Event taunts (0.2.2 Q6): at most one per turn cycle, toggleable in settings
   // 0.7.4 T5 — persisted (the sandbox_mode precedent: '!== false' keeps the
   // default ON), and mirrored into a ref so the async continuations that
@@ -686,7 +824,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // today's `gameOver` plus `standings` and the unchanged log line; in a pod
   // with two or more other seats live the seat leaves and the table plays on.
   const handleScoop = () => {
-    if (!window.confirm(`Scoop — concede this game to ${opponent.short}?`)) return;
+    // 5A — in a pod you concede to the table and the game goes on without you.
+    const podScoop = !!gameState && liveSeats(gameState).length > 2;
+    if (!window.confirm(podScoop
+      ? 'Scoop — concede and leave the table? The game goes on without you.'
+      : `Scoop — concede this game to ${opponent.short}?`)) return;
     setGameState(prev => (prev.gameOver ? prev : concedeSeat(prev, 'player', { tokensData })));
   };
 
@@ -1274,7 +1416,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 3A — `llmCallsByTurn` / `llmCallsBySeat`: model calls, counted at the
     // call sites (`noteLlmCall`); the practice actor is free.
     const perf = window.__chuckle?.perf || { rendersByLane: {}, lastCommitMs: 0, llmCallsByTurn: {}, llmCallsByKind: {}, llmCallsBySeat: {} };
-    window.__chuckle = { ...(window.__chuckle || {}), do: delegate, debug, perf };
+    // 5A (§10.4) — the chat audit, the SAME object the component mutates.
+    window.__chuckle = { ...(window.__chuckle || {}), do: delegate, debug, perf, chatAudit: chatAuditRef.current };
   }, []);
 
   // `__chuckle.perf.lastCommitMs`: the wall time from the start of this
@@ -1286,6 +1429,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const root = (window.__chuckle = window.__chuckle || {});
     if (!root.perf) root.perf = { rendersByLane: {}, lastCommitMs: 0 };
     root.perf.lastCommitMs = Math.round((performance.now() - renderStartedAt) * 100) / 100;
+    // 5A fix round 2 (problem 8) — the commits themselves, so a lane's skip
+    // rate is a subtraction (`commits - rendersByLane[seat]`) rather than an
+    // inference from four equal counts.
+    root.perf.commits = (root.perf.commits || 0) + 1;
   });
 
   // 0.9.0 W1 1G — the SeatLane handler bag: built once (see LANE_HANDLER_NAMES),
@@ -1388,6 +1535,33 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // seats get their keys lazily (§0.4 M13). The reply latch likewise.
   const seatChatRef = useRef({ player: [], ai: [] });
   const lastTableTalkTurnRef = useRef({ player: -1, ai: -1 });
+  // 5A (§10.4) — the table-wide caps' record (`talkAllowance`), the dev
+  // audit, the seat whose play or attack was most recent (the `@Table`
+  // fallback and the "hurt" rung), and the seat the last play HURT.
+  const talkRecordRef = useRef(emptyTalkRecord());
+  const greetingTimersRef = useRef([]);
+  const chatAuditRef = useRef(emptyChatAudit());
+  const lastPlaySeatRef = useRef(null);
+  const hurtSeatRef = useRef({ turn: -1, seat: null });
+  // 5A (§0.4 P3) — the entry ordinal at the moment the human last held
+  // priority: a permanent that entered after it is "new" to the human.
+  const humanPriorityOrdinalRef = useRef(null);
+  // 5A (§10.7) — EVERY fixed AI delay in this file. `involvesHuman` is decided
+  // at the call site (the header of this file says how); the human's chosen
+  // speed and the table's size are read here, at fire time.
+  // Fix round 2 (verifier problem 2) — the size is the table AS SEATED, the
+  // same rule the conversation keys on (`isPodTable`, §13.3 rule 11): a
+  // four-seat pod worn down to two live seats is still a pod, and its
+  // AI-to-AI transitions keep the pod default 'brisk' rather than falling to
+  // the human's 'normal' the moment the third seat leaves. The option is
+  // named for the live count (pacing.js) because at a table that never
+  // shrinks the two are the same number; a duel (seated two) is unchanged.
+  const delayFor = (kind, involvesHuman = true) => pacedDelay(kind, {
+    speed: tableSpeedRef.current,
+    involvesHuman,
+    liveSeats: seatsOf(gameStateRef.current || gameState).length
+  });
+  const humanAtTable = (s = gameStateRef.current || gameState) => !!humanSeat(s);
   const liveFor = (seat) => viewFor(gameStateRef.current || gameState, seat);
   const promptViewOf = (view, seat) => (seat === 'ai' || !view
     ? view
@@ -1401,12 +1575,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Wave-4 fix pass (architecture rule 11) — the state-taking form, so a
   // handler naming a seat from INSIDE a `setGameState` updater reads `prev`
   // rather than `gameStateRef.current`, which lags a `setGameState` made in
-  // the same tick. `seatShort` is the render/handler-scope convenience.
+  // the same tick. 5A — every RENDER-time read takes the rendered state too
+  // (the ref lags a commit, so the first render after a scenario load named
+  // a pod seat by the previous board); the ref-reading convenience is gone.
   const seatShortIn = (state, seat) => (seatIsHuman(state, seat)
     ? 'you' : getOpponent(seatPersonaId(state, seat) || aiPersonality).short);
-  const seatShort = (seat) => seatShortIn(gameStateRef.current || gameState, seat);
-  const seatPossessive = (seat) => (seatIsHuman(gameStateRef.current || gameState, seat)
-    ? 'Your' : `${getOpponent(personaFor(seat)).short}'s`);
+  const seatPossessiveIn = (state, seat) => (seatIsHuman(state, seat)
+    ? 'Your' : `${getOpponent(seatPersonaId(state, seat) || aiPersonality).short}'s`);
   // The write: the updater runs on the seat's view and the result is
   // transposed back, its new log lines relabelled (`chairUpdate`, chair 'ai').
   const setSeatState = (seat, updater) => {
@@ -1480,18 +1655,58 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // The opponent opens the table talk in character — the only place
       // anything they say appears now that the strategist panel is gone.
       if (tauntsEnabledRef.current) {
-        const lines = [{ role: 'ai', text: getOpponent(setupData.opponentId).greeting }];
-        // 0.8.0 S4 — an AI in the player's seat greets too, in its own voice.
-        // 3A — and so does every other AI seat of a pod, in turn order after
-        // the host `ai` seat (whose line is today's first line). The 1.2 s
-        // spacing and the parting line are 5A's (§10.4).
-        seatsOf(initial).filter(seat => seat !== 'ai' && seatIsAi(initial, seat)).forEach(seat => {
-          const p = getOpponent(seatPersonaId(initial, seat) || setupData.opponentId);
-          lines.push({ role: seat === 'player' ? 'player' : 'ai', speaker: p.short, text: p.greeting });
-        });
-        setChatHistory(lines);
+        if (setupData.pod) {
+          // 5A (§10.4 item 5) — a POD greets in TURN ORDER, one chat beat
+          // apart (the `chatReply` beat: 1.5 s at 'normal', brisk ×0.35,
+          // exactly 0 at 'instant' — the one kind with no measured floor).
+          // Each line is posted once even under StrictMode's double mount:
+          // the first replaces, the rest append only if absent, and the
+          // timers are cleared by the cleanup below.
+          //
+          // Fix round 1 (verifier 1, problem 3) — and the AUDIT is reset
+          // and deduped the same way. It used to be appended to
+          // unconditionally while `setChatHistory` deduped, so StrictMode's
+          // second run recorded every greeting twice (eight entries for four
+          // seats, `turns['1']` reading 5/6/5/5) and any cap assertion built
+          // on turn 1 was wrong. A new table is a new audit — reset IN PLACE
+          // (`window.__chuckle.chatAudit` is the same object) — and a
+          // greeting already in the chain is not recorded again.
+          const order = seatsOf(initial).filter(seat => seatIsAi(initial, seat));
+          const gap = pacedDelay('chatReply', { speed: tableSpeedRef.current, involvesHuman: true, liveSeats: order.length });
+          Object.assign(chatAuditRef.current, emptyChatAudit());
+          const post = (seat) => {
+            const p = getOpponent(seatPersonaId(initial, seat) || setupData.opponentId);
+            const entry = { seat, role: chatRoleOf(seat), speaker: p.short, to: null, turn: 1, kind: 'greeting', text: p.greeting };
+            setChatHistory(prev => (prev.some(m => m.kind === 'greeting' && m.seat === seat) ? prev : [...prev, entry]));
+            const audit = chatAuditRef.current;
+            if (audit.chain.some(e => e.kind === 'greeting' && e.seat === seat)) return;
+            audit.turns['1'] = { ...(audit.turns['1'] || {}), [seat]: ((audit.turns['1'] || {})[seat] || 0) + 1 };
+            const kinds = audit.kinds['1'] = audit.kinds['1'] || {};
+            kinds[seat] = { ...(kinds[seat] || {}), greeting: ((kinds[seat] || {}).greeting || 0) + 1 };
+            audit.chain.push({ turn: 1, seat, kind: 'greeting', to: null, text: p.greeting.slice(0, 120), at: Date.now() });
+          };
+          setChatHistory([]);
+          order.forEach((seat, i) => {
+            if (i === 0 || gap <= 0) post(seat);
+            else greetingTimersRef.current.push(setTimeout(() => post(seat), gap * i));
+          });
+        } else {
+          const lines = [{ role: 'ai', text: getOpponent(setupData.opponentId).greeting }];
+          // 0.8.0 S4 — an AI in the player's seat greets too, in its own voice.
+          // 3A — and so does every other AI seat of a pod, in turn order after
+          // the host `ai` seat (whose line is today's first line).
+          seatsOf(initial).filter(seat => seat !== 'ai' && seatIsAi(initial, seat)).forEach(seat => {
+            const p = getOpponent(seatPersonaId(initial, seat) || setupData.opponentId);
+            lines.push({ role: seat === 'player' ? 'player' : 'ai', speaker: p.short, text: p.greeting });
+          });
+          setChatHistory(lines);
+        }
       }
     }
+    return () => {
+      greetingTimersRef.current.forEach(clearTimeout);
+      greetingTimersRef.current = [];
+    };
   }, [setupData, initialGameState]);
 
   // Save/resume (0.4.1 X1). Autosave is continuous and silent — the whole
@@ -1574,7 +1789,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const live = gameStateRef.current || gameState;
         if ((live?.stack || []).length > 0) return;
         setGameState(prev => (stepStillArmed(prev, armed) ? advanceStepFrom(prev) : prev));
-      }, delayFor('step'));
+      }, delayFor('step', transitionInvolvesHuman(gameState)));
       return () => clearTimeout(timer);
     }
 
@@ -1596,7 +1811,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (isAiThinkingRef.current || isAiExecutingRef.current) return;
 
         setGameState(prev => (stepStillArmed(prev, armed) ? advanceStepFrom(prev) : prev));
-      }, delayFor('endStep'));
+      }, delayFor('endStep', transitionInvolvesHuman(gameState)));
       return () => clearTimeout(timer);
     }
 
@@ -1676,7 +1891,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!isAutoAdvanceStep(live?.currentPhase, { hasAttackers: anyAttackers(live) })) return;
       if (playerStoppedIn(live)) return;
       setGameState(prev => (stepStillArmed(prev, armed) ? advanceStepFrom(prev) : prev));
-    }, delayFor('autoStep'));
+    }, delayFor('autoStep', transitionInvolvesHuman(gameState)));
     return () => clearTimeout(timer);
   }, [gameState?.currentPhase, gameState?.stack, gameState?.gameOver, gameState?.mulliganPhase, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.priorityPlayer, gameState?.holdingPriority, stopSettings, passUntilEmpty]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1785,7 +2000,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setGameState(prev => (mulliganSeatOf(prev) === seat
         ? fromView(aiMulliganStep(viewFor(prev, seat), labelFor(seat)), seat)
         : prev));
-    }, delayFor(seat === 'ai' ? 'mulliganAi' : 'mulliganSeat')); // Small delay to feel natural
+    }, delayFor(seat === 'ai' ? 'mulliganAi' : 'mulliganSeat', humanAtTable(gameState))); // Small delay to feel natural
     return () => clearTimeout(timer);
   }, [gameState?.mulliganPhase, mulliganSeat, mulliganCount, gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1824,7 +2039,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
       handleResolveCombatDamage({});
-    }, delayFor(pendingSeat ? 'blocks' : 'resolveCombat'));
+    }, delayFor(pendingSeat ? 'blocks' : 'resolveCombat', humanInvolved));
     return () => clearTimeout(timer);
     // Wave-4 fix pass (adversarial review of 3A, problem 11) — the effect
     // reads `zoneKey(attackerSide, 'Battlefield')` for ANY seat, so naming
@@ -1927,7 +2142,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       } catch (e) {
         console.error(`${answeringSeat}-seat auto-answer failed`, e);
       }
-    }, delayFor('autoAnswer'));
+    }, delayFor('autoAnswer', transitionInvolvesHuman(gameState)));
     return () => clearTimeout(timer);
   }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, damageOrderPrompt, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1935,29 +2150,151 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // creature count drops sharply), the AI commander entering, or the
   // player's life falling below 10 — and push a one-liner into the chat.
   // maybeTaunt rate-limits to one per turn cycle.
-  const prevBoardRef = useRef({ creatures: 0, aiCmdInZone: true, playerLife: 40 });
+  // 5A (§10.4 item 4) — the watcher also gathers the FACTS the witness rule
+  // reads (who lost the most permanents, whose commander, who dealt the
+  // damage) and keeps the "hurt" seat the addressee resolver's second rung
+  // asks for: the seat whose life dropped this transition, or the seat the
+  // declared attackers are aimed at. At two seats nothing here changes what
+  // is said or when.
+  const prevBoardRef = useRef({ creatures: 0, aiCmdInZone: true, playerLife: 40, creaturesBySeat: null, cmdInZoneBySeat: null, lifeBySeat: null });
   useEffect(() => {
     if (!gameState || gameState.mulliganPhase) return;
-    const creatures = allOf(gameState, 'Battlefield').filter(c => (c.typeLine || '').toLowerCase().includes('creature')).length;
+    const seats = seatsOf(gameState);
+    const pod = seats.length > 2;   // the table as seated — a pod stays a pod (see `isPodTable`)
+    const isCreatureCard = (c) => (c.typeLine || '').toLowerCase().includes('creature');
+    const creaturesBySeat = Object.fromEntries(seats.map(s => [s, (gameState[zoneKey(s, 'Battlefield')] || []).filter(isCreatureCard).length]));
+    const creatures = allOf(gameState, 'Battlefield').filter(isCreatureCard).length;
+    const cmdInZoneBySeat = Object.fromEntries(seats.map(s => [s, !!gameState[zoneKey(s, 'CommandZone')]?.inZone]));
+    const lifeBySeat = Object.fromEntries(seats.map(s => [s, gameState[zoneKey(s, 'Life')] ?? 40]));
     const aiCmdInZone = !!gameState.aiCommandZone?.inZone;
     const playerLife = gameState.playerLife ?? 40;
     const prev = prevBoardRef.current;
 
+    // The hurt seat, for the resolver (never the acting seat itself).
+    if (prev.lifeBySeat) {
+      const dropped = seats
+        .filter(s => s !== gameState.activePlayer && lifeBySeat[s] < (prev.lifeBySeat[s] ?? lifeBySeat[s]))
+        .sort((a, b) => (prev.lifeBySeat[b] - lifeBySeat[b]) - (prev.lifeBySeat[a] - lifeBySeat[a]));
+      if (dropped.length > 0) hurtSeatRef.current = { turn: gameState.turnNumber, seat: dropped[0] };
+    }
+    const step = normalizeStep(gameState.currentPhase);
+    if (step === 'declareAttackers' || step === 'declareBlockers') {
+      const attacked = seats.find(s => s !== gameState.activePlayer && attackersAimedAt(gameState, s).length > 0);
+      if (attacked) hurtSeatRef.current = { turn: gameState.turnNumber, seat: attacked };
+    }
+
     // Board wipe: creatures on both sides drop by 3+ in one transition
     if (prev.creatures >= 3 && creatures <= prev.creatures - 3) {
-      maybeTaunt('boardWipe', 'a board wipe just cleared the battlefield');
+      const lostBySeat = Object.fromEntries(seats.map(s => [s, Math.max(0, (prev.creaturesBySeat?.[s] || 0) - creaturesBySeat[s])]));
+      // Addressed to the wipe's caster — the active seat, which is who
+      // casts a wrath in all but the instant-speed case (fix round 2,
+      // problem 3: one addressee per line).
+      maybeTaunt('boardWipe', 'a board wipe just cleared the battlefield', { lostBySeat, about: gameState.activePlayer });
     }
-    // AI commander entered the battlefield this transition
-    if (prev.aiCmdInZone && !aiCmdInZone) {
-      maybeTaunt('commanderCast', 'the AI commander just entered the battlefield');
+    // AI commander entered the battlefield this transition (at two seats the
+    // one opponent's, as always; in a pod any AI seat's)
+    const casters = pod
+      ? seats.filter(s => seatIsAi(gameState, s) && prev.cmdInZoneBySeat?.[s] && !cmdInZoneBySeat[s])
+      : (prev.aiCmdInZone && !aiCmdInZone ? ['ai'] : []);
+    if (casters.length > 0) {
+      const hasLine = Object.fromEntries(seats.map(s => [s, !!(seatIsAi(gameState, s) && getOpponent(personaFor(s)).taunts?.commanderCast)]));
+      maybeTaunt('commanderCast', 'the AI commander just entered the battlefield', { caster: casters[0], hasLine, about: casters[0] });
     }
     // Player dropped below 10 life
     if (prev.playerLife >= 10 && playerLife < 10 && playerLife > 0) {
-      maybeTaunt('lowLife', "the player's life total dropped below 10");
+      const dealtBy = gameState.activePlayer !== 'player' && seatIsAi(gameState, gameState.activePlayer) ? gameState.activePlayer : null;
+      maybeTaunt('lowLife', "the player's life total dropped below 10", { lowSeat: 'player', dealtBy, lifeBySeat, about: 'player' });
     }
 
-    prevBoardRef.current = { creatures, aiCmdInZone, playerLife };
+    prevBoardRef.current = { creatures, aiCmdInZone, playerLife, creaturesBySeat, cmdInZoneBySeat, lifeBySeat };
   }, [gameState]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 5A (§10.4 item 5) — the PARTING line: an AI seat that has just left the
+  // game (CR 800.4a) says its `taunts.eliminated` once and is then silent
+  // (`canSpeak` refuses a departed seat everywhere else). A pod only — at two
+  // seats a departure is the end of the game, and the game-over screen speaks.
+  const partedSeatsRef = useRef(new Set());
+  useEffect(() => {
+    if (!gameState || seatsOf(gameState).length <= 2) return;
+    seatsOf(gameState).forEach(seat => {
+      if (!seatIsAi(gameState, seat) || !isEliminated(gameState, seat) || partedSeatsRef.current.has(seat)) return;
+      partedSeatsRef.current.add(seat);
+      if (!tauntsEnabledRef.current || mutedSeatsRef.current.includes(seat)) return;
+      const line = getOpponent(personaFor(seat)).taunts?.eliminated;
+      if (!line) return;
+      setChatHistory(prev => [...prev, chatEntry(seat, line, { kind: 'parting' })]);
+      noteAudit(seat, 'parting', { text: line });
+    });
+  }, [gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 5A (§10.2, §0.4 P4) — the DIGEST: one toast at the end of every AI turn
+  // in a pod, built from that turn's log lines — `Liliana: cast Meren,
+  // attacked Chandra for 6, 2 cards in hand`. For the human at the table
+  // only (a headless pod has nobody to read it), never at two seats.
+  const digestTurnRef = useRef({ seat: null, turn: null, logAt: 0 });
+  useEffect(() => {
+    if (!gameState || gameState.mulliganPhase) return;
+    const cur = digestTurnRef.current;
+    const seat = gameState.activePlayer;
+    const turn = gameState.turnNumber;
+    if (cur.seat === seat && cur.turn === turn) return;
+    const logs = gameState.logHistory || [];
+    if (cur.seat && cur.seat !== seat && seatsOf(gameState).length > 2 && humanSeat(gameState) && seatIsAi(gameState, cur.seat)) {
+      let lines = logs.slice(cur.logAt);
+      const brk = lines.map((l, i) => (/^--- /.test(l) ? i : -1)).filter(i => i >= 0).pop();
+      if (brk !== undefined && brk > 0) lines = lines.slice(0, brk);
+      const label = labelFor(cur.seat);
+      const casts = lines.map(l => new RegExp(`^${label} casts "([^"]+)"`).exec(l)?.[1]).filter(Boolean);
+      const lands = lines.filter(l => l.startsWith(`${label} plays land:`)).length;
+      const shortOfLabel = (who) => {
+        if (/^player$/i.test(who)) return 'you';
+        const s = seatsOf(gameState).find(id => labelFor(id) === String(who).toUpperCase());
+        return s ? seatShortIn(gameState, s) : who;
+      };
+      const hits = lines.map(l => /^Combat: (\S+) takes (\d+) total damage/.exec(l)).filter(Boolean)
+        .map(m => `attacked ${shortOfLabel(m[1])} for ${m[2]}`);
+      const parts = [];
+      if (casts.length > 0) parts.push(`cast ${casts.slice(0, 3).join(', ')}${casts.length > 3 ? ` +${casts.length - 3}` : ''}`);
+      if (hits.length > 0) parts.push(hits.join(', '));
+      if (lands > 0 && casts.length === 0) parts.push('played a land');
+      if (parts.length === 0) parts.push('nothing much');
+      const hand = (gameState[zoneKey(cur.seat, 'Hand')] || []).length;
+      parts.push(`${hand} card${hand === 1 ? '' : 's'} in hand`);
+      toast(`${seatShortIn(gameState, cur.seat)}: ${parts.join(', ')}`, 'info');
+    }
+    digestTurnRef.current = { seat, turn, logAt: logs.length };
+  }, [gameState?.activePlayer, gameState?.turnNumber]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 5A (§0.4 P3) — "changed since my last priority": the entry ordinal at
+  // the moment the human HANDED priority on. Every permanent that entered
+  // after it is new to the human when the table comes back round.
+  const prevPriorityRef = useRef(null);
+  useEffect(() => {
+    if (!gameState) return;
+    const human = humanSeat(gameState);
+    const holder = gameState.priorityPlayer;
+    if (human && prevPriorityRef.current === human && holder !== human) {
+      humanPriorityOrdinalRef.current = gameState.entryOrdinal || 0;
+    }
+    prevPriorityRef.current = holder;
+  }, [gameState?.priorityPlayer]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 5A (§10.3) — keys 1–4 answer a "choose a player" prompt in turn order
+  // (only `among` seats are live). The nameplates and the scoreboard rows
+  // are the click surfaces for the same answer.
+  useEffect(() => {
+    const req = gameState?.pendingPlayerChoice;
+    if (!req || !seatIsHuman(gameState, 'player')) return undefined;
+    const onKey = (e) => {
+      if (!/^[1-4]$/.test(e.key) || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+      const seat = seatsOf(gameState)[Number(e.key) - 1];
+      if (!seat || !(req.among || []).includes(seat)) return;
+      e.preventDefault();
+      laneHandlersRef.current.choosePlayer?.(seat);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [gameState?.pendingPlayerChoice, gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.4.0 W3 — THE PRIORITY LOOP. This replaces the old auto-resolve effect,
   // which resolved the top of the stack on a timer whenever it belonged to
@@ -2000,7 +2337,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // the stack is empty and this is just the turn walking forward. Two
     // passes are needed to resolve anything, so a spell still sits for about
     // the 1400ms the old auto-resolve gave it.
-    const delay = delayFor((gameState.stack || []).length > 0 ? 'passStack' : 'passEmpty');
+    const delay = delayFor((gameState.stack || []).length > 0 ? 'passStack' : 'passEmpty', transitionInvolvesHuman(gameState));
 
     // Four-seat series 3A (plan §5, §8.3) — TWO branches, keyed on the KIND of
     // the seat that holds priority, never on its id (PROJECT_STATE §2aj
@@ -2045,7 +2382,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // this costs nothing. (`runAiResponse` applies `responsePolicy`: a
       // non-active seat's window may be answered by the practice actor.)
       if (!aiRespondingRef.current && aiHasResponseWindow(view) && canRespond(view, 'ai')) {
-        const timer = setTimeout(() => runAiResponse({ seat: holder }), delayFor('response'));
+        const timer = setTimeout(() => runAiResponse({ seat: holder }), delayFor('response', transitionInvolvesHuman(gameState)));
         return () => clearTimeout(timer);
       }
 
@@ -3006,6 +3343,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const live = liveFor(seat);
     if (live?.priorityPlayer !== 'ai') return;
     aiRespondingRef.current = true;
+    setThinkingSeat(seat);
     setIsAiThinking(true);
     const gen = tableGenRef.current;
     try {
@@ -3228,7 +3566,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the ordinary beat is untouched.
       if (missed && (gameStateRef.current?.stack || []).length > 0) { armQueueResume(); return; }
       resumeAiQueue();
-    }, delayFor('queueResume'));
+    }, delayFor('queueResume', transitionInvolvesHuman(gameStateRef.current)));
   };
 
   // Wave-4 fix pass (adversarial review of 3A, problem 2) — the ONE write
@@ -3343,6 +3681,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // One undo snapshot covers the whole AI action segment
     beginUndoGroup();
     setIsAiThinking(false);
+    setThinkingSeat(seat);
     setIsAiExecuting(true);
 
     // Wave-5 fix pass (the pod drive's flake) — THE REFUSAL LINE NAMES THE
@@ -3486,7 +3825,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }
 
         setIsAiExecuting(true);
-        await new Promise(resolve => setTimeout(resolve, delayFor('passPhase')));
+        await new Promise(resolve => setTimeout(resolve, delayFor('passPhase', transitionInvolvesHuman(gameStateRef.current))));
         if (tableGenRef.current !== gen) return;
         // Set from inside the functional update below, which is the only place
         // that sees committed state (architecture rule 11). Read after it, to
@@ -3558,7 +3897,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
 
-      await new Promise(resolve => setTimeout(resolve, delayFor('action')));
+      await new Promise(resolve => setTimeout(resolve, delayFor('action', transitionInvolvesHuman(gameStateRef.current))));
       if (tableGenRef.current !== gen) return;
 
       // 0.3.2 T4: the state transition lives in engine/aiExecutor.js. What
@@ -3612,30 +3951,108 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // has to look. Repeats of the last line are dropped: a model that returns
   // the same flourish for three actions in a row should not spam the window.
   //
-  // Four-seat series 3A (§0.4 M13) — until 5A wires the table-talk resolver
-  // (4C's `services/tableTalk.js`: one addressee per line, the per-turn caps,
-  // the witness rule), only the two 0.8.0 voices speak: a line from `ai2` or
-  // `ai3` is dropped here and never answered, so a pod's chat is exactly the
-  // two-seat chat and the wave-3/4 drives show no line for those seats.
-  const TABLE_TALK_SEATS = ['player', 'ai'];
-  const sayInChat = (text, seat = 'ai') => {
+  // 5A (the four-seat series, plan §10.4, §0.4 P2/M13) — ONE CONVERSATION,
+  // EVERY SEAT. 3A's `TABLE_TALK_SEATS` no-op is lifted: a line from any AI
+  // seat posts under its own name and is HEARD by every other seat (each in
+  // its own transcript); the ADDRESSEE RESOLVER (`services/tableTalk.js`)
+  // then picks AT MOST ONE seat to answer it — the persona named, else the
+  // seat the play hurt, else the seat whose turn is next, else round-robin;
+  // never the speaker, never a departed seat, never one that already replied
+  // this turn, never the acting seat — under the per-seat latch, the table
+  // cap and the cooldown (`talkAllowance`), which switch themselves off at
+  // two live seats. So a duel is exactly 0.8.0 S4's conversation and a pod is
+  // a table, not a transcript. Every line is recorded in the dev audit
+  // (`window.__chuckle.chatAudit`) by turn, seat and kind.
+  const chatTurn = (st) => st?.turnNumber ?? 0;
+  // Fix round 1 (verifier 1, problems 2 and 4) — A POD STAYS A POD. Every
+  // pod-only rule in this conversation — the witness rule, the resolver for a
+  // human's `@Table`, the typing delay, `talkAllowance`'s table cap and
+  // cooldown — keys on the table AS SEATED (`seatsOf`), never on the live
+  // count. The 0.8.0 duel these rules are switched off for is a game SEATED
+  // with two (§13.3 rule 11: a two-player rule gates on `seatsOf(state)
+  // .length`, never on who sits where), so nothing two-player moves; and a
+  // four-seat table that has shrunk to two live seats keeps the caps the
+  // driver's `--chat-audit` (5B) asserts over the WHOLE game. Keying on the
+  // live count did two wrong things at once: the caps switched off mid-game
+  // (reactive lines 192 ms apart after the second departure) and the
+  // two-seat branch of `maybeTaunt` hard-coded the `ai` seat as the speaker
+  // — in a shrunken pod a corpse that had already said its parting line.
+  const isPodTable = (st) => !!st && seatsOf(st).length > 2;
+  // The size `talkAllowance` decides on: the table as seated. Its option is
+  // named for the live count because at a table that never shrinks the two
+  // are the same number; here the seated count is what keeps a pod's caps
+  // binding after a departure (above), and a duel's exemption is unchanged.
+  const talkTableSize = (st) => seatsOf(st).length;
+  const tableTalkSeats = (st) => seatsOf(st).map(seat => ({ seat, short: seatShortOf(st, seat) }));
+  const isMutedSeat = (seat) => mutedSeatsRef.current.includes(seat);
+  const canSpeak = (st, seat) => !!st && seatIsAi(st, seat) && !isEliminated(st, seat) && tauntsEnabledRef.current && !isMutedSeat(seat);
+  const noteAudit = (seat, kind, { to = null, text = '' } = {}) => {
+    const st = gameStateRef.current || gameState;
+    const turn = String(chatTurn(st));
+    const audit = chatAuditRef.current;
+    audit.turns[turn] = { ...(audit.turns[turn] || {}), [seat]: ((audit.turns[turn] || {})[seat] || 0) + 1 };
+    const kinds = audit.kinds[turn] = audit.kinds[turn] || {};
+    kinds[seat] = { ...(kinds[seat] || {}), [kind]: ((kinds[seat] || {})[kind] || 0) + 1 };
+    if (kind === 'reply' || kind === 'taunt') audit.reactive[turn] = (audit.reactive[turn] || 0) + 1;
+    audit.chain.push({ turn: Number(turn), seat, kind, to, text: String(text).slice(0, 120), at: Date.now() });
+    if (audit.chain.length > 400) audit.chain.splice(0, audit.chain.length - 400);
+  };
+  const noteRefused = (seat, reason) => {
+    const st = gameStateRef.current || gameState;
+    chatAuditRef.current.refused.push({ turn: chatTurn(st), seat, reason, at: Date.now() });
+  };
+  // One transcript entry (§10.4): `speaker` is left OUT for the human (the
+  // panel's fallback names the chair, as it always has) and is the persona's
+  // short for an AI seat — the same word the panel used to derive.
+  const chatEntry = (seat, text, { kind = 'play', to = null } = {}) => {
+    const st = gameStateRef.current || gameState;
+    const human = seatIsHuman(st, seat);
+    return {
+      seat, role: chatRoleOf(seat),
+      ...(human ? {} : { speaker: getOpponent(personaFor(seat)).short }),
+      to, turn: chatTurn(st), kind, text
+    };
+  };
+  // §8.2 — the one-liners `compileChatPrompt` renders for a pod instead of
+  // four boards: who the others are, their life, their board size, their
+  // commander.
+  const othersFor = (st, seat) => opponentsOf(st, seat).map(s => ({
+    short: seatShortOf(st, s),
+    life: st[zoneKey(s, 'Life')],
+    boardSize: (st[zoneKey(s, 'Battlefield')] || []).length,
+    commander: st[zoneKey(s, 'CommanderCard')]?.name || st[zoneKey(s, 'CommandZone')]?.commander?.name || null
+  }));
+
+  const sayInChat = (text, seat = 'ai', { kind = 'play', to = null } = {}) => {
     // 0.7.4 T5 — the mute button's actual jurisdiction. It used to gate only
     // the rare event-taunt tributary (maybeTaunt) while every per-play line
     // arrived here ungated — the icon flipped and nothing changed, which is
     // exactly "does not appear to do anything". Flavor only: replies to the
     // player's own messages go through handleChatSend, deliberately ungated.
     if (!tauntsEnabledRef.current) return;
-    if (!TABLE_TALK_SEATS.includes(seat)) return;
+    const st = gameStateRef.current || gameState;
+    if (!st || isEliminated(st, seat) || isMutedSeat(seat)) return;
     const line = String(text || '').trim();
     if (!line) return;
     // 0.8.0 S4 — a line from the AI in the player's seat is posted under its
     // own name on the player's side of the panel.
-    const entry = seat === 'player'
-      ? { role: 'player', speaker: getOpponent(personaFor('player')).short, text: line }
-      : { role: 'ai', text: line };
+    const entry = chatEntry(seat, line, { kind, to });
     setChatHistory(prev => (prev[prev.length - 1]?.text === line ? prev : [...prev, entry]));
     rememberTableTalk(seat, line);
-    replyAcrossTable(seat === 'player' ? 'ai' : 'player', line);
+    noteAudit(seat, kind, { to, text: line });
+    lastPlaySeatRef.current = seat;
+    // WHO answers (§10.4 item 2): at most one seat. At two live seats the
+    // resolver's answer is the one other seat — 0.8.0's reply, pinned.
+    const turn = chatTurn(st);
+    const target = resolveAddressee(tableTalkSeats(st), line, {
+      speaker: seat,
+      hurt: hurtSeatRef.current.turn === turn ? hurtSeatRef.current.seat : null,
+      nextSeat: nextSeatAfter(st, st.activePlayer),
+      repliedThisTurn: seatsOf(st).filter(s => lastTableTalkTurnRef.current[s] === turn),
+      eliminated: seatsOf(st).filter(s => isEliminated(st, s)),
+      acting: st.activePlayer
+    });
+    if (target) replyAcrossTable(target, line, { from: seat });
   };
 
   // 0.8.0 S4 — each AI seat keeps its OWN transcript: its lines as `ai`, the
@@ -3651,49 +4068,99 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     });
   };
 
-  // Table talk between two AIs: when one seat speaks, the other (if an AI)
-  // answers in its own persona from its own transcript — at most once per
-  // turn, so a chatty model cannot turn a game into a transcript. Flavor
-  // only, like every other line in the panel.
-  const replyAcrossTable = (seat, heard) => {
+  // Table talk across the table: when one seat speaks, the seat the resolver
+  // chose (if an AI) answers in its own persona from its own transcript — at
+  // most once per turn, so a chatty model cannot turn a game into a
+  // transcript. Flavor only, like every other line in the panel.
+  //
+  // 5A — in a POD the reply is DELAYED 1.5–4 s with the typing indicator
+  // (`replyDelay`: the `chatReply` beat plus a deterministic jitter; 0 at
+  // Table Speed 'instant') and counted against the table cap and the 6 s
+  // cooldown. At two live seats it posts as soon as it is composed, exactly
+  // as 0.8.0 shipped it — the caps never bind there and the deterministic
+  // scenario captures are taken at 'normal', so a delayed duel reply would
+  // move a chat bubble across the cut.
+  const replyAcrossTable = (seat, heard, { from = null } = {}) => {
     const st = gameStateRef.current || gameState;
-    if (!st || !TABLE_TALK_SEATS.includes(seat) || !seatIsAi(st, seat) || isEliminated(st, seat) || !tauntsEnabledRef.current) return;
-    const turn = st.turnNumber ?? 0;
+    if (!st || !canSpeak(st, seat)) return;
+    const turn = chatTurn(st);
     if (lastTableTalkTurnRef.current[seat] === turn) return;
+    const pod = isPodTable(st);
+    const now = Date.now();
+    const allowance = talkAllowance(talkRecordRef.current, { turn, now, liveSeats: talkTableSize(st) });
+    if (!allowance.ok) { noteRefused(seat, allowance.reason); return; }
     lastTableTalkTurnRef.current[seat] = turn;
+    talkRecordRef.current = noteTalkLine(talkRecordRef.current, { turn, now });
     const persona = personaFor(seat);
-    const speaker = getOpponent(personaFor(seat === 'player' ? 'ai' : 'player')).short;
-    setIsChatThinking(true);
-    noteLlmCall(seat, 'chat');
-    queryAiChat(apiKey, promptViewOf(liveFor(seat), seat), seatChatRef.current[seat] || [], heard, persona, { speaker })
-      .then(res => {
-        const line = String(res?.reply || '').trim();
-        if (!line) return;
-        rememberTableTalk(seat, line);
-        setChatHistory(prev => [...prev, seat === 'player'
-          ? { role: 'player', speaker: getOpponent(persona).short, text: line }
-          : { role: 'ai', text: line }]);
-      })
-      .catch(() => {})
-      .finally(() => setIsChatThinking(false));
+    const speaker = from ? seatShortOf(st, from) : getOpponent(personaFor(seat === 'player' ? 'ai' : 'player')).short;
+    const wait = pod
+      ? replyDelay(`${seat}|${turn}|${heard}`, { speed: tableSpeedRef.current, involvesHuman: true, liveSeats: talkTableSize(st) })
+      : 0;
+    const gen = tableGenRef.current;
+    const go = () => {
+      if (tableGenRef.current !== gen) return;
+      const live = gameStateRef.current || gameState;
+      if (!canSpeak(live, seat)) return;
+      setTyping(seat, true);
+      noteLlmCall(seat, 'chat');
+      const options = pod ? { speaker, others: othersFor(live, seat), seat, persona } : { speaker };
+      queryAiChat(apiKey, promptViewOf(liveFor(seat), seat), seatChatRef.current[seat] || [], heard, persona, options)
+        .then(res => {
+          const line = String(res?.reply || '').trim();
+          if (!line || tableGenRef.current !== gen) return;
+          rememberTableTalk(seat, line);
+          setChatHistory(prev => [...prev, chatEntry(seat, line, { kind: 'reply', to: from })]);
+          noteAudit(seat, 'reply', { to: from, text: line });
+        })
+        .catch(() => {})
+        .finally(() => setTyping(seat, false));
+    };
+    if (wait > 0) setTimeout(go, wait); else go();
   };
 
   // AI Connection trigger
   // Two-way chat (0.2.2 Q6): player message → AI reply. Flavor only; the
   // reply string is never routed near the mutation pipeline.
-  const handleChatSend = async (text) => {
-    const userMsg = { role: 'player', text };
+  //
+  // 5A (§10.4) — WHOM the human is talking to. The address chip (`to`) or an
+  // `@Name` in the text picks one persona; `@Table` hands the resolver the
+  // message and it answers with exactly ONE seat — the persona named, else
+  // the seat whose play or attack was most recent, else the active AI, else
+  // round-robin. A human message never fans out to three model calls. At two
+  // seats the one opponent answers, exactly as before.
+  const handleChatSend = async (text, { to = null } = {}) => {
+    const st = gameStateRef.current || gameState;
+    const userMsg = { seat: 'player', role: 'player', to, turn: chatTurn(st), kind: 'human', text };
     setChatHistory(prev => [...prev, userMsg]);
-    setIsChatThinking(true);
+    noteAudit('player', 'human', { to, text });
+    const pod = isPodTable(st);
+    const addressed = to && seatIsAi(st, to) && !isEliminated(st, to) ? to : null;
+    const target = !pod
+      ? 'ai'
+      : (addressed || resolveAddressee(tableTalkSeats(st), text, {
+        speaker: 'player',
+        hurt: lastPlaySeatRef.current,
+        nextSeat: turnSeatOf(st) || nextSeatAfter(st, st.activePlayer),
+        repliedThisTurn: [],
+        eliminated: seatsOf(st).filter(s => isEliminated(st, s)),
+        acting: null
+      }));
+    if (!target) return;
+    setTyping(target, true);
     try {
-      const st = gameStateRef.current || gameState;
-      noteLlmCall('ai', 'chat');
-      const res = await queryAiChat(apiKey, st, chatHistory, text, aiPersonality);
-      setChatHistory(prev => [...prev, { role: 'ai', text: res.reply }]);
+      noteLlmCall(target, 'chat');
+      const persona = pod ? personaFor(target) : aiPersonality;
+      const args = pod
+        ? [promptViewOf(liveFor(target), target), seatChatRef.current[target] || [], text, persona, { others: othersFor(st, target), seat: target, persona }]
+        : [st, chatHistory, text, persona];
+      const res = await queryAiChat(apiKey, ...args);
+      if (pod) rememberTableTalk(target, res.reply);
+      setChatHistory(prev => [...prev, chatEntry(target, res.reply, { kind: 'reply', to: 'player' })]);
+      noteAudit(target, 'reply', { to: 'player', text: res.reply });
     } catch {
-      setChatHistory(prev => [...prev, { role: 'ai', text: '*the aether crackles* …what was that?' }]);
+      setChatHistory(prev => [...prev, chatEntry(target, '*the aether crackles* …what was that?', { kind: 'reply', to: 'player' })]);
     } finally {
-      setIsChatThinking(false);
+      setTyping(target, false);
     }
   };
 
@@ -3701,32 +4168,77 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // player life < 10) push a one-liner into the chat. Rate-limited to one
   // per turn cycle and toggleable. Practice Mode uses canned pools; a
   // connected provider improvises off the same seed.
-  const maybeTaunt = (eventKind, seed) => {
+  //
+  // 5A (§10.4 item 4) — WHO speaks it: the WITNESS (`witnessFor`) — a board
+  // wipe: the seat that lost the most; a commander cast: one OTHER seat,
+  // preferring a persona with a line for it; low life: the seat that dealt
+  // the damage, else the healthiest. Still once per turn table-wide, and
+  // counted against the table cap. At two live seats the opponent speaks it,
+  // as it always has (a duel's voice is pinned).
+  const maybeTaunt = (eventKind, seed, facts = {}) => {
     if (!tauntsEnabled) return;
     const st = gameStateRef.current || gameState;
     const turn = st?.turnNumber ?? 0;
     if (lastTauntTurnRef.current === turn) return;
+    const pod = isPodTable(st);
+    const speakerSeat = pod
+      ? witnessFor(eventKind, {
+        ...facts,
+        voices: seatsOf(st).filter(s => canSpeak(st, s)),
+        eliminated: seatsOf(st).filter(s => isEliminated(st, s))
+      })
+      : 'ai';
+    // A seat that has left the game never speaks again (§10.4 item 5). The
+    // witness rule prunes departed voices and a seated-two table ends on a
+    // loss, so this guard sits where the SPEAKER is chosen rather than in
+    // the branch that chose it — it was the missing check that let a dead
+    // seat taunt twice after its parting line (fix round 1, problem 2).
+    if (!speakerSeat || !st || isEliminated(st, speakerSeat)) return;
+    if (pod) {
+      const now = Date.now();
+      const allowance = talkAllowance(talkRecordRef.current, { turn, now, liveSeats: talkTableSize(st) });
+      if (!allowance.ok) { noteRefused(speakerSeat, allowance.reason); return; }
+      talkRecordRef.current = noteTalkLine(talkRecordRef.current, { turn, now });
+    }
     lastTauntTurnRef.current = turn;
+    const persona = pod ? personaFor(speakerSeat) : aiPersonality;
+    // ONE addressee per line (§10.4, fix round 2 problem 3): the seat the
+    // event is about — the wipe's caster, the commander's owner, the seat
+    // whose life fell — when it is a seat at this table other than the
+    // speaker. A pod only: a duel's entries carry `to: null` as they did.
+    const to = pod && facts.about && facts.about !== speakerSeat && seatsOf(st).includes(facts.about) ? facts.about : null;
     if (getAiConfig()?.provider === 'practice') {
-      const line = practiceTaunt(aiPersonality, eventKind);
-      if (line) setChatHistory(prev => [...prev, { role: 'ai', text: line }]);
+      const line = practiceTaunt(persona, eventKind);
+      if (line) {
+        setChatHistory(prev => [...prev, chatEntry(speakerSeat, line, { kind: 'taunt', to })]);
+        noteAudit(speakerSeat, 'taunt', { to, text: line });
+        if (pod) rememberTableTalk(speakerSeat, line);
+      }
       return;
     }
     // Connected provider: improvise a short taunt off the event seed
-    setIsChatThinking(true);
-    noteLlmCall('ai', 'chat');
-    queryAiChat(apiKey, st, chatHistory, `[event: ${seed || eventKind}]`, aiPersonality)
-      .then(res => setChatHistory(prev => [...prev, { role: 'ai', text: res.reply }]))
+    setTyping(speakerSeat, true);
+    noteLlmCall(speakerSeat, 'chat');
+    const args = pod
+      ? [promptViewOf(liveFor(speakerSeat), speakerSeat), seatChatRef.current[speakerSeat] || [], `[event: ${seed || eventKind}]`, persona, { others: othersFor(st, speakerSeat), seat: speakerSeat, persona }]
+      : [st, chatHistory, `[event: ${seed || eventKind}]`, persona];
+    queryAiChat(apiKey, ...args)
+      .then(res => {
+        setChatHistory(prev => [...prev, chatEntry(speakerSeat, res.reply, { kind: 'taunt', to })]);
+        noteAudit(speakerSeat, 'taunt', { to, text: res.reply });
+        if (pod) rememberTableTalk(speakerSeat, res.reply);
+      })
       .catch(() => {})
-      .finally(() => setIsChatThinking(false));
+      .finally(() => setTyping(speakerSeat, false));
   };
 
   const triggerAiDecision = async (currentState = gameState, { seat = 'ai' } = {}) => {
+    setThinkingSeat(seat);
     setIsAiThinking(true);
     const gen = tableGenRef.current;
     
     // Stagger brief visual wait to make AI feel thoughtful
-    await new Promise(resolve => setTimeout(resolve, delayFor('stagger')));
+    await new Promise(resolve => setTimeout(resolve, delayFor('stagger', transitionInvolvesHuman(gameStateRef.current || currentState))));
     if (tableGenRef.current !== gen) { setIsAiThinking(false); return; }   // the board was replaced meanwhile
 
     try {
@@ -6875,6 +7387,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const under = document.elementFromPoint(ev.clientX, ev.clientY);
       const lane = under?.closest?.('[data-cm-lane]')?.getAttribute('data-cm-lane') || null;
       const overCardId = under?.closest?.('[data-cm-card]')?.getAttribute('data-cm-card') || null;
+      // 5A (§10.3, §6.4) — DRAG-TO-LANE attack marking: one of my creatures
+      // dropped on an opponent's lane (or nameplate) is marked to attack
+      // THAT seat, through the same handler the Swords button uses — so the
+      // step gate, the once-per-combat rule and the legality checks all
+      // still apply and refuse out loud. At two seats no defender is
+      // stamped (the mark is byte-identical to a Swords click).
+      const dropSeat = under?.closest?.('[data-cm-seat-lane]')?.getAttribute('data-cm-seat-lane')
+        || under?.closest?.('[data-cm-seat]')?.getAttribute('data-cm-seat') || null;
+      if (from === 'nonland' && dropSeat && dropSeat !== 'player') {
+        const live = gameStateRef.current || gameState;
+        const targets = opponentsOf(live, 'player');
+        if (targets.includes(dropSeat)) {
+          handleDeclareAttacker(card.instanceId, 'player', null, targets.length > 1 ? dropSeat : undefined);
+          return;
+        }
+      }
       if (from === 'hand') {
         if (lane === 'nonland' || lane === 'land') {
           if ((card.typeLine || '').toLowerCase().includes('land')) handlePlayerPlayLand(card);
@@ -7668,9 +8196,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }, req, chosen, { tokensData }).state);
     });
   };
-  const seatChoiceLabel = (seat) => (seat === 'player'
-    ? 'You'
-    : `${getOpponent(personaFor(seat)).short} (${labelFor(seat)}, ${gameState?.[zoneKey(seat, 'Life')] ?? '?'} life)`);
 
   // `damageOrder` is the player's CR 510.1c answer (0.4.3 Z2), or null on the
   // first pass. It is normalised rather than trusted: this is wired to an
@@ -8047,8 +8572,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const combatBannerText = (() => {
     const base = activePlayer === 'player' ? "Player's Attack" : "AI's Attack";
     if (!podTable) return base;
-    const attacker = seatPossessive(activePlayer);
-    const at = combatWindow.attacked.map(seatShort);
+    // 5A — read off the RENDERED state: the ref lags a commit, and the first
+    // render after a scenario load named every pod seat by the old board.
+    const attacker = seatPossessiveIn(gameState, activePlayer);
+    const at = combatWindow.attacked.map(seat => seatShortIn(gameState, seat));
     return at.length === 0 ? `${attacker} Attack` : `${attacker} Attack → ${at.join(', ')}`;
   })();
   // The overlay's lines: every declared attacker, and every marked one, from
@@ -8073,13 +8600,299 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           attackerId: c.instanceId,
           defenderSeat,
           walkerId: (c.attacking ? c.attackingWalkerId : c.proposedWalkerId) || null,
-          label: `→ ${seatShort(defenderSeat)}`,
+          label: `→ ${seatShortIn(gameState, defenderSeat)}`,
           proposed
         });
       });
     });
     return out;
   })();
+
+  // ── 5A: the seat views, the lanes' focus, the prompts (§10.1–§10.3) ──────
+  //
+  // `seatViewOf` is the one description of a seat the HUD components read
+  // (§10.2): persona, accent, portrait, life, tax, commander damage and its
+  // rows, hand size, priority, thinking, eliminated. Cyan is reserved for the
+  // human's chair. Built during render from `gameState` like every other
+  // derived read here; nothing below decides anything.
+  const podSized = seatsOf(gameState).length > 2;      // the TABLE is a pod (an eliminated seat keeps its place)
+  const ownerOfCommanderId = (id) => seatsOf(gameState).find(seat => String(id).startsWith(`${seat}_`)) || null;
+  const commanderNameOf = (id) => {
+    const owner = ownerOfCommanderId(id);
+    const zone = owner ? gameState[zoneKey(owner, 'CommandZone')]?.commander : null;
+    if (zone?.instanceId === id) return zone.name;
+    return findPermanent(gameState, id)?.card?.name || zone?.name || null;
+  };
+  // Fix round 2 (problem 8) — the views a lane's memo compares, built once
+  // per state object (`laneViewsFor`, above the component): the popover
+  // rows, the "out" rail's view, the choose-player prompt.
+  const laneViews = laneViewsFor(gameState);
+  // The popover rows: one per attacking commander, a departed owner's hidden
+  // (§0.4 R14). Read from the state alone, so cached by it.
+  const cmdRowsOf = (seatId) => cachedView(laneViews.cmdRows, seatId, () => {
+    const cmdRow = gameState.commanderDamage?.[seatId] || {};
+    const rows = Object.entries(cmdRow)
+      .filter(([id, n]) => Number.isFinite(n) && n > 0 && !(ownerOfCommanderId(id) && isEliminated(gameState, ownerOfCommanderId(id))))
+      .map(([id, n]) => ({ commanderId: id, name: commanderNameOf(id), ownerShort: ownerOfCommanderId(id) ? seatShortIn(gameState, ownerOfCommanderId(id)) : null, amount: n }));
+    return rows.length > 0 ? rows : EMPTY_LIST;
+  });
+  const seatViewOf = (seatId) => {
+    const human = seatIsHuman(gameState, seatId);
+    const mine = isCameraSeat(seatId);
+    const personaId = seatPersonaId(gameState, seatId) || opponentId;
+    const persona = human ? null : getOpponent(personaId);
+    const cmdRow = gameState.commanderDamage?.[seatId] || {};
+    const record = seatOf(gameState, seatId);
+    return {
+      id: seatId,
+      isMine: mine,
+      isHuman: human,
+      short: mine ? (playerPersona ? playerPersona.short : 'You') : (persona ? persona.short : labelFor(seatId)),
+      title: persona?.title || '',
+      accent: mine ? '#38bdf8' : (persona ? persona.accent : '#c084fc'),
+      portraitUrl: mine ? playerAvatar : (persona ? portraitFor(personaId) : null),
+      persona,
+      life: gameState[zoneKey(seatId, 'Life')],
+      tax: gameState[zoneKey(seatId, 'CommandZone')]?.taxCount || 0,
+      cmdDamage: Math.max(0, ...Object.values(cmdRow), 0),
+      cmdRows: cmdRowsOf(seatId),
+      hand: (gameState[zoneKey(seatId, 'Hand')] || []).length,
+      thinking: (isAiThinking || isAiExecuting) && thinkingSeat === seatId,
+      hasPriority: !gameState.mulliganPhase && !gameState.gameOver && gameState.priorityPlayer === seatId,
+      eliminated: record.eliminated || null,
+      spectating: record.spectating,
+      stackCount: (gameState.stack || []).filter(item => item?.controller === seatId).length
+    };
+  };
+  // The top row: every OTHER seat in turn order after me — left = next,
+  // middle = next+1, right = the seat before me: a clockwise table from
+  // above. A UI order, NOT APNAP (§10.1, §0.4 R4). Eliminated seats keep
+  // their place as 44px rails.
+  const tableAfterMe = (() => {
+    const seats = seatsOf(gameState);
+    const i = seats.indexOf('player');
+    return [...seats.slice(i + 1), ...seats.slice(0, Math.max(0, i))].filter(seat => seat !== 'player');
+  })();
+  const liveTop = tableAfterMe.filter(seat => !isEliminated(gameState, seat));
+  const podLanes = tableAfterMe.length > 1;              // the lane layout; one opponent = today's column
+  // "Choose a player" (§10.3): the request the HUMAN must answer, its live
+  // seats as buttons on the nameplates and the scoreboard rows, keys 1–4 in
+  // turn order. An AI in the chair is answered by the auto-answer, as before.
+  const playerPrompt = gameState.pendingPlayerChoice && seatIsHuman(gameState, 'player') && !isEliminated(gameState, 'player')
+    ? gameState.pendingPlayerChoice : null;
+  // Cached per state (problem 8): the request is the state's, and `onPick`
+  // reaches the latest `handlePlayerChoice` through the stable handler bag
+  // rather than closing over this render's.
+  const promptFor = (seatId) => cachedView(laneViews.prompt, seatId, () => (playerPrompt && (playerPrompt.among || []).includes(seatId)
+    ? {
+      hotkey: String(seatsOf(gameState).indexOf(seatId) + 1),
+      onPick: () => laneHandlers.choosePlayer(seatId),
+      label: `"${playerPrompt.sourceCardName || 'Choose a player'}" — choose ${isCameraSeat(seatId) ? 'yourself' : seatShortIn(gameState, seatId)} (key ${seatsOf(gameState).indexOf(seatId) + 1})`
+    }
+    : null));
+  const promptHotkeys = playerPrompt
+    ? Object.fromEntries((playerPrompt.among || []).map(seat => [seat, String(seatsOf(gameState).indexOf(seat) + 1)]))
+    : {};
+  // FOCUS (§10.1): the active opponent; else the seat being asked about (the
+  // defender of my declaration, the seat whose blocks window is open, the
+  // controller of the top of the stack, the one seat a player prompt points
+  // at); else the last focus. The pin wins over all of it, a hover previews.
+  const gameFocus = (() => {
+    if (!podLanes) return null;
+    if (liveTop.includes(activePlayer)) return activePlayer;
+    if (activePlayer === 'player' && normalizeStep(currentPhase) === 'declareAttackers' && attackDefault?.defender && liveTop.includes(attackDefault.defender)) return attackDefault.defender;
+    if (combatWindow.pendingSeat && liveTop.includes(combatWindow.pendingSeat)) return combatWindow.pendingSeat;
+    const stack = gameState.stack || [];
+    const top = stack[stack.length - 1];
+    if (top && liveTop.includes(top.controller)) return top.controller;
+    if (playerPrompt && (playerPrompt.among || []).filter(seat => liveTop.includes(seat)).length === 1) return playerPrompt.among.find(seat => liveTop.includes(seat));
+    return null;
+  })();
+  const focusSeat = podLanes
+    ? ((focusPin && liveTop.includes(focusPin)) ? focusPin
+      : (focusHover && liveTop.includes(focusHover)) ? focusHover
+        : (gameFocus || (liveTop.includes(lastFocusRef.current) ? lastFocusRef.current : (liveTop[0] || null))))
+    : null;
+  if (podLanes && (gameFocus || focusSeat)) lastFocusRef.current = gameFocus || focusSeat;
+  // The COLLAPSE (§10.1): below a 1280px board column the unfocused lanes
+  // are 64px rails. The board column is the window less the 420px sidebar
+  // and the 24px of padding. §10.1's 1280 is for THREE opponents; with two
+  // (a three-seat table) two lanes are readable down to 900px, so that is
+  // the threshold there — a deliberate reading of the number, not a change
+  // to the rail itself.
+  const boardNarrow = viewportWidth - 420 - 24 < (liveTop.length >= 3 ? 1280 : 900);
+  const laneLayoutOf = (seatId) => {
+    if (isEliminated(gameState, seatId)) return 'out';
+    if (!podLanes) return 'column';
+    if (seatId === focusSeat) return 'lane';
+    return boardNarrow ? 'rail' : 'lane';
+  };
+  const laneColumns = tableAfterMe.map(seatId => {
+    const layout = laneLayoutOf(seatId);
+    if (layout === 'out') return '44px';
+    if (layout === 'rail') return '64px';
+    if (!podLanes) return '1fr';
+    return seatId === focusSeat ? (liveTop.length === 2 ? '1.4fr' : '1.6fr') : '1fr';
+  }).join(' ');
+  // Crosshair mode (§10.3): the legal-target count per lane, so a lane with
+  // nothing to click can dim. Only the plain single-target shapes are counted
+  // (the spec's own filter through `legalTargetsForSpec`); anything else
+  // reads as "unknown" and the count is not shown.
+  const targetCountOf = (seatId) => {
+    if (!targeting || !podLanes) return null;
+    const spec = targeting.spec || (targeting.card ? getTargetSpec(targeting.card) : null);
+    if (!spec) return null;
+    try {
+      const source = targeting.card || targeting.resolveItem?.card || targeting.equipment || null;
+      const legal = legalTargetsForSpec(gameState, spec, source, 'player') || [];
+      const field = gameState[zoneKey(seatId, 'Battlefield')] || [];
+      return legal.filter(c => field.some(f => f.instanceId === (c.instanceId || c))).length;
+    } catch { return null; }
+  };
+  // The GAME turn a seat left on, for a person to read (fix round 1, problem
+  // 7): the record's `turn` is the positional `turnOrdinal` — round × N + the
+  // active seat's index (phases.js), N the seats as seated, departed ones
+  // keeping their index — so the round is its integer part: ordinal 34 at a
+  // four-seat table is turn 8, which is what the PhaseTracker showed then.
+  const eliminatedTurnOf = (rec) => (rec && Number.isFinite(rec.turn)
+    ? Math.floor(rec.turn / Math.max(1, seatsOf(gameState).length))
+    : null);
+  const eliminatedLabelOf = (seatId) => {
+    const rec = seatOf(gameState, seatId).eliminated;
+    if (!rec) return null;
+    if (rec.reason === 'commander') {
+      const owner = rec.by ? ownerOfCommanderId(rec.by) : null;
+      return owner ? `${seatShortIn(gameState, owner)}'s commander` : 'commander damage';
+    }
+    if (rec.reason === 'life') return '0 life';
+    if (rec.reason === 'effect') return 'an effect';
+    return rec.reason === 'decking' ? 'decked' : rec.reason === 'concede' ? 'conceded' : rec.reason || null;
+  };
+  // Cached per state (problem 8): an "out" rail that was handed a fresh
+  // `{ turn, reason, label }` every render re-rendered on every commit for
+  // the rest of the game, the one lane with nothing left to draw.
+  const eliminatedViewOf = (seatId, rec) => cachedView(laneViews.eliminated, seatId, () => (rec
+    ? { turn: eliminatedTurnOf(rec), reason: rec.reason, label: eliminatedLabelOf(seatId) }
+    : null));
+  // Every prop one opponent lane takes (the `ai` lane at two seats is spelled
+  // out in the JSX below, exactly as it was, so the N=2 DOM is untouched).
+  const laneProps = (seatId) => {
+    const view = seatViewOf(seatId);
+    const layout = laneLayoutOf(seatId);
+    return {
+      seatId,
+      variant: 'opponent',
+      isActive: activePlayer === seatId,
+      persona: view.persona,
+      portraitUrl: view.portraitUrl,
+      life: view.life,
+      protection: gameState.playerProtection?.[seatId] || null,
+      phasedOutCount: (gameState[zoneKey(seatId, 'PhasedOut')] || []).length,
+      // The fallbacks are the module's one instance each (problem 8): the
+      // slices are the state's own references, so a lane whose seat nothing
+      // touched sees the same props and the memo skips it.
+      commandZone: gameState[zoneKey(seatId, 'CommandZone')] || EMPTY_COMMAND_ZONE,
+      cmdDamage: view.cmdDamage,
+      manaPool: gameState[zoneKey(seatId, 'ManaPool')],
+      library: gameState[zoneKey(seatId, 'Library')] || EMPTY_LIST,
+      graveyard: gameState[zoneKey(seatId, 'Graveyard')] || EMPTY_LIST,
+      exile: gameState[zoneKey(seatId, 'Exile')] || EMPTY_LIST,
+      hand: gameState[zoneKey(seatId, 'Hand')] || EMPTY_LIST,
+      handRevealed: seatId === 'ai' ? aiHandRevealed : isAiHandRevealed({ playerBattlefield: fieldsOfOthers(seatId), aiHand: gameState[zoneKey(seatId, 'Hand')] || [] }),
+      field: gameState[zoneKey(seatId, 'Battlefield')] || EMPTY_LIST,
+      fields: laneFields,
+      targeting,
+      activeBlockingCreatureId,
+      fannedStackId,
+      fannedHostId,
+      thinking: view.thinking,
+      offline: seatId === 'ai' ? aiOffline : null,
+      fallbackAnswered: aiFallbackAnswered,
+      fallbackOpponent: seatId === 'ai' ? isSessionPracticeMode() : false,
+      handlers: laneHandlers,
+      layout,
+      focused: seatId === focusSeat,
+      pinned: focusPin === seatId,
+      hasPriority: view.hasPriority,
+      stackCount: view.stackCount,
+      targetCount: targetCountOf(seatId),
+      eliminated: eliminatedViewOf(seatId, view.eliminated),
+      newSince: humanPriorityOrdinalRef.current,
+      cmdRows: view.cmdRows,
+      prompt: promptFor(seatId),
+      dropSeat: true
+    };
+  };
+  const activeSeatView = seatViewOf(activePlayer);
+  // The PASS-ORDER strip (§10.2): live seats from the active seat, the ones
+  // that have passed in succession filled (the `passedInSuccession` integer
+  // counts back from the holder — §5's argument that this is exact).
+  const passOrderStrip = (() => {
+    if (!podSized) return null;
+    const seats = seatsOf(gameState);
+    const i = Math.max(0, seats.indexOf(activePlayer));
+    const order = [...seats.slice(i), ...seats.slice(0, i)];
+    const live = order.filter(seat => !isEliminated(gameState, seat));
+    const holder = live.indexOf(gameState.priorityPlayer);
+    const passed = new Set();
+    const n = Math.min(gameState.passedInSuccession || 0, live.length);
+    for (let k = 1; k <= n && holder >= 0; k += 1) passed.add(live[(holder - k + live.length) % live.length]);
+    return order.map(seat => {
+      const v = seatViewOf(seat);
+      return { id: seat, short: v.short, accent: v.accent, portraitUrl: v.portraitUrl, isMine: seat === 'player', passed: passed.has(seat), hasPriority: v.hasPriority, thinking: v.thinking, eliminated: !!v.eliminated };
+    });
+  })();
+  const thinkingLine = (() => {
+    if (!podSized || !thinkingSeat || !(isAiThinking || isAiExecuting) || seatIsHuman(gameState, thinkingSeat)) return null;
+    const who = seatShortIn(gameState, thinkingSeat);
+    if (thinkingSeat === activePlayer) return `${who} is taking ${isAiExecuting ? 'their turn' : 'a moment'}…`;
+    return `${who} is considering a response…`;
+  })();
+  // The SCOREBOARD's rows (§10.2): the two-seat rows exactly as the sidebar
+  // built them; a pod's in turn order with the curse search across every
+  // other seat's field.
+  const scoreRows = podSized
+    ? seatsOf(gameState).map(seat => {
+      const v = seatViewOf(seat);
+      return {
+        id: seat,
+        label: v.isMine ? (playerPersona ? `${playerPersona.short} · your seat` : 'You') : v.short,
+        color: v.accent, life: v.life, active: activePlayer === seat, hasPriority: v.hasPriority,
+        eliminated: eliminatedViewOf(seat, v.eliminated), isMine: v.isMine,
+        curses: fieldsOfOthers(seat).filter(c => c.attachedToPlayer === seat)
+      };
+    })
+    : [
+      { id: 'player', label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
+      { id: 'ai', label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
+    ];
+  const commanderMatrix = podSized
+    ? {
+      columns: liveSeats(gameState).map(seat => {
+        const zone = gameState[zoneKey(seat, 'CommandZone')];
+        const card = zone?.commander || null;
+        if (!card) return null;
+        const v = seatViewOf(seat);
+        return { commanderId: card.instanceId, seat, name: card.name, imageUrl: card.imageUrl, color: v.accent, short: v.short };
+      }).filter(Boolean),
+      cells: gameState.commanderDamage || {}
+    }
+    : null;
+  // The table-talk panel's seats (§10.4): every AI opponent in turn order
+  // after me, departed ones greyed, with their mute; null at two seats.
+  const talkTable = podSized
+    ? tableAfterMe.filter(seat => seatIsAi(gameState, seat)).map(seat => {
+      const v = seatViewOf(seat);
+      return { id: seat, short: v.short, name: v.persona?.name || v.short, accent: v.accent, portraitUrl: v.portraitUrl, persona: v.persona, eliminated: !!v.eliminated, muted: mutedSeats.includes(seat) };
+    })
+    : null;
+  const toggleMute = (seat) => setMutedSeats(prev => (prev.includes(seat) ? prev.filter(s => s !== seat) : [...prev, seat]));
+  const logAccents = podSized
+    ? Object.fromEntries(seatsOf(gameState).filter(seat => /^ai\d+$/.test(seat)).map(seat => [labelFor(seat), seatViewOf(seat).accent]))
+    : null;
+  const seatSides = podSized
+    ? seatsOf(gameState).filter(seat => !isEliminated(gameState, seat)).map(seat => ({ id: seat, label: isCameraSeat(seat) ? 'For You' : `For ${seatShortIn(gameState, seat)}`, accent: seatViewOf(seat).accent }))
+    : null;
 
   // --- The action API (0.4.2 Y2b) -----------------------------------------
   //
@@ -8464,6 +9277,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // exactly what the modal's Confirm does (solve against every source,
       // then the same handler), so the harness drives an X spell the way a
       // player does rather than through a second implementation.
+      // 5A fix round 2 (problem 5) — answer a parked "choose a player" the way
+      // a nameplate click or a number key does; refuses a seat the request
+      // did not offer, the way `pickCards` refuses an unknown name.
+      choosePlayer: (seat) => {
+        const req = live()?.pendingPlayerChoice;
+        if (!req) throw new Error('No choose-a-player prompt is open.');
+        const among = Array.isArray(req.among) ? req.among : [];
+        if (!among.includes(seat)) throw new Error(`"${seat}" is not offered by "${req.sourceCardName || 'Choose a player'}". Offered: ${among.join(', ') || '(none)'}`);
+        return handlePlayerChoice(seat);
+      },
       payX: (x = 0) => {
         const req = manaPayment;
         if (!req) throw new Error('No mana-payment prompt is open.');
@@ -8546,6 +9369,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           const cp = live().pendingCardPick;
           return { kind: 'cardPick', source: cp.sourceCardName, zone: cp.zone, count: cp.count, min: cp.min, action: cp.action, label: cp.label, chained: !!cp.then, candidates: cardPickPool(live(), cp).map(c => c.name) };
         }
+        // 5A fix round 2 (verifier problem 5) — the ONE request this step
+        // made answerable on the nameplates was invisible here: a driver saw
+        // `null` while the loop was parked on it. Same shape as the other
+        // state-carried requests below.
+        if (live()?.pendingPlayerChoice) {
+          const pc = live().pendingPlayerChoice;
+          return { kind: 'playerChoice', source: pc.sourceCardName, purpose: pc.purpose || null, who: pc.who || null, among: pc.among || [], prompt: pc.prompt || null };
+        }
         if (manaColorChoice) return { kind: 'manaColor', card: manaColorChoice.card?.name };
         if (xLifeChoice) return { kind: 'xLife', card: xLifeChoice.card?.name, max: xLifeChoice.maxLife };
         if (abilityPicker) return { kind: 'abilityPicker', card: abilityPicker.card?.name };
@@ -8596,11 +9427,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 3A — and a POD spec that does not name the player's seat keeps the
         // session's record for it too (an AI-played chair stays AI-played
         // when the three-seat fixture loads), the spec's other seats as read.
+        // 5A fix round 2 (verifier problem 5) — WHO sits is the session's;
+        // HOW they left is the previous board's. A record kept from the
+        // session carries that game's `eliminated` and `spectating` stamps,
+        // and a human who lost the last game stayed a spectator in every
+        // scenario loaded after it. The kept records are reseated: kind and
+        // persona stay, the departure does not.
+        const reseat = (rec) => {
+          if (!rec || typeof rec !== 'object') return rec;
+          const kept = { ...rec };
+          delete kept.eliminated;
+          delete kept.spectating;
+          return kept;
+        };
+        const reseatAll = (recs) => Object.fromEntries(Object.entries(recs).map(([id, rec]) => [id, reseat(rec)]));
         const seated = live()?.seats;
         const namesPlayer = Array.isArray(spec?.seats) && spec.seats.some(e => e?.id === 'player');
         const state = !seated ? loaded
-          : !loaded.seats ? { ...loaded, seats: seated }
-            : (!namesPlayer && seated.player) ? { ...loaded, seats: { ...loaded.seats, player: { ...seated.player } } }
+          : !loaded.seats ? { ...loaded, seats: reseatAll(seated) }
+            : (!namesPlayer && seated.player) ? { ...loaded, seats: { ...loaded.seats, player: reseat(seated.player) } }
               : loaded;
         // Round 3 of the wave-4 fix pass (verifier problem 3) — THROUGH THE
         // ONE LIST. This was a hand-written list of TWELVE prompt names (round
@@ -8704,6 +9549,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // `devApiRef` pattern two lines up — while `React.memo(SeatLane)` sees the
   // same `handlers` prop every time. Every name here is in LANE_HANDLER_NAMES.
   laneHandlersRef.current = {
+    // 5A — the pod lanes' focus, and the keyboard's way to answer a player prompt.
+    focusSeat: (seat) => { setFocusPin(null); lastFocusRef.current = seat; setFocusHover(seat); },
+    pinSeat: setFocusPin,
+    hoverSeat: setFocusHover,
+    choosePlayer: handlePlayerChoice,
     hover: setHoveredCard,
     targetSelected: handleTargetSelected,
     blockTargetSelected: handleBlockTargetSelected,
@@ -8746,7 +9596,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <PhaseTracker
           currentPhase={currentPhase}
           activePlayer={activePlayer}
-          opponent={opponent}
+          /* 5A — the ACTIVE seat's persona (at two seats the one opponent) */
+          opponent={activePlayer !== 'player' && activeSeatView.persona ? activeSeatView.persona : opponent}
+          passOrder={passOrderStrip}
+          thinkingLine={thinkingLine}
+          tableSpeed={tableSpeed}
+          onTableSpeed={setTableSpeed}
+          speeds={SPEEDS}
           onScoop={handleScoop}
           turnNumber={turnNumber}
           onNextPhase={handleProgressPhase}
@@ -8777,7 +9633,27 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           {/* AI OPPONENT ROW — 0.9.0 W1 1G: one SeatLane per seat (SeatLane.jsx);
               the two-player table is the same component twice. Every prop is
               the state's own slice or a plain scalar, so React.memo can skip
-              a lane whose seat nothing touched. */}
+              a lane whose seat nothing touched.
+              5A (§10.1) — THREE LANES ACROSS THE TABLE: every other seat in
+              turn order after me, the focused one at 1.6fr (1.4fr at three
+              seats), the rest at 1fr, 64px rails below a 1280px board, a
+              44px rail for a seat that has left. A pod of two is the ONE
+              lane below, spelled out exactly as it always was. */}
+          {podLanes ? (
+            <div
+              data-cm-pod-row={tableAfterMe.length}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: laneColumns,
+                gap: '8px',
+                minHeight: 0,
+                overflow: 'hidden',
+                transition: 'grid-template-columns 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
+              }}
+            >
+              {tableAfterMe.map(seatId => <SeatLane key={seatId} {...laneProps(seatId)} />)}
+            </div>
+          ) : (
           <SeatLane
             seatId="ai"
             variant="opponent"
@@ -8801,12 +9677,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             activeBlockingCreatureId={activeBlockingCreatureId}
             fannedStackId={fannedStackId}
             fannedHostId={fannedHostId}
-            thinking={isAiThinking || isAiExecuting}
+            thinking={(isAiThinking || isAiExecuting) && thinkingSeat === 'ai'}
             offline={aiOffline}
             fallbackAnswered={aiFallbackAnswered}
             fallbackOpponent={isSessionPracticeMode()}
             handlers={laneHandlers}
+            hasPriority={!gameState.mulliganPhase && !gameState.gameOver && gameState.priorityPlayer === 'ai'}
+            prompt={promptFor('ai')}
           />
+          )}
 
           {/* Interactive Stack Visualizer / Divider */}
           {gameState.stack && gameState.stack.length > 0 ? (
@@ -8835,6 +9714,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 {gameState.stack.map((item, index) => {
                   const isTop = index === gameState.stack.length - 1;
                   const isPlayer = item.controller === 'player';
+                  // 5A (§10.1) — the badge takes the item's SEAT view: at two
+                  // seats the opponent's portrait, accent and short as before;
+                  // in a pod whichever seat cast it.
+                  const ctl = seatViewOf(asSeat(item.controller, 'ai'));
+                  const seatTint = podSized && !isPlayer ? ctl.accent : null;
                   const card = item.card;
                   const isCountered = item.countered;
                   
@@ -8874,10 +9758,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         marginLeft: index === 0 ? 0 : '-24px',
                         zIndex: index,
                         backgroundColor: '#110d18',
-                        border: isPlayer ? '1.5px solid #06b6d4' : '1.5px solid #8b5cf6',
+                        border: isPlayer ? '1.5px solid #06b6d4' : `1.5px solid ${seatTint || '#8b5cf6'}`,
                         boxShadow: isPlayer
                           ? `0 0 12px rgba(6, 182, 212, ${isTop ? 0.6 : 0.2})`
-                          : `0 0 12px rgba(139, 92, 246, ${isTop ? 0.6 : 0.2})`,
+                          : (seatTint ? `0 0 12px ${seatTint}${isTop ? '99' : '33'}` : `0 0 12px rgba(139, 92, 246, ${isTop ? 0.6 : 0.2})`),
                         display: 'flex',
                         flexDirection: 'column',
                         overflow: 'hidden',
@@ -8892,24 +9776,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '4px',
-                        background: isPlayer ? 'rgba(6, 182, 212, 0.15)' : 'rgba(139, 92, 246, 0.15)',
-                        color: isPlayer ? '#22d3ee' : '#c084fc',
+                        background: isPlayer ? 'rgba(6, 182, 212, 0.15)' : (seatTint ? `${seatTint}26` : 'rgba(139, 92, 246, 0.15)'),
+                        color: isPlayer ? '#22d3ee' : (seatTint || '#c084fc'),
                         padding: '2px 4px',
                         borderBottom: '1px solid rgba(255,255,255,0.05)'
                       }}>
                         <img
-                          src={isPlayer ? playerAvatar : (opponentPortraitUrl || playerAvatar)}
-                          alt={isPlayer ? (playerPersona?.short || 'You') : opponent.short}
+                          src={isPlayer ? playerAvatar : (ctl.portraitUrl || playerAvatar)}
+                          alt={isPlayer ? (playerPersona?.short || 'You') : ctl.short}
                           style={{
                             width: '11px', height: '11px', borderRadius: '50%', flexShrink: 0,
                             objectFit: 'cover', border: '1px solid rgba(255,255,255,0.35)',
-                            display: (isPlayer || opponentPortraitUrl) ? 'block' : 'none'
+                            display: (isPlayer || ctl.portraitUrl) ? 'block' : 'none'
                           }}
                         />
-                        {!isPlayer && !opponentPortraitUrl && (
+                        {!isPlayer && !ctl.portraitUrl && (
                           <span style={{
                             width: '11px', height: '11px', borderRadius: '50%', flexShrink: 0,
-                            background: `radial-gradient(circle at 50% 35%, ${opponent.accent}, rgba(8,5,14,0.9))`,
+                            background: `radial-gradient(circle at 50% 35%, ${ctl.accent}, rgba(8,5,14,0.9))`,
                             border: '1px solid rgba(255,255,255,0.35)'
                           }} />
                         )}
@@ -8917,7 +9801,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           fontSize: '0.48rem', fontWeight: 800,
                           textTransform: 'uppercase', letterSpacing: '0.05em'
                         }}>
-                          {isPlayer ? (playerPersona?.short || 'You') : opponent.short}
+                          {isPlayer ? (playerPersona?.short || 'You') : ctl.short}
                         </span>
                       </div>
 
@@ -9199,7 +10083,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       ? "The AI is attacking! Click the Shield buttons on your creatures to declare blocker assignments."
                       : combatWindow.attacked.length === 0
                         ? `${getOpponent(personaFor(activePlayer)).short} is in combat.`
-                        : `${getOpponent(personaFor(activePlayer)).short} is attacking ${combatWindow.attacked.map(seatShort).join(', ')} — nothing is aimed at you, so there is nothing for you to block.`}
+                        : `${getOpponent(personaFor(activePlayer)).short} is attacking ${combatWindow.attacked.map(seat => seatShortIn(gameState, seat)).join(', ')} — nothing is aimed at you, so there is nothing for you to block.`}
                 </p>
                 
                 {/* Action buttons list */}
@@ -9301,7 +10185,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           <button
                             id="btn-attack-retarget"
                             onClick={() => setAttackDefault(prev => (prev ? { ...prev, sticky: false } : prev))}
-                            title={`Marks are going at ${seatShort(attackDefault.defender)} — ask again for the next one.`}
+                            title={`Marks are going at ${seatShortIn(gameState, attackDefault.defender)} — ask again for the next one.`}
                             style={{
                               background: 'rgba(255, 255, 255, 0.05)',
                               border: '1px solid rgba(255, 255, 255, 0.1)',
@@ -9444,7 +10328,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       : handleResolveCombatDamage())}
                     disabled={!!blockWaitSeat}
                     title={blockWaitSeat
-                      ? `Waiting on ${seatShort(blockWaitSeat)} to declare blockers.`
+                      ? `Waiting on ${seatShortIn(gameState, blockWaitSeat)} to declare blockers.`
                       : blockConfirmSeat
                         ? 'Lock in your blocks so the rest of the table can declare.'
                         : undefined}
@@ -9538,8 +10422,39 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             commanderRecoverable={playerCommanderRecoverable}
             suppressDragClickRef={suppressDragClickRef}
             handlers={laneHandlers}
+            hasPriority={!gameState.mulliganPhase && !gameState.gameOver && gameState.priorityPlayer === 'player'}
+            prompt={promptFor('player')}
+            newSince={podSized ? humanPriorityOrdinalRef.current : null}
+            cmdRows={podSized ? cmdRowsOf('player') : null}
+            targetCount={podSized ? targetCountOf('player') : null}
           />
         </div>
+
+        {/* 5A (§10.3) — the "choose a player" banner: who is asking, what for,
+            and that the nameplates, the scoreboard rows and keys 1–4 answer.
+            Fixed over the board, so the grid it sits on is untouched. */}
+        {playerPrompt && (
+          <div
+            data-cm-choose-player={playerPrompt.sourceCardName || 'choose'}
+            style={{
+              position: 'fixed', top: '64px', left: '50%', transform: 'translateX(-50%)', zIndex: 1300,
+              display: 'flex', alignItems: 'center', gap: '10px',
+              padding: '8px 14px', borderRadius: '12px', fontFamily: 'Outfit',
+              background: 'rgba(30, 24, 8, 0.94)', border: '1px solid rgba(253, 230, 138, 0.6)',
+              boxShadow: '0 8px 30px rgba(0,0,0,0.6), 0 0 22px rgba(253, 230, 138, 0.25)',
+              color: '#fde68a', fontSize: '0.78rem', fontWeight: 800, pointerEvents: 'none'
+            }}
+          >
+            {/* The request's `prompt` already carries the quoted card name
+                (`"Curse of Opulence" — choose the player it enchants`), so it
+                is shown as written; the name is added only when there is no
+                prompt text (fix round 1, problem 8). */}
+            <span>{playerPrompt.prompt || `“${playerPrompt.sourceCardName || 'Choose a player'}” — choose a player`}</span>
+            <span style={{ color: '#a16207', fontWeight: 700, fontSize: '0.66rem' }}>
+              click a nameplate or a scoreboard row · keys {(playerPrompt.among || []).map(seat => promptHotkeys[seat]).join(' / ')}
+            </span>
+          </div>
+        )}
 
         {/* PLAYER HAND AREA (Vibrant, hovering tray at bottom) */}
         <div className="glass-panel" style={{
@@ -10004,6 +10919,75 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </div>
             )}
 
+            {/* 5A (§10.7, §0.4 M11, 4D) — THE TABLE: speed, the pod's stops
+                and the response policy. Every one is honoured by a module
+                that already existed (pacing.js, engine/stops.js,
+                tableSeats.responsePolicyFor) and was unreachable from the
+                UI until now. */}
+            <div data-cm-table-settings="1" style={{
+              background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
+              borderRadius: '8px', padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '8px'
+            }}>
+              <div style={{
+                fontSize: '0.6rem', fontWeight: 800, color: '#94a3b8', fontFamily: 'Outfit',
+                textTransform: 'uppercase', letterSpacing: '0.07em'
+              }}>
+                The table
+              </div>
+              {[
+                {
+                  key: 'tableSpeed', label: 'Table speed',
+                  title: 'How long the table waits between AI transitions. In a pod, transitions between two AI seats already run brisk on their own.',
+                  value: tableSpeed, options: SPEEDS.map(v => ({ value: v, label: v })),
+                  onPick: setTableSpeed
+                },
+                {
+                  key: 'endStepStopPolicy', label: 'Wait at end step of',
+                  title: "Whose end steps the empty-stack stop is owed at: 'last' — the seat whose turn is followed by yours (one wait per round); 'every' — every opponent's, as a two-player game does; 'none' — only your own and the stack.",
+                  value: stopSettings.endStepStopPolicy, options: END_STEP_STOP_POLICIES.map(v => ({ value: v, label: v })),
+                  onPick: (v) => updateStops({ endStepStopPolicy: v })
+                },
+                {
+                  key: 'opponentSpellCapPerTurn', label: 'Opponent-spell stops per turn',
+                  title: "How many times in ONE opponent's turn the game stops for an opponent's spell on the stack: 'auto' is unlimited at two seats and one in a pod.",
+                  value: stopSettings.opponentSpellCapPerTurn,
+                  options: [SPELL_CAP_AUTO, 1, 2, 3, SPELL_CAP_UNLIMITED].map(v => ({ value: v, label: String(v) })),
+                  onPick: (v) => updateStops({ opponentSpellCapPerTurn: v })
+                },
+                {
+                  key: 'responsePolicy', label: 'Response windows',
+                  title: "How a NON-ACTIVE AI seat's response window is answered: 'auto' asks the model at two seats and lets the practice actor answer in a pod (one model call per decision cycle); the other two force it.",
+                  value: stopSettings.responsePolicy || 'auto',
+                  options: [{ value: 'auto', label: 'auto' }, { value: 'llm', label: 'model' }, { value: 'practice-for-responses', label: 'practice' }],
+                  onPick: (v) => updateStops({ responsePolicy: v === 'auto' ? undefined : v })
+                }
+              ].map(row => (
+                <div key={row.key} data-cm-setting={row.key} title={row.title} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#cbd5e1', fontSize: '0.64rem', fontWeight: 700, fontFamily: 'Outfit' }}>{row.label}</span>
+                  <div style={{ display: 'flex', gap: '3px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {row.options.map(opt => {
+                      const on = String(opt.value) === String(row.value);
+                      return (
+                        <button
+                          key={String(opt.value)}
+                          onClick={() => row.onPick(opt.value)}
+                          style={{
+                            fontSize: '0.58rem', fontWeight: 700, fontFamily: 'Outfit',
+                            padding: '3px 7px', borderRadius: '6px', cursor: 'pointer',
+                            background: on ? 'rgba(167, 139, 250, 0.18)' : 'rgba(255,255,255,0.03)',
+                            border: on ? '1px solid rgba(167, 139, 250, 0.5)' : '1px solid rgba(255,255,255,0.08)',
+                            color: on ? '#c4b5fd' : '#64748b'
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
             {debugCapture && (
               <button
                 onClick={async () => {
@@ -10043,69 +11027,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         )}
 
         {/* MATCH SCOREBOARD — slim life readout; life controls, tax, commander
-            damage and floating mana now live on the on-board nameplates */}
-        <div className="glass-panel" style={{
-          padding: '10px 18px',
-          flexShrink: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-around',
-          gap: '10px',
-          border: '1.5px solid rgba(255, 255, 255, 0.06)',
-          backgroundColor: 'rgba(12, 8, 18, 0.85)'
-        }}>
-          {[
-            { key: 'player', label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player' },
-            { key: 'ai', label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai' }
-          ].map((row, i) => {
-            // Curses targeting THIS player sit on the opponent's battlefield
-            const oppField = row.key === 'player' ? aiBattlefield : playerBattlefield;
-            const curses = (oppField || []).filter(c => c.attachedToPlayer === row.key);
-            return (
-            <React.Fragment key={row.key}>
-              {i === 1 && (
-                <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#334155', fontFamily: 'Outfit' }}>VS</span>
-              )}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{
-                  width: '9px', height: '9px', borderRadius: '50%', flexShrink: 0,
-                  backgroundColor: row.color,
-                  boxShadow: row.active ? `0 0 10px ${row.color}` : 'none',
-                  opacity: row.active ? 1 : 0.5
-                }} />
-                <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#cbd5e1', fontFamily: 'Outfit' }}>
-                  {row.label}
-                </span>
-                {curses.length > 0 && (
-                  <span
-                    title={curses.map(c => `${c.name} (enchanting you)`).join('\n')}
-                    style={{
-                      fontSize: '0.5rem', fontWeight: 900, color: '#e879f9',
-                      background: 'rgba(232, 121, 249, 0.12)', border: '1px solid rgba(232, 121, 249, 0.4)',
-                      padding: '1px 6px', borderRadius: '8px', textTransform: 'uppercase', letterSpacing: '0.05em',
-                      cursor: 'default'
-                    }}>
-                    ☠ Cursed{curses.length > 1 ? ` ×${curses.length}` : ''}
-                  </span>
-                )}
-                <span style={{
-                  fontSize: '1.55rem', fontWeight: 900, fontFamily: 'Outfit', color: row.color,
-                  textShadow: `0 0 12px ${row.color}55`, minWidth: '40px', textAlign: 'center'
-                }}>
-                  {row.life}
-                </span>
-              </div>
-            </React.Fragment>
-            );
-          })}
-        </div>
+            damage and floating mana now live on the on-board nameplates.
+            5A (§10.2) — `PodScoreboard`: the two rows exactly as before at
+            two seats; one row per seat and the commander-damage matrix in a
+            pod; the rows answer a "choose a player" prompt. */}
+        <PodScoreboard
+          rows={scoreRows}
+          pod={podSized}
+          matrix={commanderMatrix}
+          prompt={playerPrompt ? { among: playerPrompt.among || [], hotkeys: promptHotkeys, onPick: handlePlayerChoice } : null}
+        />
 
         {/* Table Talk (0.2.2 Q6, rebuilt 0.6.1) — the opponent's voice. Flavor
             only, zero rules authority. It inherits the space the "strategist
             core" panel used to take: everything the planeswalker says, whether
             it came with a play or with a message from the player, lands here. */}
         <div style={{ flex: '1.35 1 0', minHeight: '220px', overflow: 'hidden' }}>
-          <AiChatPanel
+          <TableTalkPanel
             history={chatHistory}
             opponent={opponent}
             playerPersona={playerPersona}
@@ -10114,12 +11052,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             onSend={handleChatSend}
             tauntsEnabled={tauntsEnabled}
             onToggleTaunts={() => setTauntsEnabled(v => !v)}
+            table={talkTable}
+            typingSeats={typingSeats}
+            onToggleMute={podSized ? toggleMute : null}
+            address={chatAddress}
+            onAddress={setChatAddress}
           />
         </div>
 
         {/* GAME LOG */}
         <div style={{ flex: '1 1 0', minHeight: '150px' }}>
-          <GameLog logHistory={logHistory} />
+          <GameLog logHistory={logHistory} accents={logAccents} />
         </div>
 
         {/* Build info footer */}
@@ -10381,18 +11324,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
-      {/* Four-seat series 3A (§9.3) — "choose a player", as a chooseOne over
-          the `among` seats by persona; 5A moves it onto the nameplates. */}
-      {gameState?.pendingPlayerChoice && !choicePrompt && (
-        <ModalChoiceModal
-          isOpen
-          sourceCardName={`${gameState.pendingPlayerChoice.sourceCardName || 'Choose a player'} — ${gameState.pendingPlayerChoice.prompt || 'choose a player'}`}
-          modes={(gameState.pendingPlayerChoice.among || []).map(seatChoiceLabel)}
-          min={1}
-          max={1}
-          onComplete={({ selectedIndices }) => handlePlayerChoice((gameState.pendingPlayerChoice.among || [])[selectedIndices?.[0]])}
-        />
-      )}
+      {/* Four-seat series 3A (§9.3) — "choose a player". 5A (§10.3) moved
+          the answer onto the table: the nameplates and the scoreboard rows of
+          the `among` seats are the buttons, keys 1–4 answer in turn order,
+          and the banner over the board says what is asking. The chooseOne
+          modal that stood in until then is gone. */}
 
       {/* Ponder's reorder (0.4.3 Z3). The same select-in-order interaction as
           Brainstorm with the cards coming from the top of the library, so it
@@ -10748,6 +11684,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <TokenCreatorModal
           onCreate={handleCreateTokens}
           onClose={() => setTokenCreatorOpen(false)}
+          /* 5A — one button per live seat in a pod, labelled by persona */
+          {...(seatSides ? { sides: seatSides } : {})}
         />
       )}
 
@@ -10765,14 +11703,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {zoneBrowser && (
         <ZoneBrowserModal
           isOpen={!!zoneBrowser}
-          title={`${zoneBrowser.side === 'player' ? 'Your' : `${opponent.short}'s`} ${zoneBrowser.zoneName}`}
-          cards={
-            zoneBrowser.side === 'player'
-              ? (zoneBrowser.zoneName === 'graveyard' ? playerGraveyard : playerExile)
-              : (zoneBrowser.zoneName === 'graveyard' ? aiGraveyard : aiExile)
-          }
+          /* 5A — the seat's own persona names the pile; a pod's browser
+             carries a seat picker so every seat's pile is one click away */
+          title={`${zoneBrowser.side === 'player' ? 'Your' : `${seatShortIn(gameState, zoneBrowser.side)}'s`} ${zoneBrowser.zoneName}`}
+          cards={gameState[zoneKey(zoneBrowser.side, zoneBrowser.zoneName === 'graveyard' ? 'Graveyard' : 'Exile')] || []}
           side={zoneBrowser.side}
           zoneName={zoneBrowser.zoneName}
+          seatPicker={podSized ? {
+            options: seatsOf(gameState).map(seat => ({ id: seat, label: isCameraSeat(seat) ? 'You' : seatShortIn(gameState, seat), accent: seatViewOf(seat).accent })),
+            onPick: (seat) => setZoneBrowser(prev => (prev ? { ...prev, side: seat } : prev))
+          } : null}
           sandboxMode={sandboxMode}
           /* 0.6.0 E12a — cards an impulse exile left castable. The
              permission lives on the card, so it survives a save and does
