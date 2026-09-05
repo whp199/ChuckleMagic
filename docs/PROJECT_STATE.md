@@ -1,6 +1,6 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-04 · shipped version 0.9.2 "Pods (practice)"**
+**As of 2026-09-05 · shipped version 0.10.0 "The Pod"**
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -2190,8 +2190,17 @@ The two-seat HOME SCREEN gains one additive root (the seats/presets strip,
 `data-cm-pod-strip`) that moves the two panels down 56 px: §10.5 mandates
 the control on the two-seat screen, so a literal pixel identity was not
 attainable there and this is recorded as a design consequence, not a
-defect. Suite 4747 → **4755** + 1 expected fail, 291 files (measured on the
-merge); lint 0 errors, the 2 standing warnings (now `Tabletop.jsx:1017` and
+defect. **Two two-player changes the log diff cannot see, both deliberate:**
+a `pendingPlayerChoice` with two candidates at a duel (a "target player"
+card) opened a `ModalChoiceModal` in 0.9.2 and now lights the nameplates
+and scoreboard rows with a fixed banner and keys 1/2 — no deterministic
+scenario carries such a card, so play one in a duel before calling it
+settled; and `.avatar-badge.is-priority` now renders on whichever avatar
+holds priority in every game (invisible at the scenarios' untap cut). In
+the two-AI harness only, the opponent's avatar no longer pulses while the
+chair AI thinks (`thinkingSeat === 'ai'`). Suite 4747 → **4755** + 1
+expected fail, 291 files (measured on the merge and re-measured before the
+tag); lint 0 errors, the 2 standing warnings (now `Tabletop.jsx:1017` and
 `:1848`); coverage 0 regressions / 0 gains on all three corpora; the
 seat-ternary allowlist 36 → **33** (Tabletop 23 → 20), capitalised 0. The
 two-AI drive GAME OVER in 30 s and 40 s (0 stalls, 0 refusals); the
@@ -2215,7 +2224,14 @@ uncapped (N7); the scoop confirm keys its wording on the LIVE count rather
 than the seated table; the DEV `load()` mid-AI-turn raises one spurious
 digest toast; a pre-existing `setState`-in-render warning from `ToastHost`
 during driven games (on the prelude too); 6A's perf and pacing budgets
-(`window.__chuckle.perf.commits` is there to measure against).
+(`window.__chuckle.perf.commits` is there to measure against); and the
+limits the completeness critic found written nowhere, now §3 items 23–29
+(the chat caps bind per ROUND; the lane geometry floor; the "new" ring
+ignores controller changes; keys 1–4 fire under any modal; the home
+screen's localStorage keys; the greeting beat; a resumed pod undriven).
+The critic passed the tree with no blocker; the tag commit corrected the
+lines it found stale (this file's header, §3 items 16 and 21, the
+milestone's checklist, NEXT_SESSION's header and §0).
 
 ### The rules this release adds
 
@@ -2808,8 +2824,10 @@ Each of these was live in 0.2.2 and none had a failing test:
   16. **The auto-answer lens is REFUSED for the tax and the ward**
       (`LENS_REFUSED_SLOTS`, `services/tableSeats.js`) for any AI seat but
       the player's chair: their handlers solve on the real table before
-      their functional update. Unreachable until a pod; making them
-      lens-safe is 5A's.
+      their functional update. Unreachable until a pod, and still
+      unreachable in one (the comment beside the refusal in `Tabletop.jsx`
+      says why); 5A shipped WITHOUT making them lens-safe, so this is
+      carried, not live — wave 6's or nobody's.
   17. **With the human chair AI-played**, the engine forks on the seat's
       KIND wherever it used to fork on `=== 'player'`, so that mode — shipped
       since 0.8.0 — takes the AI arm in five named places (the windfall
@@ -2840,7 +2858,10 @@ Each of these was live in 0.2.2 and none had a failing test:
       AI in the human's chair, which skips "Watch the rest / End now", the
       spectate banner and "Leave the table"; the prompt list is
       structurally complete and pinned, the behaviour is not. And the scoop
-      confirm names one opponent at any table size.
+      confirm keys its pod wording on the LIVE count
+      (`liveSeats(...).length > 2`) rather than the seated table, so a
+      four-seat pod worn down to two live seats gets the duel's "concede to
+      <persona>" text — cosmetic.
   22. **The four-seat drive shuffles real decks**, so its winner, wall time
       and departure order differ every run and it must not be parallelised
       (two pods at once fail inside `__chuckleSeatPod` on concurrent
@@ -2848,6 +2869,49 @@ Each of these was live in 0.2.2 and none had a failing test:
       three with zero validator refusals — a failure there is a regression,
       not noise — and the pod fixtures are not in `drive-scenario.list`
       (the deterministic gate is the seven two-player scenarios).
+  23. **The chat caps bind per ROUND, not per turn.** `chatTurn` is
+      `turnNumber`, which the engine advances once per round of the table
+      (`engine/phases.js`), so "one unprompted reply per seat per turn" and
+      "two reactive lines per turn" in the series plan's §10.4 are per ROUND
+      in the code: one reply per seat and two reactive lines across three
+      or four turns. The driver's `--chat-audit` header says so and its
+      "1/1, 2/2" maxima are per-round. Re-key `lastTableTalkTurnRef` and
+      `talkAllowance` on `turnOrdinal` if per-turn is wanted; until then
+      this is the rule.
+  24. **Lane geometry has a floor.** A four-seat table collapses its two
+      unfocused opponents to 64 px rails when `innerWidth − 444 < 1280`
+      (below a 1724 px window) and a three-seat table below 1344 px; at
+      900 px tall the top row is ~230 px, so the focused lane's land row
+      scrolls out of view and the unfocused lane wraps its header. A pod is
+      comfortable from roughly 1750×1000; 6A owns giving the top row more
+      height.
+  25. **The "new since your last priority" ring reads `enteredAt` only**
+      (`SeatLane.jsx`): a permanent that CHANGED CONTROLLER since you last
+      held priority does not ring, though the plan's §10.1 promised both.
+      A control change stamps nothing the ring can read.
+  26. **Keys 1–4 answer a "choose a player" prompt under any open modal** —
+      the key effect ignores only a focused INPUT/TEXTAREA — so with the
+      settings pop-out or the zone browser open a stray keypress answers
+      the card. Gate it on `anyComponentPrompt` when it bites.
+  27. **The home screen's and the ribbon's own localStorage keys are
+      recorded only here:** `pod_size` (written at every Start — 2 at a
+      duel — and read at boot, so a profile that once started a pod boots
+      into the pod screen), `pod_order`, `pod_roll_first`,
+      `last_seat3_deck_v2` / `last_seat4_deck_v2`, `last_seat3_deck_name_v2`
+      / `last_seat4_deck_name_v2`, `starting_life_seat3` /
+      `starting_life_seat4`, `last_seat3_persona` / `last_seat4_persona`,
+      and `table_speed`, now written by the ribbon's speed control and
+      persisting across games (the driver writes it too).
+  28. **Three code-only deviations from the plan's UX text, harmless:**
+      greetings are spaced by the `chatReply` beat (1.5 s at normal, 0.5 s
+      brisk, 0 at instant), not §10.4's 1.2 s; the pod combat banner names
+      the defenders without portraits; the commander-damage matrix never
+      collapses to a chip (the sidebar is fixed at 420 px).
+  29. **Resuming a saved pod is code-read only.** Autosave carries
+      `seats`/`turnOrder` and the resume banner reads them, but no driver
+      has resumed a pod; chat history, mutes, the address chip and the
+      "new" ring's baseline are component state and restart empty on
+      resume. With item 21 that is two human-seat E2Es worth a wave-6 slot.
 
 ---
 
@@ -3043,7 +3107,9 @@ round of three AI turns not involving the human under 30 s at 'brisk') then
 per turn, NEXT_SESSION and this file brought current, the version to
 0.10.1). Carried into it from the wave-5 merge: the uncapped trigger noise
 (N7), the scoop confirm keyed on the live count, the DEV `load()` digest
-toast, the standing `ToastHost` setState-in-render warning.
+toast, the standing `ToastHost` setState-in-render warning, and §3 items
+23–29 (the chat caps per ROUND, the lane floor, the "new" ring, keys 1–4
+under a modal, the localStorage keys, a resumed pod undriven).
 
 **0.9.2 "Pods (practice)" — SHIPPED 2026-09-04. Record in
 `docs/milestones/every-seat-0902.md`.** Seat-model wave 4: the four-seat
