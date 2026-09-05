@@ -126,6 +126,13 @@ const storageFor = (speed) => ({
   player_seat_ai: '1',
   last_opponent_id: 'jace',
   player_seat_persona: 'chandra',
+  // 0.10.0 5B — the home screen remembers `pod_size`, and `startMatch` clicks
+  // Start into whatever the screen shows: on a profile that ran
+  // `drive-aivai --e2e-home` it would seat a four-seat pod (four deck
+  // resolutions) before `do.load` replaced the state. Pinned to the duel, as
+  // drive-aivai pins it; the captures never saw the difference (`do.load`
+  // replaces the whole state) — this is hygiene, not a gate change.
+  pod_size: '2',
   table_speed: speed
 });
 

@@ -87,23 +87,75 @@ const defaultPresetFor = (id, usedTexts) =>
   [DEFAULT_PRESET[id], ...PRESET_KEYS].find(k => !usedTexts.has(PRESETS[k].decklist)) || DEFAULT_PRESET[id];
 
 /**
+ * Whether `id` names a persona the roster knows — a built-in, or a library
+ * persona once the library is registered. The predicate the setup contract
+ * checks (`normalizePodConfig`), so a chair that passes it starts.
+ */
+const knownPersona = (id) => !!id && getOpponent(id).id === id;
+
+/**
+ * The persona the human's chair is played by, when no opponent chair may
+ * hold it: in a POD only. `normalizePodConfig` refuses a persona seated
+ * twice; a duel's `startPayload` never did — the 0.8.0 two-AI table lets one
+ * persona play both sides — and a duel stays today's screen.
+ */
+const reservedPersona = (size, seatAiOn, seatAiPersona) => (size > 2 && seatAiOn ? seatAiPersona : null);
+
+/**
+ * The persona your chair's AI falls back to when its own is gone: chandra,
+ * the 0.8.0 default — in a pod, where no persona sits twice, the first one
+ * no chair holds (chandra preferred).
+ */
+const seatAiFallback = (size, roster, chairs) =>
+  (size <= 2 || !chairs.has('chandra') ? 'chandra' : firstFreePersona(roster, chairs));
+
+/**
+ * Every chair whose persona the roster does not know takes the first free
+ * one — the `ai` chair the default opponent when it is free, as the 0.8.0
+ * screen did for a deleted persona — in chair order, so no persona is seated
+ * twice and the persona in your chair (`reserved`, a pod's) is never taken.
+ * Returns `prev` itself when nothing changes, so React bails out.
+ */
+const reseatUnknown = (prev, roster, reserved) => {
+  const known = new Set(roster.map(o => o.id));
+  const out = { ...prev };
+  let changed = false;
+  SEAT_IDS.filter(k => k in out && !known.has(out[k])).forEach(k => {
+    const taken = new Set([...Object.values(out).filter(v => known.has(v)), ...(reserved ? [reserved] : [])]);
+    out[k] = k === 'ai' && !taken.has(DEFAULT_OPPONENT_ID) ? DEFAULT_OPPONENT_ID : firstFreePersona(roster, taken);
+    changed = true;
+  });
+  return changed ? out : prev;
+};
+
+/**
  * The table as it was last started — the boot state and the "Last table"
  * preset. `pod_size` is the chair count; `pod_order` the turn order (kept
  * only when it is a permutation of the seated ids); per seat the deck, its
  * name, the life and (opponents) the persona, all by the keys above. A
- * persona remembered for two chairs is not seated twice: the later chair
- * takes the first free one.
+ * persona remembered for two chairs is not seated twice, nor (in a pod) the
+ * one playing your chair (`seatAi`): the later chair takes the first free
+ * one.
+ *
+ * `libraryLoaded` is whether the persona library has been registered. At
+ * boot it has NOT — it loads in an effect — so a remembered id the built-ins
+ * do not know is KEPT, as the 0.8.0 screen kept the raw id: it is a library
+ * persona until the library says otherwise, and `reseatUnknown` runs once
+ * the library is in. Checking it here seated the default in every library
+ * persona's chair at boot (found by the 0.10.0 fix pass).
  */
-const rememberedTable = (roster) => {
+const rememberedTable = (roster, { libraryLoaded, seatAi }) => {
   const size = podSizeOf(remembered('pod_size', '2'));
   const ids = SEAT_IDS.slice(0, size);
   const stored = remembered('pod_order', '').split(',').filter(Boolean);
   const order = size > 2 && stored.length === ids.length && ids.every(id => stored.includes(id)) ? stored : ids;
   const personas = {};
+  const reserved = reservedPersona(size, seatAi.on, seatAi.id);
+  const taken = new Set(reserved ? [reserved] : []);
   ids.filter(id => id !== 'player').forEach(id => {
     const want = remembered(personaKey(id), id === 'ai' ? DEFAULT_OPPONENT_ID : '');
-    const taken = new Set(Object.values(personas));
-    personas[id] = want && getOpponent(want).id === want && !taken.has(want) ? want : firstFreePersona(roster, taken);
+    personas[id] = want && !taken.has(want) && (knownPersona(want) || !libraryLoaded) ? want : firstFreePersona(roster, taken);
+    taken.add(personas[id]);
   });
   const decks = {};
   ids.forEach(id => {
@@ -136,15 +188,17 @@ export default function HomeScreen({
   // loads once here (and again after every save/delete in the editor).
   const [roster, setRoster] = useState(() => allOpponents());
   const [editing, setEditing] = useState(null);   // null closed, {} new, a persona to edit
-  useEffect(() => {
-    loadPersonaLibrary().then(() => setRoster(allOpponents())).catch(() => {});
-  }, []);
+  // 0.8.0 S2 — an AI in YOUR seat: the two-AI table. Remembered like the
+  // opponent, so a playtesting session can be restarted with one click.
+  // Declared before the table: a pod must not seat this persona twice.
+  const [seatAi, setSeatAi] = useState(() => remembered('player_seat_ai', '0') === '1');
+  const [seatPersonaId, setSeatPersonaId] = useState(() => remembered('player_seat_persona', 'chandra'));
 
   // The table as last started (5B): the seat ids in TURN ORDER, the persona
   // per opponent chair, the life per seat, the roll-for-first toggle. The
-  // boot roster is the built-ins (the library is still loading), which is
-  // enough to pick a free default.
-  const [boot] = useState(() => rememberedTable(allOpponents()));
+  // boot roster is the built-ins — the library is still loading, so a
+  // remembered library persona is kept on trust and checked once it is in.
+  const [boot] = useState(() => rememberedTable(allOpponents(), { libraryLoaded: false, seatAi: { on: seatAi, id: seatPersonaId } }));
   const [order, setOrder] = useState(boot.order);
   const [personas, setPersonas] = useState(boot.personas);
   const [rollFirst, setRollFirst] = useState(boot.rollFirst);
@@ -168,10 +222,32 @@ export default function HomeScreen({
   const setOpponentId = (id) => setPersonas(prev => ({ ...prev, ai: id }));
   const [deckBoxSide, setDeckBoxSide] = useState(null);
   const [fix, setFix] = useState(null); // { side, names, unresolved }
-  // 0.8.0 S2 — an AI in YOUR seat: the two-AI table. Remembered like the
-  // opponent, so a playtesting session can be restarted with one click.
-  const [seatAi, setSeatAi] = useState(() => remembered('player_seat_ai', '0') === '1');
-  const [seatPersonaId, setSeatPersonaId] = useState(() => remembered('player_seat_persona', 'chandra'));
+  // 0.8.0 S3 — the persona library, registered once here (and again after
+  // every save or delete in the editor). Once it is in, every chair whose
+  // remembered persona it does not know takes a free one — a chair holding
+  // a library persona keeps it (see `rememberedTable`) — and so does your
+  // own chair's AI. `tableRef` is the table as it stands when the load lands
+  // (synced in an effect, never read during render): a pod reserves the
+  // persona in your chair. The load never fails the screen: a library that
+  // cannot be read leaves the built-ins.
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const tableRef = useRef({ size: podSize, seatAi, seatPersonaId, personas });
+  useEffect(() => { tableRef.current = { size: podSize, seatAi, seatPersonaId, personas }; }, [podSize, seatAi, seatPersonaId, personas]);
+  useEffect(() => {
+    loadPersonaLibrary().catch(() => {}).then(() => {
+      const next = allOpponents();
+      const known = new Set(next.map(o => o.id));
+      setRoster(next);
+      setLibraryLoaded(true);
+      const t = tableRef.current;
+      let seatPid = t.seatPersonaId;
+      if (t.seatAi && !known.has(seatPid)) {
+        seatPid = seatAiFallback(t.size, next, new Set(Object.values(t.personas)));
+        setSeatPersonaId(seatPid);
+      }
+      setPersonas(prev => reseatUnknown(prev, next, reservedPersona(t.size, t.seatAi, seatPid)));
+    });
+  }, []);
   // A pod's Start can refuse (the setup contract's own checks — a persona
   // seated twice); the reason shows beside the footer until the next change.
   const [startError, setStartError] = useState('');
@@ -297,7 +373,7 @@ export default function HomeScreen({
   // chairs seats two personas and two decks.
   const addSeat = (id, taken, usedTexts) => {
     const want = remembered(personaKey(id), '');
-    const persona = want && getOpponent(want).id === want && !taken.has(want) ? want : firstFreePersona(roster, taken);
+    const persona = want && !taken.has(want) && (knownPersona(want) || !libraryLoaded) ? want : firstFreePersona(roster, taken);
     const key = defaultPresetFor(id, usedTexts);
     const text = remembered(deckKey(id), '') || PRESETS[key].decklist;
     const name = remembered(deckNameKey(id), '') || PRESETS[key].commander;
@@ -327,6 +403,10 @@ export default function HomeScreen({
     const usedTexts = new Set(Object.values(sidesRef.current).map(rec => rec.text));
     added.forEach(id => { addSeat(id, taken, usedTexts); });
     setOrder([...order, ...added]);
+    // A duel lets the persona in your chair also play the opponent's (the
+    // 0.8.0 two-AI table); a pod refuses it. The chair keeps its persona,
+    // yours takes the first free one — the seat-AI toggle's own rule.
+    if (seatAi && personas.ai === seatPersonaId) setSeatPersonaId(firstFreePersona(roster, taken));
   };
 
   // A chair leaves and the later chairs move down one id (ai3 → ai2), so the
@@ -405,15 +485,22 @@ export default function HomeScreen({
     });
   };
 
-  const presetLastTable = () => applyTable(rememberedTable(roster), 'Last table');
+  const presetLastTable = () => applyTable(rememberedTable(roster, { libraryLoaded, seatAi: { on: seatAi, id: seatPersonaId } }), 'Last table');
 
-  // Four of the five precons, one per chair, the three default personas.
+  // Four of the five precons, one per chair, the first three personas free
+  // of the one playing your chair — jace, liliana, chandra when the chair is
+  // yours. (Hard-coding those three seated the seat-AI's persona twice and
+  // Start refused: the 0.10.0 fix pass.)
   const presetPrecon = () => {
     const ids = SEAT_IDS.slice(0, MAX_SEATS);
     const keys = PRECON_KEYS.slice(0, MAX_SEATS);
+    const reserved = reservedPersona(MAX_SEATS, seatAi, seatPersonaId);
+    const taken = new Set(reserved ? [reserved] : []);
+    const seated = {};
+    ids.filter(id => id !== 'player').forEach(id => { seated[id] = firstFreePersona(roster, taken); taken.add(seated[id]); });
     const table = {
       order: ids,
-      personas: { ai: 'jace', ai2: 'liliana', ai3: 'chandra' },
+      personas: seated,
       decks: Object.fromEntries(ids.map((id, i) => [id, { name: PRESETS[keys[i]].commander, text: PRESETS[keys[i]].decklist }])),
       life: Object.fromEntries(ids.map(id => [id, 40])),
       rollFirst
@@ -598,18 +685,16 @@ export default function HomeScreen({
     await deletePersona(id);
     const next = allOpponents();
     setRoster(next);
-    if (seatPersonaId === id) setSeatPersonaId('chandra');
-    // Every chair that had it takes the first persona nobody else has (the
-    // `ai` chair the default opponent when it is free — as before), in chair
-    // order, so no persona ends up seated twice.
-    setPersonas(prev => {
-      const out = { ...prev };
-      SEAT_IDS.filter(k => out[k] === id).forEach(k => {
-        const taken = new Set([...Object.values(out).filter(v => v !== id), seatAi ? seatPersonaId : null]);
-        out[k] = k === 'ai' && !taken.has(DEFAULT_OPPONENT_ID) ? DEFAULT_OPPONENT_ID : firstFreePersona(next, taken);
-      });
-      return out;
-    });
+    // Your chair's AI falls back to its default (in a pod, to one no chair
+    // holds); every chair that had the persona is reseated by the rule the
+    // library load uses — at a duel the `ai` chair takes the default
+    // opponent, exactly as it did before the seat cards.
+    let seatPid = seatPersonaId;
+    if (seatPersonaId === id) {
+      seatPid = seatAiFallback(podSize, next, new Set(Object.values(personas).filter(v => v !== id)));
+      setSeatPersonaId(seatPid);
+    }
+    setPersonas(prev => reseatUnknown(prev, next, reservedPersona(podSize, seatAi, seatPid)));
   };
 
   // The resume banner's copy: today's two-seat line, or — for a saved pod —
