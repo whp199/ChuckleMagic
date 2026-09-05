@@ -22,6 +22,7 @@
 //
 //   MAX_MS=600000 node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--dom-before <file>]
 //       [--seats N] [--personas a,b,c] [--my-seat-persona x] [--max-rejections N]
+//       [--chat-audit] [--e2e-home]
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT — see
 // lib/cdp.mjs for both and for how to start Chrome. This verifies the DEV
@@ -48,8 +49,22 @@
 //   - no validator refusal other than the practice actor's known one
 //   - no `queue owns it` trace line repeated 40+ times in a row (the
 //     deadlock signature)
-// The chat audit (no chat line for ai2/ai3 until 5A) is 5B's `--chat-audit`;
-// the state mirror carries no chat.
+// The chat audit (--chat-audit, 5B): at GAME OVER the DEV-only
+// `window.__chuckle.chatAudit` (5A exposes it — `{ turn: { <turn>: { <seat>:
+// count } }, chain: [{ turn, from, to, … }] }`, the reactive lines per seat
+// per turn and the reply chain) is read and the plan's §10.4 caps asserted:
+//   - at most ONE unprompted reply per seat per turn
+//   - at most TWO reactive lines per turn table-wide (TABLE_LINE_CAP)
+//   - no seat answers itself; no line from a seat not at the table
+// The state mirror carries no chat, so without the audit the flag FAILS
+// its first row ("chat audit exposed") rather than guessing.
+//
+// The home-screen E2E (--e2e-home, 5B — §0.4 M5): the ONE drive that goes
+// in through the real controls instead of the entry — Seats "4" on the
+// table strip, a persona pick on two seat cards, Start — and asserts the
+// table seated four with those personas and reached turn 2. Every other
+// drive keeps using `__chuckleSeatPod`; this is the click path's only
+// exercise, so a DOM change breaks exactly one drive and says which.
 //
 // Flags:
 //   --seats N            2 (default), 3 or 4. 3+ seats the pod through the entry.
@@ -65,6 +80,12 @@
 //                        at GAME OVER, write window.__chuckle.debug.snapshot()
 //                        to tmp/drives/<stamp>/latest.json (git-ignored).
 //   --max-rejections N   fail when the log holds more than N validator refusals.
+//   --chat-audit         at GAME OVER, read window.__chuckle.chatAudit and assert
+//                        the §10.4 caps (rows in the POD SUMMARY / a CHAT AUDIT block).
+//   --e2e-home           click through the real home screen (Seats 4, two persona
+//                        picks, Start) and pass once turn 2 is reached. Ignores
+//                        --seats/--personas; --my-seat-persona still names the AI
+//                        in the player's chair.
 //
 // Exit codes: 0 pass · 1 fail · 2 usage.
 
@@ -101,15 +122,25 @@ const KNOWN_REJECTION_RE = /Rejected [A-Z0-9]+ action: ACTIVATE_ABILITY: .* no t
 // queue, traced forever (0.4.0 W4, 0.7.20 — the third occurrence must be the
 // last, plan §13.3 rule 5).
 const DEADLOCK_RUN = 40;
+// The §10.4 caps, as `services/tableTalk.js` exports them (TABLE_LINE_CAP;
+// the per-seat rule is "one unprompted reply per seat per turn"). Written
+// here rather than imported: the drivers have no dependency on the app's
+// module graph (its imports are extension-less, which Node refuses).
+const TABLE_LINE_CAP = 2;
+const SEAT_REPLY_CAP = 1;
+// The two personas the E2E picks — neither a default chair takes (jace,
+// liliana, chandra, nissa in that order), so a pick that did not land is a
+// visible mismatch, not a coincidence.
+const E2E_PICKS = { ai2: 'teferi', ai3: 'saheeli' };
 
 const usage = (msg) => {
   if (msg) console.log(`drive-aivai: ${msg}`);
-  console.log('usage: node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--dom-before <file>] [--seats N] [--personas a,b,c] [--my-seat-persona x] [--max-rejections N]');
+  console.log('usage: node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--dom-before <file>] [--seats N] [--personas a,b,c] [--my-seat-persona x] [--max-rejections N] [--chat-audit] [--e2e-home]');
   process.exit(2);
 };
 
 const parseArgs = (argv) => {
-  const flags = { seats: 2, personas: [], myPersona: 'chandra', dom: null, domBefore: null, capture: false, maxRejections: null };
+  const flags = { seats: 2, personas: [], myPersona: 'chandra', dom: null, domBefore: null, capture: false, maxRejections: null, chatAudit: false, homeE2e: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => { if (i + 1 >= argv.length) usage(`${a} needs a value`); return argv[++i]; };
@@ -120,6 +151,8 @@ const parseArgs = (argv) => {
     else if (a === '--dom-before') flags.domBefore = value();
     else if (a === '--capture') flags.capture = true;
     else if (a === '--max-rejections') flags.maxRejections = Number(value());
+    else if (a === '--chat-audit') flags.chatAudit = true;
+    else if (a === '--e2e-home') flags.homeE2e = true;
     else if (a === '--help' || a === '-h') usage();
     else usage(`unknown argument ${a}`);
   }
@@ -194,12 +227,144 @@ const longestQueueRun = (trace) => {
   return best;
 };
 
+/**
+ * The §10.4 caps over the audit 5A exposes. `audit` is whatever
+ * `window.__chuckle.chatAudit` held (an object, or a function's result) —
+ * `turn` (or `turns` / `byTurn`) maps a turn number to `{ seat: count }`;
+ * `chain` (or `replies`) lists the reactive lines `{ turn, from, to }` (the
+ * seat fields may be named `speaker` / `addressee`). `order` is the table.
+ * Returns the POD-SUMMARY-shaped rows and a one-line summary.
+ */
+const auditChat = (audit, order) => {
+  const rows = [];
+  if (!audit || typeof audit !== 'object') {
+    rows.push(['chat audit exposed (window.__chuckle.chatAudit)', false, 'not on this tree — 5A exposes it']);
+    return { rows, summary: 'chat audit: not exposed' };
+  }
+  const byTurn = audit.turn || audit.turns || audit.byTurn || {};
+  const chain = audit.chain || audit.replies || audit.reactive || [];
+  const seatOf = (e, keys) => { for (const k of keys) if (e && e[k] != null) return String(e[k]); return null; };
+  let maxSeat = 0;
+  let maxTurn = 0;
+  const overSeat = [];
+  const overTurn = [];
+  const turns = Object.keys(byTurn);
+  turns.forEach(t => {
+    const counts = byTurn[t] && typeof byTurn[t] === 'object' ? byTurn[t] : {};
+    let total = 0;
+    Object.entries(counts).forEach(([seat, n]) => {
+      const c = Number(n) || 0;
+      total += c;
+      if (c > maxSeat) maxSeat = c;
+      if (c > SEAT_REPLY_CAP) overSeat.push(`T${t} ${label(seat)}×${c}`);
+    });
+    if (total > maxTurn) maxTurn = total;
+    if (total > TABLE_LINE_CAP) overTurn.push(`T${t} ${total} lines`);
+  });
+  const selfReplies = chain.filter(e => { const f = seatOf(e, ['from', 'speaker', 'seat']); const to = seatOf(e, ['to', 'addressee', 'target']); return f && to && f === to; });
+  const strangers = order ? chain.filter(e => { const f = seatOf(e, ['from', 'speaker', 'seat']); return f && !order.includes(f); }) : [];
+  rows.push(['chat audit exposed (window.__chuckle.chatAudit)', true, `${turns.length} turn(s) with reactive lines, chain of ${chain.length}`]);
+  rows.push([`at most ${SEAT_REPLY_CAP} unprompted reply per seat per turn`, overSeat.length === 0, overSeat.length ? overSeat.slice(0, 4).join('; ') : `max ${maxSeat}`]);
+  rows.push([`at most ${TABLE_LINE_CAP} reactive lines per turn table-wide`, overTurn.length === 0, overTurn.length ? overTurn.slice(0, 4).join('; ') : `max ${maxTurn}`]);
+  rows.push(['no seat answers itself', selfReplies.length === 0, selfReplies.length ? `${selfReplies.length} self-replies` : (chain.length ? '' : 'no chain to check')]);
+  if (order) rows.push(['no line from a seat not at the table', strangers.length === 0, strangers.length ? strangers.slice(0, 3).map(e => JSON.stringify(e)).join('; ') : '']);
+  return { rows, summary: `chat audit: ${turns.length} turn(s) with reactive lines · max per seat ${maxSeat} · max per turn ${maxTurn} · chain ${chain.length}` };
+};
+
+/** Click one element by selector; throws when it is absent or disabled. */
+const click = async (cdp, selector, what) => {
+  const ok = await cdp.evaluate(`const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return 'missing'; if (el.disabled) return 'disabled'; el.click(); return 'ok';`);
+  if (ok !== 'ok') throw new Error(`e2e-home: ${what} (${selector}) is ${ok}`);
+};
+
+/**
+ * The home-screen click path, once (§0.4 M5): Seats "4", a persona picked
+ * on the third and fourth seat cards through their roster grids, Start;
+ * then the table is checked (four seats in the row's order, the two picks
+ * seated, the pod remembered) and watched to turn 2. Returns
+ * `{ pass, why, turn }` and prints what it saw.
+ */
+const homeE2e = async (cdp, flags, t0) => {
+  await cdp.until(`const s = [...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)); return s && !s.disabled;`,
+    120000, 'the two default decks to resolve');
+  const sizes = await cdp.evaluate(`return [...document.querySelectorAll('[data-cm-pod-size]')].map(b => b.getAttribute('data-cm-pod-size') + ':' + b.getAttribute('aria-pressed'));`);
+  console.log('e2e-home: pod-size control', JSON.stringify(sizes));
+  if (JSON.stringify(sizes) !== JSON.stringify(['2:true', '3:false', '4:false'])) throw new Error(`e2e-home: the screen did not boot as a duel: ${JSON.stringify(sizes)}`);
+  const twoSeat = await cdp.evaluate(`return document.querySelectorAll('[data-cm-seat-card]').length;`);
+  if (twoSeat !== 0) throw new Error(`e2e-home: a duel rendered ${twoSeat} seat card(s) — the two panels are the duel's screen`);
+  await click(cdp, '[data-cm-pod-size="4"]', 'the Seats "4" button');
+  await cdp.until(`return document.querySelectorAll('[data-cm-seat-card]').length === 4;`, 15000, 'four seat cards');
+  const cards = await cdp.evaluate(`return [...document.querySelectorAll('[data-cm-seat-card]')].map(c => c.getAttribute('data-cm-seat-card'));`);
+  console.log('e2e-home: seat cards', JSON.stringify(cards));
+  for (const [seat, persona] of Object.entries(E2E_PICKS)) {
+    await click(cdp, `[data-cm-persona-strip="${seat}"]`, `the persona strip of ${seat}`);
+    await cdp.until(`return !!document.querySelector('[data-cm-persona-grid="${seat}"] [data-cm-persona-pick="${persona}"]');`, 10000, `the roster grid of ${seat}`);
+    const greyed = await cdp.evaluate(`return [...document.querySelectorAll('[data-cm-persona-grid="${seat}"] [data-cm-persona-pick]')].filter(b => b.disabled).map(b => b.getAttribute('data-cm-persona-pick'));`);
+    await click(cdp, `[data-cm-persona-grid="${seat}"] [data-cm-persona-pick="${persona}"]`, `the ${persona} tile of ${seat}`);
+    await cdp.until(`const s = document.querySelector('[data-cm-persona-strip="${seat}"]'); return s && !document.querySelector('[data-cm-persona-grid="${seat}"]') && /${persona}/i.test(s.textContent);`,
+      10000, `${seat}'s strip to name ${persona}`);
+    console.log(`e2e-home: ${seat} ← ${persona} (greyed in its grid: ${greyed.join(',') || 'none'})`);
+  }
+  await cdp.until(`const s = [...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)); return s && !s.disabled;`,
+    300000, 'the four decks to resolve');
+  const footer = await cdp.evaluate(`return document.querySelector('footer span')?.textContent || '';`);
+  console.log('e2e-home: footer:', footer);
+  await cdp.evaluate(`[...document.querySelectorAll('button')].find(b => /Start match/.test(b.textContent)).click(); return true;`);
+  await cdp.until(`return !!window.__chuckle?.state;`, 30000, 'the game state (is this the DEV build?)');
+  const seated = await cdp.evaluate(`const s = window.__chuckle.state; return { order: s.turnOrder || null, seats: s.seats || null,
+    remembered: { pod_size: localStorage.getItem('pod_size'), pod_order: localStorage.getItem('pod_order'),
+      last_seat3_persona: localStorage.getItem('last_seat3_persona'), last_seat4_persona: localStorage.getItem('last_seat4_persona') } };`);
+  console.log('e2e-home: seated', JSON.stringify(seated));
+  const commanders = await cdp.evaluate(`const s = window.__chuckle.state; return (s.turnOrder || []).map(id => (s[id + 'CommandZone'] || {}).commander?.name || null);`);
+  const checks = [
+    ['the table seated four in the row\'s order', JSON.stringify(seated.order) === JSON.stringify(['player', 'ai', 'ai2', 'ai3']), JSON.stringify(seated.order)],
+    ['four different decks (one preset per chair)', new Set(commanders).size === 4, commanders.join(' · ')],
+    ['the two picks are seated', seated.seats?.ai2?.personaId === E2E_PICKS.ai2 && seated.seats?.ai3?.personaId === E2E_PICKS.ai3,
+      `ai2=${seated.seats?.ai2?.personaId} ai3=${seated.seats?.ai3?.personaId}`],
+    ['the player\'s chair is the my-seat AI', seated.seats?.player?.kind === 'ai' && seated.seats?.player?.personaId === flags.myPersona, JSON.stringify(seated.seats?.player)],
+    ['the pod is remembered for next time', seated.remembered.pod_size === '4' && seated.remembered.last_seat3_persona === E2E_PICKS.ai2 && seated.remembered.last_seat4_persona === E2E_PICKS.ai3,
+      JSON.stringify(seated.remembered)]
+  ];
+  let turn = 0;
+  let last = '';
+  let lastChange = Date.now();
+  let stalls = 0;
+  while (Date.now() - t0 < MAX_MS) {
+    const snap = await cdp.evaluate(SNAPSHOT);
+    if (snap) {
+      turn = snap.turn;
+      const key = JSON.stringify([snap.turn, snap.phase, snap.active, snap.prio, snap.stack, snap.over, snap.log]);
+      if (key !== last) {
+        last = key;
+        lastChange = Date.now();
+        console.log(`[${Math.round((Date.now() - t0) / 1000)}s] T${snap.turn} ${snap.phase} act=${snap.active} prio=${snap.prio}` +
+          ` life=${snap.seats.map(x => x.life).join('/')} board=${snap.seats.map(x => x.board).join('/')}${snap.mull ? ' MULL' : ''} | ${snap.log.join(' | ')}`);
+      }
+      if (snap.turn >= 2 || snap.over) break;
+    }
+    if (Date.now() - lastChange > STALL_MS) {
+      stalls++;
+      console.log('STALL', JSON.stringify({ ...snap, trace: undefined, standings: undefined }));
+      lastChange = Date.now();
+      if (stalls >= 2) break;
+    }
+    await sleep(1000);
+  }
+  checks.push(['turn 2 reached', turn >= 2, `turn ${turn}`]);
+  checks.push(['zero STALL', stalls === 0, `${stalls} stall(s)`]);
+  console.log('HOME-SCREEN E2E SUMMARY');
+  checks.forEach(([name, ok, note]) => console.log(`  [${ok ? 'ok' : 'FAIL'}] ${name}${note ? ` — ${note}` : ''}`));
+  const failed = checks.filter(([, ok]) => !ok);
+  return { pass: failed.length === 0, why: failed.length ? `${failed.length} check(s) failed: ${failed.map(([n]) => n).join('; ')}` : `turn ${turn} reached through the home screen`, turn };
+};
+
 const main = async () => {
   const flags = parseArgs(process.argv.slice(2));
   const pod = flags.seats > 2 ? podConfig(flags) : null;
-  console.log(`drive-aivai: seats=${flags.seats} my-seat=${flags.myPersona}` +
+  console.log(`drive-aivai: ${flags.homeE2e ? 'HOME-SCREEN E2E ' : ''}seats=${flags.homeE2e ? 4 : flags.seats} my-seat=${flags.myPersona}` +
     `${pod ? ` personas=${pod.seats.slice(1).map(s => s.personaId).join(',')} presets=${pod.seats.map(s => s.presetKey).join(',')}` : ''}` +
-    ` capture=${flags.capture ? 'on' : 'off'}${flags.dom ? ` dom=${flags.dom}` : ''}${flags.domBefore ? ` dom-before=${flags.domBefore}` : ''}` +
+    ` capture=${flags.capture ? 'on' : 'off'}${flags.chatAudit ? ' chat-audit=on' : ''}${flags.dom ? ` dom=${flags.dom}` : ''}${flags.domBefore ? ` dom-before=${flags.domBefore}` : ''}` +
     ` → ${APP_URL} (CDP ${CDP_PORT}, MAX_MS ${MAX_MS})`);
 
   const cdp = await connect();
@@ -211,6 +376,8 @@ const main = async () => {
   let rejections = null;
   let rejectionLines = [];
   let fullLog = [];
+  let chatAudit = null;
+  let chatOrder = null;
   // The §11.4 ledger, filled while polling (a pod) — see the header.
   const ledger = {
     seated: null,          // the table's turnOrder equals the config
@@ -224,11 +391,19 @@ const main = async () => {
     outSeenBeforeOver: false
   };
   try {
+    // The home screen as the drives expect it: a DUEL (5B's seat cards
+    // remember `pod_size`, and a profile that ran the E2E would otherwise boot
+    // at four seats — the `--dom-before` gate and the entry both want the
+    // two-seat screen). The E2E also forgets the extra chairs' remembered
+    // decks and personas, so its click path starts from the defaults.
     await openApp(cdp, {
       ai_config: JSON.stringify({ provider: 'practice', apiKey: '' }),
       player_seat_ai: '1',
       player_seat_persona: flags.myPersona,
       table_speed: 'instant',
+      pod_size: '2',
+      ...(flags.homeE2e ? { pod_order: '', pod_roll_first: '0', last_seat3_persona: '', last_seat4_persona: '',
+        last_seat3_deck_v2: '', last_seat4_deck_v2: '', last_seat3_deck_name_v2: '', last_seat4_deck_name_v2: '' } : {}),
       ...(flags.capture ? { debug_capture: 'true' } : {})
     });
     console.log('home screen up');
@@ -239,6 +414,12 @@ const main = async () => {
         120000, 'the decks to resolve');
       await sleep(1500);
       console.log('home dom:', await writeOut(resolve(flags.domBefore), await bodyHtml(cdp)));
+    }
+    if (flags.homeE2e) {
+      const e2e = await homeE2e(cdp, flags, t0);
+      cdp.close();
+      console.log(`RESULT ${e2e.pass ? 'pass' : 'fail'}: ${e2e.why} after ${Math.round((Date.now() - t0) / 1000)}s`);
+      process.exit(e2e.pass ? 0 : 1);
     }
     if (pod) {
       const { seated, seats } = await seatPod(cdp, pod);
@@ -323,6 +504,13 @@ const main = async () => {
       const json = await cdp.evaluate(`return JSON.stringify(window.__chuckle.debug.snapshot({ driver: 'drive-aivai' }), null, 2);`, { timeout: 120000 });
       capturePath = await writeOut(resolve(REPO_ROOT, 'tmp', 'drives', runStamp(), 'latest.json'), json);
     }
+    if (flags.chatAudit) {
+      // A function or an object; copied through JSON so the page's live
+      // record is never mutated from here.
+      chatAudit = await cdp.evaluate(`const a = window.__chuckle?.chatAudit; if (a == null) return null;
+        const v = typeof a === 'function' ? a() : a; return JSON.parse(JSON.stringify(v));`).catch(() => null);
+      chatOrder = await cdp.evaluate(`return window.__chuckle?.state?.turnOrder || null;`).catch(() => null);
+    }
   } finally {
     // The whole log, read once at the end: the refusal count as before, and
     // the pod criteria that read log lines (turn starts, departures, attacks).
@@ -346,6 +534,17 @@ const main = async () => {
 
   let pass = !!over && stalls === 0 && !overCap;
   let why = !over ? 'no GAME OVER' : stalls > 0 ? `${stalls} stall(s)` : overCap ? `${rejections} validator refusals > ${flags.maxRejections}` : `GAME OVER ${over}`;
+
+  // The chat audit's rows: in the POD SUMMARY for a pod, their own block at
+  // two seats. Either way a failed row fails the run.
+  const audit = flags.chatAudit ? auditChat(chatAudit, chatOrder || (pod ? pod.seats.map(s => s.id) : ['player', 'ai'])) : null;
+  if (audit && !pod) {
+    console.log('CHAT AUDIT');
+    audit.rows.forEach(([name, ok, note]) => console.log(`  [${ok ? 'ok' : 'FAIL'}] ${name}${note ? ` — ${note}` : ''}`));
+    console.log(`  ${audit.summary}`);
+    const failed = audit.rows.filter(([, ok]) => !ok);
+    if (failed.length) { pass = false; why = `${why}; chat audit: ${failed.map(([n]) => n).join('; ')}`; }
+  }
 
   if (pod) {
     const want = pod.seats.map(s => s.id);
@@ -375,10 +574,12 @@ const main = async () => {
       ['no loss to two commanders summed', ledger.twoCommanderLoss.length === 0, ledger.twoCommanderLoss.join('; ')],
       ['passedInSuccession never exceeded the live count', ledger.passOverflow.length === 0, ledger.passOverflow.slice(0, 3).join('; ')],
       ['no validator refusal but the known one', unknownRejections.length === 0, unknownRejections.slice(0, 3).join(' | ')],
-      ['no queue-owns-it run of 40+', !ledger.deadlock, ledger.deadlock || '']
+      ['no queue-owns-it run of 40+', !ledger.deadlock, ledger.deadlock || ''],
+      ...(audit ? audit.rows : [])
     ];
     console.log(`POD SUMMARY (${want.length} seats: ${want.join(',')})`);
     checks.forEach(([name, ok, note]) => console.log(`  [${ok ? 'ok' : 'FAIL'}] ${name}${note ? ` — ${note}` : ''}`));
+    if (audit) console.log(`  ${audit.summary}`);
     if (leaveLines.length) leaveLines.forEach(l => console.log(`  ${l}`));
     const failed = checks.filter(([, ok]) => !ok);
     pass = failed.length === 0 && !overCap;

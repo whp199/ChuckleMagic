@@ -4,9 +4,14 @@ import { listDecks, rememberDeck, deleteDeck, renameDeck, touchDeck } from '../s
 import { PRESETS } from '../services/presetDecks';
 import { parseDecklist } from '../services/decklist';
 
-// The deck box (0.6.1). One shelf of decks, opened for ONE side at a time —
+// The deck box (0.6.1). One shelf of decks, opened for ONE seat at a time —
 // the title says which — plus a paste panel for a new list. Replaces the two
 // side-by-side textareas that used to be the whole home screen.
+//
+// Four-seat series, step 5B (§0.4 M28): `seatId` is the seat the pick is
+// for (`player` is yours); `persona` — the seated persona, passed only for a
+// pod's opponent cards — names the seat in the title and on the button
+// ("Give to Liliana"). Without it the copy is the duel's.
 //
 // Nothing here fetches from Scryfall; picking a deck hands its text back to
 // the home screen, which resolves it in the slot. Keeps the modal instant.
@@ -33,7 +38,7 @@ const BUILT_INS = Object.entries(PRESETS).map(([key, preset]) => ({
   builtIn: true
 }));
 
-export default function DeckBoxModal({ side, onClose, onPick }) {
+export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }) {
   const [decks, setDecks] = useState([]);
   const [tab, setTab] = useState('shelf'); // shelf | paste
   const [draft, setDraft] = useState('');
@@ -44,9 +49,10 @@ export default function DeckBoxModal({ side, onClose, onPick }) {
   const refresh = () => listDecks().then(setDecks);
   useEffect(() => { refresh(); }, []);
 
-  const forYou = side === 'player';
-  const accent = forYou ? '#38bdf8' : '#c084fc';
-  const heading = forYou ? 'Choose YOUR deck' : "Choose the OPPONENT'S deck";
+  const forYou = seatId === 'player';
+  const accent = forYou ? '#38bdf8' : (persona?.accent || '#c084fc');
+  const heading = forYou ? 'Choose YOUR deck' : persona ? `Choose ${persona.short.toUpperCase()}'S deck` : "Choose the OPPONENT'S deck";
+  const give = persona ? `Give to ${persona.short}` : 'Give to AI';
 
   const pick = async (entry) => {
     if (!entry.builtIn) await touchDeck(entry.id);
@@ -164,7 +170,7 @@ export default function DeckBoxModal({ side, onClose, onPick }) {
           style={{ padding: '6px 14px', fontSize: '0.72rem', fontWeight: 800, whiteSpace: 'nowrap' }}
         >
           <Check size={12} />
-          {forYou ? 'Play this' : 'Give to AI'}
+          {forYou ? 'Play this' : give}
         </button>
       </div>
     );

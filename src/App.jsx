@@ -16,9 +16,11 @@ export default function App() {
   // settings dialog from the home screen's "AI setup" button.
   const [wizardMode, setWizardMode] = useState(() => (getAiConfig() ? null : 'first-run'));
   // { playerDeck, aiDeck, playerCommander, aiCommander, startingLife, opponentId, seats }
-  // plus, for a pod of three or four seated through HomeScreen's programmatic
-  // entry (four-seat series, 3F), `pod: { seats: [...], firstSeat }` — passed
-  // through untouched for Tabletop's `initializeGameFromSeats` branch (3A).
+  // plus, for a pod of three or four — seated through HomeScreen's seat cards
+  // (four-seat series, 5B) or its DEV-only programmatic entry (3F), both
+  // through the one builder in services/podSetup.js — `pod: { seats: [...],
+  // firstSeat }`, passed through untouched for Tabletop's
+  // `initializeGameFromSeats` branch (3A).
   const [setupData, setSetupData] = useState(null);
   // 0.4.1 X2 — a saved match to resume into. `undefined` while still
   // checking, `null` once confirmed there isn't one, else the saved
