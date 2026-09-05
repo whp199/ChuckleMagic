@@ -40,7 +40,7 @@ __pycache__/
 /src/assets/planeswalkers/*.source.png
 
 # Scryfall response cache for the diagnostic scripts (scripts/lib/deck-source.mjs)
-/.scryfall-cache/
+/.scryfall-cache
 
 # What the headless drivers write (scripts/drive-*.mjs): the debug capture at
 # GAME OVER, the deterministic scenario logs, DOM dumps. Per run, never committed.

@@ -22,7 +22,7 @@
 //
 //   MAX_MS=600000 node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--dom-before <file>]
 //       [--seats N] [--personas a,b,c] [--my-seat-persona x] [--max-rejections N]
-//       [--chat-audit] [--e2e-home]
+//       [--chat-audit] [--e2e-home] [--provider practice|openrouter [--model <id>]]
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT — see
 // lib/cdp.mjs for both and for how to start Chrome. This verifies the DEV
@@ -99,11 +99,30 @@
 //                        picks, Start) and pass once turn 2 is reached. Ignores
 //                        --seats/--personas; --my-seat-persona still names the AI
 //                        in the player's chair.
+//   --provider p         the `ai_config` every AI chair plays under: `practice`
+//                        (default — the built-in actor, no key) or `openrouter`
+//                        (6B, the plan's §11.4 item 5 — the LIVE model at every
+//                        AI chair through the app's own OpenAI-compatible path).
+//                        With `openrouter` the API key is read from the
+//                        OPENROUTER_API_KEY environment variable at run time and
+//                        goes nowhere but the page's localStorage over the local
+//                        CDP socket: it is never printed, never written to a file
+//                        and never part of the capture (`ai-request` entries carry
+//                        provider and model only — services/gemini.js). An empty
+//                        variable is a usage error, not a silent practice game.
+//   --model <id>         the OpenRouter model id (with --provider openrouter);
+//                        defaults to the app's DEFAULT_OPENROUTER_MODEL.
 //
 // Exit codes: 0 pass · 1 fail · 2 usage.
 
 import { resolve } from 'node:path';
 import { connect, openApp, startMatch, seatPod, bodyHtml, writeOut, sleep, runStamp, APP_URL, CDP_PORT, REPO_ROOT } from './lib/cdp.mjs';
+// The one app module a driver imports (6B): `aiConfig.js` has no imports of
+// its own and touches `localStorage` only inside its functions, so Node loads
+// it as plain ESM — and the OpenRouter base URL and default model then have
+// exactly one home. Everything else the drivers know about the app is
+// written here on purpose (the app's other modules import extension-less).
+import { OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL } from '../src/services/aiConfig.js';
 
 const MAX_MS = Number(process.env.MAX_MS || 12 * 60 * 1000);
 const STALL_MS = 45000;
@@ -148,12 +167,12 @@ const E2E_PICKS = { ai2: 'teferi', ai3: 'saheeli' };
 
 const usage = (msg) => {
   if (msg) console.log(`drive-aivai: ${msg}`);
-  console.log('usage: node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--dom-before <file>] [--seats N] [--personas a,b,c] [--my-seat-persona x] [--max-rejections N] [--chat-audit] [--e2e-home]');
+  console.log('usage: node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--dom-before <file>] [--seats N] [--personas a,b,c] [--my-seat-persona x] [--max-rejections N] [--chat-audit] [--e2e-home] [--provider practice|openrouter [--model <id>]]');
   process.exit(2);
 };
 
 const parseArgs = (argv) => {
-  const flags = { seats: 2, personas: [], myPersona: 'chandra', dom: null, domBefore: null, capture: false, maxRejections: null, chatAudit: false, homeE2e: false };
+  const flags = { seats: 2, personas: [], myPersona: 'chandra', dom: null, domBefore: null, capture: false, maxRejections: null, chatAudit: false, homeE2e: false, provider: 'practice', model: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => { if (i + 1 >= argv.length) usage(`${a} needs a value`); return argv[++i]; };
@@ -166,11 +185,29 @@ const parseArgs = (argv) => {
     else if (a === '--max-rejections') flags.maxRejections = Number(value());
     else if (a === '--chat-audit') flags.chatAudit = true;
     else if (a === '--e2e-home') flags.homeE2e = true;
+    else if (a === '--provider') flags.provider = value();
+    else if (a === '--model') flags.model = value();
     else if (a === '--help' || a === '-h') usage();
     else usage(`unknown argument ${a}`);
   }
   if (![2, 3, 4].includes(flags.seats)) usage('--seats must be 2, 3 or 4');
+  if (!['practice', 'openrouter'].includes(flags.provider)) usage('--provider must be practice or openrouter');
+  if (flags.model && flags.provider !== 'openrouter') usage('--model needs --provider openrouter');
   return flags;
+};
+
+/**
+ * The `ai_config` blob the drive seats every AI chair under (the shape
+ * `services/aiConfig.js` documents). `practice` is keyless; `openrouter`
+ * reads the key from the environment HERE and nowhere else — the returned
+ * object is handed to `openApp` for the page's localStorage and is never
+ * logged, so a caller that prints flags must not print this.
+ */
+const aiConfigFor = (flags) => {
+  if (flags.provider !== 'openrouter') return { provider: 'practice', apiKey: '' };
+  const apiKey = String(process.env.OPENROUTER_API_KEY || '').trim();
+  if (!apiKey) usage('--provider openrouter needs OPENROUTER_API_KEY in the environment (empty or unset)');
+  return { provider: 'openrouter', apiKey, baseUrl: OPENROUTER_BASE_URL, model: flags.model || DEFAULT_OPENROUTER_MODEL, validatedAt: null };
 };
 
 /** The `__chuckleSeatPod` config for N seats: the player's seat first, then ai, ai2, ai3. */
@@ -413,8 +450,12 @@ const homeE2e = async (cdp, flags, t0) => {
 const main = async () => {
   const flags = parseArgs(process.argv.slice(2));
   const pod = flags.seats > 2 ? podConfig(flags) : null;
+  const aiConfig = aiConfigFor(flags);
+  // The provider and the model are the only two fields of `aiConfig` that
+  // may ever reach stdout.
   console.log(`drive-aivai: ${flags.homeE2e ? 'HOME-SCREEN E2E ' : ''}seats=${flags.homeE2e ? 4 : flags.seats} my-seat=${flags.myPersona}` +
     `${pod ? ` personas=${pod.seats.slice(1).map(s => s.personaId).join(',')} presets=${pod.seats.map(s => s.presetKey).join(',')}` : ''}` +
+    ` provider=${aiConfig.provider}${aiConfig.provider === 'openrouter' ? ` model=${aiConfig.model} key=from-environment` : ''}` +
     ` capture=${flags.capture ? 'on' : 'off'}${flags.chatAudit ? ' chat-audit=on' : ''}${flags.dom ? ` dom=${flags.dom}` : ''}${flags.domBefore ? ` dom-before=${flags.domBefore}` : ''}` +
     ` → ${APP_URL} (CDP ${CDP_PORT}, MAX_MS ${MAX_MS})`);
 
@@ -448,7 +489,7 @@ const main = async () => {
     // two-seat screen). The E2E also forgets the extra chairs' remembered
     // decks and personas, so its click path starts from the defaults.
     await openApp(cdp, {
-      ai_config: JSON.stringify({ provider: 'practice', apiKey: '' }),
+      ai_config: JSON.stringify(aiConfig),
       player_seat_ai: '1',
       player_seat_persona: flags.myPersona,
       table_speed: 'instant',

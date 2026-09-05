@@ -1,171 +1,181 @@
 # Next session — start here
 
-**Written 2026-09-05 at v0.10.0 "The Pod" — the wave-5 merge `c63783f` plus
-the document commits above it that corrected these documents.**
+**Written 2026-09-05 at v0.10.1 "Table Manners" — the wave-6 merge
+`1b2872b` plus the `chore: 0.10.1` commit that bumped the version and
+brought these documents current.**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
 
 ---
 
-## 0aa. START HERE: wave 5 is MERGED — 0.10.0 "The Pod" is at HEAD; wave 6 is next
+## 0aa. START HERE: the four-seat series is SHIPPED — 0.10.1 "Table Manners" is the last tag of it
 
-**The pod is a product.** Wave 5's three steps (5A the table, 5B the home
-screen, 5C the documents) merged on 2026-09-05 with `--no-ff`, every gate
-green on the merged tree, and the integrator's `chore: 0.10.0` commit bumped
-the version. Nothing is half-merged, no branch is orphaned, no worktree
-survives. The completeness critic returned readyToTag with no blocker and a
-list of stale document lines; the document commits after `chore: 0.10.0`
-corrected them (the second pass re-read the release notes as a player would
-and re-drove both practice games), and the last of them carries the v0.10.0
-tag (the gitgud release memory: build locally, explicit refspecs only).
+**The series is over.** Six waves, five tags (0.8.5 carried waves 0–1;
+0.9.0, 0.9.1, 0.9.2, 0.10.0; now 0.10.1), one record —
+`docs/milestones/pods-0100.md`. Wave 6 was two sequential steps on one
+tree: **6A** (`62b475f`, merged `1b2872b`) folded a round of no-response
+AI passes into ONE commit through a pure `foldPasses` that keeps the
+capture and the trace whole, drew every unfocused pod lane as `LiteCard`s
+until the pointer reaches it, measured the three budgets, and closed four
+player-lens items from PROJECT_STATE §3 (the game-over portrait, "Waiting
+for your blocks", keys 1–4 under a modal, the top row on a short window) —
+plus one thing it found on the way: an AI-resolved library search pushed a
+second copy of the whole game log. **6B** (this commit) drove the pod
+against a LIVE model for the first time, counted the model calls per turn
+against the plan's ceiling, filed what the drive found (below — nothing was
+fixed in this step, by design), re-measured every number in these
+documents, and bumped the version. Nothing is half-merged, no branch is
+orphaned, no worktree survives.
 
-**Measured on the merged tree, not recalled** — suite **4755 passed + 1
-expected fail, 291 files** (4747 + 1 on the prelude; 15 skip without
-`.scryfall-cache/`); lint 0 errors and the 2 standing `exhaustive-deps`
-warnings, now at `Tabletop.jsx:1017` and `:1848`; `vite build` clean; the
-seat-ternary allowlist 36 → **33** (Tabletop 23 → 20), capitalised 0; the
-seven deterministic scenario logs **byte-identical** to the prelude's
-`fixpass-0902-base` capture and the seven DOM captures differing in exactly
-two hunks each — one ADDED subtree (the speed control's `data-cm-speed` root
-with its three `data-cm-speed-option` buttons) and one REPLACED text node
-(the footer's build stamp, `v0.9.2 · 2026-09-04` → `v0.10.0 · 2026-09-05`);
-coverage **0 regressions and 0 gains** on all three corpora (presets
-427/553 · 766/1015, top-1000 736/1000 · 1319/1781, merged 270/310 ·
-471/577); the two-AI drive GAME OVER in 40 s on the merge and in 31 s on
-the document commits above it (0 stalls, 0 refusals, the chat audit `[ok]`
-both times — an earlier 30 s run reached GAME OVER with 0 stalls and 0
-refusals too, but under the driver before `6a1406f`, whose verdict line was
-the duel table-cap assertion that commit stopped asserting at two seats, so
-it is not counted as a pass); **the four-seat pod GAME OVER three times** —
-90 s (`player:life`, AI3 and AI left) and 62 s (`ai2:life`, AI and PLAYER
-left) on the merge, 77 s (`ai:life`, AI2 and PLAYER left) on the document
-commits, every §11.4 criterion, 0 refusals, the chat audit under the §10.4
-caps in all three (max 1 reply per seat per round, max 2 reactive per
-round); the home-screen E2E (`--e2e-home`) to turn 2 in 9 s; the three pod
-fixtures driven at 'instant'.
+**Measured on this tree, not recalled** — suite **4779 passed + 1 expected fail, 293 files**; lint 0 errors
+and the 2 standing `exhaustive-deps` warnings, now at `Tabletop.jsx:1066`
+and `:1909` (6A's inserts moved them from 1017/1848); `npx vite build`
+clean; coverage **0 regressions and 0 gains** on all three corpora against
+the wave-6 baseline taken on the 0.10.0 tree (presets 427/553 · 766/1015,
+top-1000 736/1000 · 1319/1781, merged 270/310 · 471/577 — the series
+added seats, not card text); the seven deterministic two-seat scenarios 7/7 with every `.log` byte-identical to the wave-6 baseline and every `.dom.html` differing in exactly one hunk, the footer's build stamp (`v0.10.0 · 2026-09-05` → `v0.10.1 · 2026-09-05`); the two-AI practice drive GAME OVER `player:life` in 21 s, 0 stalls, 0 refusals; two of two four-seat practice pods to GAME OVER — 65 s (`ai2:life`) and 76 s (`ai3:life`), all twelve §11.4 criteria and the chat audit under its caps in both (10 rounds, max 1/1 reply per seat, 1/2 reactive; 12 rounds, 1/1, 2/2), 0 stalls, 0 refusals; the home-screen E2E to turn 2 in 8 s — all on the bumped tree, dev build, run serially by the 6B fix pass and watched to their RESULT lines.
 
-**The baselines for wave 6** are the captures the integrator took on the
-`chore: 0.10.0` tree: the seven scenarios' `.log` and `.dom.html` in the
-`c63783f-wave6-base` directory and the three coverage JSONs
-`c63783f-{presets,top,merged}.json`, both in the session's untracked
-working area (never a path in a tracked file). The DOM half is
-byte-stable across sessions except the footer's build-date text.
+**The live-model pod, driven once (6B; the plan's §11.4 item 5) — run
+`2026-09-05T14-35-35Z`, `--provider openrouter` against the app's default
+model `google/gemini-3.8-flash` (the plan named 3.7-flash; the default has
+moved), jace / liliana / chandra with nissa in the human chair, capture and
+chat audit on, `MAX_MS=1800000`.** GAME OVER `ai:life` after **1409 s**
+(23.5 min): AI (jace) took the table at 37 life; AI2 (liliana) left at turn
+ordinal 28, PLAYER (nissa) and AI3 (chandra) together at ordinal 33 in the
+same combat-damage step (the ordinals are positional, not rounds); 29 turns
+over 8 rounds; 0 stalls, 0 `ai-error`, 0 `ai-retry`. **The driver's
+verdict was FAIL**: eleven of the twelve §11.4 criteria and the chat
+audit's four caps held (8 rounds, max 1/1 reply per seat per round, 2/2
+reactive per round), and the one that failed is "no validator refusal but
+the known one" — ten `[Validator] Rejected` lines, none the known one, all
+the model's: seven summoning-sick `DECLARE_ATTACK`s (the actor prompt's
+battlefield lines carry `(TAPPED)` and no mark for "entered this turn"),
+two `TAP_CARD`s on a Forest the same batch's `CAST_SPELL` had already
+tapped, one more summoning-sick attacker — the list with capture entry
+indices is in the record's W6 section and in PROJECT_STATE §3 item 33; the
+criterion was written for the practice actor, and the table carried on
+after every refusal. **The plan's per-turn call ceiling (≤ 1 actor +
+1 enactor + 1 response + 1 chat) is NOT met** (§3 item 34): the `session`
+entry counts **114 model calls for 29 turns** — actor 95, chat 16, enactor
+3, response 0 (`practice-for-responses`) — 14 / 15 / 14 / 16 / 15 / 18 / 14
+/ 8 per round; in the capture's 4000-entry window (rounds 2–8, 94
+requests) every complete AI turn made at least **3 actor calls** (one per
+decision cycle — main 1, declare attackers, main 2 — plus one re-query
+after each executed batch), at most 5, and the busiest turn made **6**
+(round 6, `ai2`: 5 actor + 1 enactor); the AI-played human chair's turn
+carried 2 `chat` calls every round. What holds is §8.5's "one call per
+decision cycle", not §11.4's "per turn". Latency: actor median 11.4 s,
+mean 15.3 s, max 44.4 s (n = 79); chat median 4.5 s; enactor median
+15.4 s. Prompts: actor 15.9k–25.6k chars (mean 21.1k), enactor
+21.6k–25.9k, chat 2.2k–2.6k. The three `enactor` requests carry
+`seat: null, persona: null` (§3 item 35 — `Tabletop.jsx`'s one
+`queryAiEnactor` call passes no options; rule 8 holds for the actor, the
+response and the chat, not for the enactor). The spot-read held: the first
+actor prompt per seat (jace 15,929 chars, liliana 16,626, chandra 16,605,
+nissa 16,830) names the three opponents' battlefield sections by persona
+with the relabelled seat ids, lists exactly three opponent one-liners
+under LIFE TOTALS and carries the `Suggested target this turn:` line. The
+capture (git-ignored under `tmp/drives/`) says `version: 0.10.0` — the
+tree was unbumped when it was driven — and the key scan on it printed 0
+for the prefix, for `"apiKey"`, for `Authorization` and for the key's own
+first characters. Nothing was fixed in 6B, by design.
 
-**What the merge found.** One step came in with an unresolved verdict: 5B's
-`--chat-audit` asserted the §10.4 caps over `chatAudit.turns[t][seat]`, the
-count of EVERY line kind, so a compliant four-seat game failed on its
-greetings and play lines. Fixed in two driver commits (`4051782`,
-`6a1406f`): the caps are read from `kinds[t][seat].reply` and
-`reactive[t]`, the per-round table is printed, and the table cap is
-asserted only above two seats — `talkAllowance` switches it off at a duel
-(one reply each plus the once-per-turn taunt is the 0.2.2 game). Note for
-anyone reading the audit: a `turn` there is the engine's `turnNumber`, the
-ROUND, so the caps bind per round.
+**The wave-6 baselines for the next session** are the captures the 6A
+integrator diffed against and 6B re-diffed: the seven scenarios' `.log` and
+`.dom.html` taken on the 0.10.0 tree and the three coverage JSONs from the
+same tree, kept in the session's untracked working area (never a path in a
+tracked file). On this tree the seven logs are byte-identical to that
+capture and the seven DOM files differ only in the footer's build stamp
+(`v0.10.0 · …` → `v0.10.1 · …`) — 6A changed no two-seat DOM node and 6B
+changed no source but the driver.
 
-**Carried into wave 6**, in the order a player would notice:
+**What 6A's budgets said** (the four-AI driver, dev build, StrictMode,
+1512×900 unless stated; the whole account is in the record's W6 section):
 
-- **6A's budgets are unmeasured.** `window.__chuckle.perf` reports renders
-  per lane and `perf.commits`; the four-seat drive at GAME OVER showed
-  ~35 % of commits skipped per lane by the memo. The two render budgets
-  (a pass-priority commit under 16 ms with 100 permanents at 1512×900; a
-  round of four seats under 1 s of main-thread time) and the pacing budget
-  (a round of three AI turns not involving the human ≤ 30 s at 'brisk')
-  are 6A's to measure, with folded no-response passes (`foldPasses`) as the
-  road to `INSTANT_MS = 0`.
-- **A pod's upkeep/ETB trigger noise is still uncapped** (N7 below); the
-  knob has no owner.
-- **The scoop confirm** keys its pod wording on `liveSeats(...).length > 2`
-  rather than the seated table, so a four-seat pod worn down to two live
-  seats gets the duel's "concede to <persona>" text (5A verifier, cosmetic).
-- **The pass-order strip renders a departed seat as a greyed dot**
-  (`.pass-order-dot.is-out`, opacity 0.2) where §10.2 said one dot per LIVE
-  seat — accepted at the merge as not a lie; change it or document it.
-- **The DEV `load()` mid-AI-turn** raises one spurious digest toast (the
-  digest effect keys on `activePlayer` changing while the previous seat was
-  an AI). DEV-only; a resume mounts Tabletop fresh.
-- **`Cannot update a component (ToastHost) while rendering a different
-  component (Tabletop)`** is logged during driven games — on the prelude
-  too, so pre-existing; a standing setState-in-render worth a ticket.
-- **The two-seat HOME SCREEN is not pixel-identical**: the seats/presets
-  strip (`data-cm-pod-strip`, 44 px) is one additive root that moves the
-  two panels down 56 px. §10.5 mandates the control on the two-seat screen;
-  recorded as a design consequence, not a defect.
-- **The live-model pod** (§11.4 item 5, `--capture`, the call ceiling per
-  turn) is 6B's, untouched by wave 5.
-- **The chat caps bind per ROUND, not per turn.** `chatTurn` is
-  `turnNumber`, which the engine advances once per round of the table
-  (`engine/phases.js`), so `lastTableTalkTurnRef` and `talkAllowance` allow
-  one reply per seat and two reactive lines per round of three or four
-  turns; the audit's "1/1" and "2/2" are per-round maxima. Either re-key on
-  `turnOrdinal` (the plan's §10.4 says per turn) or keep the rule as
-  PROJECT_STATE §3 item 23 now states it.
-- **Lane geometry has a floor.** A four-seat table collapses its two
-  unfocused opponents to 64 px rails below a 1724 px window
-  (`innerWidth − 444 < 1280`), a three-seat table below 1344 px; at 900 px
-  tall the top row is ~230 px, so the wave-5 screenshot at 1512×900 shows
-  the focused lane's land row scrolled out of view. §3 item 24; 6A owns
-  giving the top row more height.
-- **The "new since your last priority" ring reads `enteredAt` only**
-  (`SeatLane.jsx`) — a permanent that changed controller does not ring
-  (§10.1 promised both). A control change stamps nothing the ring can read.
-- **Keys 1–4 answer a "choose a player" prompt under any open modal** (only
-  a focused INPUT/TEXTAREA is ignored) — gate the effect on
-  `anyComponentPrompt` or the settings pop-out.
-- **The two-seat "target player" prompt changed shape.** A
-  `pendingPlayerChoice` with two candidates at a duel was a
-  `ModalChoiceModal` in 0.9.2 and is now the nameplate/scoreboard prompt
-  with a fixed banner and keys 1/2 — deliberate, and no deterministic
-  scenario carries such a card, so the DOM gate never saw it. Play one in a
-  duel before calling it settled.
-- **Resuming a saved pod is code-read only.** Autosave carries
-  `seats`/`turnOrder` and the banner reads them, but no driver has resumed
-  a pod; chat history, mutes, the address chip and the "new" baseline are
-  component state and restart empty. With the human's own elimination (§3
-  item 21) that is two human-seat E2Es worth a wave-6 slot.
-- **The home screen's own localStorage keys** (`pod_size`, `pod_order`,
-  `pod_roll_first`, `last_seat3/4_deck_v2`, `last_seat3/4_deck_name_v2`,
-  `starting_life_seat3/4`, `last_seat3/4_persona`, and `table_speed`, now
-  written by the ribbon) are recorded together only in §3 item 27
-  (`table_speed` also appears in §6's four-seat recipe, which the driver
-  sets to `"instant"`); a profile that once started a pod boots into the
-  pod screen.
-- **Small code-only deviations, harmless:** greetings are spaced by the
-  `chatReply` beat (1.5 s at normal) rather than §10.4's 1.2 s; the pod
-  combat banner names defenders without portraits; the matrix never
-  collapses (the sidebar is fixed); in the two-AI harness the opponent's
-  avatar no longer pulses while the chair AI thinks (`thinkingSeat ===
-  'ai'`) — harness-only, so nobody hunts it as a regression.
-- **The game log names pod seats by id** — `--- Turn 1: AI2's Turn ---`
-  (`services/gameEngine.js` writes the header through `engine/seats.js`'s
-  `labelFor`, which upper-cases the seat id) while the lanes,
-  scoreboard, rails, toasts, digest and chat all say the persona's name, so
-  a player reading the log beside the digest maps AI2 to its persona
-  themselves. Code-only, found by the tag's player read-through; §3 item
-  30; a 6A candidate.
-- **At a pod's end the game-over card shows the wrong portrait** —
-  `GameOverScreen` is handed the `ai` seat's persona whatever seat won, so
-  "Saheeli takes the table" sat under Jace's portrait on the production
-  bundle (§3 item 31). 6A: pass the winning seat's persona.
-- **"AI Deciding…" while the table waits on your blocks** — press Pass
-  Priority in your blockers window before Confirm Blocks and the ribbon's
-  label goes stale until Confirm Blocks / Resolve Damage & Clash (§3 item
-  32). 6A: "Waiting for your blocks" while `blockConfirmSeat` is set.
-- **The tax/ward lens is still refused** (`LENS_REFUSED_SLOTS`): 5A did not
-  make them lens-safe as the plan's §14.2 said it would; still unreachable
-  in a pod, so carried, not live (§3 item 16).
-- **Still open from wave 4:** the DOM-driven three-seat E2E lives only in a
-  scratch file (commit it under `scripts/`); the pod fixtures are not in
-  `scripts/drive-scenario.list`; the human's elimination path is undriven.
+1. A pass-priority commit with ~100 permanents: **met** — mean 5.5–6.0 ms,
+   max 11–14 ms across three probes (budget 16 ms). In ordinary driven
+   games `perf.passCommitMs.max` reached 22–27 ms (means 8.4–9.8): the
+   TAIL crosses the budget in play, the probe's board does not.
+2. A full round of four seats under 1 s of main-thread time: **MISSED** —
+   `TaskDuration` per round 1.0 / 2.3 / 3.9 s min / mean / max over eleven
+   rounds of an instant game, script ≈ 60 % of it; React commit time alone
+   ≈ 1.15 s per round. Measured on the dev build; the production bundle
+   has no `__chuckle` and is unmeasured.
+3. A round of three AI turns not involving the human at 'brisk' ≤ 30 s:
+   **met** — 13.8 / 19.2 / 25.2 s min / mean / max over six complete
+   rounds; the rounds lengthen ~2 s each as the boards fill, so a long
+   game approaches the cap by round 8–9.
 
-**Launching wave 6 — after the owner's go-ahead; nothing runs without
-one.** 6A then 6B, SEQUENTIAL (both touch Tabletop; 6B
-rewrites this file). The gates are the standing ones plus the drives; the
-deterministic log diff must stay EMPTY against the wave-6 baseline and the
-trace line count must equal the pass count in the four-seat drive (folding
-keeps the capture — §0.4 M25). `git update-ref refs/remotes/origin/main
-HEAD` before launching anything that uses a worktree. Re-measure the suite
-first.
+**Two sentences in these documents were wrong about folding and are
+corrected here.** The plan's 6A acceptance ("the trace line count equals
+the pass count in the four-seat drive") and the old §0aa's "the trace line
+count must equal the pass count" cannot be met on ANY tree: the loop's
+auto-pass has never written a `passes priority` log line (only a response
+window's decline and the queue's `PASS_PHASE` do), so the trace outnumbers
+that log line about 14 to 1 with or without folding. What holds, and what
+the next gate should assert, is the invariant 6A's integrator checked on
+two whole-game traces: every `<seat> auto-pass armed` line is immediately
+preceded by its own `loop for <seat>` line at the same phase, holder and
+count (0 unpaired of 1240 and of 884), and the capture's `priority`
+entries are a contiguous 1:1 tail of the trace (2136/2136 and 2281/2281).
+§0.4 M25 as BUILT: two trace lines and no log line per folded seat, so
+`latest.json` and the trace cannot tell a folded round from an unfolded
+one, and the deterministic logs are byte-identical.
+
+**Carried out of the series — open, in the order a player would notice
+(PROJECT_STATE §3 has the reasons; the number is its item):**
+
+- **The pod against a live model is road-tested once** (this tag's drive,
+  above). One game, one model. What it found is filed, not fixed.
+- **Budget 2 is missed on the dev build** and unmeasured on the production
+  bundle; `passCommitMs.max` crosses 16 ms in ordinary games. The next perf
+  slot starts from `__chuckle.perf.commitMs` / `passCommitMs`, and from the
+  fact that React commit time alone is more than the budget.
+- **Phantom folded lines.** `noteFoldedPasses` writes the folded seats'
+  trace and capture lines BEFORE the commit, so a fold the rule-11 guard
+  then drops (the table moved under it) leaves `loop for` / `auto-pass
+  armed` lines for passes that never applied, and `perf.passes` is bumped
+  before the guard too; the stale line follows and names the holder, so
+  no driver misreads it (130 and 81 such pairs in the two hooked games).
+  Write the lines after the updater confirms, or tag them.
+- **The human's own elimination is undriven** and **a resumed pod is
+  code-read only** (§3 items 21 and 29) — two human-seat E2Es, each an
+  afternoon.
+- **The game log names pod seats by id** (`--- Turn 1: AI2's Turn ---`)
+  while every other surface says the persona (item 30).
+- **The chat caps bind per ROUND, not per turn** (item 23); **a pod's
+  trigger noise is uncapped** (N7, §3a); **the scoop confirm** keys its pod
+  wording on the live count (item 21); **the "new" ring** ignores
+  controller changes (item 25); the home screen's localStorage keys are
+  listed only in item 27; the greeting beat, the portrait-less pod banner
+  and the fixed matrix (item 28).
+- **The two-seat "target player" prompt changed shape in 0.10.0** (a modal
+  → the nameplate prompt with keys 1/2) and no deterministic scenario
+  carries such a card — play one in a duel before calling it settled.
+- The DEV `load()` mid-AI-turn raises one spurious digest toast; the
+  `ToastHost` setState-in-render warning during driven games is
+  pre-existing; the tax/ward lens is still refused (`LENS_REFUSED_SLOTS`,
+  item 16); the pod fixtures are not in `drive-scenario.list`; the
+  DOM-driven three-seat E2E lives only in a scratch file.
+- Monarch, goad, initiative and poison, with the shape each needs (item 12).
+
+**Closed by 6A, so do not go looking:** the game-over card wears the
+winning seat's persona in a pod (item 31); the ribbon says "Waiting for
+your blocks" while your blockers window is the open one (item 32); keys
+1–4 ignore a keypress under any component prompt, the zone browser, the
+token creator, the judge modal or the settings pop-out (item 26); on a
+window 900 px tall or shorter a pod's top row takes `minmax(300px, 1.5fr)`
+so the focused lane shows a full card row and its lands (item 24 — the
+WIDTH floor, two 64 px rails below 1724 px, stands). All four kept in §3
+with the history.
+
+**What is next is NOT another wave.** The seat series is done; nothing
+runs without the owner's go-ahead, and the pacing rule stands (one wave, a
+pause, the owner launches the next). PROJECT_STATE §5's open clusters are
+the roadmap again — §2 below lists them in order — with the pod's two
+human-seat E2Es and the live-model findings as the first non-coverage
+slot, if the owner wants one.
 
 ---
 
@@ -181,42 +191,54 @@ npm test && npm run lint && npm run build
 ```
 
 **Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
-(81.6%); presets **427**/553 cards · **766**/1015 abilities; top-1000
-**736**/1000 cards · **1319**/1781 abilities — unchanged since 0.9.1 (the
-seat series adds seats, not card text). Suite: **4755 + 1 expected fail,
-291 files** on the 0.10.0 tree (4747 + 1 on the wave-5 prelude `8f8750e`,
-4652 + 1 at the 0.9.2 tag) — but see the cache note below. Lint: 0 errors,
-2 standing warnings (`Tabletop.jsx:1017` and `:1848` at 0.10.0). `npx vite
-build` clean. **Measured on the wave-5 merge `c63783f` by the integrator
-and re-measured by the launcher before the tag, not recalled**; all three
-coverage corpora diffed 0 regressions / 0 gains against the wave-4 merge.
-The driven gates on the same tree: all seven deterministic scenarios
-byte-identical in `.log`, their `.dom.html` differing in exactly two hunks
-each (the speed control's root ADDED, the footer's build stamp REPLACED);
-the two-AI drive `GAME OVER` in 40 s with 0 stalls and 0 refusals (31 s
-again on the document commits above the merge; the earlier 30 s run reached
-GAME OVER clean but failed the pre-`6a1406f` driver's duel table-cap line,
-so it is not a pass); the four-seat pod `GAME OVER` twice (90 s and 62 s;
-77 s again on the document commits) with all 12 §11.4 criteria `[ok]` and
-the chat audit under the caps; the home-screen E2E to turn 2 in 9 s.
-**Diff per card** with `scripts/coverage-diff.mjs` against the JSON you
-saved before touching anything.
+(81.6%); presets **427**/553 cards · **766**/1015 abilities (Golgari 71/78,
+Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 65/82, Mind
+Flayarrrs 56/82, Forces 59/83); top-1000 **736**/1000 cards · **1319**/1781
+abilities — unchanged since 0.9.1 (the seat series added seats, not card
+text), re-measured on the 0.10.1 tree and diffed 0 regressions / 0 gains
+against the 0.10.0 capture. Suite: **4779 + 1, 293 files** on the 0.10.1 tree
+(4755 + 1 at 0.10.0, 4747 + 1 on the wave-5 prelude, 4652 + 1 at the 0.9.2
+tag) — but see the cache note below. Lint: 0 errors, 2 standing warnings
+(`Tabletop.jsx:1066` and `:1909` at 0.10.1). `npx vite build` clean.
+**Measured on this tree by the 6B step, not recalled.** The driven gates on
+the same tree: scenarios 7/7 (logs identical, DOM = the stamp only), duel 21 s, pods 65 and 76 s (12/12 + audit, 0 refusals), home E2E 8 s. **Diff per card** with
+`scripts/coverage-diff.mjs` against the JSON you saved before touching
+anything.
 
 > **The suite baseline assumes `.scryfall-cache/` is present.** It is
 > gitignored, like `deck-playtest.txt`, so on a clean checkout **15 of the
-> passes become SKIPPED** (4740 + 1 + 15 at 0.10.0; 4637 + 1 + 15 at 0.9.2),
-> still 291 files. Every one
+> passes become SKIPPED** (the same file count and the same total). Every one
 > of the 15 is `zg-compound-self-dies > ZG — real-cards.js matches live
 > Scryfall > <card> is verbatim`, which reads the cache at run time and skips
 > without it (`SCRYFALL_CACHE_ABSENT=1 npm test` forces that path
-> deliberately). Both numbers were measured in the same session, on the tag
-> tree. **A 15-test shortfall against 4755 is the missing cache, not a
-> regression** — check for the skips before hunting one.
+> deliberately). **A 15-test shortfall against the baseline is the missing
+> cache, not a regression** — check for the skips before hunting one.
 
 > **The merged corpus is `deck-playtest.txt --merge`, NOT `--presets --merge`.**
 > Run the wrong one and `coverage-diff.mjs` reports ~239 "cards only in
 > before" and ~400 "only in after" **and still exits 0** — a headline that
 > looks catastrophic and means nothing. A verifier lost a run to this.
+
+**What 0.10.1 shipped:** seat-model wave 6, the series' last tag — the pod
+made cheap and road-tested. **6A:** a round of no-response AI passes is ONE
+commit (`foldPasses`, `engine/priority.js` — never past a settle, a human, a
+responder or a held priority; a departed seat stepped past uncounted; at
+two seats exactly one `passPriority`), with two trace lines and a capture
+entry per folded seat so `latest.json` and the trace are whole; unfocused
+pod lanes draw `LiteCard`s (art lazy, tapped / attacking / blocking / token
+/ loyalty / counters) until hovered or focused, the `[data-cm-card]` wrapper
+kept for the crosshair and the block lines; `window.__chuckle.perf` gains
+`commitMs`, `passCommitMs` and `passes` (applied / folded / chains); the
+three budgets measured (§0aa); the game-over portrait, "Waiting for your
+blocks", keys 1–4 under a modal and the short-window top row; and the
+AI library-search rung no longer appends a second copy of the game log.
+**6B:** `scripts/drive-aivai.mjs --provider openrouter [--model <id>]` seats
+the live model at every AI chair (the key from the environment, never
+printed or written); one four-seat game against the app's default model to
+GAME OVER with the per-turn model-call table and the ceiling verdict in the
+record; these documents. What 0.10.1 does NOT do: fix anything the live
+drive found (filed in the record and in PROJECT_STATE §3), meet budget 2,
+drive the human's own elimination, or resume a saved pod.
 
 **What 0.10.0 shipped:** seat-model wave 5 — the pod is a product. The home
 screen seats 2–4 (a pod-size control, seat cards in turn order with a
@@ -232,36 +254,110 @@ with keys 1–4, and `TableTalkPanel` — one conversation with four voices
 through `services/tableTalk.js` (at most one responder per line, one
 unprompted reply per seat per ROUND, two reactive lines per round); the
 driver's `--chat-audit` and `--e2e-home`; the documents.
-`docs/milestones/pods-0100.md` is the record of the whole series. What
-0.10.0 does NOT do under test: seat a live model in a pod (the code path
-exists; 6B drives it), resume a saved pod, or drive the human's own
-elimination.
 
-**What 0.9.2 shipped:** seat-model wave 4 — the four-seat practice pod plays
-at the TABLE. Combat per defender and per step in the UI (the attack modal
-lists every legal defender and stamps it; each attacked seat blocks in its
-own APNAP window; an illegal block is refused with the CR in the log and on
-screen; damage applies one step at a time against the post-SBA state), the
-seat that leaves including the human's (spectate or end, one prompt-closing
-list, standings on the game-over screen), the rungs that WALK collecting in
-APNAP order and settling once, table talk and pacing as pure modules
-(`services/pacing.js`, `services/tableTalk.js`), and the human's stops on
-three opponents' turns. Plus the owner's own reported bug from a live 0.9.1
-game: the token mint never went through the battlefield-entry funnel, so a
-token copy of Roaming Throne was never asked which creature type it is — and
-four more entry duties a token silently skipped went with it (`stampEntering`
-is now the one chain both paths call).
+**What 0.9.2, 0.9.1, 0.9.0 and 0.8.5 shipped** is in the record
+(`docs/milestones/pods-0100.md`, one section per wave) and in PROJECT_STATE
+§2ar–§2ao; the per-tag records `every-seat-0902.md`, `every-seat-0901.md`,
+`around-the-table-0900.md` and `legends-0805.md` say more about each wave
+than this file should. Before the series: 0.8.4 "Ceases to Exist" (token
+copies sacrificed at the next end step, a permanent that becomes a copy,
+copying a spell, winning the game / protection from everything / phasing —
+`ceases-to-exist-0804.md`), 0.8.3 "Copies", 0.8.2 "Riders", 0.8.1 "Pain",
+0.8.0 "Seats" (the AI-in-the-human-seat harness, personas, table talk —
+`seats-0800.md`, PROJECT_STATE §2aj).
 
-**The four-seat drive shuffles real preset decks**, so its winner, wall time
-and departure order differ every run, and it must be run SERIALLY — two pods
-driven side by side fail inside `__chuckleSeatPod` with "Some card names
-could not be matched" (concurrent Scryfall resolution losing, not a product
-defect). It is no longer a coin flip: since the wave-5 prelude fixed the
-practice actor (`bestAuraHost` asks `canTarget`; every targeted activation is
-aimed or held) it has passed five of five — three on the prelude, two at the
-wave-5 merge — with zero validator refusals. **A failure there is a
-regression, not noise.** Re-run it once to see whether it reproduces, then
-treat it as real and say which run you are quoting.
+**How to drive** (the automated playtester — three scripts under `scripts/`,
+committed in 0.9.0 W0 0C; each prints a one-line `RESULT` and exits non-zero
+on failure). Pick a FREE port pair from `ss -ltnp`, start the dev server
+(`npm run dev -- --port <P> --strictPort`) and Chrome
+(`google-chrome-stable --headless=new --remote-debugging-port=<C>
+--user-data-dir=<a fresh temporary directory> --no-first-run --disable-gpu
+about:blank`), prefix every drive with `APP_URL="http://localhost:<P>/"
+CDP_PORT=<C>`, and kill both BY PID from `ss -ltnp` when you finish (never
+`pkill -f` a pattern your own shell carries — it has cost this project two
+sessions). Then:
+
+- `MAX_MS=600000 node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--chat-audit]` —
+  the two-AI practice game through the real home screen to GAME OVER, one
+  line per state change, the trace and the blocking prompt on a stall;
+  `--capture` writes `window.__chuckle.debug.snapshot()` to
+  `tmp/drives/<stamp>/latest.json` (git-ignored). Under a minute at Table
+  Speed instant (the driver sets it).
+- `node scripts/drive-scenario.mjs --all --dom --out <dir> [--speed normal|instant]`
+  — the seven scenarios in `scripts/drive-scenario.list`, both seats practice
+  AIs, each run until the turn advanced by 2 (or the game ended, 300 loop
+  decisions, 120 s), written as `<scenario>.log` (game log, then
+  `--- trace ---`) and `<scenario>.dom.html`. The default speed is `normal`
+  since 0.9.1 (the baselines are captured at today's timings; `instant` is
+  for the pod fixtures). Two runs `diff -r` EMPTY; a change's diff against
+  the wave baseline must be empty in the logs and, in the DOM, exactly the
+  footer's build stamp plus the additive attributes its record enumerates
+  by hunk — an unexplained line is a misroute, a changed class, a
+  reordered node or a wrapper is a regression. Single fixtures by path:
+  `node scripts/drive-scenario.mjs scenarios/pod-three-seats.json --out <dir>`.
+- `MAX_MS=900000 node scripts/drive-aivai.mjs --seats 4 --personas jace,liliana,chandra --my-seat-persona nissa --chat-audit`
+  — THE GATE: the four-seat practice pod through the DEV-only
+  `window.__chuckleSeatPod` (0.9.1 3F): seats four presets, polls every seat
+  from `turnOrder`, prints standings at GAME OVER, and asserts the series
+  plan's twelve §11.4 criteria plus the chat audit's caps (every seat kept
+  and took a turn, an AI attacked an AI, a departed seat's zones empty at
+  every poll, no pass count above the live count, no refusal but the known
+  one, no deadlock run; max 1 reply per seat per round, max 2 reactive per
+  round). 50–100 s at instant. It shuffles real preset decks, so the
+  winner, the wall time and the departure order differ every run, and it
+  must be run SERIALLY — two pods at once fail inside `__chuckleSeatPod` on
+  concurrent Scryfall resolution, which is not a product defect. Since the
+  wave-5 prelude it has passed every run (five of five at 0.10.0, three of
+  three at the 6A merge, two of two by the 6B fix pass on the 0.10.1 tree — 65 and 76 s); **a failure there is a regression
+  you introduced, never noise** — re-run once to see whether it reproduces,
+  then treat it as real and say which run you are quoting.
+- `node scripts/drive-aivai.mjs --e2e-home --my-seat-persona nissa` — the
+  home screen's real controls once (Seats "4", two persona picks, Start),
+  to turn 2; the click path's only exercise.
+- `MAX_MS=2700000 node scripts/drive-aivai.mjs --seats 4 --personas jace,liliana,chandra --my-seat-persona nissa --provider openrouter [--model <id>] --capture --chat-audit`
+  — **the live-model pod** (6B; the plan's §11.4 item 5): the same drive
+  with `ai_config = {provider: 'openrouter', apiKey: <env>, baseUrl,
+  model}` at every AI chair — the model plays each seat's own turn, the
+  built-in actor answers the other seats' response windows
+  (`practice-for-responses`, the pod default) — the app's default model
+  unless `--model` says otherwise. **The key is read from the
+  `OPENROUTER_API_KEY` environment variable at run time and goes nowhere
+  else:** put it in the environment of the shell that runs the drive with
+  `set -a; . ./or-key; set +a` (`or-key` is a git-ignored file at the
+  repository root that defines the variable; never `cat` it, never echo the
+  variable, never copy it anywhere), and an empty variable is a usage error
+  (exit 2), never a silent practice game. The driver prints the provider
+  and the model only. Read `tmp/drives/<stamp>/latest.json` afterwards —
+  but FIRST grep it for the key's prefix (`sk-or` and a hyphen — written
+  as two literals joined at run time, like the tripwire in §0a, so no
+  document ever matches its own recipe) and for the key's first characters
+  (compared in a shell variable, never printed): the `ai-request` entries
+  carry provider, model and the prompt, with seat and persona on the actor,
+  response and chat calls (the enactor's carry `null` for both —
+  PROJECT_STATE §3 item 35), never the key, and if the key is in the
+  capture that is a finding. Then count the
+  `ai-request` entries per turn (walk the entries in order and take the
+  turn from the last `state` entry seen — the requests carry no turn
+  field), read the `session` entry `llm calls by turn` (per ROUND, by
+  kind, the whole game — the capture is a 4000-entry window and a long
+  game outgrows it), spot-read three prompts, and read the chat audit.
+  The one measured game took **1409 s (23.5 min)** at instant under
+  `MAX_MS=1800000` — 6.5 min of headroom, which is why the line above says
+  2700000; the model's latency is the pace (actor median 11.4 s, max
+  44.4 s). **Expect the driver's verdict to be FAIL** on "no validator
+  refusal but the known one": that criterion was written for the practice
+  actor, and a live model proposes plays the validator refuses (ten in the
+  one game — §0). Read the refusal list and the other twelve lines, not the
+  exit code, until the next session decides what the gate asserts against
+  a model (§3 item 33).
+- `node scripts/coverage-diff.mjs before.json after.json` — per-card and
+  per-ability regressions and gains between two `coverage-report --json`
+  files; exits 1 on any regression.
+
+**The drivers verify the DEV build**: `window.__chuckle`, `__chuckleTrace`,
+`__chuckleFlags` and `__chuckleSeatPod` exist only under
+`import.meta.env.DEV`. The owner's tagged AppImage is verified by the
+release recipe's CDP checks, never by these scripts.
 
 **Do NOT widen `KNOWN_REJECTION_RE` in `scripts/drive-aivai.mjs` for an
 Aura-branch `CAST_SPELL` refusal** (`"<host>" can't be targeted by the AI's
@@ -272,213 +368,6 @@ is a seat-agnostic backstop for the actor's one known `ACTIVATE_ABILITY`
 refusal and should never fire; the diagnosis of both 0.9.2 failure modes is
 in PROJECT_STATE §5 and `docs/milestones/every-seat-0902.md`.
 
-The six-commit verification table and the wave-4 carried list that stood
-here were completed by the wave-5 prelude (every commit verified, seven fix
-commits) and by wave 5 itself (three lanes, the pacing and table-talk
-wiring, the settings surface, the scoop wording, the persona pin); what is
-still open from them is in §0aa's carried list and in §3a below.
-
-**What 0.9.1 shipped:** seat-model wave 3 — every AI seat served by one code
-path (the table routes every seat through the transposition, a seat-tagged
-AI queue, every fixed delay from one table, Table Speed `instant` live), the
-executor and validator addressing seats by id, the practice actor picking
-whom to attack and the prompts seating every opponent, the compiler's four
-audiences ("each player" includes the caster — the one visible two-player
-fix, Plague Spitter), resolution asking or deciding per seat, and the
-DEV-only `window.__chuckleSeatPod` entry through which the four-seat
-practice pod already plays headless to GAME OVER (every §11.4 criterion, a
-wave before the plan expected it) — `docs/milestones/every-seat-0901.md`.
-**Wave 4 is next** (PROJECT_STATE §5): it starts by adversarially verifying
-wave 3's last two fix passes (`d9f862d` 3A — the queue tag, the model-call
-count, the lens refusal, the funnel keys; `98a8816` 3E — `aimSeats` as the
-shared contract, a stale answer naming a departed seat, the pod-only
-cross-seat pick lookup, the Burning-Rune harness case), which merged on the
-integrator's review alone, and the four-seat drive is a GATE from wave 4.
-Wave 3's carried items: Tabletop's remaining 26 two-seat collapses are the
-combat UI, the sandbox and the dev verbs (4A/5A); `handleTaxChoice`/
-`handleWardChoice` are not lens-safe (5A; the lens refuses those slots);
-the GAME OVER `record('session', …)` summary is missing from both drive
-captures (4C/6B); `requests.js:76`'s "unused until then" comment is stale;
-the parked choice's `resumeKey` is `'choosePlayerBatch'` with
-`payload.innerResumeKey: 'compiledAudience'` (Appendix C amended); the
-practice actor's `ATTACK_TOKEN` keeps `'Player'` for the human chair in a
-pod (3B maps it); the pod fixtures are not in `drive-scenario.list`;
-`vraska` is not a persona (use `nissa`). The plan's §14.2 limits 3A
-declared are in PROJECT_STATE §3 (instant = 50 ms; the free first
-mulligan at every N; `drive-scenario.mjs --speed` defaults to `normal`).
-
-**From the wave-4 verification of `98a8816` (3E's last fix pass), carried:**
-(a) 3E changed TWO two-seat behaviours in the AI-vs-AI harness, not one —
-Burning-Rune's split search and **Combustible Gearhulk's punisher** (the
-facing seat's kind picks its arm); both are now recorded in the 0.9.1
-milestone and pinned. (b) Dropping the threat ranking from `aimSeats` also
-dropped the only pin on it, and the shared fixture cannot replace it: its
-expected lists ARE turn order. `dummyAi` (`services/dummyAi.js`, the modal
-aim) flatMaps every seat in `aimSeats` order and takes the first legal
-candidate, sorting by power WITHIN a seat — so a pod practice AI aims modal
-removal at the biggest creature of the seat NEXT IN TURN ORDER, not at the
-biggest board at the table. That is deliberate, agreed with 3C through the
-fixture and documented in `polarity.js`'s header, but **nothing asserts that
-the modal aim prefers a threat**; 4C/5A should not rediscover it as a bug,
-and whoever wants the threat ranking back adds it in `dummyAi`, not in
-`aimSeats`. (c) `requests.js`'s "elimination.js calls this before the seat's
-record is stamped" comment was the OPPOSITE of the truth and is corrected —
-`stampEliminated` runs first, which is what makes the resumers' live-candidate
-reads agree with the `among` prune.
-
-**What 0.9.0 shipped:** seat-model waves 0–2 — the engine plays N seats
-(priority and the turn pass around the table, APNAP walks on the event bus,
-each attacker attacks one player, elimination in CR 800.4a order) while the
-two-player game stays byte-identical — `docs/milestones/around-the-table-0900.md`.
-The pod is not yet reachable from the home screen. **Wave 3 is next**
-(PROJECT_STATE §5): it starts by adversarially verifying wave 2's last two
-fix passes (`9fa0c1d` the two-seat `opponentId` fallback and the stamp
-spelling, `dd9078d` a departing seat's resolving spell and the departure
-order), which merged on the integrator's review alone. Wave 2's carried
-items: the "attacks you" arms never fire for a mixed-defender batch (carry
-`batchDefenders`); stale `attackingPlayer`/`proposedDefender` marks left by
-the other combat-clearing writers (3A/4A clear them); `stops.js`'s
-declare-attackers branch is still a two-seat collapse (3A); `audiencesFor`
-does not `asSeat`-normalise its controller (3D/3E); the Curse/cross passes
-still address a departed step owner (the rung refuses, 4B); mutations.js
-carries the WIN/LOSE case body and the resolving-card disposal guard (3E
-inherits); `eliminateSeat` ends in `runStateBasedActions`; the pod
-fixtures are not in `drive-scenario.list`.
-
-**What 0.8.5 shipped:** the legend rule, mana multipliers and land echoes,
-Oko's +1 and −5 (the first two-spec target session), a fetched land's
-triggers surviving the search completion, and the shared identity fields
-the gate forced — `docs/milestones/legends-0805.md`. The tag also carries
-seat-model waves 0 and 1.
-
-**What 0.8.4 shipped:** four adversarially verified clusters — token copies
-sacrificed at the next end step (The Fire Crystal, Cursed Mirror), a
-permanent that becomes a copy (Thespian's Stage, The Mycosynth Gardens,
-Shifting Woodland), copying a spell on the stack (Dualcaster Mage,
-Reflections of Littjara, Twincast, Narset's Reversal), and winning the game,
-a player's protection from everything and phasing (Mechanized Production,
-Biovisionary, Teferi's Protection, The One Ring, Slip Out the Back, Talon
-Gates of Madara) — `docs/milestones/ceases-to-exist-0804.md`. Each cluster
-was built by one agent, refuted by another, and repaired before it landed;
-the milestone doc lists what the verifiers caught.
-
-**What 0.8.3 shipped:** clones that enter as a copy (through the entry funnel,
-the player asked before the card arrives), the Enduring cycle, the beginning
-of combat as a phase event — `docs/milestones/copies-0803.md`. A reported
-Esix/ward interaction was a ruling: a choice is not a target.
-
-**What 0.8.2 shipped:** board-sized mana (Nykthos, Three Tree City, Faeburrow),
-tap riders (City of Brass, Forbidden Orchard), the Wild Growth bonus, the
-Swords' granted protection, quoted-trigger Auras as derived host abilities,
-and Phyrexian mana as the colour or 2 life — `docs/milestones/riders-0802.md`.
-Next: token copies of a target / the enchanted creature, enter-as-a-copy, the
-Enduring cycle, then the seat model.
-
-**What 0.8.1 shipped:** the three reports from the first 0.8-era game (pain mana on Talismans and pain lands, Koma's modal activated ability, Curse of the Swine's X-target session) and proliferate — `docs/milestones/pain-0801.md`.
-
-**What 0.8.0 shipped:** the AI-in-the-human-seat harness (S1–S4: seats, the
-state mirror, the driver, persona character cards with SillyTavern import,
-table talk between two AIs) and seven coverage clusters (S5–S11). Read
-`docs/milestones/seats-0800.md` first; §2aj of PROJECT_STATE is the short
-form.
-
-**How to drive** (the automated playtester — three scripts under `scripts/`,
-committed in 0.9.0 W0 0C; each prints a one-line `RESULT` and exits non-zero
-on failure). Start the dev server (`npm run dev -- --port 5173 --strictPort`)
-and `google-chrome-stable --headless=new --remote-debugging-port=9222
---user-data-dir=<a fresh scratch dir> --no-first-run --disable-gpu about:blank`
-(`CDP_PORT`/`APP_URL` override the defaults), then:
-
-- `MAX_MS=600000 node scripts/drive-aivai.mjs [--capture] [--dom <file>]` —
-  the two-AI practice game through the real home screen to GAME OVER, one
-  line per state change, the trace and the blocking prompt on a stall;
-  `--capture` writes `window.__chuckle.debug.snapshot()` to
-  `tmp/drives/<stamp>/latest.json` (git-ignored). About five minutes.
-- `node scripts/drive-scenario.mjs --all --out <dir> [--dom] [--speed normal|instant]`
-  — the seven scenarios in `scripts/drive-scenario.list`, both seats practice
-  AIs, each run until the turn advanced by 2 (or the game ended, 300 loop
-  decisions, 120 s), written as `<scenario>.log` (game log, then
-  `--- trace ---`). The default speed is `normal` since 0.9.1 (the wave
-  baselines are captured at today's timings; `instant` is for the pod
-  fixtures). Two runs `diff -r` EMPTY; a step's diff against the wave
-  baseline must be empty or exactly the lines its record enumerates — an
-  unexplained line is a misroute. Single fixtures by path:
-  `node scripts/drive-scenario.mjs scenarios/pod-three-seats.json --out <dir>`.
-- `MAX_MS=900000 node scripts/drive-aivai.mjs --seats 4 --personas jace,liliana,chandra --my-seat-persona nissa`
-  — the four-seat practice pod through the DEV-only `window.__chuckleSeatPod`
-  (0.9.1 3F): seats four presets, polls every seat from `turnOrder`, prints
-  standings at GAME OVER, and asserts the series plan's §11.4 criteria
-  (every seat kept and took a turn, an AI attacked an AI, a departed seat's
-  zones empty within one transition, no pass count above the live count, the
-  chat audit under the §10.4 caps with `--chat-audit`; `--e2e-home` clicks
-  the real home-screen controls once and asserts turn 2). About 50–100 s at
-  Table Speed instant (the recorded runs: 84, 98 and 85 s on the prelude;
-  90 and 62 s on the merge; 77 s on the tag's document commits).
-- `node scripts/coverage-diff.mjs before.json after.json` — per-card and
-  per-ability regressions and gains between two `coverage-report --json`
-  files; exits 1 on any regression.
-
-**The drivers verify the DEV build**: `window.__chuckle`, `__chuckleTrace` and
-`__chuckleFlags` exist only under `import.meta.env.DEV`. The owner's tagged
-AppImage is verified by the release recipe's CDP checks, never by these
-scripts. Never `pkill -f` a pattern your own shell carries; kill the dev server
-and Chrome by pid from `ss -ltnp`.
-
-**Wave 0 has landed** (three `merge:` commits on the 0.8.4 tree, untagged —
-the series tags after wave 2): `src/engine/seats.js` is the seat vocabulary
-every leaf may import (`seatsOf`, `liveSeats`, `opponentsOf`, `nextSeatAfter`,
-`apnapOrder`, `zoneKey`/`parseZoneKey`, the four seatless defaults pinned
-once), `src/engine/mirror.js` is a transposition (`swapSeats`/`viewFor`/
-`swapLogLine` for any pair of seats; `mirrorState` is the (player, ai)
-alias), the three drivers above are in `scripts/`, and the tripwires exist:
-the seat-ternary allowlist (`src/engine/__tests__/seat-ternaries.allowlist.json`
-— counts may only shrink; regenerate with `SEAT_TERNARIES_WRITE=1`), the
-scenario-boot round-trip over all 59 specs, and the coverage snapshot. It
-changed no behaviour: the six deterministic scenario logs diff EMPTY against
-the pre-wave tree and two two-AI drives reached GAME OVER with zero stalls.
-
-**(History, as written at 0.8.4 — next, in order:)** the seat model. The four-seat
-migration is planned in waves, each wave a set of disjoint work packages
-with an adversarial verifier per package and one integrator; wave 0 — the
-seat vocabulary in `src/engine/seats.js`, the mirror as a transposition
-(`swapSeats`/`viewFor`), and the headless drivers moved into `scripts/` —
-has landed (above). **Wave 1 has landed too** (merge `6d8d94b`): every
-`side === 'player' ? 'playerX' : 'aiX'` in the engine is `zoneKey`, every
-`['player','ai']` loop is `seatsOf`, every capitalised `CHANGE_LIFE` target
-written by an engine file is the lowercase seat id (allowlist 364 → 152
-ternaries, 21 → 3 capitalised, every engine file at 0); scenarios load
-`seats`/`turnOrder` and three pod fixtures exist; `threat.js`,
-`requests.js` and `resumers.js` are new leaves; the two table rows are one
-memoised `SeatLane`. Gates: suite 3770 + 1 + 2 skipped, 257 files; coverage
-0 regressions / 0 gains; the two-AI drive GAME OVER in 342 s; five of the
-six scenario logs byte-identical. **One accepted diff:** `windfall-symmetry`
-line 51 — the AI-played human chair now takes the AI's card-by-card discard
-arm (`AI discards 3 card(s): …` instead of `AI discards their hand (3
-cards).`; same cards, graveyard order differs) — the consequence of the
-plan's own "fork on seatIsAi" rule, re-captured as the wave-2 baseline.
-**Carried into wave 2** (from the integrator): the 1A fix pass `d36bded`
-(phasing.js/playerProtection.js generalised) had no adversarial verifier —
-verify it first; `attachedToName` is spelled `PLAYER` by auras.js and
-`Player` by mutations.js (3E aligns); `defaultPickLabel` is still called
-without `{state, viewer}` in mutations.js; `checkLandSatisfied` passes the
-raw controller; `dropRequestsFor` keeps a walk whose controller left (2D);
-the pod fixtures are not in `drive-scenario.list`; Appendix A anchors are
-re-derived per step. **Before wave 2, a reported-bug cluster** (from two
-0.8.4 games; the log paths are in the session, the cards below): the
-legend rule (CR 704.5j — the engine has none; two token copies of a
-legendary commander coexisted), a mana-multiplier static ("produces three
-times as much of that mana instead" — Nyxbloom Ancient; Mana Reflection is
-the same shape), and Oko, Thief of Crowns' +1 (a permanent "loses all
-abilities, becomes a green 3/3 Elk" stamp) and −5 (a two-target
-exchange-control session). The fetched-land trigger wipe (Tireless
-Provisioner after Sakura-Tribe Elder) is already fixed on main (`77c9355`).
-Tag 0.8.5 after that cluster. Then 0.9.0
-"Around the Table" (turn order and priority around N seats), 0.9.1 "Every
-Seat", 0.9.2 "Pods (practice)", 0.10.0 "The Pod" (an LLM in every AI seat,
-table talk across the table), 0.10.1 "Table Manners". The two-player game
-must keep working at every step: the suite stays green, the deterministic
-scenario logs stay identical, and the two-AI drive reaches GAME OVER.
-
 ---
 
 ## 0a. THIS PROJECT IS DEVELOPED ANONYMOUSLY. READ THIS BEFORE COMMITTING.
@@ -486,11 +375,14 @@ scenario logs stay identical, and the two-AI drive reaches GAME OVER.
 Development is on `gitgud.io/PunishedChuckle/ChuckleMagic`, public, with a
 flattened history. **The following must never appear in any tracked file,
 commit message, or commit identity:** the owner's real name, email or old
-account name; absolute paths under a home directory; anything tying the corpus
-decks to a real person (the four playtest decks are **decks A–D**, the 0.3.2
-convention — do not re-letter); hardware or local-tooling fingerprints; links
-back to the old repository (pre-flatten SHAs, its tag inventory, agent branch
-names, GitHub Actions references).
+account name; absolute paths under a home directory, and the flattened form
+of one that tool-generated directory names carry; the word for the
+session's untracked working area; an API key, or any line of a debug
+capture that could carry one; anything tying the corpus decks to a real
+person (the four playtest decks are **decks A–D**, the 0.3.2 convention — do
+not re-letter); hardware or local-tooling fingerprints; links back to the
+old repository (pre-flatten SHAs, its tag inventory, agent branch names,
+GitHub Actions references).
 
 A card NAME is not a fingerprint. "Kefka enters or attacks" is a rules fact and
 stays; "the Kefka deck" was provenance and went.
@@ -510,21 +402,38 @@ git log --format=%ci | awk '{print $3}' | sort -u     # must print only +0000
 the pre-flatten branch and its 42 tags are still in the local clone, five tags
 carry the real name in the tagger field, and they have COME BACK after being
 deleted (a detached `gc --auto` rewrites `packed-refs` from a stale snapshot).
-Before any push:
+Before any push, and before every commit, over the ARCHIVE of `HEAD` rather
+than the working tree (untracked symlinks and caches must not count):
 
 ```bash
 git for-each-ref refs/heads --format='%(refname:short)' | while read -r b; do
   git merge-base --is-ancestor "$b" gitgud-main 2>/dev/null || echo "OFF-LINE: $b"; done
 git for-each-ref refs/tags --format='%(refname:short) %(taggername)' | grep -v 'PunishedChuckle$'
-git archive HEAD | strings -n 3 | grep -icE '<name>|<email>|<oldaccount>|/home/[a-z]'
+# The widened tripwire (the series plan's §0.4 M24; PROJECT_STATE §6). The
+# pattern is two literals joined at run time so this recipe never matches
+# itself: a home path, its flattened form, and the word for the session's
+# untracked working area.
+P='/home/[a-z]|-home-[a-z]|scratch'; P="$P"'pad'
+git archive HEAD | strings -n 3 | grep -icE "$P"                        # must print 0
+git archive HEAD | strings -n 3 | grep -icE '<name>|<email>|<oldaccount>'  # must print 0
+git log -1 --format=%B | grep -icE "$P"                                 # must print 0
+K='sk-or'; K="$K"'-v1-'
+git archive HEAD | strings -n 3 | grep -cE "$K[0-9a-f]{8}"              # must print 0
 ```
 
 Anything the first two print is pre-flatten history; push only what you just
-created, by name. **Audit the artifact too**, not only the tree — every `.deb`
-through 0.7.17 carried the old host's URL from the untracked `.git/config`:
-`dpkg-deb -I release/*_amd64.deb | grep -iE 'Homepage|Maintainer|Vendor'`. Do not
-"clean" other people's names out of a built artifact: six matches on the first
-name are upstream authors whose licences require the attribution.
+created, by name. The last line is the OpenRouter key's real prefix followed
+by eight hex characters — a key is that prefix and 64 hex — because the bare
+prefix IS in the tree on purpose: `SetupWizard.jsx`'s key-field placeholder
+is the prefix and an ellipsis (not hex), which a grep for the prefix alone
+counts as 1 — and this paragraph does not spell it, for the same reason. The 0.7.16 health test's fixture in `zo-ai-health.test.js` and
+the onboarding test's carry the prefix without the `v1`; neither matches.
+6B ran all four lines on the archive of its own commit: 0, 0, 0, 0. **Audit the artifact too**, not only the tree — every
+`.deb` through 0.7.17 carried the old host's URL from the untracked
+`.git/config`: `dpkg-deb -I release/*_amd64.deb | grep -iE
+'Homepage|Maintainer|Vendor'`. Do not "clean" other people's names out of a
+built artifact: six matches on the first name are upstream authors whose
+licences require the attribution.
 
 ---
 
@@ -550,32 +459,55 @@ need wine on PATH (`/etc/eselect/wine/bin`).
 
 ## 2. What to do next, in order
 
-**Two long-term goals are now fixed (PROJECT_STATE §5a): four-player pods
-(one human vs three AIs) and an AI in the human seat (AI-vs-AI deck testing).
-The second comes first — it is the harness the first needs — and both are
-sized there from the code. Coverage continues throughout.**
-
+**The two long-term goals of PROJECT_STATE §5a are both SHIPPED** — an AI
+in the human seat (0.8.0) and four-player pods (0.10.0, hardened in 0.10.1).
+What follows is the roadmap PROJECT_STATE §5 kept while the series ran,
+in the order it names, plus what the series itself left for a later slot.
+None of it is a wave; each is a milestone of the old shape — one cluster,
+one adversarial verifier, a driven game before the tag.
 
 **(a) The coverage clusters PROJECT_STATE §5 names**, from the top-1000
-blocking list: Phyrexian mana (6), lands from the graveyard (4), equipment with
-protection riders (4), Auras granting quoted TRIGGERS (Bear Umbra, Combat
-Research — a pseudo-listener per host on the bus; the statics record from ZH
-is the model), copy-with-new-targets (4), enter-as-a-copy (3), the Enduring
-cycle (3), Wild Growth's mana trigger, Bloom Tender's colour count. **Measure each before building** (`--json`,
-diff `perCard` rows against a clean worktree at the parent commit — the recipe
-in §5 below found 17 gains and 0 losses this release, in one command).
+blocking list, unchanged since 0.7.23 because the series added seats and
+not card text: Phyrexian mana as a real payment option (6 — the colour or 2
+life is 0.8.2's, the full option is not), equipment with protection riders
+(4 — the Swords' granted protection is 0.8.2's, Commander's Plate's
+"protection from each colour that isn't among colours of commanders you
+own" is not), Auras granting quoted TRIGGERS (Bear Umbra, Combat Research,
+Security Bypass — a pseudo-listener per host on the bus; the statics record
+from ZH is the model), copy-with-new-targets (4), and the still-dead
+most-played: Deflecting Swat, Teferi's Protection's counter-and-exile half,
+Mana Drain, Black Market Connections, Chrome Mox, Rhythm of the Wild,
+Sensei's Divining Top, The One Ring's protection line. **Measure each
+before building** (`--json`, diff `perCard` rows against a clean worktree at
+the parent commit — the recipe in §5 below).
 
 **(b) The three `resolution.js` sites that hand-roll an opponent-side picker**
-(`:558-563`, `:1758/1772`, `:1805`, `:2075-2087`). The Thirteenth Doctor is a
-live gift to the player there. `polarity.js` exists; UNKNOWN must stay
-opponent-only at those sites. Unchanged from 0.7.15.
+(`:558-563`, `:1758/1772`, `:1805`, `:2075-2087` at 0.7.15; the anchors have
+moved, the shapes have not). The Thirteenth Doctor is a live gift to the
+player there. `polarity.js` exists; UNKNOWN must stay opponent-only at those
+sites.
 
 **(c) Make `triggerScopeOf` the single source for "is this a self trigger?"**
 `observesDies` re-derives it from oracle text and has been patched six times
-over six wordings (the plural "die" was the sixth, this release).
+over six wordings.
 
-**(d) The alternate-zone activation surface** and **(e) Adventure** — unchanged
-from 0.7.14; ask before building Adventure.
+**(d) The alternate-zone activation surface** and **(e) Adventure** —
+unchanged from 0.7.14; ask before building Adventure.
+
+**(f) The pod's own leftovers, if the owner wants a pod slot before the
+clusters** — in the order they would pay: the two human-seat E2Es (your own
+elimination: "Watch the rest / End now", the spectate banner, "Leave the
+table"; resuming a saved pod with its chat, mutes and address chip); what
+the live drive found (§0aa, the record's W6 section — read it before
+deciding whether any of it is a defect or a model's habit); the game log
+naming pod seats by id (§3 item 30); the phantom folded trace lines and
+budget 2 (§0aa); N7's trigger-noise knob; re-keying the chat caps per turn
+or keeping the rule.
+
+**(g) `stops.js` has zero driven coverage** of any kind — every driver
+seats an AI in every chair, so `shouldStop` is never called by a drive. A
+gate that seats a real human needs a driver that answers prompts; there is
+none. The two human-seat E2Es in (f) are where that driver would be born.
 
 ---
 
@@ -599,7 +531,9 @@ Found by the wave-4 completeness critic and two adversarial reviews, then
 triaged against the question **"can a two-player game in the packaged build
 reach it?"** Everything a two-seat game reached was FIXED before 0.9.2 was
 tagged. What is left is here. **Nothing below is a promise to the player** —
-most of it needs three or more seats, which no tagged build has shipped.
+most of it needs three or more seats, which every tagged build since 0.10.0
+ships; none of it was reached by the practice drives or the 0.10.1 live
+drive.
 
 **Closed by the 0.9.2 fix pass, so do not go looking:** the keep-sacrifice
 Cancel (it sliced `keep`, which is `null` on the sacrifice printing, so Cancel
@@ -737,8 +671,11 @@ The reason strings are written for 5A and for the reader of the file.
 `MAX_MS=900000 drive-aivai.mjs --seats 4 …` failed once in eight runs at an
 earlier wave-4 commit: `{"phase":"untap","active":"player","prio":null,"stack":1}`
 after a seat was eliminated — a stack object surviving into `untap` with
-nobody holding priority. Not reproduced since (passed 1/1 at every commit of
-the hardening run). Its likely home is the priority/step timers in `Tabletop.jsx`.
+nobody holding priority. Not reproduced since: every four-seat run from the
+wave-5 prelude through 0.10.1 (13 practice runs and the
+one live-model game) reached GAME OVER with zero stalls. Its likely home
+was the queue nobody was scheduled to run, which the prelude fixed
+(`fa13085`); the evidence is the runs, not a proof.
 
 ### N9 · The villainous walk's parked prompt is invisible to `dropRequestsFor`
 It rides the `choicePrompt` in component state, not a `PENDING_REQUEST_SLOTS`
@@ -930,9 +867,10 @@ harmless "nothing is sacrificed" the old text promised. Only the SAME answer
 twice moves no card, which is the case the fix agent happened to measure. Read
 this as a **double sacrifice**, not as a duplicated false event.
 
-It belongs to whoever owns the call site — `Tabletop.jsx`, 4A/5A's file — and
-the 0.9.2 triage already paid for one StrictMode double-fire elsewhere
-(`c41bef5`), so it is a real candidate for 5A rather than a theoretical one.
+It belongs to whoever owns the call site — `Tabletop.jsx` — and the 0.9.2
+triage already paid for one StrictMode double-fire elsewhere (`c41bef5`),
+so it is a real candidate rather than a theoretical one; neither 5A nor 6A
+took it, so it is open at 0.10.1.
 Both halves (different answer, same answer) are now pinned as a **defect**
 characterisation in the fix-round-4 block of `seats-multi-audience.test.js`;
 whoever fixes `resumeRequest` deletes that pin and says so.

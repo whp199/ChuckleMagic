@@ -63,3 +63,4 @@ nothing was rewritten in the move.
 | 0.9.1 | [0.9.1 — "Every Seat"](every-seat-0901.md) |
 | 0.9.2 | [0.9.2 — "Pods (practice)"](every-seat-0902.md) |
 | 0.10.0 | [0.10.0 — "The Pod"](pods-0100.md) |
+| 0.10.1 | [0.10.1 — "Table Manners" (the W6 section of the series record)](pods-0100.md) |
