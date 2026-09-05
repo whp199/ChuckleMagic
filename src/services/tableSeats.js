@@ -149,13 +149,32 @@ export const idleDeclarationWindow = (view, { thinking = false, executing = fals
  * identity is present in both states (`instanceId` on the top item), and two
  * empty stacks compare equal, so nothing this guard used to let through on an
  * empty stack — every stale-pass record a pod run produces is a phase change
- * at height 0 — moves. The guard under-fires rather than over-fires, so this
- * costs at worst one extra decision cycle: a dropped pass is re-armed by the
- * priority effect on the next commit.
+ * at height 0 — moves. Firing costs at worst one extra decision cycle: a
+ * dropped pass is re-armed by the priority effect on the next commit.
  */
+/*
+ * SECOND fix pass (adversarial review of that pass, problem 6) — AN ANONYMOUS
+ * TOP IS NOT AN IDENTITY. The first pass answered `null` for a top carrying no
+ * `instanceId`, so two DIFFERENT anonymous objects compared EQUAL and a stale
+ * pass went through: the same "two objects both carrying undefined counted as
+ * one" defect the very same commit's problem 5 fixed in `noteSpellStopSeen`.
+ * Fixed there and shipped here, and the two halves of one series must not
+ * answer one question two ways. An object that cannot be named cannot be shown
+ * to be the same object, so the honest answer is "not the same" — which is
+ * also the safe direction (a dropped pass costs one decision cycle; a stale
+ * pass applied to the wrong object RESOLVES that object in the RESOLVE
+ * branch). `null` stays for the EMPTY stack, which IS an identity — "nothing"
+ * — and is what every live stale-pass record is about, so no phase change at
+ * height 0 moves. Unreachable while every stack item is minted with an id:
+ * `pushSpellToStack`'s two callers, `buildStackItem`, both activated-ability
+ * paths, the copy in mutations.js and `loadScenario`'s two branches all mint
+ * one — this is the shape of the comparison, not a live case.
+ */
+const anonymousTop = () => ({ noInstanceId: true });   // never `===` another read
 const stackTopIdOf = (state) => {
   const stack = state?.stack || [];
-  return stack.length === 0 ? null : (stack[stack.length - 1]?.instanceId ?? null);
+  if (stack.length === 0) return null;
+  return stack[stack.length - 1]?.instanceId ?? anonymousTop();
 };
 export const passIsStale = (prev, live, side) =>
   !prev || !live || prev.priorityPlayer !== side ||
@@ -498,6 +517,36 @@ export const parkedQueue = (queue, owned, rest = []) => {
   const mine = new Set(Array.isArray(owned) ? owned : []);
   const kept = (Array.isArray(queue) ? queue : []).filter(entry => !mine.has(entry));
   return [...(Array.isArray(rest) ? rest : []), ...kept];
+};
+
+/**
+ * SECOND fix pass (adversarial review of the wave-5 fix pass, problem 5) —
+ * may a pending wake-up start a run over this queue?
+ *
+ * Not while the run in flight still owns entries the queue holds. The wave-5
+ * pass claimed `executeAiActionList`'s entry-time `cancelQueueResume` made
+ * that impossible; it does not. A run awaits `delayFor('action')` between
+ * every pair of entries, and any resolution in one of those windows re-arms
+ * through `resumeAiQueueIfIdle` — `isAiExecuting` is true, the stack is
+ * empty, and the queue is non-empty, because a RESUMED run does not remove
+ * the entries it was handed until it parks. That timer would hand the very
+ * same objects to a second run: one double execution per race.
+ *
+ * `run` is `{ gen, owned }` — the table generation the run belongs to and the
+ * list it was handed. Three deliberate narrownesses:
+ *
+ *   · by IDENTITY, the same relation `parkedQueue` removes by, so "the run
+ *     owns it" and "the park will take it away" are one fact.
+ *   · a RESPONSE run's list is in no queue at all, so this answers false for
+ *     it and a resume racing it is not delayed — the two-player beat that
+ *     shape produces is untouched.
+ *   · a run abandoned by the dev `load` verb belongs to an older generation,
+ *     so a token nothing cleared can never gate the next board's queue.
+ */
+export const runOwnsQueued = (run, queue, gen) => {
+  if (!run || run.gen !== gen) return false;
+  const live = Array.isArray(queue) ? queue : [];
+  return (Array.isArray(run.owned) ? run.owned : []).some(entry => live.includes(entry));
 };
 
 /**

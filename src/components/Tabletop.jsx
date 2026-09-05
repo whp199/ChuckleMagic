@@ -67,7 +67,7 @@ import {
   tableSpeedOf, delayForSpeed, hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, classicBlockerSeat, recordBlocksDeclared,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
-  tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue,
+  tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue, runOwnsQueued,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, canAttackSeat, DECLARE_FIRST_RULE } from '../engine/attackers';
@@ -1353,10 +1353,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // pending wake-up for a parked queue. `armQueueResume` fills it,
   // `cancelQueueResume` empties it and the timer nulls it as it fires, so a
   // resume can never be scheduled twice (two resolutions in the same beat, a
-  // run's exit and a resolution racing) and can never fire INTO a run that is
-  // already going — two concurrent runs over one queue would execute the
-  // shared entries twice. See `armQueueResume` for the hang it closes.
+  // run's exit and a resolution racing).
   const queueResumeRef = useRef(null);
+  // SECOND fix pass (problem 4) — and a single slot SWALLOWS the arms that
+  // meet it occupied, which is only safe if the pending timer is certain to
+  // do the swallowed arm's job. It is not: a timer that fires a couple of
+  // milliseconds before the ref sync sees a stack the committed state has
+  // already emptied, re-parks, and arms nothing — the swallowed arm was the
+  // last one and the table hangs, which is the very shape problem 1 named.
+  // So a swallowed arm is REMEMBERED, and a timer that cannot run the queue
+  // hands it on instead of dropping it.
+  const queueResumeMissedRef = useRef(false);
+  // SECOND fix pass (problem 5) — the run in flight, or null. The first pass
+  // claimed "`executeAiActionList` cancels on the way in, so a pending
+  // wake-up can never fire into a run already going"; the cancel is at ENTRY
+  // ONLY, and a run then awaits `delayFor('action')` a dozen times, during
+  // which any resolution re-arms through `resumeAiQueueIfIdle`. A RESUMED
+  // run does not remove the entries it was handed until it parks, so that
+  // timer could start a second run over the first run's own objects. The
+  // token carries the run's generation and the list it owns, so the gate is
+  // exactly the hazard and nothing wider: a RESPONSE run's list is in no
+  // queue, so a resume racing it takes nothing away from it and is not
+  // delayed. Cleared by `parkQueueFor`, the one write a run leaves through.
+  const aiRunRef = useRef(null);
   const autoAnswerRef = useRef(null);            // answers a prompt open on an AI seat (set below)
   // 3A — the table's GENERATION: bumped by the dev `load` verb when a
   // scenario replaces the whole board. An AI decision, response or queue
@@ -2086,26 +2105,31 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const noteSpellStop = (side) => {
     setGameState(prev => {
       const record = { turn: prev.turnNumber ?? null, ids: prev.spellStopIds || [] };
-      const { seen, counted, instanceId } = noteSpellStopSeen(record, prev, side);
+      const { seen, counted } = noteSpellStopSeen(record, prev, side);
       if (!counted) return prev;
-      // The same commit-time re-check as before: the object must still be the
-      // one the stop was granted for.
+      // THE COMMIT-TIME RE-CHECK IS GONE, and its absence is the point.
       //
-      // Wave-5 fix pass (adversarial review of 5bb24cc, problem 2) — read
-      // through the SAME normalisation the writer uses. `noteSpellStopSeen`
-      // answers `instanceId: null` for a stack object that carries none, and
-      // its half of the contract — stated here, in engine/stops.js beside
-      // `spellStopSpentOn` and in the writer itself — is "an unidentifiable
-      // stop COUNTS and is not recorded": it can never be matched again, so
-      // counting it is the only answer that cannot under-count 4D's per-turn
-      // cap. This guard compared a bare `undefined` against that `null` and
-      // returned false, so the half was unimplemented end to end and such a
-      // stop neither counted nor was recorded. Unreachable while every stack
-      // item is minted with an instance id — this is the shape of the
-      // contract, not a live case — but a contract only one side keeps is
-      // exactly the message-vs-code defect this fix pass exists to close.
-      const top = (prev.stack || [])[(prev.stack || []).length - 1];
-      if ((top?.instanceId ?? null) !== instanceId) return prev;
+      // Wave-5 fix pass (adversarial review of 5bb24cc, problem 3) — it could
+      // never fail, and it said in a comment that it could. The check read
+      // `prev.stack`'s top and compared it against the `instanceId`
+      // `noteSpellStopSeen(record, prev, side)` had just computed from
+      // `prev.stack`'s top, one line above: `(x ?? null) !== (x ?? null)`.
+      // There is only ONE state here to read, so there is nothing to
+      // re-check against — 4D's fourth pass moved the read INSIDE the updater
+      // (architecture rule 11: `prev` is the committed state), which is what
+      // made the guard vacuous, and the previous fix pass then "fixed" its
+      // `undefined`/`null` mismatch and pinned the dead branch with tests.
+      //
+      // What the guard wanted is now structural: the object the stop is
+      // counted against and the object the count is attributed to are read
+      // from the same committed `prev`, by the same function, in the same
+      // tick. Restoring a real two-state comparison would mean reading
+      // `gameStateRef.current` here — a render-lagging copy — and dropping
+      // counts whenever it lags, which is the false negative rule 11 exists
+      // to forbid. The `?? null` normalisation the previous pass added is
+      // still doing its job, in the ONE place that owns it
+      // (`noteSpellStopSeen`): an unidentifiable stop COUNTS and is not
+      // recorded, because it can never be matched again.
       return { ...prev, spellStopsThisTurn: (prev.spellStopsThisTurn || 0) + 1, spellStopIds: seen.ids };
     });
   };
@@ -3146,23 +3170,63 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   //
   // The slot is single. `resumeAiQueueIfIdle` arms through here too, so a
   // resolution and an exit racing produce ONE resume, not two runs racing
-  // over the same entries; and `executeAiActionList` cancels on the way in,
-  // so a pending wake-up can never fire into a run already going. What the
-  // timer itself does is exactly what the old `setTimeout(resumeAiQueue, …)`
-  // did — no new idle test, so the two-player beat is unchanged: a resume
-  // that meets a busy stack re-parks and the resolution wakes it, as before.
+  // over the same entries. What the timer itself does is exactly what the old
+  // `setTimeout(resumeAiQueue, …)` did — no new idle test, so the two-player
+  // beat is unchanged: a resume that meets a busy stack re-parks and the
+  // resolution wakes it, as before.
+  //
+  // SECOND fix pass (adversarial review of the above) — the single slot came
+  // with two holes of its own, and both are the same shape as the hang it
+  // closed: a wake-up that is not scheduled, or one that fires into a run.
+  //
+  //   problem 4 — an arm raised while a timer is pending was DROPPED. The
+  //     losing interleaving: an exit arms at t0; a resolution's updater at
+  //     t0+790 empties the stack and its `armQueueResume` is swallowed; the
+  //     pending timer fires at t0+792, BEFORE the ref-sync effect commits, so
+  //     `gameStateRef.current.stack` still reads non-empty; the run re-parks
+  //     on the busy-stack guard, which arms nothing; the real stack is empty
+  //     and no wake-up is left. Rare — a few milliseconds out of ~800 — and
+  //     terminal. A swallowed arm is remembered now, and a timer that would
+  //     bail hands it on (`queueResumeMissedRef`).
+  //   problem 5 — the cancel in `executeAiActionList` is at ENTRY ONLY, so
+  //     the first pass's claim that a wake-up "can never fire into a run
+  //     already going" was false: a run awaits `delayFor('action')` between
+  //     every pair of entries, and any resolution in that window re-arms.
+  //     A resumed run does not remove the entries it was handed until it
+  //     parks, so the timer could hand the SAME objects to a second run.
+  //     `aiRunOwnsQueued` is that hazard exactly — a run in flight whose own
+  //     list is still in the shared queue — and nothing wider.
   const cancelQueueResume = () => {
+    queueResumeMissedRef.current = false;
     if (!queueResumeRef.current) return;
     clearTimeout(queueResumeRef.current);
     queueResumeRef.current = null;
   };
+  // Is a run in flight over entries this queue still holds? The token is set
+  // at `executeAiActionList`'s entry and cleared by `parkQueueFor`; a token
+  // left behind by a run the dev `load` verb abandoned is stale by its
+  // generation, so it can never gate the next board's queue.
+  const aiRunOwnsQueued = () => runOwnsQueued(aiRunRef.current, aiActionQueueRef.current, tableGenRef.current);
   const armQueueResume = () => {
-    if (queueResumeRef.current) return;
+    if (queueResumeRef.current) { queueResumeMissedRef.current = true; return; }
+    queueResumeMissedRef.current = false;
     const gen = tableGenRef.current;
     queueResumeRef.current = setTimeout(() => {
       queueResumeRef.current = null;
       // The dev `load` verb replaced the board this queue was decided for.
       if (tableGenRef.current !== gen) return;
+      const missed = queueResumeMissedRef.current;
+      queueResumeMissedRef.current = false;
+      // (problem 5) The run owns these entries; its own exit arms the next
+      // wake-up, and this one waits rather than executing them twice.
+      if (aiRunOwnsQueued()) { armQueueResume(); return; }
+      // (problem 4) This wake-up cannot run the queue — `runNext`'s
+      // busy-stack guard would re-park it at once, arming nothing — and it
+      // swallowed another one on the way in. Hand that arm on. Only when an
+      // arm was actually swallowed: with no arm to carry, a resume that meets
+      // a busy stack goes through and re-parks exactly as it always has, so
+      // the ordinary beat is untouched.
+      if (missed && (gameStateRef.current?.stack || []).length > 0) { armQueueResume(); return; }
       resumeAiQueue();
     }, delayFor('queueResume'));
   };
@@ -3220,6 +3284,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     aiActionQueueRef.current = next;
     setAiActionQueue(next);
+    // SECOND fix pass (problem 5) — and this is where a run STOPS being in
+    // flight. Every exit `runNext` has goes through here (the source pin
+    // enumerates them and asserts there is no other), so the one write a run
+    // leaves the shared queue through is also the one place the run token is
+    // dropped; a new exit that forgets it would have to skip this function,
+    // which is the thing this function exists to make impossible. The
+    // busy-stack park is why the clear cannot be inferred from the queue's
+    // contents: it re-parks the run's OWN remaining objects, so `owned` is
+    // still in the queue after the run has stopped.
+    aiRunRef.current = null;
     return next;
   };
 
@@ -3260,7 +3334,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // the parked queue is CANCELLED: two runs over one queue would execute
     // whatever they share twice. This run's own exit re-arms if it leaves
     // anything behind (`parkRunExit`), so nothing is lost by cancelling.
+    // SECOND fix pass (problem 5) — the cancel is the ENTRY half only. A
+    // wake-up armed by a resolution DURING this run (there is an await
+    // between every pair of entries) is refused by `aiRunOwnsQueued` at the
+    // timer instead, which is where the other half had to go.
     cancelQueueResume();
+    aiRunRef.current = { gen, owned };
     // One undo snapshot covers the whole AI action segment
     beginUndoGroup();
     setIsAiThinking(false);

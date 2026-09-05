@@ -16,7 +16,7 @@ import {
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, ANSWER_SLOT_ORDER, openPromptOf,
   LENS_REFUSED_SLOTS, answeringSeatOf, QUEUE_SEAT_TAG, tagQueue, untagAction, queueSeatOf,
   queueSeatsOf, queueForSeat, queueWithoutSeat, parkedQueue, adoptUntagged, flushDepartedSeats,
-  defaultQueueSeat, noteSpellStopSeen
+  defaultQueueSeat, noteSpellStopSeen, runOwnsQueued
 } from '../tableSeats';
 import { viewFor, mirrorState, mirrorLogLine } from '../../engine/mirror';
 import { PENDING_REQUEST_SLOTS } from '../../engine/requests';
@@ -963,8 +963,14 @@ describe('wave-5 fix pass (problem 1) — an exit that leaves a FOREIGN remainde
     const mine = q('ai2', 'CAST_SPELL', 'PASS_PHASE');
     const theirs = q('ai3', 'CAST_SPELL', 'PLAY_LAND');
     const next = parkedQueue([...mine, ...theirs], mine, []);
+    // SECOND fix pass (problem 7) — `expect(next.length > 0).toBe(true)` sat
+    // here and was a tautology after the deep equality above it. What is
+    // worth asserting is that the remainder is ai3's OWN OBJECTS, by
+    // identity: that is what makes the exit's arm reach the entries ai3 will
+    // be handed, and what `aiRunOwnsQueued` compares.
     expect(next).toEqual(theirs);
-    expect(next.length > 0).toBe(true);                     // …the flag the exit sets
+    theirs.forEach((entry, i) => expect(next[i]).toBe(entry));
+    expect(next.some(entry => mine.includes(entry))).toBe(false);   // …and nothing of ai2's survives to be run twice
     expect(queueSeatOf(next, 'ai2')).toBe('ai3');           // …and it is ai3's turn round the loop, not ai2's
   });
 
@@ -977,13 +983,58 @@ describe('wave-5 fix pass (problem 1) — an exit that leaves a FOREIGN remainde
     const parkedTurn = q('player', 'PLAY_LAND', 'PASS_PHASE');
     const next = parkedQueue([...response, ...parkedTurn], response, []);
     expect(next).toEqual(parkedTurn);
-    expect(next.length > 0).toBe(true);
+    parkedTurn.forEach((entry, i) => expect(next[i]).toBe(entry));   // identity, not shape (problem 7)
+    expect(next.some(entry => response.includes(entry))).toBe(false);
     expect(queueSeatOf(next, 'ai')).toBe('player');
   });
 
   it('an exit that leaves NOTHING clears the flag and arms nothing — the two-seat game’s ordinary case', () => {
     const mine = q('ai', 'CAST_SPELL', 'PASS_PHASE');
     expect(parkedQueue(mine, mine, [])).toEqual([]);        // …the flag goes false; no wake-up is needed or armed
+  });
+});
+
+describe('wave-5 SECOND fix pass (problem 5) — a wake-up may not hand a run its OWN entries a second time', () => {
+  const q = (seat, ...types) => tagQueue(types.map(type => ({ type })), seat);
+
+  it('four seats: a RESUMED run is protected, and the seat waiting behind it is not run twice', () => {
+    // The hazard the wave-5 pass said its entry-time cancel had closed, and
+    // had not: a resumed run is handed `queueForSeat(shared, seat)` — the
+    // queue's OWN objects — and does not remove them until it parks. A
+    // resolution during one of its awaits arms a wake-up (`isAiExecuting` is
+    // true, the stack is empty, the queue is non-empty), and that timer used
+    // to start a second run over the same objects.
+    const mine = q('ai2', 'CAST_SPELL', 'PLAY_LAND');
+    const theirs = q('ai3', 'PASS_PHASE');
+    const shared = [...mine, ...theirs];
+    expect(runOwnsQueued({ gen: 3, owned: mine }, shared, 3)).toBe(true);
+    // …and once the run parks, the wake-up is free: `parkedQueue` removed
+    // exactly those objects, which is the same identity relation.
+    expect(runOwnsQueued({ gen: 3, owned: mine }, parkedQueue(shared, mine, []), 3)).toBe(false);
+    // the BUSY-STACK park re-parks the run's own tail, which is why the token
+    // is dropped explicitly rather than inferred from the queue's contents
+    expect(runOwnsQueued({ gen: 3, owned: mine }, parkedQueue(shared, mine, mine.slice(1)), 3)).toBe(true);
+    expect(runOwnsQueued(null, shared, 3)).toBe(false);
+  });
+
+  it('two seats: a RESPONSE run holds nothing the queue holds, so nothing waits on it', () => {
+    // The narrowness that keeps the two-player beat: a fresh model list is in
+    // no queue at all (`aiPlaysPlayer` gives two AI seats at a two-player
+    // table, and this is the shape a response run has there), so a resume of
+    // the OTHER seat's parked turn queue racing it is not delayed by a beat.
+    const response = q('ai', 'CAST_SPELL');
+    const parkedTurn = q('player', 'PLAY_LAND', 'PASS_PHASE');
+    expect(runOwnsQueued({ gen: 0, owned: response }, parkedTurn, 0)).toBe(false);
+    expect(runOwnsQueued({ gen: 0, owned: parkedTurn }, parkedTurn, 0)).toBe(true);
+    // an equal-looking COPY is not the same entry — ownership is identity,
+    // exactly as `parkedQueue` reads it
+    expect(runOwnsQueued({ gen: 0, owned: parkedTurn.map(e => ({ ...e })) }, parkedTurn, 0)).toBe(false);
+  });
+
+  it('a run abandoned by the dev `load` verb cannot gate the next board’s queue', () => {
+    const mine = q('ai', 'PASS_PHASE');
+    expect(runOwnsQueued({ gen: 1, owned: mine }, mine, 2)).toBe(false);
+    expect(runOwnsQueued({ gen: 2, owned: mine }, mine, 2)).toBe(true);
   });
 });
 
@@ -1040,49 +1091,72 @@ describe('wave-5 fix pass (problem 4) — a pass is stale when the OBJECT under 
     expect(passIsStale({ ...base, currentPhase: 'main2' }, base, 'player')).toBe(true);
   });
 
-  it('two anonymous tops compare equal — the guard reads identity, and absent identity is one value', () => {
+  it('SECOND fix pass (problem 6): an anonymous top is NOT an identity, so it never compares equal to another', () => {
+    // CHANGED ON PURPOSE. This test used to assert the opposite ("absent
+    // identity is one value") and so recorded a hole as intended behaviour:
+    // two DIFFERENT anonymous objects compared equal and a stale pass went
+    // through — the very "two objects both carrying undefined counted as one"
+    // defect the same commit's problem 5 fixed in `noteSpellStopSeen`. One
+    // series must not answer one question two ways. An object that cannot be
+    // named cannot be shown to be the same object, and that is also the safe
+    // direction: a dropped pass costs one decision cycle, a stale pass
+    // applied to the wrong object resolves it.
     const base = fourSeats({ priorityPlayer: 'ai2' });
     const anon = (name) => ({ controller: 'ai3', card: { name } });
-    expect(passIsStale(withStack(base, anon('A')), withStack(base, anon('B')), 'ai2')).toBe(false);
+    expect(passIsStale(withStack(base, anon('A')), withStack(base, anon('B')), 'ai2')).toBe(true);
+    // …including against an identified one, in both directions
+    expect(passIsStale(withStack(base, anon('A')), withStack(base, A), 'ai2')).toBe(true);
+    expect(passIsStale(withStack(base, A), withStack(base, anon('A')), 'ai2')).toBe(true);
+    // two seats: the same answer
+    const two = twoSeats({ priorityPlayer: 'player', activePlayer: 'ai', currentPhase: 'main1' });
+    expect(passIsStale(withStack(two, anon('A')), withStack(two, anon('B')), 'player')).toBe(true);
+    // and the EMPTY stack is still an identity — "nothing" — so the case
+    // every live stale-pass record is about (a phase change at height 0) does
+    // not move, at either table size.
+    expect(passIsStale(base, base, 'ai2')).toBe(false);
+    expect(passIsStale(two, two, 'player')).toBe(false);
   });
 });
 
-describe('wave-5 fix pass (problem 2) — the unidentifiable stop COUNTS, end to end', () => {
+describe('wave-5 SECOND fix pass (problem 3) — the unidentifiable stop COUNTS, and ONE function decides it', () => {
   const withStack = (base, ...items) => ({ ...base, stack: items });
-  // The commit-time re-check in Tabletop.jsx's `noteSpellStop`, verbatim: the
-  // object must still be the one the stop was granted for. It is written with
-  // the SAME `?? null` normalisation the writer answers with, which is the
-  // fix — `undefined !== null` used to make the writer's "counts but is not
-  // recorded" half unreachable, so an unidentifiable stop neither counted nor
-  // was recorded and 4D's per-turn cap under-counted. The source pin in
-  // services/__tests__/tabletop-seats-source.test.js holds the two together.
-  const stillTheSameObject = (state, instanceId) => {
-    const stack = state.stack || [];
-    const top = stack[stack.length - 1];
-    return (top?.instanceId ?? null) === instanceId;
-  };
+  // CHANGED ON PURPOSE, and the helper this block used to carry is deleted.
+  //
+  // It re-implemented Tabletop.jsx's "commit-time re-check" and asserted its
+  // negative cases — but that guard read `prev.stack`'s top and compared it
+  // against an id the line above had computed from `prev.stack`'s top, so it
+  // could never fail. The tests therefore read as end-to-end coverage of a
+  // branch the table cannot reach in the false direction, which is the
+  // message-vs-code class this series keeps paying for. The guard is gone
+  // (there is only one state inside a functional update — architecture rule
+  // 11 — so there is nothing to re-check against), and what is left to pin is
+  // the contract itself, in the ONE function that owns it: an unidentifiable
+  // stop COUNTS and is NOT recorded, because it can never be matched again.
+  // The source pin in services/__tests__/tabletop-seats-source.test.js holds
+  // the component to reading this answer and to nothing else.
 
   it('four seats: a stack top with no instanceId counts once and is not recorded', () => {
     const state = withStack(fourSeats(), { controller: 'ai2', card: { name: 'X' }, type: 'spell' });
     const { seen, counted, instanceId } = noteSpellStopSeen({ turn: null, ids: [] }, state, 'player');
     expect({ counted, instanceId }).toEqual({ counted: true, instanceId: null });
     expect(seen.ids).toEqual([]);                       // not recordable — it can never be matched again
-    expect(stillTheSameObject(state, instanceId)).toBe(true);   // …and the table's re-check agrees, so the count lands
+    // and the NEXT anonymous top counts too: two of them are two stops, which
+    // is the half `spellStopSpentOn` keeps (an `ids` of [] can match nothing).
+    const again = noteSpellStopSeen(seen, withStack(fourSeats(), { controller: 'ai3', card: { name: 'Y' } }), 'player');
+    expect(again.counted).toBe(true);
+    expect(again.seen.ids).toEqual([]);
   });
 
-  it('two seats: the same answer, and an identified object is unaffected in both directions', () => {
+  it('two seats: the same answer, and an identified object still counts exactly once', () => {
     const anon = withStack(twoSeats(), { controller: 'ai', card: { name: 'X' }, type: 'spell' });
-    const one = noteSpellStopSeen({ turn: null, ids: [] }, anon, 'player');
-    expect(one.counted).toBe(true);
-    expect(stillTheSameObject(anon, one.instanceId)).toBe(true);
+    expect(noteSpellStopSeen({ turn: null, ids: [] }, anon, 'player').counted).toBe(true);
 
     const named = withStack(twoSeats(), { instanceId: 'S', controller: 'ai', card: { name: 'S' } });
     const two = noteSpellStopSeen({ turn: null, ids: [] }, named, 'player');
     expect(two).toEqual({ seen: { turn: 4, ids: ['S'] }, counted: true, instanceId: 'S' });
-    expect(stillTheSameObject(named, two.instanceId)).toBe(true);
-    // the guard still refuses a stop whose object moved on before the commit
-    expect(stillTheSameObject(withStack(twoSeats(), { instanceId: 'T', controller: 'ai' }), two.instanceId)).toBe(false);
-    expect(stillTheSameObject(anon, two.instanceId)).toBe(false);
-    expect(stillTheSameObject(named, one.instanceId)).toBe(false);
+    expect(noteSpellStopSeen(two.seen, named, 'player').counted).toBe(false);   // the same object, not twice
+    // a DIFFERENT object in the same turn counts, and the record grows
+    const other = withStack(twoSeats(), { instanceId: 'T', controller: 'ai', card: { name: 'T' } });
+    expect(noteSpellStopSeen(two.seen, other, 'player').seen.ids).toEqual(['S', 'T']);
   });
 });
