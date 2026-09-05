@@ -4,8 +4,11 @@ import { Wand2, Trash2, X } from 'lucide-react';
 // Scryfall could not resolve something in a decklist that was just chosen —
 // pick a suggestion, type a correction, or drop the card. Controlled: the
 // home screen owns the list so the fixes apply against the parsed names.
-export default function FixNamesModal({ side, unresolved, onChange, onApply, onCancel }) {
-  const label = side === 'player' ? 'your deck' : "the opponent's deck";
+//
+// Four-seat series, step 5B (§0.4 M28): `seatId` is the seat whose deck it
+// is; `persona` (a pod's opponent cards) names it — "Liliana's deck".
+export default function FixNamesModal({ seatId, persona = null, unresolved, onChange, onApply, onCancel }) {
+  const label = seatId === 'player' ? 'your deck' : persona ? `${persona.short}'s deck` : "the opponent's deck";
 
   const update = (idx, patch) => onChange(unresolved.map((f, i) => (i === idx ? { ...f, ...patch } : f)));
 

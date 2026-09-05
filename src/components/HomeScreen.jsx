@@ -1,20 +1,21 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Play, Library, RotateCcw, Crown, AlertTriangle, RefreshCw,
-  Settings2, FlaskConical, Sparkles, Bot, UserPlus, Pencil
+  Play, RotateCcw, Settings2, Sparkles, UserPlus, Pencil, Users, Dices, Plus, Shuffle, History, Swords, Layers
 } from 'lucide-react';
 import DeckBoxModal from './DeckBoxModal';
 import FixNamesModal from './FixNamesModal';
 import OpponentPortrait from './OpponentPortrait';
+import SeatCard, { DeckSlot, LifeInput, SeatAiToggle, SandboxToggle } from './SeatCard';
 import { DEFAULT_OPPONENT_ID, getOpponent, allOpponents } from '../services/opponents';
 import { loadPersonaLibrary, savePersona, deletePersona } from '../services/personas';
 import PersonaEditor from './PersonaEditor';
-import { resolveDecklist, applyFixes, deckColorIdentity } from '../services/deckImport';
+import { resolveDecklist, applyFixes } from '../services/deckImport';
 import { rememberDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
 import { describeProvider } from '../services/aiConfig';
 import { VERSION_LABEL, SOURCE_URL } from '../services/appInfo';
-import { normalizePodConfig, startPayload, podStartPayload } from '../services/podSetup';
+import { normalizePodConfig, startPayload, podStartPayload, PRESET_KEYS } from '../services/podSetup';
+import { seatsOf, liveSeats, seatIsHuman, seatPersonaId as personaIdOfSeat } from '../engine/seats';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 
 // The home screen (0.6.1). Everything that used to be spread over a splash
@@ -27,8 +28,14 @@ import playerAvatar from '../assets/khan_chuckling.jpg';
 // Decks resolve against Scryfall the moment they are chosen, not when the
 // match starts — which is what lets the commander picker sit in the slot
 // instead of being a second screen.
-
-const PIP = { W: '#f9fafb', U: '#3b82f6', B: '#6b7280', R: '#ef4444', G: '#10b981' };
+//
+// Four-seat series, step 5B (plan §10.5): a TABLE strip above the panels
+// sizes the pod (2 / 3 / 4), offers four presets and, in a pod, the "Roll
+// for first" toggle. At two seats the screen below the strip is the two
+// panels above, verbatim — the wave's DOM gate. At three or four it is a row
+// of SEAT CARDS in turn order (`SeatCard.jsx`), draggable to reorder, each
+// with its persona, deck and life; Start emits the pod through the ONE
+// builder the DEV-only programmatic entry uses (`services/podSetup.js`).
 
 const remembered = (key, fallback) => {
   try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
@@ -39,167 +46,220 @@ const freshSide = (name, text) => ({
   deck: [], commanders: [], commanderName: '', error: ''
 });
 
-// The deck slot's caption per seat — yours at `player`, theirs anywhere else.
-const DECK_LABEL = { player: 'Your deck' };
+// The seat ids a table can hold, in the order the chairs are added. The
+// human's chair is `player` (at most one human — plan §1); `ai` is the seat
+// the two-seat contract requires; `ai2`/`ai3` are a pod's extra chairs.
+const SEAT_IDS = ['player', 'ai', 'ai2', 'ai3'];
+const MAX_SEATS = SEAT_IDS.length;
 
-// ------------------------------------------------------------------ deck slot
-// Hoisted out of HomeScreen: a component declared inside render is a NEW type
-// every render, so React remounts it — which blanks the commander <select>
-// mid-interaction and restarts the progress bar's transition on every tick.
-function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderChange }) {
-  const commander = s.deck.find(c => c.name === s.commanderName);
-  const colors = s.status === 'ready' ? deckColorIdentity(s.deck) : [];
+// What each seat remembers, and under which key. The two 0.6.1 seats keep
+// the keys they always had (`last_player_deck_v2`, `last_ai_deck_v2`,
+// `starting_life_ai`, `last_opponent_id`); the extra chairs are numbered by
+// CHAIR (`last_seat3_deck_v2`, `starting_life_seat4`, `last_seat3_persona`).
+const STEM = { player: 'player', ai: 'ai', ai2: 'seat3', ai3: 'seat4' };
+const deckKey = (id) => `last_${STEM[id]}_deck_v2`;
+const deckNameKey = (id) => `last_${STEM[id]}_deck_name_v2`;
+const lifeKey = (id) => `starting_life_${STEM[id]}`;
+const PERSONA_KEY = { ai: 'last_opponent_id', ai2: 'last_seat3_persona', ai3: 'last_seat4_persona' };
+const personaKey = (id) => PERSONA_KEY[id];
 
-  return (
-    <div style={{
-      background: 'rgba(10, 7, 17, 0.6)',
-      border: `1px solid ${accent}2b`,
-      borderRadius: '14px', padding: '12px 14px',
-      display: 'flex', flexDirection: 'column', gap: '10px'
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <span style={{
-          fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.1em',
-          textTransform: 'uppercase', color: accent
-        }}>
-          {DECK_LABEL[side] || 'Their deck'}
-        </span>
-        <button
-          onClick={onOpenDeckBox}
-          className="btn-secondary"
-          style={{ marginLeft: 'auto', padding: '5px 11px', fontSize: '0.68rem', fontWeight: 700, gap: '5px' }}
-        >
-          <Library size={11} />
-          Deck box
-        </button>
-      </div>
+// The deck a chair starts with when nothing is remembered: the presets in
+// shipping order, one per chair (elves, lands, prosper, vrondiss) — the same
+// assignment the headless driver makes.
+const DEFAULT_PRESET = { player: 'elves', ai: 'lands', ai2: 'prosper', ai3: 'vrondiss' };
+// The five 0.6.1 F9 precons (the presets that name a product); the "Precon
+// pod" seats four of them, one per chair.
+const PRECON_KEYS = PRESET_KEYS.filter(k => PRESETS[k].set);
 
-      {s.status === 'loading' ? (
-        <div style={{ padding: '6px 0 10px 0' }}>
-          <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginBottom: '8px' }}>
-            Looking up cards… <span style={{ color: accent, fontFamily: 'monospace' }}>{s.currentCard}</span>
-          </div>
-          <div style={{ height: '6px', background: 'rgba(0,0,0,0.6)', borderRadius: '50px', overflow: 'hidden' }}>
-            <div style={{
-              width: `${s.progress}%`, height: '100%', background: accent,
-              transition: 'width 0.25s ease', boxShadow: `0 0 10px ${accent}88`
-            }} />
-          </div>
-        </div>
-      ) : s.status === 'error' ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '9px', padding: '4px 0' }}>
-          <AlertTriangle size={15} style={{ color: '#fb7185', flexShrink: 0 }} />
-          <span style={{ fontSize: '0.73rem', color: '#fda4af', flex: 1, lineHeight: 1.4 }}>{s.error}</span>
-          <button onClick={onRetry} className="btn-secondary" style={{ padding: '5px 10px', fontSize: '0.68rem', gap: '5px' }}>
-            <RefreshCw size={11} /> Retry
-          </button>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', gap: '11px', alignItems: 'flex-start' }}>
-          {commander?.imageUrl ? (
-            <img src={commander.imageUrl} alt={commander.name}
-              style={{ width: '46px', height: '64px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0, border: `1px solid ${accent}44` }} />
-          ) : (
-            <div style={{
-              width: '46px', height: '64px', borderRadius: '6px', flexShrink: 0,
-              background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.07)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center'
-            }}>
-              <Crown size={15} style={{ color: '#475569' }} />
-            </div>
-          )}
+const podSizeOf = (v) => { const n = parseInt(v, 10); return [2, 3, 4].includes(n) ? n : 2; };
+const rememberedLife = (id) => parseInt(remembered(lifeKey(id), '40'), 10) || 40;
 
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{
-              fontSize: '0.9rem', fontWeight: 800, color: '#f1f5f9', fontFamily: 'Outfit',
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-            }}>
-              {s.name}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', margin: '3px 0 7px 0' }}>
-              <span style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
-                {s.deck.length} cards
-              </span>
-              <span style={{ display: 'flex', gap: '3px' }}>
-                {colors.map(c => (
-                  <span key={c} title={c} style={{
-                    width: '9px', height: '9px', borderRadius: '50%', background: PIP[c],
-                    border: '1px solid rgba(0,0,0,0.5)', display: 'inline-block'
-                  }} />
-                ))}
-              </span>
-            </div>
+/** The first roster persona not in `taken` (roster order — the built-ins first). */
+const firstFreePersona = (roster, taken) => (roster.find(o => !taken.has(o.id)) || roster[0]).id;
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Crown size={11} style={{ color: accent, flexShrink: 0 }} />
-              <select
-                value={s.commanderName}
-                onChange={e => onCommanderChange(e.target.value)}
-                disabled={s.commanders.length === 0}
-                style={{
-                  flex: 1, minWidth: 0, background: 'rgba(4, 2, 8, 0.9)',
-                  border: `1px solid ${accent}3d`, borderRadius: '7px',
-                  color: '#e2e8f0', fontSize: '0.74rem', fontWeight: 600,
-                  padding: '5px 8px', outline: 'none', cursor: 'pointer', fontFamily: 'Outfit'
-                }}
-              >
-                {s.commanders.length === 0
-                  ? <option>No legendary creature found</option>
-                  : s.commanders.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
-              </select>
-            </label>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+/**
+ * The preset a chair defaults to: its own (`DEFAULT_PRESET`), unless a seat
+ * already shows that list — then the first in shipping order nobody shows.
+ * `usedTexts` is the lists on the table; the caller adds the pick to it, so
+ * two chairs added by one click never take the same deck.
+ */
+const defaultPresetFor = (id, usedTexts) =>
+  [DEFAULT_PRESET[id], ...PRESET_KEYS].find(k => !usedTexts.has(PRESETS[k].decklist)) || DEFAULT_PRESET[id];
+
+/**
+ * Whether `id` names a persona the roster knows — a built-in, or a library
+ * persona once the library is registered. The predicate the setup contract
+ * checks (`normalizePodConfig`), so a chair that passes it starts.
+ */
+const knownPersona = (id) => !!id && getOpponent(id).id === id;
+
+/**
+ * The persona the human's chair is played by, when no opponent chair may
+ * hold it: in a POD only. `normalizePodConfig` refuses a persona seated
+ * twice; a duel's `startPayload` never did — the 0.8.0 two-AI table lets one
+ * persona play both sides — and a duel stays today's screen.
+ */
+const reservedPersona = (size, seatAiOn, seatAiPersona) => (size > 2 && seatAiOn ? seatAiPersona : null);
+
+/**
+ * The persona your chair's AI falls back to when its own is gone: chandra,
+ * the 0.8.0 default — in a pod, where no persona sits twice, the first one
+ * no chair holds (chandra preferred).
+ */
+const seatAiFallback = (size, roster, chairs) =>
+  (size <= 2 || !chairs.has('chandra') ? 'chandra' : firstFreePersona(roster, chairs));
+
+/**
+ * Every chair whose persona the roster does not know takes the first free
+ * one — the `ai` chair the default opponent when it is free, as the 0.8.0
+ * screen did for a deleted persona — in chair order, so no persona is seated
+ * twice and the persona in your chair (`reserved`, a pod's) is never taken.
+ * Returns `prev` itself when nothing changes, so React bails out.
+ */
+const reseatUnknown = (prev, roster, reserved) => {
+  const known = new Set(roster.map(o => o.id));
+  const out = { ...prev };
+  let changed = false;
+  SEAT_IDS.filter(k => k in out && !known.has(out[k])).forEach(k => {
+    const taken = new Set([...Object.values(out).filter(v => known.has(v)), ...(reserved ? [reserved] : [])]);
+    out[k] = k === 'ai' && !taken.has(DEFAULT_OPPONENT_ID) ? DEFAULT_OPPONENT_ID : firstFreePersona(roster, taken);
+    changed = true;
+  });
+  return changed ? out : prev;
+};
+
+/**
+ * The table as it was last started — the boot state and the "Last table"
+ * preset. `pod_size` is the chair count; `pod_order` the turn order (kept
+ * only when it is a permutation of the seated ids); per seat the deck, its
+ * name, the life and (opponents) the persona, all by the keys above. A
+ * persona remembered for two chairs is not seated twice, nor (in a pod) the
+ * one playing your chair (`seatAi`): the later chair takes the first free
+ * one.
+ *
+ * `libraryLoaded` is whether the persona library has been registered. At
+ * boot it has NOT — it loads in an effect — so a remembered id the built-ins
+ * do not know is KEPT, as the 0.8.0 screen kept the raw id: it is a library
+ * persona until the library says otherwise, and `reseatUnknown` runs once
+ * the library is in. Checking it here seated the default in every library
+ * persona's chair at boot (found by the 0.10.0 fix pass).
+ */
+const rememberedTable = (roster, { libraryLoaded, seatAi }) => {
+  const size = podSizeOf(remembered('pod_size', '2'));
+  const ids = SEAT_IDS.slice(0, size);
+  const stored = remembered('pod_order', '').split(',').filter(Boolean);
+  const order = size > 2 && stored.length === ids.length && ids.every(id => stored.includes(id)) ? stored : ids;
+  const personas = {};
+  const reserved = reservedPersona(size, seatAi.on, seatAi.id);
+  const taken = new Set(reserved ? [reserved] : []);
+  ids.filter(id => id !== 'player').forEach(id => {
+    const want = remembered(personaKey(id), id === 'ai' ? DEFAULT_OPPONENT_ID : '');
+    personas[id] = want && !taken.has(want) && (knownPersona(want) || !libraryLoaded) ? want : firstFreePersona(roster, taken);
+    taken.add(personas[id]);
+  });
+  const decks = {};
+  ids.forEach(id => {
+    decks[id] = {
+      name: remembered(deckNameKey(id), PRESETS[DEFAULT_PRESET[id]].commander),
+      text: remembered(deckKey(id), PRESETS[DEFAULT_PRESET[id]].decklist)
+    };
+  });
+  const life = Object.fromEntries(ids.map(id => [id, rememberedLife(id)]));
+  return { order, personas, decks, life, rollFirst: remembered('pod_roll_first', '0') === '1' };
+};
+
+const ORDINAL_WORD = ['first', 'second', 'third', 'fourth'];
+
+// The two dice this screen rolls — module-level, so the purity lint can see
+// they are rolled from a click and never from a render.
+const randomItem = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const shuffled = (arr) => {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+};
 
 export default function HomeScreen({
   aiConfig, onOpenSetup, onStart,
   savedMatch, onResumeMatch, onDiscardMatch,
   sandboxMode, onToggleSandbox
 }) {
+  // 0.8.0 S3 — the roster is the built-ins plus the persona library, which
+  // loads once here (and again after every save/delete in the editor).
+  const [roster, setRoster] = useState(() => allOpponents());
+  const [editing, setEditing] = useState(null);   // null closed, {} new, a persona to edit
+  // 0.8.0 S2 — an AI in YOUR seat: the two-AI table. Remembered like the
+  // opponent, so a playtesting session can be restarted with one click.
+  // Declared before the table: a pod must not seat this persona twice.
+  const [seatAi, setSeatAi] = useState(() => remembered('player_seat_ai', '0') === '1');
+  const [seatPersonaId, setSeatPersonaId] = useState(() => remembered('player_seat_persona', 'chandra'));
+
+  // The table as last started (5B): the seat ids in TURN ORDER, the persona
+  // per opponent chair, the life per seat, the roll-for-first toggle. The
+  // boot roster is the built-ins — the library is still loading, so a
+  // remembered library persona is kept on trust and checked once it is in.
+  const [boot] = useState(() => rememberedTable(allOpponents(), { libraryLoaded: false, seatAi: { on: seatAi, id: seatPersonaId } }));
+  const [order, setOrder] = useState(boot.order);
+  const [personas, setPersonas] = useState(boot.personas);
+  const [rollFirst, setRollFirst] = useState(boot.rollFirst);
+  const [life, setLife] = useState(boot.life);
+  const podSize = order.length;
+
   // Keyed by SEAT ID (four-seat series, step 3F — §0.4 M4): one record per
-  // seated id. The screen still shows two — the `DeckSlot`s read
-  // `sides.player` and `sides.ai` — and a pod's extra seats (`ai2`, `ai3`)
-  // are seated only through the DEV-only programmatic entry below until
-  // 5B's seat cards; `ready` is "every seated id resolved", which at two
-  // seats is what it always was.
-  const [sides, setSides] = useState(() => ({
-    player: freshSide(
-      remembered('last_player_deck_name_v2', PRESETS.elves.commander),
-      remembered('last_player_deck_v2', PRESETS.elves.decklist)
-    ),
-    ai: freshSide(
-      remembered('last_ai_deck_name_v2', PRESETS.lands.commander),
-      remembered('last_ai_deck_v2', PRESETS.lands.decklist)
-    )
-  }));
+  // seated id. The two panels' `DeckSlot`s read `sides.player` and `sides.ai`;
+  // a pod's cards read theirs; `ready` is "every seated id resolved", which at
+  // two seats is what it always was.
+  const [sides, setSides] = useState(() => Object.fromEntries(
+    boot.order.map(id => [id, freshSide(boot.decks[id].name, boot.decks[id].text)])
+  ));
   // The latest `sides` and `onStart` for the programmatic entry, which waits
   // across renders (synced in an effect, never read during render).
   const sidesRef = useRef(sides);
   const onStartRef = useRef(onStart);
   useEffect(() => { sidesRef.current = sides; }, [sides]);
   useEffect(() => { onStartRef.current = onStart; }, [onStart]);
-  const [opponentId, setOpponentId] = useState(() => remembered('last_opponent_id', DEFAULT_OPPONENT_ID));
-  const [life, setLife] = useState(() => ({
-    player: parseInt(remembered('starting_life_player', '40'), 10) || 40,
-    ai: parseInt(remembered('starting_life_ai', '40'), 10) || 40
-  }));
+  const opponentId = personas.ai;
+  const setOpponentId = (id) => setPersonas(prev => ({ ...prev, ai: id }));
   const [deckBoxSide, setDeckBoxSide] = useState(null);
   const [fix, setFix] = useState(null); // { side, names, unresolved }
-  // 0.8.0 S3 — the roster is the built-ins plus the persona library, which
-  // loads once here (and again after every save/delete in the editor).
-  const [roster, setRoster] = useState(() => allOpponents());
-  const [editing, setEditing] = useState(null);   // null closed, {} new, a persona to edit
+  // 0.8.0 S3 — the persona library, registered once here (and again after
+  // every save or delete in the editor). Once it is in, every chair whose
+  // remembered persona it does not know takes a free one — a chair holding
+  // a library persona keeps it (see `rememberedTable`) — and so does your
+  // own chair's AI. `tableRef` is the table as it stands when the load lands
+  // (synced in an effect, never read during render): a pod reserves the
+  // persona in your chair. The load never fails the screen: a library that
+  // cannot be read leaves the built-ins.
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const tableRef = useRef({ size: podSize, seatAi, seatPersonaId, personas });
+  useEffect(() => { tableRef.current = { size: podSize, seatAi, seatPersonaId, personas }; }, [podSize, seatAi, seatPersonaId, personas]);
   useEffect(() => {
-    loadPersonaLibrary().then(() => setRoster(allOpponents())).catch(() => {});
+    loadPersonaLibrary().catch(() => {}).then(() => {
+      const next = allOpponents();
+      const known = new Set(next.map(o => o.id));
+      setRoster(next);
+      setLibraryLoaded(true);
+      const t = tableRef.current;
+      let seatPid = t.seatPersonaId;
+      if (t.seatAi && !known.has(seatPid)) {
+        seatPid = seatAiFallback(t.size, next, new Set(Object.values(t.personas)));
+        setSeatPersonaId(seatPid);
+      }
+      setPersonas(prev => reseatUnknown(prev, next, reservedPersona(t.size, t.seatAi, seatPid)));
+    });
   }, []);
-  // 0.8.0 S2 — an AI in YOUR seat: the two-AI table. Remembered like the
-  // opponent, so a playtesting session can be restarted with one click.
-  const [seatAi, setSeatAi] = useState(() => remembered('player_seat_ai', '0') === '1');
-  const [seatPersonaId, setSeatPersonaId] = useState(() => remembered('player_seat_persona', 'chandra'));
+  // A pod's Start can refuse (the setup contract's own checks — a persona
+  // seated twice); the reason shows beside the footer until the next change.
+  const [startError, setStartError] = useState('');
+  // The seats the owner edited by hand since boot or the last preset — a
+  // preset never overwrites one of these without asking. An edit is a deck
+  // picked from the box, a persona chosen, a life or a commander changed — at
+  // the duel's two panels as much as at a pod's cards (the 0.10.0 fix pass:
+  // the duel's opponent tile and life inputs did not count, and Shuffle
+  // replaced them unasked). Your chair's AI toggle and its persona are not
+  // an edit a preset can overwrite — every preset seats around them.
+  const editedRef = useRef(new Set());
+  const touched = (id) => { editedRef.current.add(id); setStartError(''); };
 
   const opponent = getOpponent(opponentId);
   const seatPersona = getOpponent(seatPersonaId);
@@ -261,7 +321,7 @@ export default function HomeScreen({
     return { status: 'error', error };
   }, []);
 
-  // Resolve whatever both sides start on, so the commander pickers are
+  // Resolve whatever every seat starts on, so the commander pickers are
   // populated and Start is live without the player touching anything.
   // Scryfall results are cached in localStorage, so this is instant after the
   // first run.
@@ -269,13 +329,14 @@ export default function HomeScreen({
   useEffect(() => {
     if (bootedRef.current) return;
     bootedRef.current = true;
-    resolve('player', sides.player.text);
-    resolve('ai', sides.ai.text);
-  }, [resolve, sides.player.text, sides.ai.text]);
+    const start = sidesRef.current;
+    Object.keys(start).forEach(id => { resolve(id, start[id].text); });
+  }, [resolve]);
 
   const handlePick = ({ name, text }) => {
     const side = deckBoxSide;
     setDeckBoxSide(null);
+    touched(side);
     resolve(side, text, name);
   };
 
@@ -294,8 +355,224 @@ export default function HomeScreen({
   // Every SEATED id resolved — at two seats, "both sides ready" as before.
   const ready = Object.keys(sides).every(id => sides[id].status === 'ready');
 
+  // ------------------------------------------------------------ the table
+  // The chairs' bookkeeping (5B). `sides`, `life` and `personas` hold exactly
+  // the seated ids, so `ready` stays "every seated id resolved" and a chair
+  // that left never blocks Start behind "Preparing decks…".
+  const dropSeats = (ids) => {
+    if (!ids.length) return;
+    // Drop the runs still in flight first — an arrival for a seat no longer
+    // in `sides` would mint a half record.
+    ids.forEach(id => { runRef.current[id] = (runRef.current[id] || 0) + 1; editedRef.current.delete(id); });
+    const omit = (o) => { const n = { ...o }; ids.forEach(id => { delete n[id]; }); return n; };
+    setSides(omit);
+    setLife(omit);
+    setPersonas(omit);
+    setDeckBoxSide(prev => (ids.includes(prev) ? null : prev));
+    setFix(prev => (prev && ids.includes(prev.side) ? null : prev));
+  };
+
+  // A chair joins with what it remembers, else a free persona and a preset
+  // nobody shows. `taken` (persona ids) and `usedTexts` (decklists) are the
+  // table so far; both gain this chair's picks, so a click that adds two
+  // chairs seats two personas and two decks.
+  const addSeat = (id, taken, usedTexts) => {
+    const want = remembered(personaKey(id), '');
+    const persona = want && !taken.has(want) && (knownPersona(want) || !libraryLoaded) ? want : firstFreePersona(roster, taken);
+    const key = defaultPresetFor(id, usedTexts);
+    const text = remembered(deckKey(id), '') || PRESETS[key].decklist;
+    const name = remembered(deckNameKey(id), '') || PRESETS[key].commander;
+    taken.add(persona);
+    usedTexts.add(text);
+    setPersonas(prev => ({ ...prev, [id]: persona }));
+    setLife(prev => ({ ...prev, [id]: rememberedLife(id) }));
+    resolve(id, text, name);
+  };
+
+  const seatedPersonas = (except = null) => new Set([
+    ...Object.entries(personas).filter(([k]) => k !== except).map(([, v]) => v),
+    ...(seatAi && except !== 'player' ? [seatPersonaId] : [])
+  ]);
+
+  const setPodSize = (n) => {
+    setStartError('');
+    if (n === podSize) return;
+    const ids = SEAT_IDS.slice(0, n);
+    if (n < podSize) {
+      dropSeats(order.filter(id => !ids.includes(id)));
+      setOrder(order.filter(id => ids.includes(id)));
+      return;
+    }
+    const added = ids.filter(id => !order.includes(id));
+    const taken = seatedPersonas();
+    const usedTexts = new Set(Object.values(sidesRef.current).map(rec => rec.text));
+    added.forEach(id => { addSeat(id, taken, usedTexts); });
+    setOrder([...order, ...added]);
+    // A duel lets the persona in your chair also play the opponent's (the
+    // 0.8.0 two-AI table); a pod refuses it. The chair keeps its persona,
+    // yours takes the first free one — the seat-AI toggle's own rule.
+    if (seatAi && personas.ai === seatPersonaId) setSeatPersonaId(firstFreePersona(roster, taken));
+  };
+
+  // A chair leaves and the later chairs move down one id (ai3 → ai2), so the
+  // seated ids are always the first N of SEAT_IDS — the configuration the
+  // engine is driven in. Records move with their chair; a deck still
+  // resolving under the old id resolves again under the new one.
+  const removeSeat = (id) => {
+    if (id === 'player' || id === 'ai' || podSize <= 2) return;
+    const remaining = order.filter(x => x !== id);
+    const opponents = remaining.filter(x => x !== 'player').sort((a, b) => SEAT_IDS.indexOf(a) - SEAT_IDS.indexOf(b));
+    const rename = Object.fromEntries(opponents.map((old, i) => [old, SEAT_IDS[i + 1]]));
+    const moved = Object.entries(rename).filter(([a, b]) => a !== b);
+    const rekey = (o) => {
+      const n = { ...o };
+      delete n[id];
+      moved.forEach(([a]) => { delete n[a]; });
+      moved.forEach(([a, b]) => { if (a in o) n[b] = o[a]; });
+      return n;
+    };
+    // Every run in flight for a chair that moves or leaves is dropped; a
+    // moved chair whose deck was not ready resolves again below.
+    [id, ...moved.flatMap(([a, b]) => [a, b])].forEach(x => { runRef.current[x] = (runRef.current[x] || 0) + 1; });
+    const before = sidesRef.current;
+    const edited = new Set([...editedRef.current].filter(x => x !== id).map(x => rename[x] || x));
+    editedRef.current = edited;
+    setSides(rekey);
+    setLife(rekey);
+    setPersonas(rekey);
+    setOrder(remaining.map(x => rename[x] || x));
+    setDeckBoxSide(null);
+    setFix(null);
+    setStartError('');
+    moved.forEach(([a, b]) => {
+      const rec = before[a];
+      if (rec && rec.status !== 'ready') resolve(b, rec.text, rec.name);
+    });
+  };
+
+  // Drag a card onto another to move it there in the turn order.
+  const [dragId, setDragId] = useState(null);
+  const [dropId, setDropId] = useState(null);
+  const handleDrop = (target) => {
+    const from = dragId;
+    setDragId(null);
+    setDropId(null);
+    if (!from || from === target || !order.includes(from) || !order.includes(target)) return;
+    const next = order.filter(x => x !== from);
+    next.splice(next.indexOf(target), 0, from);
+    setOrder(next);
+    setStartError('');
+  };
+
+  // ------------------------------------------------------------- presets
+  // Each preset is a whole table; `applyTable` seats it — chairs join or
+  // leave, a deck that differs from the one shown resolves again, the rest
+  // is left alone. A seat the owner edited is replaced only after asking.
+  const applyTable = (table, label) => {
+    const ids = table.order;
+    const changed = ids.filter(id => {
+      const rec = sidesRef.current[id];
+      return !rec || rec.text !== table.decks[id].text || (id !== 'player' && personas[id] !== table.personas[id]) || life[id] !== table.life[id];
+    });
+    const dropped = order.filter(id => !ids.includes(id));
+    const edited = [...changed, ...dropped].filter(id => editedRef.current.has(id));
+    if (edited.length && !window.confirm(`${label}: this replaces ${edited.length === 1 ? 'a seat' : `${edited.length} seats`} you set up by hand. Go ahead?`)) return;
+    dropSeats(dropped);
+    editedRef.current = new Set();
+    setStartError('');
+    setOrder(ids);
+    setPersonas(table.personas);
+    setLife(table.life);
+    setRollFirst(!!table.rollFirst);
+    ids.forEach(id => {
+      const rec = sidesRef.current[id];
+      if (!rec || rec.text !== table.decks[id].text || rec.status === 'error') resolve(id, table.decks[id].text, table.decks[id].name);
+    });
+  };
+
+  const presetLastTable = () => applyTable(rememberedTable(roster, { libraryLoaded, seatAi: { on: seatAi, id: seatPersonaId } }), 'Last table');
+
+  // Four of the five precons, one per chair, the first three personas free
+  // of the one playing your chair — jace, liliana, chandra when the chair is
+  // yours. (Hard-coding those three seated the seat-AI's persona twice and
+  // Start refused: the 0.10.0 fix pass.)
+  const presetPrecon = () => {
+    const ids = SEAT_IDS.slice(0, MAX_SEATS);
+    const keys = PRECON_KEYS.slice(0, MAX_SEATS);
+    const reserved = reservedPersona(MAX_SEATS, seatAi, seatPersonaId);
+    const taken = new Set(reserved ? [reserved] : []);
+    const seated = {};
+    ids.filter(id => id !== 'player').forEach(id => { seated[id] = firstFreePersona(roster, taken); taken.add(seated[id]); });
+    const table = {
+      order: ids,
+      personas: seated,
+      decks: Object.fromEntries(ids.map((id, i) => [id, { name: PRESETS[keys[i]].commander, text: PRESETS[keys[i]].decklist }])),
+      life: Object.fromEntries(ids.map(id => [id, 40])),
+      rollFirst
+    };
+    applyTable(table, 'Precon pod');
+  };
+
+  // The current chairs, shuffled: distinct random personas for the opponents,
+  // distinct random presets for every seat, a random turn order (a duel keeps
+  // you first — there is no order to shuffle at two seats).
+  const presetShuffle = () => {
+    const ids = SEAT_IDS.slice(0, podSize);
+    const pool = roster.map(o => o.id).filter(id => !(seatAi && id === seatPersonaId));
+    const chosen = {};
+    ids.filter(id => id !== 'player').forEach(id => {
+      const free = pool.filter(p => !Object.values(chosen).includes(p));
+      chosen[id] = randomItem(free.length ? free : pool);
+    });
+    const keys = shuffled(PRESET_KEYS);
+    const decks = Object.fromEntries(ids.map((id, i) => [id, { name: PRESETS[keys[i]].commander, text: PRESETS[keys[i]].decklist }]));
+    applyTable({
+      order: podSize > 2 ? shuffled(ids) : ids,
+      personas: chosen,
+      decks,
+      life: Object.fromEntries(ids.map(id => [id, life[id] || 40])),
+      rollFirst
+    }, 'Shuffle the table');
+  };
+
+  // Today's defaults: you with the elves, Jace with the lands, 40 life each.
+  const presetDuel = () => applyTable({
+    order: SEAT_IDS.slice(0, 2),
+    personas: { ai: DEFAULT_OPPONENT_ID },
+    decks: {
+      player: { name: PRESETS.elves.commander, text: PRESETS.elves.decklist },
+      ai: { name: PRESETS.lands.commander, text: PRESETS.lands.decklist }
+    },
+    life: { player: 40, ai: 40 },
+    rollFirst: false
+  }, 'Duel');
+
   const handleStart = async () => {
     if (!ready) return;
+    const pod = podSize > 2;
+    let payload;
+    if (pod) {
+      // The pod through the ONE builder the programmatic entry uses (plan
+      // §10.5, §0.4 M3/M5): the config `normalizePodConfig` checks, the
+      // payload `podStartPayload` builds — today's legacy fields (`seats`
+      // stays the object) plus `pod: { seats, firstSeat }`.
+      try {
+        payload = podStartPayload(normalizePodConfig({
+          seats: order.map(id => ({
+            id,
+            kind: id === 'player' ? (seatAi ? 'ai' : 'human') : 'ai',
+            personaId: id === 'player' ? (seatAi ? seatPersonaId : null) : personas[id],
+            decklist: sides[id].text,
+            name: sides[id].name,
+            startingLife: life[id]
+          })),
+          firstSeat: rollFirst ? randomItem(order) : order[0]
+        }), sides);
+      } catch (err) {
+        setStartError(String(err.message || err).replace(/^__chuckleSeatPod: /, ''));
+        return;
+      }
+    }
     try {
       localStorage.setItem('last_player_deck_v2', sides.player.text);
       localStorage.setItem('last_ai_deck_v2', sides.ai.text);
@@ -306,24 +583,37 @@ export default function HomeScreen({
       localStorage.setItem('player_seat_persona', seatPersonaId);
       localStorage.setItem('starting_life_player', String(life.player));
       localStorage.setItem('starting_life_ai', String(life.ai));
+      localStorage.setItem('pod_size', String(podSize));
+      if (pod) {
+        localStorage.setItem('pod_order', order.join(','));
+        localStorage.setItem('pod_roll_first', rollFirst ? '1' : '0');
+        order.filter(id => id !== 'player' && id !== 'ai').forEach(id => {
+          localStorage.setItem(deckKey(id), sides[id].text);
+          localStorage.setItem(deckNameKey(id), sides[id].name);
+          localStorage.setItem(lifeKey(id), String(life[id]));
+          localStorage.setItem(personaKey(id), personas[id]);
+        });
+      }
     } catch { /* storage full */ }
 
     // The deck box fills itself: every deck a match starts with lands on the
     // shelf, deduplicated by normalized text. Sequential — rememberDeck is
     // read-modify-write, so two concurrent calls would lose one.
-    await rememberDeck({ name: sides.player.commanderName || sides.player.name, decklistText: sides.player.text });
-    await rememberDeck({ name: sides.ai.commanderName || sides.ai.name, decklistText: sides.ai.text });
+    for (const id of order) {
+      await rememberDeck({ name: sides[id].commanderName || sides[id].name, decklistText: sides[id].text });
+    }
 
     // The one builder of the setup contract (services/podSetup.js) — the
     // programmatic entry below emits the same legacy fields through it.
-    onStart(startPayload({ sides, life, opponentId, seatAi, seatPersonaId }));
+    onStart(pod ? payload : startPayload({ sides, life, opponentId, seatAi, seatPersonaId }));
   };
 
   // ---------------------------------------------- the programmatic seat entry
   // Four-seat series, step 3F (plan §10.5, §0.4 M3/M4/M5). DEV only. The
   // headless drivers seat a pod through THIS, never through the controls
   // above — the click path is exercised once by 5B's E2E, so a DOM change
-  // never strands a drive, and there are no `pod_*` localStorage keys.
+  // never strands a drive, and there are no `pod_*` localStorage keys the
+  // entry reads or writes (the seat cards remember theirs at Start).
   //
   //   await window.__chuckleSeatPod({
   //     seats: [{ id, kind, personaId, presetKey | decklist, name?, startingLife? }, …],
@@ -345,10 +635,10 @@ export default function HomeScreen({
   // is at), or when the config is wrong. A rejected pod puts the screen back
   // as it was: its extra seats leave `sides` (a stale `ai2` record would
   // keep Start disabled behind "Preparing decks…"), its runs still in flight
-  // are dropped, and the two slots re-resolve the decks they showed before —
-  // so the entry can be called again. Nothing is remembered in localStorage
-  // and nothing lands in the deck box: a drive must not change what the
-  // owner sees next time. One pod at a time.
+  // are dropped, and the seats on screen re-resolve the decks they showed
+  // before — so the entry can be called again. Nothing is remembered in
+  // localStorage and nothing lands in the deck box: a drive must not change
+  // what the owner sees next time. One pod at a time.
   const podRef = useRef(null);
   useEffect(() => {
     if (!import.meta.env.DEV) return undefined;
@@ -375,7 +665,8 @@ export default function HomeScreen({
       } catch (err) {
         // Drop the runs still in flight first (an arrival for a seat that is
         // no longer in `sides` would mint a half record), then the extra
-        // seats, then re-resolve the two slots from what they showed before.
+        // seats, then re-resolve the seats on screen from what they showed
+        // before.
         ids.forEach(id => { runRef.current[id] = (runRef.current[id] || 0) + 1; });
         setSides(prev => {
           const next = { ...prev };
@@ -397,26 +688,29 @@ export default function HomeScreen({
   };
   const handleDeletePersona = async (id) => {
     await deletePersona(id);
-    setRoster(allOpponents());
-    if (opponentId === id) setOpponentId(DEFAULT_OPPONENT_ID);
-    if (seatPersonaId === id) setSeatPersonaId('chandra');
+    const next = allOpponents();
+    setRoster(next);
+    // Your chair's AI falls back to its default (in a pod, to one no chair
+    // holds); every chair that had the persona is reseated by the rule the
+    // library load uses — at a duel the `ai` chair takes the default
+    // opponent, exactly as it did before the seat cards.
+    let seatPid = seatPersonaId;
+    if (seatPersonaId === id) {
+      seatPid = seatAiFallback(podSize, next, new Set(Object.values(personas).filter(v => v !== id)));
+      setSeatPersonaId(seatPid);
+    }
+    setPersonas(prev => reseatUnknown(prev, next, reservedPersona(podSize, seatAi, seatPid)));
   };
 
-  const lifeInput = (side) => (
-    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#64748b', fontSize: '0.64rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-      Life
-      <input
-        type="number" min="1" max="999"
-        value={life[side]}
-        onChange={e => setLife(prev => ({ ...prev, [side]: Math.max(1, parseInt(e.target.value, 10) || 40) }))}
-        style={{
-          width: '52px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(148,163,184,0.2)',
-          borderRadius: '6px', padding: '4px 6px', color: '#e2e8f0', fontSize: '0.8rem',
-          fontWeight: 800, textAlign: 'center', outline: 'none', fontFamily: 'Outfit'
-        }}
-      />
-    </label>
-  );
+  // The resume banner's copy: today's two-seat line, or — for a saved pod —
+  // the turn, whose it is and how many seats are still in it.
+  const resumeCopy = () => {
+    const turn = savedMatch.turnNumber ?? '?';
+    if (seatsOf(savedMatch).length <= 2) return ` — turn ${turn}, ${savedMatch.activePlayer === 'ai' ? "opponent's" : 'your'} turn.`;
+    const active = savedMatch.activePlayer;
+    const whose = seatIsHuman(savedMatch, active) ? 'your turn' : `${getOpponent(personaIdOfSeat(savedMatch, active)).short}'s turn`;
+    return ` — turn ${turn}, ${whose}, ${liveSeats(savedMatch).length} seats left.`;
+  };
 
   const panel = {
     background: 'rgba(13, 9, 21, 0.55)',
@@ -427,6 +721,19 @@ export default function HomeScreen({
     // caring about. On a very short window the PANEL scrolls rather than the
     // page, so the header and the Start button never leave the screen.
     minHeight: 0, overflowY: 'auto'
+  };
+
+  const chip = (active, accent = '#c084fc') => ({
+    display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer',
+    padding: '5px 11px', borderRadius: '50px', fontSize: '0.68rem', fontWeight: 800, fontFamily: 'Outfit',
+    letterSpacing: '0.02em',
+    border: `1px solid ${active ? `${accent}99` : 'rgba(255,255,255,0.08)'}`,
+    background: active ? `${accent}1f` : 'rgba(255,255,255,0.02)',
+    color: active ? accent : '#94a3b8',
+    transition: 'all 0.18s ease'
+  });
+  const stripLabel = {
+    fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#64748b'
   };
 
   return (
@@ -517,7 +824,7 @@ export default function HomeScreen({
             <span style={{ fontSize: '0.8rem', color: '#e2e8f0', flex: 1 }}>
               <strong style={{ fontWeight: 800 }}>Match in progress</strong>
               <span style={{ color: '#94a3b8' }}>
-                {' '}— turn {savedMatch.turnNumber ?? '?'}, {savedMatch.activePlayer === 'ai' ? "opponent's" : 'your'} turn.
+                {resumeCopy()}
               </span>
             </span>
             <button onClick={onDiscardMatch} className="btn-secondary" style={{ padding: '7px 13px', fontSize: '0.73rem' }}>
@@ -529,240 +836,319 @@ export default function HomeScreen({
           </div>
         )}
 
-        <div style={{
-          flex: 1, minHeight: 0, display: 'grid',
-          gridTemplateColumns: 'minmax(280px, 0.85fr) minmax(420px, 1.15fr)', gap: '16px'
-        }}>
-          {/* ------------------------------------------------------ you */}
-          <section style={panel}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <img src={playerAvatar} alt="You" style={{
-                width: '38px', height: '38px', borderRadius: '50%', objectFit: 'cover',
-                border: '1.5px solid rgba(56, 189, 248, 0.5)', boxShadow: '0 0 14px rgba(56,189,248,0.2)'
-              }} />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
-                  You
+        {/* ------------------------------------------------------ the table
+            5B — the pod-size control, the presets and (in a pod) roll for
+            first. The ONE root this step adds to the two-seat screen: the
+            panels below it stay today's, byte for byte. */}
+        <div
+          data-cm-pod-strip=""
+          style={{
+            flexShrink: 0, display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap',
+            padding: '8px 14px', borderRadius: '14px',
+            background: 'rgba(13, 9, 21, 0.4)', border: '1px solid rgba(255,255,255,0.05)'
+          }}
+        >
+          <Users size={14} style={{ color: '#c084fc', flexShrink: 0 }} />
+          <span style={stripLabel}>Seats</span>
+          <div role="group" aria-label="Seats at the table" style={{ display: 'flex', gap: '4px' }}>
+            {[2, 3, 4].map(n => (
+              <button
+                key={n}
+                data-cm-pod-size={n}
+                aria-pressed={n === podSize}
+                onClick={() => setPodSize(n)}
+                title={n === 2 ? 'A duel — you and one opponent' : `A pod of ${n}`}
+                style={{ ...chip(n === podSize), minWidth: '34px', justifyContent: 'center' }}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+
+          <span style={{ width: '1px', height: '18px', background: 'rgba(255,255,255,0.08)', margin: '0 2px' }} />
+          <span style={stripLabel}>Presets</span>
+          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+            <button data-cm-preset="last" onClick={presetLastTable} title="The table as it was last started" style={chip(false)}>
+              <History size={11} /> Last table
+            </button>
+            <button data-cm-preset="precon" onClick={presetPrecon} title="Four seats, four precons, one per persona" style={chip(false)}>
+              <Layers size={11} /> Precon pod
+            </button>
+            <button data-cm-preset="shuffle" onClick={presetShuffle} title="Random personas, random decks, random order" style={chip(false)}>
+              <Shuffle size={11} /> Shuffle the table
+            </button>
+            <button data-cm-preset="duel" onClick={presetDuel} title="Today's defaults: you and Jace" style={chip(false)}>
+              <Swords size={11} /> Duel
+            </button>
+          </div>
+
+          {podSize > 2 && (
+            <>
+              <span style={{ width: '1px', height: '18px', background: 'rgba(255,255,255,0.08)', margin: '0 2px' }} />
+              <button
+                data-cm-roll-first=""
+                aria-pressed={rollFirst}
+                onClick={() => { setRollFirst(v => !v); setStartError(''); }}
+                title={rollFirst ? 'The first seat is rolled when the match starts' : 'The first card in the row goes first'}
+                style={chip(rollFirst, '#fbbf24')}
+              >
+                <Dices size={12} /> Roll for first
+              </button>
+              <span style={{ fontSize: '0.64rem', color: '#64748b', fontWeight: 600, marginLeft: 'auto' }}>
+                {rollFirst ? 'The table rolls for first' : `${personas[order[0]] ? `${getOpponent(personas[order[0]]).short} goes` : 'You go'} first`} · drag a card to change the turn order
+              </span>
+            </>
+          )}
+        </div>
+
+        {podSize === 2 ? (
+          <div style={{
+            flex: 1, minHeight: 0, display: 'grid',
+            gridTemplateColumns: 'minmax(280px, 0.85fr) minmax(420px, 1.15fr)', gap: '16px'
+          }}>
+            {/* ------------------------------------------------------ you */}
+            <section style={panel}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <img src={playerAvatar} alt="You" style={{
+                  width: '38px', height: '38px', borderRadius: '50%', objectFit: 'cover',
+                  border: '1.5px solid rgba(56, 189, 248, 0.5)', boxShadow: '0 0 14px rgba(56,189,248,0.2)'
+                }} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
+                    You
+                  </div>
+                  <div style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
+                    the deck you&apos;ll be playing
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
-                  the deck you&apos;ll be playing
-                </div>
+                <LifeInput value={life.player} onChange={v => { touched('player'); setLife(prev => ({ ...prev, player: v })); }} />
               </div>
-              {lifeInput('player')}
-            </div>
 
-            <DeckSlot
-              side="player"
-              s={sides.player}
-              accent="#38bdf8"
-              onOpenDeckBox={() => setDeckBoxSide('player')}
-              onRetry={() => resolve('player', sides.player.text)}
-              onCommanderChange={name => patch('player', { commanderName: name })}
-            />
+              <DeckSlot
+                side="player"
+                s={sides.player}
+                accent="#38bdf8"
+                onOpenDeckBox={() => setDeckBoxSide('player')}
+                onRetry={() => resolve('player', sides.player.text)}
+                onCommanderChange={name => { touched('player'); patch('player', { commanderName: name }); }}
+              />
 
-            <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {/* 0.8.0 S2 — hand your seat to an AI: the two-AI table, for
-                  watching a deck play itself and for testing without playing. */}
+              <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {/* 0.8.0 S2 — hand your seat to an AI: the two-AI table, for
+                    watching a deck play itself and for testing without playing. */}
+                <SeatAiToggle
+                  on={seatAi}
+                  onToggle={() => setSeatAi(v => !v)}
+                  persona={seatPersona}
+                  personaId={seatPersonaId}
+                  onPersonaChange={setSeatPersonaId}
+                  roster={roster}
+                />
+                <SandboxToggle on={sandboxMode} onToggle={onToggleSandbox} />
+              </div>
+            </section>
+
+            {/* ------------------------------------------------- opponent */}
+            <section style={{ ...panel, borderColor: `${opponent.accent}26` }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Sparkles size={15} style={{ color: opponent.accent }} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
+                    Your opponent
+                  </div>
+                  <div style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
+                    the planeswalker the AI plays as
+                  </div>
+                </div>
+                <LifeInput value={life.ai} onChange={v => { touched('ai'); setLife(prev => ({ ...prev, ai: v })); }} />
+              </div>
+
+              {/* roster */}
+              {/* 0.6.4: the portraits carry this screen, so the tiles take the
+                  width the panel gives them (`fill`) instead of a fixed 54px
+                  thumbnail, and hovering pops a full-size copy.
+                  `auto-fit` with an 84px floor rather than a hard `repeat(7, …)`:
+                  seven fixed columns is what kept these tiny, and on a narrow
+                  window it made them SMALLER than the thumbnail it replaced. This
+                  gives one row of ~120px tiles on a wide display and wraps to two
+                  rows of ~90px when the panel is cramped, instead of shrinking.
+                  The `minmax(0, …)` floor matters too — a plain `1fr` track is
+                  min-content wide, so the columns were being sized by the LABELS
+                  and "Chandra" came out 8px wider than "Jace". */}
               <div style={{
-                display: 'flex', flexDirection: 'column', gap: '8px',
-                padding: '9px 12px', borderRadius: '10px',
-                border: `1px solid ${seatAi ? `${seatPersona.accent}66` : 'rgba(255,255,255,0.06)'}`,
-                background: seatAi ? `${seatPersona.accent}12` : 'rgba(255,255,255,0.02)'
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))',
+                gap: '10px', flexShrink: 0
               }}>
-                <button
-                  onClick={() => setSeatAi(v => !v)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer', textAlign: 'left',
-                    background: 'none', border: 'none', padding: 0, color: seatAi ? seatPersona.accent : '#94a3b8'
-                  }}
-                >
-                  <Bot size={14} style={{ flexShrink: 0 }} />
-                  <span style={{ flex: 1 }}>
-                    <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800 }}>Let an AI play my seat</span>
-                    <span style={{ display: 'block', fontSize: '0.63rem', color: '#64748b', marginTop: '1px' }}>
-                      Two AIs play the match — watch your deck pilot itself
-                    </span>
-                  </span>
-                  <span style={{
-                    width: '30px', height: '17px', borderRadius: '50px', flexShrink: 0, position: 'relative',
-                    background: seatAi ? `${seatPersona.accent}59` : 'rgba(255,255,255,0.08)'
-                  }}>
-                    <span style={{
-                      position: 'absolute', top: '2px', left: seatAi ? '15px' : '2px',
-                      width: '13px', height: '13px', borderRadius: '50%',
-                      background: seatAi ? seatPersona.accent : '#64748b', transition: 'left 0.18s ease'
-                    }} />
-                  </span>
-                </button>
-                {seatAi && (
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <OpponentPortrait opponent={seatPersona} size={26} shape="circle" />
-                    <select
-                      value={seatPersonaId}
-                      onChange={e => setSeatPersonaId(e.target.value)}
+                {roster.map(o => {
+                  const active = o.id === opponentId;
+                  return (
+                    <button
+                      key={o.id}
+                      onClick={() => { touched('ai'); setOpponentId(o.id); }}
+                      title={`${o.name} — ${o.tagline}`}
                       style={{
-                        flex: 1, minWidth: 0, background: 'rgba(4, 2, 8, 0.9)',
-                        border: `1px solid ${seatPersona.accent}3d`, borderRadius: '7px',
-                        color: '#e2e8f0', fontSize: '0.74rem', fontWeight: 600,
-                        padding: '5px 8px', outline: 'none', cursor: 'pointer', fontFamily: 'Outfit'
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px',
+                        padding: '6px 4px', borderRadius: '12px', cursor: 'pointer', position: 'relative',
+                        border: `1px solid ${active ? `${o.accent}99` : 'rgba(255,255,255,0.055)'}`,
+                        background: active ? `${o.accent}1a` : 'rgba(255,255,255,0.018)',
+                        boxShadow: active ? `0 0 18px ${o.accent}2e` : 'none',
+                        transition: 'all 0.2s ease'
                       }}
                     >
-                      {roster.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                    </select>
-                  </label>
-                )}
-              </div>
-              <button
-                onClick={onToggleSandbox}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer',
-                  padding: '9px 12px', borderRadius: '10px', textAlign: 'left',
-                  border: `1px solid ${sandboxMode ? 'rgba(251, 191, 36, 0.4)' : 'rgba(255,255,255,0.06)'}`,
-                  background: sandboxMode ? 'rgba(251, 191, 36, 0.09)' : 'rgba(255,255,255,0.02)',
-                  color: sandboxMode ? '#fbbf24' : '#94a3b8'
-                }}
-              >
-                <FlaskConical size={14} style={{ flexShrink: 0 }} />
-                <span style={{ flex: 1 }}>
-                  <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800 }}>Sandbox mode</span>
-                  <span style={{ display: 'block', fontSize: '0.63rem', color: '#64748b', marginTop: '1px' }}>
-                    Rules enforcement off — move anything anywhere
-                  </span>
-                </span>
-                <span style={{
-                  width: '30px', height: '17px', borderRadius: '50px', flexShrink: 0, position: 'relative',
-                  background: sandboxMode ? 'rgba(251, 191, 36, 0.35)' : 'rgba(255,255,255,0.08)'
-                }}>
-                  <span style={{
-                    position: 'absolute', top: '2px', left: sandboxMode ? '15px' : '2px',
-                    width: '13px', height: '13px', borderRadius: '50%',
-                    background: sandboxMode ? '#fbbf24' : '#64748b', transition: 'left 0.18s ease'
-                  }} />
-                </span>
-              </button>
-            </div>
-          </section>
-
-          {/* ------------------------------------------------- opponent */}
-          <section style={{ ...panel, borderColor: `${opponent.accent}26` }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Sparkles size={15} style={{ color: opponent.accent }} />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
-                  Your opponent
-                </div>
-                <div style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
-                  the planeswalker the AI plays as
-                </div>
-              </div>
-              {lifeInput('ai')}
-            </div>
-
-            {/* roster */}
-            {/* 0.6.4: the portraits carry this screen, so the tiles take the
-                width the panel gives them (`fill`) instead of a fixed 54px
-                thumbnail, and hovering pops a full-size copy.
-                `auto-fit` with an 84px floor rather than a hard `repeat(7, …)`:
-                seven fixed columns is what kept these tiny, and on a narrow
-                window it made them SMALLER than the thumbnail it replaced. This
-                gives one row of ~120px tiles on a wide display and wraps to two
-                rows of ~90px when the panel is cramped, instead of shrinking.
-                The `minmax(0, …)` floor matters too — a plain `1fr` track is
-                min-content wide, so the columns were being sized by the LABELS
-                and "Chandra" came out 8px wider than "Jace". */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))',
-              gap: '10px', flexShrink: 0
-            }}>
-              {roster.map(o => {
-                const active = o.id === opponentId;
-                return (
-                  <button
-                    key={o.id}
-                    onClick={() => setOpponentId(o.id)}
-                    title={`${o.name} — ${o.tagline}`}
-                    style={{
-                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px',
-                      padding: '6px 4px', borderRadius: '12px', cursor: 'pointer', position: 'relative',
-                      border: `1px solid ${active ? `${o.accent}99` : 'rgba(255,255,255,0.055)'}`,
-                      background: active ? `${o.accent}1a` : 'rgba(255,255,255,0.018)',
-                      boxShadow: active ? `0 0 18px ${o.accent}2e` : 'none',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <OpponentPortrait opponent={o} size={54} shape="card" dim={!active} fill preview />
-                    <span style={{
-                      fontSize: '0.63rem', fontWeight: 800, fontFamily: 'Outfit',
-                      color: active ? o.accent : '#64748b', letterSpacing: '0.01em'
-                    }}>
-                      {o.short}
-                    </span>
-                    {o.custom && (
-                      <span
-                        role="button"
-                        title="Edit this persona"
-                        onClick={(e) => { e.stopPropagation(); setEditing(o); }}
-                        style={{
-                          position: 'absolute', top: '4px', right: '4px', width: '18px', height: '18px',
-                          borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: '#cbd5e1',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center'
-                        }}
-                      >
-                        <Pencil size={10} />
+                      <OpponentPortrait opponent={o} size={54} shape="card" dim={!active} fill preview />
+                      <span style={{
+                        fontSize: '0.63rem', fontWeight: 800, fontFamily: 'Outfit',
+                        color: active ? o.accent : '#64748b', letterSpacing: '0.01em'
+                      }}>
+                        {o.short}
                       </span>
-                    )}
-                  </button>
-                );
-              })}
-              {/* 0.8.0 S3 — add a planeswalker: a character card of your own. */}
+                      {o.custom && (
+                        <span
+                          role="button"
+                          title="Edit this persona"
+                          onClick={(e) => { e.stopPropagation(); setEditing(o); }}
+                          style={{
+                            position: 'absolute', top: '4px', right: '4px', width: '18px', height: '18px',
+                            borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: '#cbd5e1',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center'
+                          }}
+                        >
+                          <Pencil size={10} />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {/* 0.8.0 S3 — add a planeswalker: a character card of your own. */}
+                <button
+                  onClick={() => setEditing({})}
+                  title="Add a persona — write one, or import a SillyTavern character card"
+                  style={{
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                    padding: '6px 4px', borderRadius: '12px', cursor: 'pointer', minHeight: '96px',
+                    border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: '#64748b'
+                  }}
+                >
+                  <UserPlus size={18} />
+                  <span style={{ fontSize: '0.63rem', fontWeight: 800, fontFamily: 'Outfit' }}>New</span>
+                </button>
+              </div>
+
+              {/* selected opponent */}
+              <div style={{
+                display: 'flex', gap: '13px', alignItems: 'center', flexShrink: 0,
+                padding: '11px 13px', borderRadius: '14px',
+                background: `linear-gradient(100deg, ${opponent.accent}14, rgba(10,7,17,0.4) 70%)`,
+                border: `1px solid ${opponent.accent}33`
+              }}>
+                <OpponentPortrait opponent={opponent} size={72} shape="circle" preview />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '1.02rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.02em' }}>
+                      {opponent.name}
+                    </span>
+                    <span style={{ fontSize: '0.66rem', fontWeight: 700, color: opponent.accent, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                      {opponent.style}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '2px', lineHeight: 1.4 }}>
+                    {opponent.tagline}
+                  </div>
+                </div>
+              </div>
+
+              <DeckSlot
+                side="ai"
+                s={sides.ai}
+                accent={opponent.accent}
+                onOpenDeckBox={() => setDeckBoxSide('ai')}
+                onRetry={() => resolve('ai', sides.ai.text)}
+                onCommanderChange={name => { touched('ai'); patch('ai', { commanderName: name }); }}
+              />
+            </section>
+          </div>
+        ) : (
+          /* ------------------------------------------------ the seat cards
+             A pod: one card per seat in turn order, the "add a seat" tile
+             after the last while a chair is free. */
+          <div
+            data-cm-seat-row=""
+            style={{
+              flex: 1, minHeight: 0, display: 'grid',
+              gridTemplateColumns: `repeat(${podSize}, minmax(0, 1fr))${podSize < MAX_SEATS ? ' 84px' : ''}`, gap: '12px'
+            }}
+          >
+            {order.map((id, i) => {
+              const you = id === 'player';
+              const persona = you ? null : getOpponent(personas[id]);
+              return (
+                <SeatCard
+                  key={id}
+                  seatId={id}
+                  variant={you ? 'you' : 'opponent'}
+                  index={i}
+                  first={i === 0}
+                  rolling={rollFirst}
+                  s={sides[id] || freshSide('', '')}
+                  accent={you ? '#38bdf8' : persona.accent}
+                  onOpenDeckBox={() => setDeckBoxSide(id)}
+                  onRetry={() => resolve(id, sides[id].text)}
+                  onCommanderChange={name => { touched(id); patch(id, { commanderName: name }); }}
+                  life={life[id]}
+                  onLifeChange={v => { touched(id); setLife(prev => ({ ...prev, [id]: v })); }}
+                  persona={persona}
+                  roster={roster}
+                  seatedElsewhere={seatedPersonas(id)}
+                  onPersonaChange={pid => { touched(id); setPersonas(prev => ({ ...prev, [id]: pid })); }}
+                  onEditPersona={setEditing}
+                  onNewPersona={() => setEditing({})}
+                  onRemove={id === 'ai' ? null : () => removeSeat(id)}
+                  seatAi={seatAi}
+                  onToggleSeatAi={() => {
+                    setStartError('');
+                    setSeatAi(v => {
+                      // Switching the chair to an AI whose persona is seated
+                      // elsewhere takes the first free one instead.
+                      if (!v && Object.values(personas).includes(seatPersonaId)) {
+                        setSeatPersonaId(firstFreePersona(roster, new Set(Object.values(personas))));
+                      }
+                      return !v;
+                    });
+                  }}
+                  seatPersona={seatPersona}
+                  seatPersonaId={seatPersonaId}
+                  onSeatPersonaChange={pid => { setStartError(''); setSeatPersonaId(pid); }}
+                  sandboxMode={sandboxMode}
+                  onToggleSandbox={onToggleSandbox}
+                  dragging={dragId === id}
+                  dropTarget={dropId === id && dragId !== id}
+                  onDragStart={setDragId}
+                  onDragOver={setDropId}
+                  onDrop={handleDrop}
+                  onDragEnd={() => { setDragId(null); setDropId(null); }}
+                />
+              );
+            })}
+            {podSize < MAX_SEATS && (
               <button
-                onClick={() => setEditing({})}
-                title="Add a persona — write one, or import a SillyTavern character card"
+                data-cm-seat-add=""
+                onClick={() => setPodSize(podSize + 1)}
+                title={`Add a ${ORDINAL_WORD[podSize]} seat`}
                 style={{
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '6px',
-                  padding: '6px 4px', borderRadius: '12px', cursor: 'pointer', minHeight: '96px',
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                  borderRadius: '18px', cursor: 'pointer', minHeight: 0,
                   border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: '#64748b'
                 }}
               >
-                <UserPlus size={18} />
-                <span style={{ fontSize: '0.63rem', fontWeight: 800, fontFamily: 'Outfit' }}>New</span>
+                <Plus size={18} />
+                <span style={{ fontSize: '0.62rem', fontWeight: 800, fontFamily: 'Outfit', textAlign: 'center', lineHeight: 1.3 }}>
+                  Add a<br />seat
+                </span>
               </button>
-            </div>
-
-            {/* selected opponent */}
-            <div style={{
-              display: 'flex', gap: '13px', alignItems: 'center', flexShrink: 0,
-              padding: '11px 13px', borderRadius: '14px',
-              background: `linear-gradient(100deg, ${opponent.accent}14, rgba(10,7,17,0.4) 70%)`,
-              border: `1px solid ${opponent.accent}33`
-            }}>
-              <OpponentPortrait opponent={opponent} size={72} shape="circle" preview />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '1.02rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.02em' }}>
-                    {opponent.name}
-                  </span>
-                  <span style={{ fontSize: '0.66rem', fontWeight: 700, color: opponent.accent, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                    {opponent.style}
-                  </span>
-                </div>
-                <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '2px', lineHeight: 1.4 }}>
-                  {opponent.tagline}
-                </div>
-              </div>
-            </div>
-
-            <DeckSlot
-              side="ai"
-              s={sides.ai}
-              accent={opponent.accent}
-              onOpenDeckBox={() => setDeckBoxSide('ai')}
-              onRetry={() => resolve('ai', sides.ai.text)}
-              onCommanderChange={name => patch('ai', { commanderName: name })}
-            />
-          </section>
-        </div>
+            )}
+          </div>
+        )}
       </main>
 
       {/* ---------------------------------------------------------- footer */}
@@ -772,10 +1158,20 @@ export default function HomeScreen({
       }}>
         <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
           {ready
-            ? <>{seatAi ? `${seatPersona.short} plays your seat and leads ` : 'You lead '}<strong style={{ color: '#38bdf8' }}>{sides.player.commanderName || sides.player.name}</strong>
-              {' · '}{opponent.short} leads <strong style={{ color: opponent.accent }}>{sides.ai.commanderName || sides.ai.name}</strong></>
+            ? order.map((id, i) => (
+              // Fragments, never wrappers: at two seats this is today's text
+              // and its two <strong>s, byte for byte.
+              id === 'player'
+                ? <Fragment key={id}>{i > 0 ? ' · ' : ''}{seatAi ? `${seatPersona.short} plays your seat and leads ` : 'You lead '}<strong style={{ color: '#38bdf8' }}>{sides.player.commanderName || sides.player.name}</strong></Fragment>
+                : <Fragment key={id}>{i > 0 ? ' · ' : ''}{getOpponent(personas[id]).short} leads <strong style={{ color: getOpponent(personas[id]).accent }}>{sides[id].commanderName || sides[id].name}</strong></Fragment>
+            ))
             : 'Preparing decks…'}
         </span>
+        {startError && (
+          <span data-cm-start-error="" style={{ fontSize: '0.72rem', color: '#fda4af', fontWeight: 600 }}>
+            {startError}
+          </span>
+        )}
         <button
           onClick={handleStart}
           disabled={!ready}
@@ -791,7 +1187,12 @@ export default function HomeScreen({
       </footer>
 
       {deckBoxSide && (
-        <DeckBoxModal side={deckBoxSide} onClose={() => setDeckBoxSide(null)} onPick={handlePick} />
+        <DeckBoxModal
+          seatId={deckBoxSide}
+          persona={podSize > 2 && deckBoxSide !== 'player' ? getOpponent(personas[deckBoxSide]) : null}
+          onClose={() => setDeckBoxSide(null)}
+          onPick={handlePick}
+        />
       )}
       {editing && (
         <PersonaEditor
@@ -803,7 +1204,8 @@ export default function HomeScreen({
       )}
       {fix && (
         <FixNamesModal
-          side={fix.side}
+          seatId={fix.side}
+          persona={podSize > 2 && fix.side !== 'player' && personas[fix.side] ? getOpponent(personas[fix.side]) : null}
           unresolved={fix.unresolved}
           onChange={unresolved => setFix(prev => ({ ...prev, unresolved }))}
           onApply={handleApplyFixes}
