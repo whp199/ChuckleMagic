@@ -138,14 +138,33 @@ export const idleDeclarationWindow = (view, { thinking = false, executing = fals
  * armed for the previous step was in flight, and the pass then ate the
  * active seat's main phase — at three or more seats a round of passes is
  * longer than the step beat, so it was systematic, not rare.
+ *
+ * Wave-5 fix pass (adversarial review of 5bb24cc, problem 4) — the stack is
+ * compared by the TOP OBJECT'S IDENTITY as well as by its height. A
+ * same-length replacement — one object resolves and its own trigger takes its
+ * place in the same tick — left every compared field equal, so a pass decided
+ * against object A was applied to object B, and in the RESOLVE branch that
+ * pass's consequence resolves B. Height alone cannot catch it and cannot need
+ * to catch anything else: any change of height is already a change. The
+ * identity is present in both states (`instanceId` on the top item), and two
+ * empty stacks compare equal, so nothing this guard used to let through on an
+ * empty stack — every stale-pass record a pod run produces is a phase change
+ * at height 0 — moves. The guard under-fires rather than over-fires, so this
+ * costs at worst one extra decision cycle: a dropped pass is re-armed by the
+ * priority effect on the next commit.
  */
+const stackTopIdOf = (state) => {
+  const stack = state?.stack || [];
+  return stack.length === 0 ? null : (stack[stack.length - 1]?.instanceId ?? null);
+};
 export const passIsStale = (prev, live, side) =>
   !prev || !live || prev.priorityPlayer !== side ||
   prev.currentPhase !== live.currentPhase ||
   prev.turnNumber !== live.turnNumber ||
   prev.activePlayer !== live.activePlayer ||
   (prev.passedInSuccession || 0) !== (live.passedInSuccession || 0) ||
-  (prev.stack || []).length !== (live.stack || []).length;
+  (prev.stack || []).length !== (live.stack || []).length ||
+  stackTopIdOf(prev) !== stackTopIdOf(live);
 
 /**
  * The same rule for a timer that advances a step: the advance armed for one
@@ -404,6 +423,26 @@ export const untagAction = (entry) => {
 /** The seat a parked queue plays for: the first tagged entry's seat, else `fallback`. */
 export const queueSeatOf = (queue, fallback = 'ai') =>
   (Array.isArray(queue) ? queue : []).find(a => a && typeof a === 'object' && isSeatId(a[QUEUE_SEAT_TAG]))?.[QUEUE_SEAT_TAG] || fallback;
+
+/**
+ * Wave-5 fix pass (adversarial review of 5bb24cc, nit 5) — EVERY seat holding
+ * entries in a queue, distinct, in queue order. `queueSeatOf` names the first
+ * one, which is the right answer for a RESUME (that is whose turn round the
+ * loop it is) and the wrong one for the dev record a reader uses to diagnose a
+ * parked queue: at four seats with two foreign remainders the note said "AI2
+ * still has 3 parked entries" when ai2 and ai3 held them between them. An
+ * untagged entry is attributed to `fallback` (the pre-tag shape), as
+ * everywhere else; with no fallback it names no seat.
+ */
+export const queueSeatsOf = (queue, fallback = null) => {
+  const seats = [];
+  (Array.isArray(queue) ? queue : []).forEach(entry => {
+    const seat = (entry && typeof entry === 'object' && isSeatId(entry[QUEUE_SEAT_TAG])
+      ? entry[QUEUE_SEAT_TAG] : fallback);
+    if (seat && !seats.includes(seat)) seats.push(seat);
+  });
+  return seats;
+};
 
 /**
  * Wave-4 fix pass (adversarial review of 3A, problem 2) — ONE queue, N seats,

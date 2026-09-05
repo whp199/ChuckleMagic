@@ -67,7 +67,7 @@ import {
   tableSpeedOf, delayForSpeed, hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, classicBlockerSeat, recordBlocksDeclared,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
-  tagQueue, untagAction, queueSeatOf, queueForSeat, adoptUntagged, parkedQueue,
+  tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, canAttackSeat, DECLARE_FIRST_RULE } from '../engine/attackers';
@@ -1349,6 +1349,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // and labels come from `labelFor` (PLAYER / AI / AI2 / AI3 — stable tokens,
   // never persona names: the log is the verification substrate).
   const aiQueueSeatRef = useRef('ai');          // which seat parked the AI queue
+  // Wave-5 fix pass (adversarial review of 5bb24cc, problem 1) — the ONE
+  // pending wake-up for a parked queue. `armQueueResume` fills it,
+  // `cancelQueueResume` empties it and the timer nulls it as it fires, so a
+  // resume can never be scheduled twice (two resolutions in the same beat, a
+  // run's exit and a resolution racing) and can never fire INTO a run that is
+  // already going — two concurrent runs over one queue would execute the
+  // shared entries twice. See `armQueueResume` for the hang it closes.
+  const queueResumeRef = useRef(null);
   const autoAnswerRef = useRef(null);            // answers a prompt open on an AI seat (set below)
   // 3A — the table's GENERATION: bumped by the dev `load` verb when a
   // scenario replaces the whole board. An AI decision, response or queue
@@ -1826,6 +1834,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // and this effect only re-runs when `seats` changes again. `defaultQueueSeat`
   // replaces the literal `'ai'` the ref was re-pointed at, which can itself
   // name a seat that has left.
+  // WAVE-5 fix pass (problem 1) — and the survivor's remainder is ARMED, not
+  // just flagged. `setIsAiExecuting(true)` for a queue nothing schedules is
+  // the hang this pass exists for: `triggerAiDecision` is gated on that flag,
+  // so with the departed seat's entries gone and a live seat's left behind,
+  // no seat was asked for a decision until some unrelated resolution happened
+  // to run `resumeAiQueueIfIdle`. `armQueueResume` is that schedule.
   useEffect(() => {
     if (!gameState) return;
     const queue = aiActionQueueRef.current || [];
@@ -1837,6 +1851,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     aiQueueSeatRef.current = queueSeatOf(rest, defaultQueueSeat(gameState));
     setAiActionQueue(rest);
     setIsAiExecuting(rest.length > 0);
+    if (rest.length > 0) armQueueResume(); else cancelQueueResume();
   }, [gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.8.0 S2 — an AI in the player's seat answers the prompts the resolver
@@ -2074,11 +2089,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const { seen, counted, instanceId } = noteSpellStopSeen(record, prev, side);
       if (!counted) return prev;
       // The same commit-time re-check as before: the object must still be the
-      // one the stop was granted for. (An object with no instance id fails it
-      // and is not counted — `noteSpellStopSeen` says such a stop counts and
-      // is not recorded, but nothing on the table mints an id-less stack item
-      // and this guard has always been the stricter of the two.)
-      if ((prev.stack || [])[(prev.stack || []).length - 1]?.instanceId !== instanceId) return prev;
+      // one the stop was granted for.
+      //
+      // Wave-5 fix pass (adversarial review of 5bb24cc, problem 2) — read
+      // through the SAME normalisation the writer uses. `noteSpellStopSeen`
+      // answers `instanceId: null` for a stack object that carries none, and
+      // its half of the contract — stated here, in engine/stops.js beside
+      // `spellStopSpentOn` and in the writer itself — is "an unidentifiable
+      // stop COUNTS and is not recorded": it can never be matched again, so
+      // counting it is the only answer that cannot under-count 4D's per-turn
+      // cap. This guard compared a bare `undefined` against that `null` and
+      // returned false, so the half was unimplemented end to end and such a
+      // stop neither counted nor was recorded. Unreachable while every stack
+      // item is minted with an instance id — this is the shape of the
+      // contract, not a live case — but a contract only one side keeps is
+      // exactly the message-vs-code defect this fix pass exists to close.
+      const top = (prev.stack || [])[(prev.stack || []).length - 1];
+      if ((top?.instanceId ?? null) !== instanceId) return prev;
       return { ...prev, spellStopsThisTurn: (prev.spellStopsThisTurn || 0) + 1, spellStopIds: seen.ids };
     });
   };
@@ -3091,6 +3118,55 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     executeAiActionList(queueForSeat(shared, seat), { seat });
   };
 
+  // Wave-5 fix pass (adversarial review of 5bb24cc, problem 1) — THE WAKE-UP.
+  //
+  // The defect: every exit that leaves entries in the shared queue sets
+  // `isAiExecuting` from `parkedQueue(...).length > 0` — the flag that says
+  // "a queue is parked, do not ask anyone for a fresh decision"
+  // (`triggerAiDecision` is gated on it) — and then scheduled NOTHING. The
+  // only wake-up in this file was the one `setTimeout` inside
+  // `resumeAiQueueIfIdle`, which a RESOLUTION or an answered request reaches.
+  // So a run that ended with another seat's remainder parked, and an empty
+  // stack, left the table flagged busy with nobody scheduled to run it and
+  // nothing due to resolve: no AI seat is asked for a decision until some
+  // unrelated resolution happens along. The PASS_PHASE exit is the proof
+  // case — its updater returns early whenever the stack is non-empty, so
+  // when control reaches that exit the stack is PROVABLY empty, and the note
+  // above it has said what that costs since 3A: "Parked with an empty stack,
+  // nothing wakes it and the AI's turn hangs — a driven game reproduced that
+  // within two turns." Two seats holding queue entries at once is not
+  // theoretical: a four-seat pod capture recorded `AI yields the queue —
+  // PLAYER still has 1 parked entry` inside a 49-second run. That one
+  // self-healed because the stack was busy; the empty-stack variant cannot.
+  //
+  // Widened, not introduced, by the ownership fix: once a park removes only
+  // the RUN's own list, a response run's exit hands the same seat's parked
+  // turn queue back instead of destroying it — the right thing to do, and one
+  // more shape that needs a wake-up.
+  //
+  // The slot is single. `resumeAiQueueIfIdle` arms through here too, so a
+  // resolution and an exit racing produce ONE resume, not two runs racing
+  // over the same entries; and `executeAiActionList` cancels on the way in,
+  // so a pending wake-up can never fire into a run already going. What the
+  // timer itself does is exactly what the old `setTimeout(resumeAiQueue, …)`
+  // did — no new idle test, so the two-player beat is unchanged: a resume
+  // that meets a busy stack re-parks and the resolution wakes it, as before.
+  const cancelQueueResume = () => {
+    if (!queueResumeRef.current) return;
+    clearTimeout(queueResumeRef.current);
+    queueResumeRef.current = null;
+  };
+  const armQueueResume = () => {
+    if (queueResumeRef.current) return;
+    const gen = tableGenRef.current;
+    queueResumeRef.current = setTimeout(() => {
+      queueResumeRef.current = null;
+      // The dev `load` verb replaced the board this queue was decided for.
+      if (tableGenRef.current !== gen) return;
+      resumeAiQueue();
+    }, delayFor('queueResume'));
+  };
+
   // Wave-4 fix pass (adversarial review of 3A, problem 2) — the ONE write
   // through which a run leaves the shared queue. `rest` is what this seat has
   // left to do (empty when the run is over); every OTHER seat's parked
@@ -3117,16 +3193,50 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // — a response window answered while its turn queue sat parked — wiped that
   // parked queue on the way out. `parkedQueue` now removes `owned` by
   // IDENTITY and leaves the rest of the queue alone whoever it belongs to.
-  const parkQueueFor = (seat, rest = [], owned = rest) => {
+  //
+  // WAVE-5 fix pass (nit 4) — `owned` has NO DEFAULT. It used to default to
+  // `rest`, which is the OLD, wrong semantics ("I own only what I am
+  // parking") — a seventh call site that omitted it would silently
+  // re-introduce the defect this function exists to close, with the run's
+  // already-consumed entries left in the shared queue forever and `foreign`
+  // mis-counting them as somebody else's. There is no way to make a JS
+  // argument required at compile time, so an omitted list throws where it
+  // happens instead of corrupting the queue quietly; the source pin in
+  // services/__tests__/tabletop-seats-source.test.js still counts the call
+  // sites, but it is no longer the only thing standing in the way.
+  // (Nit 5) — and the note names EVERY seat holding the remainder, not the
+  // first tagged one; with a single holder the line is what it always was.
+  const parkQueueFor = (seat, rest, owned) => {
+    if (!Array.isArray(owned)) throw new TypeError('parkQueueFor: `owned` — the list this run was handed — is required');
     const live = aiActionQueueRef.current || [];
-    const next = parkedQueue(live, owned, rest);
-    const foreign = next.length - rest.length;
+    const parking = Array.isArray(rest) ? rest : [];
+    const next = parkedQueue(live, owned, parking);
+    const foreign = next.length - parking.length;
     if (foreign > 0) {
-      record('queue', { note: `${labelFor(seat)} yields the queue — ${labelFor(queueSeatOf(next.slice(rest.length), seat))} still has ${foreign} parked entr${foreign === 1 ? 'y' : 'ies'}` });
-      if (rest.length === 0) aiQueueSeatRef.current = queueSeatOf(next, seat);
+      const holders = queueSeatsOf(next.slice(parking.length), seat);
+      const who = holders.map(labelFor).join(' and ');
+      record('queue', { note: `${labelFor(seat)} yields the queue — ${who} still ${holders.length > 1 ? 'have' : 'has'} ${foreign} parked entr${foreign === 1 ? 'y' : 'ies'}` });
+      if (parking.length === 0) aiQueueSeatRef.current = queueSeatOf(next, seat);
     }
     aiActionQueueRef.current = next;
     setAiActionQueue(next);
+    return next;
+  };
+
+  // Wave-5 fix pass (problem 1) — a RUN'S EXIT: the park, the flag AND the
+  // wake-up, in one place, because the three are one decision. Whatever is
+  // left in the shared queue when this run walks away is somebody's work that
+  // nothing else is scheduled to do, so the flag that says "a queue is
+  // parked" and the timer that runs it are set together or not at all. The
+  // four exits that end a run — the completion, the mid-run elimination
+  // flush, the declare-attackers hand-over and the PASS_PHASE exit — go
+  // through here; the two exits that park ON A RESOLUTION (the busy-stack
+  // guard and `shouldPause`) do not, because the resolution they are waiting
+  // for is their wake-up and `resumeAiQueueIfIdle` is where it comes from.
+  const parkRunExit = (seat, owned) => {
+    const next = parkQueueFor(seat, [], owned);
+    setIsAiExecuting(next.length > 0);
+    if (next.length > 0) armQueueResume(); else cancelQueueResume();
     return next;
   };
 
@@ -3146,6 +3256,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // so identity removes exactly what it ran.
     const owned = tagQueue(actionsList, seat);
     const gen = tableGenRef.current;
+    // Wave-5 fix pass (problem 1) — a run is going, so any wake-up armed for
+    // the parked queue is CANCELLED: two runs over one queue would execute
+    // whatever they share twice. This run's own exit re-arms if it leaves
+    // anything behind (`parkRunExit`), so nothing is lost by cancelling.
+    cancelQueueResume();
     // One undo snapshot covers the whole AI action segment
     beginUndoGroup();
     setIsAiThinking(false);
@@ -3187,7 +3302,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // another seat's remainder is parked: that flag is what
         // `resumeAiQueueIfIdle` reads when the stack next clears, and a queue
         // parked with it false is a queue nothing ever wakes.
-        setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0);
+        parkRunExit(seat, owned);
         endUndoGroup();
         return;
       }
@@ -3196,7 +3311,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // of its queue is flushed. The parked case is the effect below.
       if (isEliminated(gameStateRef.current, seat)) {
         record('queue', { note: `${labelFor(seat)} left the game — its queue is flushed` });
-        setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0);
+        parkRunExit(seat, owned);
         endUndoGroup();
         return;
       }
@@ -3286,7 +3401,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             ...(normalizeStep(prev.currentPhase) === 'declareAttackers' ? progressPhase(prev) : prev),
             logHistory: [...prev.logHistory, note]
           }));
-          setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0);
+          parkRunExit(seat, owned);
           endUndoGroup();
           return;
         }
@@ -3359,7 +3474,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // stack drains without the queue, and the phase-automation effect
         // re-asks once the AI's window reopens. It costs one extra decision.
         if (stackBusy) record('queue', { note: 'PASS_PHASE dropped — the stack was still busy' });
-        setIsAiExecuting(parkQueueFor(seat, [], owned).length > 0);
+        parkRunExit(seat, owned);
         endUndoGroup();
         return;
       }
@@ -5758,14 +5873,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // queue was stranded with isAiExecuting stuck true, so the AI's turn never
   // ended and the board sat on "AI Deciding…" forever. Every other async
   // reader in this file uses the ref for exactly this reason.
+  //
+  // Wave-5 fix pass (problem 1) — no longer the ONLY wake-up in the file, and
+  // it schedules through the same single slot every other arming site uses
+  // (`armQueueResume`), so a resolution and a run's exit racing in the same
+  // beat produce ONE resume. This is also a functional update's body and
+  // React may double-invoke it, which used to mean two timers and two runs
+  // over the same entries; the slot makes it idempotent.
   const resumeAiQueueIfIdle = (nextState) => {
     if (!nextState.isSearchingLibrary && !nextState.isBrainstorming &&
         !pendingDecisionOf(nextState) &&
         (nextState.stack || []).length === 0 && isAiExecutingRef.current) {
       if (aiActionQueueRef.current?.length > 0) {
-        setTimeout(resumeAiQueue, delayFor('queueResume'));
+        armQueueResume();
       } else {
         setIsAiExecuting(false);
+        cancelQueueResume();
       }
     }
     return nextState;

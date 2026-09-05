@@ -111,7 +111,17 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // queue is genuinely suspended. The library search and the Brainstorm now
     // call that gate, so exactly one site arms the timer and exactly one
     // reads `isAiExecutingRef`.
-    expect((code.match(/setTimeout\(resumeAiQueue, delayFor\('queueResume'\)\)/g) || []).length).toBe(1);   // resumeAiQueueIfIdle
+    // WAVE-5 fix pass (problem 1) — the one timer moved INTO `armQueueResume`,
+    // the single-slot armer, because it is no longer the only wake-up: every
+    // exit that leaves entries parked arms one too. Changed on purpose: the
+    // property this line pinned — exactly ONE site schedules the resume — is
+    // now pinned harder, since the slot itself makes a second schedule a
+    // no-op. `resumeAiQueueIfIdle` and every run exit arm THROUGH it.
+    expect((code.match(/resumeAiQueue\(\);/g) || []).length).toBe(1);                                       // armQueueResume's timer, and nothing else calls it
+    expect((code.match(/delayFor\('queueResume'\)/g) || []).length).toBe(1);                                // …scheduled in one place
+    expect(code).toContain('const armQueueResume = () => {');
+    expect(code).toMatch(/if \(queueResumeRef\.current\) return;/);                                          // the slot: never two timers
+    expect(code).not.toMatch(/setTimeout\(resumeAiQueue,/);                                                  // no site schedules it directly any more
     expect((code.match(/resumeAiQueueIfIdle\(updated\);/g) || []).length).toBe(3);                          // the search, the Brainstorm, the look's `return` form
     expect(code).not.toMatch(/updated\.stack\.length === 0 && isAiExecuting\b/);
     // Second fix pass (problem 1) — the resume adopts every untagged entry
@@ -136,12 +146,29 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // the list the run was handed: a park removes THAT, by identity, and
     // nothing else. Without it a park deleted every entry carrying the seat's
     // tag, so a response run destroyed the same seat's parked turn queue.
+    //
+    // WAVE-5 fix pass (problems 1 and 4) — changed on purpose, and the
+    // property is stronger, not weaker. The four exits that END a run now go
+    // through `parkRunExit`, which parks, sets the flag AND arms the wake-up
+    // in one place (a queue flagged parked with nothing scheduled to run it
+    // was the hang); the two that park ON A RESOLUTION still call
+    // `parkQueueFor` directly, because the resolution is their wake-up. And
+    // `owned` has no default any more, so a seventh call site cannot silently
+    // fall back to the old, wrong semantics — this counts the sites, the
+    // signature refuses the omission.
     const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
     expect(run).not.toMatch(/setAiActionQueue\(/);
-    expect((run.match(/parkQueueFor\(seat, \[\], owned\)/g) || []).length).toBe(4);   // the two completions and the two PASS_PHASE exits
+    expect((run.match(/parkRunExit\(seat, owned\)/g) || []).length).toBe(4);   // the two completions and the two PASS_PHASE exits
     expect((run.match(/parkQueueFor\(seat, currentQueue\.slice\([^)]*\), owned\)/g) || []).length).toBe(2);   // the stack park and the shouldPause park
-    expect((run.match(/parkQueueFor\(/g) || []).length).toBe(6);           // …and those six are ALL of them: no park without its owner
+    expect((run.match(/parkQueueFor\(/g) || []).length).toBe(2);           // …and those two are ALL the direct parks: no park without its owner
     expect(run).not.toMatch(/setIsAiExecuting\(false\)/);                   // the flag follows what is left parked
+    expect(run).toContain('cancelQueueResume();');                          // a run in flight cancels the wake-up armed for the queue
+    // The exit helper itself: the park, the flag and the wake-up are one
+    // decision, and `parkQueueFor` takes `owned` with no default (nit 4).
+    expect(code).toContain('const parkRunExit = (seat, owned) => {');
+    expect(code).toContain('if (next.length > 0) armQueueResume(); else cancelQueueResume();');
+    expect(code).toContain('const parkQueueFor = (seat, rest, owned) => {');
+    expect(code).not.toMatch(/const parkQueueFor = \(seat, rest = \[\], owned = rest\)/);
     // Second fix pass (problem 2) — the flush reads EVERY tag. `queueSeatOf`
     // names the FIRST tagged entry and `parkedQueue` puts the parking seat's
     // own remainder first, so a departed seat hides behind a live one.
@@ -151,6 +178,21 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     expect(flush).toContain('aiQueueSeatRef.current = queueSeatOf(rest, defaultQueueSeat(gameState));');
     expect(flush).not.toMatch(/isEliminated\(gameState, seat\)/);
     expect(flush).not.toMatch(/: 'ai';/);                                   // never re-point the ref at a seat that may have left
+    // Wave-5 fix pass (problem 1) — the survivor's remainder is ARMED, not
+    // just flagged: this exit is the third of the three that could leave
+    // `isAiExecuting` true for a queue nothing was scheduled to run.
+    expect(flush).toContain('if (rest.length > 0) armQueueResume(); else cancelQueueResume();');
+  });
+  it('wave-5 fix pass (problem 2): the stop’s commit-time re-check reads the SAME normalisation the writer answers with', () => {
+    // `noteSpellStopSeen` answers `instanceId: null` for a stack object that
+    // carries none, and its contract — stated in the writer, in
+    // engine/stops.js beside `spellStopSpentOn`, and pinned in
+    // services/__tests__/table-seats.test.js — is "an unidentifiable stop
+    // COUNTS and is not recorded". This guard compared a bare `undefined`
+    // against that `null`, so the half was unimplemented end to end. The
+    // `?? null` is the whole fix, and this is the line that has to keep it.
+    expect(code).toContain('if ((top?.instanceId ?? null) !== instanceId) return prev;');
+    expect(code).not.toMatch(/\.length - 1\]\?\.instanceId !== instanceId/);
   });
   it('the mulligan modal asks mulliganBottomCount for every "how many go to the bottom" (problem 9)', () => {
     expect(code).not.toMatch(/MulliganCount - 1/);

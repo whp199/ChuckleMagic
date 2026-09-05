@@ -15,7 +15,7 @@ import {
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf,
   mulliganSeatOf, mulliganComplete, mulliganBottomCount, ANSWER_SLOT_ORDER, openPromptOf,
   LENS_REFUSED_SLOTS, answeringSeatOf, QUEUE_SEAT_TAG, tagQueue, untagAction, queueSeatOf,
-  queueForSeat, queueWithoutSeat, parkedQueue, adoptUntagged, flushDepartedSeats,
+  queueSeatsOf, queueForSeat, queueWithoutSeat, parkedQueue, adoptUntagged, flushDepartedSeats,
   defaultQueueSeat, noteSpellStopSeen
 } from '../tableSeats';
 import { viewFor, mirrorState, mirrorLogLine } from '../../engine/mirror';
@@ -943,5 +943,146 @@ describe('wave-4 fix pass (problem 7) — a spell stop counts once per OBJECT pe
     // (the `auto` cap is Infinity at two live seats).
     expect(noteSpellStopSeen(seen, withStack(twoSeats(), myTrigger, obj('T', 'ai')), 'player').counted).toBe(true);
     expect(noteSpellStopSeen(seen, withStack(twoSeats(), myTrigger, obj('M', 'player'), obj('T', 'ai')), 'player').counted).toBe(false);
+  });
+});
+
+describe('wave-5 fix pass (problem 1) — an exit that leaves a FOREIGN remainder is a queue nothing wakes', () => {
+  const q = (seat, ...types) => tagQueue(types.map(type => ({ type })), seat);
+
+  it('four seats: a run’s exit hands back another seat’s entries, so `isAiExecuting` goes TRUE for work nobody scheduled', () => {
+    // The three exits that end a run — the completion, the mid-run
+    // elimination flush and the PASS_PHASE exit — all set the flag from this
+    // very expression. The flag gates `triggerAiDecision`, so while it stands
+    // NO seat is asked for a decision; the only wake-up in the component was
+    // `resumeAiQueueIfIdle`, which a RESOLUTION reaches. The PASS_PHASE exit
+    // is the sharp one: its updater returns early whenever the stack is
+    // non-empty, so at the exit the stack is provably EMPTY and no resolution
+    // is coming. This is the state that reaches it — ai2 runs, ai3's two
+    // entries are parked — and the fix is that the exit ARMS the resume
+    // itself (`parkRunExit` → `armQueueResume`, pinned in the source test).
+    const mine = q('ai2', 'CAST_SPELL', 'PASS_PHASE');
+    const theirs = q('ai3', 'CAST_SPELL', 'PLAY_LAND');
+    const next = parkedQueue([...mine, ...theirs], mine, []);
+    expect(next).toEqual(theirs);
+    expect(next.length > 0).toBe(true);                     // …the flag the exit sets
+    expect(queueSeatOf(next, 'ai2')).toBe('ai3');           // …and it is ai3's turn round the loop, not ai2's
+  });
+
+  it('two seats: the same shape, because an AI in the player’s chair parks too', () => {
+    // Not pod-only. `aiPlaysPlayer` gives two AI seats at a two-player table,
+    // and the ownership fix made a response run HAND BACK the other seat's
+    // parked turn queue instead of destroying it — the right thing to do, and
+    // one more exit that needs a wake-up.
+    const response = q('ai', 'CAST_SPELL');
+    const parkedTurn = q('player', 'PLAY_LAND', 'PASS_PHASE');
+    const next = parkedQueue([...response, ...parkedTurn], response, []);
+    expect(next).toEqual(parkedTurn);
+    expect(next.length > 0).toBe(true);
+    expect(queueSeatOf(next, 'ai')).toBe('player');
+  });
+
+  it('an exit that leaves NOTHING clears the flag and arms nothing — the two-seat game’s ordinary case', () => {
+    const mine = q('ai', 'CAST_SPELL', 'PASS_PHASE');
+    expect(parkedQueue(mine, mine, [])).toEqual([]);        // …the flag goes false; no wake-up is needed or armed
+  });
+});
+
+describe('wave-5 fix pass (nit 5) — the parked-queue note names EVERY holder, not the first tag', () => {
+  const q = (seat, ...types) => tagQueue(types.map(type => ({ type })), seat);
+
+  it('four seats: two foreign remainders are two seats, and the note is the one surface a reader diagnoses a hang from', () => {
+    const remainder = [...q('ai2', 'CAST_SPELL', 'PLAY_LAND'), ...q('ai3', 'PASS_PHASE')];
+    expect(queueSeatsOf(remainder, 'ai')).toEqual(['ai2', 'ai3']);
+    // interleaved, and each seat named ONCE, in queue order
+    expect(queueSeatsOf([...q('ai3', 'A'), ...q('ai2', 'B'), ...q('ai3', 'C')], 'ai')).toEqual(['ai3', 'ai2']);
+  });
+
+  it('one holder is named exactly as before, so the two-seat dev trace is byte-identical', () => {
+    expect(queueSeatsOf(q('player', 'PLAY_LAND', 'PASS_PHASE'), 'ai')).toEqual(['player']);
+    expect(queueSeatOf(q('player', 'PLAY_LAND'), 'ai')).toBe('player');
+  });
+
+  it('an untagged entry is the fallback’s, and with no fallback it names no seat', () => {
+    expect(queueSeatsOf([{ type: 'PASS_PHASE' }], 'ai2')).toEqual(['ai2']);
+    expect(queueSeatsOf([{ type: 'PASS_PHASE' }])).toEqual([]);
+    expect(queueSeatsOf(null, 'ai')).toEqual([]);
+    expect(queueSeatsOf([{ type: 'X', [QUEUE_SEAT_TAG]: 'AI2' }], 'ai')).toEqual(['ai']);   // a log label is not a seat
+  });
+});
+
+describe('wave-5 fix pass (problem 4) — a pass is stale when the OBJECT under it changed, not only the height', () => {
+  const withStack = (base, ...items) => ({ ...base, stack: items });
+  const A = { instanceId: 'A', controller: 'ai2', card: { name: 'A' } };
+  const B = { instanceId: 'B', controller: 'ai3', card: { name: 'B' } };
+
+  it('four seats: A resolves and its own trigger B takes its place in the same tick', () => {
+    // Every other compared field is equal and the height is equal, so the
+    // guard used to return false and the pass decided against A was applied
+    // to B — and in the RESOLVE branch it is B that then resolves.
+    const base = fourSeats({ priorityPlayer: 'ai2', activePlayer: 'ai', turnNumber: 7, passedInSuccession: 1 });
+    expect(passIsStale(withStack(base, B), withStack(base, A), 'ai2')).toBe(true);
+    expect(passIsStale(withStack(base, A), withStack(base, A), 'ai2')).toBe(false);
+    // the height change the guard already caught is still caught
+    expect(passIsStale(withStack(base, A, B), withStack(base, A), 'ai2')).toBe(true);
+    // and only the TOP matters: at the same height, what is UNDER the top is
+    // not what the pass was decided on, so the guard leaves it alone
+    const C = { instanceId: 'C', controller: 'ai', card: { name: 'C' } };
+    expect(passIsStale(withStack(base, C, A), withStack(base, B, A), 'ai2')).toBe(false);
+  });
+
+  it('two seats: the same replacement, and two empty stacks are still equal', () => {
+    const base = twoSeats({ priorityPlayer: 'player', activePlayer: 'ai', currentPhase: 'main1' });
+    expect(passIsStale(withStack(base, B), withStack(base, A), 'player')).toBe(true);
+    expect(passIsStale(withStack(base, A), withStack(base, A), 'player')).toBe(false);
+    // The overwhelming majority of live stale-pass records are phase changes
+    // at height 0; nothing about them moves.
+    expect(passIsStale(base, base, 'player')).toBe(false);
+    expect(passIsStale({ ...base, currentPhase: 'main2' }, base, 'player')).toBe(true);
+  });
+
+  it('two anonymous tops compare equal — the guard reads identity, and absent identity is one value', () => {
+    const base = fourSeats({ priorityPlayer: 'ai2' });
+    const anon = (name) => ({ controller: 'ai3', card: { name } });
+    expect(passIsStale(withStack(base, anon('A')), withStack(base, anon('B')), 'ai2')).toBe(false);
+  });
+});
+
+describe('wave-5 fix pass (problem 2) — the unidentifiable stop COUNTS, end to end', () => {
+  const withStack = (base, ...items) => ({ ...base, stack: items });
+  // The commit-time re-check in Tabletop.jsx's `noteSpellStop`, verbatim: the
+  // object must still be the one the stop was granted for. It is written with
+  // the SAME `?? null` normalisation the writer answers with, which is the
+  // fix — `undefined !== null` used to make the writer's "counts but is not
+  // recorded" half unreachable, so an unidentifiable stop neither counted nor
+  // was recorded and 4D's per-turn cap under-counted. The source pin in
+  // services/__tests__/tabletop-seats-source.test.js holds the two together.
+  const stillTheSameObject = (state, instanceId) => {
+    const stack = state.stack || [];
+    const top = stack[stack.length - 1];
+    return (top?.instanceId ?? null) === instanceId;
+  };
+
+  it('four seats: a stack top with no instanceId counts once and is not recorded', () => {
+    const state = withStack(fourSeats(), { controller: 'ai2', card: { name: 'X' }, type: 'spell' });
+    const { seen, counted, instanceId } = noteSpellStopSeen({ turn: null, ids: [] }, state, 'player');
+    expect({ counted, instanceId }).toEqual({ counted: true, instanceId: null });
+    expect(seen.ids).toEqual([]);                       // not recordable — it can never be matched again
+    expect(stillTheSameObject(state, instanceId)).toBe(true);   // …and the table's re-check agrees, so the count lands
+  });
+
+  it('two seats: the same answer, and an identified object is unaffected in both directions', () => {
+    const anon = withStack(twoSeats(), { controller: 'ai', card: { name: 'X' }, type: 'spell' });
+    const one = noteSpellStopSeen({ turn: null, ids: [] }, anon, 'player');
+    expect(one.counted).toBe(true);
+    expect(stillTheSameObject(anon, one.instanceId)).toBe(true);
+
+    const named = withStack(twoSeats(), { instanceId: 'S', controller: 'ai', card: { name: 'S' } });
+    const two = noteSpellStopSeen({ turn: null, ids: [] }, named, 'player');
+    expect(two).toEqual({ seen: { turn: 4, ids: ['S'] }, counted: true, instanceId: 'S' });
+    expect(stillTheSameObject(named, two.instanceId)).toBe(true);
+    // the guard still refuses a stop whose object moved on before the commit
+    expect(stillTheSameObject(withStack(twoSeats(), { instanceId: 'T', controller: 'ai' }), two.instanceId)).toBe(false);
+    expect(stillTheSameObject(anon, two.instanceId)).toBe(false);
+    expect(stillTheSameObject(named, one.instanceId)).toBe(false);
   });
 });
