@@ -6,7 +6,9 @@ A deck-playtesting tool in the spirit of Moxfield's playtester, with an
 opponent on the other side of the table: paste any two decklists (or use the
 built-in ones) and test yours against an AI that plays lands, casts spells,
 attacks, blocks, and trash-talks — powered by the LLM of your choice, or by a
-built-in practice opponent that needs no account at all.
+built-in practice opponent that needs no account at all. Or seat a **pod of
+up to four**: three AI personas around the table, your seat played by you or
+by a fourth AI, and one conversation with four voices.
 
 > ChuckleMagic is an unofficial deck-playtesting tool, not a game product. It
 > is not affiliated with, endorsed, sponsored, or approved by Wizards of the
@@ -77,6 +79,15 @@ on the right.
   them a deck the same way you picked yours.
 - Starting life is per side, and **Sandbox mode** turns rules enforcement off
   if you want a free-form tabletop.
+- **Pods of up to four** (0.10.0). Set the pod size to 3 or 4 and the screen
+  becomes a row of seat cards in turn order: you, then up to three AI
+  personas, each with its own deck and starting life — or tick **Let an AI
+  play my seat** and watch four AIs go at it. The table draws a lane per
+  opponent, every attacker is aimed at one player and only that player's
+  creatures may block it, a seat that loses leaves the game and the pod
+  plays on to the last one standing, and the scoreboard keeps every
+  commander's damage to every seat. A pod of two is exactly the two-player
+  game.
 
 ### 4. Play
 
@@ -256,6 +267,12 @@ Windows is not built in CI: GitLab's shared runners are Linux containers, so a
 | Provider config (single localStorage blob) | `src/services/aiConfig.js` |
 | Card data: Scryfall batch fetch + cache | `src/services/scryfall.js` |
 | Opponent roster (personas, banter, accents) | `src/services/opponents.js` |
+| The seat vocabulary (N seats, live seats, APNAP order, zone keys) | `src/engine/seats.js` |
+| The transposition (any seat into the AI's chair; one AI code path) | `src/engine/mirror.js` |
+| Elimination (loss as an SBA, CR 800.4a departure, standings) | `src/engine/elimination.js` |
+| Whom to attack, whom to drain (the practice AI's politics) | `src/engine/threat.js` |
+| Multi-seat questions (the APNAP walk that collects and settles once) | `src/engine/requests.js` |
+| Table pacing (the one delay table) and table talk (who replies) | `src/services/pacing.js`, `src/services/tableTalk.js` |
 | Portrait lookup | `src/services/portraits.js` |
 | Electron shell | `electron/main.cjs` |
 
