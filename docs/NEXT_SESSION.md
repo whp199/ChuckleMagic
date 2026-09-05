@@ -8,65 +8,89 @@ snapshot and §5 the roadmap. Delete or rewrite this at the next release.
 
 ---
 
-## 0aa. START HERE: wave 5 is HALF DONE — its prelude landed, its three steps did not
+## 0aa. START HERE: wave 5 is MERGED — 0.10.0 "The Pod" is at HEAD; wave 6 is next
 
-The owner asked to stop after the prelude. **Fourteen fix commits are on
-this branch above the v0.9.2 tag and every gate is green**; the three steps
-that build the table for four (5A the lanes, 5B the home screen, 5C the
-documents) were never started. Nothing is half-merged, no branch is
-orphaned, and no worktree survives.
+**The pod is a product.** Wave 5's three steps (5A the table, 5B the home
+screen, 5C the documents) merged on 2026-09-05 with `--no-ff`, every gate
+green on the merged tree, and the integrator's `chore: 0.10.0` commit bumped
+the version. Nothing is half-merged, no branch is orphaned, no worktree
+survives. The owner tags THIS commit as v0.10.0 (the gitgud release memory:
+build locally, explicit refspecs only).
 
-**Measured on this tree, not recalled** — suite **4747 passed + 1 expected
-fail** (from 4652 at the tag); lint 0 errors and the 2 standing
-`exhaustive-deps` warnings; `vite build` clean; the seven deterministic
-scenario logs **byte-identical**; coverage **0 regressions and 0 gains** on
-all three corpora (presets 427/553 · 766/1015, top-1000 736/1000 ·
-1319/1781, merged 270/310 · 471/577); the two-AI drive GAME OVER in 30 s;
-**the four-seat pod drive passed THREE times out of three** (84 s, 98 s,
-85 s, every criterion, zero validator refusals).
+**Measured on the merged tree, not recalled** — suite **4755 passed + 1
+expected fail, 291 files** (4747 + 1 on the prelude; 15 skip without
+`.scryfall-cache/`); lint 0 errors and the 2 standing `exhaustive-deps`
+warnings, now at `Tabletop.jsx:1017` and `:1848`; `vite build` clean; the
+seat-ternary allowlist 36 → **33** (Tabletop 23 → 20), capitalised 0; the
+seven deterministic scenario logs **byte-identical** to the prelude's
+`fixpass-0902-base` capture and the seven DOM captures differing in exactly
+two ADDITIVE hunks each (the speed control's `data-cm-speed` root with its
+three `data-cm-speed-option` buttons, and the footer's build-date text);
+coverage **0 regressions and 0 gains** on all three corpora (presets
+427/553 · 766/1015, top-1000 736/1000 · 1319/1781, merged 270/310 ·
+471/577); the two-AI drive GAME OVER in 30 s and 40 s (0 stalls, 0
+refusals); **the four-seat pod GAME OVER twice** — 90 s (`player:life`, AI3
+and AI left) and 62 s (`ai2:life`, AI and PLAYER left), every §11.4
+criterion, 0 refusals, the chat audit under the §10.4 caps in both (max 1
+reply per seat per round, max 2 reactive per round); the home-screen E2E
+(`--e2e-home`) to turn 2 in 9 s; the three pod fixtures driven at 'instant'.
 
-**What the prelude fixed.** It reviewed the six commits that had reached
-0.9.2 without an adversarial pass, and one open diagnosis:
+**The baselines for wave 6** are the captures the integrator took on the
+`chore: 0.10.0` tree: the seven scenarios' `.log` and `.dom.html` in the
+`<0.10.0 sha>-wave6-base` directory and the three coverage JSONs
+`<0.10.0 sha>-{presets,top,merged}.json`, both in the session's untracked
+working area (never a path in a tracked file). The DOM half is
+byte-stable across sessions except the footer's build-date text.
 
-- **The intermittent pod-drive failure is DIAGNOSED AND FIXED, and it was
-  not the seat model.** The practice actor was proposing an Aura on a host
-  it may not enchant and the validator was correctly refusing it; the actor
-  now asks `canTarget` before it proposes, and a refusal names the seat it
-  refused (`86b80f9`, `dab4b6b`). Three consecutive clean pod drives are the
-  evidence. **The gate is no longer a coin flip** — treat a future failure
-  as a real regression, not as noise, and delete the "NON-DETERMINISTIC"
-  warnings below and in `PROJECT_STATE` once a wave confirms it.
-- A hung table: a queue nobody was scheduled to run — every exit now arms
-  its own wake-up (`fa13085`).
-- The 4A tail (`4b29998`, `06233e4`): a blocker is found on your own board
-  or not at all, and the one prompt list is the only one.
-- The 4B tail (`842b8fd`, `a126d5e`): the departed-seat filter is reachable
-  by a multi-loser sweep, so it is a live fix rather than a latent one.
-- The 4C tail (`095b72a`, `ac1b630`): every shape that forgot the table
-  size, and a key holding `undefined`.
-- The 4D tail (`a376f8a`, `c97d9c0`): the stop you are sitting in is never
-  revoked by the count it caused, and "unlimited" is a value you can write.
-- The 3E tail (`93440fc`, `4e10454`): a refusal the log announces is a
-  refusal the state applies, and a refusal strips the stamp it refuses.
+**What the merge found.** One step came in with an unresolved verdict: 5B's
+`--chat-audit` asserted the §10.4 caps over `chatAudit.turns[t][seat]`, the
+count of EVERY line kind, so a compliant four-seat game failed on its
+greetings and play lines. Fixed in two driver commits (`4051782`,
+`6a1406f`): the caps are read from `kinds[t][seat].reply` and
+`reactive[t]`, the per-round table is printed, and the table cap is
+asserted only above two seats — `talkAllowance` switches it off at a duel
+(one reply each plus the once-per-turn taunt is the 0.2.2 game). Note for
+anyone reading the audit: a `turn` there is the engine's `turnNumber`, the
+ROUND, so the caps bind per round.
 
-**To finish wave 5, launch the three steps and SKIP the prelude.** The
-runner script takes an `args.prelude` array; pass `[]` and it logs that it
-is skipping and goes straight to the steps. Everything else it needs is
-unchanged: the step records are `python3 extract-steps.py <the plan> 5`, the
-log/DOM baseline is the `fixpass-0902-base` capture (NOT the
-`cb8145e-wave5-base` one, whose DOM half is stale — it predates the driver
-pinning the opponent persona), and the coverage baselines are the `cb8145e`
-JSONs. Re-measure the suite first: it is 4747 + 1 now, not the 4652 the
-0.9.2 sections quote. `git update-ref refs/remotes/origin/main HEAD` before
-launching anything that uses a worktree.
+**Carried into wave 6**, in the order a player would notice:
 
-**A process lesson worth keeping.** The verify-and-fix loop used to check,
-fix, check, fix, and then stop WITHOUT looking at the last fix — so every
-wave inherited the previous wave's unreviewed tail and spent its opening
-auditing it. Wave 3's prelude was 2 items, wave 4's was 2, wave 5's was 7.
-Both runners now verify after every fix and test for exhaustion only after
-a verify, so an "unresolved" verdict means reviewed-and-still-wrong rather
-than never-looked-at. **A wave launched from here should inherit nothing.**
+- **6A's budgets are unmeasured.** `window.__chuckle.perf` reports renders
+  per lane and `perf.commits`; the four-seat drive at GAME OVER showed
+  ~35 % of commits skipped per lane by the memo. The two render budgets
+  (a pass-priority commit under 16 ms with 100 permanents at 1512×900; a
+  round of four seats under 1 s of main-thread time) and the pacing budget
+  (a round of three AI turns not involving the human ≤ 30 s at 'brisk')
+  are 6A's to measure, with folded no-response passes (`foldPasses`) as the
+  road to `INSTANT_MS = 0`.
+- **A pod's upkeep/ETB trigger noise is still uncapped** (N7 below); the
+  knob has no owner.
+- **The scoop confirm** keys its pod wording on `liveSeats(...).length > 2`
+  rather than the seated table, so a four-seat pod worn down to two live
+  seats gets the duel's "concede to <persona>" text (5A verifier, cosmetic).
+- **The pass-order strip renders a departed seat as a greyed dot**
+  (`.pass-order-dot.is-out`, opacity 0.2) where §10.2 said one dot per LIVE
+  seat — accepted at the merge as not a lie; change it or document it.
+- **The DEV `load()` mid-AI-turn** raises one spurious digest toast (the
+  digest effect keys on `activePlayer` changing while the previous seat was
+  an AI). DEV-only; a resume mounts Tabletop fresh.
+- **`Cannot update a component (ToastHost) while rendering a different
+  component (Tabletop)`** is logged during driven games — on the prelude
+  too, so pre-existing; a standing setState-in-render worth a ticket.
+- **The two-seat HOME SCREEN is not pixel-identical**: the seats/presets
+  strip (`data-cm-pod-strip`, 44 px) is one additive root that moves the
+  two panels down 56 px. §10.5 mandates the control on the two-seat screen;
+  recorded as a design consequence, not a defect.
+- **The live-model pod** (§11.4 item 5, `--capture`, the call ceiling per
+  turn) is 6B's, untouched by wave 5.
+
+**Launching wave 6.** 6A then 6B, SEQUENTIAL (both touch Tabletop; 6B
+rewrites this file). The gates are the standing ones plus the drives; the
+deterministic log diff must stay EMPTY against the wave-6 baseline and the
+trace line count must equal the pass count in the four-seat drive (folding
+keeps the capture — §0.4 M25). `git update-ref refs/remotes/origin/main
+HEAD` before launching anything that uses a worktree. Re-measure the suite
+first.
 
 ---
 
@@ -83,10 +107,11 @@ npm test && npm run lint && npm run build
 
 **Baseline to beat:** merged **270**/310 cards (87.1%) · **471**/577 abilities
 (81.6%); presets **427**/553 cards · **766**/1015 abilities; top-1000
-**736**/1000 cards · **1319**/1781 abilities. Suite: **4652 + 1 expected
-fail, 291 files** on the tag tree, **4658 + 1** after the 0.9.2 fix pass
-below added six — but see the cache note below. Lint: 0 errors, 2 standing
-warnings (`Tabletop.jsx:843` and `:1560`). `npx vite build` clean. **Measured
+**736**/1000 cards · **1319**/1781 abilities. Suite: **4755 + 1 expected
+fail, 291 files** on the 0.10.0 tree (the wave-5 merge; 4747 + 1 on the
+prelude `8f8750e`, 4652 + 1 at the 0.9.2 tag) — but see the cache note
+below. Lint: 0 errors, 2 standing warnings (`Tabletop.jsx:1017` and
+`:1848` at 0.10.0; 875/1633 on the prelude, 843/1560 at 0.9.2). `npx vite build` clean. **Measured
 on the 0.9.2 tag tree `462dad1` by the tag-readiness pass, not recalled**, and
 all three coverage corpora diffed 0 regressions / 0 gains against the wave-4
 merge. The four driven gates on the same tree: all seven deterministic
@@ -99,8 +124,9 @@ leaving mid-game and 0 stalls. **Diff per card** with
 anything.
 
 > **The suite baseline assumes `.scryfall-cache/` is present.** It is
-> gitignored, like `deck-playtest.txt`, so on a clean checkout the number is
-> **4637 passed + 1 expected fail + 15 SKIPPED**, still 291 files. Every one
+> gitignored, like `deck-playtest.txt`, so on a clean checkout **15 of the
+> passes become SKIPPED** (4740 + 1 + 15 at 0.10.0; 4637 + 1 + 15 at 0.9.2),
+> still 291 files. Every one
 > of the 15 is `zg-compound-self-dies > ZG — real-cards.js matches live
 > Scryfall > <card> is verbatim`, which reads the cache at run time and skips
 > without it (`SCRYFALL_CACHE_ABSENT=1 npm test` forces that path
@@ -214,7 +240,9 @@ criterion), as did the DOM-driven three-seat E2E with a human in the chair.
 > two-player player plus a pod a developer can drive. Do not describe it to
 > the owner as "you can play a four-player game now".
 
-**What wave 5 must do FIRST, before it builds anything.**
+**What wave 5 must do FIRST, before it builds anything.** *(DONE — the
+prelude `8f8750e` verified the six commits and fixed what it found, and
+wave 5 itself has merged; kept as history.)*
 
 *(1) Adversarially verify six commits.* The verify/fix loop always leaves its
 LAST fix unverified — the fix lands, the verifier that would have caught it

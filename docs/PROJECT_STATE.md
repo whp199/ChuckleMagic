@@ -29,8 +29,8 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **4652 passed** + 1 expected-fail, 291 files in the main checkout (measured 2026-09-04 on the 0.9.2 tree `462dad1` by the tag-readiness pass, not recalled). On a fresh worktree it is **4637 passed + 1 expected-fail + 15 skipped**, the same 291 files and the same 4653 total (measured in the same session with `SCRYFALL_CACHE_ABSENT=1`): `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured, and check for the 15 skips before hunting a regression. History: 4358 + 1 / 275 at 0.9.1; 4041 + 1 / 267 at 0.9.0; 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
-| `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects, `Tabletop.jsx:843` and `:1560`; 0.8.0 added the seat effects, same reason; 0.9.1's 3A rewrite retired one) |
+| `npm test` | **4755 passed** + 1 expected-fail, 291 files in the main checkout (measured 2026-09-05 on the 0.10.0 tree — the wave-5 merge — by its integrator, not recalled; 4747 + 1 on the wave-5 prelude `8f8750e`, 4652 + 1 at the 0.9.2 tag `462dad1`). On a fresh worktree **15 of these skip** (4740 + 1 + 15 at 0.10.0; 4637 + 1 + 15 at 0.9.2), the same 291 files and the same total (measured in the same session with `SCRYFALL_CACHE_ABSENT=1`): `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured, and check for the 15 skips before hunting a regression. History: 4358 + 1 / 275 at 0.9.1; 4041 + 1 / 267 at 0.9.0; 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
+| `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects, `Tabletop.jsx:1017` and `:1848` at 0.10.0 — they were 843/1560 at 0.9.2 and 875/1633 on the wave-5 prelude; the lines move with the file, the count does not; 0.8.0 added the seat effects, same reason; 0.9.1's 3A rewrite retired one) |
 | `npm run build` | clean |
 | `coverage-report` (merged playtest decks) | **270/310 cards (87.1%) · 471/577 abilities (81.6%)** |
 | `coverage-report --presets` (the seven shipping decks) | **427/553 cards · 766/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 65/82, Mind Flayarrrs 56/82, Forces 59/83 |
@@ -2140,6 +2140,93 @@ top-1000 703 → 707 / 1251 → 1256 abilities.
 
 ---
 
+## 2as. 0.10.0 — "The Pod" — SHIPPED 2026-09-05 (v0.10.0)
+
+Record in `docs/milestones/pods-0100.md` (the whole series, waves 0–5).
+Seat-model wave 5 (the series plan's §13 tag after wave 5), steps 5A–5C:
+**the pod is a product.** **The home screen seats 2–4** (5B): a pod-size
+control, one seat card per chair in turn order — a persona picker that greys
+a persona already seated, a deck slot per seat, a starting-life input,
+remove and add, drag to reorder, "Roll for first" — the presets "Last
+table", "Precon pod", "Shuffle the table" and "Duel" (a preset asks before
+replacing a seat set up by hand — the commander pick included), the footer
+naming every commander, the resume banner (`Match in progress — turn 9,
+Liliana's turn, 3 seats left`); `onStart` emits the legacy fields plus the
+`pod` payload at three or four seats, the same payload the DEV-only
+`window.__chuckleSeatPod` builds — one builder. **The table draws every
+seat** (5A): a `SeatLane` per opponent across the top in turn order after
+you (a UI order, not APNAP), focus weights `1.6fr 1fr 1fr` (a pod of three
+`1.4fr 1fr`), 64px rails below a 1280px board column, a 44px rail for a
+seat that has left; `seatViewOf` behind every nameplate (the `hand N` chip,
+the priority ring — priority was invisible in the DOM until now — the
+commander-damage popover); `PodScoreboard` with the commander-damage MATRIX;
+the PhaseTracker's pass-order strip (CR 117.4 on screen) and the TABLE
+SPEED control (normal / brisk / instant) with HOLD — every fixed delay now
+comes from `services/pacing.js` through `delayFor` with `involvesHuman`
+decided per transition, so a pod's AI-to-AI transitions run 'brisk' by
+default; the end-of-AI-turn digest toast; the "new since your last
+priority" ring; the legal-target count per lane in crosshair mode; "target
+player" prompts answered on nameplates and scoreboard rows with keys 1–4;
+`TableTalkPanel` — ONE conversation with four voices, wired to
+`services/tableTalk.js`: every AI line heard by every seat, at most one
+responder per line, one unprompted reply per seat per round, a table cap of
+two reactive lines per round, a 6 s cooldown, the witness rule for taunts,
+greetings in turn order, one parting line on elimination, an address chip
+defaulting to `@Table`; the settings pop-out's "The table" block
+(`tableSpeed`, `endStepStopPolicy`, `opponentSpellCapPerTurn`,
+`responsePolicy`); `window.__chuckle.chatAudit` (DEV) with the driver's
+`--chat-audit` asserting the caps and printing the per-round table, and
+`--e2e-home` clicking the real controls once. **The documents** (5C): this
+file's §3 known-limits block, §4 rule 15, §6's four-seat recipe, the
+milestone record, `scenarios/README.md`, the README's feature line.
+
+**The two-player game is unchanged, and the gate says so exactly.** All
+seven deterministic scenario logs are byte-identical to the wave-5 prelude's
+captures; the seven DOM captures differ in exactly two hunks each, both
+additive and identical across the seven — the speed control's root
+(`<div data-cm-speed>` with three `data-cm-speed-option` buttons) and the
+footer's build-date text — no changed class, no reordered node, no wrapper.
+The two-seat HOME SCREEN gains one additive root (the seats/presets strip,
+`data-cm-pod-strip`) that moves the two panels down 56 px: §10.5 mandates
+the control on the two-seat screen, so a literal pixel identity was not
+attainable there and this is recorded as a design consequence, not a
+defect. Suite 4747 → **4755** + 1 expected fail, 291 files (measured on the
+merge); lint 0 errors, the 2 standing warnings (now `Tabletop.jsx:1017` and
+`:1848`); coverage 0 regressions / 0 gains on all three corpora; the
+seat-ternary allowlist 36 → **33** (Tabletop 23 → 20), capitalised 0. The
+two-AI drive GAME OVER in 30 s and 40 s (0 stalls, 0 refusals); the
+four-seat drive GAME OVER **twice** (90 s and 62 s), every §11.4 criterion,
+the chat audit under the caps in both (max 1 reply per seat per round, max
+2 reactive per round); the home-screen E2E to turn 2 in 9 s; the three pod
+fixtures driven at 'instant'.
+
+**What the merge fixed itself, and what it accepted.** 5B's `--chat-audit`
+asserted the caps over `turns[t][seat]` — the count of EVERY line kind — so
+a compliant game failed on its greetings and play lines; the driver now
+reads `kinds[t][seat].reply` and `reactive[t]`, and asserts the table cap
+only above two seats, where `talkAllowance` enforces it (a duel's one reply
+each plus its once-per-turn taunt is the 0.2.2 game). Accepted as declared:
+the pass-order strip renders a departed seat as a greyed dot (§10.2 said
+"one dot per live seat"); the home-screen flag is spelled `--e2e-home`
+(the plan's spelling matches the anonymity tripwire); a pod's taunt names
+the seat the event is about; `sandbox` rides `App` rather than `onStart`
+(inherited from 3F). **Carried to wave 6:** a pod's trigger noise is still
+uncapped (N7); the scoop confirm keys its wording on the LIVE count rather
+than the seated table; the DEV `load()` mid-AI-turn raises one spurious
+digest toast; a pre-existing `setState`-in-render warning from `ToastHost`
+during driven games (on the prelude too); 6A's perf and pacing budgets
+(`window.__chuckle.perf.commits` is there to measure against).
+
+### The rules this release adds
+
+- A pod of two IS today's screen: the two-player DOM is the pixel gate for every table step, and a wave's additive attributes are enumerated by name before they land.
+- The seated table, not the live count, decides what a pod is — the pacing default, the chat caps, the lane layout: a four-seat pod worn down to two live seats is still a pod.
+- One conversation: every AI line is heard by every seat, at most one seat answers a line, one unprompted reply per seat per round, two reactive lines per round table-wide, and a seat that has left says one parting line and nothing more. The caps are pod rules; a duel is exempt by the table's own hand.
+- The pod payload has one builder: the seat cards and the DEV entry share HomeScreen's state and its one deck-resolution path; Tabletop consumes `setupData.pod` and nothing else.
+- A driven gate asserts what the table promises, over the field that carries it — a cap over replies is read from the replies, never from a total.
+
+---
+
 ## 2ar. 0.9.2 — "Pods (practice)" — SHIPPED 2026-09-04 (v0.9.2)
 
 Record in `docs/milestones/every-seat-0902.md`. Seat-model wave 4 (the
@@ -2537,7 +2624,8 @@ Each of these was live in 0.2.2 and none had a failing test:
   A card that triggers at cleanup would need the real step.
 - **Interventions stay registry-driven.** "Unless that player pays" needs a choice
   UI, so Rhystic Study and friends remain hand-written entries.
-- **A POD IS NOT A PRODUCT YET (0.9.2). Two things, both plain.** *(a)* The
+- **A POD IS NOT A PRODUCT YET (0.9.2) — BOTH FIXED IN 0.10.0 (§2as; kept
+  as the record of what 0.9.2 was). Two things, both plain.** *(a)* The
   pod is seated only through `window.__chuckleSeatPod`, which is installed
   behind `if (!import.meta.env.DEV) return undefined;`
   (`src/components/HomeScreen.jsx`). There are no home-screen pod controls
@@ -2553,10 +2641,17 @@ Each of these was live in 0.2.2 and none had a failing test:
   attacker at `ai2` gives no per-creature feedback either; the banner's
   "→ &lt;persona&gt;, you" is the only confirmation. **Nothing about 0.9.2
   should be described to a player as "you can play a four-player game now".**
-  Both are wave 5's first job.
+  Both were wave 5's first job, and both shipped in 0.10.0: 5B's seat cards
+  (pod size 2 / 3 / 4, the presets, drag to reorder, roll for first) reach
+  a pod from the packaged build, and 5A draws a lane per opponent with the
+  scoreboard matrix, the pass-order strip and `AttackLines` anchored on every
+  seat.
 
 - **What else wave 4 left deliberately unfinished (0.9.2, the series plan's
-  §14.2).** *(a)* **One stop per opponent's turn, and no way to ask for
+  §14.2). Status at 0.10.0: (a), (b) and (c) SHIPPED in 5A — the settings
+  pop-out's "The table" block, every delay through `delayFor` with the shim
+  removed and the speed control on screen, `tableTalk.js` wired for every
+  seat with the chat audit under its caps; (d) and (e) stand.** *(a)* **One stop per opponent's turn, and no way to ask for
   more.** `opponentSpellCapPerTurn` defaults to `'auto'`, which is `Infinity`
   at two live seats and **1** above two (`capOf`, `src/engine/stops.js`), and
   `endStepStopPolicy` defaults to `'last'` — one empty-stack end-step wait
@@ -2915,8 +3010,10 @@ time to find.
       enumerated in the step record before it lands.
    10. **The pass round is the integer against the live count.**
        `passedInSuccession >= liveSeats.length` settles; a grant or a push
-       resets it; a seat leaving keeps it. No set of passed seats — 59
-       scenario specs carry the integer, and it is exact.
+       resets it; a seat leaving keeps it. No set of passed seats — the
+       scenario loader mints the integer for every spec (63 specs at 0.10.0,
+       two carry it literally), and it is exact (the plan's "59 specs" was
+       the count at its writing).
    11. **A two-player rule gated on seat count is gated on
        `seatsOf(state).length`, never on who sits where.** The first-turn
        draw skip (CR 103.8a), if it is ever added, keys on N=2 at game start;
@@ -2927,6 +3024,26 @@ time to find.
        pre-series numbers.
 
 ## 5. Roadmap
+
+**0.10.0 "The Pod" — SHIPPED 2026-09-05. Record in
+`docs/milestones/pods-0100.md`.** Seat-model wave 5, the product tag of the
+series: the home screen seats 2–4 (seat cards, presets, drag to reorder,
+roll for first), the table draws a lane per opponent with the scoreboard
+matrix, the pass-order strip, the table-speed control and the digest,
+"target player" prompts on the nameplates, and one conversation with four
+voices under the chat caps — §2as has the whole list and the gate numbers.
+**Goal 1 of §5a is SHIPPED.** The two-player game is unchanged: seven logs
+byte-identical, seven DOM captures differing only in the speed control's
+additive root and the build stamp. **Next: wave 6 → 0.10.1 "Table
+Manners"** — 6A (folded no-response passes that keep the capture, lanes off
+focus rendering less, the perf and pacing budgets measured under the
+four-AI driver: a pass-priority commit under 16 ms with 100 permanents, a
+round of three AI turns not involving the human under 30 s at 'brisk') then
+6B (the live-model four-seat drive with `--capture`, the LLM-call ceiling
+per turn, NEXT_SESSION and this file brought current, the version to
+0.10.1). Carried into it from the wave-5 merge: the uncapped trigger noise
+(N7), the scoop confirm keyed on the live count, the DEV `load()` digest
+toast, the standing `ToastHost` setState-in-render warning.
 
 **0.9.2 "Pods (practice)" — SHIPPED 2026-09-04. Record in
 `docs/milestones/every-seat-0902.md`.** Seat-model wave 4: the four-seat
@@ -4054,11 +4171,20 @@ wave 4 and the goal, and neither is subtle:
   There are no home-screen pod controls, so in the packaged AppImage the
   four-seat game is unreachable and nothing on screen says why.
 
-Both are wave 5's first job (0.10.0 "The Pod": the home screen's seat cards,
+Both were wave 5's first job (0.10.0 "The Pod": the home screen's seat cards,
 three lanes and the scoreboard matrix), together with the pacing control,
 the table-talk panel and an LLM in every AI seat. Until then the honest
-sentence is: **the pod is a developer's game, and the shipped product is
+sentence was: **the pod is a developer's game, and the shipped product is
 still one human against one AI.**
+
+**Status (2026-09-05): GOAL 1 SHIPPED in 0.10.0 "The Pod"** (§2as; record
+`docs/milestones/pods-0100.md`). The packaged build's home screen seats two,
+three or four; the table draws every opponent's lane, the scoreboard
+matrix and the pass-order strip; every AI seat talks, attacks, blocks and
+leaves on screen; a human plays a four-seat pod against three personas.
+Wave 6 (0.10.1 "Table Manners") hardens it — performance under four seats,
+the pacing budget, the live-model cost ceiling — and the goal's remaining
+limits are §3's pod block, every one deliberate and written down.
 
 **2. An AI in the human seat — AI-vs-AI games. SHIPPED in 0.8.0 (S1–S4).**
 The home screen's "Let an AI play my seat" starts a two-AI match; a headless
@@ -4171,14 +4297,14 @@ tell the two apart:
   matches the shell that runs it); the ban is set in bold.
 - **Item 2** — `9222` became `<C>`; `--no-first-run --disable-gpu
   about:blank` added (the line `scripts/lib/cdp.mjs` puts in its error when
-  no Chrome answers on the port).
+  no Chrome answers on the port); Chrome's profile directory is "a fresh
+  temporary directory" rather than the plan's phrase for the session's
+  untracked working area — that word is one of the anonymity tripwire's
+  own patterns (below) and a tracked document must never match it (the
+  integrator moved this line here from Item 3, where 5C had filed it).
 - **Item 3** — the `APP_URL=… CDP_PORT=<C>` prefix added (the driver reads
   both, defaulting to 5173 and 9222); the human chair's persona is `nissa`
-  (the plan's `vraska` is not a persona); Chrome's profile directory is "a
-  fresh temporary directory" rather than the plan's phrase for the
-  session's untracked working area — that word is one of the anonymity
-  tripwire's own patterns (below) and a tracked document must never match
-  it; "the DEV-only entry of §10.5" became "the DEV-only entry
+  (the plan's `vraska` is not a persona); "the DEV-only entry of §10.5" became "the DEV-only entry
   `HomeScreen.jsx` installs"; the sentence on 5B's home-screen E2E flag is
   added (the plan's name for it would match the same tripwire); inside the
   quoted `__chuckleSeatPod` call and the poll list only whitespace and
