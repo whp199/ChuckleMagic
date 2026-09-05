@@ -346,3 +346,33 @@ describe('0.9.2 fix pass — the validator refusal names the acting seat, and th
     expect(known.test('[Validator] Rejected AI2 action: CAST_SPELL: "Pacifism" can\'t enchant "Serra Angel".')).toBe(false);
   });
 });
+
+// 5A fix round 1 (verifier 1, problems 2–4) — a pod's conversation keys on
+// the table AS SEATED, a departed seat never speaks, and the greeting audit
+// is reset and deduped. The step adds no behaviour tests by design (its
+// gates are the drivers); these pin the three lines the fix rests on so a
+// later edit cannot quietly put the live count back.
+describe('5A fix round 1 — a pod stays a pod in the table talk', () => {
+  const code = SRC.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  it('every pod-only talk rule asks isPodTable (seated count) — no talk site keys on the live count', () => {
+    expect(code).toMatch(/const isPodTable = \(st\) => !!st && seatsOf\(st\)\.length > 2;/);
+    for (const fn of ['const replyAcrossTable = ', 'const handleChatSend = ', 'const maybeTaunt = ']) {
+      const body = between(fn, '\n  };\n');
+      expect(body, fn).toContain('isPodTable(st)');
+      expect(body, fn).not.toMatch(/liveSeats\(st\)\.length > 2/);
+    }
+    // `talkAllowance` decides on the seated size everywhere it is asked.
+    const calls = code.match(/talkAllowance\(talkRecordRef\.current, \{[^}]*\}\)/g) || [];
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const call of calls) expect(call).toContain('liveSeats: talkTableSize(st)');
+  });
+  it('maybeTaunt refuses a speaker that has left the game, whichever branch chose it', () => {
+    const body = between('const maybeTaunt = ', '\n  };\n');
+    expect(body).toContain('if (!speakerSeat || !st || isEliminated(st, speakerSeat)) return;');
+  });
+  it('a pod greeting resets the audit in place and records a seat once', () => {
+    const body = between('if (setupData.pod) {', '} else {');
+    expect(body).toContain('Object.assign(chatAuditRef.current, emptyChatAudit());');
+    expect(body).toContain("if (audit.chain.some(e => e.kind === 'greeting' && e.seat === seat)) return;");
+  });
+});

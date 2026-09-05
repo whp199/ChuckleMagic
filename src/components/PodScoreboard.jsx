@@ -104,7 +104,9 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
             data-cm-score-row={row.id}
             role={choosable ? 'button' : undefined}
             onClick={choosable ? () => prompt.onPick(row.id) : undefined}
-            title={choosable ? `Choose ${row.label}${hotkey ? ` (key ${hotkey})` : ''}` : (out ? `Out — turn ${row.eliminated.turn ?? '?'}` : undefined)}
+            title={choosable
+              ? `Choose ${row.label}${hotkey ? ` (key ${hotkey})` : ''}`
+              : (out ? `Out${row.eliminated.turn != null ? ` — turn ${row.eliminated.turn}` : ''}${row.eliminated.label ? ` · ${row.eliminated.label}` : ''}` : undefined)}
             style={{
               display: 'flex', alignItems: 'center', gap: '8px',
               padding: '3px 6px', borderRadius: '8px',

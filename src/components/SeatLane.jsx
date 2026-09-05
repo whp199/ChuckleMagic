@@ -75,13 +75,17 @@ import { labelFor } from '../engine/seats';
 
 // Tiny top-card preview for graveyard/exile piles; falls back to a name label
 // when the card has no image (tokens, offline-database cards).
-function ZonePreview({ card, filter }) {
+// 5A (§10.6 item 5) — `lazy` puts `loading="lazy"` on the art; only the pod
+// layouts pass it (a rail's thumbnail row, a lane's piles), so the two-seat
+// column layout's DOM keeps the attribute-less <img> it always had.
+function ZonePreview({ card, filter, lazy = false }) {
   if (card?.imageUrl) {
     return (
       <img
         src={card.imageUrl}
         style={{ width: '100%', height: '100%', objectFit: 'fill', filter }}
         alt={card.name || 'card'}
+        {...(lazy ? { loading: 'lazy' } : {})}
       />
     );
   }
@@ -389,7 +393,10 @@ function SeatLane({
 
   // "Browse your graveyard" / "Browse AI graveyard" — the label is the seat's
   // log label, so a third seat reads `Browse AI2 graveyard` without an edit.
-  const zoneOwner = mine ? 'your' : labelFor(seatId);
+  // 5A (fix round 1, problem 8) — a POD lane names the persona instead
+  // (`Browse Liliana's grave`), as the zone browser's picker does; the
+  // two-seat column layout keeps the log label it always had.
+  const zoneOwner = mine ? 'your' : (podLane && persona?.short ? `${persona.short}'s` : labelFor(seatId));
 
   // ── 5A — the pod layouts (never at a two-seat table) ─────────────────────
   const accent = persona?.accent || '#c084fc';
@@ -467,7 +474,10 @@ function SeatLane({
         {targetCount !== null && (
           <span data-cm-target-count={targetCount} style={{ fontSize: '0.5rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : '#475569', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '0 5px' }}>{targetCount} tgt</span>
         )}
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', width: '100%' }}>
+        {/* §10.6 item 5 — a scroll container that skips the layout and paint
+            of what is scrolled out of view (`content-visibility: auto`), and
+            thumbnails that load lazily. */}
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', width: '100%', contentVisibility: 'auto' }}>
           {cards.map(card => (
             <div
               key={card.instanceId}
@@ -486,7 +496,7 @@ function SeatLane({
                 cursor: (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default'
               }}
             >
-              <ZonePreview card={card} filter={card.tapped ? 'brightness(0.65)' : undefined} />
+              <ZonePreview card={card} filter={card.tapped ? 'brightness(0.65)' : undefined} lazy />
             </div>
           ))}
         </div>
@@ -580,13 +590,13 @@ function SeatLane({
             {pile('Library', library.length, undefined, <div className="card-back" style={{ width: '100%', height: '100%' }} />)}
             {pile('Cmd', undefined, undefined,
               commandZone.inZone && commandZone.commander
-                ? <ZonePreview card={commandZone.commander} />
+                ? <ZonePreview card={commandZone.commander} lazy />
                 : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155', fontSize: '0.42rem', fontWeight: 700 }}>—</div>,
               commandZone.inZone && commandZone.commander ? {} : { border: '1px dashed rgba(255,255,255,0.08)' })}
             {pile('Grave', graveyard.length, () => handlers.openZoneBrowser(seatId, 'graveyard'),
-              graveyard.length > 0 ? <ZonePreview card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" /> : null)}
+              graveyard.length > 0 ? <ZonePreview card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" lazy /> : null)}
             {pile('Exile', exile.length, () => handlers.openZoneBrowser(seatId, 'exile'),
-              exile.length > 0 ? <ZonePreview card={exile[exile.length - 1]} filter="sepia(0.4) saturate(1.2)" /> : null,
+              exile.length > 0 ? <ZonePreview card={exile[exile.length - 1]} filter="sepia(0.4) saturate(1.2)" lazy /> : null,
               { border: '1px solid rgba(244, 63, 94, 0.35)' })}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginLeft: 'auto', alignItems: 'flex-end' }}>
@@ -622,8 +632,12 @@ function SeatLane({
           </div>
         )}
 
-        {/* BATTLEFIELD lane */}
-        <div style={{ flex: 1, minHeight: 0, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', background: theme.laneGlow, position: 'relative', zIndex: 1 }}>
+        {/* BATTLEFIELD lane — §10.6 item 5: `content-visibility: auto` on
+            the scroll container (what is scrolled out of view is neither
+            laid out nor painted); the CardWidgets' art is already
+            `loading="lazy"` and their action menus already wait for a hover
+            (CardWidget.jsx: `canInteract && showMenu && showActionsMenu`). */}
+        <div style={{ flex: 1, minHeight: 0, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', background: theme.laneGlow, position: 'relative', zIndex: 1, contentVisibility: 'auto' }}>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'flex-start', minHeight: '60px' }}>
             {renderRow(false)}
           </div>

@@ -143,7 +143,12 @@ const transitionInvolvesHuman = (state) => {
   if (!human) return false;
   if (state.activePlayer === human || state.priorityPlayer === human) return true;
   if (attackersAimedAt(state, human).length > 0) return true;
-  const top = (state.stack || [])[state.stack.length - 1];
+  // Fix round 1 (verifier 2, problem 20a) — the fallback guards BOTH reads:
+  // `(state.stack || [])[state.stack.length - 1]` threw on a state with no
+  // `stack` (unreachable from `initializeGame`/`loadScenario`, which always
+  // write `stack: []`, but an effect that throws is an ErrorBoundary).
+  const stack = state.stack || [];
+  const top = stack[stack.length - 1];
   if (top && (top.targetSide === human || top.targetPlayer === human)) return true;
   if (top && top.targetCardId && (state[zoneKey(human, 'Battlefield')] || []).some(c => c.instanceId === top.targetCardId)) return true;
   try { return canRespond(state, human); } catch { return true; }
@@ -209,8 +214,11 @@ const GHOST_ZONE_CHROME = {
 // SeatLane.jsx says what each one does; the assignment just before the JSX
 // says which handler answers to which name.
 const LANE_HANDLER_NAMES = [
-  // 5A — the pod lanes' focus: hover previews, click focuses, the pin pins.
-  'focusSeat', 'pinSeat', 'hoverSeat',
+  // 5A — the pod lanes' focus: hover previews, click focuses, the pin pins;
+  // and the "choose a player" answer the keyboard effect reaches through
+  // the ref (fix round 1, problem 20b: every name the assignment carries is
+  // in this list, so the bag and the ref never disagree).
+  'focusSeat', 'pinSeat', 'hoverSeat', 'choosePlayer',
   'hover', 'targetSelected', 'blockTargetSelected', 'battlefieldCardAction',
   'tapToggle', 'addCounter', 'removeCounter', 'moveToZone', 'activateAbility',
   'beginCardDrag', 'setFannedHost', 'setFannedStack', 'openZoneBrowser',
@@ -1608,14 +1616,27 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // Each line is posted once even under StrictMode's double mount:
           // the first replaces, the rest append only if absent, and the
           // timers are cleared by the cleanup below.
+          //
+          // Fix round 1 (verifier 1, problem 3) — and the AUDIT is reset
+          // and deduped the same way. It used to be appended to
+          // unconditionally while `setChatHistory` deduped, so StrictMode's
+          // second run recorded every greeting twice (eight entries for four
+          // seats, `turns['1']` reading 5/6/5/5) and any cap assertion built
+          // on turn 1 was wrong. A new table is a new audit — reset IN PLACE
+          // (`window.__chuckle.chatAudit` is the same object) — and a
+          // greeting already in the chain is not recorded again.
           const order = seatsOf(initial).filter(seat => seatIsAi(initial, seat));
           const gap = pacedDelay('chatReply', { speed: tableSpeedRef.current, involvesHuman: true, liveSeats: order.length });
+          Object.assign(chatAuditRef.current, emptyChatAudit());
           const post = (seat) => {
             const p = getOpponent(seatPersonaId(initial, seat) || setupData.opponentId);
             const entry = { seat, role: chatRoleOf(seat), speaker: p.short, to: null, turn: 1, kind: 'greeting', text: p.greeting };
             setChatHistory(prev => (prev.some(m => m.kind === 'greeting' && m.seat === seat) ? prev : [...prev, entry]));
             const audit = chatAuditRef.current;
+            if (audit.chain.some(e => e.kind === 'greeting' && e.seat === seat)) return;
             audit.turns['1'] = { ...(audit.turns['1'] || {}), [seat]: ((audit.turns['1'] || {})[seat] || 0) + 1 };
+            const kinds = audit.kinds['1'] = audit.kinds['1'] || {};
+            kinds[seat] = { ...(kinds[seat] || {}), greeting: ((kinds[seat] || {}).greeting || 0) + 1 };
             audit.chain.push({ turn: 1, seat, kind: 'greeting', to: null, text: p.greeting.slice(0, 120), at: Date.now() });
           };
           setChatHistory([]);
@@ -2093,7 +2114,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   useEffect(() => {
     if (!gameState || gameState.mulliganPhase) return;
     const seats = seatsOf(gameState);
-    const pod = liveSeats(gameState).length > 2;
+    const pod = seats.length > 2;   // the table as seated — a pod stays a pod (see `isPodTable`)
     const isCreatureCard = (c) => (c.typeLine || '').toLowerCase().includes('creature');
     const creaturesBySeat = Object.fromEntries(seats.map(s => [s, (gameState[zoneKey(s, 'Battlefield')] || []).filter(isCreatureCard).length]));
     const creatures = allOf(gameState, 'Battlefield').filter(isCreatureCard).length;
@@ -3894,6 +3915,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // a table, not a transcript. Every line is recorded in the dev audit
   // (`window.__chuckle.chatAudit`) by turn, seat and kind.
   const chatTurn = (st) => st?.turnNumber ?? 0;
+  // Fix round 1 (verifier 1, problems 2 and 4) — A POD STAYS A POD. Every
+  // pod-only rule in this conversation — the witness rule, the resolver for a
+  // human's `@Table`, the typing delay, `talkAllowance`'s table cap and
+  // cooldown — keys on the table AS SEATED (`seatsOf`), never on the live
+  // count. The 0.8.0 duel these rules are switched off for is a game SEATED
+  // with two (§13.3 rule 11: a two-player rule gates on `seatsOf(state)
+  // .length`, never on who sits where), so nothing two-player moves; and a
+  // four-seat table that has shrunk to two live seats keeps the caps the
+  // driver's `--chat-audit` (5B) asserts over the WHOLE game. Keying on the
+  // live count did two wrong things at once: the caps switched off mid-game
+  // (reactive lines 192 ms apart after the second departure) and the
+  // two-seat branch of `maybeTaunt` hard-coded the `ai` seat as the speaker
+  // — in a shrunken pod a corpse that had already said its parting line.
+  const isPodTable = (st) => !!st && seatsOf(st).length > 2;
+  // The size `talkAllowance` decides on: the table as seated. Its option is
+  // named for the live count because at a table that never shrinks the two
+  // are the same number; here the seated count is what keeps a pod's caps
+  // binding after a departure (above), and a duel's exemption is unchanged.
+  const talkTableSize = (st) => seatsOf(st).length;
   const tableTalkSeats = (st) => seatsOf(st).map(seat => ({ seat, short: seatShortOf(st, seat) }));
   const isMutedSeat = (seat) => mutedSeatsRef.current.includes(seat);
   const canSpeak = (st, seat) => !!st && seatIsAi(st, seat) && !isEliminated(st, seat) && tauntsEnabledRef.current && !isMutedSeat(seat);
@@ -3996,9 +4036,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!st || !canSpeak(st, seat)) return;
     const turn = chatTurn(st);
     if (lastTableTalkTurnRef.current[seat] === turn) return;
-    const pod = liveSeats(st).length > 2;
+    const pod = isPodTable(st);
     const now = Date.now();
-    const allowance = talkAllowance(talkRecordRef.current, { turn, now, liveSeats: liveSeats(st).length });
+    const allowance = talkAllowance(talkRecordRef.current, { turn, now, liveSeats: talkTableSize(st) });
     if (!allowance.ok) { noteRefused(seat, allowance.reason); return; }
     lastTableTalkTurnRef.current[seat] = turn;
     talkRecordRef.current = noteTalkLine(talkRecordRef.current, { turn, now });
@@ -4044,7 +4084,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const userMsg = { seat: 'player', role: 'player', to, turn: chatTurn(st), kind: 'human', text };
     setChatHistory(prev => [...prev, userMsg]);
     noteAudit('player', 'human', { to, text });
-    const pod = !!st && liveSeats(st).length > 2;
+    const pod = isPodTable(st);
     const addressed = to && seatIsAi(st, to) && !isEliminated(st, to) ? to : null;
     const target = !pod
       ? 'ai'
@@ -4091,7 +4131,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const st = gameStateRef.current || gameState;
     const turn = st?.turnNumber ?? 0;
     if (lastTauntTurnRef.current === turn) return;
-    const pod = !!st && liveSeats(st).length > 2;
+    const pod = isPodTable(st);
     const speakerSeat = pod
       ? witnessFor(eventKind, {
         ...facts,
@@ -4099,10 +4139,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         eliminated: seatsOf(st).filter(s => isEliminated(st, s))
       })
       : 'ai';
-    if (!speakerSeat) return;
+    // A seat that has left the game never speaks again (§10.4 item 5). The
+    // witness rule prunes departed voices and a seated-two table ends on a
+    // loss, so this guard sits where the SPEAKER is chosen rather than in
+    // the branch that chose it — it was the missing check that let a dead
+    // seat taunt twice after its parting line (fix round 1, problem 2).
+    if (!speakerSeat || !st || isEliminated(st, speakerSeat)) return;
     if (pod) {
       const now = Date.now();
-      const allowance = talkAllowance(talkRecordRef.current, { turn, now, liveSeats: liveSeats(st).length });
+      const allowance = talkAllowance(talkRecordRef.current, { turn, now, liveSeats: talkTableSize(st) });
       if (!allowance.ok) { noteRefused(speakerSeat, allowance.reason); return; }
       talkRecordRef.current = noteTalkLine(talkRecordRef.current, { turn, now });
     }
@@ -8590,7 +8635,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (liveTop.includes(activePlayer)) return activePlayer;
     if (activePlayer === 'player' && normalizeStep(currentPhase) === 'declareAttackers' && attackDefault?.defender && liveTop.includes(attackDefault.defender)) return attackDefault.defender;
     if (combatWindow.pendingSeat && liveTop.includes(combatWindow.pendingSeat)) return combatWindow.pendingSeat;
-    const top = (gameState.stack || [])[gameState.stack.length - 1];
+    const stack = gameState.stack || [];
+    const top = stack[stack.length - 1];
     if (top && liveTop.includes(top.controller)) return top.controller;
     if (playerPrompt && (playerPrompt.among || []).filter(seat => liveTop.includes(seat)).length === 1) return playerPrompt.among.find(seat => liveTop.includes(seat));
     return null;
@@ -8636,6 +8682,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return legal.filter(c => field.some(f => f.instanceId === (c.instanceId || c))).length;
     } catch { return null; }
   };
+  // The GAME turn a seat left on, for a person to read (fix round 1, problem
+  // 7): the record's `turn` is the positional `turnOrdinal` — round × N + the
+  // active seat's index (phases.js), N the seats as seated, departed ones
+  // keeping their index — so the round is its integer part: ordinal 34 at a
+  // four-seat table is turn 8, which is what the PhaseTracker showed then.
+  const eliminatedTurnOf = (rec) => (rec && Number.isFinite(rec.turn)
+    ? Math.floor(rec.turn / Math.max(1, seatsOf(gameState).length))
+    : null);
   const eliminatedLabelOf = (seatId) => {
     const rec = seatOf(gameState, seatId).eliminated;
     if (!rec) return null;
@@ -8643,8 +8697,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const owner = rec.by ? ownerOfCommanderId(rec.by) : null;
       return owner ? `${seatShortIn(gameState, owner)}'s commander` : 'commander damage';
     }
+    if (rec.reason === 'life') return '0 life';
+    if (rec.reason === 'effect') return 'an effect';
     return rec.reason === 'decking' ? 'decked' : rec.reason === 'concede' ? 'conceded' : rec.reason || null;
   };
+  const eliminatedViewOf = (seatId, rec) => (rec
+    ? { turn: eliminatedTurnOf(rec), reason: rec.reason, label: eliminatedLabelOf(seatId) }
+    : null);
   // Every prop one opponent lane takes (the `ai` lane at two seats is spelled
   // out in the JSX below, exactly as it was, so the N=2 DOM is untouched).
   const laneProps = (seatId) => {
@@ -8684,7 +8743,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       hasPriority: view.hasPriority,
       stackCount: view.stackCount,
       targetCount: targetCountOf(seatId),
-      eliminated: view.eliminated ? { turn: view.eliminated.turn, reason: view.eliminated.reason, label: eliminatedLabelOf(seatId) } : null,
+      eliminated: eliminatedViewOf(seatId, view.eliminated),
       newSince: humanPriorityOrdinalRef.current,
       cmdRows: view.cmdRows,
       prompt: promptFor(seatId),
@@ -8726,7 +8785,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         id: seat,
         label: v.isMine ? (playerPersona ? `${playerPersona.short} · your seat` : 'You') : v.short,
         color: v.accent, life: v.life, active: activePlayer === seat, hasPriority: v.hasPriority,
-        eliminated: v.eliminated, isMine: v.isMine,
+        eliminated: eliminatedViewOf(seat, v.eliminated), isMine: v.isMine,
         curses: fieldsOfOthers(seat).filter(c => c.attachedToPlayer === seat)
       };
     })
@@ -10280,7 +10339,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               color: '#fde68a', fontSize: '0.78rem', fontWeight: 800, pointerEvents: 'none'
             }}
           >
-            <span>&ldquo;{playerPrompt.sourceCardName || 'Choose a player'}&rdquo; — {playerPrompt.prompt || 'choose a player'}</span>
+            {/* The request's `prompt` already carries the quoted card name
+                (`"Curse of Opulence" — choose the player it enchants`), so it
+                is shown as written; the name is added only when there is no
+                prompt text (fix round 1, problem 8). */}
+            <span>{playerPrompt.prompt || `“${playerPrompt.sourceCardName || 'Choose a player'}” — choose a player`}</span>
             <span style={{ color: '#a16207', fontWeight: 700, fontSize: '0.66rem' }}>
               click a nameplate or a scoreboard row · keys {(playerPrompt.among || []).map(seat => promptHotkeys[seat]).join(' / ')}
             </span>
