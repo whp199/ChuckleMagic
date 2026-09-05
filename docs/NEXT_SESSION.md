@@ -1,9 +1,72 @@
 # Next session — start here
 
-**Written 2026-09-04 at v0.9.2 "Pods (practice)".**
+**Written 2026-09-04 at v0.9.2 "Pods (practice)", and amended the same day
+when wave 5 was STOPPED after its prelude.**
 
 This is a handoff, not a roadmap. `docs/PROJECT_STATE.md` is the standing
 snapshot and §5 the roadmap. Delete or rewrite this at the next release.
+
+---
+
+## 0aa. START HERE: wave 5 is HALF DONE — its prelude landed, its three steps did not
+
+The owner asked to stop after the prelude. **Fourteen fix commits are on
+this branch above the v0.9.2 tag and every gate is green**; the three steps
+that build the table for four (5A the lanes, 5B the home screen, 5C the
+documents) were never started. Nothing is half-merged, no branch is
+orphaned, and no worktree survives.
+
+**Measured on this tree, not recalled** — suite **4747 passed + 1 expected
+fail** (from 4652 at the tag); lint 0 errors and the 2 standing
+`exhaustive-deps` warnings; `vite build` clean; the seven deterministic
+scenario logs **byte-identical**; coverage **0 regressions and 0 gains** on
+all three corpora (presets 427/553 · 766/1015, top-1000 736/1000 ·
+1319/1781, merged 270/310 · 471/577); the two-AI drive GAME OVER in 30 s;
+**the four-seat pod drive passed THREE times out of three** (84 s, 98 s,
+85 s, every criterion, zero validator refusals).
+
+**What the prelude fixed.** It reviewed the six commits that had reached
+0.9.2 without an adversarial pass, and one open diagnosis:
+
+- **The intermittent pod-drive failure is DIAGNOSED AND FIXED, and it was
+  not the seat model.** The practice actor was proposing an Aura on a host
+  it may not enchant and the validator was correctly refusing it; the actor
+  now asks `canTarget` before it proposes, and a refusal names the seat it
+  refused (`86b80f9`, `dab4b6b`). Three consecutive clean pod drives are the
+  evidence. **The gate is no longer a coin flip** — treat a future failure
+  as a real regression, not as noise, and delete the "NON-DETERMINISTIC"
+  warnings below and in `PROJECT_STATE` once a wave confirms it.
+- A hung table: a queue nobody was scheduled to run — every exit now arms
+  its own wake-up (`fa13085`).
+- The 4A tail (`4b29998`, `06233e4`): a blocker is found on your own board
+  or not at all, and the one prompt list is the only one.
+- The 4B tail (`842b8fd`, `a126d5e`): the departed-seat filter is reachable
+  by a multi-loser sweep, so it is a live fix rather than a latent one.
+- The 4C tail (`095b72a`, `ac1b630`): every shape that forgot the table
+  size, and a key holding `undefined`.
+- The 4D tail (`a376f8a`, `c97d9c0`): the stop you are sitting in is never
+  revoked by the count it caused, and "unlimited" is a value you can write.
+- The 3E tail (`93440fc`, `4e10454`): a refusal the log announces is a
+  refusal the state applies, and a refusal strips the stamp it refuses.
+
+**To finish wave 5, launch the three steps and SKIP the prelude.** The
+runner script takes an `args.prelude` array; pass `[]` and it logs that it
+is skipping and goes straight to the steps. Everything else it needs is
+unchanged: the step records are `python3 extract-steps.py <the plan> 5`, the
+log/DOM baseline is the `fixpass-0902-base` capture (NOT the
+`cb8145e-wave5-base` one, whose DOM half is stale — it predates the driver
+pinning the opponent persona), and the coverage baselines are the `cb8145e`
+JSONs. Re-measure the suite first: it is 4747 + 1 now, not the 4652 the
+0.9.2 sections quote. `git update-ref refs/remotes/origin/main HEAD` before
+launching anything that uses a worktree.
+
+**A process lesson worth keeping.** The verify-and-fix loop used to check,
+fix, check, fix, and then stop WITHOUT looking at the last fix — so every
+wave inherited the previous wave's unreviewed tail and spent its opening
+auditing it. Wave 3's prelude was 2 items, wave 4's was 2, wave 5's was 7.
+Both runners now verify after every fix and test for exhaustion only after
+a verify, so an "unresolved" verdict means reviewed-and-still-wrong rather
+than never-looked-at. **A wave launched from here should inherit nothing.**
 
 ---
 
