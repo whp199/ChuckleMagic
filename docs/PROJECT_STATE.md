@@ -3130,7 +3130,7 @@ Each of these was live in 0.2.2 and none had a failing test:
       884 armed lines; the release gate's two hooked pods, drives
       `2026-09-05T16-08-36Z` and `2026-09-05T16-09-39Z`, 1038 and 867)
       by scratch scripts; no driver or test asserts it. Teach
-      `drive-aivai.mjs --capture` to (a dozen lines over `latest.json`)
+      `drive-aivai.mjs --capture` to assert it (a dozen lines over `latest.json`)
       so the next fold change cannot break it silently.
   37. **A model failure in a pod blames the wrong seat.** The AI-offline
       chip is pinned to seat `ai` (`Tabletop.jsx`: `offline: seatId ===
@@ -3153,7 +3153,7 @@ Each of these was live in 0.2.2 and none had a failing test:
       complete rounds 3–7 summed to 124–204 s of model time).
   39. **Cost in the provider's terms is unmeasured.** `ai-response`
       entries carry no token usage; the one live game sent ~14–18 requests
-      of ~21k characters per round (≈1.76 M prompt characters across
+      per round, the actor's ~21k characters each (≈1.76 M prompt characters across
       rounds 2–8). Record `usage` from the OpenRouter response in the
       capture, then price a round. And a live drive's key persists in the
       page's localStorage under the drive's `--user-data-dir` until that

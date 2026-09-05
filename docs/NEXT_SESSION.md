@@ -145,8 +145,8 @@ one, and the deterministic logs are byte-identical.
   game's complete rounds). A cancel on the thinking seat, or a shorter
   timeout in a pod, is the first thing a human will ask for.
 - **Cost in the provider's terms is unmeasured** (item 39): `ai-response`
-  entries carry no token usage; the one game sent ~14–18 requests of ~21k
-  characters per round. Record `usage` from the response in the capture,
+  entries carry no token usage; the one game sent ~14–18 requests per round, the actor's
+  ~21k characters each. Record `usage` from the response in the capture,
   then price a round. And the drive's key lives in the throwaway Chrome
   profile until it is deleted — the recipe says so now.
 - **The response windows never see the model** (item 15): under
