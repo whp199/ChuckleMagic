@@ -57,7 +57,10 @@
 // last 400 lines, `caps` the numbers the table enforces) is read and the
 // plan's §10.4 caps asserted OVER THE KINDS THEY GOVERN:
 //   - at most ONE unprompted reply per seat per turn (`kinds[t][seat].reply`)
-//   - at most TWO reactive lines per turn table-wide (`reactive[t]`)
+//   - at most TWO reactive lines per turn table-wide (`reactive[t]`) — a POD
+//     rule: the table switches it off at two live seats (a duel's one reply
+//     each plus its once-per-turn taunt is the 0.2.2 game), so at two seats
+//     the row is reported, not asserted
 //   - no seat answers itself; no line from a seat not at the table
 // Never over `turns`: it counts the acting seat's own play lines and the
 // greetings, which a compliant game exceeds on turn 1 (the wave-5
@@ -303,11 +306,17 @@ const auditChat = (audit, order) => {
     const refusedHere = refused.filter(e => String(e.turn) === t).length;
     table.push(`T${t}: reactive ${r}/${tableCap}${refusedHere ? ` (${refusedHere} refused)` : ''} · ${cells.join(' · ')}`);
   });
+  // The table cap is a POD rule: `talkAllowance` switches it off at two live
+  // seats (services/tableTalk.js — the only reactive lines there are the one
+  // other seat's single reply and the once-per-turn taunt, a two-player game
+  // that has talked since 0.2.2), so at a duel the row is reported, never
+  // asserted; the per-seat reply cap binds at every size.
+  const duel = Array.isArray(order) && order.length <= 2;
   const selfReplies = chain.filter(e => { const f = seatOf(e, ['seat', 'from', 'speaker']); const to = seatOf(e, ['to', 'addressee', 'target']); return f && to && f === to; });
   const strangers = order ? chain.filter(e => { const f = seatOf(e, ['seat', 'from', 'speaker']); return f && !order.includes(f); }) : [];
   rows.push(['chat audit exposed (window.__chuckle.chatAudit)', true, `${turns.length} turn(s), chain of ${chain.length}, ${refused.length} refused, caps read from ${source}`]);
   rows.push([`at most ${seatCap} unprompted reply per seat per turn`, overSeat.length === 0, overSeat.length ? overSeat.slice(0, 4).join('; ') : `max ${maxSeat}`]);
-  rows.push([`at most ${tableCap} reactive lines per turn table-wide`, overTurn.length === 0, overTurn.length ? overTurn.slice(0, 4).join('; ') : `max ${maxTurn}`]);
+  rows.push([`at most ${tableCap} reactive lines per turn table-wide${duel ? ' (a pod rule — reported, not asserted, at two seats)' : ''}`, duel || overTurn.length === 0, overTurn.length ? overTurn.slice(0, 4).join('; ') : `max ${maxTurn}`]);
   rows.push(['no seat answers itself', selfReplies.length === 0, selfReplies.length ? `${selfReplies.length} self-replies` : (chain.length ? '' : 'no chain to check')]);
   if (order) rows.push(['no line from a seat not at the table', strangers.length === 0, strangers.length ? strangers.slice(0, 3).map(e => JSON.stringify(e)).join('; ') : '']);
   return { rows, summary: `chat audit: ${turns.length} turn(s) · max replies per seat per turn ${maxSeat}/${seatCap} · max reactive per turn ${maxTurn}/${tableCap} · chain ${chain.length} · refused ${refused.length} (p play · r reply · t taunt · g greeting · x parting · h human)`, table };
