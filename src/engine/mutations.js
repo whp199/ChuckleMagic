@@ -2165,7 +2165,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         //     resumer settles here, so it never parks;
         //   · no live candidate, or no registered inner resumer, logs and
         //     applies `rest` here so the batch is not lost (the atom itself
-        //     declines).
+        //     declines);
+        //   · a CHOOSER that has itself left the game is not asked at all —
+        //     nobody chooses and `rest` goes with it, the same answer the
+        //     resumer's arm gives.
         // A second open `pendingPlayerChoice` takes the policy (the Esix
         // rule): at most one human request is ever open.
         case 'CHOOSE_PLAYER': {
@@ -2191,6 +2194,24 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const applyRest = () => {
             if (rest.length > 0) nested(s => applyMutations(s, rest, controller, { ...ctx, resolvingCard: null }));
           };
+          // Wave-4 fix pass (verifier P3) — THE RULE at this arm too, and it
+          // is the arm the rule was DIAGNOSED from: the park below reads
+          // `seatIsHuman(updated, chooser)`, the seat's KIND and never its
+          // `eliminated` stamp, so a batch applied for a seat that has left
+          // the game opened a fresh question addressed to a corpse. Measured
+          // through the resumer's tail before that tail was removed: a second
+          // `CHOOSE_PLAYER` in `payload.rest` re-parked
+          // `pendingPlayerChoice {who:'player'}` on a departed seat and, where
+          // the caller runs no second sweep (`dropRequestsFor`), LEAKED it.
+          // The compiler emits at most one CHOOSE_PLAYER per list
+          // (abilities.js `if (parked) break;`), so no compiled batch reaches
+          // it today; a hand-written or enactor-supplied one does. Nobody who
+          // has left chooses, and the tail of their effect goes with them —
+          // the same answer, and the same line, as the resumer's arm.
+          if (isEliminated(updated, chooser)) {
+            logs.push(`[Request] "${sourceName}": ${labelFor(chooser)} has left the game — no player is chosen; ${rest.length > 0 ? 'the rest of the effect goes with it.' : 'the effect does nothing.'}`);
+            break;
+          }
           if (among.length === 0) {
             logs.push(`"${sourceName}": there is no legal player to choose — the effect does nothing.`);
             applyRest();
@@ -3841,7 +3862,10 @@ registerResumer(ORCHARD_KEY, (request, ctx) => ({
       // corpse. DECLARED pod-only behaviour change: before this fix the
       // Spirit was created for `chooseOpponent`'s pick when the payer left
       // mid-choice; now nothing is created and the log says why.
-      if (!liveSeats(state).includes(controller)) {
+      // `isEliminated`, not `!liveSeats().includes(…)` (wave-4 fix pass,
+      // verifier P5): every arm of this rule reads HAS LEFT the same way, and
+      // an id the state does not seat at all is not a corpse.
+      if (isEliminated(state, controller)) {
         return withLine(state, `[Mana] "${name}": ${labelFor(controller)} has left the game — no opponent is chosen; nothing is created.`);
       }
       if (among.length === 0) return withLine(state, `[Mana] "${name}": ${why} — no opponent is left to create the token; nothing is created.`);
@@ -3875,8 +3899,9 @@ registerResumer(ORCHARD_KEY, (request, ctx) => ({
 // live list (the same request, `rest` and all; never the policy for the
 // human's choice), none applies `rest` alone with a line. A CHOOSER that has
 // itself left the game (wave-4) is never asked again: nobody chooses, the
-// atom declines, and `rest` — the tail of a batch whose spell has already
-// resolved — still applies.
+// atom declines, and `rest` — the tail of THAT seat's effect — goes with it
+// rather than being applied with a corpse as its controller (the fix pass's
+// P2; the arm below carries the measurement).
 registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
   decide: () => null,
   settle: (state, answers, meta) => {
@@ -3898,13 +3923,30 @@ registerResumer(CHOOSE_PLAYER_KEY, (request, ctx) => ({
       // its `eliminated` stamp, so the re-park below used to fire for a
       // corpse and `settleDepartedSeat`'s second sweep then nulled the slot,
       // taking `payload.rest` with it and losing every mutation after the
-      // choice in silence). The atom declines — nobody chose — and the REST
-      // of the batch still applies: those mutations belong to a spell that
-      // already resolved, and CR 800.4a removes objects and things on the
-      // stack, not the effects of a resolution that has happened.
-      if (!liveSeats(state).includes(controller)) {
-        const tail = rest.length > 0 ? ' the rest of the effect still applies.' : ' the effect does nothing.';
-        return applyRest(withLine(state, `[Request] "${name}": ${labelFor(controller)} has left the game — no player is chosen;${tail}`));
+      // choice in silence). The atom declines — nobody chose.
+      //
+      // Wave-4 fix pass (verifier P2) — and `payload.rest` GOES WITH IT,
+      // with a line. The first fix applied the tail, which meant re-entering
+      // `applyMutations` with the DEPARTED seat as its controller: every
+      // mutation of a compiled batch defaults its controller and most default
+      // their target to it, so the tail wrote into a seat CR 800.4a clause 1
+      // had already emptied. Measured: a `CHANGE_LIFE {target:'player',-50}`
+      // tail took a departed seat's life 40 → -10 AFTER `=== PLAYER leaves
+      // the game (life) ===`, and `standingsFor` reads `state[zoneKey(seat,
+      // 'Life')]` LIVE at game-over time, so the final standings — and wave
+      // 5's scoreboard matrix — printed a life total that seat never had; a
+      // `DRAW_CARDS {controller:'player'}` tail stamped `playerDeckedOut` and
+      // logged `PLAYER attempts to draw from an empty library — that's a game
+      // loss!` about a seat already stamped `eliminated`. That is exactly the
+      // wrong-status-line class this whole fix is named after. There is no
+      // live seat to attribute the tail to (it is ONE effect with ONE
+      // controller, and that controller is gone), and "apply the parts that
+      // do not name the corpse" is the per-mutation seat-guessing that
+      // produced the bug: the rest of the effect goes with the player whose
+      // effect it was, and the log says so.
+      if (isEliminated(state, controller)) {
+        const tail = rest.length > 0 ? ' the rest of the effect goes with it.' : ' the effect does nothing.';
+        return withLine(state, `[Request] "${name}": ${labelFor(controller)} has left the game — no player is chosen;${tail}`);
       }
       if (among.length === 0) return applyRest(withLine(state, `"${name}": ${why} — there is no legal player to choose; the effect does nothing.`));
       if (among.length > 1 && seatIsHuman(state, controller)) {

@@ -71,6 +71,17 @@ export const attachAuraOnResolve = (card, item, state) => {
   if (!isAura(card)) return card;
   const scope = enchantScope(card);
   if (scope === 'player') {
+    // Wave-4 fix pass (verifier P1) — a refusal the RESOLUTION RUNG already
+    // decided rides on the stack item and is honoured here, before any stamp
+    // or default is read. The rung asks `chosenSeatFor` (whose answer knows
+    // about a departed CONTROLLER, an open human choice and an empty
+    // candidate list — none of which this pure transformer can see); when
+    // that answer is "nobody", the Aura must enter attached to nothing.
+    // Without this the rung's refusal set only its LOG LINE and the fall-
+    // through below attached the Curse to the controller's first live
+    // opponent — a seat nobody chose, on a player the sweep then had no
+    // reason to bin, under a log line that said it enchanted no one.
+    if (item?.attachRefused) return { ...card, attachRefused: item.attachRefused };
     const enchanted = item.attachedToPlayer || opponentsOf(state, item.controller)[0];
     // Wave-4 fix (§0.4 R14) — a stamped seat that has LEFT the game is not
     // honoured. 3B stamps `attachedToPlayer` at cast time, so the seat can

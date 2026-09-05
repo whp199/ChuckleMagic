@@ -370,6 +370,24 @@ const settleDefiler = (state, { sourceName, controller, chosen }, ctx) => {
 registerResumer(DEFILER_KEY, (request, ctx) => ({
   decide: () => null,
   settle: (state, answers) => {
+    // Wave-4 fix pass (verifier P4, and NEXT_SESSION §N4 — now closed). THE
+    // RULE at the FOURTH arm: nobody who has left the game chooses. This
+    // resumer chains one `cardPick` per opponent's field, and
+    // `dropRequestsFor`'s addressee arm settles the open one with no answers
+    // — so a controller that had just left was handed the NEXT field's pick,
+    // re-parked on a corpse, and the log gained `[Trigger] "Chaos Defiler":
+    // choose a nonland permanent AI3 controls…` AFTER `=== PLAYER leaves the
+    // game ===`. (Through `eliminateSeat` the second sweep nulled the slot,
+    // so nothing leaked, but the wrong-status line survived; through
+    // `dropRequestsFor`, which has no second sweep, the slot leaked too.) The
+    // ability ceased to exist with its controller (CR 800.4a): nothing more
+    // is chosen and nothing already chosen is destroyed. Two seats never
+    // reach this — that rung returns a single `cardPick` with no `resumeKey`,
+    // so there is no chain and no resumer.
+    const chooser = asSeat(request.controller, 'player');
+    if (isEliminated(state, chooser)) {
+      return withLine(state, `[Trigger] "${request.sourceCardName}": ${labelFor(chooser)} has left the game — nothing more is chosen and nothing is destroyed.`);
+    }
     const answer = answers.find(a => a?.seat === request.audience)?.answer;
     const id = typeof answer === 'string' ? answer : (Array.isArray(answer) ? answer[0] : null);
     const chosen = [...(request.payload?.chosen || []), ...(id ? [id] : [])];
@@ -404,8 +422,13 @@ const playerChoiceRequest = (item, controller, { purpose, among, sourceCardName,
  *   { state }     — PARKED: the human must choose among ≥2 candidates; the
  *                   returned state carries `pendingPlayerChoice` and the item
  *                   stays on the stack for the resumer's re-entry;
- *   { refused }   — a stamped seat that has left the game (§0.4 R14), or no
- *                   live candidate at all — the rung declines with the line.
+ *   { refused }   — a stamped seat that has left the game (§0.4 R14), a
+ *                   CONTROLLER that has left, or no live candidate at all —
+ *                   the rung declines with the line. A refusal caused by a
+ *                   DEPARTURE also carries `departed: <that seat>`, so a
+ *                   caller that has to stamp the reason on a card (the Aura
+ *                   rung's `attachRefused`) does not re-derive it from the
+ *                   prose.
  * `among` is the caller's candidate list (live seats only are kept). A
  * re-entry while THIS item's own choice is still open (a caller that did
  * not park on the slot) decides nothing and consumes nothing: the same
@@ -421,7 +444,7 @@ const openChoiceIsFor = (state, item) => {
 const chosenSeatFor = (state, item, controller, { purpose, among, sourceCardName, prompt, stamp = 'chosenSeat' }) => {
   const stamped = item?.[stamp];
   if (isSeatId(stamped)) {
-    if (!liveSeats(state).includes(stamped)) return { refused: `${labelFor(stamped)} has left the game` };
+    if (isEliminated(state, stamped)) return { refused: `${labelFor(stamped)} has left the game`, departed: stamped };
     return { seat: stamped };
   }
   if (openChoiceIsFor(state, item)) return { state };
@@ -432,9 +455,20 @@ const chosenSeatFor = (state, item, controller, { purpose, among, sourceCardName
   // stamp, so the park below re-opened a question for a seat no longer at the
   // table (the wave-4 verifier's PROBLEM 1). Nobody who has left makes a
   // choice; the rung declines with the line, exactly as it does for a stamped
-  // seat that left. An unknown controller (a probe state, a fixture with no
-  // seat id) is left alone — it reads as today.
-  if (isSeatId(controller) && !live.includes(controller)) return { refused: `${labelFor(controller)} has left the game` };
+  // seat that left.
+  //
+  // Wave-4 fix pass (verifier P5) — HAS LEFT is `isEliminated`, never
+  // `!liveSeats().includes(…)`, in BOTH arms above and here. The two read the
+  // same for every seat the state actually seats and differ for an id it does
+  // not: `liveSeats` filters `seatsOf`, so a valid-looking seat id that is not
+  // at this table (`'ai2'` on the seatless two-key state the coverage report
+  // and a hundred rung fixtures use) counted as "not live" and the rung began
+  // declining with `AI2 has left the game` — a line that is false (AI2 never
+  // was at that table) and a behaviour change for a shape that used to decide
+  // by policy. `isEliminated` reads the seat's own `eliminated` stamp, so an
+  // unseated id reads exactly as it always has, and this half now agrees with
+  // `auras.js`, which chose that rule for the same reason.
+  if (isSeatId(controller) && isEliminated(state, controller)) return { refused: `${labelFor(controller)} has left the game`, departed: controller };
   const candidates = [...new Set(among)].filter(s => live.includes(s));
   if (candidates.length === 0) return { refused: 'there is no legal player to choose' };
   if (candidates.length === 1) return { seat: candidates[0] };
@@ -521,7 +555,10 @@ registerResumer(RUNG_CHOICE_KEY, (request, ctx) => ({
     // departed seat's spells off the stack before clause 7 settles its
     // requests, so `idx < 0` above fires — but `dropRequestsFor` is a public
     // entry point and used to walk straight back into a re-park for a corpse.
-    const chooserLeft = !live.includes(controller);
+    // Wave-4 fix pass (verifier P5) — HAS LEFT is `isEliminated`, the one
+    // rule every arm of this fix now reads; an id this state does not seat is
+    // not a corpse (see `chosenSeatFor`).
+    const chooserLeft = isEliminated(state, controller);
     const chosen = chooserLeft ? null
       : answered && among.includes(answered) ? answered : (among.length === 1 ? among[0] : null);
     const stamp = request?.payload?.stamp || 'chosenSeat';
@@ -4905,12 +4942,26 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (curse.state) return { handled: true, state: curse.state };
       if (curse.seat) auraItem = { ...item, attachedToPlayer: curse.seat };
       // The third result was dropped on the floor and the Aura fell through to
-      // the default attach. It enters enchanting nobody instead:
-      // `attachAuraOnResolve` stamps `attachRefused` for the departed seat and
-      // the CR 704.5m sweep bins it — the same end a Curse on a protected
-      // player meets, and the same end CR 704.5m gives an Aura attached to an
-      // illegal player.
-      else if (curse.refused) auraRefused = curse.refused;
+      // the default attach. It enters enchanting nobody instead: the REFUSAL
+      // is carried on the item as `attachRefused`, `attachAuraOnResolve`
+      // honours it before it reads any stamp, and the CR 704.5m sweep bins it
+      // — the same end a Curse on a protected player meets, and the same end
+      // CR 704.5m gives an Aura attached to an illegal player.
+      //
+      // Wave-4 fix pass (verifier P1) — the arm used to set only the LINE.
+      // `auraItem` stayed `item`, unstamped, so `attachAuraOnResolve` fell to
+      // its own default (`opponentsOf(state, controller)[0]` — the FIRST live
+      // opponent) and the Curse entered attached to a seat nobody chose, on a
+      // live player the sweep had no reason to touch. The log then carried two
+      // consecutive lines that contradicted each other: "…enters the
+      // Battlefield attached to \"AI\"" followed by "…it enchants no one".
+      // A refusal caused by a DEPARTURE says so to the sweep (`'departed'`);
+      // any other refusal (no live player to choose at all) is the generic
+      // "attached to nothing" the sweep already reads.
+      else if (curse.refused) {
+        auraRefused = curse.refused;
+        auraItem = { ...item, attachRefused: curse.departed ? 'departed' : 'nobody' };
+      }
     }
     const popped = popStack(state);
     // 0.7.19 — Evoke's sacrifice rider is stamped onto the entering card HERE,

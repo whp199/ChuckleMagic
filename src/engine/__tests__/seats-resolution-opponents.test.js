@@ -1855,14 +1855,35 @@ describe('3E — an answer naming a seat that LEFT while the choice was open is 
 // The rule now: NOBODY WHO HAS LEFT CHOOSES, and nothing is asked of them
 // twice. The rung declines through `chosenSeatFor`'s controller-liveness arm
 // and pops its item; Forbidden Orchard's rider ceased to exist with its payer
-// (CR 800.4a) and creates nothing; the applier's atom declines and the REST
-// of the batch still applies — those mutations belong to a spell that already
-// resolved, and CR 800.4a removes objects and things on the stack, not the
-// effects of a resolution that has happened. Every line says which.
+// (CR 800.4a) and creates nothing; the applier's atom declines — at the PARK
+// arm as well as at the resumer — and the tail of that seat's batch
+// (`payload.rest`) goes with it; Chaos Defiler's chain picks no further
+// field. Every line says which.
 //
-// DECLARED pod-only behaviour change: before this fix, a Forbidden Orchard
+// THE FIX PASS (the adversarial verification of the fix itself) corrected two
+// of those answers and closed two more arms:
+//   · the applier's `payload.rest` is DROPPED with a line, not applied. The
+//     first fix applied it, which re-entered `applyMutations` with a corpse
+//     as controller: measured, that wrote life 40 → -10 and a
+//     `playerDeckedOut` game-loss line onto a seat CR 800.4a clause 1 had
+//     already emptied, AFTER its departure line — and `standingsFor` reads
+//     life LIVE at game-over time, so the final standings printed a total
+//     that seat never had.
+//   · the Aura rung's `refused` arm carries the refusal on the ITEM
+//     (`attachRefused`) instead of setting only the log line, so the Curse
+//     enters attached to nobody rather than to the controller's first live
+//     opponent under a line saying it enchants no one.
+//   · the applier's PARK arm and Chaos Defiler's resumer read liveness too
+//     (the fourth and fifth arms; §N4 is closed).
+//   · HAS LEFT is `isEliminated` everywhere, never `!liveSeats().includes(…)`:
+//     an id the state does not seat at all is not a corpse, so every seatless
+//     two-key fixture reads exactly as it always has.
+//
+// DECLARED pod-only behaviour changes: before this fix, a Forbidden Orchard
 // whose human payer left mid-choice still created the Spirit for
-// `chooseOpponent`'s pick. It creates none now.
+// `chooseOpponent`'s pick (it creates none now), and the mutations after a
+// CHOOSE_PLAYER whose chooser left were applied for that chooser (they are
+// dropped with a line now).
 //
 // Unreachable at two seats in every arm — nothing parks at one candidate, and
 // a two-seat elimination is game over — so the two-seat regressions below pin
@@ -1918,16 +1939,77 @@ describe('wave 4 — the seat that must CHOOSE has itself left the game: no choi
     expect(seatless).toEqual(two);
   });
 
-  it("the applier: the departed chooser's atom declines and `payload.rest` STILL applies, with a line", () => {
+  // CHANGED in the fix pass (verifier P2), and this is the reason: the first
+  // fix APPLIED `payload.rest` for the departed chooser, which re-entered
+  // `applyMutations` with a corpse as its controller. `expect(gone.ai3Life)
+  // .toBe(33)` was true, but so was `playerLife: -10` for a `CHANGE_LIFE
+  // {target:'player'}` tail (after `=== PLAYER leaves the game ===`, and
+  // `standingsFor` reads life LIVE at game-over time) and `playerDeckedOut:
+  // true` plus a game-loss line for a `DRAW_CARDS {controller:'player'}` tail
+  // — the wrong-status-line class this whole block exists to eradicate. The
+  // tail of an effect goes with the seat whose effect it was, and says so.
+  it("the applier: the departed chooser's atom declines and `payload.rest` goes with it, with a line", () => {
     const parked = applyMutations(fourSeatState(), [choose(['ai', 'ai2', 'ai3']), rest], 'player', {});
     expect(parked.pendingPlayerChoice.payload.rest).toEqual([rest]);
     expect(parked.ai3Life).toBe(40);
     const gone = eliminateSeat(parked, 'player', 'life', null, {});
     expect(gone.pendingPlayerChoice).toBeFalsy();
-    expect(gone.ai3Life).toBe(33);                       // the rest, applied exactly once
+    expect(gone.ai3Life).toBe(40);                       // the rest went with the seat that owned it
     expect([gone.aiLife, gone.ai2Life]).toEqual([40, 40]);   // the atom declined: nobody chose
-    expect(gone.logHistory).toContain('[Request] "Probe": PLAYER has left the game — no player is chosen; the rest of the effect still applies.');
+    expect(gone.logHistory).toContain('[Request] "Probe": PLAYER has left the game — no player is chosen; the rest of the effect goes with it.');
     expect(gone.logHistory.some(l => /PLAYER chooses again/.test(l))).toBe(false);
+  });
+
+  // The two tails the verifier measured, both of which wrote into the seat CR
+  // 800.4a clause 1 had already emptied. Nothing after the departure line
+  // touches the corpse, in either shape.
+  it('the applier: no life total, no draw and no loss stamp is written onto the seat that has left', () => {
+    const lifeTail = { type: 'CHANGE_LIFE', target: 'player', amount: -50 };
+    const life = eliminateSeat(applyMutations(fourSeatState(), [choose(['ai', 'ai2', 'ai3']), lifeTail], 'player', {}), 'player', 'life', null, {});
+    expect(life.playerLife).toBe(40);
+    expect(life.logHistory.some(l => /PLAYER life total changes by -50/.test(l))).toBe(false);
+    const drawTail = { type: 'DRAW_CARDS', controller: 'player', amount: 2 };
+    const draw = eliminateSeat(applyMutations(fourSeatState(), [choose(['ai', 'ai2', 'ai3']), drawTail], 'player', {}), 'player', 'life', null, {});
+    expect(draw.playerDeckedOut).toBeFalsy();
+    expect(draw.logHistory.some(l => /that's a game loss/.test(l))).toBe(false);
+    // Every line about PLAYER after it leaves is the departure itself.
+    const after = draw.logHistory.slice(draw.logHistory.findIndex(l => /leaves the game/.test(l)) + 1);
+    expect(after.filter(l => /PLAYER/.test(l))).toEqual([
+      "PLAYER's cards leave the game: 0 permanent(s), 0 card(s) in hands, libraries, graveyards and exile, 0 spell(s) on the stack.",
+      '[Request] "Probe": PLAYER has left the game — no player is chosen; the rest of the effect goes with it.'
+    ]);
+    // The LIVE chooser is untouched: its own tail still applies exactly once.
+    const alive = applyMutations(fourSeatState(), [{ ...choose(['ai2']), controller: 'ai' }, rest], 'ai', {});
+    expect(alive.pendingPlayerChoice).toBeUndefined();    // one candidate: answered inline
+    expect(alive.ai2Life).toBe(38);                       // the atom
+    expect(alive.ai3Life).toBe(33);                       // the rest, exactly once
+  });
+
+  // Wave-4 fix pass (verifier P3) — the applier's PARK arm reads liveness too.
+  // `seatIsHuman` reads the seat's KIND, so a batch applied for a departed
+  // seat opened a fresh question addressed to a corpse; through the resumer's
+  // (now removed) tail, a second CHOOSE_PLAYER re-parked one and LEAKED it
+  // where the caller runs no second sweep.
+  it('the applier: a chooser that has already left is not parked, and a second CHOOSE_PLAYER leaks nothing', () => {
+    const dead = withEliminated(fourSeatState(), 'player');
+    const one = applyMutations(dead, [choose(['ai', 'ai2', 'ai3']), rest], 'player', {});
+    expect(one.pendingPlayerChoice).toBeUndefined();
+    expect(one.ai3Life).toBe(40);
+    expect(one.logHistory).toEqual(['[Request] "Probe": PLAYER has left the game — no player is chosen; the rest of the effect goes with it.']);
+    const bare = applyMutations(dead, [choose(['ai', 'ai2', 'ai3'])], 'player', {});
+    expect(bare.logHistory).toEqual(['[Request] "Probe": PLAYER has left the game — no player is chosen; the effect does nothing.']);
+    // Two CHOOSE_PLAYERs in one batch — the shape the compiler never emits
+    // (abilities.js `if (parked) break;`) and a hand-written batch can. The
+    // first parks for a LIVE human; when that human leaves, the settle drops
+    // the tail, so the second never re-parks on the corpse.
+    const twoAsks = applyMutations(fourSeatState(), [{ ...choose(['ai', 'ai2', 'ai3']), sourceCardName: 'Probe A' }, { ...choose(['ai', 'ai2', 'ai3']), sourceCardName: 'Probe B' }], 'player', {});
+    expect(twoAsks.pendingPlayerChoice.sourceCardName).toBe('Probe A');
+    const gone = dropRequestsFor(withEliminated(twoAsks, 'player'), 'player', {});
+    expect(gone.pendingPlayerChoice).toBeNull();
+    expect(gone.logHistory.some(l => /Probe B/.test(l))).toBe(false);
+    // Two seats, both live: the applier parks for the human exactly as it did.
+    const two = applyMutations(seatedTwoState(), [{ ...choose(['player', 'ai']), controller: 'player' }], 'player', {});
+    expect(two.pendingPlayerChoice).toMatchObject({ who: 'player', among: ['player', 'ai'] });
   });
 
   it('the applier: an empty `rest` says the effect does nothing; a live chooser is still re-parked', () => {
@@ -1947,6 +2029,63 @@ describe('wave 4 — the seat that must CHOOSE has itself left the game: no choi
     expect(two.pendingPlayerChoice).toBeUndefined();
     expect(two.aiLife).toBe(31);                          // -2 from the atom, -7 from the rest
     expect(twoSeatState().aiLife).toBe(40);
+  });
+
+  // Wave-4 fix pass (verifier P4) — the FOURTH arm, which the first fix's own
+  // summary claimed to have covered and had not; it was declared as deferred
+  // in NEXT_SESSION §N4, now closed. Chaos Defiler chains one `cardPick` per
+  // opponent's field, and `dropRequestsFor`'s addressee arm settles the open
+  // one with no answers, so the departed controller was handed the NEXT
+  // field's pick — re-parked on a corpse (LEAKED through `dropRequestsFor`,
+  // which runs no second sweep) and logged after the departure line.
+  it('Chaos Defiler: a controller that has left picks no further field, and nothing is destroyed', () => {
+    const boards = {
+      aiBattlefield: [card('Sol Ring', 'Artifact', '', { owner: 'ai', instanceId: 'ai_sol', cmc: 1 })],
+      ai2Battlefield: [card('Serra Angel', 'Creature — Angel', '', { owner: 'ai2', instanceId: 'ai2_serra', cmc: 5 })],
+      ai3Battlefield: [card('Mind Stone', 'Artifact', '', { owner: 'ai3', instanceId: 'ai3_mind', cmc: 2 })]
+    };
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const first = resolve(fourSeatState(boards), trigger(defiler('player'), 'player', 'etb'));
+    expect(first.state.pendingCardPick).toMatchObject({ zone: 'ai2Battlefield', resumeKey: 'chaosDefiler', controller: 'player' });
+    const gone = dropRequestsFor(withEliminated(first.state, 'player'), 'player', {});
+    expect(gone.pendingCardPick).toBeNull();
+    expect(gone.logHistory).toContain('[Trigger] "Chaos Defiler": PLAYER has left the game — nothing more is chosen and nothing is destroyed.');
+    expect(gone.logHistory.some(l => /choose a nonland permanent AI3 controls/.test(l))).toBe(false);
+    expect(['ai', 'ai2', 'ai3'].map(s => gone[`${s}Graveyard`].length)).toEqual([0, 0, 0]);
+    // Through the production path the same holds, and no slot survives.
+    const elim = eliminateSeat(first.state, 'player', 'life', null, {});
+    expect(elim.pendingCardPick).toBeFalsy();
+    expect(elim.logHistory).toContain('[Trigger] "Chaos Defiler": PLAYER has left the game — nothing more is chosen and nothing is destroyed.');
+    expect(elim.logHistory.some(l => /" is destroyed at random\./.test(l))).toBe(false);
+    expect(['ai', 'ai2', 'ai3'].map(s2 => elim[`${s2}Graveyard`].length)).toEqual([0, 0, 0]);
+    // Two seats never reach the resumer at all: that rung hands back ONE
+    // `cardPick` with `action: 'destroy'` and no `resumeKey`, so there is no
+    // chain — the shape every pre-pod pin asserts, unchanged.
+    const two = resolve(twoSeatState({ aiBattlefield: [card('Serra Angel', 'Creature — Angel', '', { owner: 'ai', instanceId: 'ai_serra', cmc: 5 })] }),
+      trigger(defiler('player'), 'player', 'etb'));
+    expect(two.requests[0].resumeKey).toBeUndefined();
+    expect(two.requests[0]).toMatchObject({ action: 'destroy', zone: 'aiBattlefield' });
+  });
+
+  // Wave-4 fix pass (verifier P5) — HAS LEFT is the `eliminated` stamp, never
+  // "not in `liveSeats`". The two read the same for a seat the state seats
+  // and differ for an id it does not: `liveSeats` filters `seatsOf`, so a
+  // controller of `'ai2'` on the SEATLESS two-key state (the coverage
+  // report's shape, and a hundred rung fixtures) was refused with `AI2 has
+  // left the game` — a line that is false, for a shape that used to decide
+  // by policy and read a library. `auras.js` had already chosen `isEliminated`
+  // for exactly this reason; both halves now read the same rule.
+  it('an id the state does not seat is NOT a corpse: the seatless rung reads as it always has', () => {
+    const seatless = twoSeatState({ aiLibrary: filler('ai', 4) });
+    const res = resolve(seatless, trigger(gonti('ai2'), 'ai2', 'etb'));
+    expect(log(res)).not.toMatch(/has left the game/);
+    expect(log(res)).toMatch(/AI2 looks at the top 4 card\(s\) of AI's library/);
+    // …while a seat the state DOES seat, and that is stamped eliminated,
+    // still refuses — the arm this rule is for.
+    const dead = withEliminated(fourSeatState({ aiLibrary: filler('ai', 4) }), 'ai2');
+    const gone = resolve(dead, trigger(gonti('ai2'), 'ai2', 'etb'));
+    expect(log(gone)).toMatch(/\[Trigger\] "Gonti, Lord of Luxury": AI2 has left the game — nothing to look at\./);
+    expect(gone.state.aiLibrary).toHaveLength(4);
   });
 
   it('Forbidden Orchard: a payer that has left creates no Spirit and is not asked again (CR 800.4a)', () => {
@@ -2043,6 +2182,48 @@ describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchan
     expect(attachAuraOnResolve(opulence('ai'), { controller: 'ai', attachedToPlayer: 'ai3' }, withEliminated(fourSeatState(), 'ai3')))
       .toMatchObject({ attachRefused: 'departed' });
     expect(attachAuraOnResolve(opulence('ai'), { controller: 'ai' }, twoSeatState()).attachedToPlayer).toBe('player');
+  });
+
+  // Wave-4 fix pass (verifier P1) — the rung's `refused` arm set only the LOG
+  // LINE. `auraItem` stayed the unstamped item, so `attachAuraOnResolve` fell
+  // to its own default — the controller's FIRST live opponent — and the Curse
+  // entered attached to a seat NOBODY chose, on a live player the CR 704.5m
+  // sweep had no reason to bin. Two consecutive lines then contradicted each
+  // other: `…enters the Battlefield attached to "AI".` immediately followed
+  // by `…it enchants no one and the CR 704.5m sweep puts it into the
+  // graveyard.` The refusal now rides on the item as `attachRefused` and
+  // `attachAuraOnResolve` honours it before it reads any stamp.
+  it("a refused choice enters attached to NOBODY — the enters line and the [Aura] line agree", () => {
+    // The human's Curse parks its choice, then the human leaves: the exact
+    // public entry point (`dropRequestsFor`) the controller-liveness arm was
+    // written for.
+    const item = spellItem(opulence('player'), 'player');
+    const parked = resolveScriptedItem(stacked(fourSeatState(), item), item, {});
+    expect(parked.state.pendingPlayerChoice).toMatchObject({ purpose: 'curse', among: ['player', 'ai', 'ai2', 'ai3'] });
+    const gone = dropRequestsFor(withEliminated(parked.state, 'player'), 'player', {});
+    const entered = gone.playerBattlefield.find(c => c.name === 'Curse of Opulence');
+    expect(entered).toMatchObject({ attachRefused: 'departed' });
+    expect(entered.attachedToPlayer).toBeUndefined();
+    expect(entered.attachedToName).toBeUndefined();
+    expect(gone.logHistory).toContain('[Stack Resolve] "Curse of Opulence" resolves and enters the Battlefield.');
+    expect(gone.logHistory.some(l => /enters the Battlefield attached to/.test(l))).toBe(false);
+    expect(gone.logHistory).toContain('[Aura] "Curse of Opulence": PLAYER has left the game — it enchants no one and the CR 704.5m sweep puts it into the graveyard.');
+    const swept = sweepOrphanedAuras(gone);
+    expect(swept.playerBattlefield).toEqual([]);
+    expect(swept.playerGraveyard.map(c => c.name)).toEqual(['Curse of Opulence']);
+    // The pure transformer honours a refusal carried on the item, whatever a
+    // stale stamp beside it says, at four seats and at two.
+    const stale = attachAuraOnResolve(opulence('ai'), { controller: 'ai', attachedToPlayer: 'ai3', attachRefused: 'departed' }, fourSeatState());
+    expect(stale.attachRefused).toBe('departed');
+    expect(stale.attachedToPlayer).toBeUndefined();
+    const nobody = attachAuraOnResolve(opulence('player'), { controller: 'player', attachRefused: 'nobody' }, seatedTwoState());
+    expect(nobody.attachRefused).toBe('nobody');
+    expect(nobody.attachedToPlayer).toBeUndefined();
+    // Two seats never carry one: the rung's choice block is gated on `inPod`,
+    // so the sole opponent is attached exactly as it always was.
+    const two = resolve(seatedTwoState(), spellItem(opulence('player'), 'player'));
+    expect(two.state.playerBattlefield[0]).toMatchObject({ attachedToPlayer: 'ai', attachedToName: 'AI' });
+    expect(two.state.playerBattlefield[0].attachRefused).toBeUndefined();
   });
 
   it('the human is still asked when nothing is stamped, and a stamped seat that is merely NOT a candidate is untouched', () => {

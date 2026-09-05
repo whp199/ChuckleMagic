@@ -620,14 +620,15 @@ move", and the RESOLVE branch then resolves an object nobody passed on. Add
 Pod-only in practice: at two seats the object cannot resolve while the pass
 that would resolve it is in flight.
 
-### N4 · Chaos Defiler's chained picks settle for a controller that has LEFT
-`src/engine/resolution.js` — `registerResumer(DEFILER_KEY, …)` and
-`settleDefiler` have no controller-liveness arm, unlike the other three
-`choosePlayer` resumers. Route: the addressee arm of `dropRequestsFor` →
-`continuePast`, settling with an empty answer list. Reachable through Scoop,
-which is not gated on a pending request. **Two seats are provably unaffected**
-— that rung returns a single `cardPick` with `action: 'destroy'` and no
-`resumeKey`, so there is no chain and no resumer.
+### N4 · Chaos Defiler's chained picks settle for a controller that has LEFT — CLOSED
+**FIXED** in the fix pass of `fe34490` (verifier P4). `registerResumer(DEFILER_KEY, …)`
+now refuses for a controller whose seat `isEliminated`: nothing more is chosen,
+nothing already chosen is destroyed (CR 800.4a — the ability ceased to exist
+with its controller), and the log says so instead of printing
+`choose a nonland permanent AI3 controls…` after the departure line. Pinned at
+four seats through both `dropRequestsFor` and `eliminateSeat`, with the
+two-seat shape (one `cardPick`, `action: 'destroy'`, no `resumeKey`, so no
+chain and no resumer) pinned unchanged beside it.
 
 ### N5 · `state.spellStopsThisTurn` is one scalar read seat-generically
 `src/engine/stops.js`. Documented as "how many times THIS TURN THE HUMAN
