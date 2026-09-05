@@ -3126,8 +3126,10 @@ Each of these was live in 0.2.2 and none had a failing test:
       reworded to "every `auto-pass armed` trace line is immediately
       preceded by its own `loop for` line, and the capture's `priority`
       entries are a contiguous 1:1 tail of the trace" — measured 0
-      unpaired on four whole-game traces (1240, 884, 1038, 867 armed
-      lines) by scratch scripts; no driver or test asserts it. Teach
+      unpaired on four whole-game traces (6A's two hooked games, 1240 and
+      884 armed lines; the release gate's two hooked pods, drives
+      `2026-09-05T16-08-36Z` and `2026-09-05T16-09-39Z`, 1038 and 867)
+      by scratch scripts; no driver or test asserts it. Teach
       `drive-aivai.mjs --capture` to (a dozen lines over `latest.json`)
       so the next fold change cannot break it silently.
   37. **A model failure in a pod blames the wrong seat.** The AI-offline
@@ -3139,12 +3141,16 @@ Each of these was live in 0.2.2 and none had a failing test:
       sentence name the persona. Found by the 0.10.1 critic in code; the
       one live game had 0 errors, so never seen.
   38. **No in-game watchdog or cancel for a slow model.** The only bound
-      is the 60 s fetch timeout plus one retry (`gemini.js`): up to ~2
-      minutes of "AI Deciding…" per failed call; HOLD and the table-speed
-      control never touch an in-flight call, and 'instant' removes only
-      the animation beats between calls. With three live seats (actor
-      median 11.4 s, max 44.4 s, 3–5 actor calls per AI turn) a human
-      waits three to five minutes per round.
+      is `gemini.js`'s fetch layer: a single attempt is cut off at 60 s
+      (a timeout is not retried); a network error, a 429 or a 5xx is
+      retried once, and an empty reply re-sends the request once more —
+      so a plain hang shows "AI Deciding…" for a minute, a failing
+      provider for several; HOLD and the table-speed control never touch
+      an in-flight call, and 'instant' removes only the animation beats
+      between calls. With three live seats (actor median 11.4 s, max
+      44.4 s, 3–5 actor calls per AI turn) a human waits two to four
+      minutes per round (the three opponents' turns of the one game's
+      complete rounds 3–7 summed to 124–204 s of model time).
   39. **Cost in the provider's terms is unmeasured.** `ai-response`
       entries carry no token usage; the one live game sent ~14–18 requests
       of ~21k characters per round (≈1.76 M prompt characters across

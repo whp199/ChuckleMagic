@@ -136,11 +136,14 @@ one, and the deterministic logs are byte-identical.
   but marks Jace's plate. Make `aiOffline` per seat and name the persona.
   Untested against a live model (0 errors in the one game).
 - **No in-game watchdog or cancel for a slow model** (item 38): the only
-  bound is the 60 s fetch timeout plus one retry; HOLD and the speed
-  control never touch an in-flight call, and 'instant' removes only the
-  animation beats. Against three live seats a human waits three to five
-  minutes per round. A cancel on the thinking seat, or a shorter timeout
-  in a pod, is the first thing a human will ask for.
+  bound is the fetch layer — a single attempt is cut off at 60 s (a
+  timeout is not retried), a failed attempt is retried once and an empty
+  reply re-sends the request once more; HOLD and the speed control never
+  touch an in-flight call, and 'instant' removes only the animation
+  beats. Against three live seats a human waits two to four minutes per
+  round (124–204 s of model time on the opponents' turns of the one
+  game's complete rounds). A cancel on the thinking seat, or a shorter
+  timeout in a pod, is the first thing a human will ask for.
 - **Cost in the provider's terms is unmeasured** (item 39): `ai-response`
   entries carry no token usage; the one game sent ~14–18 requests of ~21k
   characters per round. Record `usage` from the response in the capture,
