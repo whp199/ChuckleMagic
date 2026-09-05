@@ -178,12 +178,14 @@ ones (`ai2`, `ai3`) and may say something about any seat:
 ### The pod scenarios
 
 Three pod fixtures live here, written in step 1C of the four-seat series
-(0.8.5) and driven by every wave since. Their `note` fields still say "loads
-today; a full turn needs waves 2–3" — that was true when they were written
-and is not any more: a four-seat practice pod has played headless to GAME
-OVER through `scripts/drive-aivai.mjs --seats 4` since 0.9.1, and at the
-table since 0.9.2 (`docs/PROJECT_STATE.md` §6 has the recipe). The notes are
-kept as written; the fixtures themselves are what the gates load.
+(0.8.5) and driven by every wave since. Their `note` fields still end "Loads
+today; a full turn needs waves 2-3" (`pod-four-seats`: "a full round"; the
+combat fixture: "the per-defender blocks need waves 2-4") — that was true
+when they were written and is not any more: a four-seat practice pod has
+played headless to GAME OVER through `scripts/drive-aivai.mjs --seats 4`
+since 0.9.1, and at the table since 0.9.2 (`docs/PROJECT_STATE.md` §6 has
+the recipe). The notes are kept as written; the fixtures themselves are what
+the gates load.
 
 | fixture | what it is | what it pins |
 |---|---|---|

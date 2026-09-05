@@ -4160,12 +4160,17 @@ across sessions. **Check the nameplate before investigating any DOM diff.**
 ### The four-seat headless recipe (the series plan's §11.4, as the tree runs it)
 
 The gate from 0.9.2 on, reproduced here so nobody has to open the plan.
-Two substitutions from the plan's text, both deliberate: the human chair's
-persona is `nissa` (the plan's `vraska` is not a persona), and Chrome's
+Three substitutions from the plan's text, all deliberate: the human chair's
+persona is `nissa` (the plan's `vraska` is not a persona); Chrome's
 profile directory is "a fresh temporary directory" rather than the plan's
 phrase for the session's untracked working area — that word is one of the
 anonymity tripwire's own patterns (below) and a tracked document must never
-match it.
+match it; and item 5's model id is `google/gemini-3.8-flash` where the plan
+wrote `google/gemini-3.7-flash`, because 3.8 is `DEFAULT_OPENROUTER_MODEL`
+in `src/services/aiConfig.js` (the default since 0.8.5, as this section's
+opening says) and a recipe must name the model the tree actually drives.
+Item 5 also says `--capture`, the driver's flag, for the plan's "Debug
+capture on".
 
 1. `npm run dev -- --port <P> --strictPort` (pick a free pair from
    `ss -ltnp`; kill by pid from `ss -ltnp` afterwards; **never `pkill -f`**
