@@ -68,7 +68,13 @@ export default function PhaseTracker({
   thinkingLine = null,
   tableSpeed = null,
   onTableSpeed = null,
-  speeds = ['normal', 'brisk', 'instant']
+  speeds = ['normal', 'brisk', 'instant'],
+  // 6A (PROJECT_STATE §3 item 32) — what the disabled button says while the
+  // table waits on someone who is not the priority holder: Tabletop passes
+  // 'Waiting for your blocks' while the human's blockers window is the open
+  // one in a pod (`blockConfirmSeat`); null keeps 'AI Deciding...', the
+  // duel's text, so the two-seat DOM is untouched.
+  waitingLabel = null
 }) {
   // 5A — "the AI's turn" is any seat but the camera's: at two seats that is
   // exactly `activePlayer === 'ai'`, as it was; in a pod `ai2`/`ai3` used to
@@ -297,7 +303,7 @@ export default function PhaseTracker({
           {isAI && !playerHasPriority ? (
             <>
               <AlertCircle size={14} style={{ animation: 'pulse 1.5s infinite' }} />
-              AI Deciding...
+              {waitingLabel || 'AI Deciding...'}
             </>
           ) : isAI ? (
             <>

@@ -1107,7 +1107,18 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
 
   for (const pick of picks) {
     if (spec.destination === 'battlefield') {
-      updated = enterBattlefield(updated, pick, searcher, ctx, { tapped: spec.tapped, summoningSickness: true });
+      // 6A (found by the wave-6 pod probe, a pre-existing defect) — the
+      // entry funnel gets the lines so far HANDED OFF (`logs.splice`, the
+      // pattern every mutations.js site uses), not a state still carrying
+      // the WHOLE game log: on the first pick `updated` was `popped` with
+      // its full `logHistory`, `enterBattlefield` appended to that, and the
+      // push below copied the entire history into `logs` a second time —
+      // every AI-resolved search-to-battlefield (Farseek, Rampant Growth,
+      // Cultivate…) doubled the game log, and for a chair the copy came
+      // back RELABELLED through `chairUpdate`. Pinned in
+      // `__tests__/ai-search-log.test.js`; no deterministic scenario
+      // reaches this rung, so the seven baseline logs are unchanged.
+      updated = enterBattlefield({ ...updated, logHistory: logs.splice(0, logs.length) }, pick, searcher, ctx, { tapped: spec.tapped, summoningSickness: true });
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
       logs.push(`${Z.label} searches their library and puts "${pick.name}" onto the battlefield${spec.tapped ? ' tapped' : ''}.`);

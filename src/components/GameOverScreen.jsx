@@ -76,6 +76,10 @@ function Standings({ rows, seatLabel, mySeat }) {
   );
 }
 
+// `opponent` is the persona whose face gets the last word when you lose: the
+// duel's one opponent, as always — and, since 6A (PROJECT_STATE §3 item 31),
+// in a POD the seat that took the table (or the one whose commander took you
+// out), which Tabletop picks; null when nobody did, so your own face reacts.
 export default function GameOverScreen({
   gameOver, turnNumber, playerLife, aiLife, opponent, onNewGame, onDismiss,
   seatLabel = (seat) => String(seat || '').toUpperCase(),
