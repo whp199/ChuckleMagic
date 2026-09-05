@@ -175,12 +175,37 @@ ones (`ai2`, `ai3`) and may say something about any seat:
   A pod captures with `seats`, `turnOrder`, one section per seat, and
   `attacking: "<seat>"` on every stamped attacker.
 
-Three pod fixtures live here: `pod-three-seats.json` (the smallest pod, mid
-main phase), `pod-three-seats-combat.json` (the player's declared attack at a
-three-seat table, one creature aimed at each opponent, a potential blocker on
-each) and `pod-four-seats.json` (four seats, `ai3` already eliminated). They
-load today; playing them to a full turn arrives with the later waves of the
-four-seat series.
+### The pod scenarios
+
+Three pod fixtures live here, written in step 1C of the four-seat series
+(0.8.5) and driven by every wave since. Their `note` fields still say "loads
+today; a full turn needs waves 2–3" — that was true when they were written
+and is not any more: a four-seat practice pod has played headless to GAME
+OVER through `scripts/drive-aivai.mjs --seats 4` since 0.9.1, and at the
+table since 0.9.2 (`docs/PROJECT_STATE.md` §6 has the recipe). The notes are
+kept as written; the fixtures themselves are what the gates load.
+
+| fixture | what it is | what it pins |
+|---|---|---|
+| `pod-three-seats.json` | the smallest pod — `player`, `ai`, `ai2` — mid main phase 1, a creature and lands on every board, one card in each hand | the first scenario a third seat's zones are reachable from; the full round of step 3A (every seat a practice AI, the trace showing `loop for ai2`, `ai2`'s pass and `ai2`'s own turn) |
+| `pod-three-seats-combat.json` | the player's declare-attackers step at a three-seat table with the declaration made — Grizzly Bears attacks `ai2`, Yavimaya Elder attacks `ai` (`attacking` names the defender, CR 508.1b), an untapped potential blocker on each attacked board | per-defender blocks (each attacked seat in its own window, APNAP order; the human's seat blocks only what is aimed at it — CR 509.1a); step 4A's DOM-driven E2E (Swords → modal row → Confirm; a block of an attacker aimed at `ai2` refused with the toast); 4B's walk tests; 5A's three-lane screenshot |
+| `pod-four-seats.json` | a full pod in `ai`'s main phase 1 with `ai3` already out of the game — `eliminated` on its seat record, its zones empty, its life 0, exactly what CR 800.4a leaves behind — and three live seats each with a creature and lands | every "an eliminated seat is invisible to every read but the standings" check: never `loop for ai3`, never an `ai3` audience, `opponentsOf` without it, the standings with it |
+
+They are NOT in `scripts/drive-scenario.list`, on purpose: that list is the
+seven two-player scenarios whose logs and DOM captures are diffed for
+BYTE-IDENTITY against the previous release at Table Speed `normal`, and a
+pod fixture's trace is not pinned. To drive one, name it explicitly — the
+driver seats both chairs as practice AIs, loads the spec over the running
+match, and a pod spec brings its own `seats` and `turnOrder` with it:
+
+```bash
+APP_URL="http://localhost:<P>/" CDP_PORT=<C> \
+  node scripts/drive-scenario.mjs scenarios/pod-three-seats.json --out <dir> --speed instant
+```
+
+Every scenario-boot test loads all three through `loadScenario` and
+round-trips them through `toScenario`, so a change to the loader's pod
+shape fails the suite before it reaches a drive.
 
 ## Capturing one
 

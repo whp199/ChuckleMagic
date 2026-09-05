@@ -2610,6 +2610,150 @@ Each of these was live in 0.2.2 and none had a failing test:
   player hexproof yet); registry "target player" effects (Blood Artist)
   decide by policy for every controller.
 
+- **THE POD'S KNOWN LIMITS, THE WHOLE LIST (0.10.0, the series plan's
+  §14.2).** The two blocks above are the limits as each wave declared them;
+  this is every one of them in one place, deliberate and documented, so a
+  future "fix" is measured against the reason. Record:
+  `docs/milestones/pods-0100.md`. Where wave 5 (5A/5B) wires something wave
+  4 built, the integrator's `chore: 0.10.0` commit is the authority on
+  whether it landed; the 0.9.2 "not a product yet" and "left deliberately
+  unfinished" blocks above are struck by that commit, not by this one.
+  1. **Target players are chosen at resolution, not at casting** (CR
+     601.2c): no player hexproof (Leyline of Sanctity, Aegis of the Gods,
+     True Believer, Shalai), and no response window in which the targeted
+     seat knows it is the target. Acceptable for a playtester; the fix is a
+     cast-time `choosePlayer` session, deferred. Demonic Junker's per-player
+     targets are the same limit — chosen at resolution, not when the trigger
+     goes on the stack (CR 603.3d).
+  2. **Registry "target player" effects** (Blood Artist) decide by policy
+     for every controller, and say so in the log only in a pod.
+  3. **The CR 800.4 sub-rules are implemented as behaviour and cited by
+     content, not by letter**: the turn continues without an active
+     player; damage to a departed player is not dealt; a departed seat's
+     "until your next turn" durations end at the positional ordinal that
+     turn would have had; nothing is created or triggered for a departed
+     player; a control effect that would return an object to a departed
+     seat exiles it instead. Check the current rules' lettering before
+     citing one by letter. **No "exile until this leaves the battlefield"
+     duration shape exists yet**; when it lands, a duration returns the
+     card at once for a departed seat's source, while an O-Ring-style
+     trigger of the departed seat never fires.
+  4. **The human is always `player` and there is at most one** — a hot-seat
+     human-vs-human table is out of scope; the single request slot depends
+     on it ("at most one OPEN human request" is the invariant every walk
+     keeps).
+  5. **The mulligan's declaration order is approximated for the human** —
+     AI seats declare in turn order from the first seat (CR 103.5); the
+     human declares at its own pace, so it may see a later AI's decision
+     first. **The first mulligan is free at EVERY table size**
+     (`mulliganBottomCount = max(0, count − 1)`): the plan's
+     `count − (N > 2 ? 1 : 0)` would have changed the two-player game, which
+     has bottomed `count − 1` since 0.1; a CR-exact two-player rule (CR
+     103.5c is the multiplayer free mulligan — verify the letter) gates on
+     `seatsOf(state).length === 2` at game start (§4 rule 15.11).
+  6. **The first turn's draw at two players is a standing deviation from
+     CR 103.8a** (the starting player should skip it); the pod is correct
+     (103.8c — the first seat of a four-seat table draws on turn 1, pinned).
+     Any fix must gate on `seatsOf(state).length === 2` at game start.
+  7. **"Each player discards/sacrifices" through the emitters applies per
+     seat in one batch, not as one simultaneous event for trigger
+     placement** — the AI seats' choices apply as the batch runs and the
+     human's parks; only the keep-sacrifice and villainous rungs
+     collect-then-settle. Trigger batching may differ from CR 603.3b by one
+     APNAP pass in the discard case.
+  8. **Forbidden Orchard's Spirit is created when the land is tapped for
+     mana, as today, not after a stack trigger** — the target opponent is
+     chosen at that moment (an AI payer by policy, the human through the
+     player prompt), and for a departed payer nothing is created (CR
+     800.4a — a declared pod-only change of the wave-4 pass).
+  9. **Blocks by several defending players run in APNAP order and each
+     later defender sees the earlier declarations** (CR 509.1 per defending
+     player, 101.4b) — implemented; noted so that a future "simultaneous
+     reveal" is not mistaken for a fix.
+  10. **The practice actor's politics are heuristics** (`engine/threat.js`);
+      a persona's `grudge`/`politics` shape them but no AI seat bargains.
+      And the practice actor's MODAL aims prefer the seat next in turn
+      order, not the biggest board at the table: `aimSeats` returns turn
+      order and `dummyAi` takes the first legal candidate, sorting by power
+      WITHIN a seat — deliberate, documented in `polarity.js`'s header;
+      whoever wants a threat ranking adds it in `dummyAi`, never in
+      `aimSeats`.
+  11. **Prompt budget** — above `PROMPT_BUDGET_CHARS` (60,000 characters,
+      `services/gemini.js`) the non-focused boards are summarised; the
+      model sees names and P/T, not oracle text, for those. The acting,
+      active and attacked seats keep full text.
+  12. **No monarch, no goad, no initiative, no poison** (the series plan's
+      §0.4 R19) — and the shape each needs when it lands: **goad** = a
+      per-defender REQUIREMENT ("attacks a player other than you if able")
+      consulted by `canAttackSeat`, the attack modal rows, `defaultDefender`
+      for compelled creatures and `chooseOpponent(purpose: 'attack')`; **the
+      monarch** = a seat-valued state field (registered in `mirror.js` the
+      day it is born — §4 rule 15.3) moved by combat damage to the monarch
+      and, when the monarch leaves the game, to the active player or the
+      next live seat during the monarch's own turn; **the initiative**
+      likewise, plus the dungeon; **poison** = a per-seat counter with the
+      ten-counter SBA (CR 704.5c) in `seatLoses` and a `commanderDamage`-style
+      row in the HUD.
+  13. **The villainous choice** is CR 701.55d as built (4B, read off the
+      printed rules at writing time — the number moves between editions;
+      cite by name) — sequential, each opponent's option carried out before
+      the next chooses — except the one pod case above where the walk has
+      already applied an earlier option and then must ask the human.
+  14. **Table Speed `instant` is 50 ms, not 0** (`INSTANT_MS`,
+      `services/pacing.js`): the loop's pass, the queue's resume and the
+      auto-answer read refs synced by effects after a commit, and at 0 ms
+      three of six deterministic scenarios stalled per run. 6A's folded
+      passes are the road to 0. `scripts/drive-scenario.mjs --speed` defaults
+      to `normal` because the byte-identity gate is against baselines
+      captured at today's timings; the pod fixtures are driven at `instant`.
+  15. **Under `practice-for-responses`** (the `responsePolicy` default when
+      more than two seats are live) a non-active AI seat's response window
+      is answered by the practice actor, not the model — one model call per
+      decision cycle, by design (the series plan's §8.5).
+  16. **The auto-answer lens is REFUSED for the tax and the ward**
+      (`LENS_REFUSED_SLOTS`, `services/tableSeats.js`) for any AI seat but
+      the player's chair: their handlers solve on the real table before
+      their functional update. Unreachable until a pod; making them
+      lens-safe is 5A's.
+  17. **With the human chair AI-played**, the engine forks on the seat's
+      KIND wherever it used to fork on `=== 'player'`, so that mode — shipped
+      since 0.8.0 — takes the AI arm in five named places (the windfall
+      discard, a Rhystic Study tax, a Burning-Rune-style search split,
+      Combustible Gearhulk's punisher, a keep-sacrifice). A human in the
+      chair is unaffected in every one; the list is in the record.
+  18. **Nobody who has left the game chooses, and nothing is asked of them
+      twice.** All three stale-answer arms (`rungChosenSeat`,
+      `choosePlayerBatch`, `orchardSpirit`) obey "made again, never the
+      policy for the human"; the reason line reads LIVENESS, not candidacy
+      (`staleAnswerReason`: "has left the game" vs "is no longer a legal
+      choice"); `chosenSeatFor` refuses for a departed CONTROLLER as it does
+      for a departed stamped seat, and its third result (`refused`) is
+      handled — an Aura whose cast-time `attachedToPlayer` has left is
+      binned (`attachRefused: 'departed'`, and `sweepOrphanedAuras` bins any
+      player-attached Aura whose player `isEliminated`), never attached to a
+      corpse. A stamp naming a seat the state does not seat AT ALL (a
+      seatless two-key fixture) is honoured, not refused — no shipped path
+      reaches it (NEXT_SESSION N11).
+  19. **The cross-seat candidate lookup in `cardPick.poolFor` is pod-only**
+      (`seatsOf(state).length > 2`); at two seats the pool reads as it did.
+  20. **`state.spellStopsThisTurn` is one scalar** meaning "how many times
+      THIS TURN THE HUMAN stopped"; the read is seat-generic. Key it per
+      seat FIRST if any wave consults stops for an AI seat. A pod's
+      upkeep/ETB trigger noise is uncapped and the knob has no owner
+      (NEXT_SESSION N5, N7).
+  21. **The human's elimination path is undriven** — every driver seats an
+      AI in the human's chair, which skips "Watch the rest / End now", the
+      spectate banner and "Leave the table"; the prompt list is
+      structurally complete and pinned, the behaviour is not. And the scoop
+      confirm names one opponent at any table size.
+  22. **The four-seat drive shuffles real decks**, so its winner, wall time
+      and departure order differ every run and it must not be parallelised
+      (two pods at once fail inside `__chuckleSeatPod` on concurrent
+      Scryfall resolution). Since the wave-5 prelude it passes three of
+      three with zero validator refusals — a failure there is a regression,
+      not noise — and the pod fixtures are not in `drive-scenario.list`
+      (the deterministic gate is the seven two-player scenarios).
+
 ---
 
 ## 4. Architecture rules that must not be relitigated
@@ -2711,6 +2855,76 @@ time to find.
    (`turnKeyOf`, `endStepKeyOf`) are positional only when the state carries
    its seating (`turnOrder`); a seatless two-seat state keeps the old
    spelling, because its mirror cannot rotate a seating it does not have.
+
+15. **The seat model's twelve rules (0.10.0, the series plan's §13.3).**
+   Rule 14 is the constraint the series was built under; these are what it
+   built. Each one is the shape of a bug the series either paid for or
+   designed out, and the record (`docs/milestones/pods-0100.md`) says which.
+   1. **A seat id is a key prefix, an id prefix and a field value at once;
+      reach a zone only through `zoneKey`, and recover a seat only through
+      `asSeat`/`parseZoneKey`/`ownerOf`.** A bare `'player'`/`'ai'` collapse
+      is a two-seat bug waiting for a third seat; the seat-ternary allowlist
+      may only shrink, and `src/` writes no capitalised life-target token
+      (the validator's accepted INPUT and the prompt schema's text are the
+      two annotated exceptions).
+   2. **"The opponent" is never a value.** It is a set (`opponentsOf`), a
+      choice (`choosePlayer`/`chooseOpponent`), or the stored defender
+      (`attackingPlayer`, the payload's `defender`). Every set is LIVE seats;
+      a stored seat that has left the game makes the effect refuse, never
+      default.
+   3. **The transposition must know every seat-bearing field the day it is
+      born, and below depth 0 per-seat data is an array of `{seat, …}`.** A
+      new seat-valued or seat-keyed field is registered in `mirror.js` in
+      the same commit, with the round-trip test extended — the
+      `blocksDeclaredBy` deadlock (0.4.0 W4, 0.7.20) is what an unregistered
+      field looks like; a nested seat-keyed map is what the mirror cannot
+      swap.
+   4. **Turn-scoped stamps are positional.** `turnOrdinal`, `endStepKeyOf`,
+      `turnKeyOf` — never `${turnNumber}:${side}`; a positional key is
+      seat-invariant under the transposition and unique in a pod (the
+      `own|opp` spelling collides across two opponents' end steps in one
+      round). `activePlayer` keeps naming a seat that left mid-turn so the
+      stamps hold; priority reads `activeSeatForPriority`. Rule 14's caveat
+      stands: positional only when the state carries its seating.
+   5. **A window that owes a turn-based action to a seat owes it only to a
+      live seat that has something to do.** `hasTurnBasedAction`'s blocker
+      branch filters by `attackersAimedAt`; an eliminated seat owes nothing;
+      the third occurrence of this deadlock shape must be the last.
+   6. **A seat that loses leaves per CR 800.4a in its printed order** — its
+      owned objects leave from every zone and control effects in its favour
+      end, its non-card stack objects cease, what it still controls is
+      exiled to owners; leaving is not dying (CR 700.4); nothing is created
+      or triggered for it; priority goes to the next live seat — every
+      loser of one check in one sweep, and only when the game goes on; at
+      two seats the watcher ends the game exactly as before.
+   7. **A multi-audience question is a walk that collects, not a broadcast
+      that applies.** `askEachSeat` in APNAP order from the active seat
+      (sorted by the engine, never trusted from the caller), AI seats decide
+      inline, the human is parked and resumed, and the answers settle in
+      ONE batch (CR 101.4); only atoms whose audience is each-opponent /
+      each-player walk — a step-owner trigger has one audience; a
+      single-chooser effect (Chaos Defiler, Demonic Junker) chains picks for
+      its controller instead. The request slot stays single because there is
+      at most one human and nothing is applied mid-walk.
+   8. **Every AI request records its seat and persona.** A prompt built on a
+      view is legible only with that line in the capture — in ai3's view the
+      real `ai` seat is `ai3`.
+   9. **The two-player log is the regression instrument.** A deterministic
+      driven scenario diff is part of every engine step's gate; an
+      unexplained line is a misroute, not noise; an explained line is
+      enumerated in the step record before it lands.
+   10. **The pass round is the integer against the live count.**
+       `passedInSuccession >= liveSeats.length` settles; a grant or a push
+       resets it; a seat leaving keeps it. No set of passed seats — 59
+       scenario specs carry the integer, and it is exact.
+   11. **A two-player rule gated on seat count is gated on
+       `seatsOf(state).length`, never on who sits where.** The first-turn
+       draw skip (CR 103.8a), if it is ever added, keys on N=2 at game start;
+       the multiplayer free mulligan (103.5c) keys on N>2.
+   12. **Every AI delay comes from the pacing table.** A fixed sleep in
+       Tabletop is a bug; `delayFor(kind, {speed, involvesHuman, liveSeats})`
+       (`services/pacing.js`) is the one source, and `'normal'` is the
+       pre-series numbers.
 
 ## 5. Roadmap
 
@@ -3942,6 +4156,100 @@ MAX_MS=900000 node scripts/drive-aivai.mjs --seats 4 \
 captures are byte-stable within one dev-server session and change
 wholesale — nameplate and every chat bubble — when the persona re-rolls
 across sessions. **Check the nameplate before investigating any DOM diff.**
+
+### The four-seat headless recipe (the series plan's §11.4, as the tree runs it)
+
+The gate from 0.9.2 on, reproduced here so nobody has to open the plan.
+Two substitutions from the plan's text, both deliberate: the human chair's
+persona is `nissa` (the plan's `vraska` is not a persona), and Chrome's
+profile directory is "a fresh temporary directory" rather than the plan's
+phrase for the session's untracked working area — that word is one of the
+anonymity tripwire's own patterns (below) and a tracked document must never
+match it.
+
+1. `npm run dev -- --port <P> --strictPort` (pick a free pair from
+   `ss -ltnp`; kill by pid from `ss -ltnp` afterwards; **never `pkill -f`**
+   — it matches the shell that runs it).
+2. `google-chrome-stable --headless=new --remote-debugging-port=<C>
+   --user-data-dir=<a fresh temporary directory> --no-first-run
+   --disable-gpu about:blank`.
+3. `APP_URL="http://localhost:<P>/" CDP_PORT=<C> MAX_MS=900000 node
+   scripts/drive-aivai.mjs --seats 4 --personas jace,liliana,chandra
+   --my-seat-persona nissa` — the driver sets `ai_config` practice,
+   `player_seat_ai = "1"`, `player_seat_persona` and `table_speed =
+   "instant"`, loads the home screen, and calls **`window.__chuckleSeatPod({
+   seats: [{id: 'player', kind: 'ai', personaId: 'nissa', presetKey: 'elves',
+   startingLife: 40}, {id: 'ai', kind: 'ai', personaId: 'jace', presetKey:
+   'lands'}, {id: 'ai2', … 'prosper'}, {id: 'ai3', … 'vrondiss'}], firstSeat:
+   'player'})`** (the DEV-only entry `HomeScreen.jsx` installs; never a DOM
+   script — the click path is exercised once by the driver's home-screen
+   E2E mode, whose flag is spelled without a hyphen after "home" because
+   the tripwire below would match one),
+   then polls `__chuckle.state`: `turnNumber`, `currentPhase`,
+   `activePlayer`, `priorityPlayer`, `passedInSuccession`, every seat's
+   life / board size / eliminated flag (keys from `turnOrder`), stack
+   depth, the last two log lines, `__chuckleFlags`, the pending slots.
+4. Pass criteria, all asserted by the driver and printed as a `POD SUMMARY`
+   with one `[ok]`/`[FAIL]` line each: `GAME OVER` reached with standings;
+   zero `STALL`; every seat reached `MulliganState === 'kept'` before turn
+   1; every seat took at least one turn (`activePlayer` cycled through all
+   four ids in `turnOrder` order); at least one declaration carried an
+   `attackingPlayer` that was not `'player'` (an AI attacked another AI);
+   every `leaves the game` line was followed within one transition by the
+   departed seat's battlefield, hand and library being empty and the live
+   count shrinking by one; at least one seat was eliminated BEFORE the game
+   ended (a pod of four cannot end on a first loss); no seat was eliminated
+   by commander damage summed across two different commanders; `passedInSuccession`
+   never exceeded the live-seat count; no validator rejection other than the
+   practice actor's own known one (seat-agnostic since the wave-5 prelude —
+   and with `aiSingleTargetFor` in place it should never fire; do NOT widen
+   `KNOWN_REJECTION_RE` for an Aura-branch `CAST_SPELL` refusal, the validator
+   is right); no `queue owns it` trace line repeated more than 40 times in a
+   row for one seat (the deadlock signature); the chat audit under §10.4's
+   caps (`--chat-audit`, 5B) once 5A wires the table talk.
+5. For the live-model check (wave 6): the same drive with `ai_config =
+   {provider: 'openrouter', model: 'google/gemini-3.8-flash'}` and
+   `--capture`; the driver calls `__chuckle.debug.snapshot()` at GAME OVER
+   and writes `tmp/drives/<timestamp>/latest.json` (git-ignored; the browser
+   capture would otherwise DOWNLOAD). Read THAT file: `ai-request` entries
+   carry `seat` and `persona`; count per turn ≤ (1 actor + 1 enactor + 1
+   response + 1 chat) with `responsePolicy: 'practice-for-responses'`;
+   spot-read three prompts, one per AI seat, and confirm the section headers
+   name the right personas and the `Suggested target` line is present.
+6. The DOM-driven E2E: `scenarios/pod-three-seats-combat.json` loaded in a
+   human-seat game; drive one full round by clicking through `__chuckle.do`
+   and the real buttons (Swords → modal row → Confirm; block an attacker
+   aimed at you; refuse one aimed elsewhere); screenshot the top row —
+   screenshots of the board are expensive under the glass panels' backdrop
+   blur, so read `getComputedStyle`/`getBoundingClientRect` through CDP
+   `Runtime.evaluate` for everything but the one picture a report asks for.
+   The home screen's pod controls are clicked through ONCE by
+   `drive-aivai.mjs`'s home-screen E2E mode (5B), never per drive.
+
+The drive is a GATE and it shuffles real preset decks: winner, wall time and
+departure order differ every run, and two pods driven at once fail inside
+`__chuckleSeatPod` on concurrent Scryfall resolution — serialise them. Since
+the wave-5 prelude it passes three of three with zero validator refusals
+(84 s, 98 s, 85 s); a failure is a regression on the tree that failed, never
+noise. Record which run you are quoting.
+
+### The anonymity tripwire (the series plan's §0.4 M24)
+
+Run before every commit and at every tag, over the ARCHIVE of `HEAD` rather
+than the working tree (untracked symlinks and caches must not count). The
+pattern is written as two literals joined at run time so this recipe never
+matches itself; the third alternative is the word for the session's
+untracked working area, which no tracked file may name.
+
+```bash
+P='/home/[a-z]|-home-[a-z]|scratch'; P="$P"'pad'
+git archive HEAD | strings -n 3 | grep -icE "$P"       # must print 0
+```
+
+The `-home-[a-z]` alternative catches the flattened form of a home path
+that tool-generated directory names carry (the form the pre-M24 grep in
+NEXT_SESSION §0a missed); `/home/[a-z]` the path itself. The name, email
+and old-account greps of NEXT_SESSION §0a run beside it.
 
 ### Debug capture — for bugs that only happen against a real model
 
