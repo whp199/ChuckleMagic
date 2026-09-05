@@ -129,6 +129,42 @@ one, and the deterministic logs are byte-identical.
 
 - **The pod against a live model is road-tested once** (this tag's drive,
   above). One game, one model. What it found is filed, not fixed.
+- **A model failure in a pod blames the wrong seat** (§3 item 37): the
+  AI-offline chip renders only on seat `ai` (`offline: seatId === 'ai' ?
+  aiOffline : null`) and the log says "The opponent will pass every turn";
+  a failed actor call on `ai2`/`ai3` falls back to PASS_PHASE (no stall)
+  but marks Jace's plate. Make `aiOffline` per seat and name the persona.
+  Untested against a live model (0 errors in the one game).
+- **No in-game watchdog or cancel for a slow model** (item 38): the only
+  bound is the 60 s fetch timeout plus one retry; HOLD and the speed
+  control never touch an in-flight call, and 'instant' removes only the
+  animation beats. Against three live seats a human waits three to five
+  minutes per round. A cancel on the thinking seat, or a shorter timeout
+  in a pod, is the first thing a human will ask for.
+- **Cost in the provider's terms is unmeasured** (item 39): `ai-response`
+  entries carry no token usage; the one game sent ~14–18 requests of ~21k
+  characters per round. Record `usage` from the response in the capture,
+  then price a round. And the drive's key lives in the throwaway Chrome
+  profile until it is deleted — the recipe says so now.
+- **The response windows never see the model** (item 15): under
+  `practice-for-responses` the built-in actor answers every response
+  window, so a live-model opponent never counters a human's spell with the
+  model's judgment. True of turns only when the notes say "every
+  opponent's turn is played by the model".
+- **The fold invariant has no automated pin** (item 36): "every
+  `auto-pass armed` line immediately preceded by its own `loop for` line,
+  and the capture's `priority` entries a contiguous 1:1 tail of the trace"
+  was measured 0 unpaired on four whole-game traces by scratch scripts
+  only. Teach `drive-aivai.mjs --capture` to assert it over `latest.json`.
+- **Hover on an unfocused lane remounts every card** (item 40): LiteCard
+  and CardWidget are different component types under the same key, so the
+  ability compile LiteCard avoids runs for the whole lane on each
+  hover-in, and a CardWidget's local state drops on hover-out. Unmeasured.
+- **The two-player AI library-search fix** (`resolution.js`, 6A's declared
+  extra: no second copy of the game log after Farseek or a fetch) is
+  reachable by no deterministic scenario; add one (an AI seat with Farseek
+  in hand and the mana) to `drive-scenario.list` so the log baseline pins
+  it.
 - **Budget 2 is missed on the dev build** and unmeasured on the production
   bundle; `passCommitMs.max` crosses 16 ms in ordinary games. The next perf
   slot starts from `__chuckle.perf.commitMs` / `passCommitMs`, and from the
@@ -323,7 +359,9 @@ sessions). Then:
   (`practice-for-responses`, the pod default) — the app's default model
   unless `--model` says otherwise. **The key is read from the
   `OPENROUTER_API_KEY` environment variable at run time and goes nowhere
-  else:** put it in the environment of the shell that runs the drive with
+  else but the page's localStorage, which Chrome persists under the drive's
+  `--user-data-dir` — DELETE that profile directory after every live
+  drive:** put it in the environment of the shell that runs the drive with
   `set -a; . ./or-key; set +a` (`or-key` is a git-ignored file at the
   repository root that defines the variable; never `cat` it, never echo the
   variable, never copy it anywhere), and an empty variable is a usage error
@@ -416,7 +454,9 @@ git for-each-ref refs/tags --format='%(refname:short) %(taggername)' | grep -v '
 # untracked working area.
 P='/home/[a-z]|-home-[a-z]|scratch'; P="$P"'pad'
 git archive HEAD | strings -n 3 | grep -icE "$P"                        # must print 0
-git archive HEAD | strings -n 3 | grep -icE '<name>|<email>|<oldaccount>'  # must print 0
+git archive HEAD | strings -n 3 | grep -icE '<name>|<email>|<oldaccount>'  # 0 with the REAL values substituted
+#   (run verbatim it counts the placeholder words themselves — this line, two older
+#    records, three code comments: 6 at 0.10.1 — and that is not a leak)
 git log -1 --format=%B | grep -icE "$P"                                 # must print 0
 K='sk-or'; K="$K"'-v1-'
 git archive HEAD | strings -n 3 | grep -cE "$K[0-9a-f]{8}"              # must print 0
@@ -429,7 +469,7 @@ prefix IS in the tree on purpose: `SetupWizard.jsx`'s key-field placeholder
 is the prefix and an ellipsis (not hex), which a grep for the prefix alone
 counts as 1 — and this paragraph does not spell it, for the same reason. The 0.7.16 health test's fixture in `zo-ai-health.test.js` and
 the onboarding test's carry the prefix without the `v1`; neither matches.
-6B ran all four lines on the archive of its own commit: 0, 0, 0, 0. **Audit the artifact too**, not only the tree — every
+6B and the release gate ran all four lines on the archive of `77728ef`: 0, 6 (the placeholder words themselves — 0 once the real values are substituted), 0, 0. **Audit the artifact too**, not only the tree — every
 `.deb` through 0.7.17 carried the old host's URL from the untracked
 `.git/config`: `dpkg-deb -I release/*_amd64.deb | grep -iE
 'Homepage|Maintainer|Vendor'`. Do not "clean" other people's names out of a

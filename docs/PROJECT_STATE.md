@@ -2256,7 +2256,7 @@ trace lines and turn numbers in the record):
 
 - A fold writes what the loop would have written, where the loop would have written it: the capture and the trace are an instrument and folding must be invisible to them; the deterministic log is the other instrument and folding must add nothing to it.
 - A budget is a number against a measurement on a named build; a miss is written down with the numbers, never rounded to a pass.
-- An API key lives in the environment of the shell that runs the drive and nowhere else: a driver prints the provider and the model, a capture carries provider, model and the prompt with the seat and persona of the asker, and the first read of any capture is the grep for the key.
+- An API key lives in the environment of the shell that runs the drive and, for the length of the drive, in the page's localStorage inside a throwaway Chrome profile that is deleted afterwards — nowhere else: a driver prints the provider and the model, a capture carries provider, model and the prompt with the seat and persona of the asker, and the first read of any capture is the grep for the key.
 - A live model's game is filed, not fixed, in the step that drives it — the drive is the measurement, and a fix on the same tree would leave the measurement describing a tree that no longer exists.
 
 ---
@@ -3122,6 +3122,45 @@ Each of these was live in 0.2.2 and none had a failing test:
       response and the chat, not for the enactor — three such requests in
       the 0.10.1 live game, all `ai2`'s. The fix is one argument; not made
       in 6B, by design.
+  36. **The fold invariant has no automated pin.** 6A's acceptance was
+      reworded to "every `auto-pass armed` trace line is immediately
+      preceded by its own `loop for` line, and the capture's `priority`
+      entries are a contiguous 1:1 tail of the trace" — measured 0
+      unpaired on four whole-game traces (1240, 884, 1038, 867 armed
+      lines) by scratch scripts; no driver or test asserts it. Teach
+      `drive-aivai.mjs --capture` to (a dozen lines over `latest.json`)
+      so the next fold change cannot break it silently.
+  37. **A model failure in a pod blames the wrong seat.** The AI-offline
+      chip is pinned to seat `ai` (`Tabletop.jsx`: `offline: seatId ===
+      'ai' ? aiOffline : null`) and the health line says "The opponent
+      will pass every turn" (singular); a failed actor call on `ai2`/`ai3`
+      falls back to PASS_PHASE (`gemini.js`), so the table does not stall,
+      but Jace's plate wears the chip. Make `aiOffline` per seat and the
+      sentence name the persona. Found by the 0.10.1 critic in code; the
+      one live game had 0 errors, so never seen.
+  38. **No in-game watchdog or cancel for a slow model.** The only bound
+      is the 60 s fetch timeout plus one retry (`gemini.js`): up to ~2
+      minutes of "AI Deciding…" per failed call; HOLD and the table-speed
+      control never touch an in-flight call, and 'instant' removes only
+      the animation beats between calls. With three live seats (actor
+      median 11.4 s, max 44.4 s, 3–5 actor calls per AI turn) a human
+      waits three to five minutes per round.
+  39. **Cost in the provider's terms is unmeasured.** `ai-response`
+      entries carry no token usage; the one live game sent ~14–18 requests
+      of ~21k characters per round (≈1.76 M prompt characters across
+      rounds 2–8). Record `usage` from the OpenRouter response in the
+      capture, then price a round. And a live drive's key persists in the
+      page's localStorage under the drive's `--user-data-dir` until that
+      throwaway profile is deleted (§6 says so).
+  40. **Hover on an unfocused lane remounts every card**: LiteCard and
+      CardWidget are different component types under the same key, so
+      each hover-in runs the ability compile LiteCard avoided for the
+      whole lane, and a CardWidget's local state (an open menu) drops on
+      hover-out. Unmeasured; measure with `__chuckle.perf.commitMs` before
+      and after a pointer sweep across the three lanes. And 6A's declared
+      two-player extra — an AI-resolved library search no longer appends a
+      second copy of the game log (`resolution.js`) — is reachable by no
+      deterministic scenario; add one so the log baseline pins it.
 
 ---
 
@@ -4543,7 +4582,8 @@ habits catch what tests don't:**
    answer. `google/gemini-3.8-flash` is the default (3.7 until 0.8.5) and costs fractions of a
    cent per game. Since 0.10.1 the four-seat driver seats it at every AI
    chair with `--provider openrouter` (below) — the key from the
-   `OPENROUTER_API_KEY` environment variable and nowhere else.
+   `OPENROUTER_API_KEY` environment variable and nowhere else but the
+   drive's throwaway Chrome profile, which you delete afterwards.
 
 ### Driving a game since 0.4.0
 
