@@ -533,6 +533,17 @@ contains 353 unique cards and does not depend on a private deck or live API.
   definitions and negative values. Countering the spell does not refund the
   exile cost. New casts, copied creatures, and returned sources cannot inherit
   an old link; a card that leaves exile and returns is a different object.
+- Hellish Rebuke grants each opponent's existing permanents a separate,
+  temporary damage trigger. The permanent's controller sacrifices that same
+  object and loses two life; losing life still happens if sacrifice is no
+  longer possible. Repeated casts, different casters, changed spell control,
+  uncast copies, ability removal, combat casualties, and double strike follow
+  the [Forgotten Realms rulings](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09).
+  Grants survive scenario reload and expire on departure or cleanup. Damage
+  triggers identify their source in the log. Locked life totals no longer
+  suppress actual damage, lifelink, or damage triggers, and combat against a
+  locked life total no longer records life loss. There are 38 behavior tests
+  and four human browser scenarios, including a response that exiles the attacker.
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -550,10 +561,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 173 completed browser scenarios, including extort, regeneration,
+There are 177 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,353
+The latest completed full suite passed 6,391
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -597,10 +608,12 @@ stack, source exile, vigilant tokens, scenario reload, X=0, activation during
 combat, and both the no-creatures and own-turn restrictions.
 The redemptor driver checks paying, declining, and canceling the optional
 casting cost, an empty graveyard, and linked attack bonuses after reload.
+The hellish-rebuke driver checks combat casting, scenario reload, repeated
+grants, removing the attacker in response, and prevented combat damage.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 81 seconds, with zero stalls and zero validator refusals on the 0.11.1 checkpoint.
-The current audit reports 31 cards with classified gaps: Planar Portal
-131/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
+The current audit reports 30 cards with classified gaps: Planar Portal
+132/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 135/155, and Forces of the Imperium 147/159. Redemptor's parsed
 casting cost no longer counts as an effect row; its payment has behavior tests.
 

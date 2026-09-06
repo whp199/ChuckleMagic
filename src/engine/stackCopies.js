@@ -9,7 +9,7 @@ export const stackCopy = (original,controller,id,targets={}) => {
  const card={...original.card,instanceId:`${id}_card`,owner:controller,isCopy:true};
  delete card.castPermission;
  const copy={...original,instanceId:id,card,controller,countered:false,isCopy:true,...targets};
- for(const key of ['exileOnResolve','castFrom','evoked','isCommander','copyNewTargetId','observedTargets','awaitingZoneTarget'])delete copy[key];
+ for(const key of ['exileOnResolve','castFrom','castBy','evoked','isCommander','copyNewTargetId','observedTargets','awaitingZoneTarget'])delete copy[key];
  return copy;
 };
 

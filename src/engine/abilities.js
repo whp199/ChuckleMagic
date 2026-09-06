@@ -4428,6 +4428,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const damageGrant=wholeText.match(/^until end of turn, permanents your opponents control gain ["“]When this permanent deals damage to the player who cast ([^"”]+?), sacrifice this permanent\. You lose (\d+) life\.["”]\.?$/i);
+  if(damageGrant)return [{kind:'grantDamageSacrifice',lifeLoss:Number(damageGrant[2]),raw:wholeText}];
   if(/^exile up to one target creature card from an opponent's graveyard\. If you do, create a token that's a copy of this creature\.?$/i.test(wholeText))
     return [{kind:'exileGraveyardCopySelf',raw:wholeText}];
   if(/^destroy up to one other target creature with the same name as this creature\.?$/i.test(wholeText))
@@ -9013,6 +9015,18 @@ export const toMutations = (ability, ctx = {}) => {
         if(!live||!exiled)break;
         const x=effectiveStats(state,exiled).power;
         if(Number.isFinite(x))out.push({type:'GRANT_TEMP',cardIds:[live.instanceId],tempPower:x,tempToughness:x});
+        break;
+      }
+      case 'grantDamageSacrifice':
+        out.push({type:'GRANT_TEMP',cardIds:othersOf().flatMap(side=>(state?.[zoneKey(side,'Battlefield')]||[])
+          .filter(c=>!c.phasedOut).map(c=>c.instanceId)),
+          triggeredAbilities:[{kind:'damageSacrifice',castBy:Object.hasOwn(ctx,'castBy')?ctx.castBy:controller,
+            lifeLoss:e.lifeLoss,sourceName:sourceCard?.name||'this spell'}]});
+        break;
+      case 'sacrificeSameObject': {
+        const live=state?.[zoneKey(controller,'Battlefield')]?.find(c=>!c.phasedOut&&c.instanceId===sourceCard?.instanceId&&
+          (c.enteredAt??null)===(sourceCard.enteredAt??null));
+        if(live)out.push({type:'MOVE_CARD',cardId:live.instanceId,to:'graveyard'});
         break;
       }
       case 'token': {

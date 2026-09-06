@@ -143,6 +143,7 @@ const namesIn = (spec, sides) => {
 import { bestowCard } from '../engine/bestow';
 import { imprintKey } from '../engine/imprint';
 import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
+import {abilityLossKey} from '../engine/grantedTriggers';
 
 const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
@@ -174,6 +175,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
+  if (mods.tempTriggeredAbilities) card.tempTriggeredAbilities=mods.tempTriggeredAbilities;
   if (mods.combatDamageToPlayers?.length) card.scenarioCombatDamage=mods.combatDamageToPlayers;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
   // the card, so a scenario has to be able to state it. The loader mints
@@ -442,6 +444,14 @@ export const loadScenario = async (spec) => {
   }
 
   // Linked exile follows the source's battlefield slot across reminted ids.
+  for(const side of sides)for(const card of state[zoneKey(side,'Battlefield')]||[]){
+    if(card.tempTriggeredAbilities)card.tempTriggeredAbilities=card.tempTriggeredAbilities.map(grant=>({...grant,
+      afterAbilityLossIds:(grant.afterAbilityLossIds||[]).flatMap(ref=>{
+        if(typeof ref==='string')return [ref];
+        const source=sides.includes(ref.seat)&&state[zoneKey(ref.seat,'Battlefield')]?.[ref.index];
+        return source?.name===ref.name?[abilityLossKey(source)]:[];
+      })}));
+  }
   for(const side of sides)for(const [index,entry] of (spec[side]?.battlefield||[]).entries()){
     const effects=entryMods(entry).controlEffects;
     if(!Array.isArray(effects)||!state[zoneKey(side,'Battlefield')][index])continue;
@@ -664,6 +674,14 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
+    if(card.tempTriggeredAbilities)mods.tempTriggeredAbilities=card.tempTriggeredAbilities.map(grant=>({...grant,
+      afterAbilityLossIds:(grant.afterAbilityLossIds||[]).map(id=>{
+        for(const seat of seatsOf(state)){
+          const field=state[zoneKey(seat,'Battlefield')]||[],index=field.findIndex(source=>abilityLossKey(source)===id);
+          if(index>=0)return {seat,index,name:field[index].name};
+        }
+        return id;
+      })}));
     if (card.imprintedBy) for (const seat of seatsOf(state)) {
       const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
       if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal };

@@ -12,6 +12,7 @@ import { effectiveTypeLine } from './replacements';
 import { creatureTypeNames } from './creatureTypeEffects';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
+import {abilityLossKey} from './grantedTriggers';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
@@ -953,6 +954,7 @@ const computeStaticsUncached = (state) => {
     for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>{
       if(!hasControlLock(card))return card;
       const rec=ensure(card.instanceId);rec.losesAbilities=true;rec.controlLock=true;rec.cantAttack=true;rec.cantBlock=true;
+      rec.abilityLossSources=card.controlEffects.filter(e=>e.lockAbilitiesAndCombat).map(e=>e.id);
       if(/\*/.test(String(card.power)))rec.basePower=0;
       if(/\*/.test(String(card.toughness)))rec.baseToughness=0;
       return {...card,rulesText:'',keywords:[]};
@@ -1090,6 +1092,7 @@ const computeStaticsUncached = (state) => {
         if (!t) return;
         const rec = ensure(host.instanceId);
         rec.losesAbilities = true;
+        rec.abilityLossSources=[...(rec.abilityLossSources||[]),abilityLossKey(source)];
         if (t.typeLine) rec.typeLineOverride = t.typeLine;
         else if (t.setSubtypes) {
           // The card types stay; the subtypes are replaced (Lignify).

@@ -119,6 +119,7 @@ export const applyVanillaCreature = (card, { color, subtype, power, toughness })
   GRANTABLE_KEYWORDS.forEach(kw => { if (next[kw] === true) delete next[kw]; });
   delete next.tempProtection;
   delete next.tempGrants;
+  delete next.tempTriggeredAbilities;
   if (stolenWithHaste) next.summoningSickness = true;
   return next;
 };

@@ -28,6 +28,7 @@ import { runStateBasedActions } from './sba';
 import { resolveGameEffect } from './elimination';
 import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } from './planeswalkers';
 import { emitDamageEvents } from './damageEvents';
+import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
 // Four-seat series, step 1A — every zone is reached through the seat
 // vocabulary: `zoneKey(seat, Suffix)` for a key, `allOf` for "every
@@ -1283,9 +1284,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     const original = allOf(state, 'Battlefield').find(c => c.instanceId === snapshot?.instanceId);
     const source = live || original || snapshot;
     if (!source) return null;
-    if (!live && !original && source.lastKnownDamageKeywords) return {...source,...source.lastKnownDamageKeywords};
+    if (!live && !original && source.lastKnownDamageKeywords) return {...source,...source.lastKnownDamageKeywords,damageGrantedAbilities:[]};
     const statics = computeStatics(live ? updated : state);
-    return { ...source, lifelink: hasKeywordWithStatics(source, 'lifelink', statics),
+    return { ...source, damageGrantedAbilities:live?activeDamageGrants(live,statics):[], lifelink: hasKeywordWithStatics(source, 'lifelink', statics),
       deathtouch: hasKeywordWithStatics(source, 'deathtouch', statics) };
   };
   const recordDamageHit = hit => {
@@ -1802,11 +1803,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`${labelFor(side)} is not at this table — ${amount > 0 ? '+' : ''}${amount} life does not happen.`);
             break;
           }
-          // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
-          // gain, loss, damage and payment alike land as nothing. Damage was
-          // already prevented by the protection half in the replacement layer;
-          // this is the rest. Said out loud so a drain that did nothing does
-          // not read as a drain that was not understood.
+          // Damage still happens when life is locked. Prevention already ran
+          // in the replacement layer; lifelink and damage triggers read the
+          // actual hit independently of its life-loss result.
+          if(amount<0&&mut.isDamage===true){
+            recordDamageHit({source:mut.sourceCard,sourceSide:mut.sourceSide||controller,
+              targetKind:'player',targetSide:side,amount:-amount});
+            updated.damageToPlayersThisTurn={...(updated.damageToPlayersThisTurn||Object.fromEntries(seatsOf(updated).map(s=>[s,0]))),
+              [side]:(updated.damageToPlayersThisTurn?.[side]||0)-amount};
+          }
           if (isLifeLocked(updated, side)) {
             logs.push(`${labelFor(side)}'s life total can't change — ${amount > 0 ? '+' : ''}${amount} life does not happen.`);
             break;
@@ -1845,20 +1850,6 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }, ctx).state;
             logs.push(...updated.logHistory);
             updated = { ...updated, logHistory: [] };
-            // 0.7.19 — DAMAGE is a narrower question than life loss, and
-            // Spinerock Knoll asks it: "an opponent was dealt 7 or more damage
-            // this turn". Paying 7 life to Necropotence, or losing it to a
-            // drain, must NOT open that land. `isDamage` is the flag the CR
-            // 614.6 replacement layer already keys on — one tag, two readers,
-            // so a mutation the damage layer treats as damage and this one does
-            // not cannot exist. An untagged loss counts as life loss only.
-            if (mut.isDamage === true) {
-              recordDamageHit({ source: mut.sourceCard, sourceSide: mut.sourceSide || controller,
-                targetKind: 'player', targetSide: side, amount: Math.abs(amount) });
-              const dealt = { ...(updated.damageToPlayersThisTurn || zeroes()) };
-              dealt[side] = (dealt[side] || 0) + Math.abs(amount);
-              updated.damageToPlayersThisTurn = dealt;
-            }
           }
           if (amount > 0) updated.lifeGainedThisTurn = { ...(updated.lifeGainedThisTurn || {}),
             [side]: (updated.lifeGainedThisTurn?.[side] || 0) + amount };
@@ -3428,7 +3419,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             targetCardId: newTarget ? newTarget.instanceId : (src.targetCardId ?? null),
             ...(newTarget && Array.isArray(src.targetCardIds) ? { targetCardIds: [newTarget.instanceId] } : {})
           };
-          ['exileOnResolve', 'castFrom', 'evoked', 'isCommander', 'copyNewTargetId', 'observedTargets']
+          ['exileOnResolve', 'castFrom', 'castBy', 'evoked', 'isCommander', 'copyNewTargetId', 'observedTargets']
             .forEach(k => { delete copy[k]; });
           let nextStack = [...stack, copy];
           logs.push(`[Copy] ${labelFor(copier)} copies "${src.card.name}"${mut.sourceName ? ` with "${mut.sourceName}"` : ''}` +
@@ -3707,6 +3698,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Until-end-of-turn buffs/flags for a set of battlefield cards
           const { cardIds, tempPower = 0, tempToughness = 0, flags = [], protection = [] } = mut;
           const idSet = new Set(cardIds || []);
+          const grantStatics=mut.triggeredAbilities?.length?computeStatics(updated):null;
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (!idSet.has(c.instanceId)) return c;
@@ -3729,6 +3721,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               if (protection.length > 0) {
                 next.tempProtection = [...new Set([...(c.tempProtection || []), ...protection])];
               }
+              if(mut.triggeredAbilities?.length)next.tempTriggeredAbilities=[...(c.tempTriggeredAbilities||[]),
+                ...mut.triggeredAbilities.map(grant=>({...grant,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
               return withPostControlGrants(next,[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())]);
             });
           }
@@ -4148,7 +4142,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     ...updated,
     logHistory: logs
   }, damageHits, ctx);
-  const ordered = mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
+  const ordered = damageHits.length || mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
   return ctx.deferStateBasedActions ? ordered : runStateBasedActions(ordered);
 };
 
