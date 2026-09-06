@@ -229,10 +229,13 @@ export const parseXDescriptor = (definition) => {
  * ("it has haste") is written into the copy's text for exactly that long.
  */
 export const cloneShapeOf = (card) => {
-  const text = String(card?.rulesText || '').replace(/[‘’]/g, "'");
+  const text = String(card?.rulesText || '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
   const short = String(card?.name || '').split(',')[0].trim();
   const subject = `(?:this creature|this artifact|this permanent${short ? `|${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` : ''})`;
   const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature)';
+  const copyTrigger = text.match(new RegExp(`\\byou may have ${subject} enter(?: the battlefield)? tapped as a copy of any creature on the battlefield, except it has "(When this creature enters(?: the battlefield)?, destroy up to one other target creature with the same name as this creature\\.)"\\.?$`, 'i'));
+  if(copyTrigger)return {tapped:true,another:false,filter:'creature',scope:'any',flyingOnly:false,
+    addTypes:[],nonLegendary:false,extraCounter:null,untilEndOfTurn:false,keywords:[],addedAbilities:[copyTrigger[1]]};
   const enter = text.match(new RegExp(
     `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)?(?:, except (.+?))?(?:\\.|$)`, 'i'));
   const temp = enter ? null : text.match(new RegExp(
@@ -4420,6 +4423,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  if(/^destroy up to one other target creature with the same name as this creature\.?$/i.test(wholeText))
+    return [{kind:'destroySameName',raw:wholeText}];
   const lookChoose=wholeText.match(/^look at the top (one|two|three|four|five|\d+) cards? of your library\. Put one of them into your hand and the rest into your graveyard\.?$/i);
   if(lookChoose)return [{kind:'lookChooseGraveyard',amount:toCount(lookChoose[1]),raw:wholeText}];
   const millReanimate=wholeText.match(/^each player mills (one|two|three|four|five|\d+) cards?\. Then you put a creature card from a graveyard onto the battlefield under your control\.?$/i);
@@ -5809,12 +5814,12 @@ export const compileAbilities = (card) => {
     raw:card.rulesText,effects:[sacrificeRoll],confidence:'exact'}];
   const override = REGISTRY[name(card).toLowerCase()];
   if (override) {
-    return override.map((a, i) => ({
+    return [...override.map((a, i) => ({
       id: `${card.instanceId || name(card)}#r${i}`,
       source: card.instanceId ?? null,
       confidence: 'exact',
       ...a
-    }));
+    })),...(card.copyAddedAbilities||[]).map((clause,i)=>classifyClause(clause,card,override.length+i))];
   }
   const clauses = groupModalClauses(splitClauses(text(card)));
   // 0.6.5 K1 — the stage is a property of WHERE the clause sits on the card, so
@@ -5846,6 +5851,9 @@ const withQuotedGrants = (abilities, card) => {
   const out = [...abilities];
   abilities.forEach((a, i) => {
     if (a.kind !== 'static') return;
+    // Copy exceptions apply only after choosing the copy replacement. They
+    // are not abilities granted to an attachment's host on the printed card.
+    if(cloneShapeOf({...card,rulesText:a.raw}))return;
     const re = /(?:has|have|gains?)\s+"((?:When|Whenever|At the beginning)[^"]*)"/gi;
     let m;
     while ((m = re.exec(String(a.raw || ''))) !== null) {
@@ -6112,6 +6120,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null) 
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'destroySameName',
   'lookChooseGraveyard',
   'sacrificeRollReanimate',
   'millThenReanimate',
@@ -7575,7 +7584,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 export const stackedEffectRequired = ability => ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));

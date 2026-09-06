@@ -66,7 +66,16 @@ export const graveyardTargetSpec = ability => {
     legal:card=>(creature?/\bcreature\b/i:/\b(?:instant|sorcery)\b/i).test(card?.typeLine||'') };
 };
 
+export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.length===1 && ability.effects[0].kind==='destroySameName'
+  ? {zone:'battlefield',min:0,max:1,sourceCard,sameName:true,hint:'other creature with the same name',legal:(card,statics,state)=>{
+    const live=findPermanent(state,sourceCard?.instanceId)?.card;
+    const source=live && live.enteredAt===sourceCard?.enteredAt ? live : sourceCard;
+    return !(card.instanceId===sourceCard?.instanceId && card.enteredAt===sourceCard?.enteredAt) &&
+      card.name===source?.name && /\bcreature\b/i.test(effectiveTypeLine(card,statics));
+  }} : null;
+
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  sameNameTargetSpec(ability,sourceCard) ||
   activatedDamageTargetSpec(ability,sourceCard) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
@@ -151,7 +160,8 @@ export const announceZoneTargets = state => {
       const ranked=[...candidates].sort((a,b)=>
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?Number(a.owner===item.controller)-Number(b.owner===item.controller):0)||(b.cmc||0)-(a.cmc||0));
       const picks=(spec.min===0 ? ranked.filter(c=>c.owner!==item.controller) : ranked).slice(0,spec.max??1);
-      stack.push({...item,targetCardId:picks[0]?.instanceId??null,...(spec.max!=null?{targetCardIds:picks.map(c=>c.instanceId)}:{}),zoneTargetAnnounced:true});
+      stack.push({...item,targetCardId:picks[0]?.instanceId??null,...(spec.max!=null?{targetCardIds:picks.map(c=>c.instanceId)}:{}),
+        ...(spec.sameName?{targetEnteredAt:picks[0]?.enteredAt??null}:{}),zoneTargetAnnounced:true});
     }
   }
   const pending=stack.find(item=>item.awaitingZoneTarget);
@@ -173,7 +183,8 @@ export const chooseZoneTriggerTarget = (state,selection) => {
     ...i,chosenModes:[target.modeIndex],awaitingZoneTarget:false
   }:i),logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${target.name}” for "${pending.sourceCardName}".`]});
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
-    ...i,targetCardId:id??null,...(spec.max!=null?{targetCardIds:ids}:{}),zoneTargetAnnounced:true,awaitingZoneTarget:false
+    ...i,targetCardId:id??null,...(spec.max!=null?{targetCardIds:ids}:{}),
+    ...(spec.sameName?{targetEnteredAt:target?.enteredAt??null}:{}),zoneTargetAnnounced:true,awaitingZoneTarget:false
   }:i),logHistory:[...state.logHistory,spec.max!=null
     ? `[Target] ${labelFor(item.controller)} chooses ${ids.length ? ids.map(id=>zoneTargetCandidates(state,spec,item.controller).find(c=>c.instanceId===id)?.name).join(', ') : 'no targets'} for "${pending.sourceCardName}".`
     : `[Target] ${labelFor(item.controller)} targets "${target.name}"${['players','damageTargets'].includes(spec.zone)?'':spec.zone==='stack'?' on the stack':spec.zone==='battlefield'?' on the battlefield':' in the graveyard'} with "${pending.sourceCardName}".`]});

@@ -144,12 +144,14 @@ import { bestowCard } from '../engine/bestow';
 import { imprintKey } from '../engine/imprint';
 import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 
-const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors'];
+const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
 const mintCard = (data, owner, mods = {}) => {
   const card = {
     ...data,
     ...(mods.isToken && mods.tokenCopy ? copyCharacteristics(mods.tokenCopy) : {}),
+    ...(mods.permanentCopy ? {...copyCharacteristics(mods.permanentCopy),copyOriginal:mods.permanentCopy.copyOriginal,
+      cloneOf:mods.permanentCopy.cloneOf,printedName:mods.permanentCopy.printedName} : {}),
     instanceId: generateInstanceId(owner),
     owner: isSeatId(mods.owner) ? mods.owner : owner,
     tapped: !!mods.tapped,
@@ -630,6 +632,8 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
       return next;
     });
     if (card.isToken) { mods.isToken = true; mods.tokenCopy = copyCharacteristics(card); }
+    if(card.copyOriginal&&!card.temporaryCopy)mods.permanentCopy={...copyCharacteristics(card),
+      copyOriginal:card.copyOriginal,cloneOf:card.cloneOf,printedName:card.printedName};
     if (card.permanentKeywords?.length) mods.permanentKeywords = [...card.permanentKeywords];
     if (card.bestowed) mods.bestowed = true;
     if (card.attachedTo) {
