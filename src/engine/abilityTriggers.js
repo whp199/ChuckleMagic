@@ -12,7 +12,7 @@
 // Anything this module can't read returns no match, so the card falls through
 // to the enactor exactly as before. Silence is the safe answer.
 
-import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive} from './abilities';
+import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition} from './abilities';
 import { zoneKey, asSeat, opponentsOf } from './seats';
 import { goadersOf } from './goad';
 import { computeStatics } from './statics';
@@ -38,6 +38,7 @@ const typeOf = (card) => lower(card?.typeLine);
  * "enters" case, and combat damage before the bare "deals damage".
  */
 const EVENT_PATTERNS = [
+  [/\bbecomes untapped\b/i, 'untapped'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
   [/\bbecomes blocked\b/i, 'becomesBlocked'],
   [/whenever a player mills one or more creature cards/i, 'milled'],
@@ -251,6 +252,7 @@ export const subjectTypeOf = (condition) => {
  */
 export const interveningConditionHolds = (ability, ctx = {}) => {
   if (!ability?.interveningIf) return true;
+  if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,ctx.subject);
   if (ability.interveningIf.kind === 'isMonarch') return !!ctx.controller && ctx.state?.monarch === ctx.controller;
   if (ability.interveningIf.kind === 'subjectHasMoreLands') {
     if (!ctx.state || !ctx.controller || !ctx.subjectController) return false;

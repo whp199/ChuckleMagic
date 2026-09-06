@@ -163,6 +163,7 @@ const heldForResponse = (card) => {
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);
 
 const abilityValue = (ability) => {
+  if (ability.effects?.length===1 && ability.effects[0].kind==='targetGrant' && ability.effects[0].targetMin===0) return 2;
   if (ability.keyword === 'equip') return 3;
   // 0.7.0 P7 — crew. Modest: worth doing when nothing better is available, and
   // gated separately in pickAbility on whether it actually gains any power.

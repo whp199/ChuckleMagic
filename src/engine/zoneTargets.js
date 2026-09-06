@@ -10,6 +10,9 @@ import { triggerTargetSpec } from './abilities';
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   ? { ...ability.effects[0], zone:'battlefield', hint:'artifacts and/or enchantments' } : null;
 
+export const conditionalRemovalTarget = (ability, sourceCard) => ability?.effects?.length === 1 && ability.effects[0].kind === 'destroyOrExileType'
+  ? {...triggerTargetSpec(ability),zone:'battlefield',sourceCard} : null;
+
 export const playerBoardPumpSpec = ability => ability?.effects?.length === 1 &&
   ability.effects[0].kind === 'massPump' && ability.effects[0].targetPlayer
   ? {zone:'players',hint:'player',legal:()=>false} : null;
@@ -52,6 +55,7 @@ export const graveyardTargetSpec = ability => {
 };
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
   graveyardTargetSpec(ability) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
 

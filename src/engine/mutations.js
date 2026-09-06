@@ -1,4 +1,6 @@
 import { updateCityBlessing } from './ascend';
+import {collectUntapTriggers} from './untap';
+import {stackPendingUntapTriggers} from './events';
 // Pure mutation engine: the ONE place game state changes in response to
 // resolved effects — scripted registry entries, trigger registry emissions,
 // and validated LLM-enactor output all funnel through applyMutations.
@@ -13,7 +15,7 @@ import { scheduleUpkeepDraw } from './delayedDraw';
 import { exileForRebound } from './rebound';
 import { escapeCostOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
-import { computeStatics, effectiveStats } from './statics';
+import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
 import { creatureCardHasType } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
@@ -212,8 +214,9 @@ export const beginPhaseTriggers = (state, ctx = {}) => {
   const key = phaseTriggerKey(state);
   if (state.phaseTriggersFiredFor === key) return state;
   const latched = { ...state, phaseTriggersFiredFor: key };
-  const base = event === 'firstMain' ? advanceSagas(latched, state.activePlayer, ctx) : latched;
-  return emitEvent(base, { type: event, controller: state.activePlayer }, ctx).state;
+  const withUntaps=event==='upkeep'?stackPendingUntapTriggers(latched):latched;
+  const base = event === 'firstMain' ? advanceSagas(withUntaps, state.activePlayer, ctx) : withUntaps;
+  return orderSimultaneousTriggers(emitEvent(base, { type: event, controller: state.activePlayer }, ctx).state,state.stack);
 };
 
 /**
@@ -1297,6 +1300,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         ? replaceMutation(updated, withSource, controller, replacements)
         : { mutation: withSource, notes: [] };
       const mut = replaced.mutation;
+      const beforeUntap=['TAP_UNTAP_CARD','GAIN_CONTROL'].includes(mut.type)?{...updated}:null;
       replaced.notes.forEach(n => logs.push(n));
 
       switch (mut.type) {
@@ -3784,6 +3788,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
           const card = updated[fromKey][idx];
           const taken = { ...card };
+          // A later indefinite control effect outlasts an earlier temporary
+          // theft; that old expiry must not give this permanent back.
+          if (!duration && !sourceId) {
+            delete taken.controlUntilEndOfTurn;
+            delete taken.controlSourceId;
+          }
           if (untap) taken.tapped = false;
           // hasKeyword reads `card[kw] === true` before falling back to oracle
           // text, so this genuinely grants haste for the attack check.
@@ -3954,6 +3964,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
         default:
           console.warn(`Mutations: unknown mutation type: ${mut.type}`);
+      }
+      if(beforeUntap){
+        const triggers=collectUntapTriggers(beforeUntap,updated,c=>!hasLostAllAbilities(computeStatics(updated),c));
+        if(triggers.length){
+          updated=stackPendingUntapTriggers({...updated,logHistory:logs.splice(0,logs.length),pendingUntapTriggers:[...(updated.pendingUntapTriggers||[]),...triggers]});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+        }
       }
       const blessed = updateCityBlessing(updated);
       if (blessed !== updated) {

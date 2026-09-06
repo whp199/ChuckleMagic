@@ -22,6 +22,7 @@ import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // rule: there stays exactly one state applier.
 
 import { extortProperty, extortAbility } from './extort';
+import {creatureTypeNames} from './creatureTypeEffects';
 import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
@@ -2728,6 +2729,10 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'targetGrant', target: 'creature', keywords: ['unblockable'], protection: [] })
   },
   {
+    re: /^up to one target creature can't be blocked this turn\.?$/i,
+    build: () => ({kind:'targetGrant',target:'creature',targetMin:0,keywords:['unblockable'],protection:[]})
+  },
+  {
     re: /^target creature can't block this turn\.?$/i,
     build: () => ({ kind: 'targetGrant', target: 'creature', keywords: ['cantBlock'], protection: [] })
   },
@@ -4052,9 +4057,11 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
   const want = String(condition.filter || '').toLowerCase();
   if (!want) return false;
+  const statics=state && computeStatics(state);
   const count = (state?.[fieldKey] || []).filter(c => {
+    if (c.phasedOut) return false;
     if (condition.another && sourceCard && c.instanceId === sourceCard.instanceId) return false;
-    return String(c.typeLine || '').toLowerCase().includes(want);
+    return effectiveTypeLine(c,statics).toLowerCase().includes(want);
   }).length;
   return count >= (condition.min ?? 1);
 };
@@ -4401,6 +4408,9 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const destroyUnlessType=wholeText.match(/^destroy target (attacking creature|creature)\. If that creature is an? ([\w-]+), exile it instead\.?$/i);
+  if(destroyUnlessType)return [{kind:'destroyOrExileType',target:destroyUnlessType[1].toLowerCase(),exileType:destroyUnlessType[2],raw:wholeText}];
+  if(/^gain control of all artifacts that player controls\.?$/i.test(wholeText))return [{kind:'gainDamagedPlayerArtifacts',raw:wholeText}];
   const groupedReturn = wholeText.match(/^return (up to one target (?:artifact|enchantment|instant|sorcery|planeswalker|creature|land) card(?:, (?:and )?up to one target (?:artifact|enchantment|instant|sorcery|planeswalker|creature|land) card)+) from your graveyard to your hand\.?$/i);
   if (groupedReturn) return [{kind:'groupedGraveyardReturn',types:[...groupedReturn[1].matchAll(/target (\w+) card/gi)].map(m=>m[1].toLowerCase()),raw:wholeText}];
   const revealPiles = wholeText.match(/^reveal the top (one|two|three|four|five|six|\d+) cards? of your library\. An opponent separates those cards into two piles\. Put one pile into your hand and the other into your graveyard\.?$/i);
@@ -5044,7 +5054,8 @@ const classifyClause = (clause, card, index) => {
     // is the same rule at the ability level, where the replacement lives in a
     // different sentence from the thing it replaces.
     const hasReplacement = /\binstead\b/i.test(effectText);
-    if (hasReplacement && !graveyardSpellShape({effects:parseEffectAtoms(effectText)})) {
+    if (hasReplacement && !graveyardSpellShape({effects:parseEffectAtoms(effectText)}) &&
+        !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].kind==='destroyOrExileType')) {
       return {
         ...base, kind: 'triggered', costs: [], timing: 'triggered',
         trigger: split ? split.trigger : triggerText,
@@ -5065,6 +5076,8 @@ const classifyClause = (clause, card, index) => {
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
     const oncePerTurn = triggeredEffects.some(e => e.kind === 'oncePerTurn');
     if (oncePerTurn) triggeredEffects = triggeredEffects.filter(e => e.kind !== 'oncePerTurn');
+    const conditionalWin=/^if\b/i.test(effectText) && triggeredEffects.length===1 && triggeredEffects[0].kind==='conditional' &&
+      triggeredEffects[0].then?.length===1 && triggeredEffects[0].then[0].kind==='winGame';
     return {
       ...base, kind: 'triggered', costs: [], timing: 'triggered',
       trigger: split ? split.trigger : triggerText,
@@ -5081,6 +5094,7 @@ const classifyClause = (clause, card, index) => {
         ? { combatDeathRoles: true } : {}),
       ...(landComparison ? { interveningIf: { kind: 'subjectHasMoreLands' } } : {}),
       ...(monarchCondition ? { interveningIf: { kind: 'isMonarch' } } : {}),
+      ...(conditionalWin ? {interveningIf:{kind:'boardCondition',condition:triggeredEffects[0].condition}} : {}),
       ...(oncePerTurn ? { oncePerTurn: true } : {}),
       targetSpec: null,
       confidence: split ? 'parsed' : 'unparsed'
@@ -6335,6 +6349,7 @@ const targetedSpecFor = (e) =>
   /\btarget\b/i.test(String(e.target || '')) ? specFor(e) : null;
 
 const TARGETING_KINDS = {
+  destroyOrExileType: specFor,
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
   millPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
   sacrificeGainToughness: () => ({ zone: 'players', hint: 'player', legal: () => false }),
@@ -7491,10 +7506,10 @@ export const optionalLootShape = ability => {
   return { audience:'own', draw:1, loot:true };
 };
 
-export const stackedEffectRequired = ability => !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
@@ -7639,6 +7654,7 @@ export const triggerTargetSpec = (ability, source = null) => {
   if (!spec) return null;
   const another = /\banother\b/i.test(targeted[0].target || '');
   return { ...spec, optional: !!targeted[0].optional,
+    ...(targeted[0].targetMin===0?{min:0,max:1}:{}),
     ...(ability.targetSeat ? { targetSeat: ability.targetSeat } : {}),
     ...(another && source ? { legal: (card, statics) => card?.instanceId !== source.instanceId && spec.legal(card, statics) } : {}) };
 };
@@ -8948,6 +8964,13 @@ export const toMutations = (ability, ctx = {}) => {
         if (targetId && e.castWindow) out.push({ type: 'GRANT_EXILED_CAST', cardId: targetId, controller,
           sourceName: sourceCard?.name, ...e.castWindow });
         break;
+      case 'destroyOrExileType': {
+        const victim=state && allOf(state,'Battlefield').find(c=>c.instanceId===targetId);
+        if (!victim) break;
+        const exile=creatureTypeNames(victim,computeStatics(state)).some(t=>t.toLowerCase()===e.exileType.toLowerCase());
+        out.push({type:'MOVE_CARD',cardId:targetId,to:exile?'exile':'graveyard',...(!exile?{destroy:true}:{})});
+        break;
+      }
       case 'bounce':
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'hand' });
         break;
@@ -9021,6 +9044,15 @@ export const toMutations = (ability, ctx = {}) => {
           });
         }
         break;
+      case 'gainDamagedPlayerArtifacts': {
+        if (!state || !liveSeats(state).includes(ctx.defender)) break;
+        const statics=computeStatics(state);
+        for(const c of state[zoneKey(ctx.defender,'Battlefield')]||[]) {
+          if(!c.phasedOut && /\bartifact\b/i.test(effectiveTypeLine(c,statics)))
+            out.push({type:'GAIN_CONTROL',cardId:c.instanceId,controller});
+        }
+        break;
+      }
 
       // "Untap it." / "It gains haste until end of turn." — Act of Treason's
       // follow-up sentences. They fold into the GAIN_CONTROL this ability

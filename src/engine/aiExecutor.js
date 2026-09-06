@@ -59,6 +59,7 @@ import { legalPlayerTargets } from './playerProtection';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
+import {triggerTargetSpec} from './abilities';
 import { fixedSpellTargetSpec } from './abilities';
 import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
@@ -707,6 +708,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) ? abilities[0] : null);
       if (!ability) break;
+      const optionalSpec=triggerTargetSpec(ability);
+      if (optionalSpec?.min===0 && action.targetCardId &&
+          !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;
       if (!sandboxMode && !validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
       let producedMana = null;
       if (ability.kind === 'mana') {

@@ -1,4 +1,5 @@
 import { emptyManaAtBoundary } from '../engine/manaPool';
+import {collectUntapTriggers} from '../engine/untap';
 // Core MTG Commander Game State Engine
 
 // engine/ownership imports only the seats leaf, so this cannot cycle back
@@ -702,6 +703,7 @@ export const progressPhase = (state) => {
     }
     // Untap active player's permanents
     const fieldKey = zoneKey(nextActivePlayer, 'Battlefield');
+    const beforeUntap={...updatedState};
     const untapStatics = computeStatics(updatedState);
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => {
       const common = {
@@ -735,6 +737,9 @@ export const progressPhase = (state) => {
         card.tapped && untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)
           ? { ...card, tapped: false } : card);
     });
+
+    const untapTriggers=collectUntapTriggers(beforeUntap,updatedState,c=>!hasLostAllAbilities(computeStatics(updatedState),c));
+    if (untapTriggers.length) updatedState.pendingUntapTriggers=[...(updatedState.pendingUntapTriggers||[]),...untapTriggers];
 
     // Reset active player's mana pool
     const manaKey = zoneKey(nextActivePlayer, 'ManaPool');

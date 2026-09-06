@@ -306,6 +306,7 @@ export const loadScenario = async (spec) => {
     passedInSuccession: spec.passedInSuccession ?? 0,
     turnNumber: spec.turn ?? 1,
     ...(spec.phaseTriggersFiredFor ? { phaseTriggersFiredFor: spec.phaseTriggersFiredFor } : {}),
+    ...(spec.pendingUntapTriggers?.length ? {pendingUntapTriggers:spec.pendingUntapTriggers} : {}),
     hasPlayedLandThisTurn: !!spec.hasPlayedLandThisTurn,
     landsPlayedThisTurn: spec.landsPlayedThisTurn ?? 0,
     // The four side-keyed trackers `initializeGame` writes, one entry per
@@ -622,6 +623,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     turn: state.turnNumber,
     phase: state.currentPhase,
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
+    ...(state.pendingUntapTriggers?.length ? {pendingUntapTriggers:state.pendingUntapTriggers} : {}),
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),
     ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),

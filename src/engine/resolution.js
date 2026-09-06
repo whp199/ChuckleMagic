@@ -1,5 +1,6 @@
 import { soleRevealPiles } from './abilities';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
+import {conditionalRemovalTarget} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
@@ -1744,6 +1745,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }),controller,{...ctx,resolvingCard:card})};
   }
 
+  if (card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].targetMin===0) {
+    const spec={...triggerTargetSpec(card.ability),sourceCard:card.originalCard};
+    if (item.targetCardId && !zoneTargetLegal(state,spec,controller,item.targetCardId)) return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
+    return {handled:true,state:applyMutations(popStack(state),item.targetCardId?toMutations(card.ability,{
+      state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
+    }):[],controller,{...ctx,resolvingCard:card})};
+  }
+  const conditionalRemoval=card.isTrigger && conditionalRemovalTarget(card.ability,card.originalCard);
+  if (conditionalRemoval) {
+    if (!zoneTargetLegal(state,conditionalRemoval,controller,item.targetCardId)) return declineWith(`[Fizzle] "${card.name}" has no legal attacking creature target.`);
+    return {handled:true,state:applyMutations(popStack(state),toMutations(card.ability,{
+      state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
+    }),controller,{...ctx,resolvingCard:card})};
+  }
   const groupedReturn = groupedSpellTargets(card);
   if (groupedReturn) {
     const groups=item.targetGroups;
@@ -2174,8 +2189,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (!card.isAbility && !card.isTrigger) {
       const spells = compiledSpellEffects(card);
       if (spells.length === 1 && solePayGateShape(spells[0])) gateAbility = spells[0];
-    } else if (card.isTrigger && card.ability?.keyword === 'extort') {
+    } else if (card.isTrigger && card.ability && solePayGateShape(card.ability)) {
       gateAbility = card.ability;
+      subject=item.triggerContext?.subject || null;
     } else if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
       subject = item.triggerContext.subject || null;
       // The TRIGGERING card is the subject — not the listener: an "another

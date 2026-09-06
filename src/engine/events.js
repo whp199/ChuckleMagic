@@ -1131,6 +1131,12 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `end step trigger of ${card.name}.`,
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
   },
+  untapped: {
+    mode:'subject',forceStack:true,patterns:[/\bbecomes untapped\b/i],
+    idSuffix:'_untap_trigger',stackName:card=>`${card.name} Untap Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} became untapped.`
+  },
   combatDamageToPlayer: {
     // 0.7.1 Q7 — 'observed', not 'subject'. See observesCombatDamage.
     // PAYLOAD: `{ damage, defender? }`. `defender` (the four-seat series, step
@@ -1383,6 +1389,21 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
     } : null
   }
 });
+
+export const stackPendingUntapTriggers = state => {
+  if (!state.pendingUntapTriggers?.length) return state;
+  const records=state.pendingUntapTriggers.filter(r=>!isEliminated(state,r.controller));
+  const items=records.flatMap(r=>{
+    const event={type:'untapped',controller:r.controller,subject:r.subject};
+    const eventState={...state,...r.eventState};
+    const abilities=matchTriggeredAbilities(r.subject,'untapped',{state:eventState,controller:r.controller,subjectController:r.controller,subject:r.subject});
+    const copies=1+extraTriggerTimes(eventState,r.subject,r.controller,event);
+    return abilities.flatMap(ability=>Array.from({length:copies},()=>buildStackItem(EVENT_CATALOG.untapped,r.subject,r.controller,event,ability)));
+  });
+  const next={...state,pendingUntapTriggers:[],stack:[...(state.stack||[]),...items],
+    logHistory:[...(state.logHistory||[]),...records.map(r=>`[Trigger] "${r.subject.name}" became untapped — its ability goes on the stack.`)]};
+  return items.length?afterStackPush(orderSimultaneousTriggers(next,state.stack)):next;
+};
 
 /**
  * Emit a game event. Returns { state, fired, stacked }:

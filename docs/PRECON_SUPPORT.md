@@ -375,6 +375,20 @@ contains 353 unique cards and does not depend on a private deck or live API.
   have behavioral and human browser checks, following
   [Comprehensive Rules 115.3 and 608.2b](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
 
+- Hellkite Tyrant's combat trigger takes only the damaged player's current
+  artifacts, preserving their ownership. Its twenty-artifact upkeep win uses
+  the stack and checks the condition again on resolution. Shared conditional
+  win triggers, including Biovisionary, now give opponents a response window.
+- Grey Knight Paragon announces an attacking creature as its entry trigger
+  goes on the stack. On resolution it exiles a current Demon, including a
+  changeling, or destroys a non-Demon. Target legality and indestructible are
+  respected after responses.
+- Key to the City pays its tap and discard costs with zero or one announced
+  creature target. Becoming untapped creates a separate optional two-mana
+  draw trigger. Untap-step triggers wait until upkeep, persist through save/
+  reload, and stack in APNAP order alongside upkeep triggers, following
+  [Comprehensive Rules 502.4 and 503.1a](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -391,10 +405,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 104 completed browser scenarios, including extort, regeneration,
+There are 112 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 5,828
+The latest completed full suite passed 5,875
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -404,9 +418,11 @@ announced-removal drivers preserve the subsequent human browser checks.
 The prisoners, ascend, and fact-fiction drivers cover eight additional
 scenarios across exile permissions, blessing status, and pile choices.
 The reconstruct driver verifies five targets, zero targets, and cancellation.
-The current audit reports 52 cards with classified gaps: Planar Portal
-127/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 140/152,
-Mind Flayarrrs 131/155, and Forces of the Imperium 141/160.
+The tyrant-paragon and key-city drivers add eight combat, upkeep, target,
+discard, and payment scenarios.
+The current audit reports 49 cards with classified gaps: Planar Portal
+127/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 143/152,
+Mind Flayarrrs 131/155, and Forces of the Imperium 142/160.
 
 ## Remaining work
 

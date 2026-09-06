@@ -6463,6 +6463,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     const abilitySpec = triggerTargetSpec(ability);
+    if (abilitySpec?.min===0 && !targetCardId) {
+      setZoneTargetChoice({card,ability,spec:{...abilitySpec,sourceCard:card},payment,cost,chosen,xValue});return;
+    }
     if (abilitySpec && !targetCardId) {
       // CR 601.2c: an ability with no legal target cannot be activated at all,
       // so refuse BEFORE charging anything rather than after.
@@ -6506,7 +6509,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
       return;
     }
-    if(!zoneTargetLegal(gameStateRef.current,choice.spec,'player',id))return;
+    if(ids.length>(choice.spec.max??1) || ids.length<(choice.spec.min??1) ||
+        !ids.every(id=>zoneTargetLegal(gameStateRef.current,choice.spec,'player',id)))return;
     setZoneTargetChoice(null);
     if(choice.modalSession){advanceModalTargeting(choice.modalSession,{instanceId:id});return;}
     if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id});
@@ -6574,6 +6578,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null } = {}) => {
+    const optionalSpec=triggerTargetSpec(ability);
+    if (optionalSpec?.min===0 && targetCardId && !zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)) {
+      notifyRule('The selected creature is no longer a legal target.');return;
+    }
     if (!sandboxMode) {
       const live = gameStateRef.current;
       const source = activationSource(live, 'player', card.instanceId)?.card || card;
