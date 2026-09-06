@@ -25,10 +25,12 @@ by a fourth AI, and one conversation with four voices.
 
 ### 1. Install it
 
-Grab the latest installer from the [Releases page](../../releases):
+Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.11.1 adds free combat damage allocation, Class levels, Indomitable
-Might, Callidus Assassin, and Uchuulon to the Commander mechanics work.
+Version 0.11.2 adds announced damage division, player choices before entry,
+counter-based ability removal, linked exile costs, temporary damage triggers,
+and independent X values for casting and activation. It includes the earlier
+Mana Drain counter fix and Commander mechanics updates.
 Support for the five official included decks is still being completed; see
 the [current support notes](docs/PRECON_SUPPORT.md) for verified behavior and gaps.
 

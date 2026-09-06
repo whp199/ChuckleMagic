@@ -658,7 +658,7 @@ source removal, attack targets, and Equipment reattachment through reload.
 The bogardan-hellkite driver checks numeric division, invalid amounts, an
 illegal target on resolution, zero targets, and five targets across all seats.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-81 seconds, with zero stalls and zero validator refusals on the 0.11.1 checkpoint.
+60 seconds, with zero stalls and zero validator refusals on the 0.11.2 checkpoint.
 The current audit reports 26 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 150/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's parsed

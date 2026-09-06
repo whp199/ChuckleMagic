@@ -1,42 +1,24 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-06 · version 0.11.1 "Commander Choices"**
+**As of 2026-09-06 · version 0.11.2 "Commander Interactions"**
 
-The 0.11.1 changes: Warlock Class's three levels, persisted Class
-designations and badges, ordered end-step triggers, and Barbarian Class's haste
-have 42 new behavior tests and four browser checks. Indomitable Might adds 27
-tests and three browser scenarios for optional combat assignment and persisted
-block declarations. Callidus Assassin adds 33 tests and five browser scenarios
-for copied entry abilities, announced same-name destruction, and restoring
-permanent copies on departure. Free combat damage allocation adds 36 behavior
-tests and four browser checks, replacing the obsolete blocker-order picker.
-Uchuulon adds 25 behavior tests and three browser checks for type-union power,
-graveyard exile, and self-copy effects. Since the release, Defenders of Humanity
-adds 33 behavior tests and five browser scenarios for independent X values,
-entry triggers, own-turn activation, and the no-creatures restriction.
-Redemptor Dreadnought adds 28 behavior tests and four browser scenarios for its
-optional cast exile and linked attack bonus, including scenario reload.
-Hellish Rebuke adds 38 behavior tests and four browser scenarios for granted
-damage triggers, caster/controller separation, sacrifice and life loss,
-multiple grants, ability removal, and scenario reload. Damage to locked life
-totals now preserves damage triggers and lifelink without recording life loss.
-Sewer Nemesis adds 38 behavior tests and five browser scenarios for deferred
-entry choices, live characteristic size, cast-trigger milling, scenario reload,
-and independent token/copy choices. Simultaneous entry batches and remaining
-spell instructions wait for those choices; entry thresholds use effective stats.
-Sludge Monster adds 43 behavior tests and five browser scenarios for optional
-entry/attack targets, global counter suppression, and restoring abilities.
-Supported Aura and keyword grants follow their order; Equipment reattachment
-and temporary grants record timestamps that survive scenario reload.
-Bogardan Hellkite adds 33 behavior tests and four browser scenarios for
-announced targets, fixed damage division, illegal shares, and simultaneous
-damage/death triggers. Shadow classification now matches its tested behavior.
-Current totals are 6,504 passing tests
-plus one expected failure and 191 completed browser scenarios; the precon audit has 26
-cards with gaps (Planar Portal 132/141, Draconic Rage 150/156, Forces of the
-Imperium 147/159, Mind Flayarrrs 140/155). Redemptor's casting cost no longer
-counts as an effect row; its payment has separate behavior tests. The health
-table below records the 0.11.1 checkpoint.
+This release adds Defenders of Humanity's independent casting/activation X,
+Redemptor Dreadnought's optional linked exile cost, Hellish Rebuke's temporary
+damage triggers, Sewer Nemesis's player choice before entry and dynamic size,
+Sludge Monster's counter-based ability removal, and Bogardan Hellkite's
+announced targets and damage division. Entry batches wait for player choices;
+divided damage and resulting deaths preserve simultaneous trigger ordering.
+Supported keyword grants, Aura effects, and Equipment reattachment use timestamps
+that survive scenario reload. Shadow classification now matches its tested
+blocking restrictions. See [the release milestone](milestones/commander-interactions-0112.md)
+and [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for behavior and limits.
+
+There are 6,504 passing tests plus one existing expected failure and 191
+completed browser scenarios. The audit has 26 cards with classified gaps:
+Planar Portal 132/141 rows, Draconic Rage 150/156, Lorehold Legacies 150/150,
+Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's casting
+cost is tested separately from effect rows. Full printed support remains
+incomplete, including legacy paths that classification alone cannot verify.
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -65,15 +47,15 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **6,292 passed + 1 expected fail, 387 files** on the 0.11.1 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
+| `npm test` | **6,504 passed + 1 expected fail, 393 files** on the 0.11.2 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
 | `npm run lint` | 0 errors, 2 standing hooks warnings |
 | `npm run build` | clean production build; the existing bundle-size advisory remains |
 | `coverage-report` (merged playtest decks A–D) | **272/310 cards · 481/576 ability rows**, measured with `--merge` |
-| `coverage-report --presets` (seven included decks) | **510/553 cards · 928/1007 ability rows**; two card gains and six ability gains, with no regressions against 0.11.0 |
-| `coverage-report --top 1000` | **766/1000 cards · 1375/1780 ability rows**; one ability gain and no regressions against 0.11.0 |
-| Five official precon audit | **33 cards with classified gaps** among 353 unique cards. Planar Portal 131/141 rows, Draconic Rage 149/156, Lorehold Legacies 150/150, Mind Flayarrrs 135/155, Forces of the Imperium 144/160. Classification does not certify full printed behavior. |
-| Human browser checks | **164 completed scenarios** across the mechanics work; 19 added since 0.11.0 cover Classes, Indomitable Might, Callidus Assassin, combat damage allocation, and Uchuulon |
-| Four-seat practice pod | **PASS in 81 seconds**, zero stalls and zero validator refusals; all driver and chat-audit criteria held |
+| `coverage-report --presets` (seven included decks) | **515/553 cards · 938/1006 ability rows**; five card gains and ten net ability gains, with no regressions against 0.11.1. Redemptor's parsed cost no longer counts as an effect row |
+| `coverage-report --top 1000` | **766/1000 cards · 1377/1780 ability rows**; two ability gains and no regressions against 0.11.1 |
+| Five official precon audit | **26 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 150/156, Lorehold Legacies 150/150, Mind Flayarrrs 140/155, Forces of the Imperium 147/159. Classification does not certify full printed behavior. |
+| Human browser checks | **191 completed scenarios** across the mechanics work; 27 added since 0.11.1 cover the six new card implementations and shared interactions |
+| Four-seat practice pod | **PASS in 60 seconds**, zero stalls and zero validator refusals; all driver and chat-audit criteria held |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
