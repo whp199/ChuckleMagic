@@ -525,6 +525,14 @@ contains 353 unique cards and does not depend on a private deck or live API.
   checks current types and ignores phased-out creatures; gaining a creature
   after activation does not stop resolution. Phased sources cannot activate.
   Practice Mode selects a positive affordable X for casting and activation.
+- Redemptor Dreadnought offers its optional creature exile during casting,
+  validates the caster's graveyard, and pays it only with an affordable cast.
+  The card remains linked to that cast through battlefield entry and scenario
+  reload. Attack triggers require a linked card both when triggering and when
+  resolving; the bonus uses its current power in exile, including characteristic
+  definitions and negative values. Countering the spell does not refund the
+  exile cost. New casts, copied creatures, and returned sources cannot inherit
+  an old link; a card that leaves exile and returns is a different object.
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -542,10 +550,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 169 completed browser scenarios, including extort, regeneration,
+There are 173 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,325
+The latest completed full suite passed 6,353
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -587,11 +595,14 @@ scenario reload, and two triggers competing for one graveyard card.
 The defenders-humanity driver checks different paid X values on the same
 stack, source exile, vigilant tokens, scenario reload, X=0, activation during
 combat, and both the no-creatures and own-turn restrictions.
+The redemptor driver checks paying, declining, and canceling the optional
+casting cost, an empty graveyard, and linked attack bonuses after reload.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 81 seconds, with zero stalls and zero validator refusals on the 0.11.1 checkpoint.
-The current audit reports 32 cards with classified gaps: Planar Portal
+The current audit reports 31 cards with classified gaps: Planar Portal
 131/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 135/155, and Forces of the Imperium 146/160.
+Mind Flayarrrs 135/155, and Forces of the Imperium 147/159. Redemptor's parsed
+casting cost no longer counts as an effect row; its payment has behavior tests.
 
 ## Remaining work
 

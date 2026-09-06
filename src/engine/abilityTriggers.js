@@ -16,6 +16,7 @@ import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evalua
 import { zoneKey, asSeat, opponentsOf } from './seats';
 import { goadersOf } from './goad';
 import { computeStatics } from './statics';
+import {linkedCastCard} from './linkedCastExile';
 import { effectiveTypeLine } from './replacements';
 import { hasKeyword } from '../services/rules';
 import { creatureTypeNames } from './creatureTypeEffects';
@@ -253,6 +254,7 @@ export const subjectTypeOf = (condition) => {
  */
 export const interveningConditionHolds = (ability, ctx = {}) => {
   if (!ability?.interveningIf) return true;
+  if (ability.interveningIf.kind==='linkedCastCard')return !!linkedCastCard(ctx.state,ctx.sourceCard||ctx.subject);
   if (ability.interveningIf.kind==='creatureDiedThisTurn')return !!ctx.state?.creatureDiedThisTurn;
   if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,ctx.subject);
   if (ability.interveningIf.kind === 'isMonarch') return !!ctx.controller && ctx.state?.monarch === ctx.controller;
@@ -268,7 +270,7 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
 export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (!ability || ability.kind !== 'triggered') return false;
   if (!triggerEventsOf(ability.trigger).includes(eventType)) return false;
-  if (!interveningConditionHolds(ability, ctx)) return false;
+  if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
 
   const { controller, subjectController, subject } = ctx;
   if(eventType==='classLevel')return subject?.instanceId===card.instanceId&&

@@ -43,10 +43,17 @@ remain on the stack, noncast re-entry has X=0, and the source can be exiled in
 response to its entry trigger. Own-turn timing is distinct from sorcery speed,
 the no-creatures condition reads current types, and phased sources cannot
 activate. Practice Mode chooses a positive affordable X for both abilities.
-Current validation: 6,325 passing tests plus one expected failure, 169 browser
+Redemptor Dreadnought adds 28 behavior tests and four browser scenarios for its
+optional creature exile during casting and its linked attack bonus. The link
+survives scenario reload, clears on recast/re-entry or when the exiled card
+leaves, and is not copied with the creature. Its current power is read in exile.
+Self-trigger fallback now respects intervening conditions before stacking.
+Current validation: 6,353 passing tests plus one expected failure, 173 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **32 cards with gaps**. Lorehold Legacies has
+The remaining classifier reports **31 cards with gaps**. Forces of the Imperium
+has 147/159 classified rows; Redemptor's casting cost is now excluded from
+effect rows and tested as a cost. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
 The next implementation work includes linked exile/casting permissions,
 alternate and additional casting costs, targeted multi-part effects, and

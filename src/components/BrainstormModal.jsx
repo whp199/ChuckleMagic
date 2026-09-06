@@ -25,7 +25,9 @@ export default function BrainstormModal({
   instruction = 'from hand to put on top of library',
   confirmLabel = 'Confirm',
   secondaryLabel = null,
-  onSecondary = null
+  onSecondary = null,
+  skipLabel = null,
+  onSkip = null
 }) {
   // Tracks selected card instanceIds in order of selection
   const [selectedIds, setSelectedIds] = useState([]);
@@ -101,6 +103,7 @@ export default function BrainstormModal({
 
         {/* Action Controls */}
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          {skipLabel && onSkip && <button onClick={onSkip} style={{padding:'10px 16px',borderRadius:'8px',border:'1px solid #64748b',background:'transparent',color:'#e2e8f0',cursor:'pointer'}}>{skipLabel}</button>}
           {secondaryLabel && onSecondary && (
             <button
               onClick={onSecondary}
@@ -207,6 +210,7 @@ export default function BrainstormModal({
           return (
             <div
               key={card.instanceId}
+              data-choice-card-id={card.instanceId}
               onClick={() => handleSelectCard(card)}
               style={{
                 cursor: 'pointer',
