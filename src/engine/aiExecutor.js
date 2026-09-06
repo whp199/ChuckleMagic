@@ -819,7 +819,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           .sort((a, b) => getStats(b).power - getStats(a).power)[0];
         if (best) {
           updated.aiBattlefield = updated.aiBattlefield.map(c =>
-            c.instanceId === source.instanceId ? attachEquipment(c, best) : c);
+            c.instanceId === source.instanceId ? attachEquipment(c, best,updated) : c);
+          updated.entryOrdinal=updated.aiBattlefield.find(c=>c.instanceId===source.instanceId).attachedAt;
           logs.push(`[Equip] AI equips "${source.name}" to "${best.name}".`);
         }
       } else {

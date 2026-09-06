@@ -176,6 +176,11 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
   if (mods.tempTriggeredAbilities) card.tempTriggeredAbilities=mods.tempTriggeredAbilities;
+  if (mods.tempKeywordGrants) card.tempKeywordGrants=mods.tempKeywordGrants;
+  if (mods.tempGrants) {card.tempGrants=mods.tempGrants;for(const flag of mods.tempGrants)card[flag]=true;}
+  if (mods.tempProtection) card.tempProtection=mods.tempProtection;
+  if (mods.enteredAt!==undefined) card.enteredAt=mods.enteredAt;
+  if (mods.attachedAt!==undefined) card.attachedAt=mods.attachedAt;
   if (mods.combatDamageToPlayers?.length) card.scenarioCombatDamage=mods.combatDamageToPlayers;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
   // the card, so a scenario has to be able to state it. The loader mints
@@ -306,6 +311,7 @@ export const loadScenario = async (spec) => {
 
   const state = {
     stack: [],
+    ...(spec.entryOrdinal!==undefined?{entryOrdinal:spec.entryOrdinal}:{}),
     currentPhase: phase,
     activePlayer,
     // 0.7.20 ZC — a scenario that places attackers on the active side has,
@@ -675,6 +681,11 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
+    if (card.tempKeywordGrants) mods.tempKeywordGrants=card.tempKeywordGrants;
+    if (card.tempGrants) mods.tempGrants=card.tempGrants;
+    if (card.tempProtection) mods.tempProtection=card.tempProtection;
+    if (card.enteredAt!==undefined) mods.enteredAt=card.enteredAt;
+    if (card.attachedAt!==undefined) mods.attachedAt=card.attachedAt;
     if(card.tempTriggeredAbilities)mods.tempTriggeredAbilities=card.tempTriggeredAbilities.map(grant=>({...grant,
       afterAbilityLossIds:(grant.afterAbilityLossIds||[]).map(id=>{
         for(const seat of seatsOf(state)){
@@ -735,6 +746,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     name,
     note,
     turn: state.turnNumber,
+    ...(state.entryOrdinal!==undefined?{entryOrdinal:state.entryOrdinal}:{}),
     phase: state.currentPhase,
     ...(state.blocksDeclared!==undefined?{blocksDeclared:!!state.blocksDeclared}:{}),
     ...(state.blockTriggersFired!==undefined?{blockTriggersFired:!!state.blockTriggersFired}:{}),

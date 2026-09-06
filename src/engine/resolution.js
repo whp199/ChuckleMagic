@@ -1792,6 +1792,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:(seatIsAi(state,controller)?resolveAutomaticCastChoice(beginExiledResolutionCast(state,item,cards,{multiple:true}),ctx):beginExiledResolutionCast(state,item,cards,{multiple:true}))};
   }
 
+  if (card.isTrigger && card.ability?.optionalOtherCounter) {
+    const target=findPermanent(state,item.targetCardId)?.card;
+    if(item.targetCardId&&(!target||(target.enteredAt??null)!==item.targetEnteredAt||
+      !zoneTargetLegal(state,announcedTriggerSpec(item),controller,item.targetCardId)))return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
+    return {handled:true,state:applyMutations(popStack(state),item.targetCardId?toMutations(card.ability,{
+      state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
+    }):[],controller,{...ctx,resolvingCard:card})};
+  }
   if (card.isTrigger && card.ability?.announcedModes) {
     const mode=card.ability.modes[item.chosenModes?.[0]], spec=announcedTriggerSpec(item);
     if (!mode || !zoneTargetLegal(state,spec,controller,item.targetCardId)) return declineWith(`[Fizzle] "${card.name}" has no legal target.`);

@@ -1,0 +1,6 @@
+// Continuous effects and permanent entries share one chronological sequence.
+// Old scenarios may have card timestamps without a saved sequence counter.
+import {allOf} from './seats';
+export const effectTimestamp = card => card?.attachedAt ?? card?.enteredAt ?? 0;
+export const nextEffectTimestamp = state => 1+Math.max(state.entryOrdinal||0,
+  ...allOf(state,'Battlefield').flatMap(c=>[effectTimestamp(c),...(c.tempKeywordGrants||[]).map(g=>g.timestamp||0)]));

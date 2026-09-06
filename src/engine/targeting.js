@@ -36,7 +36,7 @@ export const wardCost = (card, staticsMap = null) => {
   // Regalia's ward {2} are real for the first time.
   const granted = staticsMap
     ? toNumber(staticsFor(staticsMap, card).keywordParams?.ward) : 0;
-  if (!hasKeyword(card, 'ward')) return granted;
+  if (!hasKeywordWithStatics(card, 'ward',staticsMap)) return granted;
   const m = text(card).match(/ward\s+\{(\d+)\}/);
   // MAX, not the sum. Two wards are two separate triggers in real Magic and
   // this engine's ward flow charges one; summing would OVER-charge.
@@ -146,6 +146,7 @@ export const protectionFrom = (card, staticsMap = null) => {
   // the engine implements protection's targeting half only, not damage
   // prevention or blocking restrictions.
   (card?.tempProtection || []).filter(color=>!staticsMap?.get(card?.instanceId)?.losesAbilities ||
+    card.tempKeywordGrants?.some(g=>g.keyword==='protection:'+String(color).toLowerCase()&&g.timestamp>staticsMap.get(card.instanceId).abilityLossAt) ||
     staticsMap.get(card.instanceId).controlLock&&grantedAfterControlLock(card,'protection:'+String(color).toLowerCase()))
     .forEach(c => out.push(String(c).toLowerCase()));
   return [...new Set(out)];

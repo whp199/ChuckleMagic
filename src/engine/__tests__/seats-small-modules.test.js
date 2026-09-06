@@ -204,14 +204,15 @@ describe('1D — sweepOrphanedEquipment over every seat, equipForAi for any seat
     expect(state.logHistory).toEqual(['[Equipment] AI2 equips "Lightning Greaves" to "Grizzly Bears".']);
   });
 
-  it('two-seat regression: equipForAi(state) deep-equals the pre-step result', () => {
+  it('two-seat regression: equipForAi(state) retains the result and records its attachment timestamp', () => {
     const s = twoSeatState({ aiBattlefield: [greaves('ai'), elf('ai', 1), bear('ai', 1)] });
     const res = equipForAi(s);
     expect(res).toEqual({
       state: {
         ...s,
+        entryOrdinal:1,
         aiBattlefield: [
-          { ...greaves('ai'), attachedTo: 'ai_bear_1', attachedToName: 'Grizzly Bears' },
+          { ...greaves('ai'), attachedTo: 'ai_bear_1', attachedToName: 'Grizzly Bears',attachedAt:1 },
           elf('ai', 1), bear('ai', 1)
         ],
         logHistory: ['[Equipment] AI equips "Lightning Greaves" to "Grizzly Bears".']

@@ -13,6 +13,7 @@ import { creatureTypeNames } from './creatureTypeEffects';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
 import {abilityLossKey} from './grantedTriggers';
+import {effectTimestamp} from './effectTimestamps';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
@@ -874,6 +875,13 @@ export const attachedTransformOf = (sentence) => {
 /** The shared answer to "can the statics scan read this transform sentence?" (rule 9). */
 export const attachTransformServed = (sentence) => !!attachedTransformOf(sentence);
 
+// Counter markers have no rules of their own. This permanent's static ability
+// supplies the type exclusion, ability loss, and layer-7b base setting.
+export const counterTransformOf = sentence => {
+  const m=/^non-([\w]+) creatures with ([\w+/-]+) counters on them lose all abilities and have base power and toughness (\d+)\/(\d+)\.?$/i.exec(String(sentence||'').trim());
+  return m?{exceptType:m[1].toLowerCase(),counter:m[2].toLowerCase(),power:Number(m[3]),toughness:Number(m[4])}:null;
+};
+
 /** Has this permanent lost all its abilities (a transform Aura is on it)? */
 export const hasLostAllAbilities = (staticsMap, card) =>
   !!(staticsMap && typeof staticsMap.get === 'function' && card &&
@@ -942,6 +950,15 @@ const selfTypeChange = (card) => {
  */
 const computeStaticsUncached = (state) => {
   const out = new Map();
+  const keywordGrants=[];
+  const grantKeywords=(rec,keywords,source)=>{
+    keywordGrants.push({rec,keywords,timestamp:effectTimestamp(source)});
+    keywords.forEach(kw=>{if(!rec.grantedKeywords.includes(kw))rec.grantedKeywords.push(kw);});
+  };
+  const grantParams=(rec,params,source)=>{
+    keywordGrants.push({rec,keywords:[],params,timestamp:effectTimestamp(source)});
+    mergeKeywordParams(rec,params);
+  };
   const ensure = (id) => {
     if (!out.has(id)) out.set(id, EMPTY_STATICS());
     return out.get(id);
@@ -977,6 +994,66 @@ const computeStaticsUncached = (state) => {
     // stops being a creature and becomes a land is both at once.
     if (change.adds) rec.addedTypes.push(change.adds[0].toUpperCase() + change.adds.slice(1).toLowerCase());
   });
+
+  // Resolve type-changing Auras before counter effects ask whether a target
+  // is a Horror. Then blank suppressed sources in the scan's local view so
+  // their static grants cannot continue to benefit other permanents.
+    // ---- 0.7.21 ZH — transform Auras on this side, host on either side ----
+    allPermanents.forEach(source => {
+      if (!source.attachedTo || source.phasedOut || out.get(source.instanceId)?.losesAbilities) return;
+      const host = allPermanents.find(c => c.instanceId === source.attachedTo);
+      if (!host) return;
+      attachClauses(source).forEach(sentence => {
+        const t = attachedTransformOf(sentence);
+        if (!t) return;
+        const rec = ensure(host.instanceId);
+        rec.losesAbilities = true;
+        rec.abilityLossSources=[...(rec.abilityLossSources||[]),abilityLossKey(source)];
+        rec.abilityLossAt=Math.max(rec.abilityLossAt??-1,effectTimestamp(source));
+        if (t.typeLine) rec.typeLineOverride = t.typeLine;
+        else if (t.setSubtypes) {
+          // The card types stay; the subtypes are replaced (Lignify).
+          const types = String(host.typeLine || '').split(/\s[—–-]\s|—/)[0].trim();
+          rec.typeLineOverride = `${types} — ${t.setSubtypes.join(' ')}`;
+        }
+        if (t.basePower !== null) {
+          rec.baseSetAt=effectTimestamp(source);
+          rec.basePower = t.basePower;
+          rec.baseToughness = t.baseToughness;
+        }
+        grantKeywords(rec,t.keywords,source);
+        if (t.mana) rec.manaGrant = t.mana;
+      });
+    });
+
+
+  const counterSources=allPermanents.flatMap(source=>String(source.rulesText||'').split('\n')
+    .map(counterTransformOf).filter(Boolean).map(shape=>({source,shape})));
+  // An unaffected source removes abilities from an affected source first.
+  // If an effect removes its own ability, its already-started effect continues.
+  const typeMap=new Map([...out].map(([id,rec])=>[id,{...rec}]));
+  const affectedBy=(card,shape)=>!card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card,typeMap)) &&
+    normalizeCounters(card)[shape.counter]>0 && !creatureTypeNames(card,typeMap).some(t=>t.toLowerCase()===shape.exceptType);
+  counterSources.sort((a,b)=>Number(counterSources.some(c=>c.source!==a.source&&affectedBy(a.source,c.shape)))-
+    Number(counterSources.some(c=>c.source!==b.source&&affectedBy(b.source,c.shape)))||(a.source.enteredAt||0)-(b.source.enteredAt||0));
+  for(const {source,shape} of counterSources){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+    for(const target of allPermanents.filter(c=>affectedBy(c,shape))){
+      const rec=ensure(target.instanceId);rec.losesAbilities=true;
+      rec.abilityLossSources=[...(rec.abilityLossSources||[]),abilityLossKey(source)];
+      rec.counterAbilityLossAt=Math.max(rec.counterAbilityLossAt??-1,source.enteredAt||0);
+      rec.counterAbilityLossSources=[...(rec.counterAbilityLossSources||[]),abilityLossKey(source)];
+      rec.abilityLossAt=Math.max(rec.abilityLossAt??-1,effectTimestamp(source));
+      if((source.enteredAt||0)>=(rec.baseSetAt??-1)){
+        rec.basePower=shape.power;rec.baseToughness=shape.toughness;rec.baseSetAt=source.enteredAt||0;
+      }
+    }
+  }
+  if([...out.values()].some(rec=>rec.losesAbilities)){
+    state={...state};
+    for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>
+      out.get(card.instanceId)?.losesAbilities?{...card,rulesText:'',keywords:[]}:card);
+  }
 
   seatsOf(state).forEach(side => {
     const field = state?.[zoneKey(side, 'Battlefield')] || [];
@@ -1035,7 +1112,7 @@ const computeStaticsUncached = (state) => {
             const rec = ensure(target.instanceId);
             rec.powerDelta += p;
             rec.toughnessDelta += t;
-            kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+            grantKeywords(rec,kws,source);
           });
         }
 
@@ -1069,8 +1146,8 @@ const computeStaticsUncached = (state) => {
           if (headNoun.startsWith('creature') && !isCreature(target)) return;
           if (!matchesSubtype(target, words)) return;
           const rec = ensure(target.instanceId);
-          mergeKeywordParams(rec, params);
-          kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+          grantParams(rec,params,source);
+          grantKeywords(rec,kws,source);
         });
       });
     });
@@ -1081,32 +1158,6 @@ const computeStaticsUncached = (state) => {
         if (/\bland\b/i.test(String(land.typeLine || ''))) ensure(land.instanceId).manaGrantAny = true;
       });
     }
-
-    // ---- 0.7.21 ZH — transform Auras on this side, host on either side ----
-    field.forEach(source => {
-      if (!source.attachedTo) return;
-      const host = allPermanents.find(c => c.instanceId === source.attachedTo);
-      if (!host) return;
-      attachClauses(source).forEach(sentence => {
-        const t = attachedTransformOf(sentence);
-        if (!t) return;
-        const rec = ensure(host.instanceId);
-        rec.losesAbilities = true;
-        rec.abilityLossSources=[...(rec.abilityLossSources||[]),abilityLossKey(source)];
-        if (t.typeLine) rec.typeLineOverride = t.typeLine;
-        else if (t.setSubtypes) {
-          // The card types stay; the subtypes are replaced (Lignify).
-          const types = String(host.typeLine || '').split(/\s[—–-]\s|—/)[0].trim();
-          rec.typeLineOverride = `${types} — ${t.setSubtypes.join(' ')}`;
-        }
-        if (t.basePower !== null) {
-          rec.basePower = t.basePower;
-          rec.baseToughness = t.baseToughness;
-        }
-        t.keywords.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
-        if (t.mana) rec.manaGrant = t.mana;
-      });
-    });
 
     // ---- 0.8.2 S13 — mana-bonus Auras on this side, host on either side ----
     // "Whenever enchanted land is tapped for mana, its controller adds an
@@ -1209,10 +1260,10 @@ const computeStaticsUncached = (state) => {
         // swallow a clause; scanning the sentence for the PARAMETER only does
         // not, because the sentence is already one attach static (colon,
         // trigger and duration lines are refused upstream).
-        mergeKeywordParams(rec, keywordParamsFrom(sentence));
+        grantParams(rec,keywordParamsFrom(sentence),source);
         rec.powerDelta += p;
         rec.toughnessDelta += t;
-        kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+        grantKeywords(rec,kws,source);
       });
       // 0.6.3 — the keyword-only sibling, walked sentence by sentence so the
       // anchor can do its work. Cannot double-count with ATTACH_RE: that one
@@ -1233,8 +1284,8 @@ const computeStaticsUncached = (state) => {
         const params = keywordParamsFrom(hit[1]);
         if (kws.length === 0 && Object.keys(params).length === 0) return;
         const rec = ensure(host.instanceId);
-        mergeKeywordParams(rec, params);
-        kws.forEach(kw => { if (!rec.grantedKeywords.includes(kw)) rec.grantedKeywords.push(kw); });
+        grantParams(rec,params,source);
+        grantKeywords(rec,kws,source);
       });
       // 0.6.0 E6 — "Equipped/Enchanted creature … can't be blocked", the
       // PLAIN form only (Aqueous Form, Aether Tunnel). A sentence carrying
@@ -1326,6 +1377,13 @@ const computeStaticsUncached = (state) => {
         rec.powerDelta += Number(match[1]); rec.toughnessDelta += Number(match[2]);
       }
     }
+  }
+  for(const rec of out.values())if(rec.counterAbilityLossAt!=null){
+    const grants=keywordGrants.filter(g=>g.rec===rec),surviving=grants.filter(g=>g.timestamp>rec.abilityLossAt);
+    const supplied=new Set(grants.flatMap(g=>g.keywords));
+    rec.grantedKeywords=rec.grantedKeywords.filter(kw=>!supplied.has(kw)||surviving.some(g=>g.keywords.includes(kw)));
+    rec.keywordParams={};rec.wardCosts=[];
+    for(const g of surviving)if(g.params)mergeKeywordParams(rec,g.params);
   }
   return out;
 };
@@ -2180,6 +2238,7 @@ export const attackTaxSources = (state, defendingSide) =>
  */
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
+  if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;
   if (grantsArtifactTypeWithCounters(card) || String(card.rulesText || '').split('\n').some(line => NONARTIFACT_PUMP.test(line.trim()))) return true;

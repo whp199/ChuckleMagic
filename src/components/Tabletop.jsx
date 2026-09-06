@@ -3100,7 +3100,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
         const newPool = payManaPool(prev.playerManaPool, payment);
         const field = (prev.playerBattlefield || []).map(c => {
-          if (c.instanceId === equipment.instanceId) return attachEquipment(c, targetCard);
+          if (c.instanceId === equipment.instanceId) return attachEquipment(c, targetCard,prev);
           if (tappedIds.has(c.instanceId)) return { ...c, tapped: true, floatingFrom: undefined };
           return c;
         });
@@ -3110,6 +3110,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return applyTapPlanSacrifices({
           ...prev,
           playerBattlefield: field,
+          entryOrdinal:field.find(c=>c.instanceId===equipment.instanceId).attachedAt,
           playerManaPool: newPool,
           logHistory: [...prev.logHistory,
             `[Equip] PLAYER equips "${equipment.name}" to "${targetCard.name}".${tapLog}`]

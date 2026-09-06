@@ -62,11 +62,20 @@ instructions wait for the answer, including independent choices for simultaneous
 tokens and reanimation batches. Choices survive JSON, seat transposition, and
 completed-board scenario reload. Endless Evil's copies remain 1/1; Cursed Mirror
 chooses afresh. Entry thresholds now read effective power and toughness.
-Current validation: 6,428 passing tests plus one expected failure, 182 browser
+Sludge Monster adds 43 behavior tests and five browser scenarios: announced
+optional entry/attack targets, global non-Horror counter effects, restored
+abilities when conditions end, and suppressed static/mana abilities. Transform
+Auras are read before counter effects and suppressed sources before static
+grants. Keyword grants and Equipment reattachment record timestamps, share the
+entry sequence, and survive scenario reload. Later grants remain usable under
+the counter effect; adding a counter does not reset the source's timestamp.
+These changes improve the supported layer interactions; they do not establish
+a general dependency/timestamp engine for every legacy effect.
+Current validation: 6,471 passing tests plus one expected failure, 187 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **29 cards with gaps**. Mind Flayarrrs has
-138/155 classified rows. Planar Portal has
+The remaining classifier reports **28 cards with gaps**. Mind Flayarrrs has
+139/155 classified rows. Planar Portal has
 132/141 classified rows. Forces of the Imperium
 has 147/159 classified rows; Redemptor's casting cost is now excluded from
 effect rows and tested as a cost. Lorehold Legacies has

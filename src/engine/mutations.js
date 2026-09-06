@@ -69,6 +69,7 @@ import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLog
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, queueAsEntersChoices, nextAsEntersChoice, COLORS, CARD_TYPES } from './asEnters';
 import { goadStamp } from './goad';
+import {nextEffectTimestamp} from './effectTimestamps';
 import { becomeMonarch } from './monarch';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
@@ -501,7 +502,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'graveyardObjectId', 'zoneChoiceMade', 'classLevel'
+    'wasCast', 'goads', 'permanentKeywords', 'graveyardObjectId', 'zoneChoiceMade', 'classLevel', 'attachedAt'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -3762,6 +3763,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const { cardIds, tempPower = 0, tempToughness = 0, flags = [], protection = [] } = mut;
           const idSet = new Set(cardIds || []);
           const grantStatics=mut.triggeredAbilities?.length?computeStatics(updated):null;
+          const timestamp=flags.length||protection.length||mut.triggeredAbilities?.length?nextEffectTimestamp(updated):null;
+          if(timestamp!==null)updated.entryOrdinal=timestamp;
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (!idSet.has(c.instanceId)) return c;
@@ -3777,6 +3780,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               if (flags.length > 0) {
                 next.tempGrants = [...new Set([...(c.tempGrants || []), ...flags])];
               }
+              if(flags.length||protection.length)next.tempKeywordGrants=[...(c.tempKeywordGrants||[]),
+                ...[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())].map(keyword=>({keyword,timestamp}))];
               flags.forEach(flag => { next[flag] = true; });
               if (next.tempLostKeywords) next.tempLostKeywords = next.tempLostKeywords.filter(k => !flags.includes(k));
               // 0.3.4 V5: protection is a LIST of colours, not a boolean —
@@ -3785,7 +3790,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 next.tempProtection = [...new Set([...(c.tempProtection || []), ...protection])];
               }
               if(mut.triggeredAbilities?.length)next.tempTriggeredAbilities=[...(c.tempTriggeredAbilities||[]),
-                ...mut.triggeredAbilities.map(grant=>({...grant,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
+                ...mut.triggeredAbilities.map(grant=>({...grant,timestamp,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
               return withPostControlGrants(next,[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())]);
             });
           }
