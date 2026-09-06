@@ -3382,7 +3382,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier };
           delete copyCard.castPermission;
           const everywhere = allOf(updated, 'Battlefield');
-          const singleTarget = !src.chosenModes &&
+          const singleTarget = !src.chosenModes && !src.targetGroups &&
             (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
           const newTarget = mut.newTargetId && singleTarget
             ? everywhere.find(c => c.instanceId === mut.newTargetId) || null : null;

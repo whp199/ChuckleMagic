@@ -1,4 +1,5 @@
 import { soleRevealPiles } from './abilities';
+import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
@@ -1741,6 +1742,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:applyMutations(popStack(state),toMutations(mode,{
       state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
     }),controller,{...ctx,resolvingCard:card})};
+  }
+
+  const groupedReturn = groupedSpellTargets(card);
+  if (groupedReturn) {
+    const groups=item.targetGroups;
+    if (!Array.isArray(groups)) return declineWith(`[Fizzle] "${card.name}" has no announced target selection.`);
+    const specs=groupedTargetSpecs(card);
+    const ids=[...new Set(groups.filter(g=>specs[g.group] && zoneTargetLegal(state,specs[g.group],controller,g.targetId)).map(g=>g.targetId))];
+    if (groups.length && !ids.length) return {handled:true,state:applyMutations({...popStack(state),
+      logHistory:[...state.logHistory,`[Fizzle] "${card.name}" has no legal targets and does not resolve.`]},[],controller,{
+      ...ctx,rebound:false,resolvingCard:card
+    })};
+    return {handled:true,state:applyMutations(popStack(state),[
+      ...ids.map(cardId=>({type:'MOVE_CARD',cardId,to:'hand'})),
+      ...(groupedReturn.exileSelf?[{type:'EXILE_RESOLVING_SPELL'}]:[])
+    ],controller,{...ctx,resolvingCard:card})};
   }
 
   const fixedTargets = (card.isTrigger && fixedAbilityTargets(card.ability)) || fixedSpellTargetSpec(card, state, controller, item);

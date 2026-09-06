@@ -10,6 +10,7 @@ import { parseManaCost, solveManaPayment, getCommanderCost, canDeclareAttacker, 
 import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec } from '../engine/abilities';
+import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { castableFromExile, castCostUnderPermission } from '../engine/abilities';
@@ -362,6 +363,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         spell: card
       });
       if (payment.ok) {
+        if (groupedSpellTargets(card)) {
+          const targetGroups=chooseGroupedTargets(gameState,card,'ai');
+          if (!targetGroups.length) continue;
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetGroups});
+          thoughts.push(`Casting ${card.name} to return graveyard cards.`);
+          break;
+        }
         const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));

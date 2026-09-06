@@ -58,6 +58,7 @@ import { compiledSpellTargetSpec } from './abilities';
 import { legalPlayerTargets } from './playerProtection';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
+import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
 import { fixedSpellTargetSpec } from './abilities';
 import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
@@ -240,6 +241,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       }
 
       if (card) {
+        if (!groupedTargetSelection(updated,card,'ai',action.targetGroups)) {
+          logs.push(`[Validator] Blocked "${card.name}": choose up to one legal graveyard target for each printed category.`); break;
+        }
         const modeSpecs = modalTargetSpecs(card);
         if (action.chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) {
           if (!modalSelectionLegal(updated, card, 'ai', action.chosenModes, action.targetCardIds || [])) {
@@ -516,6 +520,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             ? (modalFields.targetCardIds?.[0] ?? null)
             : (action.targetCardId || null),
           ...modalFields,
+          ...(groupedSpellTargets(card)?{targetGroups:action.targetGroups.map(g=>({...g})),targetCardIds:action.targetGroups.map(g=>g.targetId),targetCardId:action.targetGroups[0]?.targetId??null}:{}),
           ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0],
             castDuringOwnMain: updated.activePlayer === 'ai' && ['main1','main2'].includes(updated.currentPhase)} : {}),
           countered: false,

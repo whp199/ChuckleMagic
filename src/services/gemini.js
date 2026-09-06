@@ -22,6 +22,7 @@ import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman
 import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
 import { compiledSpellTargetSpec } from '../engine/abilities';
+import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 
 /**
@@ -204,6 +205,8 @@ export const compileGameStatePrompt = (gameState, personality) => {
       if (compiledSpellTargetSpec(c)?.zone === 'players') {
         desc += ` | Cast target: pass targetCardId as one of these player seats: ${legalPlayerTargets(gameState).join(', ')}.`;
       }
+      const groups=groupedSpellTargets(c);
+      if(groups)desc+=` | Cast targets: pass targetGroups: [{group: zero-based category, targetId: your graveyard card ID}]. Categories: ${groups.types.map((type,i)=>`${i}=${type}`).join(', ')}. Each category is optional and occurs at most once; [] chooses none. A multitype card can fill several categories.`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
       desc += counterNote(c);

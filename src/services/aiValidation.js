@@ -10,6 +10,7 @@ import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/sta
 import { attackOptionsFor } from '../engine/attackers';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetSelection } from '../engine/fixedTargets';
+import {groupedTargetSelection} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
@@ -278,6 +279,7 @@ export const validateAiAction = (state, action) => {
         return { ok: false, reason: `CAST_SPELL: card ${action.cardId} is not in the AI's hand, castable command zone, or exiled with a cast permission.`, action };
       }
       let card = fromHand || fromExile || state.aiCommandZone?.commander;
+      if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal graveyard target.'};
       if (!fixedTargetSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};

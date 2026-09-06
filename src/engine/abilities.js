@@ -3333,6 +3333,15 @@ export const modalAbilityTargetSpecs = (ability) => {
 export const soleRevealPiles = abilities => abilities?.length===1 && abilities[0].effects?.length===1 && abilities[0].effects[0].kind==='revealPiles'
   ? abilities[0].effects[0] : null;
 
+// Optional targets belong to separate printed occurrences of “target”, not
+// modes. Preserve their categories even when a card qualifies for several.
+export const groupedGraveyardReturnShape = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  if (!effects.length || effects[0].kind !== 'groupedGraveyardReturn' ||
+      effects.slice(1).some(e => e.kind !== 'exileSelfSpell') || effects.length > 2) return null;
+  return {...effects[0], exileSelf:effects[1]?.kind === 'exileSelfSpell'};
+};
+
 export const opponentImpulseChoice = mode => mode?.effects?.length === 1 && mode.effects[0].kind === 'impulseOpponentChoice'
   ? mode.effects[0] : null;
 
@@ -4392,6 +4401,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const groupedReturn = wholeText.match(/^return (up to one target (?:artifact|enchantment|instant|sorcery|planeswalker|creature|land) card(?:, (?:and )?up to one target (?:artifact|enchantment|instant|sorcery|planeswalker|creature|land) card)+) from your graveyard to your hand\.?$/i);
+  if (groupedReturn) return [{kind:'groupedGraveyardReturn',types:[...groupedReturn[1].matchAll(/target (\w+) card/gi)].map(m=>m[1].toLowerCase()),raw:wholeText}];
   const revealPiles = wholeText.match(/^reveal the top (one|two|three|four|five|six|\d+) cards? of your library\. An opponent separates those cards into two piles\. Put one pile into your hand and the other into your graveyard\.?$/i);
   if (revealPiles) return [{kind:'revealPiles',amount:toCount(revealPiles[1]),raw:wholeText}];
   const opponentImpulse = wholeText.match(/^exile the top (one|two|three|four|five|six|\d+) cards? of target opponent's library\. Choose one of them\. Until the end of your next turn, you may play that card, and you may spend mana as though it were mana of any color to cast it\.?$/i);
@@ -5836,7 +5847,7 @@ const classifyModal = (clause, card, index) => {
   // This continuation resolves one spell mode; other modal decision shapes
   // must not claim support until they can resume the remaining modes.
   const decisionModes = modes.filter(m => m.effects.some(e => e.kind === 'impulseOpponentChoice'));
-  const allReadable = modes.every(m => m.effects.every(e => !['unparsed','revealPiles'].includes(e.kind))) &&
+  const allReadable = modes.every(m => m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind))) &&
     (!decisionModes.length || (!clause.condition && clause.choose === 1 && !clause.bothIfCommander &&
       decisionModes.every(m => m.effects.length === 1)));
   const base = {
@@ -6032,7 +6043,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null) 
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
-  'tectonicChoice', 'impulseOpponentChoice', 'revealPiles',
+  'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
   'chooseTypePump',
   'castFromHandFree',
   'combatRollRestrictions',
@@ -6216,6 +6227,7 @@ export const compiledSpellEffects = (card) => {
   // damage member is a trigger's, and letting it through here would land
   // it on the generic spell rung, which emits nothing and reports success.
   if (soleRevealPiles(abilities)) return abilities;
+  if (groupedGraveyardReturnShape(abilities)) return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.

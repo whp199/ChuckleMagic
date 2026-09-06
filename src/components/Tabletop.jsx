@@ -39,6 +39,7 @@ import { isLifeLocked } from '../engine/playerProtection';
 import { runStateBasedActions } from '../engine/sba';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import { fixedTargetLegal, fixedTargetCandidates, fixedTargetSelection } from '../engine/fixedTargets';
+import {groupedTargetSpecs, groupedTargetSelection} from '../engine/groupedTargets';
 import { fixedSpellTargetSpec } from '../engine/abilities';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf } from '../engine/abilities';
@@ -5435,6 +5436,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const modeTargets = chosenModes ? (card.modeTargets || []) : null;
     // 0.8.1 — X targets collected after payment (Curse of the Swine).
     const multiTargets = Array.isArray(card.multiTargets) ? card.multiTargets : null;
+    const targetGroups = Array.isArray(card.targetGroups) ? card.targetGroups : null;
 
     // Explicit battlefield target (click-to-target removal) wins; otherwise
     // instants may target the top item of the stack (counterspell support).
@@ -5453,6 +5455,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.chosenModes;
     delete castCard.modeTargets;
     delete castCard.multiTargets;
+    delete castCard.targetGroups;
     delete castCard.bestowChosen;
     // 0.6.0 E12a review — the permission is SPENT by this cast. Dropping
     // it here is what keeps the resolved (or countered, or later dead)
@@ -5494,6 +5497,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         targetCardIds: modeTargets.map(t => t.targetId).filter(Boolean)
       } : {}),
       ...(multiTargets ? { targetCardIds: multiTargets } : {}),
+      ...(targetGroups ? {targetGroups, targetCardIds:targetGroups.map(g=>g.targetId), targetCardId:targetGroups[0]?.targetId??null} : {}),
       ...(fixedSpellTargetSpec(card, gameStateRef.current, 'player') ? {castDuringOwnMain: gameStateRef.current.activePlayer==='player' && ['main1','main2'].includes(gameStateRef.current.currentPhase)} : {}),
       countered: false,
       // 0.7.9 X6 — flashback exiles the card on resolution (CR 702.34a). The
@@ -5514,6 +5518,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(prev).includes(stackItem.targetCardId)) return prev;
       if (!fixedTargetSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
+      if (!groupedTargetSelection(prev,card,'player',stackItem.targetGroups)) return prev;
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(prev,zoneSpec,'player',stackItem.targetCardId)) return prev;
       const modeSpecs = modalTargetSpecs(card);
@@ -5868,6 +5873,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
+    const groupedSpecs=groupedTargetSpecs(card);
+    if (groupedSpecs && !Array.isArray(card.targetGroups)) {
+      setZoneTargetChoice({card,spec:groupedSpecs[0],groupIndex:0,targetGroups:[],isKicked,addlChoice,isOverloaded,skipOverload});
+      return;
+    }
     const fixedTargets = fixedSpellTargetSpec(card, castState, 'player');
     if (fixedTargets && !Array.isArray(card.multiTargets)) {
       const available = fixedTargetCandidates(castState,card,'player');
@@ -5905,7 +5915,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // cannot ask it, so the topmost legal spell is the target — the 0.3.3 U3
     // default counterspells take — and a stack with none refuses the cast
     // rather than binning the spell at resolution.
-    const castSpec = !fixedTargets && !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
+    const castSpec = !groupedSpecs && !fixedTargets && !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
     if(castSpec?.zone==='graveyard'){
       const candidates=zoneTargetCandidates(castState,castSpec,'player');
       if(!candidates.length){notifyRule(`${card.name}: no legal graveyard target.`);return;}
@@ -6485,6 +6495,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const handleZoneTargetChosen = ids => {
     const choice=zoneTargetPrompt(gameStateRef.current),id=ids[0];if(!choice)return;
     if(choice.stackItemId){setGameState(prev=>chooseZoneTriggerTarget(prev,ids));return;}
+    if (choice.groupIndex != null) {
+      if (ids.length>1 || (ids.length && !zoneTargetLegal(gameStateRef.current,choice.spec,'player',id))) return;
+      const targetGroups=[...choice.targetGroups,...(ids.length?[{group:choice.groupIndex,targetId:id}]:[])];
+      const specs=groupedTargetSpecs(choice.card), groupIndex=choice.groupIndex+1;
+      if (groupIndex<specs.length) setZoneTargetChoice({...choice,groupIndex,spec:specs[groupIndex],targetGroups});
+      else {
+        setZoneTargetChoice(null);
+        executeCastSpell({...choice.card,targetGroups},choice.isKicked,null,choice.addlChoice,{isOverloaded:choice.isOverloaded,skipOverload:choice.skipOverload});
+      }
+      return;
+    }
     if(!zoneTargetLegal(gameStateRef.current,choice.spec,'player',id))return;
     setZoneTargetChoice(null);
     if(choice.modalSession){advanceModalTargeting(choice.modalSession,{instanceId:id});return;}
@@ -11926,7 +11947,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
       {zoneTargetPrompt() && <CostChoiceModal
-        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}`}
+        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??''}`}
         need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
         sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}
         onConfirm={handleZoneTargetChosen}
