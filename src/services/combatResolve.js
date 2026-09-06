@@ -314,7 +314,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     // writes life directly rather than emitting CHANGE_LIFE, so the tracker
     // that applier maintains sat at zero through any amount of combat and
     // every consumer read 0 after an alpha strike.
-    lifeLostThisTurn: withCombatLifeLost(prev.lifeLostThisTurn, { bySeat: damageTaken }),
+    lifeLostThisTurn: withCombatLifeLost(prev.lifeLostThisTurn, { bySeat:Object.fromEntries(seats.map(seat=>[seat,isLifeLocked(prev,seat)?0:damageTaken[seat]])) }),
     lifeGainedThisTurn: Object.fromEntries(seats.map(seat => [seat,
       (prev.lifeGainedThisTurn?.[seat] || 0) + (isLifeLocked(prev, seat) ? 0 : gains[seat])])),
     // 0.7.19 — and the DAMAGE tracker, from the identical figures. Combat

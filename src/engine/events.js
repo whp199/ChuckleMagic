@@ -1,4 +1,5 @@
 import { payManaPool } from './manaPool';
+import {damageGrantAbility} from './grantedTriggers';
 import {orderLifeLossTriggers,orderCopyEntryTriggers} from './triggerOrder';
 // Unified trigger event bus (0.2.1 P1). Every game event runs the same
 // three-tier ladder that the five original bespoke pipelines converged on:
@@ -257,6 +258,18 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
   state = rememberAttachmentDeparture(state, card, controller);
+  if(card.tempTriggeredAbilities?.length||card.damageGrantedAbilities){
+    state={...state};
+    for(const side of seatsOf(state))for(const zone of ['Hand','Graveyard','Exile','Library','CommandZone']){
+      const key=zoneKey(side,zone);
+      const cleanCard=c=>{
+        if(c.instanceId!==card.instanceId)return c;
+        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.damageGrantedAbilities;return clean;
+      };
+      if(Array.isArray(state[key]))state[key]=state[key].map(cleanCard);
+      else if(state[key]?.instanceId===card.instanceId)state[key]=cleanCard(state[key]);
+    }
+  }
   if (card.bestowed) {
     state = { ...state };
     for (const side of seatsOf(state)) for (const zone of ['Hand', 'Graveyard', 'Exile', 'Library']) {
@@ -1536,7 +1549,11 @@ export const emitEvent = (state, event, ctx = {}) => {
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
   const emblems = artifactEmblemTriggersFor(departures.state,event,generateInstanceId);
   const result = insertMonarchTrigger(state, emitCardEvent(emblems.state, event, ctx), inherent);
-  const extra = [...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const granted=event.type==='damageDealt'&&event.payload?.targetKind==='player'&&event.payload.damage>0&&!isEliminated(state,event.controller)
+    ?(event.payload.grantedAbilities||[]).filter(g=>g.castBy&&g.castBy===event.payload.defender).flatMap((g,i)=>
+      Array.from({length:1+extraTriggerTimes(ctx.beforeBattlefieldState||state,event.subject,event.controller,event)},()=>
+        buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,damageGrantAbility(g,i)))):[];
+  const extra = [...granted,...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
@@ -1545,7 +1562,8 @@ export const emitEvent = (state, event, ctx = {}) => {
   const fresh = [...(result.state.stack || []).filter(i => !existing.has(i.instanceId)), ...extra]
     .sort((a, b) => order.indexOf(a.controller) - order.indexOf(b.controller));
   return { ...result, stacked: [...result.stacked, ...extra.map(i => i.card.name)],
-    state: orderLifeLossTriggers(afterStackPush({ ...result.state, stack: [...prior, ...fresh] }),event,state.stack) };
+    state: orderLifeLossTriggers(afterStackPush({ ...result.state, stack: [...prior, ...fresh],
+      logHistory:[...(result.state.logHistory||[]),...granted.map(i=>`[Trigger] ${labelFor(i.controller)} puts "${i.card.name}" on the Stack after damage.`)] }),event,state.stack) };
 };
 
 // Triggers from one simultaneous event form one APNAP group, even when the
@@ -2061,6 +2079,8 @@ export const emitActivatedAbility = (state,stackItem) => {
 };
 
 export const pushSpellToStack = (state, stackItem, ctx = {}) => {
+  const isCast=!(stackItem.isTrigger||stackItem.card?.isTrigger||stackItem.card?.isAbility||stackItem.card?.isCopy&&!stackItem.castFrom);
+  if(isCast)stackItem={...stackItem,castBy:stackItem.controller};
   let withSpell = { ...state, stack: [...(state.stack || []), stackItem] };
   if (stackItem.isTrigger || stackItem.card?.isTrigger || stackItem.card?.isAbility || (stackItem.card?.isCopy && !stackItem.castFrom)) {
     // Triggers reach the stack DURING a resolution, and CR 117.3b already

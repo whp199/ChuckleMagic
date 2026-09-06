@@ -5438,7 +5438,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // 0.8.1 — every target rides along for the X-target atoms (Curse of
       // the Swine); single-target atoms still read `targetId`.
       const mutations = spellAbilities.flatMap(ability =>
-        toMutations(ability, { controller, sourceCard: card, targetId, targetIds: item.targetCardIds || null, state }));
+        toMutations(ability, { controller, sourceCard: card, targetId, targetIds: item.targetCardIds || null, state,
+          castBy:card.isCopy&&!item.castFrom?null:item.castBy??controller }));
       if (mutations.length > 0) {
         const popped = popStack(state);
         const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });

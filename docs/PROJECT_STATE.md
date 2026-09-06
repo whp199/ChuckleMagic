@@ -16,9 +16,13 @@ adds 33 behavior tests and five browser scenarios for independent X values,
 entry triggers, own-turn activation, and the no-creatures restriction.
 Redemptor Dreadnought adds 28 behavior tests and four browser scenarios for its
 optional cast exile and linked attack bonus, including scenario reload.
-Current totals are 6,353 passing tests
-plus one expected failure and 173 completed browser scenarios; the precon audit has 31
-cards with gaps (Planar Portal 131/141, Draconic Rage 149/156, Forces of the
+Hellish Rebuke adds 38 behavior tests and four browser scenarios for granted
+damage triggers, caster/controller separation, sacrifice and life loss,
+multiple grants, ability removal, and scenario reload. Damage to locked life
+totals now preserves damage triggers and lifelink without recording life loss.
+Current totals are 6,391 passing tests
+plus one expected failure and 177 completed browser scenarios; the precon audit has 30
+cards with gaps (Planar Portal 132/141, Draconic Rage 149/156, Forces of the
 Imperium 147/159, Mind Flayarrrs 135/155). Redemptor's casting cost no longer
 counts as an effect row; its payment has separate behavior tests. The health
 table below records the 0.11.1 checkpoint.

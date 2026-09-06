@@ -11,6 +11,7 @@ import { beginStepPriority } from './priority';
 import { hasOpenRequest } from './requests';
 import { finishBlockDeclarations } from './combatDeclarations';
 import {computeStatics} from './statics';
+import {isLifeLocked} from './playerProtection';
 import {getStats,hasKeywordWithStatics} from '../services/rules';
 import {validDamageAssignments,lethalAssignment} from './combatDistribution';
 import {combatHasFirstStrike,strikesInCombatStep} from '../services/combat';
@@ -69,11 +70,11 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
   const { tokensData } = ctx;
   const recorded={...batch.state,combatPlayerDamageThisTurn:[...(batch.state.combatPlayerDamageThisTurn||[]),
     ...batch.playerDamageByAttacker.filter(hit=>hit.amount>0).map(({attacker,defenderSeat,amount})=>({sourceId:attacker.instanceId,enteredAt:attacker.enteredAt,defender:defenderSeat,amount}))]};
-  let next = emitDamageEvents(recorded, batch.damageHits, { tokensData });
+  let next = emitDamageEvents(recorded, batch.damageHits, { tokensData, beforeBattlefieldState:batch.beforeBattlefieldState });
   // All damage in this step happens together, causing one life-loss event
   // for each player. Separate first-strike and regular steps stay separate.
   const losses = new Map();
-  for (const hit of batch.damageHits || []) if (hit.targetKind === 'player' && hit.amount > 0) {
+  for (const hit of batch.damageHits || []) if (hit.targetKind === 'player' && hit.amount > 0 && !isLifeLocked(batch.beforeBattlefieldState||recorded,hit.targetSide)) {
     losses.set(hit.targetSide, (losses.get(hit.targetSide) || 0) + hit.amount);
   }
   for (const [side, amount] of losses) next = emitEvent(next, {

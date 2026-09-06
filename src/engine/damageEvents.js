@@ -1,6 +1,9 @@
 // Damage is observed after prevention/replacement, with the source and recipient
 // captured before casualties leave. Each combat damage step is a separate batch.
 import { emitEvent } from './events';
+import {activeDamageGrants} from './grantedTriggers';
+import {computeStatics} from './statics';
+import {allOf} from './seats';
 
 export const emitDamageEvents = (state, hits, ctx = {}) => {
   let next = state;
@@ -15,9 +18,14 @@ export const emitDamageEvents = (state, hits, ctx = {}) => {
     if (!(hit.amount > 0)) continue;
     if (hit.source?.instanceId) {
       const key = `${hit.step || ''}:${hit.source.instanceId}`;
+      const before=ctx.beforeBattlefieldState||state;
+      const permanent=allOf(before,'Battlefield').find(c=>c.instanceId===hit.source.instanceId&&
+        (c.enteredAt??null)===(hit.source.enteredAt??null));
+      const grantedAbilities=hit.source.damageGrantedAbilities??activeDamageGrants(permanent,computeStatics(before));
       next = emitEvent(next, { type: 'damageDealt', controller: hit.sourceSide, subject: hit.source,
         payload: { damage: hit.amount, damageBySource: sourceTotals.get(key), isCombat: !!hit.step,
           defender: hit.targetSide, targetKind: hit.targetKind,
+          grantedAbilities,
           firstForSource: !sources.has(key) } }, ctx).state;
       sources.add(key);
     }
