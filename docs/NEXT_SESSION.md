@@ -78,11 +78,22 @@ Damage and resulting deaths are simultaneous, including their APNAP trigger
 order. Copies with unchanged targets retain their amounts; general copy
 retargeting remains outstanding. Pending division survives JSON and seat views.
 The Shadow classifier now recognizes the existing tested combat restrictions.
-Current validation: 6,504 passing tests plus one expected failure, 191 browser
+Since 0.11.2, Crucible of the Spirit Dragon adds 40 behavior tests and six
+human browser scenarios. Players choose counters and colors together, including
+zero, before costs are paid. Its mana resolves immediately and retains its
+Dragon spell/Dragon permanent activation restriction after source departure or
+scenario reload. Human and AI payments share the rule, including chosen-X
+abilities and funding a Dragon mana ability during another spell payment.
+Supported multipliers and extra mana preserve their separate restrictions.
+Practice Mode plans the storage payment before spending that mana. The payment
+dialog explains the restriction when floating mana cannot pay for a spell.
+A fresh four-seat Practice pod passed in 92 seconds with zero stalls or
+validator refusals. Older cached self-name cost wording is also supported.
+Current validation: 6,544 passing tests plus one expected failure, 197 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **26 cards with gaps**. Mind Flayarrrs has
-140/155 classified rows, and Draconic Rage has 150/156. Planar Portal has
+The remaining classifier reports **25 cards with gaps**. Mind Flayarrrs has
+140/155 classified rows, and Draconic Rage has 151/156. Planar Portal has
 132/141 classified rows. Forces of the Imperium
 has 147/159 classified rows; Redemptor's casting cost is now excluded from
 effect rows and tested as a cost. Lorehold Legacies has

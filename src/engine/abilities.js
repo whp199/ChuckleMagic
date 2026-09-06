@@ -4490,6 +4490,8 @@ export const parseEffectAtoms = (right) => {
   if(/^add X mana in any combination of colors, where X is the total power of attacking creatures\. Spend this mana only to cast spells\. Until end of turn, you don'?t lose this mana as steps and phases end\.?$/i.test(wholeText)) return [{kind:'attackersMana',raw:wholeText}];
   const retainedMana=wholeText.match(/^add ((?:\{[WUBRGC]\})+)\. Until end of turn, you don'?t lose this mana as steps and phases end\.?$/i);
   if(retainedMana)return [{kind:'mana',produces:retainedMana[1],retainThroughTurn:true,raw:wholeText}];
+  if(/^add X mana in any combination of colors\. Spend this mana only to cast Dragon spells or activate abilities of Dragons\.?$/i.test(wholeText))
+    return [{kind:'mana',counterPayment:true,variable:'chosenCounters',restriction:{raw:'Dragon spells or activated abilities of Dragons',dragonSpellsOrAbilities:true},raw:wholeText}];
   const combinedMana=wholeText.match(/^add (one|two|three|four|five|six|\d+) mana in any combination of colors\.?$/i);
   if(combinedMana)return [{kind:'mana',anyCombination:toCount(combinedMana[1]),raw:wholeText}];
   if (/^exile target artifact or enchantment\. If you cast this spell during your main phase, you may exile up to one other target artifact or enchantment\.?$/i.test(wholeText)) return [{kind:'fixedTargets',action:'exile',types:['artifact','enchantment'],min:1,max:2,ownMainBonus:true,raw:wholeText}];
@@ -5477,6 +5479,7 @@ const classifyClause = (clause, card, index) => {
       return {
         ...base,
         kind: mana ? 'mana' : 'activated',
+        ...(effects.some(e=>e.counterPayment)?{counterSourceName:name(card)}:{}),
         ...(activationLimit?{activationLimit:activationLimit.limit}:{}),
         costs,
         effects,

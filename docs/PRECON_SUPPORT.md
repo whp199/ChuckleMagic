@@ -585,6 +585,22 @@ contains 353 unique cards and does not depend on a private deck or live API.
 - Shadow is now recognized by the coverage classifier. Its existing eight-test
   combat suite checks blocking restrictions in both directions.
 
+- Crucible of the Spirit Dragon chooses X and a mana combination before tapping
+  and removing storage counters. X=0 and cancellation work; mana resolves
+  immediately without a stack item. The restriction follows floating mana after
+  source departure and scenario reload. It pays Dragon spells, including kindred
+  and changeling spells, or activated abilities of Dragon permanents, including
+  granted abilities. Other-zone abilities and trigger payments are excluded
+  under CR 109.2 in the
+  [Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
+  The solver can fund a Dragon's mana ability during payment for another spell
+  without releasing the restriction on leftover mana. Supported multipliers
+  scale production without removing extra counters; supported Aura/echo additions
+  are separate unrestricted mana. Practice Mode plans storage payments before
+  spending the mana. The manual payment dialog explains the restriction. There
+  are 40 behavior tests and six human browser scenarios, including chosen-X
+  activation, cancellation, a non-Dragon refusal, and scenario reload.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -601,10 +617,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 191 completed browser scenarios, including extort, regeneration,
+There are 197 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,504
+The latest completed full suite passed 6,544
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -657,10 +673,13 @@ The sludge-monster driver checks optional entry targets, Horror immunity,
 source removal, attack targets, and Equipment reattachment through reload.
 The bogardan-hellkite driver checks numeric division, invalid amounts, an
 illegal target on resolution, zero targets, and five targets across all seats.
+The crucible-spirit driver checks mixed colors, partial counter payment, X=0,
+cancellation, Dragon casting, ordinary and chosen-X Dragon activations, and
+restricted mana after scenario reload.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-60 seconds, with zero stalls and zero validator refusals on the 0.11.2 checkpoint.
-The current audit reports 26 cards with classified gaps: Planar Portal
-132/141 ability rows, Draconic Rage 150/156, Lorehold Legacies 150/150,
+92 seconds, with zero stalls and zero validator refusals on the latest source checkpoint.
+The current audit reports 25 cards with classified gaps: Planar Portal
+132/141 ability rows, Draconic Rage 151/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's parsed
 casting cost no longer counts as an effect row; its payment has behavior tests.
 

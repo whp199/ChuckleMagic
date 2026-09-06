@@ -13,12 +13,19 @@ that survive scenario reload. Shadow classification now matches its tested
 blocking restrictions. See [the release milestone](milestones/commander-interactions-0112.md)
 and [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for behavior and limits.
 
-There are 6,504 passing tests plus one existing expected failure and 191
-completed browser scenarios. The audit has 26 cards with classified gaps:
-Planar Portal 132/141 rows, Draconic Rage 150/156, Lorehold Legacies 150/150,
+Since 0.11.2, Crucible of the Spirit Dragon adds 40 behavior tests and six
+browser scenarios for counter payments, restricted floating mana, Dragon
+activations, and reload. Practice Mode plans the storage payment before using
+the mana; manual payments explain its restriction. A fresh four-seat Practice
+pod passed in 92 seconds with zero stalls or validator refusals.
+
+Current totals are 6,544 passing tests plus one existing expected failure and
+197 completed browser scenarios. The audit has 25 cards with classified gaps:
+Planar Portal 132/141 rows, Draconic Rage 151/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's casting
 cost is tested separately from effect rows. Full printed support remains
 incomplete, including legacy paths that classification alone cannot verify.
+The health table below records the published 0.11.2 checkpoint.
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good

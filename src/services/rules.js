@@ -304,6 +304,8 @@ export const parseManaRestriction = (text) => {
   // must narrow, so they now refuse the mana instead.
   const any = String(text || '').match(RESTRICTION_ANY_RE);
   if (!any) return null;
+  if(/^\s*to cast Dragon spells or activate abilities of Dragons\s*$/i.test(any[1]))
+    return {raw:'Dragon spells or activated abilities of Dragons',dragonSpellsOrAbilities:true};
   const m = String(text || '').match(RESTRICTION_RE);
   if (!m) return { raw: any[1].trim() || 'unreadable restriction', unreadable: true };
   const phrase = m[1].toLowerCase().trim();
@@ -325,16 +327,22 @@ export const parseManaRestriction = (text) => {
 };
 
 /**
- * May mana carrying `restriction`, produced by `source`, pay for `spell`?
+ * May this mana pay for the spell or activated ability in the payment context?
  *
- * With no spell in hand to check against, the answer is NO. Refusing
+ * Spell-only restrictions need a spell; Dragon activations need a live permanent.
+ * With neither eligible payment context, the answer is NO. Refusing
  * restricted mana can only ever make a payment fail; allowing it can let a
  * spell be cast that could not legally be paid for, which is the direction
  * that goes unnoticed.
  */
-export const manaRestrictionAllows = (restriction, spell, source) => {
+export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
   if (!restriction) return true;
   if (restriction.unreadable) return false;
+  if(restriction.dragonSpellsOrAbilities){
+    const candidate=spell||(ctx.abilitySource&&(ctx.battlefield||[]).find(c=>c.instanceId===ctx.abilitySource.instanceId));
+    if(!candidate)return false;
+    return /\bDragon\b/i.test(effectiveTypeLine(candidate,ctx.staticsMap))||hasKeywordWithStatics(candidate,'changeling',ctx.staticsMap);
+  }
   if (!spell) return false;
 
   const typeLine = String(spell.typeLine || '').toLowerCase();
@@ -725,7 +733,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       // that could not legally be paid for. Cavern of Souls was offering all
       // five colours unrestricted before this.
       options: getManaProduction(card, ctx).options
-        .filter(o => manaRestrictionAllows(o.restriction, ctx.spell, card))
+        .filter(o => manaRestrictionAllows(o.restriction, ctx.spell, card,ctx))
     }))
     .filter(src => src.options.length > 0);
 
@@ -733,7 +741,9 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   // are subtracted from the anonymous pool, including currently ineligible ones.
   const poolSources = [];
   for(const lot of floatingPool?.lots||[]) {
-    if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source))continue;
+    // Dragon mana may fund another mana ability during this payment even when
+    // the final spell is ineligible. The sequence simulation checks both uses.
+    if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source,ctx)&&!lot.restriction?.dragonSpellsOrAbilities)continue;
     for(const color of MANA_COLORS)for(let i=0;i<(lot.mana[color]||0);i++) poolSources.push({
       kind:'pool',color,lotId:lot.id,options:[{bundle:{...emptyBundle(),[color]:1},cost:0,restriction:lot.restriction}]
     });
@@ -851,19 +861,24 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     let unusedLots = {}, simulatedLeftover = null;
     const sequenceable = () => {
       const picked = [];
-      sources.forEach((s, i) => { if (chosen[i] !== null) picked.push({...s.options[chosen[i]],lotId:s.lotId}); });
+      sources.forEach((s, i) => { if (chosen[i] !== null) picked.push({...s.options[chosen[i]],lotId:s.lotId,abilitySource:s.card}); });
       const ordered = [...picked].sort((a, b) => a.cost - b.cost);
       const pipNeed = { ...cost.pips };
       hybridColors.forEach(color => { if (!String(color).startsWith('LIFE:')) pipNeed[color] += 1; });
       const sim = emptyBundle();
       const locked = emptyBundle(), tracked = {};
-      const spendTracked=(color,amount,activation)=>{
+      const spendTracked=(color,amount,activationSource)=>{
         let left=amount;
         for(const lot of Object.values(tracked)){
-          if(activation&&lot.restriction)continue;
+          if(!manaRestrictionAllows(lot.restriction,activationSource?null:ctx.spell,null,activationSource?{...ctx,abilitySource:activationSource}:ctx))continue;
           const n=Math.min(left,lot.mana[color]||0);lot.mana[color]=(lot.mana[color]||0)-n;left-=n;
+          if(lot.restriction)locked[color]-=n;
         }
       };
+      const permittedActivationMana=(color,source)=>Object.values(tracked).reduce((n,lot)=>n+
+        (lot.restriction&&manaRestrictionAllows(lot.restriction,null,null,{...ctx,abilitySource:source})?(lot.mana[color]||0):0),0);
+      const finalAvailable=color=>sim[color]-Object.values(tracked).reduce((n,lot)=>n+
+        (!manaRestrictionAllows(lot.restriction,ctx.spell,null,ctx)?(lot.mana[color]||0):0),0);
       let simTotal = 0;
       for (const option of ordered) {
         let toPay = option.cost;
@@ -871,12 +886,12 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
         while (toPay > 0) {
           let best = null;
           MANA_COLORS.forEach(color => {
-            if ((sim[color] || 0)-(locked[color]||0) <= 0) return;
+            if ((sim[color] || 0)-(locked[color]||0)+permittedActivationMana(color,option.abilitySource) <= 0) return;
             const surplus = sim[color] - (pipNeed[color] || 0);
             if (best === null || surplus > best.surplus) best = { color, surplus };
           });
           if (!best) return false;
-          spendTracked(best.color,1,true);
+          spendTracked(best.color,1,option.abilitySource);
           sim[best.color] -= 1;
           simTotal -= 1;
           toPay -= 1;
@@ -888,10 +903,10 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           if(option.lotId){tracked[option.lotId]||={restriction:option.restriction,mana:{}};tracked[option.lotId].mana[color]=(tracked[option.lotId].mana[color]||0)+(option.bundle[color]||0);}
         });
       }
-      if(!MANA_COLORS.every(color => sim[color] >= pipNeed[color]))return false;
+      if(!MANA_COLORS.every(color => finalAvailable(color) >= pipNeed[color]))return false;
       for(const color of MANA_COLORS){spendTracked(color,pipNeed[color]||0,false);sim[color]-=pipNeed[color]||0;}
       let generic=cost.generic+cost.x*xValue;
-      for(const color of MANA_COLORS){const n=Math.min(sim[color],generic);spendTracked(color,n,false);sim[color]-=n;generic-=n;}
+      for(const color of MANA_COLORS){const n=Math.min(finalAvailable(color),generic);spendTracked(color,n,false);sim[color]-=n;generic-=n;}
       unusedLots=Object.fromEntries(Object.entries(tracked).map(([id,lot])=>[id,lot.mana]));
       simulatedLeftover=sim;
       return generic<=0;
