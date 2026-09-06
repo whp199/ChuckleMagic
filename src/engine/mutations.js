@@ -2,6 +2,7 @@ import { updateCityBlessing } from './ascend';
 import {collectUntapTriggers} from './untap';
 import {addControlEffect,withPostControlGrants} from './linkedControl';
 import {stackPendingUntapTriggers} from './events';
+import {rememberCopiedStackItem} from './stackCopies';
 // Pure mutation engine: the ONE place game state changes in response to
 // resolved effects — scripted registry entries, trigger registry emissions,
 // and validated LLM-enactor output all funnel through applyMutations.
@@ -3342,6 +3343,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Countering removes the object immediately (CR 701.5). Keeping a
           // marked object until its former resolution turn lets later effects
           // target a nonexistent spell and hides the card from its graveyard.
+          updated = rememberCopiedStackItem(updated,target);
           updated.stack = (updated.stack || []).filter(item => item.instanceId !== target.instanceId);
           const card = target.card;
           const isCard = card && !target.isAbility && !target.isTrigger && !target.isCopy &&

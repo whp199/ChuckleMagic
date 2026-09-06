@@ -50,7 +50,7 @@ import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop }
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
 import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, preferredManaColor } from './abilities';
 import { replaceMutation } from './replacements';
-import { emitEvent, pushSpellToStack } from './events';
+import { emitEvent, pushSpellToStack, emitActivatedAbility } from './events';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
 import { effectiveCost, computeStatics } from './statics';
@@ -859,9 +859,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // permanent onto the battlefield a SECOND time. 0.4.2 Y1b fixed the
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana }] : [])], 'ai', { tokensData });
+          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana }] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana });
         logs.push(...updated.logHistory);
         updated.logHistory = [];
+      }
+      if(!producedMana && ability.keyword!=='equip'){
+        const item=updated.stack.findLast(i=>i.card?.originalCard?.instanceId===source.instanceId&&i.card.ability?.id===ability.id&&!i.isCopy);
+        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData});
+        logs.push(...updated.logHistory);updated.logHistory=[];
       }
       break;
     }

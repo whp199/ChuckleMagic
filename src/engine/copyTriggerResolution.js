@@ -1,0 +1,91 @@
+import {parseManaCost,solveManaPayment} from '../services/rules';
+import {generateInstanceId} from '../services/gameEngine';
+import {computeStatics} from './statics';
+import {zoneKey,seatIsHuman,opponentsOf,isEliminated,labelFor,findPermanent} from './seats';
+import {payManaPool} from './manaPool';
+import {applyMutations,applyTapPlanSacrifices} from './mutations';
+import {registerResumer} from './resumers';
+import {stackCopy} from './stackCopies';
+import {copyTargetSlots,copyTargetCandidates,copyTargetName,copyTargetPatch} from './copyTargets';
+import {observeTargetEvents} from './targetEvents';
+import {compiledSpellEffects} from './abilities';
+import {aimedPolarity,POLARITY} from './polarity';
+
+const paymentFor=(state,controller,cost)=>solveManaPayment(parseManaCost(cost),state[zoneKey(controller,'ManaPool')],
+ state[zoneKey(controller,'Battlefield')]||[],0,{battlefield:state[zoneKey(controller,'Battlefield')]||[],staticsMap:computeStatics(state),allowTokenSelfSac:true,
+  commanderIdentity:state[zoneKey(controller,'CommandZone')]?.commander?.colorIdentity});
+const finish=(state,item,ctx)=>observeTargetEvents(applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId)},[],item.controller,ctx));
+const ask=(state,data,labels)=>({...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'options',
+ controller:data.item.controller,who:data.controller,audience:data.controller,sourceCardName:data.item.card.name,
+ labels,min:1,max:1,resumeKey:'stackCopyChoice',remainingSeats:[],answers:[],payload:data}});
+
+const putCopy=(state,data,ctx,keepOriginal=false)=>{
+ const targets=keepOriginal?{}:copyTargetPatch(data.original,data.targetCardIds);
+ const copy=stackCopy(data.original,data.controller,generateInstanceId('copy'),targets);
+ const next={...state,stack:[...state.stack,copy],logHistory:[...state.logHistory,
+  `[Copy] ${labelFor(data.controller)} copies "${data.original.card.name}" with "${data.item.card.name}".`]};
+ if(data.item.card.copyInstruction.kind==='demonstrate'&&!data.opponentCopy){
+  const opponents=opponentsOf(next,data.item.controller);
+  if(!opponents.length)return finish(next,data.item,ctx);
+  if(seatIsHuman(next,data.item.controller))return ask(next,{...data,stage:'opponent',controller:data.item.controller,among:opponents},opponents.map(labelFor));
+  return chooseTargets(next,{...data,controller:opponents[0],opponentCopy:true,index:0,targetCardIds:[]},ctx);
+ }
+ return finish(next,data.item,ctx);
+};
+
+const chooseTargets=(state,data,ctx)=>{
+ if(isEliminated(state,data.controller))return finish(state,data.item,ctx);
+ const slots=copyTargetSlots(data.original);
+ if(data.index>=slots.length)return putCopy(state,data,ctx);
+ const slot=slots[data.index],taken=slot.distinct?data.targetCardIds:[];
+ const candidates=copyTargetCandidates(state,data.original,data.controller,slot).filter(c=>!taken.includes(c.instanceId));
+ const keepAllowed=!taken.includes(slot.id);
+ if(seatIsHuman(state,data.controller)){
+  const choices=[{allOriginal:true},...(keepAllowed?[{targetId:slot.id}]:[]),...candidates.filter(c=>c.instanceId!==slot.id).map(c=>({targetId:c.instanceId}))];
+  return ask(state,{...data,stage:'target',choices},[
+   'Keep all original targets',...(keepAllowed?[`Keep target ${data.index+1}: ${copyTargetName(state,slot.id)}`]:[]),
+   ...candidates.filter(c=>c.instanceId!==slot.id).map(c=>`Target ${c.name}${c.owner?` (${labelFor(c.owner)})`:''}`)
+  ]);
+ }
+ const effects=data.original.card.ability?.effects||compiledSpellEffects(data.original.card).flatMap(a=>a.effects||[]);
+ const gift=aimedPolarity(effects)===POLARITY.GIFT;
+ const alreadyAimed=new Set(state.stack.filter(i=>!i.card?.isTrigger).flatMap(i=>[i.targetCardId,...(i.targetCardIds||[])]));
+ const ranked=[...candidates].sort((a,b)=>{
+  const own=c=>(findPermanent(state,c.instanceId)?.seat||c.owner)===data.controller;
+  return (gift?Number(own(b))-Number(own(a)):Number(own(a))-Number(own(b))) ||
+   Number(alreadyAimed.has(a.instanceId))-Number(alreadyAimed.has(b.instanceId))||(b.cmc||0)-(a.cmc||0);
+ });
+ const id=ranked[0]?.instanceId||(keepAllowed?slot.id:null);
+ if(!id)return putCopy(state,data,ctx,true);
+ return chooseTargets(state,{...data,index:data.index+1,targetCardIds:[...data.targetCardIds,id]},ctx);
+};
+
+const acceptCopy=(state,data,ctx)=>{
+ let next=state;
+ const cost=data.item.card.copyInstruction.cost;
+ if(cost){
+  const payment=paymentFor(state,data.controller,cost);
+  if(!payment.ok)return finish(state,data.item,ctx);
+  const field=zoneKey(data.controller,'Battlefield'),pool=zoneKey(data.controller,'ManaPool'),tapped=new Set(payment.tapPlan.map(t=>t.instanceId));
+  next=applyTapPlanSacrifices({...state,[pool]:payManaPool(state[pool],payment),
+   [field]:(state[field]||[]).map(c=>tapped.has(c.instanceId)?{...c,tapped:true,floatingFrom:undefined}:c)},payment.tapPlan,data.controller,{...ctx,deferStateBasedActions:true});
+  next={...next,logHistory:[...next.logHistory,`[Copy] ${labelFor(data.controller)} pays ${cost}.`]};
+ }
+ return chooseTargets(next,{...data,index:0,targetCardIds:[]},ctx);
+};
+registerResumer('stackCopyChoice',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>{
+ const data=request.payload,answer=answers.at(-1).answer;
+ if(data.stage==='accept')return data.canCopy&&answer===0?acceptCopy(state,data,ctx):finish(state,data.item,ctx);
+ if(data.stage==='opponent')return chooseTargets(state,{...data,controller:data.among[answer],opponentCopy:true,index:0,targetCardIds:[]},ctx);
+ const choice=data.choices[answer];
+ return choice.allOriginal?putCopy(state,data,ctx,true):chooseTargets(state,{...data,index:data.index+1,targetCardIds:[...data.targetCardIds,choice.targetId]},ctx);
+}}));
+
+export const resolveCopyInstruction=(state,item,ctx={})=>{
+ const instruction=item.card.copyInstruction;
+ const original=state.stack.find(i=>i.instanceId===instruction.original.instanceId)||instruction.original;
+ const data={item,original,controller:item.controller,stage:'accept',canCopy:!instruction.cost||paymentFor(state,item.controller,instruction.cost).ok};
+ if(isEliminated(state,item.controller))return {handled:true,state:finish(state,item,ctx)};
+ if(!seatIsHuman(state,item.controller))return {handled:true,state:data.canCopy?acceptCopy(state,data,ctx):finish(state,item,ctx)};
+ return {handled:true,state:ask(state,data,data.canCopy?[instruction.cost?`Pay ${instruction.cost} and copy the ability`:'Copy this spell','Do not copy']:[`Do not copy (${instruction.cost} unavailable)`])};
+};

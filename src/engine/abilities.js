@@ -25,6 +25,7 @@ import { extortProperty, extortAbility } from './extort';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {imprintCharacteristics} from './imprint';
 import {printedCommanderPermission} from './commanderPermission';
+import {equippedAbilityCopyCost} from './stackCopies';
 import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
@@ -4868,6 +4869,8 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if(equippedAbilityCopyCost(clause))return {...base,kind:'triggered',trigger:'Whenever an ability of equipped creature is activated',costs:[],effects:[{kind:'equippedAbilityCopy',cost:equippedAbilityCopyCost(clause)}],confidence:'exact'};
+  if(/^demonstrate\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'demonstrate',trigger:'When you cast this spell',costs:[],effects:[{kind:'demonstrate'}],confidence:'exact'};
   if(printedCommanderPermission(card,clause))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'commanderPermission'};
   if(imprintCharacteristics({rulesText:clause}))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'imprintCharacteristics'};
   if (/^ascend$/i.test(clause)) return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'ascend'};
@@ -6001,6 +6004,7 @@ const isCastingModifier = (a) =>
   !!escapeCostOf({ rulesText: a.raw }) ||
   /^this creature escapes with \w+ \+1\/\+1 counters? on it\.?$/i.test(String(a.raw || '').trim()) ||
   /^cascade(?:\s*,\s*cascade)*\.?$/i.test(String(a.raw || '').trim()) ||
+  a.keyword==='demonstrate' ||
   /^retrace\.?$/i.test(String(a.raw || '').trim()) ||
   /^rebound\.?$/i.test(String(a.raw || '').trim()) ||
   // This ability functions in the graveyard, independently of the spell.
@@ -7557,6 +7561,8 @@ export const stackedEffectRequired = ability => ability?.imprintCharacteristics 
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(ability?.keyword==='demonstrate')return true;
+  if(ability?.effects?.length===1&&ability.effects[0].kind==='equippedAbilityCopy')return true;
   if (graveyardSpellShape(ability)) return true;
   if (ability?.kind !== 'triggered') return false;
   if (ability.dragonTargeted) return true;

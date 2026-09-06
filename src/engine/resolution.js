@@ -4,6 +4,7 @@ import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
 import {loyaltyChoiceShape,resolveLoyaltyChoice} from './loyaltyChoices';
 import {addArtifactReturnEmblem} from './artifactEmblem';
+import {resolveCopyInstruction} from './copyTriggerResolution';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget} from './zoneTargets';
@@ -1644,6 +1645,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   if (item.ward) return resolveWard(state,item,ctx);
+  if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
   const loyaltyChoice=loyaltyChoiceShape(card.ability);
   if(loyaltyChoice){
     if(loyaltyChoice.kind==='artifactReturnEmblem')return {handled:true,state:applyMutations(addArtifactReturnEmblem(popStack(state),controller,generateInstanceId),[],controller,ctx)};

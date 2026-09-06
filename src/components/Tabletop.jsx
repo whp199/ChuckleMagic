@@ -32,7 +32,7 @@ import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield} from '../engine/mutations';
-import { emitEvent, pushSpellToStack } from '../engine/events';
+import { emitEvent, pushSpellToStack, emitActivatedAbility } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
@@ -6729,8 +6729,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // These two — the non-mana path here and the AI path in aiExecutor — were
       // left behind, so the rule bound one of three call sites.
       if (paid.mutations.length > 0 || ability.kind==='loyalty') {
-        updated = applyMutations(updated, paid.mutations, 'player', { tokensData });
+        updated = applyMutations(updated, paid.mutations, 'player', { tokensData, deferStateBasedActions:true });
       }
+      updated=applyMutations(emitActivatedAbility(updated,abilityStackItem),[],'player',{tokensData});
 
       // 0.7.19 — the CYCLE event. Emitted here, after the discard-self cost has
       // been applied through the one applier, so the cycled card is already in

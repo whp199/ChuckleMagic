@@ -31,6 +31,7 @@ import { reboundTriggersFor } from './rebound';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import { departureTriggersFor } from './delayedDepartures';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
+import {equippedAbilityCopyCost,hasDemonstrate} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
@@ -49,7 +50,7 @@ import { applyMutations, sweepAtNextEndStep } from './mutations';
 import { restoreDepartedCopy, stripUntilEndOfTurn } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
-import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman } from './seats';
+import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman, allOf } from './seats';
 import { cascadeTriggersFor, finishResolutionCast } from './resolutionCast';
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
@@ -1314,6 +1315,7 @@ const matchesPatterns = (entry, card) =>
  * second copy of them in the report is exactly how the two would drift.
  */
 export const triggerReachable = (card, ability) => {
+  if(equippedAbilityCopyCost(ability?.raw))return true;
   // The observer path resolves through compiledTriggerMutations, which matches
   // on triggerEventsOf — so an event this bus HAS is the first and best answer.
   //
@@ -2024,6 +2026,23 @@ const emitCardEvent = (state, event, ctx = {}) => {
  * therefore resolve first, matching real trigger stacking.
  * Trigger/ability pseudo-items are pushed silently (they are not "cast").
  */
+export const emitActivatedAbility = (state,stackItem) => {
+  if(!stackItem||stackItem.card?.ability?.kind==='mana')return state;
+  const statics=computeStatics(state),sourceId=stackItem.card.originalCard?.instanceId;
+  const source=allOf(state,'Battlefield').find(c=>c.instanceId===sourceId&&!c.phasedOut);
+  if(!source||!/\bcreature\b/i.test(effectiveTypeLine(source,statics)))return state;
+  const items=apnapOrder(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).flatMap(equipment=>{
+    const cost=equippedAbilityCopyCost(equipment.rulesText);
+    if(!cost||equipment.phasedOut||hasLostAllAbilities(statics,equipment)||equipment.attachedTo!==sourceId)return [];
+    const event={type:'activated',controller:stackItem.controller,subject:source};
+    return Array.from({length:1+extraTriggerTimes(state,equipment,side,event)},()=>({instanceId:generateInstanceId('trigger'),controller:side,isTrigger:true,
+      card:{instanceId:generateInstanceId('trigger_card'),name:`${equipment.name} Trigger`,typeLine:'Triggered Ability',isTrigger:true,originalCard:equipment,
+        copyInstruction:{kind:'equippedAbility',cost,original:stackItem},rulesText:'You may pay '+cost+' to copy the activated ability. You may choose new targets.'}}));
+  }));
+  return items.length?afterStackPush({...state,stack:[...state.stack,...items],logHistory:[...state.logHistory,
+    ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" can copy "${stackItem.card.name}".`)]},stackItem.controller):state;
+};
+
 export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   let withSpell = { ...state, stack: [...(state.stack || []), stackItem] };
   if (stackItem.isTrigger || stackItem.card?.isTrigger || stackItem.card?.isAbility || (stackItem.card?.isCopy && !stackItem.castFrom)) {
@@ -2043,6 +2062,11 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     /(?:^|\n)the first spell you cast from exile each turn has cascade\./i.test(c.rulesText || '')).length : 0;
   const cascades = cascadeTriggersFor(stackItem, granted);
   if (cascades.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...cascades] };
+  if(hasDemonstrate(stackItem.card))withSpell={...withSpell,stack:[...withSpell.stack,{
+    instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
+    card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} Demonstrate`,typeLine:'Triggered Ability',isTrigger:true,
+      originalCard:stackItem.card,copyInstruction:{kind:'demonstrate',original:stackItem},rulesText:'You may copy this spell. If you do, an opponent also copies it.'}
+  }]};
   // 0.4.2 Y5 — count the cast BEFORE the `cast` event fires, so an
   // intervention asking "is this their FIRST noncreature spell this turn?"
   // sees a count that already includes the spell being cast. Esper Sentinel

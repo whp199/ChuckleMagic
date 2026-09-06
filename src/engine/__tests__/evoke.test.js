@@ -229,14 +229,14 @@ describe('Alternate casting keywords stay separate from activated abilities', ()
   });
 
   it('Excavation Technique: demonstrate is not silently declined', () => {
-    // Classifying the bare Demonstrate line as a property would be an
-    // always-DECLINE of a printed "may" — a standing behavioral decision that
-    // needs explicit ratification, so the card stays honestly refused.
+    // Demonstrate is a separate cast trigger with real copy/decline choices.
+    // The ordinary removal effect resolves independently after that trigger.
     const demo = compileAbilities(mk('excavation technique', 'et'))
       .find(a => /^demonstrate$/i.test((a.raw || '').trim()));
     expect(demo).toBeTruthy();
     expect(demo.kind).not.toBe('property');
     expect(demo.kind).not.toBe('altCast');
-    expect(compiledSpellEffects(mk('excavation technique', 'et'))).toHaveLength(0);
+    expect(demo).toMatchObject({kind:'triggered',keyword:'demonstrate'});
+    expect(compiledSpellEffects(mk('excavation technique', 'et'))).toHaveLength(1);
   });
 });

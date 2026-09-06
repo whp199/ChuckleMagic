@@ -440,6 +440,19 @@ contains 353 unique cards and does not depend on a private deck or live API.
   persists through scenario save/reload. Its printed commander permission is
   recognized during deck setup.
 
+- Battlemage's Bracers stacks an optional payment after an equipped creature's
+  nonmana activation. Copies preserve the original source, paid X, modes, and
+  cost choices; they can choose new battlefield, graveyard, and player targets.
+  Copying does not pay the original activation costs or trigger Bracers again.
+  An independently countered original can still be copied using its last known
+  choices. Equipment control determines who pays and controls the copy.
+- Demonstrate offers the caster a copy, then a choice of opponent whose copy
+  goes on top. Each player chooses their copy's targets before priority returns.
+  Excavation Technique destroys its legal nonland target and gives that
+  permanent's controller two Treasures, including when indestructible prevents
+  destruction. Copies disappear on leaving the stack. The copy choices follow
+  the [official Commander 2021 release notes](https://magic.wizards.com/en/news/feature/strixhaven-school-mages-and-commander-2021-edition-release-notes-2021-04-16).
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -456,10 +469,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 131 completed browser scenarios, including extort, regeneration,
+There are 136 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,034
+The latest completed full suite passed 6,070
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -478,10 +491,12 @@ exile and decline scenarios with linked characteristics after reload. The
 opportunistic driver verifies stealing and releasing both a Human and an artifact.
 The daretti driver adds four loyalty, resolution-choice, emblem, and delayed
 return scenarios, including a save/reload before the next end step.
+The copy-triggers driver adds five Bracers payment/decline, Feldon retarget,
+and Excavation Technique demonstrate/decline scenarios using human controls.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 61 seconds, with zero stalls and zero validator refusals.
-The current audit reports 41 cards with classified gaps: Planar Portal
-128/143 ability rows, Draconic Rage 148/156, Lorehold Legacies 148/150,
+The current audit reports 39 cards with classified gaps: Planar Portal
+128/143 ability rows, Draconic Rage 148/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 132/155, and Forces of the Imperium 143/160.
 
 ## Remaining work
