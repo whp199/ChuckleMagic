@@ -15,6 +15,7 @@ import {hasControlLock} from './linkedControl';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
+import {combatAssignmentShape} from './combatAssignmentShape';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf } from './seats';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1290,6 +1291,11 @@ const computeStaticsUncached = (state) => {
 
   // These records are derived again after counter, control, or zone changes.
   const liveSources = allPermanents.filter(c => !c.phasedOut && !out.get(c.instanceId)?.losesAbilities);
+  for(const source of liveSources)for(const line of String(source.rulesText||'').split('\n')){
+    const shape=combatAssignmentShape(line);if(!shape)continue;
+    const host=shape==='self'?source:allPermanents.find(c=>c.instanceId===source.attachedTo);
+    if(host&&!host.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(host,out)))ensure(host.instanceId).assignAsUnblocked=true;
+  }
   for (const source of liveSources.filter(c => String(c.rulesText || '').split('\n').some(activationHasteServed))) {
     const side = seatsOf(state).find(s => (state[zoneKey(s, 'Battlefield')] || []).includes(source));
     for (const c of state[zoneKey(side, 'Battlefield')] || []) {
@@ -2154,6 +2160,7 @@ export const attackTaxSources = (state, defendingSide) =>
  */
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
+  if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;
   if (grantsArtifactTypeWithCounters(card) || String(card.rulesText || '').split('\n').some(line => NONARTIFACT_PUMP.test(line.trim()))) return true;
   if (conditionalGrants(card).some(grant => ownsStaticGrant({ ...card, rulesText: grant.text }))) return true;

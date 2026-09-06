@@ -104,7 +104,7 @@ const lifeOwner = (seat) => LIFE_OWNERS[seat] || `${labelFor(seat)}'s`;
  *   next   — null, or `{ step: 'normal', priorMarked }` when the regular step
  *            is still to be computed after the caller's state-based actions.
  */
-export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = null, step = 'auto', priorMarked = null, separateSteps = false, firstStrikeIds = null, preserveCombat = false } = {}) => {
+export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = null, step = 'auto', priorMarked = null, separateSteps = false, firstStrikeIds = null, preserveCombat = false,assignAsUnblocked=[] } = {}) => {
   const prev = state;
   const seats = seatsOf(prev);
   const fieldKey = (seat) => zoneKey(seat, 'Battlefield');
@@ -184,6 +184,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = nu
       // the heuristic. Null on every combat with no multi-blocked attacker,
       // which is nearly all of them.
       damageOrder,
+      assignAsUnblocked,
       stepFilter, priorMarked, firstStrikeIds
     });
     combat.events.forEach(e => logs.push(`Combat: ${e}`));

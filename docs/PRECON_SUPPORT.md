@@ -482,6 +482,14 @@ contains 353 unique cards and does not depend on a private deck or live API.
   re-entry, and have a visible battlefield badge. Barbarian Class's paid third
   level now grants its controller's creatures haste. A stacked trigger resolves
   only its recorded ability, even when its source has another matching trigger.
+- Indomitable Might offers its creature's controller a combat-damage assignment
+  choice after blockers and separately for each damage step. Assigning through
+  blockers still leaves the creature blocked, receiving blocker damage; the
+  full amount hits the attacked player or planeswalker. Commander damage,
+  lifelink, prevention, and damage triggers still apply. Its flash/Aura flow
+  and both choices are verified in the browser. Scenarios now retain completed
+  block declarations, seat-specific blocker links, and blocked status after
+  blockers leave. The same assignment permission works on a creature's own text.
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -499,10 +507,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 149 completed browser scenarios, including extort, regeneration,
+There are 152 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,171
+The latest completed full suite passed 6,198
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -531,10 +539,12 @@ The danse-macabre driver covers low/high results, optional zero returns, and
 a sacrificed opposing commander through the real human choice controls.
 The warlock-class driver covers paid levels, the mandatory card choice,
 both end-step orders, persisted levels, and Barbarian Class's haste in combat.
+The indomitable-might driver covers flash casting after blocks, both damage
+choices, and changing the choice between first-strike and regular damage.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 104 seconds, with zero stalls and zero validator refusals on the 0.11.0 checkpoint.
-The current audit reports 36 cards with classified gaps: Planar Portal
-131/141 ability rows, Draconic Rage 148/156, Lorehold Legacies 150/150,
+The current audit reports 35 cards with classified gaps: Planar Portal
+131/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 133/155, and Forces of the Imperium 143/160.
 
 ## Remaining work
@@ -551,3 +561,5 @@ Known engine-wide timing approximations, including inline triggered effects
 and some resolution-only casting windows, must be checked before calling any
 deck fully supported. Neither the legacy coverage snapshot nor the absence of
 Judge messages certifies complete rules behavior.
+The legacy blocker-order picker also needs replacement with free damage
+distribution under the [current combat-assignment rules](https://magic.wizards.com/en/news/announcements/foundations-update-bulletin).

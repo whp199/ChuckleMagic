@@ -20,10 +20,13 @@ designations, migrate from old saves, reset on re-entry, and display on cards.
 Warlock has separate, orderable end-step triggers and a mandatory top-three
 card choice. Barbarian Class's third level grants haste. Trigger resolution
 uses the recorded ability instead of re-running every matching source ability.
-Current validation: 6,171 passing tests plus one expected failure, 149 browser
+Indomitable Might adds 27 tests and three browser scenarios for flash casting,
+optional assignment through blockers, separate double-strike choices, and
+preserved block declarations/links on scenario reload.
+Current validation: 6,198 passing tests plus one expected failure, 152 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **36 cards with gaps**. Lorehold Legacies has
+The remaining classifier reports **35 cards with gaps**. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
 The next implementation work includes linked exile/casting permissions,
 alternate and additional casting costs, targeted multi-part effects, and
@@ -43,6 +46,9 @@ additional/alternate costs such as miracle; arbitrary inline trigger timing;
 several older target-at-resolution paths; generic copy-spell retargeting beyond
 the new Bracers/Demonstrate path; exact timestamp layers; and complete scenario
 round trips of stack/pending state. Never read “classified” as “fully supported.”
+The legacy damage-order UI still needs free distribution among multiple
+blockers under the current rules; see the Foundations update bulletin linked
+from PRECON_SUPPORT.md. Indomitable Might's bypass choice is separate from that.
 
 Implementation notes:
 

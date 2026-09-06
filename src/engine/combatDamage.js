@@ -6,10 +6,43 @@ import { resolveCombatDamage } from '../services/combatResolve';
 import { emitDamageEvents } from './damageEvents';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
 import { runStateBasedActions } from './sba';
-import { allOf, seatsOf, zoneKey } from './seats';
+import { allOf, seatsOf, zoneKey,liveSeats,seatIsHuman } from './seats';
 import { beginStepPriority } from './priority';
 import { hasOpenRequest } from './requests';
 import { finishBlockDeclarations } from './combatDeclarations';
+import {computeStatics} from './statics';
+import {getStats} from '../services/rules';
+import {combatHasFirstStrike,strikesInCombatStep} from '../services/combat';
+import {registerResumer} from './resumers';
+import {defenderOf} from './attackers';
+
+registerResumer('combatAssignment',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>{
+  const {options,cardId}=request.payload;
+  return resolveCombatDamageStep(state,{...options,assignmentChoices:[...(options.assignmentChoices||[]),
+    {cardId,assignAsUnblocked:answers.at(-1)?.answer===0}]},ctx);
+}}));
+
+const assignmentOptions=(state,options,continuation)=>{
+  const statics=computeStatics(state);
+  const attackers=liveSeats(state).flatMap(controller=>(state[zoneKey(controller,'Battlefield')]||[])
+    .filter(card=>card.attacking&&!card.phasedOut&&defenderOf(state,card,controller))
+    .map(card=>({card,controller})));
+  const blockerIds=new Set(attackers.flatMap(({card})=>card.blockedBy||[]));
+  const participants=[...attackers.map(({card})=>card),...allOf(state,'Battlefield').filter(c=>blockerIds.has(c.instanceId)&&!c.phasedOut)];
+  const step=continuation?.step||(combatHasFirstStrike(participants,statics)?'first':'normal');
+  const eligible=attackers.filter(({card})=>card.blockedBy?.length&&statics.get(card.instanceId)?.assignAsUnblocked&&
+    getStats(card,statics.get(card.instanceId)).power>0&&strikesInCombatStep(card,step,statics,continuation?.firstStrikeIds));
+  const choices=[...(options.assignmentChoices||[])];
+  for(const {card,controller} of eligible){
+    if(choices.some(c=>c.cardId===card.instanceId))continue;
+    if(seatIsHuman(state,controller))return {request:{type:'resolutionChoice',kind:'options',
+      labels:['Assign all damage as though unblocked','Assign damage normally'],controller,who:controller,audience:controller,
+      sourceCardName:card.name,choiceLabel:'combat damage assignment',resumeKey:'combatAssignment',remainingSeats:[],answers:[],
+      payload:{stage:'combatAssignment',cardId:card.instanceId,index:choices.length,options:{...options,assignmentChoices:choices}}}};
+    choices.push({cardId:card.instanceId,assignAsUnblocked:true});
+  }
+  return {assignAsUnblocked:eligible.filter(({card})=>choices.some(c=>c.cardId===card.instanceId&&c.assignAsUnblocked)).map(({card})=>card.instanceId)};
+};
 
 export const applyCombatDamageBatch = (batch, ctx = {}) => {
   const { tokensData } = ctx;
@@ -111,12 +144,14 @@ export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
   state = finishBlockDeclarations(state, ctx);
   if (state.stack?.length || hasOpenRequest(state)) return state;
   const continuation = state.pendingCombatDamage || null;
+  const assignment=assignmentOptions(state,options,continuation);
+  if(assignment.request)return {...state,pendingResolutionChoice:assignment.request};
   if(continuation){state={...state};for(const side of seatsOf(state))state[zoneKey(side,'ManaPool')]=emptyManaAtBoundary(state[zoneKey(side,'ManaPool')],turnOrdinal(state));}
   // Damage persists until cleanup, including damage dealt before combat and
   // changes made in the priority window between the two damage steps.
   const priorMarked = allOf(state, 'Battlefield').filter(c => c.damageMarked > 0)
     .map(c => ({ instanceId: c.instanceId, total: c.damageMarked, deathtouch: !!c.damageDeathtouch }));
-  const res = resolveCombatDamage(state, { ...options, ...continuation, priorMarked, separateSteps: true, preserveCombat: true });
+  const res = resolveCombatDamage(state, { ...options, ...continuation,assignAsUnblocked:assignment.assignAsUnblocked, priorMarked, separateSteps: true, preserveCombat: true });
   const batch = res.steps[0];
   const marks = new Map();
   for (const pair of batch.pairs) for (const mark of pair.combat.marked || []) {
