@@ -23,10 +23,14 @@ uses the recorded ability instead of re-running every matching source ability.
 Indomitable Might adds 27 tests and three browser scenarios for flash casting,
 optional assignment through blockers, separate double-strike choices, and
 preserved block declarations/links on scenario reload.
-Current validation: 6,198 passing tests plus one expected failure, 152 browser
+Callidus Assassin adds 33 tests and five browser scenarios for optional copying,
+announced same-name destruction, copied/added entry trigger ordering, departure
+identity restoration, and persisted permanent copies. Copied ordinary entry
+abilities resolve through the compiler when stacked with its added ability.
+Current validation: 6,231 passing tests plus one expected failure, 157 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **35 cards with gaps**. Lorehold Legacies has
+The remaining classifier reports **34 cards with gaps**. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
 The next implementation work includes linked exile/casting permissions,
 alternate and additional casting costs, targeted multi-part effects, and

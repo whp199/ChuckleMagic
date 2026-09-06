@@ -537,6 +537,7 @@ export const cloneCandidates = (state, card, controller, shape) => {
  * here and in tokenCopySpec.
  */
 export const applyCloneOnto = (card, source, shape) => {
+  const printedCard = stripUntilEndOfTurn(card);
   const printedType = String(source.temporaryCopy ? source.typeLine : (source.originalTypeLine ?? source.typeLine ?? '')).replace(/^token\s+/i, '');
   let typeLine = printedType;
   if (shape?.nonLegendary) typeLine = typeLine.replace(/\bLegendary\s+/i, '');
@@ -559,18 +560,24 @@ export const applyCloneOnto = (card, source, shape) => {
   const printedToughness = source.temporaryCopy || source.originalToughness === undefined ? source.toughness : source.originalToughness;
   const copied = {
     ...card,
+    ...(!shape?.untilEndOfTurn ? {copyOriginal:card.copyOriginal || Object.fromEntries(
+      ['name','typeLine','power','toughness','loyalty','color','colors','manaCost','cmc','rulesText','imageUrl','keywords']
+        .map(field=>[field,printedCard[field] ?? null]))} : {}),
     name: source.name,
     typeLine,
     power: printedPower,
     toughness: printedToughness,
-    color: source.color || card.color, colors: source.colors || card.colors,
+    loyalty: source.loyalty,
+    color: source.color, colors: source.colors,
     manaCost: source.manaCost, cmc: source.cmc,
     rulesText: source.rulesText || '',
     imageUrl: source.imageUrl || card.imageUrl || '',
-    keywords: source.keywords || [],
+    keywords: source.keywords,
+    copyAddedAbilities: [...(source.copyAddedAbilities||[]),...(shape?.addedAbilities||[])],
     cloneOf: source.name,
     printedName: card.printedName || card.name
   };
+  if(shape?.addedAbilities?.length)copied.rulesText=[copied.rulesText,...shape.addedAbilities].filter(Boolean).join('\n');
   // 0.8.4 S16 — "except it has haste": written into the copy's text, and into
   // its keyword array when the source carries one (hasKeyword reads the array
   // FIRST and an array's presence ends the search — a fixture source with no
@@ -599,6 +606,9 @@ export const applyCloneOnto = (card, source, shape) => {
     const keep = (field, v) => (card[field] !== undefined ? card[field] : v);
     Object.assign(copied, {
       originalName: keep('originalName', stamp(card.name)),
+      originalLoyalty: keep('originalLoyalty', stamp(card.loyalty)),
+      originalCloneOf: keep('originalCloneOf', stamp(card.cloneOf)),
+      originalCopyAddedAbilities: keep('originalCopyAddedAbilities', stamp(card.copyAddedAbilities)),
       originalTypeLine: keep('originalTypeLine', String(card.typeLine || '')),
       originalPower: keep('originalPower', stamp(card.power)),
       originalToughness: keep('originalToughness', stamp(card.toughness)),
@@ -1584,6 +1594,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 imageUrl: mut.imageUrl || '',
                 ...(mut.bestowed ? { bestowed: true, bestowOriginal: { ...mut.bestowOriginal } } : {}),
                 rulesText: rulesText || `${power || 1}/${toughness || 1} token creature.`,
+                ...(mut.copyAddedAbilities?.length ? {copyAddedAbilities:[...mut.copyAddedAbilities]} : {}),
                 // 0.9.2 — a token copy of a PLANESWALKER carries its printed
                 // loyalty (tokenCopySpec supplies it); `withStartingLoyalty` in
                 // the shared entry chain turns it into counters. Absent for
@@ -2478,8 +2489,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           const { card: entering, controller: who, shape, overrides: entryOverrides } = mut;
           if (!entering) break;
-          const source = mut.copyOfId
-            ? allOf(updated, 'Battlefield').find(c => c.instanceId === mut.copyOfId)
+          const source = mut.copyOfId && shape
+            ? cloneCandidates(updated,entering,who,shape).find(c => c.instanceId === mut.copyOfId)
             : null;
           // 0.8.4 S16 — the until-end-of-turn form (Cursed Mirror) is applied
           // inside entry, after the scrub; see the clone hook in enterBattlefield.

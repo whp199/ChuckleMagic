@@ -6,9 +6,12 @@ Post-release Class work: Warlock Class's three levels, persisted Class
 designations and badges, ordered end-step triggers, and Barbarian Class's haste
 have 42 new behavior tests and four browser checks. Indomitable Might adds 27
 tests and three browser scenarios for optional combat assignment and persisted
-block declarations. Current totals are 6,198 passing tests plus one expected
-failure and 152 completed browser scenarios; the precon audit has 35 cards with
-gaps (Planar Portal 131/141, Draconic Rage 149/156). The health
+block declarations. Callidus Assassin adds 33 tests and five browser scenarios
+for copied entry abilities, announced same-name destruction, and restoring
+permanent copies on departure. Current totals are 6,231 passing tests plus one
+expected failure and 157 completed browser scenarios; the precon audit has 34
+cards with gaps (Planar Portal 131/141, Draconic Rage 149/156, Forces of the
+Imperium 144/160). The health
 table below records the published 0.11.0 checkpoint.
 
 This document is the standing snapshot. It records what the app genuinely does,

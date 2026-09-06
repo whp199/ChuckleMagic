@@ -116,6 +116,7 @@ export const tokenCopySpec = (source, { controller, amount = 1, copyingSpell = f
     ...(Array.isArray(source.colors) ? { colors: [...source.colors] } : {}),
     ...(Array.isArray(source.keywords) ? { keywords: [...source.keywords] } : {}),
     rulesText: source.rulesText || '',
+    ...(source.copyAddedAbilities?.length ? {copyAddedAbilities:[...source.copyAddedAbilities]} : {}),
     imageUrl: source.imageUrl || '',
     // 0.9.2 — PRINTED LOYALTY, a copiable value (CR 707.2) that the mint had
     // no field for. A token copy of a planeswalker therefore reached the

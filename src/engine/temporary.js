@@ -67,6 +67,8 @@ export const UNTIL_EOT_FLAGS = [
  * else may, and a stamp of null means "no printed value; delete the field".
  */
 export const TEMPORARY_COPY_PAIRS = [
+  ['originalLoyalty', 'loyalty'],
+  ['originalCloneOf', 'cloneOf'], ['originalCopyAddedAbilities', 'copyAddedAbilities'],
   ['originalName', 'name'], ['originalRulesText', 'rulesText'],
   ['originalManaCost', 'manaCost'], ['originalCmc', 'cmc'],
   ['originalColor', 'color'], ['originalColors', 'colors'],
@@ -96,6 +98,7 @@ export const TEMPORARY_COPY_PAIRS = [
  */
 export const stripUntilEndOfTurn = (card) => {
   const clean = { ...card };
+  const hadCloneStamp = clean.originalCloneOf !== undefined;
   if (clean.originalPower !== undefined) {
     if (clean.originalPower === null) delete clean.power;
     else clean.power = clean.originalPower;
@@ -135,7 +138,7 @@ export const stripUntilEndOfTurn = (card) => {
   });
   if (clean.temporaryCopy) {
     delete clean.temporaryCopy;
-    delete clean.cloneOf;
+    if (!hadCloneStamp) delete clean.cloneOf;
   }
   // 0.3.4 V4 — whatever GRANT_TEMP actually granted, removed exactly. The
   // named list only ever covered the handful of keywords the 0.2.x effects
@@ -167,19 +170,30 @@ export const stripUntilEndOfTurn = (card) => {
  * died.
  *
  * Returns { state, restored } — `restored` is the card at rest, or null when
- * nothing was a temporary copy. The battlefields are not searched: a copy
+ * nothing was a copy. Permanent copies carry a separate `copyOriginal`
+ * snapshot, restored only on departure; cleanup must keep the copy effect.
+ * The battlefields are not searched: a copy
  * still ON the battlefield is still a copy.
  */
 export const restoreDepartedCopy = (state, card) => {
-  if (!card?.temporaryCopy || !card.instanceId) return { state, restored: null };
-  const zones = ['playerHand', 'aiHand', 'playerGraveyard', 'aiGraveyard',
-    'playerExile', 'aiExile', 'playerLibrary', 'aiLibrary'];
+  if ((!card?.temporaryCopy && !card?.copyOriginal) || !card.instanceId) return { state, restored: null };
+  const zones = Object.keys(state).filter(key=>/^(?:player|ai\d*)(?:Hand|Graveyard|Exile|Library|CommandZone)$/.test(key));
   for (const zone of zones) {
     const list = state?.[zone];
     if (!Array.isArray(list)) continue;
-    const at = list.findIndex(c => c?.instanceId === card.instanceId && c.temporaryCopy);
+    const at = list.findIndex(c => c?.instanceId === card.instanceId);
     if (at === -1) continue;
     const restored = stripUntilEndOfTurn(list[at]);
+    if (card.copyOriginal) {
+      for (const [field, value] of Object.entries(card.copyOriginal)) {
+        if(value===null)delete restored[field];
+        else restored[field]=value;
+      }
+      delete restored.copyOriginal;
+      delete restored.cloneOf;
+      delete restored.copyAddedAbilities;
+      delete restored.printedName;
+    }
     const next = [...list];
     next[at] = restored;
     return { state: { ...state, [zone]: next }, restored };

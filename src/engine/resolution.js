@@ -10,7 +10,7 @@ import {addArtifactReturnEmblem} from './artifactEmblem';
 import {resolveCopyInstruction} from './copyTriggerResolution';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
-import {conditionalRemovalTarget,playerTokenTarget} from './zoneTargets';
+import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
@@ -1839,6 +1839,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const popped=popStack(state);
     return {handled:true,state:applyMutations({...popped,logHistory:[...popped.logHistory,
       ...rollLogLines(roll,{controller,sides:passRoll.sides,label:source.name})]},mutations,controller,{...ctx,resolvingCard:card})};
+  }
+  const sameName=card.isTrigger && sameNameTargetSpec(card.ability,item.triggerContext?.sourceLastKnown||card.originalCard);
+  if(sameName){
+    if(item.targetCardId&&(!zoneTargetLegal(state,sameName,controller,item.targetCardId)||
+      (findPermanent(state,item.targetCardId)?.card.enteredAt??null)!==(item.targetEnteredAt??null)))return declineWith(`[Fizzle] "${card.name}" has no legal same-name creature target.`);
+    return {handled:true,state:applyMutations(popStack(state),item.targetCardId?[{type:'MOVE_CARD',cardId:item.targetCardId,to:'graveyard',destroy:true}]:[],controller,{...ctx,resolvingCard:card})};
   }
   const conditionalRemoval=card.isTrigger && conditionalRemovalTarget(card.ability,card.originalCard);
   if (conditionalRemoval) {
@@ -5393,7 +5399,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Damage triggers always use the stack, even when their effects need no
   // choices. Resolve those ordinary effects through the same compiler that
   // serves inline events, preserving the triggering source and recipient.
-  if (card.isTrigger && card.originalCard && (EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability))) {
+  if (card.isTrigger && card.originalCard && (card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability))) {
     const trigger = item.triggerContext;
     const mutations = compiledTriggerMutations(card.originalCard, trigger.eventType, {
       stackedAbility:card.ability,

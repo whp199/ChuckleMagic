@@ -1,5 +1,5 @@
 import { payManaPool } from './manaPool';
-import {orderLifeLossTriggers} from './triggerOrder';
+import {orderLifeLossTriggers,orderCopyEntryTriggers} from './triggerOrder';
 // Unified trigger event bus (0.2.1 P1). Every game event runs the same
 // three-tier ladder that the five original bespoke pipelines converged on:
 //
@@ -90,7 +90,8 @@ const hasSelfTrigger = (card, verb) => {
   // handed to the enactor with "create that many copies" in view. Narrow by
   // design: Fabricate, Hideaway and Exploit reminders stay readable, because
   // for those cards the reminder is the ONLY printed home of the ETB.
-  const text = String(card.rulesText || '').replace(/\(as an additional cost to cast this spell[^)]*\)/gi, '');
+  const text = String(card.rulesText || '').replace(/\(as an additional cost to cast this spell[^)]*\)/gi, '')
+    .replace(/"[^"]*"|“[^”]*”/g,'');
   const fullName = escapeRe(card.name);
   const shortName = escapeRe((card.name || '').split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
   const self = new RegExp(
@@ -1531,7 +1532,7 @@ export const emitEvent = (state, event, ctx = {}) => {
   const result = insertMonarchTrigger(state, emitCardEvent(emblems.state, event, ctx), inherent);
   const extra = [...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
-  if (!extra.length) return {...result,state:orderLifeLossTriggers(result.state,event,state.stack)};
+  if (!extra.length) return {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
   const prior = (result.state.stack || []).filter(i => existing.has(i.instanceId));
   const order = apnapOrder(result.state);
@@ -1600,7 +1601,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
     if(event.type==='classLevel'&&!matchTriggeredAbilities(card,event.type,{controller,
       subjectController:controller,subject:card,state:updated,...event.payload}).length)return {state:updated,fired,stacked};
 
-    if (hasRegisteredTrigger(event.type, card)) {
+    if (!card.copyAddedAbilities?.length && hasRegisteredTrigger(event.type, card)) {
       const mutations = fireTriggers(event.type, {
         state: updated,
         battlefield: field, controller, card, damage: event.payload?.damage
@@ -1635,7 +1636,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
     //    Step 2B — never for a seat that has left the game: no trigger it
     //    would control goes on the stack (the CR 800.4 sub-rule on triggers).
     if (entry.checkSubject && subject && !silenced(subject) && !departed(controller)) {
-      if (!entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
+      if (!subject.copyAddedAbilities?.length && !entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
         const mutations = fireTriggers(event.type, {
           // 0.7.1 Q7 — `damage` alongside `payload`. Subject mode passed
           // `damage: event.payload?.damage` and this branch passed only

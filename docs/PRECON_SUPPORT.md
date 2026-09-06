@@ -490,6 +490,15 @@ contains 353 unique cards and does not depend on a private deck or live API.
   and both choices are verified in the browser. Scenarios now retain completed
   block declarations, seat-specific blocker links, and blocked status after
   blockers leave. The same assignment permission works on a creature's own text.
+- Callidus Assassin may enter as itself or tapped as a creature copy. Its
+  added entry trigger announces zero or one other same-name creature before
+  priority and rechecks protection, name, type, and battlefield object identity
+  on resolution. Copied entry abilities and the added trigger can be ordered
+  separately. Copies of Callidus retain its added ability. Permanent copies
+  keep their copy through cleanup and restore their physical card immediately
+  in hand, graveyard, exile, or library; death triggers retain the departing
+  copy's characteristics. Scenarios preserve permanent copies. These behaviors
+  follow the [official Warhammer release notes](https://magic.wizards.com/en/news/feature/warhammer-40000-commander-release-notes-2022-09-19).
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -507,10 +516,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 152 completed browser scenarios, including extort, regeneration,
+There are 157 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,198
+The latest completed full suite passed 6,231
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -541,11 +550,14 @@ The warlock-class driver covers paid levels, the mandatory card choice,
 both end-step orders, persisted levels, and Barbarian Class's haste in combat.
 The indomitable-might driver covers flash casting after blocks, both damage
 choices, and changing the choice between first-strike and regular damage.
+The callidus driver covers flash casting on another player's turn, both
+optional decisions, scenario reload, and both orders of the copied and added
+entry abilities.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 104 seconds, with zero stalls and zero validator refusals on the 0.11.0 checkpoint.
-The current audit reports 35 cards with classified gaps: Planar Portal
+The current audit reports 34 cards with classified gaps: Planar Portal
 131/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 133/155, and Forces of the Imperium 143/160.
+Mind Flayarrrs 133/155, and Forces of the Imperium 144/160.
 
 ## Remaining work
 

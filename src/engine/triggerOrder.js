@@ -26,6 +26,14 @@ registerResumer('triggerOrder',request=>({decide:()=>null,settle:(state,answers)
  return chooseNext(state,controller,targetCardIds,id?[...ordered,id]:[...ordered,...targetCardIds.filter(id=>!ordered.includes(id))]);
 }}));
 
+export const orderCopyEntryTriggers=(state,event,previousStack=[])=>{
+ if(event.type!=='etb'||!event.subject?.copyAddedAbilities?.length||state.pendingResolutionChoice)return state;
+ const old=new Set(previousStack.map(i=>i.instanceId));
+ const group=state.stack.filter(i=>!old.has(i.instanceId)&&i.controller===event.controller);
+ return group.length>1&&seatIsHuman(state,event.controller)
+   ? chooseNext(state,event.controller,group.map(i=>i.instanceId)) : state;
+};
+
 export const orderLifeLossTriggers=(state,event,previousStack=[])=>{
  if(event.type!=='endStep'||state.pendingResolutionChoice)return announceZoneTargets(state);
  const old=new Set(previousStack.map(i=>i.instanceId));
