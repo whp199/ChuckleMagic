@@ -109,7 +109,7 @@ describe('3A — the transposition serves every seat; the rule-11 guards are wir
     expect(SRC).toContain("hasTurnBasedAction(view, 'ai') && !idleDeclarationWindow(view, queueIdle)");
     expect(SRC).toContain('const { pendingSeat, humanInvolved } = blockWindowOf(gameState);');
     expect(SRC).toContain('const turnSeat = turnSeatOf(gameState);');
-    expect((SRC.match(/mulliganComplete\(updated\)/g) || []).length).toBe(3);   // the AI step, Keep Hand, Confirm Keep
+    expect(SRC).toContain('beginOpeningHandActions(prev)'); // one completion path after every seat has kept
     expect(SRC).not.toMatch(/aiMulliganState === 'kept'\) \{/);
   });
 });

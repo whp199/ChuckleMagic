@@ -1,3 +1,4 @@
+import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards } from '../engine/openingHand';
 import { modalSelectionLegal } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation } from '../engine/manaAllocation';
@@ -83,7 +84,7 @@ import { viewFor, fromView, swapLogLine } from '../engine/mirror';
 import {
   hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, classicBlockerSeat, recordBlocksDeclared,
-  mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
+  mulliganSeatOf, mulliganBottomCount, answeringSeatOf,
   tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue, runOwnsQueued,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
@@ -1953,6 +1954,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return () => clearTimeout(timer);
   }, [gameState?.currentPhase, gameState?.stack, gameState?.gameOver, gameState?.mulliganPhase, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.priorityPlayer, gameState?.holdingPriority, stopSettings, passUntilEmpty]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // All seats finish mulligans before opening-hand actions. Keeping the
+  // setup phase occupied prevents priority and turn timers during the choices.
+  useEffect(() => {
+    if (!gameState?.mulliganPhase) return;
+    setGameState(prev => prev?.mulliganPhase === 'opening'
+      ? advanceOpeningHandActions(prev) : beginOpeningHandActions(prev));
+  }, [gameState]);
+
   // AI Mulligan automation. 0.8.0 S2 — the decision is a pure step over the
   // `ai*` half of the state (keep on 2–5 lands or after three mulligans;
   // bottom the highest-cost spells first), so the AI in the player's seat
@@ -2018,13 +2027,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logs.push(`${label} puts ${numToBottom} card(s) on the bottom of its library.`);
       }
 
-      // 3A / CR 103.5 — the phase ends when EVERY live seat has kept
-      // (`mulliganComplete`, read after this seat's own record was written);
-      // at two seats this is "the player has also kept", as before.
-      if (mulliganComplete(updated)) {
-        updated.mulliganPhase = null;
-        logs.push(`Mulligan phase complete! Turn 1 begins.`);
-      }
     } else {
       // Mulligan!
       const nextMullCount = mullCount + 1;
@@ -6467,8 +6469,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     finalizeAbilityActivation(card, ability, { payment, cost, chosen, targetCardId, xValue });
   };
 
-  const zoneTargetPrompt = () => {
-    const s=gameStateRef.current||gameState;
+  const zoneTargetPrompt = (s=gameState) => {
     if(zoneTargetChoice)return {...zoneTargetChoice,candidates:zoneTargetCandidates(s,zoneTargetChoice.spec,'player')};
     const req=s?.pendingZoneTarget;
     if(!req||req.controller!=='player')return null;
@@ -6478,9 +6479,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return {stackItemId:item.instanceId,card:item.card.originalCard||item.card,spec,candidates:zoneTargetCandidates(s,spec,'player')};
   };
   const handleZoneTargetChosen = ids => {
-    const choice=zoneTargetPrompt(),id=ids[0];if(!choice)return;
+    const choice=zoneTargetPrompt(gameStateRef.current),id=ids[0];if(!choice)return;
+    if(choice.stackItemId){setGameState(prev=>chooseZoneTriggerTarget(prev,ids));return;}
     if(!zoneTargetLegal(gameStateRef.current,choice.spec,'player',id))return;
-    if(choice.stackItemId){setGameState(prev=>chooseZoneTriggerTarget(prev,id));return;}
     setZoneTargetChoice(null);
     if(choice.modalSession){advanceModalTargeting(choice.modalSession,{instanceId:id});return;}
     if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id});
@@ -9381,6 +9382,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // which one it tripped.
       allocateMana:mana=>setGameState(prev=>allocateMana(prev,mana,{tokensData})),
       zoneTarget:(name,side=null)=>{const prompt=zoneTargetPrompt();const target=prompt?.candidates.find(c=>c.name===name&&(!side||c.owner===side));if(!target)throw new Error('No legal zone target '+name);handleZoneTargetChosen([target.instanceId]);},
+      zoneTargets:(...names)=>{const prompt=zoneTargetPrompt();if(!prompt)throw new Error('No zone target choice');const ids=names.map(name=>{const c=prompt.candidates.find(c=>c.name===name);if(!c)throw new Error('No legal zone target '+name);return c.instanceId;});handleZoneTargetChosen(ids);},
       payCost: (...names) => {
         const choice = castCostChoice || abilityCostChoice;
         if (!choice) throw new Error('No cost prompt is open.');
@@ -9573,6 +9575,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (xLifeChoice) return { kind: 'xLife', card: xLifeChoice.card?.name, max: xLifeChoice.maxLife };
         if (abilityPicker) return { kind: 'abilityPicker', card: abilityPicker.card?.name };
         if (commanderChoice) return { kind: 'commanderChoice' };
+        if (live()?.mulliganPhase === 'opening') return { kind: 'openingHand', cards: openingHandCards(live()).map(c => c.name) };
         if (gameState?.mulliganPhase) return { kind: 'mulligan' };
         // Requests that ride on GAME STATE rather than component state — the
         // harness has to see these too, or a resolution that is merely
@@ -11499,6 +11502,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
+      {gameState?.mulliganPhase === 'opening' && openingHandCards(gameState).length > 0 && (
+        <ModalChoiceModal
+          key={openingHandCards(gameState).map(c => c.instanceId).join('|')}
+          isOpen sourceCardName="Before the first turn" choiceLabel="action"
+          modes={[...openingHandCards(gameState).map(c => `Begin with ${c.name} on the battlefield`), 'Keep the remaining cards in hand']}
+          min={1} max={1}
+          onComplete={({ selectedIndices }) => setGameState(prev =>
+            chooseOpeningHandAction(prev, openingHandCards(prev)[selectedIndices[0]]?.instanceId ?? null))}
+        />
+      )}
+
       {/* 0.5.0 B2 — an as-enters choice (CR 614.12). The permanent is already
           on the battlefield carrying the default, so this is a correction, not
           a blocking decision — which is why it reuses the modal rather than
@@ -11895,8 +11909,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
       {zoneTargetPrompt() && <CostChoiceModal
-        key={zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}
-        need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':zoneTargetPrompt().spec.zone==='damageTargets'?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
+        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}`}
+        need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
         sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}
         onConfirm={handleZoneTargetChosen}
         onCancel={zoneTargetChoice?()=>setZoneTargetChoice(null):null} />}
@@ -12427,7 +12441,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
       {/* Starting Mulligan Phase Overlay */}
-      {gameState?.mulliganPhase && (
+      {gameState?.mulliganPhase && gameState.mulliganPhase !== 'opening' && (
         <div style={{
           position: 'fixed',
           top: 0,
@@ -12700,13 +12714,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                               updated.playerMulliganState = 'kept';
                               const logs = [...updated.logHistory];
                               logs.push(`PLAYER keeps their starting hand after ${mullCount} mulligans.`);
-                              // 3A / CR 103.5 — the phase ends when EVERY
-                              // live seat has kept (`mulliganComplete`), not
-                              // when the one opponent has.
-                              if (mulliganComplete(updated)) {
-                                updated.mulliganPhase = null;
-                                logs.push(`Mulligan phase complete! Turn 1 begins.`);
-                              }
                               updated.logHistory = logs;
                               return updated;
                             });
@@ -12792,12 +12799,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             updated.playerMulliganState = 'kept';
                             
                             logs.push(`PLAYER keeps their starting hand after ${mullCount} mulligans, putting ${numToBottom} card(s) on the bottom of their library.`);
-                            
-                            // 3A / CR 103.5 — every live seat kept (`mulliganComplete`).
-                            if (mulliganComplete(updated)) {
-                              updated.mulliganPhase = null;
-                              logs.push(`Mulligan phase complete! Turn 1 begins.`);
-                            }
                             
                             updated.logHistory = logs;
                             return updated;

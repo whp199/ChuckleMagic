@@ -1,9 +1,10 @@
-import { playerMillTargetSpec, entryDamageTargetSpec } from './zoneTargets';
+import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
 import { resolveCreatureDig } from './creatureDig';
 import { resolveTectonicGiant } from './tectonicGiant';
 import { resolveWard } from './ward';
+import { resolveDelayedDraw } from './delayedDraw';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
@@ -1632,6 +1633,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   if (item.ward) return resolveWard(state,item,ctx);
+  if (card.isTrigger && card.delayedDraw) return resolveDelayedDraw(state, item, ctx);
   if (card.isTrigger && card.ability?.attackOrOpponentSpellTargeted) return resolveTectonicGiant(state,item,ctx);
   if (card.isTrigger && card.ability?.dragonTargeted) {
     const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard;
@@ -1666,13 +1668,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       {type:'CHANGE_LIFE',target:item.targetCardId,amount:-amount,isDamage:true,sourceCard:damageSource,sourceSide};
     return {handled:true,state:applyMutations(popStack(state),amount>0?[mutation]:[],controller,ctx)};
   }
-  if (zoneAbility?.effects?.length===1 && ['revealSharedCreatureType','kindredSummons'].includes(zoneAbility.effects[0].kind))
+  if (zoneAbility?.effects?.length===1 && ['lookTopChosenCreature','revealSharedCreatureType','kindredSummons'].includes(zoneAbility.effects[0].kind))
     return resolveCreatureDig(state,item,zoneAbility.effects[0].kind,ctx);
   if (card.isTrigger && zoneAbility?.effects?.length===1 && zoneAbility.effects[0].kind==='damageUnlessSacrifice')
     return resolveSacrificeOrDamage(state,item,zoneAbility,ctx);
   if (card.isTrigger && zoneAbility?.effects?.length===1 && zoneAbility.effects[0].kind==='purification')
     return resolvePurification(state,item,ctx);
-  const playerMillSpec = playerMillTargetSpec(zoneAbility);
+  const playerMillSpec = playerMillTargetSpec(zoneAbility) || playerBoardPumpSpec(zoneAbility);
   if (playerMillSpec) {
     if (!zoneTargetLegal(state, playerMillSpec, controller, item.targetCardId)) return declineWith(`"${card.name}" has no legal player target and does not resolve.`);
     return {handled:true,state:applyMutations(popStack(state),toMutations(zoneAbility,{
@@ -1730,12 +1732,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:(seatIsAi(state,controller)?resolveAutomaticCastChoice(beginExiledResolutionCast(state,item,cards,{multiple:true}),ctx):beginExiledResolutionCast(state,item,cards,{multiple:true}))};
   }
 
-  const fixedTargets = fixedSpellTargetSpec(card, state, controller, item);
+  if (card.isTrigger && card.ability?.announcedModes) {
+    const mode=card.ability.modes[item.chosenModes?.[0]], spec=announcedTriggerSpec(item);
+    if (!mode || !zoneTargetLegal(state,spec,controller,item.targetCardId)) return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
+    return {handled:true,state:applyMutations(popStack(state),toMutations(mode,{
+      state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
+    }),controller,{...ctx,resolvingCard:card})};
+  }
+
+  const fixedTargets = (card.isTrigger && fixedAbilityTargets(card.ability)) || fixedSpellTargetSpec(card, state, controller, item);
   if (fixedTargets) {
-    const ids = (item.targetCardIds || (item.targetCardId ? [item.targetCardId] : []))
-      .filter(id => fixedTargetLegal(state, card, controller, id, fixedTargets));
-    if (!ids.length) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
-    return { handled: true, state: applyMutations(popStack(state), [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}],
+    const chosenIds=item.targetCardIds || (item.targetCardId ? [item.targetCardId] : []);
+    const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets));
+    if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
+    return { handled: true, state: applyMutations(popStack(state), ids.length ? [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
       controller, { ...ctx, resolvingCard: card }) };
   }
 

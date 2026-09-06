@@ -372,6 +372,8 @@ export const loadEngine = async () => {
     // ask that module directly (the handSize/equipment precedent).
     dice: await server.ssrLoadModule('/src/engine/dice.js'),
     combat: await server.ssrLoadModule('/src/services/combat.js'),
+    castingTiming: await server.ssrLoadModule('/src/engine/castingTiming.js'),
+    openingHand: await server.ssrLoadModule('/src/engine/openingHand.js'),
     sba: await server.ssrLoadModule('/src/engine/sba.js'),
     targeting: await server.ssrLoadModule('/src/engine/targeting.js'),
     // 0.7.0 P1 — an as-enters choice (CR 614.12) is a rung too, and the report

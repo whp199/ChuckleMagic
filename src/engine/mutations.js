@@ -8,6 +8,7 @@
 import { drawCards, shuffle, generateInstanceId } from '../services/gameEngine';
 import { matchesCounterFilter } from './counterTargets';
 import { spellManaValue } from './delayedMana';
+import { scheduleUpkeepDraw } from './delayedDraw';
 import { exileForRebound } from './rebound';
 import { escapeCostOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
@@ -3268,6 +3269,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
         // --- Scripted-effect-only mutations (not in the LLM schema) ---
 
+        case 'SCHEDULE_UPKEEP_DRAW':
+          updated = scheduleUpkeepDraw(updated, { controller: mut.controller || controller,
+            who: mut.who || controller, amount: mut.amount, sourceName: mut.sourceName, optional: !!mut.optional });
+          break;
         case 'COUNTER_STACK_ITEM': {
           const { stackItemId, filter, filterText } = mut;
           const stack = updated.stack || [];
@@ -3302,15 +3307,27 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }];
             logs.push(`[Delayed mana] "${mut.sourceName}": ${labelFor(controller)} will get ${amount}×{C} at the beginning of their next main phase ("${target.card?.name}", mana value ${amount}).`);
           }
+          if (mut.drawAtNextUpkeep && !target.countered) updated = scheduleUpkeepDraw(updated, {
+            controller, who: target.controller, amount: mut.drawAtNextUpkeep, optional: true, sourceName: mut.sourceName });
+          const applyLifeRider = () => {
+            if (!mut.lifeLossCreatures || target.countered) return;
+            const map = computeStatics(updated);
+            const amount = (updated[zoneKey(controller, 'Battlefield')] || []).filter(c =>
+              !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, map))).length;
+            updated = applyMutations({ ...updated, logHistory: [] },
+              [{ type: 'CHANGE_LIFE', target: target.controller, amount: -amount }], controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
+            logs.push(...updated.logHistory); updated.logHistory = [];
+          };
           if (/can't be countered|cannot be countered/i.test(target.card?.rulesText || '')) {
             logs.push(`"${target.card?.name}" can't be countered!`);
+            applyLifeRider();
             break;
           }
 
           // Countering removes the object immediately (CR 701.5). Keeping a
           // marked object until its former resolution turn lets later effects
           // target a nonexistent spell and hides the card from its graveyard.
-          updated.stack = stack.filter(item => item !== target);
+          updated.stack = (updated.stack || []).filter(item => item.instanceId !== target.instanceId);
           const card = target.card;
           const isCard = card && !target.isAbility && !target.isTrigger && !target.isCopy &&
             !card.isAbility && !card.isTrigger && !card.isCopy &&
@@ -3324,6 +3341,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           logs.push(`"${card?.name}" is countered and leaves the stack${isCard ?
             (target.exileOnResolve ? ' for exile' : ' for its owner’s graveyard') : ''}.`);
+          applyLifeRider();
           break;
         }
 

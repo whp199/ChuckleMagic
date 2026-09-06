@@ -817,6 +817,8 @@ export const classifyPerAbility = (card, engine) => {
     // A bare keyword line is an ability, and rules.js hasKeyword runs it.
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
     if (engine.targeting?.protectionClauseServed(clauseCard(a))) return { text, served: true, by: 'protection' };
+    if (engine.castingTiming?.flashPermissionClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
+    if (engine.openingHand?.openingHandClauseServed?.(clauseCard(a))) return {text,served:true,by:'opening hand'};
     if (engine.combat?.combatRestrictionClauseServed?.(clauseCard(a))) return {text,served:true,by:'combat restriction'};
     if (engine.mutations.selfEntersTapped?.(clauseCard(a)) &&
         !/\bwith\b/i.test(a.raw || '')) return { text, served: true, by: 'entry' };

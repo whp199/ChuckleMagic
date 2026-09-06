@@ -1,4 +1,4 @@
-import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec } from './zoneTargets';
+import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec } from './zoneTargets';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
@@ -859,6 +859,10 @@ const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
 const EXCHANGE_FILTER_RE = /^(?:artifact or creature|creature or artifact|creature|artifact|permanent|nonland permanent)(?: you control| an opponent controls| you don't control)?(?: with power \d+ or (?:less|greater))?$/i;
 
 const EFFECT_TEMPLATES = [
+  { re: /^(exile|destroy) up to (one|two|three|four|\d+) target artifacts and\/or enchantments\.?$/i,
+    build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:['artifact','enchantment'],min:0,max:toCount(m[2])}) },
+  { re: /^creatures target player controls get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
+    build: m => ({kind:'massPump',targetPlayer:true,power:Number(m[1]),toughness:Number(m[2])}) },
   {re:/^regenerate this (?:creature|permanent)\.?$/i,build:()=>({kind:'regenerateSelf'})},
   {re:/^exile target instant or sorcery card from your graveyard\.?$/i,
     build:()=>({kind:'graveyardSpell',action:'linkedExile',audience:'own'})},
@@ -3256,6 +3260,7 @@ export const soleModalClause = (card) => {
  * could have picked the unreadable one.
  */
 export const modalAbilityClause = (ability) => {
+  if (ability?.announcedModes) return null;
   if (ability?.attackOrOpponentSpellTargeted) return null; // announcement and exile choice have their own continuation
   if (!ability || !Array.isArray(ability.modes) || ability.modes.length === 0) return null;
   if (ability.kind !== 'triggered' && ability.kind !== 'activated') return null;
@@ -3322,6 +3327,7 @@ export const modalAbilityTargetSpecs = (ability) => {
 };
 
 const modeTargetSpecs = (modal) => modal.modes.map(mode => {
+  const player=playerBoardPumpSpec(mode);if(player)return player;
   const counter = counterTargetSpec(mode); if (counter) return counter;
   const atom = (mode.effects || []).find(e => TARGETING_KINDS[e.kind] && e.target);
   return atom ? TARGETING_KINDS[atom.kind](atom) : null;
@@ -4372,6 +4378,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  if (/^look at the top card of your library\. If it's a creature card of the chosen type, you may reveal it and put it into your hand\.?$/i.test(wholeText))
+    return [{ kind: 'lookTopChosenCreature', raw: wholeText }];
   if (/^you may reveal cards from the top of your library until you reveal a creature card that shares a creature type with it\. Put that card into your hand and the rest on the bottom of your library in a random order\.?$/i.test(wholeText))
     return [{kind:'revealSharedCreatureType',raw:wholeText}];
   if (/^choose a creature type\. Reveal cards from the top of your library until you reveal X creature cards of the chosen type, where X is the number of creatures you control of that type\. Put those cards onto the battlefield, then shuffle the rest of the revealed cards into your library\.?$/i.test(wholeText))
@@ -4791,6 +4799,17 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if (/instant|sorcery/i.test(card?.typeLine || '') && /^counter target spell, activated ability, or triggered ability\. Its controller loses life equal to the number of creatures you control\.?$/i.test(clause)) {
+    return { ...base, kind: 'spell', costs: [], confidence: 'parsed', effects: [{ kind: 'counterSpell',
+      filter: { any: true, allowAbilities: true }, filterText: 'spell, activated ability, or triggered ability', lifeLossCreatures: true }] };
+  }
+  if (/instant|sorcery/i.test(card?.typeLine || '') && /^counter target spell\.\s+its controller may draw up to two cards at the beginning of the next turn['’]s upkeep\.?$/i.test(clause)) {
+    return { ...base, kind: 'spell', costs: [], confidence: 'parsed',
+      effects: [{ kind: 'counterSpell', filter: { any: true }, filterText: 'spell', drawAtNextUpkeep: 2 }] };
+  }
+  if (/instant|sorcery/i.test(card?.typeLine || '') && /^you draw a card at the beginning of the next turn['’]s upkeep\.?$/i.test(clause)) {
+    return { ...base, kind: 'spell', costs: [], confidence: 'parsed', effects: [{ kind: 'delayedUpkeepDraw', amount: 1 }] };
+  }
   if (/^the first spell you cast from exile each turn has cascade\.?$/i.test(clause)) {
     return { ...base, kind: 'property', property: 'firstExileCascade', effects: [], confidence: 'exact' };
   }
@@ -5793,7 +5812,8 @@ const linkExilePermission = (abilities) => {
  * WHOLE card unreadable, because the player could have picked that one.
  */
 const classifyModal = (clause, card, index) => {
-  const modes = clause.modes.map(text => ({ text, effects: parseEffectAtoms(text) }));
+  const modes = clause.modes.map(text => ({ text,
+    effects: parseEffectAtoms(text.replace(/^[A-Za-z][A-Za-z'’ -]*\s+[—–]\s+/, '')) }));
   const allReadable = modes.every(m => m.effects.every(e => e.kind !== 'unparsed'));
   const base = {
     id: `${card.instanceId || name(card)}#${index}`,
@@ -5831,6 +5851,10 @@ const classifyModal = (clause, card, index) => {
     }
     return {
       ...base, kind: 'triggered', timing: 'triggered',
+      ...(allReadable && clause.choose === 1 && modes.length === 2 &&
+        modes[0].effects.length === 1 && modes[0].effects[0].kind === 'destroy' && modes[0].effects[0].target === 'creature' &&
+        modes[1].effects.length === 1 && modes[1].effects[0].kind === 'massPump' && modes[1].effects[0].targetPlayer
+        ? {announcedModes:true} : {}),
       trigger: clause.condition,
       effectText: clause.raw
     };
@@ -6031,7 +6055,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // `soleEachImpulse`, `soleOpponentImpulse`, `soleThief`, `soleChaosDig`,
   // `soleOpponentLookSteal`, `soleLinkedImpulse`, `soleStealMilled`) that no
   // generic emitter can reach.
-  'targetingPlayerDamage', 'revealSharedCreatureType', 'kindredSummons', 'damageUnlessSacrifice', 'purification', 'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree', 'opponentNonlandFreeCast', 'sacrificeGainToughness',
+  'lookTopChosenCreature', 'targetingPlayerDamage', 'revealSharedCreatureType', 'kindredSummons', 'damageUnlessSacrifice', 'purification', 'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree', 'opponentNonlandFreeCast', 'sacrificeGainToughness',
   'exileTopOpponents', 'playExiledUnbounded', 'anyColorRider',
   'exileHandOfDamaged', 'digToInstantSorcery', 'castDugFree', 'bottomUncastDug',
   'stealMilled', 'putChosenUnderYourControl', 'grantExiledCast',
@@ -7430,10 +7454,10 @@ export const optionalLootShape = ability => {
   return { audience:'own', draw:1, loot:true };
 };
 
-export const stackedEffectRequired = ability => !!optionalLootShape(ability) || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
@@ -7565,6 +7589,7 @@ export const hasTargetedEffect = (ability) => !!entryDamageTargetSpec(ability) |
  * carries "up to one" / "you may": declining is a real answer.
  */
 export const triggerTargetSpec = (ability, source = null) => {
+  const playerPump=playerBoardPumpSpec(ability);if(playerPump)return playerPump;
   const entryDamage=entryDamageTargetSpec(ability,source);if(entryDamage)return entryDamage;
   const sacrificeDamage=sacrificeOrDamageTargetSpec(ability);if(sacrificeDamage)return sacrificeDamage;
   const player=playerMillTargetSpec(ability);if(player)return player;
@@ -7611,6 +7636,7 @@ export const sequencedTargetSpecs = (ability) => {
  */
 export const compiledSpellTargetSpec = (card) => {
   for (const ability of compiledSpellEffects(card)) {
+    const playerPump=playerBoardPumpSpec(ability);if(playerPump)return playerPump;
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
     for (const e of ability.effects || []) {
       const build = TARGETING_KINDS[e.kind];
@@ -8451,7 +8477,8 @@ export const toMutations = (ability, ctx = {}) => {
       case 'massGrant':
       case 'massPump': {
         if (!state) break;
-        const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
+        if (e.targetPlayer && !seatsOf(state).includes(targetId)) break;
+        const fieldKey = zoneKey(e.targetPlayer ? targetId : asSeat(controller, 'ai'), 'Battlefield');
         const wantCreature = e.kind === 'massPump' || e.scope !== 'permanent';
         const statics = computeStatics(state);
         const ids = (state[fieldKey] || []).filter(c => {
@@ -8644,8 +8671,13 @@ export const toMutations = (ability, ctx = {}) => {
           stackItemId: targetId || null,
           filter: e.filter || { any: true },
           filterText: e.filterText || 'spell',
-          ...(e.manaAtNextMain ? { manaAtNextMain: true, sourceName: sourceCard?.name || 'Counterspell' } : {})
+          ...(e.manaAtNextMain ? { manaAtNextMain: true, sourceName: sourceCard?.name || 'Counterspell' } : {}),
+          ...(e.drawAtNextUpkeep ? { drawAtNextUpkeep: e.drawAtNextUpkeep, sourceName: sourceCard?.name || 'Counterspell' } : {}),
+          ...(e.lifeLossCreatures ? { lifeLossCreatures: true } : {})
         });
+        break;
+      case 'delayedUpkeepDraw':
+        out.push({ type: 'SCHEDULE_UPKEEP_DRAW', controller, who: controller, amount: e.amount, sourceName: sourceCard?.name });
         break;
       case 'massDamage': {
         if (!state) break;

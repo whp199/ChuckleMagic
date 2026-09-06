@@ -317,6 +317,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
   const logs = [`=== ${label} leaves the game (${reasonPhrase(reason, detail, sourceName)}) ===`];
 
   if (updated.delayedMana) updated.delayedMana = updated.delayedMana.filter(r => r.controller !== seat);
+  if (updated.delayedDraws) updated.delayedDraws = updated.delayedDraws.filter(r => r.controller !== seat);
   if (updated.delayedRebound) updated.delayedRebound = updated.delayedRebound.filter(r => r.controller !== seat);
   if (updated.delayedDepartures) updated.delayedDepartures = updated.delayedDepartures.filter(r => r.controller !== seat);
 

@@ -667,7 +667,7 @@ export const removalRiders = (card) => String(card?.rulesText || '')
 export const EFFECT_REGISTRY = [
   {
     id: 'counterspell',
-    match: nameIncludes('counterspell', 'cancel', 'deny', 'arcane denial'),
+    match: card => /^(counterspell|cancel)$/i.test(card?.name || ''),
     resolve: ({ state, item }) => {
       const stack = state.stack || [];
       // Explicit target first, else top-of-stack beneath this spell
@@ -675,7 +675,7 @@ export const EFFECT_REGISTRY = [
       if (item.targetCardId) {
         target = stack.find(s => s.instanceId === item.targetCardId || s.card?.instanceId === item.targetCardId);
       }
-      if (!target) {
+      if (!target && !item.targetCardId) {
         const beneath = stack.filter(s => s.instanceId !== item.instanceId);
         target = beneath[beneath.length - 1] || null;
       }
@@ -686,12 +686,6 @@ export const EFFECT_REGISTRY = [
         return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves, but "Abrupt Decay" cannot be countered!` }] };
       }
       const mutations = [{ type: 'COUNTER_STACK_ITEM', stackItemId: target.instanceId }];
-      // Arcane Denial's rider: the countered spell's controller draws next turn
-      // (approximated as an immediate draw)
-      if ((item.card.name || '').toLowerCase().includes('arcane denial')) {
-        mutations.push({ type: 'DRAW_CARDS', controller: target.controller, amount: 1 });
-        mutations.push({ type: 'LOG_MESSAGE', message: `Arcane Denial: ${labelFor(target.controller)} draws a card.` });
-      }
       return { mutations };
     }
   },

@@ -1,9 +1,10 @@
 import { zoneTargetLegal } from '../engine/zoneTargets';
+import { canCastAtInstantSpeed } from '../engine/castingTiming';
 // Validation layer between LLM output and game state. The model can hallucinate
 // illegal moves; everything here re-checks them against the real rules before
 // the Tabletop appliers touch state.
 
-import { canDeclareAttacker, getManaProduction, hasKeyword, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canActivateSorcerySpeed } from './rules';
+import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canActivateSorcerySpeed } from './rules';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import { attackOptionsFor } from '../engine/attackers';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
@@ -159,12 +160,11 @@ const resolveAttackTarget = (state, attacker, target) => {
  * what it can prove illegal.
  */
 const castTimingProblem = (state, card) => {
+  if (state?.mulliganPhase) return 'finish opening-hand decisions before casting spells.';
   if (state?.pendingResolutionCast) return resolutionCastAllowed(state, card, 'ai')
     ? null : 'finish the resolving spell or ability before casting another card.';
   if (!state?.currentPhase) return null;
-  const isInstantSpeed = (card?.typeLine || '').toLowerCase().includes('instant') ||
-    hasKeyword(card, 'flash');
-  if (isInstantSpeed) return null;
+  if (canCastAtInstantSpeed(card, state, 'ai')) return null;
 
   if ((state.stack || []).length > 0) {
     return 'a sorcery-speed spell cannot be cast with something on the stack.';
@@ -873,6 +873,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      Vehicle was crewed is a fact about a COST that was
       //                      paid, which no resolution snapshot records
       //   PUT_FROM_HAND      needs card-specific state the model cannot see
+      //   SCHEDULE_UPKEEP_DRAW delayed timing and trigger ownership are engine-owned
       //   COUNTER_STACK_ITEM documented scripted-only
       //   BOUNCE_ALL         a board-wide bounce with no filter the validator
       //                      could bound; DESTROY_ALL's filter has no twin here

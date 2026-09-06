@@ -90,6 +90,8 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
               ? `${verb} — total power ${threshold}`
               : need.variable
                 ? `${verb} any number (X)`
+                : need.atom.kind === 'target' && need.min != null && need.min < required
+                  ? `Choose ${need.min}–${required} targets`
                 : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`}
           </span>
           <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>

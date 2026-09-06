@@ -142,10 +142,10 @@ describe('end to end', () => {
   });
 });
 
-describe('other delayed effects remain refused by the compiler', () => {
-  it('Arcane Denial\'s delayed draw needs its own server', () => {
+describe('delayed counter riders', () => {
+  it('Arcane Denial preserves the optional delayed draw beside its counter', () => {
     expect(compiledSpellEffects(instant('Arcane Denial',
       "Counter target spell. Its controller may draw up to two cards at the beginning of the next turn's upkeep.")))
-      .toEqual([]);
+      .toMatchObject([{effects:[{kind:'counterSpell',drawAtNextUpkeep:2}]}]);
   });
 });

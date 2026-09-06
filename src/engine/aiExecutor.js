@@ -1,6 +1,6 @@
 import { modalSelectionLegal } from './modalTargets';
 import { payManaPool } from './manaPool';
-import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec } from './zoneTargets';
+import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 // 0.3.2 T4 (roadmap R7) — the AI action executor, extracted from Tabletop.jsx.
 //
@@ -711,7 +711,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
       // Mana, solved for real against untapped sources (the model's
       // claim is ignored), exactly as CAST_SPELL does.
-      const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability);
+      const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||playerBoardPumpSpec(ability);
       if(zoneSpec&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
       const abilityCost = manaCostOf(ability);
       let abilityPayment;

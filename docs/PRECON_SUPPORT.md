@@ -330,6 +330,27 @@ contains 353 unique cards and does not depend on a private deck or live API.
   The choice continuation preserves priority, the spell's owner, copies, and
   casting permissions that require exile afterward.
 
+- Leyline of Anticipation offers opening-hand actions after every seat has
+  finished mulligans, in starting-player order. A human may take multiple
+  actions or keep the cards in hand. Its standing flash permission is shared
+  by casting legality, AI validation, and response detection.
+- Arcane Denial counters immediately and creates two separately counterable
+  draw triggers for the next turn's upkeep. The affected player may draw zero,
+  one, or two cards; the caster draws one. The caster owns both triggers.
+- Deny the Witch counters spells or abilities and then makes the target's
+  controller lose life for the caster's current creatures. It no longer uses
+  a plain-counter name fallback that omitted its rider.
+- Herald's Horn offers its private top-card look and optional reveal at
+  upkeep. Taking the matching creature is a zone move, not a draw. The chosen
+  type also discounts changelings; phased sources and sources without abilities
+  stop contributing cost modifiers.
+- Primaris Eliminator announces its mode and either a creature or player
+  target before priority. Hyperfrag affects only that player's creatures.
+  Angel of the Ruins announces zero, one, or two artifact/enchantment targets
+  across seats and rechecks them at resolution; Plainscycling also works.
+- Pending target prompts render from the current React state, so a newly
+  created trigger cannot stall with its choice hidden behind a stale ref.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -346,15 +367,19 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 79 completed browser scenarios, including extort, regeneration,
+There are 93 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 5,676
+The latest completed full suite passed 5,743
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
 Tectonic scenarios; `scripts/drive-precon-followups.mjs` preserves Keyrune,
-Apex, and Gunship scenarios.
+Apex, and Gunship scenarios. The Leyline, delayed-draw, Horn/Deny, and
+announced-removal drivers preserve the subsequent human browser checks.
+The current audit reports 56 cards with classified gaps: Planar Portal
+125/144 ability rows, Draconic Rage 147/156, Lorehold Legacies 139/152,
+Mind Flayarrrs 130/155, and Forces of the Imperium 141/160.
 
 ## Remaining work
 

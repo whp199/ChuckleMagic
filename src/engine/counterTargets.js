@@ -9,7 +9,7 @@ export const withinControllerGraveyard = (state, card, controller = null) => {
 
 export const matchesCounterFilter = (item, filter = { any:true }, state = null) => {
   const card = item?.card || {};
-  const ability = !!(item?.isTrigger || card.isAbility || card.isTrigger || /^(?:Activated|Triggered) Ability$/i.test(card.typeLine || ''));
+  const ability = !!(item?.isAbility || item?.isTrigger || card.isAbility || card.isTrigger || /^(?:Activated|Triggered) Ability$/i.test(card.typeLine || ''));
   if (filter.abilityOnly) return ability;
   if (ability) return !!filter.allowAbilities;
   if (filter.controllerGraveyardCap && !withinControllerGraveyard(state, card, item.controller)) return false;

@@ -3,6 +3,7 @@
 
 import { isMainPhase } from '../engine/phases';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
+import { canCastAtInstantSpeed } from '../engine/castingTiming';
 // engine/replacements.js imports nothing, so this cannot cycle. It owns the one
 // answer to "what types does this permanent actually have" (0.7.0 P6's added
 // types, 0.7.12 Z7's removed ones).
@@ -1141,6 +1142,7 @@ export const addCosts = (a, b) => {
  * We don't model full priority — instants/flash are allowed any time.
  */
 export const canCastNow = (card, state, side) => {
+  if (state.mulliganPhase) return { ok: false, reason: 'Finish opening-hand decisions before casting spells.' };
   if (state.pendingResolutionCast) {
     return resolutionCastAllowed(state, card, side)
       ? { ok: true, reason: null }
@@ -1150,7 +1152,7 @@ export const canCastNow = (card, state, side) => {
   if (typeLine.includes('land')) {
     return { ok: false, reason: 'Lands are played (one per turn), not cast.' };
   }
-  if (typeLine.includes('instant') || hasKeyword(card, 'flash')) {
+  if (canCastAtInstantSpeed(card, state, side)) {
     return { ok: true, reason: null };
   }
   if (state.activePlayer !== side) {

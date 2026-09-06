@@ -9,6 +9,7 @@
 
 import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
+import { creatureTypeNames } from './creatureTypeEffects';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf } from './seats';
@@ -1929,9 +1930,12 @@ export const unclaimedStaticRestriction = (card) => {
 export const costAdjustmentFor = (spell, state, side) => {
   if (!spell) return 0;
   let delta = 0;
+  if (!allOf(state, 'Battlefield').some(hasCostModifier)) return 0;
+  const map = computeStatics(state);
 
   seatsOf(state).forEach(owner => {
     (state?.[zoneKey(owner, 'Battlefield')] || []).forEach(source => {
+      if (source.phasedOut || hasLostAllAbilities(map, source)) return;
       const text = source.rulesText || '';
       COST_RE.lastIndex = 0;
       let m;
@@ -1956,7 +1960,8 @@ export const costAdjustmentFor = (spell, state, side) => {
         if (chosenTypeOnly) {
           const chosen = String(source.chosenType || '').toLowerCase();
           if (!chosen) continue;
-          if (!String(spell.typeLine || '').toLowerCase().includes(chosen)) continue;
+          const printedTypes = String(spell.typeLine || '').toLowerCase().split(/[\s—–-]+/);
+          if (!printedTypes.includes(chosen) && !creatureTypeNames(spell).some(type => type.toLowerCase() === chosen)) continue;
         }
 
         delta += cheaper ? -amount : amount;

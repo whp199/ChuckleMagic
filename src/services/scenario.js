@@ -321,8 +321,8 @@ export const loadScenario = async (spec) => {
     ...(spec.delayedMana?.length ? { delayedMana: spec.delayedMana.map(r => ({ ...r })) } : {}),
     // Load straight into play. The phase automation halts entirely while
     // `mulliganPhase` is true, which from outside looks exactly like a hang —
-    // a scenario that started there would waste the first minute of every run.
-    mulliganPhase: false,
+    // a scenario opts into setup only when it explicitly requests mulligans.
+    mulliganPhase: !!spec.mulligans,
     logHistory: [`Scenario "${spec.name || 'unnamed'}" loaded.`]
   };
 
@@ -353,8 +353,8 @@ export const loadScenario = async (spec) => {
       inZone: s.commanderInZone ?? true
     };
     state[zoneKey(side, 'DeckedOut')] = false;
-    state[zoneKey(side, 'MulliganCount')] = 0;
-    state[zoneKey(side, 'MulliganState')] = 'kept';
+    state[zoneKey(side, 'MulliganCount')] = spec.mulligans ? (s.mulliganCount || 0) : 0;
+    state[zoneKey(side, 'MulliganState')] = spec.mulligans ? (s.mulliganState || 'deciding') : 'kept';
     state.commanderDamage[side] = {};
     state.lifeLostThisTurn[side] = 0;
     state.damageToPlayersThisTurn[side] = 0;
