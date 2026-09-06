@@ -190,7 +190,7 @@ const isSpellCard = (card) => /\b(instant|sorcery)\b/i.test(card.typeLine || '')
 const KEYWORDS = new Set([
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'trample',
   'haste', 'hexproof', 'indestructible', 'vigilance', 'menace', 'reach', 'shroud',
-  'defender', 'flash', 'infect', 'wither', 'skulk', 'intimidate', 'fear',
+  'defender', 'flash', 'infect', 'wither', 'skulk', 'intimidate', 'fear', 'shadow',
   'protection', 'ward', 'prowess', 'convoke', 'delve', 'cascade', 'storm',
   'annihilator', 'persist', 'undying', 'exalted', 'battle cry', 'melee',
   'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',

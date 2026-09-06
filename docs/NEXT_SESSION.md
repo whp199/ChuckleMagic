@@ -71,11 +71,18 @@ entry sequence, and survive scenario reload. Later grants remain usable under
 the counter effect; adding a counter does not reset the source's timestamp.
 These changes improve the supported layer interactions; they do not establish
 a general dependency/timestamp engine for every legacy effect.
-Current validation: 6,471 passing tests plus one expected failure, 187 browser
+Bogardan Hellkite adds 33 behavior tests and four human browser scenarios for
+announced targets and locked damage division. Each target receives at least one
+damage, illegal targets lose their assigned share, and zero targets are legal.
+Damage and resulting deaths are simultaneous, including their APNAP trigger
+order. Copies with unchanged targets retain their amounts; general copy
+retargeting remains outstanding. Pending division survives JSON and seat views.
+The Shadow classifier now recognizes the existing tested combat restrictions.
+Current validation: 6,504 passing tests plus one expected failure, 191 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **28 cards with gaps**. Mind Flayarrrs has
-139/155 classified rows. Planar Portal has
+The remaining classifier reports **26 cards with gaps**. Mind Flayarrrs has
+140/155 classified rows, and Draconic Rage has 150/156. Planar Portal has
 132/141 classified rows. Forces of the Imperium
 has 147/159 classified rows; Redemptor's casting cost is now excluded from
 effect rows and tested as a cost. Lorehold Legacies has

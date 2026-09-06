@@ -572,6 +572,19 @@ contains 353 unique cards and does not depend on a private deck or live API.
   behavior tests and five human browser scenarios. General layer dependencies
   and legacy effects outside these paths still need review.
 
+- Bogardan Hellkite announces up to five distinct targets and divides its five
+  damage before players respond. Each chosen target receives at least one;
+  choosing zero targets is legal. Illegal targets lose their assigned share
+  without reallocating damage. Players, creatures, and multiple planeswalkers
+  may be chosen together. Damage and resulting deaths are simultaneous, and
+  their combined triggers use APNAP order. Departed sources retain their last
+  known damage abilities. Unchanged copies preserve targets and division;
+  general copy retargeting remains outstanding. The serializable choice and
+  target records survive every seat view. There are 33 behavior tests and four
+  human browser scenarios, including a response that removes one target.
+- Shadow is now recognized by the coverage classifier. Its existing eight-test
+  combat suite checks blocking restrictions in both directions.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -588,10 +601,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 187 completed browser scenarios, including extort, regeneration,
+There are 191 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,471
+The latest completed full suite passed 6,504
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -642,11 +655,13 @@ graveyard; entry thresholds; cast-trigger milling; reload; and both token and
 temporary copies with independent player choices.
 The sludge-monster driver checks optional entry targets, Horror immunity,
 source removal, attack targets, and Equipment reattachment through reload.
+The bogardan-hellkite driver checks numeric division, invalid amounts, an
+illegal target on resolution, zero targets, and five targets across all seats.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 81 seconds, with zero stalls and zero validator refusals on the 0.11.1 checkpoint.
-The current audit reports 28 cards with classified gaps: Planar Portal
-132/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 139/155, and Forces of the Imperium 147/159. Redemptor's parsed
+The current audit reports 26 cards with classified gaps: Planar Portal
+132/141 ability rows, Draconic Rage 150/156, Lorehold Legacies 150/150,
+Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's parsed
 casting cost no longer counts as an effect row; its payment has behavior tests.
 
 ## Remaining work

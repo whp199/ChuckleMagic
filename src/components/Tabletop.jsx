@@ -6,7 +6,9 @@ import { modalSelectionLegal } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation } from '../engine/manaAllocation';
 import { payManaPool } from '../engine/manaPool';
-import { graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget } from '../engine/zoneTargets';
+import { graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
+import DamageDivisionModal from './DamageDivisionModal';
+import {defaultDamageDivision} from '../engine/damageDivision';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
@@ -9197,7 +9199,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (ab) beginAbilityActivation(abilityPicker.card, ab);
       return 'abilityPicker';
     }
-    if(zoneTargetChoice||s.pendingZoneTarget){const target=zoneTargetPrompt()?.candidates[0];if(target)handleZoneTargetChosen([target.instanceId]);return 'zoneTarget';}
+    if(zoneTargetChoice||s.pendingZoneTarget){const prompt=zoneTargetPrompt();
+      if(prompt?.spec.zone==='damageDivision')setGameState(prev=>chooseDamageDivision(prev,defaultDamageDivision(prompt.spec.targets,prompt.spec.amount)));
+      else if(prompt?.candidates[0])handleZoneTargetChosen([prompt.candidates[0].instanceId]);return 'zoneTarget';}
     if(s.pendingManaAllocation){setGameState(prev=>allocateMana(prev,automaticManaAllocation(prev,s.pendingManaAllocation.controller,s.pendingManaAllocation.amount),{tokensData}));return 'manaAllocation';}
     if (s.pendingResolutionCast) {
       setGameState(prev => resolveAutomaticCastChoice(prev, { tokensData }));
@@ -11934,7 +11938,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
-      {zoneTargetPrompt() && <CostChoiceModal
+      {zoneTargetPrompt()?.spec.zone==='damageDivision' && <DamageDivisionModal
+        key={zoneTargetPrompt().stackItemId} sourceName={zoneTargetPrompt().card.name}
+        targets={zoneTargetPrompt().spec.targets.map(t=>({...t,name:t.isPlayerTarget?seatShortIn(gameState,t.controller):`${t.name} (${seatShortIn(gameState,t.controller)})`}))}
+        amount={zoneTargetPrompt().spec.amount} onComplete={answers=>setGameState(prev=>chooseDamageDivision(prev,answers))} />}
+      {zoneTargetPrompt() && zoneTargetPrompt().spec.zone!=='damageDivision' && <CostChoiceModal
         key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??''}`}
         need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
         sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}

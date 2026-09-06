@@ -8,6 +8,7 @@ import { observeTargetEvents } from './targetEvents';
 import { triggerTargetSpec,soleAnyTargetDamage } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
+import {dividedDamageShape,lockDamageDivision,validDamageDivision} from './damageDivision';
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   ? { ...ability.effects[0], zone:'battlefield', hint:'artifacts and/or enchantments' } : null;
@@ -78,6 +79,8 @@ export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.leng
   }} : null;
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
+    dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
   (ability?.optionalOtherCounter?{zone:'battlefield',min:0,max:1,sourceCard,entryIdentity:true,hint:'up to one other creature',
     legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))}:null) ||
   sameNameTargetSpec(ability,sourceCard) ||
@@ -95,6 +98,8 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
 // They use the same pending announcement channel without recording a target.
 export const announcedTriggerSpec = item => {
   const ability = item?.card?.ability;
+  const division=dividedDamageShape(ability);
+  if(division&&item.damageTargetsDraft)return {zone:'damageDivision',amount:division.amount,targets:item.damageTargetsDraft};
   if (ability?.announcedModes) {
     if (!Array.isArray(item.chosenModes)) return {zone:'modes',hint:'choose one mode',modes:ability.modes.map(m=>m.text)};
     const mode = ability.modes[item.chosenModes[0]];
@@ -156,6 +161,7 @@ export const announceZoneTargets = state => {
   const stack=[];
   for (let item of state.stack||[]) {
     let spec=item.card?.isTrigger && announcedTriggerSpec(item);
+    if(spec?.zone==='damageDivision'){stack.push({...item,awaitingZoneTarget:true});continue;}
     if (spec?.zone === 'modes') {
       if (seatIsHuman(state,item.controller)) {stack.push({...item,awaitingZoneTarget:true});continue;}
       const modeIndex=item.card.ability.announcedModes ? item.card.ability.modes.findIndex((_,index)=>{
@@ -169,6 +175,7 @@ export const announceZoneTargets = state => {
     if (!spec || item.targetCardId || item.zoneTargetAnnounced) {stack.push(item);continue;}
     const candidates=zoneTargetCandidates(state,spec,item.controller);
     if (!candidates.length) {
+      if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,[],spec.dividedDamage));continue;}
       if (spec.min===0) stack.push({...item,targetCardIds:[],zoneTargetAnnounced:true,awaitingZoneTarget:false});
       continue;
     }
@@ -177,6 +184,7 @@ export const announceZoneTargets = state => {
       const ranked=[...candidates].sort((a,b)=>
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?Number(a.owner===item.controller)-Number(b.owner===item.controller):0)||(b.cmc||0)-(a.cmc||0));
       const picks=(spec.min===0 ? ranked.filter(c=>c.owner!==item.controller) : ranked).slice(0,spec.max??1);
+      if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,divisionTargets(picks),spec.dividedDamage));continue;}
       const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,picks[0]?.instanceId,item.instanceId):{state};
       state=remembered.state;
       stack.push({...item,targetCardId:picks[0]?.instanceId??null,...(spec.max!=null?{targetCardIds:picks.map(c=>c.instanceId)}:{}),
@@ -196,9 +204,15 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   const pending=state.pendingZoneTarget;
   const item=(state.stack||[]).find(i=>i.instanceId===pending?.stackItemId);
   const spec=item&&announcedTriggerSpec(item);
+  if(spec?.zone==='damageDivision')return state;
   if (!item || ids.length < (spec?.min??1) || ids.length > (spec?.max??1) || new Set(ids).size!==ids.length ||
       !ids.every(id=>zoneTargetLegal(state,spec,item.controller,id))) return state;
   const target=zoneTargetCandidates(state,spec,item.controller).find(c=>c.instanceId===id);
+  if(spec.dividedDamage!==undefined){
+    const candidates=zoneTargetCandidates(state,spec,item.controller),targets=divisionTargets(ids.map(id=>candidates.find(c=>c.instanceId===id)));
+    return announceZoneTargets({...state,stack:state.stack.map(i=>i!==item?i:targets.length>1?
+      {...i,damageTargetsDraft:targets,awaitingZoneTarget:true}:lockDamageDivision(i,targets,spec.dividedDamage))});
+  }
   const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,id,item.instanceId):{state};
   state=remembered.state;
   if (spec.zone === 'modes') return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
@@ -214,3 +228,14 @@ export const chooseZoneTriggerTarget = (state,selection) => {
 };
 
 export const linkedExileKey = source => `${source?.instanceId}:${source?.enteredAt??'initial'}`;
+
+const divisionTargets = cards => cards.map(card=>({targetId:card.instanceId,name:card.name,controller:card.owner,
+  isPlayerTarget:!!card.isPlayerTarget,targetEnteredAt:card.enteredAt??null}));
+
+export const chooseDamageDivision = (state,answers) => {
+  const req=state.pendingZoneTarget,item=state.stack?.find(i=>i.instanceId===req?.stackItemId),spec=item&&announcedTriggerSpec(item);
+  if(spec?.zone!=='damageDivision'||!validDamageDivision(spec.targets,spec.amount,answers))return state;
+  const next=lockDamageDivision(item,spec.targets,spec.amount,answers);
+  return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?next:i),logHistory:[...state.logHistory,
+    `[Damage division] "${item.card.originalCard?.name||item.card.name}": ${answers.map(a=>`${a.amount} to ${spec.targets.find(t=>t.targetId===a.targetId).name}`).join(', ')}.`]});
+};
