@@ -24,6 +24,7 @@ import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 import { extortProperty, extortAbility } from './extort';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {imprintCharacteristics} from './imprint';
+import {printedCommanderPermission} from './commanderPermission';
 import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
@@ -4413,6 +4414,11 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const rummageUpTo=wholeText.match(/^discard up to (one|two|three|\d+) cards?, then draw that many cards\.?$/i);
+  if(rummageUpTo)return [{kind:'rummageUpTo',max:toCount(rummageUpTo[1]),raw:wholeText}];
+  const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
+  if(sacrificeReanimate)return [{kind:'sacrificeReanimate',cardType:sacrificeReanimate[1].toLowerCase(),raw:wholeText}];
+  if(/^you get an emblem with "Whenever an artifact is put into your graveyard from the battlefield, return that card to the battlefield at the beginning of the next end step\."$/i.test(wholeText))return [{kind:'artifactReturnEmblem',raw:wholeText}];
   const controlLock=wholeText.match(/^choose target ([\w-]+) or (artifact|enchantment|creature|land|planeswalker) an opponent controls\. For as long as this creature remains on the battlefield, gain control of that permanent, it loses all abilities, and it can't attack or block\.?$/i);
   if(controlLock)return [{kind:'linkedControlLock',creatureType:controlLock[1],cardType:controlLock[2].toLowerCase(),raw:wholeText}];
   const revealEntry=wholeText.match(/^reveal cards from the top of your library until you reveal an? (artifact|creature|enchantment|land|planeswalker) card\. Put that card onto the battlefield and the rest on the bottom of your library in a random order\. This (?:creature|artifact|permanent) deals damage to you equal to the number of cards revealed this way\.?$/i);
@@ -4862,6 +4868,7 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if(printedCommanderPermission(card,clause))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'commanderPermission'};
   if(imprintCharacteristics({rulesText:clause}))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'imprintCharacteristics'};
   if (/^ascend$/i.test(clause)) return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'ascend'};
   if (/instant|sorcery/i.test(card?.typeLine || '') && /^counter target spell, activated ability, or triggered ability\. Its controller loses life equal to the number of creatures you control\.?$/i.test(clause)) {
@@ -6090,7 +6097,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
   'chooseTypePump',
   'castFromHandFree',
-  'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit','linkedControlLock',
+  'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit','linkedControlLock','rummageUpTo','sacrificeReanimate','artifactReturnEmblem',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
@@ -7261,6 +7268,7 @@ export const xBoundToTargetMv = (ability) =>
   (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
 
 export const decisionServedActivated = (ability) => {
+  if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&['rummageUpTo','sacrificeReanimate','artifactReturnEmblem'].includes(ability.effects[0].kind))return true;
   if (ability?.kind !== 'activated') return false;
   if (ability.effects?.length===1 && ['playerSequence','revealEntrySelfDamage','damagedPlayerWipe'].includes(ability.effects[0].kind)) return true;
   if (soleRollTokensPass(ability)) return true;

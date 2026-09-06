@@ -5,10 +5,10 @@ for the five official included precons is the acceptance target. The user
 also requests broad support for ordinary Commander decks and has authorized
 commit, push, tag, and release at a suitable tested milestone. Work remains
 in progress; do not describe these decks as fully supported. The current
-audit reports 42 cards with classified gaps, and legacy classifications still
+audit reports 41 cards with classified gaps, and legacy classifications still
 need behavioral scrutiny. See [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for the
-implemented mechanics and 127 completed browser scenarios. The latest suite
-passes 6,004 tests plus one existing expected failure. Mana Drain now counters
+implemented mechanics and 131 completed browser scenarios. The latest suite
+passes 6,034 tests plus one existing expected failure. Mana Drain now counters
 immediately and grants delayed mana, and shared ward, target events, choices,
 mana restrictions, copying, graveyard effects, and combat have expanded since
 the original incident. [COMMANDER_SUPPORT.md](COMMANDER_SUPPORT.md) retains
@@ -32,6 +32,9 @@ coverage. Departure cleanup now removes counters and temporary animation in the
 destination while retaining last known values for death triggers.
 Opportunistic Dragon now has announced targets, ordered source-bound control
 effects, separate ability/combat restrictions, and browser save/reload checks.
+Daretti now has all three loyalty abilities, a persistent visible emblem,
+counterable death and delayed-return triggers, and browser save/reload checks.
+Both activation paths remove planeswalkers at zero loyalty before priority.
 A full four-seat practice pod passed in 61 seconds with no stalls or validator
 refusals. Public corpus reports were refreshed: top 1000 has 766/1000 cards
 and 1374/1780 rows classified as served; these are not full-card guarantees.

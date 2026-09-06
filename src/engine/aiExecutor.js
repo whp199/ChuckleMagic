@@ -852,7 +852,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       }
       logs.push(`AI activates "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
 
-      if (abilityPaid.mutations.length > 0 || producedMana) {
+      if (abilityPaid.mutations.length > 0 || producedMana || ability.kind==='loyalty') {
         // 0.6.4 J3b2 — NO `resolvingCard`; see the note on the player's path in
         // Tabletop. A cost is being PAID, nothing is resolving, and passing the
         // source made applyMutations' resolving-spell fallback put the source

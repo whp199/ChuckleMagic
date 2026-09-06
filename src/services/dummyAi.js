@@ -30,6 +30,7 @@ import { legalPlayerTargets } from '../engine/playerProtection';
 // so this rung never proposes an activation with a spec and no target.
 import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTargets';
 import {damagedPlayerWipeTargets} from '../engine/combatHistory';
+import {effectiveTypeLine} from '../engine/replacements';
 // 3E landed `aimSeats` (plan Appendix C; §0.4 M17): the seat form of
 // `aimFieldKeys` — opponents in cyclic turn order after the controller, an
 // eliminated seat absent, a printed restriction outranking the polarity. 3C
@@ -164,6 +165,9 @@ const heldForResponse = (card) => {
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);
 
 const abilityValue = (ability) => {
+  if(ability.effects?.length===1&&ability.effects[0].kind==='artifactReturnEmblem')return 15;
+  if(ability.effects?.length===1&&ability.effects[0].kind==='sacrificeReanimate')return 8;
+  if(ability.effects?.length===1&&ability.effects[0].kind==='rummageUpTo')return 5;
   if(ability.effects?.length===1 && ['rollTokensPass','playerSequence','revealEntrySelfDamage'].includes(ability.effects[0].kind))return 3;
   if(ability.effects?.length===1 && ability.effects[0].kind==='damagedPlayerWipe')return 5;
   if (ability.effects?.length===1 && ability.effects[0].kind==='targetGrant' && ability.effects[0].targetMin===0) return 2;
@@ -204,7 +208,8 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       // minus is only ever paid from loyalty that survives it. Paying exactly
       // what the walker has is legal (the cost check below allows it); this is
       // policy, not legality.
-      if (ability.kind === 'loyalty' && loyaltyOf(card) + (ability.costs[0]?.amount ?? 0) <= 0) return;
+      if (ability.kind === 'loyalty' && loyaltyOf(card) + (ability.costs[0]?.amount ?? 0) <= 0 && !['artifactReturnEmblem','sacrificeReanimate'].includes(ability.effects?.[0]?.kind)) return;
+      if(ability.effects?.[0]?.kind==='sacrificeReanimate'&&!battlefield.some(c=>!c.phasedOut&&new RegExp(`\\b${ability.effects[0].cardType}\\b`,'i').test(effectiveTypeLine(c,computeStatics(gameState)))))return;
       const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
       if (!check.ok) return;
       // 0.7.0 P7 — crewing TAPS creatures that could have attacked instead, so

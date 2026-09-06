@@ -30,6 +30,7 @@ import { monarchTriggerFor, insertMonarchTrigger } from './monarch';
 import { reboundTriggersFor } from './rebound';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import { departureTriggersFor } from './delayedDepartures';
+import {artifactEmblemTriggersFor} from './artifactEmblem';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
@@ -1517,8 +1518,9 @@ export const emitEvent = (state, event, ctx = {}) => {
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
   const draws = upkeepDrawTriggersFor(rebound.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
-  const result = insertMonarchTrigger(state, emitCardEvent(departures.state, event, ctx), inherent);
-  const extra = [...rebound.items, ...draws.items, ...departures.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const emblems = artifactEmblemTriggersFor(departures.state,event,generateInstanceId);
+  const result = insertMonarchTrigger(state, emitCardEvent(emblems.state, event, ctx), inherent);
+  const extra = [...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return {...result,state:announceZoneTargets(result.state)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

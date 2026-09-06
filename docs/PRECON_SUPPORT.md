@@ -432,6 +432,14 @@ contains 353 unique cards and does not depend on a private deck or live API.
   links. The source and control-change behavior follows the
   [official release notes](https://magic.wizards.com/en/news/feature/throne-eldraine-release-notes-2019-09-20).
 
+- Daretti pays loyalty before priority, then offers its discard/draw choice or
+  sacrifices an artifact to return the previously announced graveyard target.
+  Spending its last loyalty removes the planeswalker immediately while its
+  ability remains on the stack. Its visible emblem creates separate death
+  and next-end-step triggers, follows the artifact's graveyard object, and
+  persists through scenario save/reload. Its printed commander permission is
+  recognized during deck setup.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -448,10 +456,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 127 completed browser scenarios, including extort, regeneration,
+There are 131 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,004
+The latest completed full suite passed 6,034
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -468,10 +476,12 @@ The reshapers and steel-hellkite drivers add five reveal, copy-choice,
 X-payment, and scenario-reload checks. The duplicant driver adds optional
 exile and decline scenarios with linked characteristics after reload. The
 opportunistic driver verifies stealing and releasing both a Human and an artifact.
+The daretti driver adds four loyalty, resolution-choice, emblem, and delayed
+return scenarios, including a save/reload before the next end step.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 61 seconds, with zero stalls and zero validator refusals.
-The current audit reports 42 cards with classified gaps: Planar Portal
-128/143 ability rows, Draconic Rage 148/156, Lorehold Legacies 145/151,
+The current audit reports 41 cards with classified gaps: Planar Portal
+128/143 ability rows, Draconic Rage 148/156, Lorehold Legacies 148/150,
 Mind Flayarrrs 132/155, and Forces of the Imperium 143/160.
 
 ## Remaining work

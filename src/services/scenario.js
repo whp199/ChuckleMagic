@@ -165,6 +165,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (Number(mods.damageMarked) > 0) card.damageMarked = Number(mods.damageMarked);
   if (mods.damageDeathtouch) card.damageDeathtouch = true;
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
+  if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
   if (mods.combatDamageToPlayers?.length) card.scenarioCombatDamage=mods.combatDamageToPlayers;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
@@ -311,6 +312,7 @@ export const loadScenario = async (spec) => {
     turnNumber: spec.turn ?? 1,
     ...(spec.phaseTriggersFiredFor ? { phaseTriggersFiredFor: spec.phaseTriggersFiredFor } : {}),
     ...(spec.pendingUntapTriggers?.length ? {pendingUntapTriggers:spec.pendingUntapTriggers} : {}),
+    ...(spec.emblems?.length ? {emblems:spec.emblems.map(e=>({...e}))} : {}),
     hasPlayedLandThisTurn: !!spec.hasPlayedLandThisTurn,
     landsPlayedThisTurn: spec.landsPlayedThisTurn ?? 0,
     // The four side-keyed trackers `initializeGame` writes, one entry per
@@ -419,10 +421,12 @@ export const loadScenario = async (spec) => {
 
   for (const record of spec.delayedDepartures || []) {
     if (!sides.includes(record.controller)) continue;
-    const candidate = (state[zoneKey(record.battlefieldSeat, 'Battlefield')] || [])[record.battlefieldIndex];
+    const candidate = record.action==='return'?(state[zoneKey(record.controller,'Graveyard')]||[])[record.graveyardIndex]:
+      (state[zoneKey(record.battlefieldSeat, 'Battlefield')] || [])[record.battlefieldIndex];
     state.delayedDepartures = [...(state.delayedDepartures || []), {
       controller: record.controller, cardId: candidate?.name === record.card ? candidate.instanceId : null,
-      sourceName: record.sourceName, action: record.action, after: record.after
+      sourceName: record.sourceName, action: record.action, after: record.after,
+      ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{})
     }];
   }
 
@@ -629,6 +633,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
+    if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
     if (card.imprintedBy) for (const seat of seatsOf(state)) {
       const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
@@ -680,12 +685,17 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     phase: state.currentPhase,
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
     ...(state.pendingUntapTriggers?.length ? {pendingUntapTriggers:state.pendingUntapTriggers} : {}),
+    ...(state.emblems?.length ? {emblems:state.emblems.map(e=>({...e}))} : {}),
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),
     ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after };
+      if(r.action==='return'){
+        const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
+        return {...base,graveyardIndex,card:pile[graveyardIndex]?.name,graveyardObjectId:r.graveyardObjectId};
+      }
       for (const battlefieldSeat of seatIds) {
         const pile = state[zoneKey(battlefieldSeat, 'Battlefield')] || [];
         const battlefieldIndex = pile.findIndex(c => c.instanceId === r.cardId);

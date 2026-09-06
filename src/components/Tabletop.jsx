@@ -6728,7 +6728,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.4.2 Y1b found this exact class and fixed the mana-ability sibling.
       // These two — the non-mana path here and the AI path in aiExecutor — were
       // left behind, so the rule bound one of three call sites.
-      if (paid.mutations.length > 0) {
+      if (paid.mutations.length > 0 || ability.kind==='loyalty') {
         updated = applyMutations(updated, paid.mutations, 'player', { tokensData });
       }
 
@@ -9077,7 +9077,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ? seatsOf(gameState).map(seat => {
       const v = seatViewOf(seat);
       return {
-        id: seat, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat],
+        id: seat, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat], emblems:(gameState.emblems||[]).filter(e=>e.controller===seat),
         label: v.isMine ? (playerPersona ? `${playerPersona.short} · your seat` : 'You') : v.short,
         color: v.accent, life: v.life, active: activePlayer === seat, hasPriority: v.hasPriority,
         eliminated: eliminatedViewOf(seat, v.eliminated), isMine: v.isMine,
@@ -9085,8 +9085,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       };
     })
     : [
-      { id: 'player', monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
-      { id: 'ai', monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
+      { id: 'player', emblems:(gameState.emblems||[]).filter(e=>e.controller==='player'), monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
+      { id: 'ai', emblems:(gameState.emblems||[]).filter(e=>e.controller==='ai'), monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
     ];
   const commanderMatrix = podSized
     ? {

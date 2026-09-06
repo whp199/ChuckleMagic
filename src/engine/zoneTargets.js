@@ -51,6 +51,9 @@ export const graveyardCopyShape = ability => {
 };
 
 export const graveyardTargetSpec = ability => {
+  if(ability?.effects?.length===1&&ability.effects[0].kind==='sacrificeReanimate'){
+    const type=ability.effects[0].cardType;return {zone:'graveyard',ownSideOnly:true,hint:`${type} card in your graveyard`,legal:card=>new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||'')};
+  }
   const shape = graveyardSpellShape(ability) || graveyardCopyShape(ability);
   if (!shape) return null;
   const creature = shape.kind === 'graveyardTokenCopy';

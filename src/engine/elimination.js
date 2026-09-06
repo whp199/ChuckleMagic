@@ -321,6 +321,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
   if (updated.delayedDraws) updated.delayedDraws = updated.delayedDraws.filter(r => r.controller !== seat);
   if (updated.delayedRebound) updated.delayedRebound = updated.delayedRebound.filter(r => r.controller !== seat);
   if (updated.delayedDepartures) updated.delayedDepartures = updated.delayedDepartures.filter(r => r.controller !== seat);
+  if (updated.emblems) updated.emblems=updated.emblems.filter(e=>e.controller!==seat);
 
   // Clause 1 — every object it owns leaves, from every zone of every seat.
   const left = [];

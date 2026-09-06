@@ -1358,6 +1358,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             foundCard={...foundCard};delete foundCard.milledTurn;
           }
           if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;}
+          if (foundZone?.endsWith('Graveyard')&&foundCard.graveyardObjectId) {foundCard={...foundCard};delete foundCard.graveyardObjectId;}
           if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = endBestow(foundCard);
           if (foundZone?.endsWith('Exile') && foundCard.reboundId) {
             foundCard = { ...foundCard }; delete foundCard.reboundId;

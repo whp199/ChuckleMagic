@@ -2,6 +2,8 @@ import { soleRevealPiles,soleRollTokensPass } from './abilities';
 import {resolveRevealEntry} from './revealEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
+import {loyaltyChoiceShape,resolveLoyaltyChoice} from './loyaltyChoices';
+import {addArtifactReturnEmblem} from './artifactEmblem';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget} from './zoneTargets';
@@ -84,7 +86,7 @@ import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalize
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
 import { emitEvent, EVENT_CATALOG } from './events';
-import { shuffle } from '../services/gameEngine';
+import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
 // path included: that is where the dice replacements live (Barbarian Class
 // level 1), and a rung that honoured "if you would roll one or more dice" for
@@ -115,7 +117,7 @@ import {
   labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId, staleAnswerReason
 } from './seats';
 import { computeStatics, effectiveStats } from './statics';
-import { windowExpiry, turnOrdinal } from './phases';
+import { windowExpiry, turnOrdinal,endStepKeyOf } from './phases';
 // Wave-3 3E — "the opponent" is a SET (`opponentsOf`), a CHOICE (`chooseOpponent`
 // for an AI controller, a `choosePlayer` request parked in `pendingPlayerChoice`
 // for the human) or the DEFENDER (the combat payload's `defender`, else
@@ -1642,6 +1644,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   if (item.ward) return resolveWard(state,item,ctx);
+  const loyaltyChoice=loyaltyChoiceShape(card.ability);
+  if(loyaltyChoice){
+    if(loyaltyChoice.kind==='artifactReturnEmblem')return {handled:true,state:applyMutations(addArtifactReturnEmblem(popStack(state),controller,generateInstanceId),[],controller,ctx)};
+    if(loyaltyChoice.kind==='sacrificeReanimate'&&!zoneTargetLegal(state,graveyardTargetSpec(card.ability),controller,item.targetCardId))return declineWith(`[Fizzle] "${card.name}" has no legal graveyard target; no artifact is sacrificed.`);
+    return {handled:true,state:resolveLoyaltyChoice(state,item,loyaltyChoice,ctx)};
+  }
+  if(card.isTrigger&&card.artifactEmblemReturn)return {handled:true,state:{...popStack(state),
+    delayedDepartures:[...(state.delayedDepartures||[]),{...card.artifactEmblemReturn,action:'return',after:endStepKeyOf(state,controller)}]}};
   if (card.isTrigger && card.delayedDraw) return resolveDelayedDraw(state, item, ctx);
   if (card.isTrigger && card.ability?.attackOrOpponentSpellTargeted) return resolveTectonicGiant(state,item,ctx);
   if (card.isTrigger && card.ability?.dragonTargeted) {
@@ -1715,6 +1725,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   if (card.isTrigger && card.delayedDeparture) {
     const record = card.delayedDeparture;
+    if(record.action==='return'){
+      const target=(state[zoneKey(controller,'Graveyard')]||[]).find(c=>c.instanceId===record.cardId&&c.graveyardObjectId===record.graveyardObjectId);
+      if(!target)return declineWith(`"${card.name}" cannot find the same card in its owner's graveyard.`);
+      return {handled:true,state:applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller}],controller,ctx)};
+    }
     const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut);
     if (!target || (record.action === 'sacrifice' && !(state[zoneKey(controller, 'Battlefield')] || []).includes(target))) {
       return declineWith(`"${card.name}" has no token its controller can ${record.action}.`);

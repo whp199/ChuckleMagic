@@ -53,6 +53,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
                 {row.label}
               </span>
               {row.cityBlessing && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
+              {(row.emblems||[]).map(e=><span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>)}
               {row.monarch && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
               {curses.length > 0 && (
                 <span
@@ -132,6 +133,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
               {row.label}
             </span>
             {row.cityBlessing && !out && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
+            {!out&&(row.emblems||[]).map(e=><span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>)}
             {row.monarch && !out && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
             {curses.length > 0 && !out && (
               <span
