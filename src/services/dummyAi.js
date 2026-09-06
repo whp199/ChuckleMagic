@@ -6,7 +6,8 @@ import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // Zero network, deterministic enough for E2E tests, legal by construction
 // (its output passes the same validator as LLM output).
 
-import { parseManaCost, solveManaPayment, getCommanderCost, canDeclareAttacker, getStats, totalManaCost } from './rules';
+import { parseManaCost, solveManaPayment, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows } from './rules';
+import {counterManaShape,bindCounterManaCosts} from '../engine/counterMana';
 import { compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec } from '../engine/abilities';
@@ -244,14 +245,14 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       let xValue=0;
       if(ability.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='activationX')){
         xValue=largestAffordableX(x=>solveManaPayment(cost,gameState.aiManaPool,
-          manaSourcesFor(availableSources,ability,card),x,{battlefield,staticsMap:computeStatics(gameState)}).ok);
+          manaSourcesFor(availableSources,ability,card),x,{battlefield,abilitySource:card,staticsMap:computeStatics(gameState)}).ok);
         if(!xValue)return;
       }
       if(ability.effects?.[0]?.kind==='damagedPlayerWipe'){
         const candidates=damagedPlayerWipeTargets(gameState,card,null);
         const values=[...new Set(candidates.map(c=>Math.max(0,Number(c.cmc)||0)))].map(x=>({x,score:candidates.filter(c=>(Number(c.cmc)||0)===x)
           .reduce((n,c)=>n+(seatOfPermanent(gameState,c.instanceId)==='ai'?-1:1)*(1+(Number(c.cmc)||0)),0)}))
-          .filter(({x,score})=>score>0&&solveManaPayment(cost,gameState.aiManaPool,manaSourcesFor(availableSources,ability,card),x,{battlefield,staticsMap:computeStatics(gameState)}).ok)
+          .filter(({x,score})=>score>0&&solveManaPayment(cost,gameState.aiManaPool,manaSourcesFor(availableSources,ability,card),x,{battlefield,abilitySource:card,staticsMap:computeStatics(gameState)}).ok)
           .sort((a,b)=>b.score-a.score);
         if(!values.length)return;
         xValue=values[0].x;
@@ -260,6 +261,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
         const payment = solveManaPayment(cost, gameState.aiManaPool,
           manaSourcesFor(availableSources, ability, card), xValue, {
             battlefield,
+            abilitySource: card,
             commanderIdentity: gameState.aiCommandZone?.commander?.colorIdentity,
             staticsMap: computeStatics(gameState)
           });
@@ -298,6 +300,37 @@ const pickAbility = (gameState, battlefield, availableSources) => {
 /**
  * Produces the practice opponent's actions for the current phase.
  */
+const counterManaPreparation = (state,candidates) => {
+  const battlefield=state.aiBattlefield||[],staticsMap=computeStatics(state);
+  const intents=[...candidates.filter(({card})=>/\bcreature\b/i.test(card.typeLine||'')),
+    ...battlefield.flatMap(card=>activatableAbilities(card).filter(ability=>abilityValue(ability)>0&&validateCosts(ability,card,state,'ai').ok)
+      .map(ability=>({card,ability,cost:manaCostOf(ability)})))];
+  for(const source of battlefield)for(const ability of compileAbilities(source)){
+    const shape=counterManaShape(ability),have=shape?normalizeCounters(source)[shape.counterType]||0:0;
+    if(!shape||!have||source.activationLocked||staticsMap.get(source.instanceId)?.losesAbilities||!validateCosts(bindCounterManaCosts(ability,0),source,state,'ai').ok)continue;
+    for(const intent of intents){
+      if(!intent.cost||intent.cost.x)continue;
+      const ctx={battlefield,staticsMap,allowTokenSelfSac:true,commanderIdentity:state.aiCommandZone?.commander?.colorIdentity,
+        ...(intent.ability?{abilitySource:intent.card}:{spell:intent.card})};
+      if(!manaRestrictionAllows(shape.restriction,ctx.spell,null,ctx))continue;
+      const sources=battlefield.filter(c=>c.instanceId!==source.instanceId);
+      if(solveManaPayment(intent.cost,state.aiManaPool,battlefield,0,ctx).ok)continue;
+      for(let amount=1;amount<=Math.min(have,totalManaCost(intent.cost));amount++)for(let start=0;start<5;start++){
+        const colors=['W','U','B','R','G'],order=[...colors.slice(start),...colors.slice(0,start)];
+        const symbols=order.flatMap(c=>Array(Math.min(amount,intent.cost.pips[c]||0)).fill(c)).slice(0,amount);
+        while(symbols.length<amount)symbols.push(order[0]);
+        const mana=symbols.reduce((out,c)=>({...out,[c]:(out[c]||0)+1}),{}),pool={...state.aiManaPool};
+        for(const c of colors)pool[c]=(pool[c]||0)+(mana[c]||0);
+        pool.lots=[...(pool.lots||[]),{id:'counter-mana-policy:'+source.instanceId,mana,restriction:shape.restriction}];
+        if(!solveManaPayment(intent.cost,pool,sources,0,ctx).ok)continue;
+        return {action:{type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id,xValue:amount,manaColors:symbols},
+          state:{...state,aiManaPool:pool,aiBattlefield:battlefield.map(c=>c.instanceId===source.instanceId?{...c,tapped:true,counters:{...normalizeCounters(c),[shape.counterType]:have-amount}}:c)}};
+      }
+    }
+  }
+  return null;
+};
+
 export const generateDummyActions = (gameState, { resolutionCardId = null } = {}) => {
   const {
     aiHand = [], aiBattlefield = [],
@@ -588,6 +621,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // 3. Use an activated ability (0.3.0 R3). Only when nothing was cast —
     // both pause the queue on the stack, so one per decision cycle.
     if (!actions.some(a => a.type === 'CAST_SPELL')) {
+      if(!resolutionCardId){
+        const preparation=counterManaPreparation({...castState,aiBattlefield:virtualBattlefield,
+          landsPlayedThisTurn:actions.some(a=>a.type==='PLAY_LAND')?1:landsPlayedThisTurn},candidates);
+        if(preparation){
+          const continuation=generateDummyActions(preparation.state);
+          return {thoughtProcess:`Spending stored counters to fund a Dragon. ${continuation.thoughtProcess}`,dialogue:continuation.dialogue,
+            actions:[...actions,preparation.action,...continuation.actions]};
+        }
+      }
       const ability = pickAbility(gameState, virtualBattlefield, availableSources);
       if (ability) {
         actions.push({ type: 'ACTIVATE_ABILITY', cardId: ability.card.instanceId, abilityId: ability.ability.id, ...(ability.aim || {}) });

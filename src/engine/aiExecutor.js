@@ -49,6 +49,8 @@ import {
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
 import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, preferredManaColor } from './abilities';
+import {counterManaShape} from './counterMana';
+import {requestCounterMana,allocateMana} from './manaAllocation';
 import { replaceMutation } from './replacements';
 import { emitEvent, pushSpellToStack, emitActivatedAbility } from './events';
 import { afterStackPush } from './priority';
@@ -715,6 +717,19 @@ export const applyAiAction = (state, action, ctx = {}) => {
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
           (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')) ? abilities[0] : null);
       if (!ability) break;
+      if(counterManaShape(ability)){
+        const pending=requestCounterMana(updated,source,ability,'ai'),req=pending.pendingManaAllocation;
+        if(!req)break;
+        const amount=action.xValue??req.amount;
+        if(!Number.isSafeInteger(amount)||amount<0||amount>req.amount)break;
+        const colors=action.manaColors??preferredManaColor(updated,'ai').repeat(amount);
+        const symbols=Array.isArray(colors)?colors:String(colors).split('');
+        if(symbols.length!==amount||symbols.some(c=>!['W','U','B','R','G'].includes(c)))break;
+        const mana=symbols.reduce((out,color)=>({...out,[color]:(out[color]||0)+1}),{});
+        const next=allocateMana(pending,mana,{tokensData});
+        if(next.pendingManaAllocation)break;
+        updated={...next,logHistory:[]};logs.splice(0,logs.length,...next.logHistory);break;
+      }
       const seqSpecs=sequencedTargetSpecs(ability);
       if(seqSpecs && (!Array.isArray(action.targetCardIds) || action.targetCardIds.length!==seqSpecs.length ||
         new Set(action.targetCardIds).size!==action.targetCardIds.length ||
@@ -770,6 +785,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         abilityPayment = solveManaPayment(abilityCost, updated.aiManaPool,
           manaSourcesFor(updated.aiBattlefield, ability, source), abilityX, {
           battlefield: updated.aiBattlefield,
+          abilitySource: source,
           opponentBattlefields: opponentBoards(updated),
           commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
           staticsMap: computeStatics(updated),

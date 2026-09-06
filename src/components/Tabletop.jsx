@@ -4,7 +4,8 @@ import {defaultDamageAssignments} from '../engine/combatDistribution';
 import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards } from '../engine/openingHand';
 import { modalSelectionLegal } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
-import { allocateMana, automaticManaAllocation } from '../engine/manaAllocation';
+import { allocateMana, automaticManaAllocation, requestCounterMana } from '../engine/manaAllocation';
+import {counterManaShape} from '../engine/counterMana';
 import { payManaPool } from '../engine/manaPool';
 import { graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
@@ -6126,7 +6127,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // is checked against. Omitting it makes restricted mana unusable rather than
   // unrestricted, which is the safe direction, so every caster that CAN name
   // its spell should.
-  const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null) => ({
+  const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null, abilitySource = null) => ({
     battlefield: state?.playerBattlefield || [],
     opponentBattlefield: state?.aiBattlefield || [],
     // 0.8.2 S14 — Phyrexian mana may be paid with life, never the last of it.
@@ -6142,7 +6143,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // otherwise unpayable. Every applier below routes stamped entries
     // through applyTapPlanSacrifices.
     allowTokenSelfSac: true,
-    spell
+    spell, abilitySource
   });
 
   const handlePlayerCastCommander = () => {
@@ -6314,6 +6315,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const beginAbilityActivation = (card, ability, chosen = {}, needIndex = 0, manualPayment = null, targetCardId = null) => {
     setAbilityPicker(null);
     const state = gameStateRef.current || gameState;
+    if(counterManaShape(ability)){
+      setGameState(prev=>requestCounterMana(prev,card,ability,'player'));return;
+    }
     if(!sandboxMode){const check=validateCosts(ability,card,state,'player');if(!check.ok){notifyRule(check.reason);return;}}
 
     // 0.7.20 ZC / CR 508.1 — crew, animate, pump: none of it in the declare
@@ -6392,7 +6396,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (cost && !sandboxMode && !payment) {
       // A permanent that taps as part of the cost can't also be tapped for mana
       payment = solveManaPayment(cost, state.playerManaPool,
-        manaSourcesFor(state.playerBattlefield, ability, card), xValue ?? 0, playerSolveCtx(state));
+        manaSourcesFor(state.playerBattlefield, ability, card), xValue ?? 0, playerSolveCtx(state,null,card));
     }
 
     if (!sandboxMode) {
@@ -9202,7 +9206,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if(zoneTargetChoice||s.pendingZoneTarget){const prompt=zoneTargetPrompt();
       if(prompt?.spec.zone==='damageDivision')setGameState(prev=>chooseDamageDivision(prev,defaultDamageDivision(prompt.spec.targets,prompt.spec.amount)));
       else if(prompt?.candidates[0])handleZoneTargetChosen([prompt.candidates[0].instanceId]);return 'zoneTarget';}
-    if(s.pendingManaAllocation){setGameState(prev=>allocateMana(prev,automaticManaAllocation(prev,s.pendingManaAllocation.controller,s.pendingManaAllocation.amount),{tokensData}));return 'manaAllocation';}
+    if(s.pendingManaAllocation){setGameState(prev=>allocateMana(prev,automaticManaAllocation(prev,s.pendingManaAllocation.controller,s.pendingManaAllocation.amount,s.pendingManaAllocation.allowedColors),{tokensData}));return 'manaAllocation';}
     if (s.pendingResolutionCast) {
       setGameState(prev => resolveAutomaticCastChoice(prev, { tokensData }));
       return 'resolutionCast';
@@ -9519,7 +9523,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const live = gameStateRef.current || gameState;
         const attempt = solveManaPayment(req.cost, live.playerManaPool,
           live.playerBattlefield || [], req.cost.x > 0 ? x : 0,
-          playerSolveCtx(live, req.ability?null:req.card));
+          playerSolveCtx(live, req.ability?null:req.card,req.ability?req.card:null));
         if (!attempt.ok) throw new Error(`Cannot pay ${req.card?.name} with X=${x}.`);
         handleManaPaymentConfirm(attempt, x);
       },
@@ -11505,7 +11509,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           every reused ModalChoiceModal above. */}
       {gameState?.pendingManaAllocation?.controller==='player'&&<ManaAllocationModal
         key={`${gameState.turnNumber}:${gameState.pendingManaAllocation.sourceCardName}:${gameState.pendingManaAllocation.amount}`}
-        request={gameState.pendingManaAllocation} onConfirm={mana=>setGameState(prev=>allocateMana(prev,mana,{tokensData}))} />}
+        request={gameState.pendingManaAllocation} onConfirm={mana=>setGameState(prev=>allocateMana(prev,mana,{tokensData}))}
+        onCancel={()=>setGameState(prev=>prev.pendingManaAllocation?.kind==='counterMana'?{...prev,pendingManaAllocation:null}:prev)} />}
       {gameState?.pendingResolutionCast?.controller === 'player' && !anyComponentPrompt() && (() => {
         const req = gameState.pendingResolutionCast;
         const candidates = resolutionCastCandidates(gameState);
@@ -11888,7 +11893,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
-          solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card)}
+          solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}

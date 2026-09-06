@@ -67,6 +67,8 @@ export default function ManaPaymentModal({
   };
 
   const poolTotal = MANA_COLORS.reduce((n, c) => n + (pool?.[c] || 0), 0);
+  const dragonMana=(pool?.lots||[]).filter(lot=>lot.restriction?.dragonSpellsOrAbilities)
+    .reduce((n,lot)=>n+MANA_COLORS.reduce((sum,c)=>sum+(lot.mana[c]||0),0),0);
 
   return (
     <div style={{
@@ -93,6 +95,8 @@ export default function ManaPaymentModal({
           Cost: <strong>{costText}</strong>
           {poolTotal > 0 && <span style={{ color: '#64748b' }}>(floating mana is spent first)</span>}
         </div>
+
+        {dragonMana>0&&<p style={{color:'#c4b5fd',fontSize:'0.85rem'}}>{dragonMana} floating mana can pay only for Dragon spells or activated abilities of Dragons on the battlefield.</p>}
 
         {reasonHint && (
           <div style={{
