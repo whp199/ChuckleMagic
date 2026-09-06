@@ -508,6 +508,15 @@ contains 353 unique cards and does not depend on a private deck or live API.
   survive JSON and seat transposition, and follow any as-unblocked choice.
   This replaces the obsolete blocker-order rule, following the
   [Foundations rules update](https://magic.wizards.com/en/news/announcements/foundations-update-bulletin).
+- Uchuulon counts a union of Crabs, Oozes, and Horrors, counting each permanent
+  once, including changelings and current type changes. Its power updates with
+  control and phasing; counters and bonuses apply afterward. Characteristic
+  definitions also work in other zones through the shared effective-stat reader.
+  Its end-step trigger announces zero or one opposing graveyard creature and
+  creates a copy only after exiling that exact graveyard object. It uses the
+  source's current copy values or departure information. Multiple triggers
+  cannot reuse one exiled card. Endless Evil's 1/1 exception remains intact
+  through subsequent self-copies.
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -525,10 +534,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 161 completed browser scenarios, including extort, regeneration,
+There are 164 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,267
+The latest completed full suite passed 6,292
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -565,11 +574,13 @@ entry abilities.
 The combat-distribution driver covers nonlethal splits, invalid totals,
 trample requirements, choosing no trample damage, and fresh double-strike
 allocations. The Indomitable Might browser scenarios were also rechecked.
+The uchuulon driver checks optional graveyard targeting, growing copies,
+scenario reload, and two triggers competing for one graveyard card.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 104 seconds, with zero stalls and zero validator refusals on the 0.11.0 checkpoint.
-The current audit reports 34 cards with classified gaps: Planar Portal
+The current audit reports 33 cards with classified gaps: Planar Portal
 131/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 133/155, and Forces of the Imperium 144/160.
+Mind Flayarrrs 135/155, and Forces of the Imperium 144/160.
 
 ## Remaining work
 
