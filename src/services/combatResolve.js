@@ -73,7 +73,8 @@ const lifeOwner = (seat) => LIFE_OWNERS[seat] || `${labelFor(seat)}'s`;
  * Resolve one combat-damage step of the combat in progress.
  *
  * @param state        the game state at the damage step, blocks declared
- * @param damageOrder  the attacking player's CR 510.1c answer, or null
+ * @param damageAssignments explicit combat damage amounts for this step
+ * @param damageOrder  legacy preferences for default allocation, or null
  * @param staticsMap   an already-computed statics map, else computed here
  * @param step         'auto' (the default — the whole combat, or its
  *                     first-strike step when the split applies), or the
@@ -104,7 +105,7 @@ const lifeOwner = (seat) => LIFE_OWNERS[seat] || `${labelFor(seat)}'s`;
  *   next   — null, or `{ step: 'normal', priorMarked }` when the regular step
  *            is still to be computed after the caller's state-based actions.
  */
-export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = null, step = 'auto', priorMarked = null, separateSteps = false, firstStrikeIds = null, preserveCombat = false,assignAsUnblocked=[] } = {}) => {
+export const resolveCombatDamage = (state, { damageOrder = null, damageAssignments = [], staticsMap = null, step = 'auto', priorMarked = null, separateSteps = false, firstStrikeIds = null, preserveCombat = false,assignAsUnblocked=[] } = {}) => {
   const prev = state;
   const seats = seatsOf(prev);
   const fieldKey = (seat) => zoneKey(seat, 'Battlefield');
@@ -179,11 +180,9 @@ export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = nu
       defenders: fields[pair.defenderSeat],
       statics: combatStatics,
       attackerSide: pair.attackerSeat, defenderSide: pair.defenderSeat, damageReplacements,
-      // The attacking player's CR 510.1c answer, keyed by attacker id — so
-      // one map serves every pair, and an attacker it does not name keeps
-      // the heuristic. Null on every combat with no multi-blocked attacker,
-      // which is nearly all of them.
+      // Each creature's answer follows it into its defending seat's batch.
       damageOrder,
+      damageAssignments,
       assignAsUnblocked,
       stepFilter, priorMarked, firstStrikeIds
     });

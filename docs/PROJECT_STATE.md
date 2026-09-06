@@ -8,8 +8,10 @@ have 42 new behavior tests and four browser checks. Indomitable Might adds 27
 tests and three browser scenarios for optional combat assignment and persisted
 block declarations. Callidus Assassin adds 33 tests and five browser scenarios
 for copied entry abilities, announced same-name destruction, and restoring
-permanent copies on departure. Current totals are 6,231 passing tests plus one
-expected failure and 157 completed browser scenarios; the precon audit has 34
+permanent copies on departure. Free combat damage allocation adds 36 behavior
+tests and four browser checks, replacing the obsolete blocker-order picker.
+Current totals are 6,267 passing tests plus one expected failure and 161
+completed browser scenarios; the precon audit has 34
 cards with gaps (Planar Portal 131/141, Draconic Rage 149/156, Forces of the
 Imperium 144/160). The health
 table below records the published 0.11.0 checkpoint.

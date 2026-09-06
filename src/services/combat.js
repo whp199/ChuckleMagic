@@ -6,6 +6,7 @@ import { getStats, hasKeyword, toNumber } from './rules';
 import { hasKeywordWithStatics, staticsFor } from '../engine/statics';
 import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/targeting';
 import { replaceDamageAmount } from '../engine/replacements';
+import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribution';
 
 /**
  * Resolves combat for one attacking side.
@@ -388,11 +389,11 @@ export const multiBlockedAttackers = (attackers = [], defenders = []) =>
     .filter(({ blockers }) => blockers.length > 1);
 
 /**
- * @param damageOrder  { [attackerInstanceId]: [blockerInstanceId, …] } — the
- *   attacking player's CR 510.1c choice. Any attacker not named here (and any
- *   blocker missing from a named list) falls back to the ascending-lethal
- *   heuristic below, which is what makes supplying nothing behave exactly as
- *   this function did before 0.4.3 Z2.
+ * @param damageAssignments explicit per-creature blocker/defender amounts.
+ * @param damageOrder legacy blocker preferences for the default allocation.
+ *   The default assigns lethal in ascending order, then the remaining damage
+ *   to the last blocker or, with trample, the defender. Explicit amounts may
+ *   divide damage freely; there is no mandatory blocker order.
  */
 /**
  * 0.7.17 — COMBAT DAMAGE COUNTS TOWARD `lifeLostThisTurn`.
@@ -522,7 +523,7 @@ export const combatLifeLine = ({ label, damage = 0, gain = 0, sources = [], newL
   return `Combat: ${label} ${clauses.join(' and ')} (${label} life: ${newLife}).`;
 };
 
-export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder = null,assignAsUnblocked=[],
+export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder = null,damageAssignments=[],assignAsUnblocked=[],
   attackerSide = null, defenderSide = null, damageReplacements = null,
   // 2C (plan §6.5, §0.4 R8) — resolution ONE CR 510 damage step at a time,
   // for a combat whose steps are separated by state-based actions (a seat
@@ -740,10 +741,11 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
       if (strikesInStep(attacker, step)) {
         let remaining = statsOf(attacker).power;
         const hasTrample = kwOf(attacker, 'trample') || attacker.hasTrampleStatus === true;
-        const lethalPer = (blocker) =>
-          kwOf(attacker, 'deathtouch')
-            ? 1
-            : Math.max(0, statsOf(blocker).toughness - (marked.get(blocker.instanceId)?.total || 0));
+        const lethalPer = (blocker) => lethalAssignment(statsOf(blocker).toughness,
+          marked.get(blocker.instanceId)?.total||0,kwOf(attacker,'deathtouch'));
+        const distribution=damageAssignments.find(a=>a.cardId===attacker.instanceId);
+        const explicit=distribution&&validDamageAssignments([{attacker,power:Math.max(0,remaining),trample:hasTrample,
+          blockers:livingBlockers.map(card=>({card,lethal:lethalPer(card)}))}],[distribution]);
 
         const throughBlockers=assignAsUnblocked.includes(attacker.instanceId)&&statics?.get(attacker.instanceId)?.assignAsUnblocked;
         if (blockedBy.length === 0 || throughBlockers) {
@@ -760,26 +762,20 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
           if (remaining > 0) {
             events.push(`Blocked "${attacker.name}" has no blockers left in combat and deals no combat damage.`);
           }
+        } else if(explicit){
+          for(const blocker of livingBlockers){
+            const amount=distribution.blockers.find(b=>b.cardId===blocker.instanceId).amount;
+            if(amount>0){const dealt=markDamage(blocker,amount,attacker,true);
+              if(dealt>0)events.push(`"${attacker.name}" deals ${dealt} damage to blocker "${blocker.name}".`);}
+          }
+          if(distribution.defenderDamage>0){const dealt=dealToDefendingPlayer(attacker,distribution.defenderDamage);
+            if(dealt>0)events.push(`"${attacker.name}" tramples over for ${dealt} damage to the defending player.`);}
         } else {
-          // CR 510.1c gives the ATTACKING player the damage assignment order.
-          // Until 0.4.3 this engine never asked for it — it used whatever
-          // order the blocks happened to be declared in, so a reported game
-          // had Lathril (2 power) double-blocked by a 0/4 Wall and a 1/1,
-          // dumped both points into the Wall, killed nothing, and offered no
-          // way to choose otherwise. 0.4.2 replaced that with an
-          // ascending-lethal sort, which is defensible and still the engine
-          // choosing.
-          //
-          // Z2 asks. `damageOrder` is the attacking player's answer; the sort
-          // survives as the fallback for everyone who did not answer — the AI,
-          // and any attacker the prompt did not cover — so passing nothing
-          // behaves exactly as before.
+          // A legacy order is a preference for the default allocation, not a
+          // rules restriction. New choices supply explicit damage amounts.
           const chosen = damageOrder?.[attacker.instanceId] || null;
           const ordered = chosen
-            // Named blockers first, in the chosen order; anything the answer
-            // omitted keeps the heuristic behind them rather than being
-            // dropped, because a blocker that receives no damage at all is a
-            // rules error, not a choice.
+            // Complete any partial legacy preference with the default order.
             ? [
               ...chosen.map(id => livingBlockers.find(b => b.instanceId === id)).filter(Boolean),
               ...livingBlockers.filter(b => !chosen.includes(b.instanceId))

@@ -11,7 +11,8 @@ import { beginStepPriority } from './priority';
 import { hasOpenRequest } from './requests';
 import { finishBlockDeclarations } from './combatDeclarations';
 import {computeStatics} from './statics';
-import {getStats} from '../services/rules';
+import {getStats,hasKeywordWithStatics} from '../services/rules';
+import {validDamageAssignments,lethalAssignment} from './combatDistribution';
 import {combatHasFirstStrike,strikesInCombatStep} from '../services/combat';
 import {registerResumer} from './resumers';
 import {defenderOf} from './attackers';
@@ -21,6 +22,9 @@ registerResumer('combatAssignment',(request,ctx)=>({decide:()=>null,settle:(stat
   return resolveCombatDamageStep(state,{...options,assignmentChoices:[...(options.assignmentChoices||[]),
     {cardId,assignAsUnblocked:answers.at(-1)?.answer===0}]},ctx);
 }}));
+registerResumer('combatDistribution',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>
+  resolveCombatDamageStep(state,{...request.payload.options,damageAssignments:answers.at(-1)?.answer},ctx)
+}));
 
 const assignmentOptions=(state,options,continuation)=>{
   const statics=computeStatics(state);
@@ -41,7 +45,24 @@ const assignmentOptions=(state,options,continuation)=>{
       payload:{stage:'combatAssignment',cardId:card.instanceId,index:choices.length,options:{...options,assignmentChoices:choices}}}};
     choices.push({cardId:card.instanceId,assignAsUnblocked:true});
   }
-  return {assignAsUnblocked:eligible.filter(({card})=>choices.some(c=>c.cardId===card.instanceId&&c.assignAsUnblocked)).map(({card})=>card.instanceId)};
+  const assignAsUnblocked=eligible.filter(({card})=>choices.some(c=>c.cardId===card.instanceId&&c.assignAsUnblocked)).map(({card})=>card.instanceId);
+  const rows=attackers.filter(({card,controller})=>seatIsHuman(state,controller)&&!assignAsUnblocked.includes(card.instanceId)&&
+    strikesInCombatStep(card,step,statics,continuation?.firstStrikeIds)).map(({card,controller})=>{
+    const defender=defenderOf(state,card,controller),power=Math.max(0,getStats(card,statics.get(card.instanceId)).power);
+    const trample=hasKeywordWithStatics(card,'trample',statics),deathtouch=hasKeywordWithStatics(card,'deathtouch',statics);
+    const blockers=(state[zoneKey(defender,'Battlefield')]||[]).filter(c=>card.blockedBy?.includes(c.instanceId)&&!c.phasedOut&&!(c.regeneratedThisTurn&&!c.blocking))
+      .map(c=>({card:c,lethal:lethalAssignment(getStats(c,statics.get(c.instanceId)).toughness,c.damageMarked||0,deathtouch)}));
+    const walker=(state[zoneKey(defender,'Battlefield')]||[]).find(c=>c.instanceId===card.attackingWalkerId);
+    return {attacker:card,controller,defender,defenderName:walker?.name||defender.toUpperCase(),power,trample,blockers};
+  }).filter(row=>row.power>0&&row.blockers.length>0&&(row.blockers.length>1||
+    (row.trample&&row.power>row.blockers.reduce((n,b)=>n+b.lethal,0))));
+  if(rows.length&&!validDamageAssignments(rows,options.damageAssignments)){
+    const controller=rows[0].controller;
+    return {request:{type:'resolutionChoice',kind:'damage',controller,who:controller,audience:controller,
+      sourceCardName:'Combat damage',assignments:rows,resumeKey:'combatDistribution',remainingSeats:[],answers:[],
+      payload:{stage:'combatDistribution',index:step,options:{...options,assignmentChoices:choices}}}};
+  }
+  return {assignAsUnblocked};
 };
 
 export const applyCombatDamageBatch = (batch, ctx = {}) => {
@@ -167,6 +188,6 @@ export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
   const next = applyCombatDamageBatch({ ...batch, state: markedState }, ctx);
   return beginStepPriority({ ...next,
     combatDamageComplete: !res.next,
-    pendingCombatDamage: res.next ? { ...res.next, damageOrder: options.damageOrder || continuation?.damageOrder || null } : null
+    pendingCombatDamage: res.next ? { ...res.next } : null
   });
 };
