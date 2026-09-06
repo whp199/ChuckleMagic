@@ -13,6 +13,9 @@ export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && 
 export const conditionalRemovalTarget = (ability, sourceCard) => ability?.effects?.length === 1 && ability.effects[0].kind === 'destroyOrExileType'
   ? {...triggerTargetSpec(ability),zone:'battlefield',sourceCard} : null;
 
+export const playerTokenTarget = ability => ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens'
+  ? {zone:'players',opponentOnly:ability.effects[0].opponentOnly,hint:ability.effects[0].opponentOnly?'opponent':'player'} : null;
+
 export const playerBoardPumpSpec = ability => ability?.effects?.length === 1 &&
   ability.effects[0].kind === 'massPump' && ability.effects[0].targetPlayer
   ? {zone:'players',hint:'player',legal:()=>false} : null;
@@ -55,6 +58,7 @@ export const graveyardTargetSpec = ability => {
 };
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  playerTokenTarget(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
   graveyardTargetSpec(ability) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
@@ -94,7 +98,7 @@ export const zoneTargetCandidates = (state,spec,controller) => {
         .map(card=>({...card,owner:side})))];
   }
   if (spec?.zone === 'players') return legalPlayerTargets(state)
-    .filter(side => (!spec.opponentOnly || side !== controller) && (!spec.ownSideOnly || side === controller))
+    .filter(side => !spec.excludeIds?.includes(side) && (!spec.opponentOnly || side !== controller) && (!spec.ownSideOnly || side === controller))
     .map(side => ({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true}));
   if (spec?.zone === 'stack') return (state.stack || []).filter(item => item.instanceId !== spec.excludeStackId && spec.legal(item,null,state))
     .map(item => ({ ...item.card, instanceId:item.instanceId, owner:item.controller }));

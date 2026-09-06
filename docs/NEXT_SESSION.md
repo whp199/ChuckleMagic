@@ -5,10 +5,10 @@ for the five official included precons is the acceptance target. The user
 also requests broad support for ordinary Commander decks and has authorized
 commit, push, tag, and release at a suitable tested milestone. Work remains
 in progress; do not describe these decks as fully supported. The current
-audit reports 49 cards with classified gaps, and legacy classifications still
+audit reports 46 cards with classified gaps, and legacy classifications still
 need behavioral scrutiny. See [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for the
-implemented mechanics and 112 completed browser scenarios. The latest suite
-passes 5,875 tests plus one existing expected failure. Mana Drain now counters
+implemented mechanics and 118 completed browser scenarios. The latest suite
+passes 5,920 tests plus one existing expected failure. Mana Drain now counters
 immediately and grants delayed mana, and shared ward, target events, choices,
 mana restrictions, copying, graveyard effects, and combat have expanded since
 the original incident. [COMMANDER_SUPPORT.md](COMMANDER_SUPPORT.md) retains
@@ -21,7 +21,9 @@ now has separate optional category targets, correct self-exile, and human
 browser checks. Hellkite Tyrant, Grey Knight Paragon, and Key to the City
 now have stack timing, announced target, and human choice coverage. Untap-step
 triggers persist until upkeep; their event capture stays in a leaf module to
-avoid a gameEngine/event/dice import cycle. The next work includes remaining
+avoid a gameEngine/event/dice import cycle. Bucknard’s Purse, Hunted Horror,
+and Cybernetica Datasmith now have four-seat and browser coverage; the latter
+adds distinct player targets and protection from creature types. The next work includes remaining
 modal/linked-exile cards, alternate
 and additional costs, and legacy classifications that still need behavioral
 review. The 0.10.1 history below is older.

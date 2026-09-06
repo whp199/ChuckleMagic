@@ -6452,6 +6452,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // at a time through completeTargeting, the toast naming which.
     const seqSpecs = sequencedTargetSpecs(ability);
     if (seqSpecs && !targetCardId) {
+      if(seqSpecs.every(spec=>spec.zone==='players')){
+        if(zoneTargetCandidates(state,seqSpecs[0],'player').length<seqSpecs.length){notifyRule('This ability needs two different legal player targets.');return;}
+        setZoneTargetChoice({card,ability,spec:seqSpecs[0],seqSpecs,seqIds:[],payment,cost,chosen,xValue});return;
+      }
       const short = seqSpecs.find(spec => legalSequencedTargets(state, spec, card, 'player').length === 0);
       if (short) {
         notifyRule(`"${card.name}": there is no legal target for that ability — it needs ${short.label}.`);
@@ -6511,6 +6515,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     if(ids.length>(choice.spec.max??1) || ids.length<(choice.spec.min??1) ||
         !ids.every(id=>zoneTargetLegal(gameStateRef.current,choice.spec,'player',id)))return;
+    if(choice.seqSpecs){
+      const seqIds=[...choice.seqIds,id];
+      if(seqIds.length<choice.seqSpecs.length){
+        setZoneTargetChoice({...choice,seqIds,spec:{...choice.seqSpecs[seqIds.length],excludeIds:seqIds}});return;
+      }
+      setZoneTargetChoice(null);finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardIds:seqIds});return;
+    }
     setZoneTargetChoice(null);
     if(choice.modalSession){advanceModalTargeting(choice.modalSession,{instanceId:id});return;}
     if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id});
@@ -6578,6 +6589,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null } = {}) => {
+    const playerSpecs=sequencedTargetSpecs(ability);
+    if(playerSpecs?.every(spec=>spec.zone==='players') && (!Array.isArray(targetCardIds) || targetCardIds.length!==playerSpecs.length ||
+      new Set(targetCardIds).size!==targetCardIds.length || !targetCardIds.every((id,i)=>zoneTargetLegal(gameStateRef.current,playerSpecs[i],'player',id)))){
+      notifyRule('Choose two different legal player targets.');return;
+    }
     const optionalSpec=triggerTargetSpec(ability);
     if (optionalSpec?.min===0 && targetCardId && !zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)) {
       notifyRule('The selected creature is no longer a legal target.');return;
@@ -11955,7 +11971,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
       {zoneTargetPrompt() && <CostChoiceModal
-        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??''}`}
+        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??''}`}
         need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
         sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}
         onConfirm={handleZoneTargetChosen}

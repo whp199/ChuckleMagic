@@ -2,6 +2,8 @@ import { playableExiledLands } from './abilities';
 import { modalSelectionLegal } from './modalTargets';
 import { payManaPool } from './manaPool';
 import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
+import {sequencedTargetSpecs} from './abilities';
+import {sequencedTargetLegal} from './sequencedTargets';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 // 0.3.2 T4 (roadmap R7) — the AI action executor, extracted from Tabletop.jsx.
 //
@@ -708,6 +710,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) ? abilities[0] : null);
       if (!ability) break;
+      const seqSpecs=sequencedTargetSpecs(ability);
+      if(seqSpecs && (!Array.isArray(action.targetCardIds) || action.targetCardIds.length!==seqSpecs.length ||
+        new Set(action.targetCardIds).size!==action.targetCardIds.length ||
+        !action.targetCardIds.every((id,i)=>sequencedTargetLegal(updated,seqSpecs[i],id,source,'ai'))))break;
       const optionalSpec=triggerTargetSpec(ability);
       if (optionalSpec?.min===0 && action.targetCardId &&
           !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;

@@ -1,6 +1,6 @@
-import { soleRevealPiles } from './abilities';
+import { soleRevealPiles,soleRollTokensPass } from './abilities';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
-import {conditionalRemovalTarget} from './zoneTargets';
+import {conditionalRemovalTarget,playerTokenTarget} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
@@ -1751,6 +1751,34 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:applyMutations(popStack(state),item.targetCardId?toMutations(card.ability,{
       state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
     }):[],controller,{...ctx,resolvingCard:card})};
+  }
+  if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='playerSequence'){
+    const steps=card.ability.effects[0].steps,ids=item.targetCardIds;
+    if(!Array.isArray(ids) || ids.length!==steps.length || new Set(ids).size!==ids.length)return declineWith(`[Fizzle] "${card.name}" has invalid player targets.`);
+    const legal=legalPlayerTargets(state),mutations=steps.flatMap((step,i)=>legal.includes(ids[i])
+      ? toMutations({effects:[step]},{state,controller:ids[i],sourceCard:card.originalCard}) : []);
+    if(!ids.some(id=>legal.includes(id)))return declineWith(`[Fizzle] "${card.name}" has no legal player targets.`);
+    return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card})};
+  }
+  const tokenTarget=card.isTrigger && playerTokenTarget(card.ability);
+  if(tokenTarget){
+    if(!zoneTargetLegal(state,tokenTarget,controller,item.targetCardId))return declineWith(`[Fizzle] "${card.name}" has no legal player target.`);
+    const mutations=toMutations({effects:[card.ability.effects[0].token]},{state,controller:item.targetCardId,sourceCard:card.originalCard});
+    return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card})};
+  }
+  const passRoll=card.isAbility && soleRollTokensPass(card.ability);
+  if(passRoll){
+    const source=card.originalCard,roll=performRoll(state,controller,passRoll.sides,1);
+    const order=liveSeats(state),index=order.indexOf(controller);
+    const recipient=index<0?null:order[(index+(passRoll.direction==='right'?order.length-1:1))%order.length];
+    const mutations=toMutations({effects:[{...passRoll.token,amount:roll.kept[0]}]},{state,controller,sourceCard:source});
+    const current=findPermanent(state,source.instanceId);
+    if(recipient && current && !current.card.phasedOut && current.card.enteredAt===source.enteredAt)
+      mutations.push({type:'GAIN_CONTROL',cardId:source.instanceId,controller:recipient});
+    mutations.push({type:'DICE_ROLLED',controller});
+    const popped=popStack(state);
+    return {handled:true,state:applyMutations({...popped,logHistory:[...popped.logHistory,
+      ...rollLogLines(roll,{controller,sides:passRoll.sides,label:source.name})]},mutations,controller,{...ctx,resolvingCard:card})};
   }
   const conditionalRemoval=card.isTrigger && conditionalRemovalTarget(card.ability,card.originalCard);
   if (conditionalRemoval) {

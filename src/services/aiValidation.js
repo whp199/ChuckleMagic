@@ -568,12 +568,12 @@ export const validateAiAction = (state, action) => {
         if (ids.length !== seqSpecs.length) {
           return {
             ok: false,
-            reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${want} — pass targetCardIds with ${seqSpecs.length} battlefield instance ids in that order.`,
+            reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${want} — pass targetCardIds with ${seqSpecs.length} ${seqSpecs.every(s=>s.zone==='players')?'player seat ids':'battlefield instance ids'} in that order.`,
             action
           };
         }
         if (new Set(ids).size !== ids.length) {
-          return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s targets must be different permanents.`, action };
+          return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s targets must be different ${seqSpecs.every(s=>s.zone==='players')?'players':'permanents'}.`, action };
         }
         const seqStatics = computeStatics(state);
         for (let i = 0; i < ids.length; i += 1) {

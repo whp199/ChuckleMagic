@@ -10,6 +10,7 @@
 import { hasKeyword, hasKeywordWithStatics, toNumber } from '../services/rules';
 import { staticsFor } from './statics';
 import { spellManaValue } from './delayedMana';
+import {CREATURE_TYPES,creatureTypeNames} from './creatureTypeEffects';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 
@@ -121,7 +122,7 @@ export const protectionFrom = (card, staticsMap = null) => {
   const granted = staticsMap && typeof staticsMap.get === 'function'
     ? staticsMap.get(card?.instanceId)?.keywordParams?.protection : null;
   (granted || []).forEach(c => out.push(String(c).toLowerCase()));
-  if (hasKeyword(card, 'protection')) {
+  if (hasKeywordWithStatics(card, 'protection',staticsMap)) {
     if (/\bprotection from everything\b/.test(t)) out.push('everything');
     const mana = t.match(/\bprotection from mana value (\d+) or less\b/);
     if (mana) out.push(`mana value ${mana[1]} or less`);
@@ -131,6 +132,10 @@ export const protectionFrom = (card, staticsMap = null) => {
     // "protection from black and from red" — the `and from` continuation
     const cont = /and from (white|blue|black|red|green)/g;
     while ((m = cont.exec(t)) !== null) out.push(m[1]);
+    for(const type of CREATURE_TYPES){
+      const plural=type.toLowerCase()==='elf'?'elves':type.toLowerCase()==='dwarf'?'dwarves':type.toLowerCase()+'s';
+      if(new RegExp(`\\bprotection from ${plural}\\b`,'i').test(t))out.push(`creature type:${type}`);
+    }
   }
   // 0.3.4 V5: protection GRANTED until end of turn (Akroma's Will). This reads
   // rules text, so a boolean flag would have granted nothing at all — the
@@ -143,7 +148,7 @@ export const protectionFrom = (card, staticsMap = null) => {
   return [...new Set(out)];
 };
 
-export const protectionBlocksSource = (qualities, source, { onStack = false } = {}) => {
+export const protectionBlocksSource = (qualities, source, { onStack = false,staticsMap=null } = {}) => {
   if (qualities.includes('everything')) return true;
   if (!source) return false;
   const original = source.originalCard || source;
@@ -151,17 +156,19 @@ export const protectionBlocksSource = (qualities, source, { onStack = false } = 
   const value = spellManaValue({ ...original,
     xValue: onStack && !source.isAbility && !source.isTrigger ? original.xValue : 0 });
   return qualities.some(quality => {
+    if(quality.startsWith('creature type:'))return creatureTypeNames(original,staticsMap).includes(quality.slice('creature type:'.length));
     const cap = quality.match(/^mana value (\d+) or less$/);
     return cap ? value <= Number(cap[1]) : colors.has(quality);
   });
 };
 
 export const hasProtectionFromSource = (target, source, staticsMap = null, options = {}) =>
-  protectionBlocksSource(protectionFrom(target, staticsMap), source, options);
+  protectionBlocksSource(protectionFrom(target, staticsMap), source, {...options,staticsMap});
 
 export const protectionClauseServed = (card) => {
   const clause = String(card?.rulesText || '').trim().replace(/^[A-Z][A-Za-z'!,\- ]{0,44}—\s*/, '');
-  return /^protection from (?:everything|mana value \d+ or less)\.?$/i.test(clause) && protectionFrom(card).length > 0;
+  return /^protection from (?:everything|mana value \d+ or less)\.?$/i.test(clause) && protectionFrom(card).length > 0 ||
+    /^protection from [\w -]+\.?$/i.test(clause) && protectionFrom(card).some(q=>q.startsWith('creature type:'));
 };
 
 /**

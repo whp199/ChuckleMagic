@@ -305,13 +305,14 @@ describe('0.7.19 dice — what must STAY refused', () => {
     expect(decisionServedTrigger(trigger)).toBe(true);
   });
 
-  it("Bucknard's Everfull Purse — the token half must not light on its own", () => {
+  it("Bucknard's Everfull Purse — the full roll and control pass stays out of the generic emitter", () => {
     const c = refuses("Bucknard's Everfull Purse", 'Artifact', BUCKNARDS_PURSE);
     const ability = compileAbilities(c)[0];
-    // "equal to THE result" is not "that result" / "the other result": the
-    // whole ability stays unread rather than minting Treasures and dropping
-    // the control-pass sentence.
-    expect(ability.effects.every(e => e.kind === 'unparsed')).toBe(true);
+    // Resolution owns the single roll and its control pass. A generic
+    // emitter cannot mint the tokens without also passing the artifact.
+    expect(ability.effects).toHaveLength(1);
+    expect(ability.effects[0].kind).toBe('rollTokensPass');
+    expect(toMutations(ability,{controller:'player',sourceCard:c})).toEqual([]);
   });
 
   it('Audacious Reshapers — shares the route sentence and not the hunt', () => {

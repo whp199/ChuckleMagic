@@ -389,6 +389,19 @@ contains 353 unique cards and does not depend on a private deck or live API.
   reload, and stack in APNAP order alongside upkeep triggers, following
   [Comprehensive Rules 502.4 and 503.1a](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
 
+- Bucknard's Everfull Purse rolls on resolution, creates the activator's
+  Treasures, and passes the tapped artifact to the live player on their right.
+  Ownership survives the transfer. Dice replacements ignore phased-out sources
+  and sources that have lost their abilities.
+- Hunted Horror announces its opponent before priority and creates that
+  opponent's two Centaurs with protection from black. Countered or illegal
+  targets create no tokens; removing the Horror leaves its trigger intact.
+- Cybernetica Datasmith announces two different player targets in printed
+  order before paying U and tapping. Each legal target resolves independently;
+  the Robot retains its artifact type and cannot block. Human targeting can
+  be cancelled without payment. Protection from creature types, including
+  Robots and changelings, now applies to targeting, damage, and blocking.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -405,10 +418,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 112 completed browser scenarios, including extort, regeneration,
+There are 118 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 5,875
+The latest completed full suite passed 5,920
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -419,10 +432,11 @@ The prisoners, ascend, and fact-fiction drivers cover eight additional
 scenarios across exile permissions, blessing status, and pile choices.
 The reconstruct driver verifies five targets, zero targets, and cancellation.
 The tyrant-paragon and key-city drivers add eight combat, upkeep, target,
-discard, and payment scenarios.
-The current audit reports 49 cards with classified gaps: Planar Portal
-127/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 143/152,
-Mind Flayarrrs 131/155, and Forces of the Imperium 142/160.
+discard, and payment scenarios. The purse-horror and datasmith drivers add
+six multiplayer recipient, token, and target-cancellation scenarios.
+The current audit reports 46 cards with classified gaps: Planar Portal
+128/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 143/152,
+Mind Flayarrrs 132/155, and Forces of the Imperium 143/160.
 
 ## Remaining work
 

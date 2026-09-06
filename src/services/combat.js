@@ -197,9 +197,9 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // answer, already used for the targeting half of the same keyword, so the two
   // cannot disagree about what a creature is protected from.
   const protectedQuality = protectionFrom(attacker, staticsMap)
-    .find(quality => protectionBlocksSource([quality], blocker));
+    .find(quality => protectionBlocksSource([quality], blocker,{staticsMap}));
   if (protectedQuality) {
-    return `"${attacker.name}" has protection from ${protectedQuality} and can't be blocked by "${blocker.name}".`;
+    return `"${attacker.name}" has protection from ${protectedQuality.replace('creature type:','')} and can't be blocked by "${blocker.name}".`;
   }
   // 0.6.3 — evasion and its answers both read the statics map. Every one of
   // these keywords is more often GRANTED than printed (an anthem's flying, an

@@ -605,6 +605,8 @@ export const PREDEFINED_TOKENS = {
  */
 export const parseTokenSpec = (sentence) => {
   let text = String(sentence || '');
+  const cantBlockToken=text.match(/^(create .+? token) with "(This (?:token|creature) can't block\.)"$/i);
+  if(cantBlockToken){const token=parseTokenSpec(cantBlockToken[1]);return token?{...token,rulesText:cantBlockToken[2]}:null;}
   const staticToken = text.match(/^(create .+? token) with "([^"]+)"$/i);
   if (staticToken && selfCountBoostServed(staticToken[2])) {
     const token = parseTokenSpec(staticToken[1]);
@@ -912,9 +914,8 @@ const EFFECT_TEMPLATES = [
     // qualifier narrows.
     //
     // "equal to THE result" (Bucknard's Everfull Purse) is deliberately not
-    // matched: that card pairs its roll with "The player to your right gains
-    // control of this artifact", a clause with no server, and half of a card is
-    // the partial claim this family exists to avoid.
+    // matched here: the whole roll-and-pass ability is parsed together and
+    // resolved by its own branch so neither sentence can execute alone.
     re: /^(?:then )?create a number of (.+?) tokens? equal to (that result|the other result)\.?$/i,
     build: (m) => {
       const spec = parseTokenSpec(`create a ${m[1].trim()} token`);
@@ -4408,6 +4409,21 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const playerSequence=wholeText.match(/^target player draws (a|one|two|three|\d+) cards?\. Another target player creates (.+?)\.?$/i);
+  if(playerSequence){
+    const token=parseTokenSpec(`create ${playerSequence[2]}`);
+    if(token)return [{kind:'playerSequence',steps:[{kind:'draw',amount:toCount(playerSequence[1])},token],raw:wholeText}];
+  }
+  const passRoll=wholeText.match(/^roll a d(\d+) and create a number of (.+?) tokens equal to the result\. The player to your (right|left) gains control of this artifact\.?$/i);
+  if(passRoll){
+    const token=parseTokenSpec(`create a ${passRoll[2]} token`);
+    if(token)return [{kind:'rollTokensPass',sides:Number(passRoll[1]),token,direction:passRoll[3].toLowerCase(),raw:wholeText}];
+  }
+  const playerTokens=wholeText.match(/^target (opponent|player) creates (.+?)\.?$/i);
+  if(playerTokens){
+    const token=parseTokenSpec(`create ${playerTokens[2]}`);
+    if(token)return [{kind:'targetPlayerTokens',opponentOnly:playerTokens[1].toLowerCase()==='opponent',token,raw:wholeText}];
+  }
   const destroyUnlessType=wholeText.match(/^destroy target (attacking creature|creature)\. If that creature is an? ([\w-]+), exile it instead\.?$/i);
   if(destroyUnlessType)return [{kind:'destroyOrExileType',target:destroyUnlessType[1].toLowerCase(),exileType:destroyUnlessType[2],raw:wholeText}];
   if(/^gain control of all artifacts that player controls\.?$/i.test(wholeText))return [{kind:'gainDamagedPlayerArtifacts',raw:wholeText}];
@@ -6060,7 +6076,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
   'chooseTypePump',
   'castFromHandFree',
-  'combatRollRestrictions',
+  'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
@@ -7232,6 +7248,8 @@ export const xBoundToTargetMv = (ability) =>
 
 export const decisionServedActivated = (ability) => {
   if (ability?.kind !== 'activated') return false;
+  if (ability.effects?.length===1 && ability.effects[0].kind==='playerSequence') return true;
+  if (soleRollTokensPass(ability)) return true;
   if (playerMillTargetSpec(ability)) return true;
   if (graveyardTargetSpec(ability) || ability.effects?.[0]?.kind==='castLinkedExile') return true;
   if (soleSelfImpulse(ability)?.fromX === false) return true;
@@ -7506,7 +7524,9 @@ export const optionalLootShape = ability => {
   return { audience:'own', draw:1, loot:true };
 };
 
-export const stackedEffectRequired = ability => ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
+
+export const stackedEffectRequired = ability => ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -7676,6 +7696,10 @@ export const needsSequencedTargets = (e) => Array.isArray(e?.targets) && e.targe
  */
 export const sequencedTargetSpecs = (ability) => {
   const effects = ability?.effects || [];
+  if(effects.length===1 && effects[0].kind==='playerSequence') return effects[0].steps.map(step=>({
+    zone:'players',hint:step.kind==='draw'?'player to draw':'another player to create the token',
+    label:step.kind==='draw'?'player to draw':'another player to create the token'
+  }));
   const seq = effects.filter(needsSequencedTargets);
   if (seq.length !== 1) return null;
   if (effects.some(e => TARGETING_KINDS[e.kind] && e.target)) return null;

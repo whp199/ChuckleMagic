@@ -319,6 +319,7 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
       case 'protectedPermanent':
         return event.targetCard?.instanceId === r.sourceInstanceId &&
           protectionBlocksSource(r.protection, event.sourceCard, {
+            staticsMap:state && computeStatics(state),
             onStack: !event.isCombat && /\b(?:instant|sorcery)\b/i.test(event.sourceCard?.typeLine || '')
           });
       case 'toOpponents':

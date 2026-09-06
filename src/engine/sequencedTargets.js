@@ -52,6 +52,7 @@ const isToken = (c) => !!c?.isToken || /^token\b/i.test(String(c?.typeLine || ''
  */
 export const sequencedTargetLegal = (state, spec, id, source, controller, staticsMap = null) => {
   if (!spec || !id) return false;
+  if(spec.zone==='players')return zoneTargetCandidates(state,spec,controller).some(c=>c.instanceId===id);
   const found = findPermanent(state, id);
   if (!found) return false;
   const statics = staticsMap || computeStatics(state);
@@ -68,6 +69,7 @@ export const sequencedTargetLegal = (state, spec, id, source, controller, static
  */
 export const legalSequencedTargets = (state, spec, source, controller, staticsMap = null) => {
   if (!spec) return [];
+  if(spec.zone==='players')return zoneTargetCandidates(state,spec,controller).map(card=>({card,seat:card.instanceId}));
   const statics = staticsMap || computeStatics(state);
   const out = [];
   const walk = spec.ownSideOnly ? [controller]
@@ -135,6 +137,12 @@ export const aiVanillaTarget = (state, seat, spec, source, staticsMap = null) =>
 export const aiSequencedTargets = (state, seat, ability, source, staticsMap = null) => {
   const specs = sequencedTargetSpecs(ability);
   if (!specs || specs.length !== 2) return null;
+  if(specs.every(s=>s.zone==='players')){
+    const eligible=zoneTargetCandidates(state,specs[0],seat).map(c=>c.instanceId);
+    const first=eligible.includes(seat)?seat:eligible[0];
+    const second=eligible.find(id=>id!==first);
+    return first && second && (state[zoneKey(first,'Library')]||[]).length ? [first,second] : null;
+  }
   const statics = staticsMap || computeStatics(state);
   const [giveSpec, takeSpec] = specs;
   const gives = legalSequencedTargets(state, giveSpec, source, seat, statics)
