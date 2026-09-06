@@ -457,6 +457,15 @@ export const loadScenario = async (spec) => {
   for (const side of sides) {
     const key = zoneKey(side, 'Exile');
     for (const [index, entry] of (spec[side]?.exile || []).entries()) {
+      const costLink=entryMods(entry).castCostSource;
+      if(costLink && sides.includes(costLink.seat)){
+        const fieldKey=zoneKey(costLink.seat,'Battlefield'),source=state[fieldKey]?.[costLink.index];
+        if(source && source.name===costLink.name && state[key][index]){
+          const linkId=`${source.instanceId}:scenarioCastExile`;
+          state[fieldKey]=state[fieldKey].map((c,i)=>i===costLink.index?{...c,exileCostLink:linkId}:c);
+          state[key]=state[key].map((c,i)=>i===index?{...c,castCostExile:linkId}:c);
+        }
+      }
       const link = entryMods(entry).imprintSource;
       if (!link || !sides.includes(link.seat)) continue;
       const source = (state[zoneKey(link.seat, 'Battlefield')] || [])[link.index];
@@ -658,6 +667,10 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.imprintedBy) for (const seat of seatsOf(state)) {
       const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
       if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal };
+    }
+    if(card.castCostExile)for(const seat of seatsOf(state)){
+      const index=(state[zoneKey(seat,'Battlefield')]||[]).findIndex(source=>source.exileCostLink===card.castCostExile);
+      if(index>=0)mods.castCostSource={seat,index,name:state[zoneKey(seat,'Battlefield')][index].name};
     }
     const hits=(state.combatPlayerDamageThisTurn||[]).filter(hit=>hit.sourceId===card.instanceId && hit.enteredAt===card.enteredAt);
     if(hits.length)mods.combatDamageToPlayers=hits.map(({defender,amount})=>({defender,amount}));

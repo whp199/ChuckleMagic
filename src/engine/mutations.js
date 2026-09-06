@@ -1000,6 +1000,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // can leak through. "When The One Ring enters, if you cast it" reads it.
   const escapeCounters = ctx.castEntry && card.escaped ? escapeCostOf(card)?.counters || 0 : 0;
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry,
+    ...('exileCostLink' in scrubbed ? {exileCostLink:ctx.castEntry ? scrubbed.exileCostLink : null} : {}),
     ...(/\{X\}/i.test(scrubbed.manaCost||'') ? {entryX:ctx.castEntry ? Math.max(0,Number(card.xValue)||0) : 0} : {}),
     ...(escapeCounters ? { counters: { '+1/+1': escapeCounters } } : {}) };
   // 0.9.2 — THE ONE CHAIN (see `stampEntering` above). Everything from the
@@ -1372,7 +1373,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
             foundCard={...foundCard};delete foundCard.milledTurn;
           }
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;}
           if (foundZone?.endsWith('Graveyard')&&foundCard.graveyardObjectId) {foundCard={...foundCard};delete foundCard.graveyardObjectId;}
           if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = endBestow(foundCard);
           if (foundZone?.endsWith('Exile') && foundCard.reboundId) {
@@ -1459,6 +1460,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             else if (to === 'graveyard') destKey = zoneKey(destController, 'Graveyard');
             else if (to === 'exile') {
               destKey = zoneKey(destController, 'Exile');
+              if(mut.castCostExile)foundCard={...foundCard,castCostExile:mut.castCostExile};
               // 0.7.6 V1 — Laelia watches cards put into exile FROM A LIBRARY
               // OR GRAVEYARD (Osgir's activation, graveyard hate). A permanent
               // exiled off the battlefield is not that event, so the source

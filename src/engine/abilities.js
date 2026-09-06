@@ -24,6 +24,7 @@ import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 import { extortProperty, extortAbility } from './extort';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {imprintCharacteristics} from './imprint';
+import {linkedCastCard} from './linkedCastExile';
 import {printedCommanderPermission} from './commanderPermission';
 import {equippedAbilityCopyCost} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
@@ -5032,8 +5033,12 @@ const classifyClause = (clause, card, index) => {
     };
   }
 
-  const additional = clause.match(ADDITIONAL_COST_RE);
+  const additional = clause.replace(/^[A-Za-z][\w'’-]*(?: [A-Za-z][\w'’-]*)*\s+—\s+(?=as an additional cost)/i,'').match(ADDITIONAL_COST_RE);
   if (additional) {
+    if(/^you may exile a creature card from your graveyard\.?$/i.test(additional[1]))return {
+      ...base,kind:'additionalCost',costs:[{kind:'exile',zone:'graveyard',filter:'creature',count:1,optional:true,linkedToSource:true}],
+      effects:[],timing:null,targetSpec:null,confidence:'exact'
+    };
     const costs = parseCostAtoms(additional[1].trim().replace(/\.$/, ''), card);
     // Only costs the cast flow can actually charge. `discard` has a picker for
     // the player and a heuristic for the AI; `life` needs no choice at all;
@@ -5140,6 +5145,8 @@ const classifyClause = (clause, card, index) => {
     if (selfEntry && namesCard(selfEntry[1],card) && /\{X\}/i.test(card?.manaCost||'')) {
       triggeredEffects = bindCostXTokens(triggeredEffects,'entryX');
     }
+    const linkedPump=/^if a card is exiled with it, it gets \+X\/\+X until end of turn, where X is the power of the exiled card\.?$/i.test(effectText);
+    if(linkedPump)triggeredEffects=[{kind:'linkedExilePump',raw:effectText}];
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
@@ -5152,6 +5159,7 @@ const classifyClause = (clause, card, index) => {
       trigger: split ? split.trigger : triggerText,
       effectText,
       effects: triggeredEffects,
+      ...(linkedPump?{interveningIf:{kind:'linkedCastCard'}}:{}),
       ...(dragonTargeted ? {dragonTargeted:true} : {}),
       ...(/^whenever this creature or another Dragon you control enters$/i.test(split?.trigger || '') ? {entrySelfOrType:'Dragon'} : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
@@ -6116,9 +6124,12 @@ export const castExileCandidates = (card, state, controller) => {
 export const castExileSelection = (card, state, controller, selectedIds = null) => {
   const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'exile');
   const count = atoms.reduce((n, a) => n + (a.count || 0), 0);
+  const min=atoms.reduce((n,a)=>n+(a.optional?0:a.count||0),0);
+  const linked=atoms.some(a=>a.linkedToSource);
   const candidates = castExileCandidates(card, state, controller);
+  if(linked)candidates.sort((a,b)=>effectiveStats(state,b).power-effectiveStats(state,a).power);
   const ids = selectedIds ?? candidates.slice(0, count).map(c => c.instanceId);
-  return { count, ids, ok: ids.length === count && new Set(ids).size === count &&
+  return { count, min, optional:min<count, linked, ids, ok: ids.length>=min && ids.length<=count && new Set(ids).size === ids.length &&
     ids.every(id => candidates.some(c => c.instanceId === id)) };
 };
 
@@ -7593,7 +7604,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -8996,6 +9007,14 @@ export const toMutations = (ability, ctx = {}) => {
           if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount: e.amount });
         }
         break;
+      case 'linkedExilePump': {
+        const live=allOf(state||{},'Battlefield').find(c=>!c.phasedOut && c.instanceId===sourceCard?.instanceId && (c.enteredAt??null)===(sourceCard.enteredAt??null));
+        const exiled=linkedCastCard(state,sourceCard);
+        if(!live||!exiled)break;
+        const x=effectiveStats(state,exiled).power;
+        if(Number.isFinite(x))out.push({type:'GRANT_TEMP',cardIds:[live.instanceId],tempPower:x,tempToughness:x});
+        break;
+      }
       case 'token': {
         // 0.3.4 V3: "Its controller creates …" aims the token at the countered
         // spell's controller, not at whoever cast this one.

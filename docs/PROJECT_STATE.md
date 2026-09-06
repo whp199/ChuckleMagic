@@ -14,10 +14,13 @@ Uchuulon adds 25 behavior tests and three browser checks for type-union power,
 graveyard exile, and self-copy effects. Since the release, Defenders of Humanity
 adds 33 behavior tests and five browser scenarios for independent X values,
 entry triggers, own-turn activation, and the no-creatures restriction.
-Current totals are 6,325 passing tests
-plus one expected failure and 169 completed browser scenarios; the precon audit has 32
+Redemptor Dreadnought adds 28 behavior tests and four browser scenarios for its
+optional cast exile and linked attack bonus, including scenario reload.
+Current totals are 6,353 passing tests
+plus one expected failure and 173 completed browser scenarios; the precon audit has 31
 cards with gaps (Planar Portal 131/141, Draconic Rage 149/156, Forces of the
-Imperium 146/160, Mind Flayarrrs 135/155). The health
+Imperium 147/159, Mind Flayarrrs 135/155). Redemptor's casting cost no longer
+counts as an effect row; its payment has separate behavior tests. The health
 table below records the 0.11.1 checkpoint.
 
 This document is the standing snapshot. It records what the app genuinely does,

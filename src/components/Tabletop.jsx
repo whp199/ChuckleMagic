@@ -5514,6 +5514,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || []);
       const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || []);
+      const exileCostLink=exileChoice.linked && exileChoice.ids.length ? stackItem.instanceId : null;
+      stackItem.card={...stackItem.card};delete stackItem.card.castCostExile;delete stackItem.card.exileCostLink;
+      if(exileCostLink)stackItem.card.exileCostLink=exileCostLink;
       if (!exileChoice.ok) return { ...prev, logHistory: [...prev.logHistory,
         `[Rules] "${card.name}" needs ${exileChoice.count} other graveyard cards exiled as its cost.`] };
       if (!discardChoice.ok) {
@@ -5680,7 +5683,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (discardChoice.count > 0) {
           sacrificeMutations.push({ type: 'DISCARD', controller: 'player', amount: discardChoice.count, cardIds: discardChoice.ids });
         }
-        sacrificeMutations.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' })));
+        sacrificeMutations.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile',...(exileCostLink?{castCostExile:exileCostLink}:{}) })));
         // 0.4.2 Y1b — a sacrificed cost goes through the one applier, never
         // spliced out of the array by hand, so `dies` fires and Blood Artist
         // drains. Collected here and applied after the stack push below: the
@@ -5946,13 +5949,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (addlCosts.length > 0 && !addlChoice) {
       const live = gameStateRef.current || gameState;
       const exile = castExileSelection(card, live, 'player');
-      if (exile.count > 0) {
+      if (exile.count > 0 && (!exile.optional || castExileCandidates(card,live,'player').length>0)) {
         if (!exile.ok) {
           notifyRule(`You can't cast ${card.name} — exile ${exile.count} other cards from your graveyard to pay its cost.`);
           return;
         }
         setCastCostChoice({ mode: 'exile', card, isKicked, explicitTargetId, costs: addlCosts,
-          need: exile.count, candidates: castExileCandidates(card, live, 'player') });
+          need: exile.count, optional:exile.optional, candidates: castExileCandidates(card, live, 'player') });
         return;
       }
       const discardNeed = addlCosts
@@ -11868,6 +11871,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           confirmLabel="Pay Cost"
           secondaryLabel="Cancel Cast"
           onSecondary={() => setCastCostChoice(null)}
+          skipLabel={castCostChoice.optional ? 'Cast without exiling' : null}
+          onSkip={castCostChoice.optional ? ()=>handleCompleteCastCost({selectedInstanceIds:[]}) : null}
           onComplete={handleCompleteCastCost}
         />
       )}

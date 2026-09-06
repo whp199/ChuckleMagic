@@ -281,6 +281,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const addlCosts = additionalCastCosts(card, updated, 'ai');
         const discardChoice = castDiscardSelection(card, updated, 'ai', action.discardIds);
         const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds);
+        const exileCostLink=exileChoice.linked && exileChoice.ids.length ? generateInstanceId('cast_exile') : null;
         if (!exileChoice.ok) {
           logs.push(`[Validator] Blocked AI casting "${card.name}": exile ${exileChoice.count} other cards from its graveyard as a cost.`);
           break;
@@ -480,7 +481,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (discardChoice.count > 0) {
             pendingDiscards.push({ type: 'DISCARD', controller: 'ai', amount: discardChoice.count, cardIds: discardChoice.ids });
           }
-          pendingDiscards.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' })));
+          pendingDiscards.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile',...(exileCostLink?{castCostExile:exileCostLink}:{}) })));
         }
 
         // 0.5.2 — a validated modal cast carries chosenModes + targetCardIds
@@ -507,6 +508,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // (resolution reads `card.xValue`), and the exile permission is
         // SPENT by this cast, so it does not travel on to the graveyard.
         const castCard = { ...card, ...(xValue > 0 || /\{X\}/i.test(card.manaCost || '') ? { xValue } : {}), ...(squadCount > 0 ? { squadCount } : {}), ...(timesKicked > 0 ? { timesKicked } : {}) };
+        delete castCard.castCostExile;
+        delete castCard.exileCostLink;
+        if(exileCostLink)castCard.exileCostLink=exileCostLink;
         delete castCard.castPermission;
         delete castCard.linkedExile;
         if (graveOption?.keyword === 'escape') castCard.escaped = true;

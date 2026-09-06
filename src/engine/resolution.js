@@ -1631,6 +1631,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     };
   };
   if (!item.countered && card?.isTrigger && card.ability?.interveningIf && !interveningConditionHolds(card.ability, {
+    sourceCard:card.originalCard,
     state, controller, subjectController: item.triggerContext?.subjectController
   })) return declineWith(`[Trigger] "${card.originalCard?.name || card.name}": its condition is no longer true — nothing happens.`);
 

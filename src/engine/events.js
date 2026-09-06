@@ -99,6 +99,12 @@ const hasSelfTrigger = (card, verb) => {
   return self.test(text);
 };
 const hasSelfEtbTrigger = (card) => hasSelfTrigger(card, 'enters');
+const selfConditionsAllow = (state,card,event) => {
+  const relevant=compileAbilities(card).filter(a=>a.kind==='triggered' && triggerEventsOf(a.trigger).includes(event.type));
+  return !relevant.length || relevant.some(a=>!a.interveningIf) || matchTriggeredAbilities(card,event.type,{
+    state,controller:event.controller,subjectController:event.controller,subject:event.subject,...event.payload
+  }).length>0;
+};
 
 // ---- Observer detection for 'observed' events (dies / cast / attack) ----
 // Loose by design: tier 2 hands the oracle text to the LLM enactor, which
@@ -1654,7 +1660,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
           updated = applyTriggerTimes(updated, subject, controller, mutations, ctx, event);
           fired.push(subject.name);
         }
-      } else if (entry.selfMatches && entry.selfMatches(subject, event, updated) &&
+      } else if (entry.selfMatches && entry.selfMatches(subject, event, updated) && selfConditionsAllow(updated,subject,event) &&
         // 0.7.6 V4 — …unless being a TOKEN silences every ability it would
         // have had for this event. An empty mutation list means "stack it for
         // the enactor", and a Gruff Triplets token must not hand an LLM its
