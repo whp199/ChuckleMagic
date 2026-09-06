@@ -86,7 +86,7 @@ describe('0.6.3 H7 — "any target" is refused, not guessed', () => {
     // permanent and no face — a spec that cannot express the card. True for
     // every damage atom since H7a, not just this one.
     const ability = compileAbilities(HELLKITE).find(a => a.kind === 'activated');
-    expect(triggerTargetSpec(ability)).toBeNull();
+    expect(triggerTargetSpec(ability)).toMatchObject({zone:'damageTargets',hint:'any target'});
   });
 });
 

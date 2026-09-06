@@ -7,8 +7,8 @@ commit, push, tag, and release at a suitable tested milestone. Work remains
 in progress; do not describe these decks as fully supported. The current
 audit reports 39 cards with classified gaps, and legacy classifications still
 need behavioral scrutiny. See [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for the
-implemented mechanics and 136 completed browser scenarios. The latest suite
-passes 6,070 tests plus one existing expected failure. Mana Drain now counters
+implemented mechanics and 139 completed browser scenarios. The latest suite
+passes 6,091 tests plus one existing expected failure. Mana Drain now counters
 immediately and grants delayed mana, and shared ward, target events, choices,
 mana restrictions, copying, graveyard effects, and combat have expanded since
 the original incident. [COMMANDER_SUPPORT.md](COMMANDER_SUPPORT.md) retains
@@ -41,6 +41,11 @@ creates the caster's copy followed by the chosen opponent's copy; both players
 choose targets. Five human browser scenarios cover these additions. Lorehold's
 text audit is 150/150, but its legacy behavior still needs review before full
 deck support can be claimed. The other four decks retain classified gaps.
+Bosh now announces its damage target before costs and priority, including
+Bracers retargeting and cancellation in the browser. Supported activated damage
+uses the damage-target picker; response detection now handles player and
+graveyard targets too. Fizzled abilities no longer append a contradictory
+successful-resolution log. Battles remain outside the damage-target support.
 A full four-seat practice pod passed in 61 seconds with no stalls or validator
 refusals. Public corpus reports were refreshed: top 1000 has 766/1000 cards
 and 1374/1780 rows classified as served; these are not full-card guarantees.

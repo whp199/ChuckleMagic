@@ -223,6 +223,11 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
       .sort((a,b)=>state[a.instanceId+'Library'].length-state[b.instanceId+'Library'].length)[0];
     return pick?{targetCardId:pick.instanceId}:null;
   }
+  if(zoneSpec?.zone==='damageTargets'){
+    const candidates=zoneTargetCandidates(state,{...zoneSpec,sourceCard:source},seat);
+    const pick=candidates.find(c=>c.isPlayerTarget&&c.instanceId!==seat)||candidates.find(c=>c.owner!==seat)||candidates[0];
+    return pick?{targetCardId:pick.instanceId}:null;
+  }
   if(zoneSpec?.zone==='graveyard'){const pick=zoneTargetCandidates(state,zoneSpec,seat).sort((a,b)=>(b.cmc||0)-(a.cmc||0))[0];return pick?{targetCardId:pick.instanceId}:null;}
   const spec = triggerTargetSpec(ability);
   if (!spec) return {};

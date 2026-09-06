@@ -715,6 +715,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         new Set(action.targetCardIds).size!==action.targetCardIds.length ||
         !action.targetCardIds.every((id,i)=>sequencedTargetLegal(updated,seqSpecs[i],id,source,'ai'))))break;
       const optionalSpec=triggerTargetSpec(ability);
+      if(optionalSpec?.zone==='damageTargets'&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
       if (optionalSpec?.min===0 && action.targetCardId &&
           !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;
       if (!sandboxMode && !validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
@@ -836,6 +837,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // for whichever side activated it, or the rule binds one side only.
           costPaid: abilityPaid.paid,
           targetCardId: action.targetCardId || null,
+          ...(optionalSpec?.zone==='damageTargets'?{announcedDamageTarget:true}:{}),
           // 0.8.5 S19 — every target of a sequenced session (Oko's −5), in
           // spec order, as the validator accepted them.
           ...(Array.isArray(action.targetCardIds) && action.targetCardIds.length > 0

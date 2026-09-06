@@ -453,6 +453,14 @@ contains 353 unique cards and does not depend on a private deck or live API.
   destruction. Copies disappear on leaving the stack. The copy choices follow
   the [official Commander 2021 release notes](https://magic.wizards.com/en/news/feature/strixhaven-school-mages-and-commander-2021-edition-release-notes-2021-04-16).
 
+- Bosh and other supported single-target activated damage abilities now
+  announce their player, creature, or planeswalker target before costs are
+  paid. Resolution rechecks that target, reads Bosh's sacrificed mana value,
+  and preserves the chosen target in Bracers copies. Ward can counter the
+  activation without refunding the sacrifice. Priority checks now recognize
+  damage, player, and graveyard target zones; declined abilities no longer
+  append a misleading successful-resolution log message.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -469,10 +477,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 136 completed browser scenarios, including extort, regeneration,
+There are 139 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,070
+The latest completed full suite passed 6,091
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -493,6 +501,8 @@ The daretti driver adds four loyalty, resolution-choice, emblem, and delayed
 return scenarios, including a save/reload before the next end step.
 The copy-triggers driver adds five Bracers payment/decline, Feldon retarget,
 and Excavation Technique demonstrate/decline scenarios using human controls.
+The bosh driver adds target cancellation, announced player damage, and a
+Bracers copy with a different player target.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 61 seconds, with zero stalls and zero validator refusals.
 The current audit reports 39 cards with classified gaps: Planar Portal

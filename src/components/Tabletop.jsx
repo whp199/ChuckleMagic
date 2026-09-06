@@ -6471,6 +6471,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     const abilitySpec = triggerTargetSpec(ability);
+    if(abilitySpec?.zone==='damageTargets'&&!targetCardId){
+      const spec={...abilitySpec,sourceCard:card};
+      if(!zoneTargetCandidates(state,spec,'player').length){notifyRule('There is no legal damage target.');return;}
+      setZoneTargetChoice({card,ability,spec,payment,cost,chosen,xValue});return;
+    }
     if (abilitySpec?.min===0 && !targetCardId) {
       setZoneTargetChoice({card,ability,spec:{...abilitySpec,sourceCard:card},payment,cost,chosen,xValue});return;
     }
@@ -6599,6 +6604,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule('Choose two different legal player targets.');return;
     }
     const optionalSpec=triggerTargetSpec(ability);
+    if(optionalSpec?.zone==='damageTargets'&&!zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)){
+      notifyRule('Choose a legal damage target.');return;
+    }
     if (optionalSpec?.min===0 && targetCardId && !zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)) {
       notifyRule('The selected creature is no longer a legal target.');return;
     }
@@ -6695,6 +6703,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
         // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.
         targetCardId,
+        ...(optionalSpec?.zone==='damageTargets'?{announcedDamageTarget:true}:{}),
         // 0.8.5 S19 — every target of a sequenced session, in spec order.
         ...(Array.isArray(targetCardIds) && targetCardIds.length > 0 ? { targetCardIds } : {}),
         // 0.8.4 S16 — the X charged, where the activation recorded one (The

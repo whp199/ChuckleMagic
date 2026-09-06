@@ -1624,7 +1624,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const popped = popStack(state);
     return {
       handled: true,
-      state: applyMutations({ ...popped, logHistory: [...popped.logHistory, line] }, [], controller, { ...ctx, resolvingCard: card })
+      state: applyMutations({ ...popped, logHistory: [...popped.logHistory, line] }, [], controller, { ...ctx, resolvingCard: isRealCard ? card : null })
     };
   };
   if (!item.countered && card?.isTrigger && card.ability?.interveningIf && !interveningConditionHolds(card.ability, {
@@ -1674,6 +1674,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:seatIsAi(state,controller)?allocateMana(next,automaticManaAllocation(next,controller,amount),rawCtx):next};
   }
   const zoneAbility = card.ability || compiledSpellEffects(card)[0];
+  if(card.isAbility&&item.announcedDamageTarget){
+    const live=findPermanent(state,card.originalCard?.instanceId);
+    const sameObject=live&&live.card.enteredAt===card.originalCard?.enteredAt;
+    const source=sameObject?live.card:card.originalCard,sourceSide=sameObject?live.seat:controller;
+    const spec=triggerTargetSpec(zoneAbility,source);
+    if(!zoneTargetLegal(state,spec,controller,item.targetCardId))return declineWith(`"${card.name}" has no legal damage target and does not resolve.`);
+    const amount=anyTargetDamageAmount(soleAnyTargetDamage(zoneAbility),state,controller,item);
+    if(amount===null)return {handled:false};
+    const hit=findPermanent(state,item.targetCardId);
+    const damage=hit?{type:'DAMAGE_CREATURE',cardId:item.targetCardId,amount,sourceCard:source,sourceSide}:
+      {type:'CHANGE_LIFE',target:item.targetCardId,amount:-amount,isDamage:true,sourceCard:source,sourceSide};
+    return {handled:true,state:applyMutations(popStack(state),amount>0?[damage]:[],controller,ctx)};
+  }
   const entryDamage = entryDamageTargetSpec(zoneAbility,item.triggerContext?.sourceLastKnown||card.originalCard);
   if (card.isTrigger && entryDamage) {
     if (!zoneTargetLegal(state,entryDamage,controller,item.targetCardId)) return declineWith(`"${card.name}" has no legal target and does not resolve.`);

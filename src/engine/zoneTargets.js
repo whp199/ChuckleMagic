@@ -5,7 +5,7 @@ import { computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
-import { triggerTargetSpec } from './abilities';
+import { triggerTargetSpec,soleAnyTargetDamage } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 
@@ -40,6 +40,10 @@ export const entryDamageTargetSpec = (ability, sourceCard = null) => ability?.en
   ability.effects?.length === 1 && ability.effects[0].kind === 'damage' && ability.effects[0].target === 'any target'
   ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false} : null;
 
+export const activatedDamageTargetSpec = (ability,sourceCard=null) =>
+  ['activated','loyalty'].includes(ability?.kind)&&soleAnyTargetDamage(ability)
+    ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false}:null;
+
 export const graveyardSpellShape = ability => {
   const effects = ability?.effects || [];
   return effects.length === 1 && effects[0].kind === 'graveyardSpell' ? effects[0] : null;
@@ -63,6 +67,7 @@ export const graveyardTargetSpec = ability => {
 };
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  activatedDamageTargetSpec(ability,sourceCard) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
       creatureTypeNames(card,statics).includes(linkedControlShape(ability).creatureType)}:null) ||

@@ -23,6 +23,7 @@ import { validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
+import {zoneTargetCandidates} from './zoneTargets';
 import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated } from './seats';
 
 /**
@@ -371,7 +372,9 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       // dead-ended on H6's refusal. An UNREADABLE spec is not evidence of "no
       // target" — only a spec we can read may narrow.
       const abilitySpec = triggerTargetSpec(ability);
-      if (abilitySpec && abilitySpec.zone !== 'stack') {
+      const zoneTarget=['damageTargets','players','graveyard'].includes(abilitySpec?.zone);
+      if(zoneTarget && abilitySpec.min!==0 && !zoneTargetCandidates(state,{...abilitySpec,sourceCard:card},side).length)continue;
+      if (abilitySpec && !zoneTarget && abilitySpec.zone !== 'stack') {
         const { legalIds } = legalTargets({
           spec: abilitySpec, source: card, sourceController: side,
           fields: fieldsOf(state),

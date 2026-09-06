@@ -592,7 +592,7 @@ export const validateAiAction = (state, action) => {
 
       const abilitySpec = triggerTargetSpec(ability);
       if (abilitySpec?.min===0 && !action.targetCardId) return {ok:true,action:{...action,abilityId:ability.id}};
-      if (abilitySpec?.zone==='graveyard'||abilitySpec?.zone==='players') return zoneTargetLegal(state,abilitySpec,'ai',action.targetCardId)
+      if (['graveyard','players','damageTargets'].includes(abilitySpec?.zone)) return zoneTargetLegal(state,{...abilitySpec,sourceCard:found.card},'ai',action.targetCardId)
         ? {ok:true,action:{...action,abilityId:ability.id}} : {ok:false,action,reason:'Choose a legal target in the required zone.'};
       if (abilitySpec) {
         const tid = action.targetCardId || null;

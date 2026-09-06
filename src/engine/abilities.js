@@ -1,4 +1,4 @@
-import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec } from './zoneTargets';
+import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec } from './zoneTargets';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
@@ -7689,6 +7689,7 @@ export const hasTargetedEffect = (ability) => !!entryDamageTargetSpec(ability) |
  * carries "up to one" / "you may": declining is a real answer.
  */
 export const triggerTargetSpec = (ability, source = null) => {
+  const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
   const playerPump=playerBoardPumpSpec(ability);if(playerPump)return playerPump;
   const entryDamage=entryDamageTargetSpec(ability,source);if(entryDamage)return entryDamage;
   const sacrificeDamage=sacrificeOrDamageTargetSpec(ability);if(sacrificeDamage)return sacrificeDamage;
