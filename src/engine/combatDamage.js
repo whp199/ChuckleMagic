@@ -13,7 +13,9 @@ import { finishBlockDeclarations } from './combatDeclarations';
 
 export const applyCombatDamageBatch = (batch, ctx = {}) => {
   const { tokensData } = ctx;
-  let next = emitDamageEvents(batch.state, batch.damageHits, { tokensData });
+  const recorded={...batch.state,combatPlayerDamageThisTurn:[...(batch.state.combatPlayerDamageThisTurn||[]),
+    ...batch.playerDamageByAttacker.filter(hit=>hit.amount>0).map(({attacker,defenderSeat,amount})=>({sourceId:attacker.instanceId,enteredAt:attacker.enteredAt,defender:defenderSeat,amount}))]};
+  let next = emitDamageEvents(recorded, batch.damageHits, { tokensData });
   // All damage in this step happens together, causing one life-loss event
   // for each player. Separate first-strike and regular steps stay separate.
   const losses = new Map();

@@ -163,6 +163,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.blocking) card.blocking = mods.blocking;
   if (Number(mods.damageMarked) > 0) card.damageMarked = Number(mods.damageMarked);
   if (mods.damageDeathtouch) card.damageDeathtouch = true;
+  if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
+  if (mods.combatDamageToPlayers?.length) card.scenarioCombatDamage=mods.combatDamageToPlayers;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
   // the card, so a scenario has to be able to state it. The loader mints
   // straight onto the battlefield and never goes through enterBattlefield, so
@@ -549,6 +551,13 @@ export const loadScenario = async (spec) => {
     });
   });
 
+  const damageRecords=allOf(state,'Battlefield').flatMap(card=>(card.scenarioCombatDamage||[]).map(hit=>({
+    sourceId:card.instanceId,enteredAt:card.enteredAt,defender:hit.defender,amount:hit.amount
+  })));
+  if(damageRecords.length)state.combatPlayerDamageThisTurn=damageRecords;
+  sides.forEach(side=>{state[zoneKey(side,'Battlefield')]=state[zoneKey(side,'Battlefield')].map(card=>{
+    if(!card.scenarioCombatDamage)return card;const next={...card};delete next.scenarioCombatDamage;return next;
+  });});
   return { state, warnings };
 };
 
@@ -580,6 +589,9 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.summoningSickness) mods.summoningSickness = true;
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
+    if (card.activationLimits) mods.activationLimits={...card.activationLimits};
+    const hits=(state.combatPlayerDamageThisTurn||[]).filter(hit=>hit.sourceId===card.instanceId && hit.enteredAt===card.enteredAt);
+    if(hits.length)mods.combatDamageToPlayers=hits.map(({defender,amount})=>({defender,amount}));
     // 0.5.1 — the round trip must keep an as-enters choice (CR 614.12), or
     // capturing a correctly-stamped Cavern and reloading it reproduces the
     // unstamped board state without any author error.

@@ -402,6 +402,20 @@ contains 353 unique cards and does not depend on a private deck or live API.
   be cancelled without payment. Protection from creature types, including
   Robots and changelings, now applies to targeting, damage, and blocking.
 
+- Audacious Reshapers pays its tap and artifact-sacrifice costs before
+  revealing through the first artifact, putting it onto the battlefield,
+  bottoming the other revealed cards randomly, and dealing self-damage for
+  the reveal count. A revealed Cursed Mirror offers its copy choice before
+  entry and damage; the pending choice survives JSON and seat changes.
+  Clone candidates now exclude phased-out permanents and use current types.
+- Steel Hellkite records the players it actually dealt combat damage to,
+  including separate first-strike steps and additional combats. Its X ability
+  destroys matching nonlands those players currently control, respects
+  indestructible, and cannot be activated again that turn even after being
+  countered or changing controllers. Scenario save/reload remaps the combat
+  history to the newly created card IDs and keeps the spent activation.
+  Human and AI activation paths now carry a chosen, paid X value.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -418,10 +432,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 118 completed browser scenarios, including extort, regeneration,
+There are 123 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 5,920
+The latest completed full suite passed 5,956
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -434,8 +448,10 @@ The reconstruct driver verifies five targets, zero targets, and cancellation.
 The tyrant-paragon and key-city drivers add eight combat, upkeep, target,
 discard, and payment scenarios. The purse-horror and datasmith drivers add
 six multiplayer recipient, token, and target-cancellation scenarios.
-The current audit reports 46 cards with classified gaps: Planar Portal
-128/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 143/152,
+The reshapers and steel-hellkite drivers add five reveal, copy-choice,
+X-payment, and scenario-reload checks.
+The current audit reports 44 cards with classified gaps: Planar Portal
+128/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 145/152,
 Mind Flayarrrs 132/155, and Forces of the Imperium 143/160.
 
 ## Remaining work

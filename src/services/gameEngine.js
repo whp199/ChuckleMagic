@@ -602,6 +602,7 @@ export const progressPhase = (state) => {
     // whole restriction, and a tracker that leaks would open Spinerock Knoll on
     // a turn nobody was hit.
     updatedState.damageToPlayersThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
+    updatedState.combatPlayerDamageThisTurn=[];
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;

@@ -17,7 +17,7 @@ import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
 import { zoneKey, asSeat, labelFor } from './seats';
-import { normalizeStep, labelOf } from './phases';
+import { normalizeStep, labelOf,turnOrdinal } from './phases';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -335,6 +335,8 @@ export const activationConditionHolds = (condition, state, side) => {
 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
+  if(ability.activationLimit && source?.activationLimits?.[ability.id.split('#').at(-1)]===turnOrdinal(state))
+    return {ok:false,reason:`"${source.name}": activate this ability only once each turn.`};
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
   if (state.pendingResolutionCast && ability.kind === 'activated') {
     return { ok: false, reason: 'Finish resolving the current spell or ability before activating this ability.' };
@@ -701,5 +703,8 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
     }
   });
 
+  if(ability.activationLimit)next[fKey]=(next[fKey]||[]).map(c=>c.instanceId===source.instanceId?{
+    ...c,activationLimits:{...c.activationLimits,[ability.id.split('#').at(-1)]:turnOrdinal(state)}
+  }:c);
   return { state: next, logs, mutations, paid };
 };

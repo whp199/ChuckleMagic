@@ -495,6 +495,7 @@ export const validateAiAction = (state, action) => {
     }
 
     case 'ACTIVATE_ABILITY': {
+      if(action.xValue!=null && (!Number.isSafeInteger(action.xValue)||action.xValue<0))return {ok:false,action,reason:'ACTIVATE_ABILITY: X must be a nonnegative integer.'};
       const found = activationSource(state, 'ai', action.cardId);
       if (!found || found.side !== 'ai') {
         return { ok: false, reason: `ACTIVATE_ABILITY: card ${action.cardId} is not on the AI battlefield or in its graveyard.`, action };

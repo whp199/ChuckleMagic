@@ -29,6 +29,7 @@ import { legalPlayerTargets } from '../engine/playerProtection';
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
 import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTargets';
+import {damagedPlayerWipeTargets} from '../engine/combatHistory';
 // 3E landed `aimSeats` (plan Appendix C; §0.4 M17): the seat form of
 // `aimFieldKeys` — opponents in cyclic turn order after the controller, an
 // eliminated seat absent, a printed restriction outranking the polarity. 3C
@@ -163,7 +164,8 @@ const heldForResponse = (card) => {
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);
 
 const abilityValue = (ability) => {
-  if(ability.effects?.length===1 && ['rollTokensPass','playerSequence'].includes(ability.effects[0].kind))return 3;
+  if(ability.effects?.length===1 && ['rollTokensPass','playerSequence','revealEntrySelfDamage'].includes(ability.effects[0].kind))return 3;
+  if(ability.effects?.length===1 && ability.effects[0].kind==='damagedPlayerWipe')return 5;
   if (ability.effects?.length===1 && ability.effects[0].kind==='targetGrant' && ability.effects[0].targetMin===0) return 2;
   if (ability.keyword === 'equip') return 3;
   // 0.7.0 P7 — crew. Modest: worth doing when nothing better is available, and
@@ -221,9 +223,19 @@ const pickAbility = (gameState, battlefield, availableSources) => {
         if (getStats(card).power <= given) return;
       }
       const cost = manaCostOf(ability);
+      let xValue=0;
+      if(ability.effects?.[0]?.kind==='damagedPlayerWipe'){
+        const candidates=damagedPlayerWipeTargets(gameState,card,null);
+        const values=[...new Set(candidates.map(c=>Math.max(0,Number(c.cmc)||0)))].map(x=>({x,score:candidates.filter(c=>(Number(c.cmc)||0)===x)
+          .reduce((n,c)=>n+(seatOfPermanent(gameState,c.instanceId)==='ai'?-1:1)*(1+(Number(c.cmc)||0)),0)}))
+          .filter(({x,score})=>score>0&&solveManaPayment(cost,gameState.aiManaPool,manaSourcesFor(availableSources,ability,card),x,{battlefield,staticsMap:computeStatics(gameState)}).ok)
+          .sort((a,b)=>b.score-a.score);
+        if(!values.length)return;
+        xValue=values[0].x;
+      }
       if (cost) {
         const payment = solveManaPayment(cost, gameState.aiManaPool,
-          manaSourcesFor(availableSources, ability, card), 0, {
+          manaSourcesFor(availableSources, ability, card), xValue, {
             battlefield,
             commanderIdentity: gameState.aiCommandZone?.commander?.colorIdentity,
             staticsMap: computeStatics(gameState)
@@ -253,7 +265,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       // no pick order moves.
       const aim = aimed ? policy : aiSingleTargetFor(gameState, 'ai', ability, card);
       if (aim === null) return;
-      options.push({ card, ability, value: value + aimed, aim });
+      options.push({ card, ability, value: value + aimed, aim:{...aim,...(cost?.x?{xValue}:{})} });
     });
   });
   options.sort((a, b) => b.value - a.value);

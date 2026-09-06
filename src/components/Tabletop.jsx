@@ -6193,7 +6193,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // `ability` on the request means the mana is paying an activation cost.
     if (ability) {
       // Resume the cost-choice walk with the mana already settled.
-      beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0, paymentSolution);
+      beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0, {...paymentSolution,xValue});
       return;
     }
     // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X is known
@@ -6324,6 +6324,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const beginAbilityActivation = (card, ability, chosen = {}, needIndex = 0, manualPayment = null, targetCardId = null) => {
     setAbilityPicker(null);
     const state = gameStateRef.current || gameState;
+    if(ability.activationLimit){const check=validateCosts(ability,card,state,'player');if(!check.ok){notifyRule(check.reason);return;}}
 
     // 0.7.20 ZC / CR 508.1 — crew, animate, pump: none of it in the declare
     // attackers step before the declaration. The beginning of combat step is
@@ -6377,7 +6378,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // X nobody chose.
     const xFromTarget = !!cost?.x && xBoundToTargetMv(ability);
     const xFromExile = !!cost?.x && hasExileBoundX(ability);
-    let xValue = xFromExile ? exileCostX(state, ability, card, 'player', chosen) : null;
+    let xValue = xFromExile ? exileCostX(state, ability, card, 'player', chosen) : cost?.x>0 ? manualPayment?.xValue??null : null;
+    if(cost?.x>0 && !xFromTarget && !xFromExile && xValue===null){
+      setManaPayment({card,cost,ability,chosen,needIndex});return;
+    }
     if (xFromTarget) {
       if (!targetCardId) {
         const spec = triggerTargetSpec(ability);
@@ -6461,7 +6465,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         notifyRule(`"${card.name}": there is no legal target for that ability — it needs ${short.label}.`);
         return;
       }
-      setTargeting({ card, ability, abilityActivation: { payment, cost, chosen }, spec: seqSpecs[0], seq: { specs: seqSpecs, collected: [] } });
+      setTargeting({ card, ability, abilityActivation: { payment, cost, chosen, xValue }, spec: seqSpecs[0], seq: { specs: seqSpecs, collected: [] } });
       toast(`${card.name}: choose a target — ${seqSpecs[0].label} (1/${seqSpecs.length}).`, 'info');
       return;
     }
@@ -6481,7 +6485,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }
       } else {
         if(abilitySpec.zone==='graveyard'||abilitySpec.zone==='players'){setZoneTargetChoice({card,ability,spec:abilitySpec,payment,cost,chosen,xValue});return;}
-        setTargeting({ card, ability, abilityActivation: { payment, cost, chosen }, spec: abilitySpec });
+        setTargeting({ card, ability, abilityActivation: { payment, cost, chosen, xValue }, spec: abilitySpec });
         toast(`${card.name}: choose a target — ${abilitySpec.hint}.`, 'info');
         return;
       }
@@ -11919,7 +11923,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           card={manaPayment.card}
           baseCost={manaPayment.cost}
           pool={playerManaPool}
-          sources={playerBattlefield}
+          sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
           solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}

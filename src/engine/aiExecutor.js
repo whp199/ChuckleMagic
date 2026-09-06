@@ -745,7 +745,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // Gardens) is charged from the named target, the same way the player's
       // activation charges it; the number rides the stack item as `xValue`.
       // An unbound {X} keeps the standing X = 0.
-      let abilityX = 0;
+      let abilityX = abilityCost?.x>0 ? action.xValue??0 : 0;
+      if(!Number.isSafeInteger(abilityX)||abilityX<0)break;
       if (abilityCost?.x > 0 && hasExileBoundX(ability)) {
         abilityX = exileCostX(updated, ability, source, 'ai', abilityChoices);
         if (abilityX === null) break;

@@ -862,6 +862,9 @@ const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
 const EXCHANGE_FILTER_RE = /^(?:artifact or creature|creature or artifact|creature|artifact|permanent|nonland permanent)(?: you control| an opponent controls| you don't control)?(?: with power \d+ or (?:less|greater))?$/i;
 
 const EFFECT_TEMPLATES = [
+  {re:/^destroy each nonland permanent with mana value x whose controller was dealt combat damage by this creature this turn\.?$/i,
+    build:()=>({kind:'damagedPlayerWipe'})},
+  {re:/^activate only once each turn\.?$/i,build:()=>({kind:'activationLimit',limit:1})},
   { re: /^(exile|destroy) up to (one|two|three|four|\d+) target artifacts and\/or enchantments\.?$/i,
     build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:['artifact','enchantment'],min:0,max:toCount(m[2])}) },
   { re: /^creatures target player controls get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
@@ -2951,8 +2954,8 @@ const EFFECT_TEMPLATES = [
   // activated branch hoists it onto ability.timing and drops the atom (the
   // kickedInstead folding precedent). Enforcement already exists on both
   // sides (Tabletop's sorcery-speed gate, priority.js's canRespond skip).
-  // "Activate only once each turn" stays unparsed on purpose — nothing
-  // enforces it yet, and a claimed restriction nobody enforces is a cheat.
+  // Per-turn activation limits are likewise hoisted and checked by
+  // validateCosts before payment, including after a control change.
   {
     re: /^activate only as a sorcery\.?$/i,
     build: () => ({ kind: 'activationTiming', timing: 'sorcery' })
@@ -4409,6 +4412,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const revealEntry=wholeText.match(/^reveal cards from the top of your library until you reveal an? (artifact|creature|enchantment|land|planeswalker) card\. Put that card onto the battlefield and the rest on the bottom of your library in a random order\. This (?:creature|artifact|permanent) deals damage to you equal to the number of cards revealed this way\.?$/i);
+  if(revealEntry)return [{kind:'revealEntrySelfDamage',cardType:revealEntry[1].toLowerCase(),raw:wholeText}];
   const playerSequence=wholeText.match(/^target player draws (a|one|two|three|\d+) cards?\. Another target player creates (.+?)\.?$/i);
   if(playerSequence){
     const token=parseTokenSpec(`create ${playerSequence[2]}`);
@@ -5378,6 +5383,8 @@ const classifyClause = (clause, card, index) => {
     if (costs) {
       const effectText = clause.slice(colon + 1).trim();
       let effects = parseEffectAtoms(effectText);
+      const activationLimit=effects.find(e=>e.kind==='activationLimit');
+      if(activationLimit)effects=effects.filter(e=>e.kind!=='activationLimit');
       // 0.7.19 — "Activate only as a sorcery" is a fact about the ABILITY,
       // not an effect: hoisted onto `timing` and dropped from the list (the
       // kickedInstead folding precedent), so the readable effects beside it
@@ -5400,6 +5407,7 @@ const classifyClause = (clause, card, index) => {
       return {
         ...base,
         kind: mana ? 'mana' : 'activated',
+        ...(activationLimit?{activationLimit:activationLimit.limit}:{}),
         costs,
         effects,
         ...(isGraveyardReturnAbility({ effects }) ? { activationZone: 'graveyard' } : {}),
@@ -6076,7 +6084,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
   'chooseTypePump',
   'castFromHandFree',
-  'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence',
+  'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
@@ -7248,7 +7256,7 @@ export const xBoundToTargetMv = (ability) =>
 
 export const decisionServedActivated = (ability) => {
   if (ability?.kind !== 'activated') return false;
-  if (ability.effects?.length===1 && ability.effects[0].kind==='playerSequence') return true;
+  if (ability.effects?.length===1 && ['playerSequence','revealEntrySelfDamage','damagedPlayerWipe'].includes(ability.effects[0].kind)) return true;
   if (soleRollTokensPass(ability)) return true;
   if (playerMillTargetSpec(ability)) return true;
   if (graveyardTargetSpec(ability) || ability.effects?.[0]?.kind==='castLinkedExile') return true;

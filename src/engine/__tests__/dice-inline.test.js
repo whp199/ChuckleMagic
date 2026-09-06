@@ -315,15 +315,14 @@ describe('0.7.19 dice — what must STAY refused', () => {
     expect(toMutations(ability,{controller:'player',sourceCard:c})).toEqual([]);
   });
 
-  it('Audacious Reshapers — shares the route sentence and not the hunt', () => {
+  it('Audacious Reshapers — the complete reveal and damage sequence uses a resolution branch', () => {
     const c = card('Audacious Reshapers', 'Creature — Human Artificer', { rulesText: AUDACIOUS_RESHAPERS });
     const ability = compileAbilities(c)[0];
-    // The shared sentence is now an ATOM rather than unparsed text — a
-    // reclassification, not a claim. The ability still refuses whole.
+    // The generic emitter cannot reveal, enter, or damage in isolation.
     expect(ability.effects.map(e => e.kind))
-      .toEqual(['unparsed', 'huntedToBattlefieldRestBottom', 'unparsed']);
+      .toEqual(['revealEntrySelfDamage']);
     expect(soleInlineDiceShape(ability)).toBeNull();
-    expect(decisionServedActivated(ability)).toBe(false);
+    expect(decisionServedActivated(ability)).toBe(true);
     expect(toMutations(ability, { controller: 'player', sourceCard: c, state: baseState() })).toEqual([]);
   });
 

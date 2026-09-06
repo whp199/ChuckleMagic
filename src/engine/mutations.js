@@ -462,6 +462,7 @@ const freshOnEntry = (card) => {
     // 0.7.20 ZE — "triggers only once each turn" is a fact about THIS object;
     // a blinked Morbid Opportunist is a new one and may trigger again.
     'oncePerTurnFired',
+    'activationLimits',
     // 0.7.23 ZO — Esix's "first time each turn" is this object's.
     'esixUsedTurn',
     // 0.7.19 — `timesKicked` is CONSUMED by this entry and must not outlive
@@ -506,10 +507,11 @@ const freshOnEntry = (card) => {
  * Both battlefields unless the card says "you control"; never itself.
  */
 export const cloneCandidates = (state, card, controller, shape) => {
+  const statics=computeStatics(state);
   const own = state?.[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
   const pool = shape.scope === 'own' ? own : allOf(state, 'Battlefield');
   const typeOk = (c) => {
-    const tl = String(c.typeLine || '').toLowerCase();
+    const tl = effectiveTypeLine(c,statics).toLowerCase();
     if (shape.filter.includes('artifact or creature')) return /\bartifact\b|\bcreature\b/.test(tl);
     if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b/.test(tl);
     if (/^artifact$/.test(shape.filter)) return /\bartifact\b/.test(tl);
@@ -517,8 +519,8 @@ export const cloneCandidates = (state, card, controller, shape) => {
     if (/legendary/.test(shape.filter) && /\blegendary\b/.test(tl)) return false;
     return /\bcreature\b/.test(tl);
   };
-  return pool.filter(c => c.instanceId !== card.instanceId && typeOk(c) &&
-    (!shape.flyingOnly || /\bflying\b/i.test(String(c.rulesText || ''))));
+  return pool.filter(c => !c.phasedOut && c.instanceId !== card.instanceId && typeOk(c) &&
+    (!shape.flyingOnly || hasKeywordWithStatics(c,'flying',statics)));
 };
 
 /**

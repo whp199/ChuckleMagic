@@ -323,7 +323,7 @@ describe('the self pump', () => {
     expect(muts).toEqual([]);
   });
 
-  it('Steel Hellkite: the fixed {2} pump works, the {X} sweep stays honestly dead', () => {
+  it('Steel Hellkite: the fixed pump emits inline and the limited X sweep uses its resolution branch', () => {
     const hellkite = STEEL_HELLKITE();
     const abilities = compileAbilities(hellkite).filter(a => a.kind === 'activated');
     const pump = abilities.find(a => /gets \+1\/\+0/i.test(a.effectText || ''));
@@ -332,11 +332,13 @@ describe('the self pump', () => {
     expect(toMutations(pump, { controller: 'player', sourceCard: hellkite, state })).toEqual([
       { type: 'GRANT_TEMP', cardIds: [hellkite.instanceId], tempPower: 1, tempToughness: 0 }
     ]);
-    // DEFERRED, pinned: the sweep needs per-source combat-damage turn memory,
-    // ability mana-{X} payment and once-per-turn enforcement — none exist.
+    // The sweep reads combat history at resolution and enforces its
+    // activation limit at payment; it cannot emit as a generic effect.
     const sweep = abilities.find(a => /destroy each nonland/i.test(a.effectText || ''));
     expect(sweep).toBeDefined();
-    expect((sweep.effects || []).some(e => e.kind === 'unparsed')).toBe(true);
+    expect(sweep.effects.map(e=>e.kind)).toEqual(['damagedPlayerWipe']);
+    expect(sweep.activationLimit).toBe(1);
+    expect(toMutations(sweep,{controller:'ai',sourceCard:hellkite})).toEqual([]);
   });
 
   it("Scourge of Valkas's {R} pump is a new win, and its ETB routing is unmoved", () => {

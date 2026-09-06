@@ -1,4 +1,6 @@
 import { soleRevealPiles,soleRollTokensPass } from './abilities';
+import {resolveRevealEntry} from './revealEntry';
+import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
@@ -1751,6 +1753,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:applyMutations(popStack(state),item.targetCardId?toMutations(card.ability,{
       state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
     }):[],controller,{...ctx,resolvingCard:card})};
+  }
+  if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='revealEntrySelfDamage')
+    return {handled:true,state:resolveRevealEntry(state,item,card.ability.effects[0],ctx)};
+  if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='damagedPlayerWipe'){
+    const targets=damagedPlayerWipeTargets(state,card.originalCard,item.xValue??0);
+    return {handled:true,state:applyMutations(popStack(state),targets.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'graveyard',destroy:true})),controller,{...ctx,resolvingCard:card})};
   }
   if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='playerSequence'){
     const steps=card.ability.effects[0].steps,ids=item.targetCardIds;
