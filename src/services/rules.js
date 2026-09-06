@@ -2,6 +2,7 @@
 // Everything here is a pure function of (card/state, args) so it can be unit tested.
 
 import { isMainPhase } from '../engine/phases';
+import {grantedAfterControlLock} from '../engine/linkedControl';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { canCastAtInstantSpeed } from '../engine/castingTiming';
 // engine/replacements.js imports nothing, so this cannot cycle. It owns the one
@@ -152,7 +153,7 @@ export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
     // 0.7.21 ZH — a permanent that has LOST all its abilities has no printed
     // keywords left; only what an attachment grants (Darksteel Mutation's
     // indestructible) survives, and that was answered just above.
-    if (rec?.losesAbilities) return false;
+    if (rec?.losesAbilities) return rec.controlLock && grantedAfterControlLock(card,kw) && hasKeyword(card,kw) || false;
   }
   return hasKeyword(card, kw);
 };
@@ -1227,6 +1228,7 @@ export { checkGameEnd } from '../engine/elimination';
  */
 export const canDeclareAttacker = (card, staticsMap = null) => {
   if (!card) return { ok: false, reason: 'No creature selected.' };
+  if(card.cantAttack||staticsMap?.get(card.instanceId)?.cantAttack)return {ok:false,reason:`"${card.name}" can't attack.`};
   // 0.7.12 Z7 — through effectiveTypeLine, so a permanent a static has stopped
   // being a creature cannot attack. Arixmethes, Slumbering Isle with slumber
   // counters on it is a land; it read as a 12/12 Kraken here. Callers that pass

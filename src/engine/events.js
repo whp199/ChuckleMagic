@@ -287,6 +287,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       if (c.instanceId !== card.instanceId) return c;
       const clean = stripUntilEndOfTurn(c);
       delete clean.counters;
+      delete clean.controlEffects;
       return clean;
     });
   }

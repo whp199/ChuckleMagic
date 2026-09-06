@@ -423,6 +423,15 @@ contains 353 unique cards and does not depend on a private deck or live API.
   Departed permanents immediately lose animation, temporary boosts, and counters;
   death triggers retain the departing object’s last known characteristics.
 
+- Opportunistic Dragon announces an opposing Human or artifact, then takes
+  control and suppresses its abilities and combat participation while the
+  original Dragon remains. Later takeovers preserve the separate restrictions;
+  expiring control returns the permanent to the previous controller. Phasing
+  out the Dragon ends the duration, while changing its controller does not.
+  Human casting, removal, and scenario reload preserve ownership and source
+  links. The source and control-change behavior follows the
+  [official release notes](https://magic.wizards.com/en/news/feature/throne-eldraine-release-notes-2019-09-20).
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -439,10 +448,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 125 completed browser scenarios, including extort, regeneration,
+There are 127 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 5,975
+The latest completed full suite passed 6,004
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -457,9 +466,12 @@ discard, and payment scenarios. The purse-horror and datasmith drivers add
 six multiplayer recipient, token, and target-cancellation scenarios.
 The reshapers and steel-hellkite drivers add five reveal, copy-choice,
 X-payment, and scenario-reload checks. The duplicant driver adds optional
-exile and decline scenarios with linked characteristics after reload.
-The current audit reports 43 cards with classified gaps: Planar Portal
-128/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 145/151,
+exile and decline scenarios with linked characteristics after reload. The
+opportunistic driver verifies stealing and releasing both a Human and an artifact.
+A four-seat practice pod also passed all driver and chat-audit criteria in
+61 seconds, with zero stalls and zero validator refusals.
+The current audit reports 42 cards with classified gaps: Planar Portal
+128/143 ability rows, Draconic Rage 148/156, Lorehold Legacies 145/151,
 Mind Flayarrrs 132/155, and Forces of the Imperium 143/160.
 
 ## Remaining work

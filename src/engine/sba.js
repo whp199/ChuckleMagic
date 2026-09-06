@@ -25,6 +25,7 @@
 // aura, which is itself an SBA).
 
 import { updateCityBlessing } from './ascend';
+import {settleLinkedControl} from './linkedControl';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
@@ -459,6 +460,7 @@ export const runStateBasedActions = (state) => {
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.
   for (let i = 0; i < 8; i++) {
+    updated = settleLinkedControl(updated);
     updated = updateCityBlessing(updated);
     const pass = sbaPass(updated);
     updated = pass.state;

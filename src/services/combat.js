@@ -139,7 +139,7 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // isUnblockableAttacker — reminder text or a restriction printed ABOUT
   // another card must never mark this one. 'token' covers Cybernetica
   // Datasmith's Robots.
-  if (blocker.cantBlock || (!(staticsMap && staticsFor(staticsMap,blocker).losesAbilities) && cantBlockLine.test(blocker.rulesText || ''))) {
+  if (blocker.cantBlock || staticsMap?.get(blocker.instanceId)?.cantBlock || (!(staticsMap && staticsFor(staticsMap,blocker).losesAbilities) && cantBlockLine.test(blocker.rulesText || ''))) {
     return `"${blocker.name}" can't block.`;
   }
 

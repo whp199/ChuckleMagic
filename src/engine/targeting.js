@@ -11,6 +11,7 @@ import { hasKeyword, hasKeywordWithStatics, toNumber } from '../services/rules';
 import { staticsFor } from './statics';
 import { spellManaValue } from './delayedMana';
 import {CREATURE_TYPES,creatureTypeNames} from './creatureTypeEffects';
+import {grantedAfterControlLock} from './linkedControl';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 
@@ -144,7 +145,9 @@ export const protectionFrom = (card, staticsMap = null) => {
   // Note this is the same PARTIAL protection the printed keyword already gets:
   // the engine implements protection's targeting half only, not damage
   // prevention or blocking restrictions.
-  (card?.tempProtection || []).forEach(c => out.push(String(c).toLowerCase()));
+  (card?.tempProtection || []).filter(color=>!staticsMap?.get(card?.instanceId)?.losesAbilities ||
+    staticsMap.get(card.instanceId).controlLock&&grantedAfterControlLock(card,'protection:'+String(color).toLowerCase()))
+    .forEach(c => out.push(String(c).toLowerCase()));
   return [...new Set(out)];
 };
 

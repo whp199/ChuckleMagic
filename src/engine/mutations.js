@@ -1,5 +1,6 @@
 import { updateCityBlessing } from './ascend';
 import {collectUntapTriggers} from './untap';
+import {addControlEffect,withPostControlGrants} from './linkedControl';
 import {stackPendingUntapTriggers} from './events';
 // Pure mutation engine: the ONE place game state changes in response to
 // resolved effects — scripted registry entries, trigger registry emissions,
@@ -451,7 +452,7 @@ const freshOnEntry = (card) => {
     // the id when it clears `attacking`.
     'attacking', 'blocking', 'blockedBy', 'attackingWalkerId',
     // Borrowed control, and mana provenance.
-    'controlSourceId', 'controlUntilEndOfTurn', 'floatingFrom',
+    'controlSourceId', 'controlUntilEndOfTurn', 'controlEffects', 'floatingFrom',
     // Per-turn locks. Both are cleared by a LATER step than end of turn —
     // `skipNextUntap` has to reach the next untap step or the lock never
     // fires, and `loyaltyActivatedThisTurn` is cleared at untap — so neither
@@ -3703,7 +3704,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               if (protection.length > 0) {
                 next.tempProtection = [...new Set([...(c.tempProtection || []), ...protection])];
               }
-              return next;
+              return withPostControlGrants(next,[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())]);
             });
           }
           break;
@@ -3756,8 +3757,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`[Control] No exchange — "${a.card.name}" and "${b.card.name}" are controlled by the same player.`);
             break;
           }
-          const handedOver = (c) => {
-            const next = { ...c, summoningSickness: true, attacking: false, blocking: null, blockedBy: [] };
+          const handedOver = (c, from, to) => {
+            const next = { ...(c.controlEffects?addControlEffect(updated,c,from,ownerOf(c,from),{controller:to}):c), summoningSickness: true, attacking: false, blocking: null, blockedBy: [] };
             delete next.controlUntilEndOfTurn;
             delete next.controlSourceId;
             delete next.attackingWalkerId;
@@ -3765,8 +3766,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           };
           const keyA = zoneKey(a.seat, 'Battlefield');
           const keyB = zoneKey(b.seat, 'Battlefield');
-          updated[keyA] = [...updated[keyA].filter(c => c.instanceId !== idA), handedOver(b.card)];
-          updated[keyB] = [...updated[keyB].filter(c => c.instanceId !== idB), handedOver(a.card)];
+          updated[keyA] = [...updated[keyA].filter(c => c.instanceId !== idA), handedOver(b.card,b.seat,a.seat)];
+          updated[keyB] = [...updated[keyB].filter(c => c.instanceId !== idB), handedOver(a.card,a.seat,b.seat)];
           logs.push(`${labelFor(a.seat)} and ${labelFor(b.seat)} exchange control of "${a.card.name}" and "${b.card.name}".`);
           break;
         }
@@ -3779,7 +3780,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // The permanent is found on WHICHEVER seat's field holds it — a
           // steal between two AI seats is the same move as any other.
           const found = findPermanent(updated, cardId);
-          if (!found || found.seat === taker) break; // already controlled by that seat, or not in play
+          if (!found || (found.seat === taker && !found.card.controlEffects && !mut.whileSourcePresent)) break;
           if (!atTable(updated, taker)) {
             logs.push(`${labelFor(taker)} is not at this table — "${found.card.name}" stays with ${labelFor(found.seat)}.`);
             break;
@@ -3789,7 +3790,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const idx = updated[fromKey].findIndex(c => c.instanceId === cardId);
 
           const card = updated[fromKey][idx];
-          const taken = { ...card };
+          let taken = { ...card };
           // A later indefinite control effect outlasts an earlier temporary
           // theft; that old expiry must not give this permanent back.
           if (!duration && !sourceId) {
@@ -3805,10 +3806,21 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           taken.summoningSickness = haste ? false : true;
           if (duration === 'endOfTurn') taken.controlUntilEndOfTurn = true;
           if (sourceId) taken.controlSourceId = sourceId;
+          if(card.controlEffects||mut.whileSourcePresent){
+            const source=findPermanent(updated,sourceId)?.card;
+            taken=addControlEffect(updated,card,found.seat,ownerOf(card,found.seat),{controller:taker,
+              ...(duration==='endOfTurn'?{endOfTurn:true}:{}),
+              ...(sourceId?{sourceId,sourceEnteredAt:mut.sourceEnteredAt??source?.enteredAt,requiresSourceControl:!mut.whileSourcePresent}:{}),
+              ...(mut.lockAbilitiesAndCombat?{lockAbilitiesAndCombat:true,id:generateInstanceId('control')}:{})});
+            if(untap)taken.tapped=false;if(haste)taken.haste=true;
+            if(haste)taken=withPostControlGrants(taken,['haste']);
+            taken.summoningSickness=found.seat!==taker?(haste?false:true):card.summoningSickness;
+          }
           // Combat flags do not survive a change of controller.
           taken.attacking = false;
           taken.blocking = null;
           taken.blockedBy = [];
+          delete taken.attackingWalkerId;delete taken.attackingPlayer;
 
           updated[fromKey] = updated[fromKey].filter((_, i) => i !== idx);
           updated[toKey] = [...(updated[toKey] || []), taken];

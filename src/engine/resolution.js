@@ -1,6 +1,7 @@
 import { soleRevealPiles,soleRollTokensPass } from './abilities';
 import {resolveRevealEntry} from './revealEntry';
 import {resolveImprint} from './imprintResolution';
+import {linkedControlShape} from './linkedControl';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget} from './zoneTargets';
@@ -1760,6 +1761,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger && card.ability?.imprintCharacteristics){
     if(!zoneTargetLegal(state,announcedTriggerSpec(item),controller,item.targetCardId))return declineWith(`[Fizzle] "${card.name}" has no legal nontoken creature target.`);
     return {handled:true,state:resolveImprint(state,item,ctx)};
+  }
+  if(card.isTrigger&&linkedControlShape(card.ability)){
+    if(!zoneTargetLegal(state,announcedTriggerSpec(item),controller,item.targetCardId))return declineWith(`[Fizzle] "${card.name}" has no legal opponent's permanent target.`);
+    const original=card.originalCard,source=findPermanent(state,original.instanceId)?.card;
+    if(!source||source.phasedOut||source.enteredAt!==original.enteredAt)return declineWith(`"${card.name}" has no effect because its source already left the battlefield.`);
+    return {handled:true,state:applyMutations(popStack(state),[{type:'GAIN_CONTROL',cardId:item.targetCardId,controller,
+      sourceId:source.instanceId,sourceEnteredAt:source.enteredAt,whileSourcePresent:true,lockAbilitiesAndCombat:true}],controller,ctx)};
   }
   if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='damagedPlayerWipe'){
     const targets=damagedPlayerWipeTargets(state,card.originalCard,item.xValue??0);

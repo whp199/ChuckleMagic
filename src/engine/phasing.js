@@ -29,6 +29,7 @@
 // is not a seat id or the legacy 'AI' token is the player's).
 
 import { seatsOf, zoneKey, asSeat, labelFor } from './seats';
+import {settleLinkedControl} from './linkedControl';
 
 const seatFor = (side) => asSeat(side, 'player');
 const fieldKeyFor = (side) => zoneKey(seatFor(side), 'Battlefield');
@@ -102,7 +103,7 @@ export const phaseOutPermanents = (state, ids, { log = true } = {}) => {
   seats.forEach(s => { next[zoneKey(s, 'Battlefield')] = fields[s]; });
   seats.forEach(s => { next[zoneKey(s, 'PhasedOut')] = held[s]; });
   next.logHistory = [...(state.logHistory || []), ...logs];
-  return { state: next, phased };
+  return { state: settleLinkedControl(next), phased };
 };
 
 /** Every permanent `side` controls (battlefields never mix here: a controlled permanent is on its controller's battlefield). */

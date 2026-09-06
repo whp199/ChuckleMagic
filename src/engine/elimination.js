@@ -197,6 +197,7 @@ import {
   seatOf, seatPersonaId, seatIsHuman, isSeatId, asSeat
 } from './seats';
 import { ownerOf, ownerOfId, revertControlWhere } from './ownership';
+import {settleLinkedControl} from './linkedControl';
 import { dropRequestsFor, PENDING_REQUEST_SLOTS, hasContinuation } from './requests';
 import { turnOrdinal } from './phases';
 import { emitPermanentLeft } from './events';
@@ -423,6 +424,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
   });
 
   // Clause 2 — every control effect in its favour ends.
+  updated=settleLinkedControl(updated,{departedSeat:seat});
   const control = revertControlWhere(updated, (card, side) =>
     side === seat && ownerOf(card, side) !== seat && !!(card.controlSourceId || card.controlUntilEndOfTurn));
   if (control.changed) {

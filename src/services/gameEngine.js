@@ -5,6 +5,7 @@ import {collectUntapTriggers} from '../engine/untap';
 // engine/ownership imports only the seats leaf, so this cannot cycle back
 // through mutations.js → gameEngine.js.
 import { ownerOf, revertControlWhere } from '../engine/ownership';
+import {settleLinkedControl} from '../engine/linkedControl';
 // 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
 // only the seats leaf, so this cannot cycle either.
 import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal } from '../engine/phases';
@@ -525,6 +526,9 @@ export const progressPhase = (state) => {
     // 0.3.2 T3: "gain control … until end of turn" ends here. The permanent
     // goes back to its owner's battlefield, tapped state and all — Act of
     // Treason famously hands back a creature that just attacked.
+    const beforeControlLog=(updatedState.logHistory||[]).length;
+    updatedState = settleLinkedControl(updatedState,{endOfTurn:true});
+    newLogs.push(...(updatedState.logHistory||[]).slice(beforeControlLog));
     const control = revertControlWhere(updatedState, (card) => card.controlUntilEndOfTurn === true);
     if (control.changed) {
       updatedState = control.state;

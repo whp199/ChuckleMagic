@@ -47,6 +47,7 @@
  * record at all.
  */
 export const UNTIL_EOT_FLAGS = [
+  'postControlLockGrants',
   'tempColors',
   'tempPower', 'tempToughness', 'tempLostKeywords', 'regenerationShields', 'regeneratedThisTurn', 'tempProtection', 'haste',
   'hasHeroicStatus', 'hasTrampleStatus', 'hexproof', 'indestructible',

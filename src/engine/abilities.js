@@ -4413,6 +4413,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const controlLock=wholeText.match(/^choose target ([\w-]+) or (artifact|enchantment|creature|land|planeswalker) an opponent controls\. For as long as this creature remains on the battlefield, gain control of that permanent, it loses all abilities, and it can't attack or block\.?$/i);
+  if(controlLock)return [{kind:'linkedControlLock',creatureType:controlLock[1],cardType:controlLock[2].toLowerCase(),raw:wholeText}];
   const revealEntry=wholeText.match(/^reveal cards from the top of your library until you reveal an? (artifact|creature|enchantment|land|planeswalker) card\. Put that card onto the battlefield and the rest on the bottom of your library in a random order\. This (?:creature|artifact|permanent) deals damage to you equal to the number of cards revealed this way\.?$/i);
   if(revealEntry)return [{kind:'revealEntrySelfDamage',cardType:revealEntry[1].toLowerCase(),raw:wholeText}];
   const playerSequence=wholeText.match(/^target player draws (a|one|two|three|\d+) cards?\. Another target player creates (.+?)\.?$/i);
@@ -6088,7 +6090,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
   'chooseTypePump',
   'castFromHandFree',
-  'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit',
+  'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit','linkedControlLock',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
@@ -7538,7 +7540,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||

@@ -150,7 +150,7 @@ const mintCard = (data, owner, mods = {}) => {
     ...data,
     ...(mods.isToken && mods.tokenCopy ? copyCharacteristics(mods.tokenCopy) : {}),
     instanceId: generateInstanceId(owner),
-    owner,
+    owner: isSeatId(mods.owner) ? mods.owner : owner,
     tapped: !!mods.tapped,
     counters: mods.counters ?? 0,
     // A permanent placed by a scenario is assumed to have been there a while.
@@ -165,6 +165,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (Number(mods.damageMarked) > 0) card.damageMarked = Number(mods.damageMarked);
   if (mods.damageDeathtouch) card.damageDeathtouch = true;
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
+  if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
   if (mods.combatDamageToPlayers?.length) card.scenarioCombatDamage=mods.combatDamageToPlayers;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
   // the card, so a scenario has to be able to state it. The loader mints
@@ -426,6 +427,18 @@ export const loadScenario = async (spec) => {
   }
 
   // Linked exile follows the source's battlefield slot across reminted ids.
+  for(const side of sides)for(const [index,entry] of (spec[side]?.battlefield||[]).entries()){
+    const effects=entryMods(entry).controlEffects;
+    if(!Array.isArray(effects)||!state[zoneKey(side,'Battlefield')][index])continue;
+    state[zoneKey(side,'Battlefield')][index].controlEffects=effects.filter(e=>sides.includes(e.controller)).map(effect=>{
+      const next={...effect},ref=effect.sourceRef;delete next.sourceRef;
+      if(ref){
+        const source=sides.includes(ref.seat)&&(state[zoneKey(ref.seat,'Battlefield')]||[])[ref.index];
+        next.sourceId=source?.name===ref.name?source.instanceId:'expired-source';next.sourceEnteredAt=source?.enteredAt;
+      }
+      return next;
+    });
+  }
   for (const side of sides) {
     const key = zoneKey(side, 'Exile');
     for (const [index, entry] of (spec[side]?.exile || []).entries()) {
@@ -587,8 +600,21 @@ export const loadScenario = async (spec) => {
  */
 export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
   if (!state) return null;
-  const describe = (card) => {
+  const describe = (card, zoneSeat) => {
     const mods = {};
+    if(isSeatId(card.owner)&&card.owner!==zoneSeat)mods.owner=card.owner;
+    if(card.controlEffects)mods.controlEffects=card.controlEffects.map(effect=>{
+      const next={...effect};
+      if(effect.sourceId){
+        delete next.sourceId;delete next.sourceEnteredAt;
+        next.sourceRef={};
+        for(const seat of seatsOf(state)){
+          const index=(state[zoneKey(seat,'Battlefield')]||[]).findIndex(c=>c.instanceId===effect.sourceId&&c.enteredAt===effect.sourceEnteredAt);
+          if(index>=0)next.sourceRef={seat,index,name:state[zoneKey(seat,'Battlefield')][index].name};
+        }
+      }
+      return next;
+    });
     if (card.isToken) { mods.isToken = true; mods.tokenCopy = copyCharacteristics(card); }
     if (card.permanentKeywords?.length) mods.permanentKeywords = [...card.permanentKeywords];
     if (card.bestowed) mods.bestowed = true;
@@ -603,6 +629,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
+    if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
     if (card.imprintedBy) for (const seat of seatsOf(state)) {
       const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
       if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal };
@@ -627,13 +654,13 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     commander: state[zoneKey(key, 'CommandZone')]?.commander?.name || undefined,
     commanderTax: state[zoneKey(key, 'CommandZone')]?.taxCount || undefined,
     mana: Object.fromEntries(Object.entries(state[zoneKey(key, 'ManaPool')] || {}).filter(([k, v]) => k==='lots'||v > 0)),
-    hand: (state[zoneKey(key, 'Hand')] || []).map(describe),
-    battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(describe),
-    graveyard: (state[zoneKey(key, 'Graveyard')] || []).map(describe),
-    exile: (state[zoneKey(key, 'Exile')] || []).map(describe),
+    hand: (state[zoneKey(key, 'Hand')] || []).map(card=>describe(card,key)),
+    battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(card=>describe(card,key)),
+    graveyard: (state[zoneKey(key, 'Graveyard')] || []).map(card=>describe(card,key)),
+    exile: (state[zoneKey(key, 'Exile')] || []).map(card=>describe(card,key)),
     // Libraries are long and rarely the point; the first few are enough to
     // make draws deterministic, which is what a scenario actually needs.
-    library: (state[zoneKey(key, 'Library')] || []).slice(0, 10).map(describe)
+    library: (state[zoneKey(key, 'Library')] || []).slice(0, 10).map(card=>describe(card,key))
   });
 
   const seatIds = seatsOf(state);

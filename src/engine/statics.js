@@ -11,6 +11,7 @@ import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
 import { creatureTypeNames } from './creatureTypeEffects';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
+import {hasControlLock} from './linkedControl';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf } from './seats';
@@ -949,6 +950,19 @@ const computeStaticsUncached = (state) => {
     if (!out.has(id)) out.set(id, EMPTY_STATICS());
     return out.get(id);
   };
+  // These restrictions belong to a resolving effect, independently of which
+  // control effect currently wins. Blank only the scan's view of the text;
+  // the permanent retains its actual characteristics for when the effect ends.
+  if(allOf(state,'Battlefield').some(hasControlLock)){
+    state={...state};
+    for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>{
+      if(!hasControlLock(card))return card;
+      const rec=ensure(card.instanceId);rec.losesAbilities=true;rec.controlLock=true;rec.cantAttack=true;rec.cantBlock=true;
+      if(/\*/.test(String(card.power)))rec.basePower=0;
+      if(/\*/.test(String(card.toughness)))rec.baseToughness=0;
+      return {...card,rulesText:'',keywords:[]};
+    });
+  }
 
   // Every seat's battlefield in seat order (the four-seat series, step 1B).
   const allPermanents = allOf(state, 'Battlefield');
