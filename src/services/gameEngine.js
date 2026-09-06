@@ -601,6 +601,7 @@ export const progressPhase = (state) => {
     // condition Spectacle and Theater of Horrors read. Cleared with the turn,
     // like the two counters above it.
     updatedState.lifeLostThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
+    delete updatedState.creatureDiedThisTurn;
     updatedState.lifeGainedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     // 0.7.19 — cleared beside it, and for the same reason: "this turn" is the
     // whole restriction, and a tracker that leaks would open Spinerock Knoll on

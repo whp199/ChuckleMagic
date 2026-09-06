@@ -1,5 +1,6 @@
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
+import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveRevealEntry} from './revealEntry';
 import {resolveImprint} from './imprintResolution';
@@ -1648,6 +1649,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
   if (item.ward) return resolveWard(state,item,ctx);
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
+  const lookChoose=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='lookChooseGraveyard')?.effects[0];
+  if(lookChoose)return resolveLookChooseGraveyard(state,item,lookChoose,ctx);
   const millReanimate=soleMillReanimate(card.ability?[card.ability]:compiledSpellEffects(card));
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
   const sacrificeRoll=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='sacrificeRollReanimate')?.effects[0];
@@ -5393,6 +5396,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.isTrigger && card.originalCard && (EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability))) {
     const trigger = item.triggerContext;
     const mutations = compiledTriggerMutations(card.originalCard, trigger.eventType, {
+      stackedAbility:card.ability,
       controller, subjectController: trigger.subjectController,
       subject: trigger.subject, ...trigger.payload, attachmentMemory: trigger.attachmentMemory,
       sourceLastKnown: trigger.sourceLastKnown, subjectLastKnown: trigger.subjectLastKnown, state

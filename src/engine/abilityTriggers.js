@@ -38,6 +38,7 @@ const typeOf = (card) => lower(card?.typeLine);
  * "enters" case, and combat damage before the bare "deals damage".
  */
 const EVENT_PATTERNS = [
+  [/\bbecomes level \d+\b/i,'classLevel'],
   [/\bbecomes untapped\b/i, 'untapped'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
   [/\bbecomes blocked\b/i, 'becomesBlocked'],
@@ -252,6 +253,7 @@ export const subjectTypeOf = (condition) => {
  */
 export const interveningConditionHolds = (ability, ctx = {}) => {
   if (!ability?.interveningIf) return true;
+  if (ability.interveningIf.kind==='creatureDiedThisTurn')return !!ctx.state?.creatureDiedThisTurn;
   if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,ctx.subject);
   if (ability.interveningIf.kind === 'isMonarch') return !!ctx.controller && ctx.state?.monarch === ctx.controller;
   if (ability.interveningIf.kind === 'subjectHasMoreLands') {
@@ -269,6 +271,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (!interveningConditionHolds(ability, ctx)) return false;
 
   const { controller, subjectController, subject } = ctx;
+  if(eventType==='classLevel')return subject?.instanceId===card.instanceId&&
+    Number(ability.trigger.match(/becomes level (\d+)/i)?.[1])===ctx.level;
   if (eventType === 'milled') return (ctx.milledCards || []).some(c => /\bcreature\b/i.test(c.typeLine || ''));
   if (ability.opponentOwnedEntry) return eventType === 'etb' && controller === subjectController &&
     opponentsOf(ctx.state, controller).includes(subject?.owner) &&
@@ -495,7 +499,7 @@ export const tokenSilencesTriggers = (card, eventType, ctx = {}) => {
  */
 export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
   const out = [];
-  matchTriggeredAbilities(card, eventType, ctx).forEach(ability => {
+  (ctx.stackedAbility?[ctx.stackedAbility]:matchTriggeredAbilities(card, eventType, ctx)).forEach(ability => {
     // 0.4.3 Z5 — an ability carrying a CHOICE is not resolvable here. This
     // rung applies mutations inline, with no way to ask anybody anything, so
     // emitting the rest of the ability would silently resolve everything

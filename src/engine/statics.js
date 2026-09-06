@@ -14,6 +14,7 @@ import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
+import {classLevelOf,isClass} from './classLevels';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf } from './seats';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -473,18 +474,8 @@ const expressibleKeywords = (tail, kws) => {
   return (kws || []).filter(kw => !bad.has(kw));
 };
 
-// A section of the card that is GATED behind a level or stage this engine does
-// not track at all (`grep -rn "classLevel\|levelUp" src/` returns nothing).
-// Three real markers, all opening a band you have to pay to reach:
-//   "{2}{R}: Level 3"   a Class enchantment  — Barbarian Class, in the
-//                       Draconic Rage precon, whose LEVEL THREE line is
-//                       "Creatures you control have haste."
-//   "LEVEL 5+"          a leveler            — Kabira Vindicator, whose two
-//                       bands would otherwise BOTH apply, at level 0
-//   "2+ |"              a Spacecraft/Station — Lumen-Class Frigate
-// Everything from the first marker down is not in play yet. Measured: only
-// Barbarian Class is in the shipped corpus; the other two are the same family
-// and cost one alternation each.
+// Class bands unlock at the permanent's paid level. Leveler and Station
+// bands remain gated until their own counters/station machinery serves them.
 const LEVEL_MARKER = /^(?:\{.*\}\s*:\s*Level\s+\d|LEVEL\s+\d|\d+\+\s*\|)/i;
 
 // LEGACY SHAPE. Until 0.7.12 a double-faced card's rules text was stored as
@@ -531,7 +522,10 @@ export const staticClauses = (card) => {
     const line = rawLine.trim().replace(FRONT_MARKER, '');
     if (!line) return;
     if (BACK_MARKER.test(line)) { gated = true; return; }
-    if (LEVEL_MARKER.test(line)) { gated = true; return; }
+    if (LEVEL_MARKER.test(line)) {
+      const level=isClass(card)?line.match(/:\s*Level\s+(\d+)/i):null;
+      gated=level?classLevelOf(card)<Number(level[1]):true;return;
+    }
     if (gated) return;
     // A bullet is one MODE of a modal spell, not a sentence the card states.
     if (/^[•·*]/.test(line)) return;
