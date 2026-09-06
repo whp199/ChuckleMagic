@@ -1,8 +1,10 @@
 import CostChoiceModal from './CostChoiceModal';
 import ModalChoiceModal from './ModalChoiceModal';
+import DamageOrderModal from './DamageOrderModal';
 
 export default function ResolutionChoiceModal({request,onAnswer}) {
   if (!request) return null;
+  if(request.kind==='damage')return <DamageOrderModal assignments={request.assignments} onComplete={onAnswer} />;
   if (request.kind==='cards') return <CostChoiceModal candidates={request.cards} sourceName={request.sourceCardName}
     need={{atom:{kind:'choice'},count:request.max,min:request.min,prompt:request.prompt || request.choiceLabel}} onConfirm={onAnswer} />;
   return <ModalChoiceModal isOpen sourceCardName={request.sourceCardName} modes={request.labels}

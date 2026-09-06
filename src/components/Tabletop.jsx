@@ -1,5 +1,6 @@
 import ResolutionChoiceModal from './ResolutionChoiceModal';
 import { answerResolutionChoice } from '../engine/resolutionChoices';
+import {defaultDamageAssignments} from '../engine/combatDistribution';
 import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards } from '../engine/openingHand';
 import { modalSelectionLegal } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
@@ -26,7 +27,7 @@ import GameOverScreen from './GameOverScreen';
 import CommanderZoneModal from './CommanderZoneModal';
 import TokenCreatorModal from './TokenCreatorModal';
 import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
-import { multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
+import { blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
 import { resolveCombatDamageStep } from '../engine/combatDamage';
 import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
@@ -118,7 +119,6 @@ import { isAiHandRevealed, isPlayerHandRevealed } from '../engine/visibility';
 import { resolveLandChoice } from '../engine/landEntry';
 import LandChoiceModal from './LandChoiceModal';
 import ScrySurveilModal from './ScrySurveilModal';
-import DamageOrderModal from './DamageOrderModal';
 import BlockAssignmentLines from './BlockAssignmentLines';
 import AttackLines from './AttackLines';
 import CardPreview from './CardPreview';
@@ -387,7 +387,6 @@ const COMPONENT_PROMPTS = Object.freeze([
   { state: 'xLifeChoice', closed: null, answerable: true },
   { state: 'abilityPicker', closed: null, answerable: true },
   { state: 'commanderChoice', closed: null, answerable: true },
-  { state: 'damageOrderPrompt', closed: null, answerable: true },
   { state: 'reorderTop', closed: null, answerable: true },
   { state: 'brainstormState', closed: CLOSED_BRAINSTORM, open: 'isOpen', answerable: true },
   { state: 'librarySearch', closed: CLOSED_LIBRARY_SEARCH, open: 'isOpen', answerable: 'isSearchingLibrary' },
@@ -914,7 +913,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 0.4.3 Z2 / CR 510.1c — the attacking player's damage assignment order.
   // Set only when one of the PLAYER's attackers is blocked by more than one
   // creature; null on ordinary combat, which is nearly all of it.
-  const [damageOrderPrompt, setDamageOrderPrompt] = useState(null);
 
   // 0.3.3 U2b — the discard picker for an ADDITIONAL CAST COST. Distinct from
   // the `pendingDiscardRequest` that rides on game state: that one is a
@@ -957,7 +955,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     xLifeChoice: [xLifeChoice, setXLifeChoice],
     abilityPicker: [abilityPicker, setAbilityPicker],
     commanderChoice: [commanderChoice, setCommanderChoice],
-    damageOrderPrompt: [damageOrderPrompt, setDamageOrderPrompt],
     reorderTop: [reorderTop, setReorderTop],
     brainstormState: [brainstormState, setBrainstormState],
     librarySearch: [librarySearch, setLibrarySearch],
@@ -2208,7 +2205,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }, delayFor('autoAnswer', transitionInvolvesHuman(gameState)));
     return () => clearTimeout(timer);
-  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, gameState?.pendingResolutionChoice, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, damageOrderPrompt, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, gameState?.pendingResolutionChoice, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Event taunts (0.2.2 Q6): watch for big moments — a board wipe (total
   // creature count drops sharply), the AI commander entering, or the
@@ -8507,14 +8504,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     });
   };
 
-  // `damageOrder` is the player's CR 510.1c answer (0.4.3 Z2), or null on the
-  // first pass. It is normalised rather than trusted: this is wired to an
-  // onClick, and React hands a click handler its SYNTHETIC EVENT as the first
-  // argument — which is truthy, so `if (!damageOrder)` silently concluded the
-  // player had already answered and resolved combat with the old heuristic.
-  // The call site passes no argument now; this guard is what stops the next
-  // one reintroducing it, because the failure is invisible (combat simply
-  // resolves, correctly-looking, having skipped a rules prompt).
+  // Legacy callers may supply an order preference. The engine now asks for
+  // explicit damage amounts; React click events are never option objects.
   const handleResolveCombatDamage = (maybeOrder = null) => {
     const damageOrder = (maybeOrder && typeof maybeOrder === 'object' && !maybeOrder.nativeEvent && !maybeOrder.target)
       ? maybeOrder
@@ -8581,24 +8572,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    // 0.4.3 Z2 / CR 510.1c — the ATTACKING player orders the blockers. Asked
-    // only for the PLAYER's own multi-blocked attackers, and only once (the
-    // modal calls back in with an order, which is what breaks the recursion).
-    // The AI keeps the ascending-lethal heuristic: it is the attacking player
-    // for its own creatures and needs an answer without a prompt.
-    // 4A — per DEFENDER: the human's attackers are ordered against the board
-    // of the seat each one attacks, so a swing split across two opponents
-    // asks about both. One prompt, the pairs concatenated in seat order.
-    if (!damageOrder && !seatIsAi(gameState, 'player')) {
-      const needOrder = combatPairs
-        .filter(p => p.attackerSeat === 'player')
-        .flatMap(p => multiBlockedAttackers(p.attackers, gameState[zoneKey(p.defenderSeat, 'Battlefield')] || []));
-      if (needOrder.length > 0) {
-        setDamageOrderPrompt({ assignments: needOrder, statics: computeStatics(gameState) });
-        return;
-      }
-    }
-
+    // The engine gathers damage allocations after any as-unblocked choice.
     recordHistory();
     // 2C — the damage step itself is `services/combatResolve.js`: one
     // `resolveCombatSide` call per (attacking seat, attacked seat) pair,
@@ -9161,7 +9135,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const answerFor = (s) => {
     if (s.pendingResolutionChoice) {
       const req=s.pendingResolutionChoice;
-      const answer=req.kind==='cards' ? req.cards.slice(0,Math.ceil(req.cards.length/2)).map(c=>c.instanceId) : 0;
+      const answer=req.kind==='damage' ? defaultDamageAssignments(req.assignments) : req.kind==='cards' ? req.cards.slice(0,Math.ceil(req.cards.length/2)).map(c=>c.instanceId) : 0;
       setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})));
       return 'resolutionChoice';
     }
@@ -9191,7 +9165,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (payGatePrompt) { handleCompletePayGate({ selectedIndices: [0] }); return 'payGate'; }
     if (mayGatePrompt) { handleCompleteMayGate({ selectedIndices: [0] }); return 'mayGate'; }
     if (choicePrompt) { handleCompleteChoicePrompt({ selectedIndices: [0] }); return 'chooseOne'; }
-    if (damageOrderPrompt) { setDamageOrderPrompt(null); handleResolveCombatDamage({}); return 'damageOrder'; }
     if (reorderTop) {
       handleCompleteReorderTop({ selectedInstanceIds: (reorderTop.cards || []).map(c => c.instanceId), shuffleInstead: false });
       return 'reorderTop';
@@ -11428,21 +11401,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           gameState.pendingResolutionChoice.who,gameState.pendingResolutionChoice.payload.index,gameState.pendingResolutionChoice.payload.cloneCardId].join(':')}
         request={gameState.pendingResolutionChoice}
         onAnswer={answer=>setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})))} />}
-
-      {/* Damage assignment order (0.4.3 Z2 / CR 510.1c). Mounted only when one
-          of the player's attackers is blocked by more than one creature. */}
-      {damageOrderPrompt && (
-        <DamageOrderModal
-          isOpen
-          assignments={damageOrderPrompt.assignments}
-          statics={damageOrderPrompt.statics}
-          onHover={setHoveredCard}
-          onComplete={(order) => {
-            setDamageOrderPrompt(null);
-            handleResolveCombatDamage(order);
-          }}
-        />
-      )}
 
       {/* 0.6.0 E8b — pick which creatures SURVIVE Archfiend of Depravity.
           Cancel is not an escape (the sacrifice is mandatory): it answers with

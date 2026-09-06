@@ -27,7 +27,13 @@ Callidus Assassin adds 33 tests and five browser scenarios for optional copying,
 announced same-name destruction, copied/added entry trigger ordering, departure
 identity restoration, and persisted permanent copies. Copied ordinary entry
 abilities resolve through the compiler when stacked with its added ability.
-Current validation: 6,231 passing tests plus one expected failure, 157 browser
+The obsolete blocker-order picker has been replaced with free combat damage
+allocation: 36 behavior tests and four browser scenarios. Explicit amounts,
+trample requirements, marked damage, deathtouch, planeswalkers, and separate
+first-strike/regular choices use serializable engine requests. Existing
+Indomitable Might browser checks still pass. Legacy order data only influences
+the default policy; it is not a rules restriction.
+Current validation: 6,267 passing tests plus one expected failure, 161 browser
 scenarios, no lint errors, and a clean production build.
 
 The remaining classifier reports **34 cards with gaps**. Lorehold Legacies has
@@ -50,9 +56,6 @@ additional/alternate costs such as miracle; arbitrary inline trigger timing;
 several older target-at-resolution paths; generic copy-spell retargeting beyond
 the new Bracers/Demonstrate path; exact timestamp layers; and complete scenario
 round trips of stack/pending state. Never read “classified” as “fully supported.”
-The legacy damage-order UI still needs free distribution among multiple
-blockers under the current rules; see the Foundations update bulletin linked
-from PRECON_SUPPORT.md. Indomitable Might's bypass choice is separate from that.
 
 Implementation notes:
 

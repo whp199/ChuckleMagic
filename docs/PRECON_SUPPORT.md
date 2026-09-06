@@ -499,6 +499,15 @@ contains 353 unique cards and does not depend on a private deck or live API.
   in hand, graveyard, exile, or library; death triggers retain the departing
   copy's characteristics. Scenarios preserve permanent copies. These behaviors
   follow the [official Warhammer release notes](https://magic.wizards.com/en/news/feature/warhammer-40000-commander-release-notes-2022-09-19).
+- Combat damage can be divided freely among blockers, including zero to any
+  blocker. Trample still requires lethal assignment to every blocker before
+  damage goes to the attacked player or planeswalker, and the controller may
+  assign all damage to blockers. The picker accounts for marked damage and
+  deathtouch, validates the complete allocation, and asks again in each damage
+  step. All human attackers are assigned before damage is dealt. Decisions
+  survive JSON and seat transposition, and follow any as-unblocked choice.
+  This replaces the obsolete blocker-order rule, following the
+  [Foundations rules update](https://magic.wizards.com/en/news/announcements/foundations-update-bulletin).
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -516,10 +525,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 157 completed browser scenarios, including extort, regeneration,
+There are 161 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,231
+The latest completed full suite passed 6,267
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -553,6 +562,9 @@ choices, and changing the choice between first-strike and regular damage.
 The callidus driver covers flash casting on another player's turn, both
 optional decisions, scenario reload, and both orders of the copied and added
 entry abilities.
+The combat-distribution driver covers nonlethal splits, invalid totals,
+trample requirements, choosing no trample damage, and fresh double-strike
+allocations. The Indomitable Might browser scenarios were also rechecked.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 104 seconds, with zero stalls and zero validator refusals on the 0.11.0 checkpoint.
 The current audit reports 34 cards with classified gaps: Planar Portal
@@ -573,5 +585,3 @@ Known engine-wide timing approximations, including inline triggered effects
 and some resolution-only casting windows, must be checked before calling any
 deck fully supported. Neither the legacy coverage snapshot nor the absence of
 Judge messages certifies complete rules behavior.
-The legacy blocker-order picker also needs replacement with free damage
-distribution under the [current combat-assignment rules](https://magic.wizards.com/en/news/announcements/foundations-update-bulletin).

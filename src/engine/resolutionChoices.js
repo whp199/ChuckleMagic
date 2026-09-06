@@ -1,11 +1,12 @@
 import { resumeRequest } from './requests';
+import {validDamageAssignments} from './combatDistribution';
 
 // A serializable resolution choice may lead to another choice for a different
 // player. The resumer owns that transition; priority stays parked throughout.
 export const answerResolutionChoice = (state,answer,ctx={}) => {
   const req=state.pendingResolutionChoice;
   if (!req) return state;
-  const valid=req.kind==='cards' ? Array.isArray(answer) && answer.length >= (req.min??0) &&
+  const valid=req.kind==='damage' ? validDamageAssignments(req.assignments,answer) : req.kind==='cards' ? Array.isArray(answer) && answer.length >= (req.min??0) &&
     answer.length <= (req.max??req.cards.length) && new Set(answer).size===answer.length &&
     answer.every(id=>req.cards.some(c=>c.instanceId===id))
     : Number.isInteger(answer) && answer>=0 && answer<req.labels.length;
