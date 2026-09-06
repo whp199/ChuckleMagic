@@ -577,7 +577,7 @@ allocations. The Indomitable Might browser scenarios were also rechecked.
 The uchuulon driver checks optional graveyard targeting, growing copies,
 scenario reload, and two triggers competing for one graveyard card.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-104 seconds, with zero stalls and zero validator refusals on the 0.11.0 checkpoint.
+81 seconds, with zero stalls and zero validator refusals on the 0.11.1 checkpoint.
 The current audit reports 33 cards with classified gaps: Planar Portal
 131/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 135/155, and Forces of the Imperium 144/160.

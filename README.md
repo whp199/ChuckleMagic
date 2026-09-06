@@ -27,8 +27,8 @@ by a fourth AI, and one conversation with four voices.
 
 Grab the latest installer from the [Releases page](../../releases):
 
-Version 0.11.0 expands Commander mechanics, including the Mana Drain fix,
-multi-player choices, copying, graveyard effects, and commander recovery.
+Version 0.11.1 adds free combat damage allocation, Class levels, Indomitable
+Might, Callidus Assassin, and Uchuulon to the Commander mechanics work.
 Support for the five official included decks is still being completed; see
 the [current support notes](docs/PRECON_SUPPORT.md) for verified behavior and gaps.
 

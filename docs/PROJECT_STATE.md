@@ -1,8 +1,8 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-06 · version 0.11.0 "Commander Workshop"**
+**As of 2026-09-06 · version 0.11.1 "Commander Choices"**
 
-Post-release Class work: Warlock Class's three levels, persisted Class
+The 0.11.1 changes: Warlock Class's three levels, persisted Class
 designations and badges, ordered end-step triggers, and Barbarian Class's haste
 have 42 new behavior tests and four browser checks. Indomitable Might adds 27
 tests and three browser scenarios for optional combat assignment and persisted
@@ -15,7 +15,7 @@ graveyard exile, and self-copy effects. Current totals are 6,292 passing tests
 plus one expected failure and 164 completed browser scenarios; the precon audit has 33
 cards with gaps (Planar Portal 131/141, Draconic Rage 149/156, Forces of the
 Imperium 144/160, Mind Flayarrrs 135/155). The health
-table below records the published 0.11.0 checkpoint.
+table below records the 0.11.1 checkpoint.
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -44,15 +44,15 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **6,129 passed + 1 expected fail, 382 files** on the 0.11.0 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
-| `npm run lint` | 0 errors, 2 standing hooks warnings at `Tabletop.jsx:1090` and `:1911` |
+| `npm test` | **6,292 passed + 1 expected fail, 387 files** on the 0.11.1 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
+| `npm run lint` | 0 errors, 2 standing hooks warnings |
 | `npm run build` | clean production build; the existing bundle-size advisory remains |
 | `coverage-report` (merged playtest decks A–D) | **272/310 cards · 481/576 ability rows**, measured with `--merge` |
-| `coverage-report --presets` (seven included decks) | **508/553 cards · 922/1007 ability rows**; 81 card gains and no card or positional ability regressions against 0.10.1 |
-| `coverage-report --top 1000` | **766/1000 cards · 1374/1780 ability rows**; 30 card gains, no card regressions. Springheart Nantuko's bestow row was removed from the ability list: one served row remains one, but the positional diff flags the shift. |
-| Five official precon audit | **37 cards with classified gaps** among 353 unique cards. Planar Portal 129/141 rows, Draconic Rage 148/156, Lorehold Legacies 150/150, Mind Flayarrrs 133/155, Forces of the Imperium 143/160. Classification does not certify full printed behavior. |
-| Human browser checks | **145 completed scenarios** across the mechanics work; the newest four cover Danse Macabre, including returning a sacrificed opposing commander |
-| Four-seat practice pod | **PASS in 104 seconds**, zero stalls and zero validator refusals; all driver and chat-audit criteria held |
+| `coverage-report --presets` (seven included decks) | **510/553 cards · 928/1007 ability rows**; two card gains and six ability gains, with no regressions against 0.11.0 |
+| `coverage-report --top 1000` | **766/1000 cards · 1375/1780 ability rows**; one ability gain and no regressions against 0.11.0 |
+| Five official precon audit | **33 cards with classified gaps** among 353 unique cards. Planar Portal 131/141 rows, Draconic Rage 149/156, Lorehold Legacies 150/150, Mind Flayarrrs 135/155, Forces of the Imperium 144/160. Classification does not certify full printed behavior. |
+| Human browser checks | **164 completed scenarios** across the mechanics work; 19 added since 0.11.0 cover Classes, Indomitable Might, Callidus Assassin, combat damage allocation, and Uchuulon |
+| Four-seat practice pod | **PASS in 81 seconds**, zero stalls and zero validator refusals; all driver and chat-audit criteria held |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
