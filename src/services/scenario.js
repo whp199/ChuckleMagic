@@ -162,6 +162,7 @@ const mintCard = (data, owner, mods = {}) => {
   // once the table's seats are known (the defender pass in `loadScenario`);
   // here the creature is simply an attacker either way.
   if (mods.attacking) card.attacking = true;
+  if(mods.wasBlocked)card.blockedBy=['departed_blocker'];
   if (mods.blocking) card.blocking = mods.blocking;
   if (Number(mods.damageMarked) > 0) card.damageMarked = Number(mods.damageMarked);
   if (mods.damageDeathtouch) card.damageDeathtouch = true;
@@ -309,6 +310,9 @@ export const loadScenario = async (spec) => {
     attackersDeclared: (spec[activePlayer]?.battlefield || []).some(entry =>
       entry && typeof entry === 'object' && (entry.attacking === true || isSeatId(entry.attacking))),
     ...(spec.attackersDeclared !== undefined ? { attackersDeclared: !!spec.attackersDeclared } : {}),
+    ...(spec.blocksDeclared!==undefined?{blocksDeclared:!!spec.blocksDeclared}:{}),
+    ...(spec.blockTriggersFired!==undefined?{blockTriggersFired:!!spec.blockTriggersFired}:{}),
+    ...(spec.blocksDeclaredBy?{blocksDeclaredBy:{...spec.blocksDeclaredBy}}:{}),
     // `priority: null` is legal and meaningful (untap grants none, CR 117.5),
     // so only an ABSENT key defaults to the active player.
     priorityPlayer: 'priority' in spec ? spec.priority : activePlayer,
@@ -486,11 +490,12 @@ export const loadScenario = async (spec) => {
       const attacker = state[zoneKey(side, 'Battlefield')][i];
       const ids = [];
       names.forEach(n => {
-        const hit = findByName(n);
-        if (hit) ids.push(hit.instanceId);
+        const field=n&&typeof n==='object'?(state[zoneKey(n.seat,'Battlefield')]||[]):null;
+        const hit=field?(field[n.index]?.name===n.name?field[n.index]:field.find(c=>c.name===n.name)):findByName(n);
+        if (hit) {ids.push(hit.instanceId);if(attacker)hit.blocking=attacker.instanceId;}
         else warnings.push(`"${attacker?.name}" is blocked by "${n}", which is not on either battlefield.`);
       });
-      if (attacker) attacker.blockedBy = ids;
+      if (attacker) attacker.blockedBy = ids.length?ids:entryMods(entry).wasBlocked?['departed_blocker']:[];
     });
   });
 
@@ -635,6 +640,11 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.counters) mods.counters = card.counters;
     if(isClass(card))mods.classLevel=classLevelOf(card);
     if (card.attacking) mods.attacking = isSeatId(card.attackingPlayer) ? card.attackingPlayer : true;
+    if(card.blockedBy?.length){
+      mods.wasBlocked=true;
+      mods.blockedBy=card.blockedBy.flatMap(id=>{const hit=findPermanent(state,id);return hit?
+        [{seat:hit.seat,index:(state[zoneKey(hit.seat,'Battlefield')]||[]).findIndex(c=>c.instanceId===id),name:hit.card.name}]:[];});
+    }
     if (card.summoningSickness) mods.summoningSickness = true;
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
@@ -689,6 +699,9 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     note,
     turn: state.turnNumber,
     phase: state.currentPhase,
+    ...(state.blocksDeclared!==undefined?{blocksDeclared:!!state.blocksDeclared}:{}),
+    ...(state.blockTriggersFired!==undefined?{blockTriggersFired:!!state.blockTriggersFired}:{}),
+    ...(state.blocksDeclaredBy?{blocksDeclaredBy:{...state.blocksDeclaredBy}}:{}),
     ...(state.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     ...(Object.values(state.lifeLostThisTurn||{}).some(n=>n>0)?{lifeLostThisTurn:{...state.lifeLostThisTurn}}:{}),
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),

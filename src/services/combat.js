@@ -474,14 +474,12 @@ export const withCombatDamageDealt = (damageToPlayersThisTurn, { playerDamage = 
  * first-strike step exists for the whole combat or not at all (CR 510.4).
  */
 export const combatHasFirstStrike = (cards, statics = null) =>
-  (cards || []).some(c => combatKeyword(c, 'first strike', statics) || combatKeyword(c, 'double strike', statics));
+  (cards || []).some(c => hasKeywordWithStatics(c, 'first strike', statics) || hasKeywordWithStatics(c, 'double strike', statics));
 
-const combatKeyword = (card, kw, statics) => {
-  if (statics) {
-    const rec = statics.get(card.instanceId);
-    if (rec && (rec.grantedKeywords || []).some(k => k.toLowerCase() === String(kw).toLowerCase())) return true;
-  }
-  return hasKeyword(card, kw);
+export const strikesInCombatStep = (card,step,statics=null,firstStrikeIds=null) => {
+  const fs=hasKeywordWithStatics(card,'first strike',statics),ds=hasKeywordWithStatics(card,'double strike',statics);
+  const hadFirstStrike=firstStrikeIds?firstStrikeIds.includes(card.instanceId):fs;
+  return step==='first'?fs||ds:!hadFirstStrike||ds;
 };
 
 /**
@@ -524,7 +522,7 @@ export const combatLifeLine = ({ label, damage = 0, gain = 0, sources = [], newL
   return `Combat: ${label} ${clauses.join(' and ')} (${label} life: ${newLife}).`;
 };
 
-export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder = null,
+export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder = null,assignAsUnblocked=[],
   attackerSide = null, defenderSide = null, damageReplacements = null,
   // 2C (plan §6.5, §0.4 R8) — resolution ONE CR 510 damage step at a time,
   // for a combat whose steps are separated by state-based actions (a seat
@@ -694,12 +692,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     return entry.deathtouch || entry.total >= statsOf(card).toughness;
   };
 
-  const strikesInStep = (card, step) => {
-    const fs = kwOf(card, 'first strike');
-    const ds = kwOf(card, 'double strike');
-    const hadFirstStrike = firstStrikeIds ? firstStrikeIds.includes(card.instanceId) : fs;
-    return step === 'first' ? (fs || ds) : (!hadFirstStrike || ds);
-  };
+  const strikesInStep = (card, step) => strikesInCombatStep(card,step,statics,firstStrikeIds);
 
   const sweepDeaths = (stepName) => {
     [...attackers, ...defenders].forEach(card => {
@@ -752,11 +745,13 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
             ? 1
             : Math.max(0, statsOf(blocker).toughness - (marked.get(blocker.instanceId)?.total || 0));
 
-        if (blockedBy.length === 0) {
+        const throughBlockers=assignAsUnblocked.includes(attacker.instanceId)&&statics?.get(attacker.instanceId)?.assignAsUnblocked;
+        if (blockedBy.length === 0 || throughBlockers) {
           if (remaining > 0) {
             const dealt = dealToDefendingPlayer(attacker, remaining);
             if (dealt > 0) {
-              events.push(`Unblocked "${attacker.name}" deals ${dealt} damage to the defending player.`);
+              events.push(throughBlockers?`"${attacker.name}" assigns ${dealt} combat damage as though it weren't blocked.`:
+                `Unblocked "${attacker.name}" deals ${dealt} damage to the defending player.`);
             }
           }
         } else if (blockers.length === 0 && !hasTrample) {
