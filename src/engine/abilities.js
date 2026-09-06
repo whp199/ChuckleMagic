@@ -5149,6 +5149,8 @@ const classifyClause = (clause, card, index) => {
     }
     const linkedPump=/^if a card is exiled with it, it gets \+X\/\+X until end of turn, where X is the power of the exiled card\.?$/i.test(effectText);
     if(linkedPump)triggeredEffects=[{kind:'linkedExilePump',raw:effectText}];
+    const chosenPlayerCast=/^whenever the chosen player casts a spell$/i.test(split?.trigger||'')&&/^that player mills a card\.?$/i.test(effectText);
+    if(chosenPlayerCast)triggeredEffects=[{kind:'chosenPlayerMill',raw:effectText}];
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
@@ -5162,6 +5164,7 @@ const classifyClause = (clause, card, index) => {
       effectText,
       effects: triggeredEffects,
       ...(linkedPump?{interveningIf:{kind:'linkedCastCard'}}:{}),
+      ...(chosenPlayerCast?{chosenPlayerCast:true}:{}),
       ...(dragonTargeted ? {dragonTargeted:true} : {}),
       ...(/^whenever this creature or another Dragon you control enters$/i.test(split?.trigger || '') ? {entrySelfOrType:'Dragon'} : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
@@ -7606,7 +7609,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -9022,6 +9025,9 @@ export const toMutations = (ability, ctx = {}) => {
           .filter(c=>!c.phasedOut).map(c=>c.instanceId)),
           triggeredAbilities:[{kind:'damageSacrifice',castBy:Object.hasOwn(ctx,'castBy')?ctx.castBy:controller,
             lifeLoss:e.lifeLoss,sourceName:sourceCard?.name||'this spell'}]});
+        break;
+      case 'chosenPlayerMill':
+        out.push({type:'MILL',controller:ctx.subjectController||sourceCard?.chosenPlayer,amount:1});
         break;
       case 'sacrificeSameObject': {
         const live=state?.[zoneKey(controller,'Battlefield')]?.find(c=>!c.phasedOut&&c.instanceId===sourceCard?.instanceId&&

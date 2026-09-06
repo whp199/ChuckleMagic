@@ -896,7 +896,7 @@ export const classifyPerAbility = (card, engine) => {
     // effectiveTypeLine. Both shipped in 0.5.0/0.5.1; neither was ever asked,
     // and both sat under the card-level `replacement` arm that used to answer
     // for every row on the card.
-    if (engine.asEnters?.asEntersChoice?.(clauseCard(a))) {
+    if (engine.asEnters?.asEntersChoice?.(clauseCard(a),card)) {
       return { text, served: true, by: 'asEnters' };
     }
     if (engine.replacements?.effectiveTypeLine &&

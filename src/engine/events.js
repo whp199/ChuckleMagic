@@ -41,7 +41,7 @@ import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggere
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, isGraveyardReturnAbility, stackedEffectRequired } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine } from './replacements';
-import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters } from './statics';
+import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
 // 0.6.6 L1 — from the LEAF, not from priority.js: priority.js now imports
 // sba.js, and sba.js imports this file. See priorityCore.js's header.
@@ -174,7 +174,7 @@ const observesEtb = (listener, listenerController, event, state) => {
     if (withM) {
       const q = withM[1].trim();
       const subject = event.subject;
-      const stats = getStats(subject);
+      const stats = state?effectiveStats(state,subject):getStats(subject);
       const cmp = q.match(/^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i);
       if (cmp) {
         const have = cmp[1].toLowerCase() === 'power' ? stats.power
@@ -258,13 +258,13 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
   state = rememberAttachmentDeparture(state, card, controller);
-  if(card.tempTriggeredAbilities?.length||card.damageGrantedAbilities){
+  if(card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer){
     state={...state};
     for(const side of seatsOf(state))for(const zone of ['Hand','Graveyard','Exile','Library','CommandZone']){
       const key=zoneKey(side,zone);
       const cleanCard=c=>{
         if(c.instanceId!==card.instanceId)return c;
-        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.damageGrantedAbilities;return clean;
+        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;return clean;
       };
       if(Array.isArray(state[key]))state[key]=state[key].map(cleanCard);
       else if(state[key]?.instanceId===card.instanceId)state[key]=cleanCard(state[key]);
@@ -535,6 +535,7 @@ const castQualifierOk = (qualifier, event) => {
 };
 
 const observesCast = (listener, listenerController, event) => {
+  if(listener.chosenPlayer===event.controller&&compileAbilities(listener).some(a=>a.chosenPlayerCast))return true;
   const text = String(listener.rulesText || '').replace(/\bextort\s*\([^)]*\)/gi,'Extort');
   // 0.7.19 — "Whenever ENCHANTED PLAYER casts a noncreature spell" (Maddening
   // Hex). The person match below reads only "you / an opponent / a player /

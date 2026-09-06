@@ -20,10 +20,14 @@ Hellish Rebuke adds 38 behavior tests and four browser scenarios for granted
 damage triggers, caster/controller separation, sacrifice and life loss,
 multiple grants, ability removal, and scenario reload. Damage to locked life
 totals now preserves damage triggers and lifelink without recording life loss.
-Current totals are 6,391 passing tests
-plus one expected failure and 177 completed browser scenarios; the precon audit has 30
+Sewer Nemesis adds 38 behavior tests and five browser scenarios for deferred
+entry choices, live characteristic size, cast-trigger milling, scenario reload,
+and independent token/copy choices. Simultaneous entry batches and remaining
+spell instructions wait for those choices; entry thresholds use effective stats.
+Current totals are 6,428 passing tests
+plus one expected failure and 182 completed browser scenarios; the precon audit has 29
 cards with gaps (Planar Portal 132/141, Draconic Rage 149/156, Forces of the
-Imperium 147/159, Mind Flayarrrs 135/155). Redemptor's casting cost no longer
+Imperium 147/159, Mind Flayarrrs 138/155). Redemptor's casting cost no longer
 counts as an effect row; its payment has separate behavior tests. The health
 table below records the 0.11.1 checkpoint.
 

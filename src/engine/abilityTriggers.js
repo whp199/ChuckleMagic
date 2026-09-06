@@ -346,6 +346,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (scope === 'self') {
     return !!subject && subject.instanceId === card.instanceId;
   }
+  if(ability.chosenPlayerCast&&(!card.chosenPlayer||card.chosenPlayer!==subjectController))return false;
   // 0.7.3 S3 — a host-scoped trigger fires only for the permanent the
   // listener is attached to. An unattached listener has no host and matches
   // nothing.

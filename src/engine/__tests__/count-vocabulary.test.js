@@ -90,6 +90,8 @@ describe('parseCountPhrase — one closed list', () => {
       .toMatchObject({ zone: 'graveyard', of: 'opponent', filter: null });
     expect(parseCountPhrase('card in their graveyard'))
       .toMatchObject({ zone: 'graveyard', of: 'subject', filter: null });
+    expect(parseCountPhrase("cards in the chosen player's graveyard"))
+      .toMatchObject({ zone: 'graveyard', of: 'chosenPlayer', filter: null });
   });
 
   it('reads the two scalar metrics', () => {
@@ -106,7 +108,7 @@ describe('parseCountPhrase — one closed list', () => {
     expect(parseCountPhrase('the number of card types among cards in all graveyards')).toBeNull();
     // A subject this vocabulary has no zone for.
     expect(parseCountPhrase('creatures your opponents control')).toBeNull();
-    expect(parseCountPhrase("cards in the chosen player's graveyard")).toBeNull();
+    expect(parseCountPhrase("cards in the chosen player's hand")).toBeNull();
     // A qualifier outside the closed three.
     expect(parseCountPhrase('blocking Elf you control')).toBeNull();
     // A qualifier that describes nothing in the zone it is applied to.
@@ -190,16 +192,12 @@ describe('CDA bases through the shared vocabulary', () => {
     expect(effectiveStats(st, st.playerBattlefield[0])).toEqual({ power: 5, toughness: 5 });
   });
 
-  it('keeps refusing the chosen-player scope, which nothing stamps yet', () => {
-    // Sewer Nemesis' as-enters "choose a player" has no rung, so the count has
-    // no subject. Readable-but-unstampable is exactly the state this file
-    // refuses to enter: the CDA stays unreadable and getStats' 0/1-style
-    // fallback keeps the creature alive rather than killing it over an
-    // invented zero.
+  it('reads the chosen-player scope and uses zero before a player is chosen', () => {
     const nemesis = card('Sewer Nemesis', 'Creature — Horror',
       { rulesText: NEMESIS, power: '*', toughness: '*' });
-    expect(parseCdaStats(nemesis)).toMatchObject({ readable: false });
-    expect(ownsStaticGrant(nemesis)).toBe(false);
+    expect(parseCdaStats(nemesis)).toMatchObject({ readable: true });
+    expect(ownsStaticGrant(nemesis)).toBe(true);
+    expect(effectiveStats(baseState(), nemesis)).toEqual({ power: 0, toughness: 0 });
   });
 
   it('is unmoved on the scopes the old list already had', () => {

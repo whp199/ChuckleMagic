@@ -17,7 +17,7 @@ import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRev
 import { cloneShapeOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import {combatAssignmentShape} from './combatAssignmentShape';
-import { zoneKey, asSeat, seatsOf, allOf, opponentsOf } from './seats';
+import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -1477,6 +1477,7 @@ const COUNT_ZONES = {
   'you control': { zone: 'battlefield', of: 'you' },
   'on the battlefield': { zone: 'battlefield', of: 'all' },
   'in your graveyard': { zone: 'graveyard', of: 'you' },
+  "in the chosen player's graveyard": {zone:'graveyard',of:'chosenPlayer'},
   'in all graveyards': { zone: 'graveyard', of: 'all' },
   'in your hand': { zone: 'hand', of: 'you' },
   // 0.7.19 — "your opponents'" is every live opponent's pile: the one other
@@ -1768,11 +1769,14 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   // every seat; "their" is the seat the atom addresses — any seat id, and no
   // seat at all is not knowable.
   const subject = asSeat(subjectSide, null);
+  const chosen=count.of==='chosenPlayer'?allOf(state,'Battlefield').find(c=>c.instanceId===selfId)?.chosenPlayer:null;
+  if(count.of==='chosenPlayer'&&(!chosen||isEliminated(state,chosen)))return 0;
   const ofSeats = {
     you: [own],
     opponent: opponentsOf(state, own),
     all: seatsOf(state),
-    subject: subject ? [subject] : null
+    subject: subject ? [subject] : null,
+    chosenPlayer: chosen?[chosen]:[]
   }[count.of];
   if (!ofSeats) return null;
   const suffix = { battlefield: 'Battlefield', graveyard: 'Graveyard', hand: 'Hand' }[count.zone];
