@@ -184,6 +184,7 @@ const mintCard = (data, owner, mods = {}) => {
   // its restricted mana can pay for nothing at all.
   if (mods.chosenType) card.chosenType = mods.chosenType;
   if (mods.chosenColor) card.chosenColor = mods.chosenColor;
+  if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
   if (mods.chosenMode) card.chosenMode = mods.chosenMode;   // 0.6.5 K2
   if (mods.isCommander) card.isCommander = true;
   // 0.7.13 — token-ness is board state the same way the as-enters choice above
@@ -696,6 +697,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     // capturing a correctly-stamped Cavern and reloading it reproduces the
     // unstamped board state without any author error.
     if (card.chosenType) mods.chosenType = card.chosenType;
+    if (card.chosenPlayer) mods.chosenPlayer = card.chosenPlayer;
     if (card.chosenMode) mods.chosenMode = card.chosenMode;
     if (card.chosenColor) mods.chosenColor = card.chosenColor;
     // 0.7.2 R3 — same reasoning, for the impulse stamp: capture a live

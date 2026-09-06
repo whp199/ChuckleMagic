@@ -67,7 +67,7 @@ import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTy
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
-import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, queueAsEntersChoices, COLORS, CARD_TYPES } from './asEnters';
+import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, queueAsEntersChoices, nextAsEntersChoice, COLORS, CARD_TYPES } from './asEnters';
 import { goadStamp } from './goad';
 import { becomeMonarch } from './monarch';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
@@ -853,7 +853,8 @@ export const stampEntering = (state, card, controller, {
     delete fresh.chosenType;
     delete fresh.chosenColor;
     delete fresh.chosenMode;               // 0.6.5 K2 — same per-ENTRY rule
-    const answer = asEntersAnswer || previous
+    delete fresh.chosenPlayer;
+    const answer = asEntersAnswer || (entersChoice.kind==='player'?null:previous)
       || defaultAsEntersAnswer(state, controller, entersChoice);
     cardToInsert = withAsEntersChoice(fresh, entersChoice.kind, answer);
     // The player gets to change it. The card is already stamped, so the game
@@ -875,7 +876,7 @@ export const stampEntering = (state, card, controller, {
         // it was simply never stamped, and the component's handler hardcoded
         // `playerBattlefield`.
         controller: seat,
-        options: entersChoice.kind === 'creatureType'
+        options: entersChoice.kind === 'player' ? liveSeats(state) : entersChoice.kind === 'creatureType'
           ? creatureTypeOptions(state, controller, { complete: true })
           // 0.6.5 K2 — a named mode's options come off the card itself.
           : entersChoice.kind === 'mode'
@@ -918,6 +919,44 @@ export const selfEntersTapped = (card) => {
   const self = [...names, 'this (?:creature|permanent|artifact|enchantment|land)'].join('|');
   return new RegExp(`(?:^|[.\\n]\\s*)(?:${self})\\s+enters(?:\\s+the\\s+battlefield)?\\s+tapped\\b(?!\\s+unless)`, 'i')
     .test(String(card?.rulesText || ''));
+};
+
+const entryContext = ctx => Object.fromEntries(['castEntry','autoClone','exileOnResolve','rebound','deferStateBasedActions'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
+const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation);
+const entryAnswer = (answers,key) => answers?.find(a=>a.cardId===key)?.chosenPlayer;
+const addEntryAnswer = (answers,key,chosenPlayer) => [...(answers||[]).filter(a=>a.cardId!==key),{cardId:key,chosenPlayer}];
+const playerEntryRequest = (state,card,controller,payload) => ({
+  cardId:generateInstanceId('entry_choice'),cardName:card.name,controller,kind:'player',chosen:null,playerOptions:liveSeats(state),...payload
+});
+const appendEntryContinuations = (state,continuations) => ({...state,pendingAsEntersChoice:{...state.pendingAsEntersChoice,
+  continuations:[...(state.pendingAsEntersChoice?.continuations||[]),...continuations]}});
+
+// Player choices that determine an entering creature's size happen before
+// entry or its observers. Continuations retain the rest of the resolving
+// effect, so a later instruction cannot see a guessed choice.
+export const completeAsEntersChoice = (state,answer,ctx={}) => {
+  const req=state.pendingAsEntersChoice;
+  if(!deferredEntryChoice(req)||!req.playerOptions.includes(answer)||!liveSeats(state).includes(answer))return state;
+  let next={...state,pendingAsEntersChoice:nextAsEntersChoice(req),logHistory:[...state.logHistory,
+    `[As enters] "${req.cardName}": ${labelFor(answer)}.`]};
+  if(req.deferredEntry){
+    const {card,controller,context,overrides}=req.deferredEntry;
+    next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,asEntersAnswer:answer});
+  }else if(req.deferredBatch){
+    const {cards,controller,context,overrides,answerKey}=req.deferredBatch;
+    next=enterBattlefieldBatch(next,cards,controller,{...ctx,...context},{...overrides,
+      asEntersAnswers:addEntryAnswer(overrides.asEntersAnswers,answerKey,answer)});
+  }else{
+    const {mutation,controller,context,answerKey}=req.deferredMutation;
+    next=applyMutations(next,[{...mutation,asEntersAnswers:addEntryAnswer(mutation.asEntersAnswers,answerKey,answer)}],controller,
+      {...ctx,...context,resolvingCard:null,deferStateBasedActions:true});
+  }
+  const continuations=req.continuations||[];
+  for(let i=0;i<continuations.length;i++){
+    if(deferredEntryChoice(next.pendingAsEntersChoice))return appendEntryContinuations(next,continuations.slice(i));
+    const step=continuations[i];next=applyMutations(next,step.mutations,step.controller,{...ctx,...step.context});
+  }
+  return deferredEntryChoice(next.pendingAsEntersChoice)?next:runStateBasedActions(next);
 };
 
 export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
@@ -970,6 +1009,11 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
         };
       }
     }
+  }
+  const choiceCard=overrides.copyUntilEndOfTurn?.source||card;
+  if(asEntersChoice(choiceCard)?.kind==='player'&&seatIsHuman(state,seat)&&!overrides.asEntersAnswer){
+    return queueAsEntersChoices(state,[playerEntryRequest(state,card,seat,{deferredEntry:{card,controller,
+      context:entryContext(ctx),overrides}})]);
   }
   // A planeswalker arrives with its printed loyalty (0.3.0 R5); loyalty is
   // just another entry in the typed counters map.
@@ -1211,6 +1255,14 @@ const finishEntryEvents = (state, cardToInsert, controller, entryRolled, evoked,
 
 /** Simultaneous entry: replacements see the old battlefield; triggers see all arrivals. */
 export const enterBattlefieldBatch = (state, cards, controller, ctx = {}, overrides = {}) => {
+  if(seatIsHuman(state,controller)){
+    const unanswered=cards.find(card=>{
+      const copy=overrides.cloneChoices?.[card.instanceId],source=copy?findPermanent(state,copy)?.card:null;
+      return asEntersChoice(source||card)?.kind==='player'&&!entryAnswer(overrides.asEntersAnswers,card.instanceId);
+    });
+    if(unanswered)return queueAsEntersChoices(state,[playerEntryRequest(state,unanswered,controller,
+      {deferredBatch:{cards,controller,context:entryContext(ctx),overrides,answerKey:unanswered.instanceId}})]);
+  }
   const entries = [], previousStack = state.stack || [];
   const batchCtx = { ...ctx, entryReplacementState: state, deferEntryEvents: e => entries.push(e) };
   let updated = state;
@@ -1221,8 +1273,9 @@ export const enterBattlefieldBatch = (state, cards, controller, ctx = {}, overri
       const temp = !!(source && shape?.untilEndOfTurn);
       const arriving = source && !temp ? applyCloneOnto(card, source, shape) : card;
       updated = enterBattlefield(updated, arriving, controller, batchCtx, { copyResolved: true,
+        asEntersAnswer:entryAnswer(overrides.asEntersAnswers,card.instanceId),
         ...(temp ? { copyUntilEndOfTurn: { source, shape } } : {}), tapped: !!(source && shape?.tapped) });
-    } else updated = enterBattlefield(updated, card, controller, batchCtx, overrides);
+    } else updated = enterBattlefield(updated, card, controller, batchCtx, {...overrides,asEntersAnswer:entryAnswer(overrides.asEntersAnswers,card.instanceId)});
   }
   for (const e of entries) updated = finishEntryEvents(updated, e.card, e.controller, e.entryRolled, e.evoked, ctx);
   return orderSimultaneousTriggers(updated, previousStack);
@@ -1310,6 +1363,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // through its resumer) takes the REST of the batch with it as the
   // continuation's `payload.rest`; nothing after it is applied here.
   let halted = false;
+  let entryRest=null;
 
   if (mutations && Array.isArray(mutations)) {
     mutations.forEach((rawMut, mutIndex) => {
@@ -1446,7 +1500,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             updated = enterBattlefield({ ...updated, logHistory: currentLogs }, foundCard, destController, ctx, { tapped, summoningSickness });
             logs.push(...updated.logHistory);
             updated.logHistory = [];
-            logs.push(`"${foundCard.name}" enters the Battlefield under ${labelFor(destController)}'s control.`);
+            logs.push(deferredEntryChoice(updated.pendingAsEntersChoice)?`"${foundCard.name}" awaits its entry choice.`:
+              `"${foundCard.name}" enters the Battlefield under ${labelFor(destController)}'s control.`);
           } else if (foundCard.isCopy) {
             // 0.8.4 S16 — a COPY of a spell leaving the stack ceases to exist
             // (CR 707.10a): it is not a card and reaches no hand, library,
@@ -1570,6 +1625,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
 
           const newTokens = [];
+          if(seatIsHuman(updated,destController)&&asEntersChoice({...mut,rulesText})?.kind==='player'){
+            const index=Array.from({length:count},(_,i)=>i).find(i=>!entryAnswer(mut.asEntersAnswers,i));
+            if(index!==undefined){
+              updated=queueAsEntersChoices(updated,[playerEntryRequest(updated,mut,destController,{deferredMutation:{
+                mutation:rawMut,controller,context:entryContext(ctx),answerKey:index}})]);
+              entryRest=mutations.slice(mutIndex+1);halted=true;break;
+            }
+          }
           for (let i = 0; i < count; i++) {
             const uniqueId = generateInstanceId(`token_${lowerName.replace(/[^a-z0-9]/g, '')}`);
             // 0.3.2 T1: a token's owner is its creator. It still ceases to
@@ -1691,7 +1754,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           {
             let ordinal = updated.entryOrdinal || 0;
             newTokens.forEach((tok, i) => {
-              const stamped = stampEntering(updated, tok, destController, { ordinal });
+              const stamped = stampEntering(updated, tok, destController, { ordinal,asEntersAnswer:entryAnswer(mut.asEntersAnswers,i) });
               newTokens[i] = stamped.card;
               if (mut.permanentKeywords?.length) newTokens[i] = { ...newTokens[i], permanentKeywords: [...mut.permanentKeywords] };
               ordinal = stamped.entryOrdinal;
@@ -4007,6 +4070,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
         }
       }
+      if(deferredEntryChoice(updated.pendingAsEntersChoice)&&updated.pendingAsEntersChoice!==state.pendingAsEntersChoice){
+        entryRest=mutations.slice(mutIndex+1);halted=true;
+      }
       const blessed = updateCityBlessing(updated);
       if (blessed !== updated) {
         logs.push(...blessed.logHistory.slice((updated.logHistory || []).length));
@@ -4028,6 +4094,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     });
   }
 
+  if(entryRest!==null){
+    const context={...entryContext(ctx),resolvingCard:movedCardIds.has(resolvingCard?.instanceId)?null:resolvingCard};
+    const paused=appendEntryContinuations({...updated,logHistory:logs},[{mutations:entryRest,controller,context}]);
+    return emitDamageEvents(paused,damageHits,ctx);
+  }
   // Standard fallback: a resolving spell the mutations didn't move goes to
   // the battlefield (permanents) or its controller's graveyard
   if (resolvingCard && (resolvingCard.isTrigger || resolvingCard.isAbility)) {
@@ -4102,7 +4173,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       updated = enterBattlefield(withLogs, resolvingCard, controller, { ...ctx, castEntry: true });
       logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
-      logs.push(`"${resolvingCard.name}" resolves and enters the Battlefield.`);
+      logs.push(deferredEntryChoice(updated.pendingAsEntersChoice)?`"${resolvingCard.name}" awaits its entry choice.`:
+        `"${resolvingCard.name}" resolves and enters the Battlefield.`);
     } else if (ctx.rebound && !ctx.exileOnResolve && !exileResolvingSpell) {
       updated = exileForRebound({ ...updated, logHistory: [] }, resolvingCard, controller, generateInstanceId);
       updated = fireCardsExiled(updated, owner, ctx);

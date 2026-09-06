@@ -32,7 +32,7 @@ import { resolveCombatDamageStep } from '../engine/combatDamage';
 import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield} from '../engine/mutations';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
 import { emitEvent, pushSpellToStack, emitActivatedAbility } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
@@ -753,6 +753,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setGameState(prev => {
       const req = prev.pendingAsEntersChoice;
       if (!req) return prev;
+      if(req.kind==='player')return completeAsEntersChoice(prev,answer,{tokensData});
       // 0.7.9 — a two-way ternary for a THREE-domain choice. `asEntersChoice`
       // has returned kind 'mode' since 0.6.5 K2 (Outpost Siege, Hollowmurk
       // Siege: "As this enchantment enters, choose Khans or Dragons"), and a
@@ -11550,21 +11551,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           key={gameState.pendingAsEntersChoice.cardId}
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
-            gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'choose a creature type'
-              : gameState.pendingAsEntersChoice.kind === 'cardType' ? 'choose a card type'
-                : gameState.pendingAsEntersChoice.kind === 'mode' ? 'choose a mode'
-                  : 'choose a color'}${
+            ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
+              player: 'choose a player', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it
                always has. */
             (gameState.pendingAsEntersChoice.rest || []).length > 0
               ? ` (${(gameState.pendingAsEntersChoice.rest || []).length} more to choose)` : ''}`}
-          modes={gameState.pendingAsEntersChoice.options}
+          modes={gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options}
           searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
           choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : 'option'}
           min={1}
           max={1}
           onComplete={({ selectedIndices }) =>
-            handleAsEntersChoice(gameState.pendingAsEntersChoice.options[selectedIndices?.[0]])}
+            handleAsEntersChoice((gameState.pendingAsEntersChoice.playerOptions||gameState.pendingAsEntersChoice.options)[selectedIndices?.[0]])}
         />
       )}
 

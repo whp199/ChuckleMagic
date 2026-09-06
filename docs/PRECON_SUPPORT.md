@@ -544,6 +544,17 @@ contains 353 unique cards and does not depend on a private deck or live API.
   suppress actual damage, lifelink, or damage triggers, and combat against a
   locked life total no longer records life loss. There are 38 behavior tests
   and four human browser scenarios, including a response that exiles the attacker.
+- Sewer Nemesis chooses a live player before entering; neither its size nor
+  entry observers use a provisional answer. Its characteristic definition counts
+  the chosen graveyard, including its controller's own, and is zero without a
+  chosen player outside the battlefield, following CR 208.2a in the
+  [Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
+  Its mill trigger waits above spells cast by that player and survives its source
+  leaving. Choices reset on re-entry and survive completed-board scenario reload.
+  Tokens and simultaneous reanimation gather independent choices before entry;
+  later spell instructions and disposal wait until those choices finish.
+  Endless Evil's copies retain their 1/1 exception. There are 38 behavior tests
+  and five human browser scenarios, including Cursed Mirror's fresh choice.
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -561,10 +572,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 177 completed browser scenarios, including extort, regeneration,
+There are 182 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,391
+The latest completed full suite passed 6,428
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -610,11 +621,14 @@ The redemptor driver checks paying, declining, and canceling the optional
 casting cost, an empty graveyard, and linked attack bonuses after reload.
 The hellish-rebuke driver checks combat casting, scenario reload, repeated
 grants, removing the attacker in response, and prevented combat damage.
+The sewer-nemesis driver checks choosing an opponent, oneself, and an empty
+graveyard; entry thresholds; cast-trigger milling; reload; and both token and
+temporary copies with independent player choices.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 81 seconds, with zero stalls and zero validator refusals on the 0.11.1 checkpoint.
-The current audit reports 30 cards with classified gaps: Planar Portal
+The current audit reports 29 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 135/155, and Forces of the Imperium 147/159. Redemptor's parsed
+Mind Flayarrrs 138/155, and Forces of the Imperium 147/159. Redemptor's parsed
 casting cost no longer counts as an effect row; its payment has behavior tests.
 
 ## Remaining work

@@ -32,8 +32,13 @@
 // chosen value, and the player changes it rather than supplying it from
 // nothing. A default that can be corrected is a very different thing from the
 // engine quietly deciding, which is what 0.4.3 existed to stop.
+//
+// The player-choice domain cannot use that legacy default: its value sets
+// Sewer Nemesis's size. mutations.js defers its entry (including token and
+// reanimation batches) and the remainder of the resolving effect until the
+// human answers. No creature or entry observer sees a provisional choice.
 
-import { zoneKey, asSeat } from './seats';
+import { zoneKey, asSeat, liveSeats } from './seats';
 import creatureCatalog from './creatureTypes.json';
 
 // Which of a seat's piles a "what does this deck have" scan reads. Any seat
@@ -59,14 +64,17 @@ const MODE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose ([A-Z
 // trigger's wording; a second reader joins it in the commit that serves it.
 const CARD_TYPE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a card type\b/i;
 const CARD_TYPE_READERS = [/\bwhenever you cast a spell of the chosen type\b/i];
+const PLAYER = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a player\b/i;
+const PLAYER_READERS = [/\bcards in the chosen player's graveyard\b/i,/\bwhenever the chosen player casts a spell\b/i];
 
 export const COLORS = ['White', 'Blue', 'Black', 'Red', 'Green'];
 // CR 205.2a, castable types first: a copy trigger wants what the deck casts.
 export const CARD_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Battle', 'Kindred', 'Land'];
 
 /** What this card asks as it enters, or null. */
-export const asEntersChoice = (card) => {
+export const asEntersChoice = (card, fullCard = card) => {
   const text = String(card?.rulesText || '');
+  if(PLAYER.test(text)&&PLAYER_READERS.some(re=>re.test(fullCard?.rulesText||'')))return {kind:'player'};
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
   if (COLOR.test(text)) return { kind: 'color' };
   if (CARD_TYPE.test(text) && CARD_TYPE_READERS.some(re => re.test(text))) return { kind: 'cardType' };
@@ -120,6 +128,7 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   // string still works, so the older call sites are unchanged.
   const choice = typeof kindOrChoice === 'string' ? { kind: kindOrChoice } : (kindOrChoice || {});
   const kind = choice.kind;
+  if(kind==='player')return liveSeats(state).slice().sort((a,b)=>(state[zoneKey(b,'Graveyard')]||[]).length-(state[zoneKey(a,'Graveyard')]||[]).length)[0]||null;
   // A mode has no "most common" to reason from — the two options are equal
   // rules objects and the card gives no basis to prefer either. First printed
   // is the reproducible answer, and the player is prompted to change it.
@@ -153,6 +162,7 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
 /** Stamp the chosen value onto the card. */
 export const withAsEntersChoice = (card, kind, answer) => {
   if (!kind || !answer) return card;
+  if (kind === 'player') return {...card,chosenPlayer:answer};
   if (kind === 'creatureType') return { ...card, chosenType: answer };
   // 0.8.4 S16 — the same field: "the chosen type" is one phrase on the card
   // whichever domain it was chosen from, and every reader lowercases it.
@@ -163,7 +173,7 @@ export const withAsEntersChoice = (card, kind, answer) => {
 
 /** What a permanent chose as it entered, if anything. */
 export const chosenValueOf = (card) =>
-  card?.chosenType || card?.chosenColor || card?.chosenMode || null;
+  card?.chosenType || card?.chosenColor || card?.chosenMode || card?.chosenPlayer || null;
 
 // ---------------------------------------------------------------------------
 // A BATCH of choices through ONE slot (0.9.2)

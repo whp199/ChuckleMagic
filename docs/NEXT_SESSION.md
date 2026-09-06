@@ -55,10 +55,18 @@ snapshots preserve simultaneous casualties and exclude departed sources.
 Locked life totals preserve damage/lifelink but do not record life loss.
 Granted-trigger cleanup handles live command-zone flags as well as card lists;
 the browser caught that shape mismatch, now tested through all seat views.
-Current validation: 6,391 passing tests plus one expected failure, 177 browser
+Sewer Nemesis adds 38 behavior tests and five human browser scenarios for
+choosing a live player before entry, its graveyard-based characteristic size,
+and a stacked mill trigger on that player's casts. Entry and remaining spell
+instructions wait for the answer, including independent choices for simultaneous
+tokens and reanimation batches. Choices survive JSON, seat transposition, and
+completed-board scenario reload. Endless Evil's copies remain 1/1; Cursed Mirror
+chooses afresh. Entry thresholds now read effective power and toughness.
+Current validation: 6,428 passing tests plus one expected failure, 182 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **30 cards with gaps**. Planar Portal has
+The remaining classifier reports **29 cards with gaps**. Mind Flayarrrs has
+138/155 classified rows. Planar Portal has
 132/141 classified rows. Forces of the Imperium
 has 147/159 classified rows; Redemptor's casting cost is now excluded from
 effect rows and tested as a cost. Lorehold Legacies has
