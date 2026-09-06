@@ -78,6 +78,8 @@ export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.leng
   }} : null;
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  (ability?.optionalOtherCounter?{zone:'battlefield',min:0,max:1,sourceCard,entryIdentity:true,hint:'up to one other creature',
+    legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))}:null) ||
   sameNameTargetSpec(ability,sourceCard) ||
   activatedDamageTargetSpec(ability,sourceCard) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
@@ -179,7 +181,7 @@ export const announceZoneTargets = state => {
       state=remembered.state;
       stack.push({...item,targetCardId:picks[0]?.instanceId??null,...(spec.max!=null?{targetCardIds:picks.map(c=>c.instanceId)}:{}),
         ...(spec.graveyardIdentity?{targetGraveyardObjectId:remembered.objectId}:{}),
-        ...(spec.sameName?{targetEnteredAt:picks[0]?.enteredAt??null}:{}),zoneTargetAnnounced:true});
+        ...(spec.sameName||spec.entryIdentity?{targetEnteredAt:picks[0]?.enteredAt??null}:{}),zoneTargetAnnounced:true});
     }
   }
   const pending=stack.find(item=>item.awaitingZoneTarget);
@@ -205,7 +207,7 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
     ...i,targetCardId:id??null,...(spec.max!=null?{targetCardIds:ids}:{}),
     ...(spec.graveyardIdentity?{targetGraveyardObjectId:remembered.objectId}:{}),
-    ...(spec.sameName?{targetEnteredAt:target?.enteredAt??null}:{}),zoneTargetAnnounced:true,awaitingZoneTarget:false
+    ...(spec.sameName||spec.entryIdentity?{targetEnteredAt:target?.enteredAt??null}:{}),zoneTargetAnnounced:true,awaitingZoneTarget:false
   }:i),logHistory:[...state.logHistory,spec.max!=null
     ? `[Target] ${labelFor(item.controller)} chooses ${ids.length ? ids.map(id=>zoneTargetCandidates(state,spec,item.controller).find(c=>c.instanceId===id)?.name).join(', ') : 'no targets'} for "${pending.sourceCardName}".`
     : `[Target] ${labelFor(item.controller)} targets "${target.name}"${['players','damageTargets'].includes(spec.zone)?'':spec.zone==='stack'?' on the stack':spec.zone==='battlefield'?' on the battlefield':' in the graveyard'} with "${pending.sourceCardName}".`]});

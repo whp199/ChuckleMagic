@@ -6,7 +6,8 @@ export const activeDamageGrants = (card, statics) => {
   const loss = statics?.get(card.instanceId);
   return (card.tempTriggeredAbilities || []).filter(grant => grant.kind === 'damageSacrifice' &&
     (!loss?.losesAbilities || (loss.abilityLossSources?.length > 0 &&
-      loss.abilityLossSources.every(id => grant.afterAbilityLossIds?.includes(id)))));
+      loss.abilityLossSources.every(id => grant.afterAbilityLossIds?.includes(id)||
+        loss.counterAbilityLossSources?.includes(id)&&grant.timestamp>loss.counterAbilityLossAt))));
 };
 
 export const damageGrantAbility = (grant, index) => ({

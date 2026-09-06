@@ -555,6 +555,22 @@ contains 353 unique cards and does not depend on a private deck or live API.
   later spell instructions and disposal wait until those choices finish.
   Endless Evil's copies retain their 1/1 exception. There are 38 behavior tests
   and five human browser scenarios, including Cursed Mirror's fresh choice.
+- Sludge Monster announces zero or one other creature as its entry/attack
+  target, rechecks legality and the targeted battlefield object on resolution,
+  and leaves a counter even if its source departs before resolution. Its static
+  effect reads all four battlefields and any source's slime counters. Horrors,
+  changelings, and phased permanents are excluded. The counter effect ends when
+  its source stops applying or the creature gains Horror, loses its last counter,
+  or stops being a creature, following the
+  [Midnight Hunt release notes](https://magic.wizards.com/en/news/feature/innistrad-midnight-hunt-release-notes).
+  Suppression includes printed triggers, mana abilities, and static grants;
+  counters and power/toughness bonuses apply after the base setting. Supported
+  Aura base setters, temporary keyword grants, and Equipment grants follow their
+  timestamps. Re-equipping records a fresh attachment timestamp, and scenario
+  reload preserves that order. Later Hellish Rebuke grants remain effective
+  when an existing Sludge Monster's counter is added afterward. There are 43
+  behavior tests and five human browser scenarios. General layer dependencies
+  and legacy effects outside these paths still need review.
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -572,10 +588,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 182 completed browser scenarios, including extort, regeneration,
+There are 187 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,428
+The latest completed full suite passed 6,471
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -624,11 +640,13 @@ grants, removing the attacker in response, and prevented combat damage.
 The sewer-nemesis driver checks choosing an opponent, oneself, and an empty
 graveyard; entry thresholds; cast-trigger milling; reload; and both token and
 temporary copies with independent player choices.
+The sludge-monster driver checks optional entry targets, Horror immunity,
+source removal, attack targets, and Equipment reattachment through reload.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 81 seconds, with zero stalls and zero validator refusals on the 0.11.1 checkpoint.
-The current audit reports 29 cards with classified gaps: Planar Portal
+The current audit reports 28 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 138/155, and Forces of the Imperium 147/159. Redemptor's parsed
+Mind Flayarrrs 139/155, and Forces of the Imperium 147/159. Redemptor's parsed
 casting cost no longer counts as an effect row; its payment has behavior tests.
 
 ## Remaining work

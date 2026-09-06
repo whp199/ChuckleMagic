@@ -5151,6 +5151,8 @@ const classifyClause = (clause, card, index) => {
     if(linkedPump)triggeredEffects=[{kind:'linkedExilePump',raw:effectText}];
     const chosenPlayerCast=/^whenever the chosen player casts a spell$/i.test(split?.trigger||'')&&/^that player mills a card\.?$/i.test(effectText);
     if(chosenPlayerCast)triggeredEffects=[{kind:'chosenPlayerMill',raw:effectText}];
+    const optionalOtherCounter=/^put (?:a|an|one) ([\w+/-]+) counter on up to one other target creature\.?$/i.exec(effectText);
+    if(optionalOtherCounter)triggeredEffects=[{kind:'counter',amount:1,counterType:optionalOtherCounter[1].toLowerCase(),target:'other target creature',raw:effectText}];
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
@@ -5165,6 +5167,7 @@ const classifyClause = (clause, card, index) => {
       effects: triggeredEffects,
       ...(linkedPump?{interveningIf:{kind:'linkedCastCard'}}:{}),
       ...(chosenPlayerCast?{chosenPlayerCast:true}:{}),
+      ...(optionalOtherCounter?{optionalOtherCounter:true}:{}),
       ...(dragonTargeted ? {dragonTargeted:true} : {}),
       ...(/^whenever this creature or another Dragon you control enters$/i.test(split?.trigger || '') ? {entrySelfOrType:'Dragon'} : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
@@ -7609,7 +7612,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||

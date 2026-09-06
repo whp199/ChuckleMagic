@@ -153,7 +153,8 @@ export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
     // 0.7.21 ZH — a permanent that has LOST all its abilities has no printed
     // keywords left; only what an attachment grants (Darksteel Mutation's
     // indestructible) survives, and that was answered just above.
-    if (rec?.losesAbilities) return rec.controlLock && grantedAfterControlLock(card,kw) && hasKeyword(card,kw) || false;
+    if (rec?.losesAbilities) return card.tempKeywordGrants?.some(g=>g.keyword===kw&&g.timestamp>rec.abilityLossAt) ||
+      rec.controlLock && grantedAfterControlLock(card,kw) && hasKeyword(card,kw) || false;
   }
   return hasKeyword(card, kw);
 };

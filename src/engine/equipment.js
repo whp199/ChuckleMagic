@@ -19,6 +19,7 @@ import { seatsOf, zoneKey, allOf, labelFor } from './seats';
 import { isAura } from './auras';
 import { hasProtectionFromSource } from './targeting';
 import { computeStatics } from './statics';
+import {nextEffectTimestamp} from './effectTimestamps';
 
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
@@ -42,8 +43,9 @@ export const canEquip = (equipment, host, controller, hostController, statics = 
   (host.typeLine || '').toLowerCase().includes('creature');
 
 /** Stamp attachment data onto the equipment (mirrors attachAuraOnResolve). */
-export const attachEquipment = (equipment, host) => ({
+export const attachEquipment = (equipment, host, state = null) => ({
   ...equipment,
+  ...(state?{attachedAt:nextEffectTimestamp(state)}:{}),
   attachedTo: host.instanceId,
   attachedToName: host.name
 });
@@ -53,6 +55,7 @@ export const detachEquipment = (equipment) => {
   const clean = { ...equipment };
   delete clean.attachedTo;
   delete clean.attachedToName;
+  delete clean.attachedAt;
   return clean;
 };
 
@@ -144,8 +147,9 @@ export const equipForAi = (state, seat = 'ai') => {
 
   const updated = {
     ...state,
+    entryOrdinal:nextEffectTimestamp(state),
     [fieldKey]: field.map(c =>
-      c.instanceId === bestEquipment.instanceId ? attachEquipment(c, bestCreature) : c),
+      c.instanceId === bestEquipment.instanceId ? attachEquipment(c, bestCreature,state) : c),
     logHistory: [...state.logHistory,
       `[Equipment] ${labelFor(seat)} equips "${bestEquipment.name}" to "${bestCreature.name}".`]
   };
