@@ -12,6 +12,7 @@ import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
+import {dividedDamageShape,validDamageDivision} from './damageDivision';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
 import { resolveCreatureDig } from './creatureDig';
@@ -1684,6 +1685,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:seatIsAi(state,controller)?allocateMana(next,automaticManaAllocation(next,controller,amount),rawCtx):next};
   }
   const zoneAbility = card.ability || compiledSpellEffects(card)[0];
+  if(card.isTrigger&&dividedDamageShape(zoneAbility)){
+    const shape=dividedDamageShape(zoneAbility),targets=item.damageTargets||[],answers=item.damageAssignments;
+    if(!validDamageDivision(targets,shape.amount,answers))return {handled:false};
+    const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot?.instanceId);
+    const same=live&&(live.card.enteredAt??null)===(snapshot?.enteredAt??null),source=same?live.card:snapshot,sourceSide=same?live.seat:controller;
+    const spec={zone:'damageTargets',sourceCard:source},mutations=answers.flatMap(answer=>{
+      const target=targets.find(t=>t.targetId===answer.targetId),hit=findPermanent(state,answer.targetId);
+      if(!zoneTargetLegal(state,spec,controller,answer.targetId)||!target.isPlayerTarget&&(!hit||(hit.card.enteredAt??null)!==target.targetEnteredAt))return [];
+      return [target.isPlayerTarget?{type:'CHANGE_LIFE',target:answer.targetId,amount:-answer.amount,isDamage:true,sourceCard:source,sourceSide}:
+        {type:'DAMAGE_CREATURE',cardId:answer.targetId,amount:answer.amount,sourceCard:source,sourceSide,sourceName:source?.name}];
+    });
+    if(answers.length&&!mutations.length)return declineWith(`"${card.name}" has no legal damage targets and does not resolve.`);
+    return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card,simultaneousDamage:true})};
+  }
   if(card.isAbility&&item.announcedDamageTarget){
     const live=findPermanent(state,card.originalCard?.instanceId);
     const sameObject=live&&live.card.enteredAt===card.originalCard?.enteredAt;

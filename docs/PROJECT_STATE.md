@@ -28,10 +28,13 @@ Sludge Monster adds 43 behavior tests and five browser scenarios for optional
 entry/attack targets, global counter suppression, and restoring abilities.
 Supported Aura and keyword grants follow their order; Equipment reattachment
 and temporary grants record timestamps that survive scenario reload.
-Current totals are 6,471 passing tests
-plus one expected failure and 187 completed browser scenarios; the precon audit has 28
-cards with gaps (Planar Portal 132/141, Draconic Rage 149/156, Forces of the
-Imperium 147/159, Mind Flayarrrs 139/155). Redemptor's casting cost no longer
+Bogardan Hellkite adds 33 behavior tests and four browser scenarios for
+announced targets, fixed damage division, illegal shares, and simultaneous
+damage/death triggers. Shadow classification now matches its tested behavior.
+Current totals are 6,504 passing tests
+plus one expected failure and 191 completed browser scenarios; the precon audit has 26
+cards with gaps (Planar Portal 132/141, Draconic Rage 150/156, Forces of the
+Imperium 147/159, Mind Flayarrrs 140/155). Redemptor's casting cost no longer
 counts as an effect row; its payment has separate behavior tests. The health
 table below records the 0.11.1 checkpoint.
 

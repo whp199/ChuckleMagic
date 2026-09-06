@@ -2786,6 +2786,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             targetSide: parseZoneKey(vKey).seat, amount: mut.amount });
           const deathtouch = !!mut.deathtouch || !!mut.sourceCard?.deathtouch;
           logs.push(`"${mut.sourceName || 'An effect'}" deals ${mut.amount} damage to "${victim.name}".`);
+          if(ctx.simultaneousDamage){
+            updated[vKey]=updated[vKey].map(c=>c.instanceId===victim.instanceId?{
+              ...c,damageMarked:marked,damageDeathtouch:!!(victim.damageDeathtouch||deathtouch)
+            }:c);
+            break;
+          }
           if (hasKeywordWithStatics(victim, 'indestructible', damageStatics)) {
             updated[vKey] = updated[vKey].map(c =>
               c.instanceId === victim.instanceId ? { ...c, damageMarked: marked, damageDeathtouch: !!(victim.damageDeathtouch || deathtouch) } : c);
@@ -4220,7 +4226,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     logHistory: logs
   }, damageHits, ctx);
   const ordered = damageHits.length || mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
-  return ctx.deferStateBasedActions ? ordered : runStateBasedActions(ordered);
+  const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered);
+  return ctx.simultaneousDamage?orderSimultaneousTriggers(settled,state.stack):settled;
 };
 
 /**
