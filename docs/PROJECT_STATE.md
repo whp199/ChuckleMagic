@@ -10,10 +10,11 @@ block declarations. Callidus Assassin adds 33 tests and five browser scenarios
 for copied entry abilities, announced same-name destruction, and restoring
 permanent copies on departure. Free combat damage allocation adds 36 behavior
 tests and four browser checks, replacing the obsolete blocker-order picker.
-Current totals are 6,267 passing tests plus one expected failure and 161
-completed browser scenarios; the precon audit has 34
+Uchuulon adds 25 behavior tests and three browser checks for type-union power,
+graveyard exile, and self-copy effects. Current totals are 6,292 passing tests
+plus one expected failure and 164 completed browser scenarios; the precon audit has 33
 cards with gaps (Planar Portal 131/141, Draconic Rage 149/156, Forces of the
-Imperium 144/160). The health
+Imperium 144/160, Mind Flayarrrs 135/155). The health
 table below records the published 0.11.0 checkpoint.
 
 This document is the standing snapshot. It records what the app genuinely does,

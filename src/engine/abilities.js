@@ -4423,6 +4423,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  if(/^exile up to one target creature card from an opponent's graveyard\. If you do, create a token that's a copy of this creature\.?$/i.test(wholeText))
+    return [{kind:'exileGraveyardCopySelf',raw:wholeText}];
   if(/^destroy up to one other target creature with the same name as this creature\.?$/i.test(wholeText))
     return [{kind:'destroySameName',raw:wholeText}];
   const lookChoose=wholeText.match(/^look at the top (one|two|three|four|five|\d+) cards? of your library\. Put one of them into your hand and the rest into your graveyard\.?$/i);
@@ -6120,6 +6122,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null) 
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'exileGraveyardCopySelf',
   'destroySameName',
   'lookChooseGraveyard',
   'sacrificeRollReanimate',
@@ -7584,7 +7587,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 export const stackedEffectRequired = ability => ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));

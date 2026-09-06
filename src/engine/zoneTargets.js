@@ -55,6 +55,9 @@ export const graveyardCopyShape = ability => {
 };
 
 export const graveyardTargetSpec = ability => {
+  if(ability?.effects?.length===1&&ability.effects[0].kind==='exileGraveyardCopySelf')return {
+    zone:'graveyard',opponentOnly:true,min:0,max:1,graveyardIdentity:true,
+    hint:"creature card in an opponent's graveyard",legal:card=>/\bcreature\b/i.test(card?.typeLine||'')};
   if(ability?.effects?.length===1&&ability.effects[0].kind==='sacrificeReanimate'){
     const type=ability.effects[0].cardType;return {zone:'graveyard',ownSideOnly:true,hint:`${type} card in your graveyard`,legal:card=>new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||'')};
   }
@@ -132,6 +135,18 @@ export const zoneTargetCandidates = (state,spec,controller) => {
 export const zoneTargetLegal = (state,spec,controller,id) =>
   zoneTargetCandidates(state,spec,controller).some(card=>card.instanceId===id);
 
+// Give a graveyard card an object identity when an effect needs to follow
+// that exact visit to the zone. Leaving the graveyard clears this stamp.
+const rememberGraveyardTarget=(state,id,stackItemId)=>{
+  for(const side of liveSeats(state)){
+    const key=zoneKey(side,'Graveyard'),target=state[key]?.find(c=>c.instanceId===id);
+    if(!target)continue;
+    const objectId=target.graveyardObjectId||`${stackItemId}:graveyard`;
+    return {state:target.graveyardObjectId?state:{...state,[key]:state[key].map(c=>c===target?{...c,graveyardObjectId:objectId}:c)},objectId};
+  }
+  return {state,objectId:null};
+};
+
 // These targets are announced while triggers are put on the stack, before
 // priority. A required target with no candidates removes the trigger (603.3d).
 export const announceZoneTargets = state => {
@@ -160,7 +175,10 @@ export const announceZoneTargets = state => {
       const ranked=[...candidates].sort((a,b)=>
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?Number(a.owner===item.controller)-Number(b.owner===item.controller):0)||(b.cmc||0)-(a.cmc||0));
       const picks=(spec.min===0 ? ranked.filter(c=>c.owner!==item.controller) : ranked).slice(0,spec.max??1);
+      const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,picks[0]?.instanceId,item.instanceId):{state};
+      state=remembered.state;
       stack.push({...item,targetCardId:picks[0]?.instanceId??null,...(spec.max!=null?{targetCardIds:picks.map(c=>c.instanceId)}:{}),
+        ...(spec.graveyardIdentity?{targetGraveyardObjectId:remembered.objectId}:{}),
         ...(spec.sameName?{targetEnteredAt:picks[0]?.enteredAt??null}:{}),zoneTargetAnnounced:true});
     }
   }
@@ -179,11 +197,14 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   if (!item || ids.length < (spec?.min??1) || ids.length > (spec?.max??1) || new Set(ids).size!==ids.length ||
       !ids.every(id=>zoneTargetLegal(state,spec,item.controller,id))) return state;
   const target=zoneTargetCandidates(state,spec,item.controller).find(c=>c.instanceId===id);
+  const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,id,item.instanceId):{state};
+  state=remembered.state;
   if (spec.zone === 'modes') return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
     ...i,chosenModes:[target.modeIndex],awaitingZoneTarget:false
   }:i),logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${target.name}” for "${pending.sourceCardName}".`]});
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
     ...i,targetCardId:id??null,...(spec.max!=null?{targetCardIds:ids}:{}),
+    ...(spec.graveyardIdentity?{targetGraveyardObjectId:remembered.objectId}:{}),
     ...(spec.sameName?{targetEnteredAt:target?.enteredAt??null}:{}),zoneTargetAnnounced:true,awaitingZoneTarget:false
   }:i),logHistory:[...state.logHistory,spec.max!=null
     ? `[Target] ${labelFor(item.controller)} chooses ${ids.length ? ids.map(id=>zoneTargetCandidates(state,spec,item.controller).find(c=>c.instanceId===id)?.name).join(', ') : 'no targets'} for "${pending.sourceCardName}".`

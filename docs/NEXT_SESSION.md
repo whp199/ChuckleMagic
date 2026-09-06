@@ -33,10 +33,14 @@ trample requirements, marked damage, deathtouch, planeswalkers, and separate
 first-strike/regular choices use serializable engine requests. Existing
 Indomitable Might browser checks still pass. Legacy order data only influences
 the default policy; it is not a rules restriction.
-Current validation: 6,267 passing tests plus one expected failure, 161 browser
+Uchuulon adds 25 tests and three browser scenarios: creature-type union counts,
+announced optional graveyard exile, source/current copy information, distinct
+graveyard objects, and Endless Evil's 1/1 copies. Effective stats can evaluate
+characteristic definitions outside the battlefield too.
+Current validation: 6,292 passing tests plus one expected failure, 164 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **34 cards with gaps**. Lorehold Legacies has
+The remaining classifier reports **33 cards with gaps**. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
 The next implementation work includes linked exile/casting permissions,
 alternate and additional casting costs, targeted multi-part effects, and

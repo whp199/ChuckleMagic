@@ -1265,9 +1265,10 @@ const computeStaticsUncached = (state) => {
     // layer order the CR gives (7a before 7c/7d). An unreadable CDA stamps
     // nothing — getStats' 0/1-style fallback owns that case.
     field.forEach(cardOnField => {
+      if(cardOnField.phasedOut||out.get(cardOnField.instanceId)?.losesAbilities)return;
       const cda = parseCdaStats(cardOnField);
       if (!cda || !cda.readable) return;
-      const n = evaluateCount(cda.count, state, side);
+      const n = evaluateCount(cda.count, state, side, {statics:out,selfId:cardOnField.instanceId});
       if (n === null) return;
       const rec = ensure(cardOnField.instanceId);
       rec.basePower = n;
@@ -1281,7 +1282,7 @@ const computeStaticsUncached = (state) => {
     if(!shape||source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
     const exiled=lastImprintedCreature(state,source,seatsOf(state));if(!exiled)continue;
     const rec=ensure(source.instanceId),cda=parseCdaStats(exiled);
-    const count=cda?.readable?evaluateCount(cda.count,state,exiled.owner):null;
+    const count=cda?.readable?evaluateCount(cda.count,state,exiled.owner,{statics:out,selfId:exiled.instanceId}):null;
     const printed=getStats(exiled);
     rec.basePower=count??printed.power;
     rec.baseToughness=count!==null&&!cda.powerOnly?count+(cda.toughnessPlus||0):printed.toughness;
@@ -1393,8 +1394,15 @@ export const computeStatics = (state) => {
  * off a battlefield card mid-resolution and have no map in hand. Bare
  * getStats(card) cannot see CDA bases or anthem deltas; this can.
  */
-export const effectiveStats = (state, card) =>
-  getStats(card, staticsFor(computeStatics(state), card));
+export const effectiveStats = (state, card) => {
+  const statics=computeStatics(state);
+  if(allOf(state,'Battlefield').some(c=>c.instanceId===card?.instanceId))return getStats(card,staticsFor(statics,card));
+  const cda=parseCdaStats(card);
+  const side=state.stack?.find(item=>item.card?.instanceId===card?.instanceId)?.controller||card?.owner;
+  const count=cda?.readable?evaluateCount(cda.count,state,side,{statics,selfId:card?.instanceId}):null;
+  return getStats(card,count===null?undefined:{basePower:count,
+    ...(!cda.powerOnly?{baseToughness:count+(cda.toughnessPlus||0)}:{})});
+};
 
 /** Convenience: statics record for one card (empty deltas when absent). */
 export const staticsFor = (staticsMap, card) =>
@@ -1483,7 +1491,7 @@ const COUNT_SCOPE_ALT = Object.keys(COUNT_ZONES).map(escapeRe).join('|');
 // Tarmogoyf's "card types among cards in all graveyards" out: its noun
 // tokenizes to four words and single-noun discipline refuses it.
 const COUNT_PHRASE_RE =
-  new RegExp(`^(attacking |tapped |untapped )?([\\w'/ ]+?)\\s+(${COUNT_SCOPE_ALT})$`, 'i');
+  new RegExp(`^(attacking |tapped |untapped )?([\\w'/, ]+?)\\s+(${COUNT_SCOPE_ALT})$`, 'i');
 
 // Skemfar Shadowsage's X. Not a zone count at all — a max over the subtypes of
 // one battlefield — so it is a named metric rather than a scope, and it is
@@ -1550,6 +1558,8 @@ export const parseCountPhrase = (phrase) => {
   // A plain "and" stays refused — "artifact and enchantment" would mean a
   // permanent that is both, and no count on a printed card says that.
   const union = noun.match(/^([\w']+) and\/or ([\w']+)$/) || noun.match(/^([\w']+) or ([\w']+)$/);
+  const listUnion=/^[\w']+(?:, [\w']+)+,? (?:and\/or|or) [\w']+$/.test(noun)
+    ? noun.replace(/,? (?:and\/or|or) /,', ').split(/,\s*/) : null;
   const words = union ? null : noun.split(/\s+/);
   // ONE noun, with an optional "card(s)" head: "lands", "Swamps", "creature
   // cards", bare "cards". Anything longer is a count this vocabulary cannot
@@ -1557,12 +1567,13 @@ export const parseCountPhrase = (phrase) => {
   // but a lone plural in these scopes is a type or subtype word on every
   // printed count; compounds ("card types among cards") are where the lies live.
   let filter;
-  if (union) filter = [union[1], union[2]];
+  if(listUnion)filter=listUnion;
+  else if (union) filter = [union[1], union[2]];
   else if (words.length === 1) filter = /^cards?$/.test(words[0]) ? null : words[0];
   else if (words.length === 2 && /^cards?$/.test(words[1])) filter = words[0];
   else return null;
   // Inherited from parseXCount: a noun carrying a conjunction is two nouns.
-  if (filter && !union && /\bother\b|\band\b|\bor\b/.test(filter)) return null;
+  if (filter && !union && !listUnion && /\bother\b|\band\b|\bor\b/.test(filter)) return null;
   return {
     kind: 'count',
     zone: z.zone,
@@ -1639,20 +1650,22 @@ export const selfCountBoostServed = (sentence) => !!selfCountBoostOf(sentence);
  * `matchesSubtype` does. `singularCandidates` at MATCH time, not a singular
  * baked in at parse time: "Elves" and "Zombies" have no naive singular rule.
  */
-const countFilterMatches = (card, word) => {
+const countFilterMatches = (card, word, statics = null) => {
   if (/^permanents?$/i.test(word)) return true; // typeLines never say "permanent"
-  const tl = effectiveTypeLine(card).toLowerCase();
+  const tl = effectiveTypeLine(card,statics).toLowerCase();
+  const types=creatureTypeNames(card,statics).map(t=>t.toLowerCase());
   return singularCandidates(String(word).toLowerCase())
-    .some(cand => new RegExp(`\\b${escapeRe(cand)}s?\\b`, 'i').test(tl));
+    .some(cand => types.includes(cand)||new RegExp(`\\b${escapeRe(cand)}s?\\b`, 'i').test(tl));
 };
 
 const sameText = (a, b) => String(a || '').toLowerCase().replace(/[‘’]/g, "'").trim() ===
   String(b || '').toLowerCase().replace(/[‘’]/g, "'").trim();
 
-const matchesCount = (card, count) => {
+const matchesCount = (card, count, statics = null) => {
+  if(count.zone==='battlefield'&&card.phasedOut)return false;
   if (Array.isArray(count.filter)) {
-    if (!count.filter.some(w => countFilterMatches(card, w))) return false;
-  } else if (count.filter && !countFilterMatches(card, count.filter)) return false;
+    if (!count.filter.some(w => countFilterMatches(card, w, statics))) return false;
+  } else if (count.filter && !countFilterMatches(card, count.filter, statics)) return false;
   // 0.8.4 S18 — "creatures named Biovisionary": the whole name, as printed.
   if (count.name && !sameText(card?.name, count.name)) return false;
   if (count.tapped === true && !card.tapped) return false;
@@ -1666,8 +1679,8 @@ const matchesCount = (card, count) => {
  * already hold the exact list to count over (resolution.js picks the
  * controller's battlefield before it asks).
  */
-export const countMatching = (cards, count) =>
-  count ? (cards || []).filter(c => matchesCount(c, count)).length : null;
+export const countMatching = (cards, count, statics = null) =>
+  count ? (cards || []).filter(c => matchesCount(c, count, statics)).length : null;
 
 // The greatest number of creatures on ONE battlefield sharing a creature type.
 // Subtypes are deduplicated per creature, so "Elf Warrior" contributes one to
@@ -1734,7 +1747,7 @@ export const sameNameMaxFor = (state, side, filter) => {
   return byName.size === 0 ? 0 : Math.max(...byName.values());
 };
 
-export const evaluateCount = (count, state, side, { subjectSide = null, selfId = null } = {}) => {
+export const evaluateCount = (count, state, side, { subjectSide = null, selfId = null, statics = null } = {}) => {
   if (!count || !state) return null;
   // The four-seat series, step 1B — `side` is any seat id, never collapsed
   // onto one of two; an unknown token reads as the AI's, the bias this
@@ -1762,7 +1775,7 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   const suffix = { battlefield: 'Battlefield', graveyard: 'Graveyard', hand: 'Hand' }[count.zone];
   if (!suffix) return null;
   const zones = ofSeats.map(seat => state[zoneKey(seat, suffix)]);
-  return countMatching(zones.flatMap(z => z || []).filter(c => !count.excludeSelf || c.instanceId !== selfId), count);
+  return countMatching(zones.flatMap(z => z || []).filter(c => !count.excludeSelf || c.instanceId !== selfId), count, statics);
 };
 
 // Self-reference: the printed name, the short name legendaries use ("Kagemaro,

@@ -1736,6 +1736,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.isTrigger && zoneAbility?.effects?.length === 1 && zoneAbility.effects[0].kind === 'handRenewal') {
     return resolveHandRenewal(state, item, zoneAbility.effects[0], ctx);
   }
+  if(card.isTrigger&&zoneAbility?.effects?.length===1&&zoneAbility.effects[0].kind==='exileGraveyardCopySelf'){
+    const spec=graveyardTargetSpec(zoneAbility);
+    if(!item.targetCardId)return {handled:true,state:popStack(state)};
+    const victim=zoneTargetCandidates(state,spec,controller).find(c=>c.instanceId===item.targetCardId&&c.graveyardObjectId===item.targetGraveyardObjectId);
+    if(!victim)return declineWith(`[Fizzle] "${card.name}" no longer has its targeted creature card in the graveyard.`);
+    const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot.instanceId)?.card;
+    const source=live&&live.enteredAt===snapshot.enteredAt?live:snapshot;
+    let next=applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:victim.instanceId,to:'exile'}],controller,ctx);
+    if(allOf(next,'Exile').some(c=>c.instanceId===victim.instanceId))next=applyMutations(next,[tokenCopySpec(source,{controller})],controller,ctx);
+    return {handled:true,state:next};
+  }
   const graveyardCopy = graveyardCopyShape(zoneAbility);
   if (graveyardCopy) {
     const spec = graveyardTargetSpec(zoneAbility);
