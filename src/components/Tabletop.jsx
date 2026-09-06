@@ -6307,7 +6307,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const beginAbilityActivation = (card, ability, chosen = {}, needIndex = 0, manualPayment = null, targetCardId = null) => {
     setAbilityPicker(null);
     const state = gameStateRef.current || gameState;
-    if(ability.activationLimit){const check=validateCosts(ability,card,state,'player');if(!check.ok){notifyRule(check.reason);return;}}
+    if(!sandboxMode){const check=validateCosts(ability,card,state,'player');if(!check.ok){notifyRule(check.reason);return;}}
 
     // 0.7.20 ZC / CR 508.1 — crew, animate, pump: none of it in the declare
     // attackers step before the declaration. The beginning of combat step is

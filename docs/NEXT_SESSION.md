@@ -37,10 +37,16 @@ Uchuulon adds 25 tests and three browser scenarios: creature-type union counts,
 announced optional graveyard exile, source/current copy information, distinct
 graveyard objects, and Endless Evil's 1/1 copies. Effective stats can evaluate
 characteristic definitions outside the battlefield too.
-Current validation: 6,292 passing tests plus one expected failure, 164 browser
+Since 0.11.1, Defenders of Humanity adds 33 behavior tests and five human browser
+scenarios. Casting and activation bind independent X values; entry triggers
+remain on the stack, noncast re-entry has X=0, and the source can be exiled in
+response to its entry trigger. Own-turn timing is distinct from sorcery speed,
+the no-creatures condition reads current types, and phased sources cannot
+activate. Practice Mode chooses a positive affordable X for both abilities.
+Current validation: 6,325 passing tests plus one expected failure, 169 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **33 cards with gaps**. Lorehold Legacies has
+The remaining classifier reports **32 cards with gaps**. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
 The next implementation work includes linked exile/casting permissions,
 alternate and additional casting costs, targeted multi-part effects, and

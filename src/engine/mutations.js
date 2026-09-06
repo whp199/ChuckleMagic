@@ -1000,6 +1000,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // can leak through. "When The One Ring enters, if you cast it" reads it.
   const escapeCounters = ctx.castEntry && card.escaped ? escapeCostOf(card)?.counters || 0 : 0;
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry,
+    ...(/\{X\}/i.test(scrubbed.manaCost||'') ? {entryX:ctx.castEntry ? Math.max(0,Number(card.xValue)||0) : 0} : {}),
     ...(escapeCounters ? { counters: { '+1/+1': escapeCounters } } : {}) };
   // 0.9.2 — THE ONE CHAIN (see `stampEntering` above). Everything from the
   // counter seeds through the CR 614.1c replacement pass, the as-enters choice

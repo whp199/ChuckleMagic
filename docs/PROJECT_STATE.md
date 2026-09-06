@@ -11,10 +11,13 @@ for copied entry abilities, announced same-name destruction, and restoring
 permanent copies on departure. Free combat damage allocation adds 36 behavior
 tests and four browser checks, replacing the obsolete blocker-order picker.
 Uchuulon adds 25 behavior tests and three browser checks for type-union power,
-graveyard exile, and self-copy effects. Current totals are 6,292 passing tests
-plus one expected failure and 164 completed browser scenarios; the precon audit has 33
+graveyard exile, and self-copy effects. Since the release, Defenders of Humanity
+adds 33 behavior tests and five browser scenarios for independent X values,
+entry triggers, own-turn activation, and the no-creatures restriction.
+Current totals are 6,325 passing tests
+plus one expected failure and 169 completed browser scenarios; the precon audit has 32
 cards with gaps (Planar Portal 131/141, Draconic Rage 149/156, Forces of the
-Imperium 144/160, Mind Flayarrrs 135/155). The health
+Imperium 146/160, Mind Flayarrrs 135/155). The health
 table below records the 0.11.1 checkpoint.
 
 This document is the standing snapshot. It records what the app genuinely does,

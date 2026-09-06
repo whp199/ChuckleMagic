@@ -283,7 +283,7 @@ export const namesCard = (phrase, card) => {
   return p === name || p === name.split(',')[0].trim();
 };
 
-export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null } = {}) => {
+export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null, xValue = null } = {}) => {
   switch (xFrom?.kind) {
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
@@ -294,6 +294,10 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       const x = Number(sourceCard?.xValue);
       return Number.isFinite(x) ? Math.max(0, x) : null;
     }
+    case 'activationX':
+      return Number.isSafeInteger(xValue) && xValue >= 0 ? xValue : null;
+    case 'entryX':
+      return Number.isSafeInteger(sourceCard?.entryX) && sourceCard.entryX >= 0 ? sourceCard.entryX : 0;
     // 0.7.19 — every zone count, through the one evaluator statics.js's CDA
     // stamp also calls. `subjectSide` is the player the ATOM addresses, which
     // only the emitter knows ("for each card in THEIR graveyard"); without one
@@ -505,16 +509,8 @@ const parseCostSegment = (segment, card) => {
   // different payer (a picker, candidatesFor, a needs slot) and reading it as
   // this one would exile the source instead of what the player chose.
   //
-  // MEASURED SIDE-EFFECT of arming this segment, over the 762-card cache: three
-  // further abilities move from unreadable spell text to `activated` with the
-  // cost known and the effect still unread — Tomb Fortress, Perpetual Timepiece
-  // and Defenders of Humanity. That is the same `confidence: 'partial'` state
-  // Orazca Relic's "Sacrifice this artifact:" cost has always produced (charge
-  // the right cost, hand the raw clause to the enactor), not a new claim: none
-  // of the three gains a rung, and coverage reports each as "ability cost
-  // known, effect to enactor". The one thing that WOULD have been new is
-  // Defenders of Humanity's "…and only during your turn", which the timing
-  // rider in classifyClause now reads (see there).
+  // The effect and activation restrictions are classified separately. A
+  // recognized exile cost alone does not establish support for the effect.
   m = seg.match(/^exile (this (?:land|artifact|creature|permanent|enchantment)|~)$/i);
   if (m) return [{ kind: 'exileSelf' }];
   if (name(card) && seg.toLowerCase() === `exile ${name(card).toLowerCase()}`) {
@@ -2195,6 +2191,10 @@ const EFFECT_TEMPLATES = [
     }
   },
   {
+    re: /^activate only if you control no creatures( and only during your turn)?\.?$/i,
+    build: m => ({kind:'activationCondition',condition:{kind:'noCreatures'},...(m[1]?{ownTurn:true}:{})})
+  },
+  {
     // 0.8.4 S16 — copying a SPELL on the stack: "copy target instant or
     // sorcery spell" (Dualcaster Mage, Twincast), "… , then return it to its
     // owner's hand" (Narset's Reversal), and the subject form "copy that
@@ -2967,6 +2967,10 @@ const EFFECT_TEMPLATES = [
   {
     re: /^activate only as a sorcery\.?$/i,
     build: () => ({ kind: 'activationTiming', timing: 'sorcery' })
+  },
+  {
+    re: /^activate (?:this ability )?only during your turn\.?$/i,
+    build: () => ({kind:'activationTiming',timing:'ownTurn'})
   },
   {
     re: /^activate only during the end of combat step\.?$/i,
@@ -4817,6 +4821,15 @@ const MULTIKICKER_LINE_RE = /^multikicker\s*(?:\{[^}]+\}\s*)+$/i;
 
 const isMana = (effects) => effects.length > 0 && effects.every(e => e.kind === 'mana');
 
+// A bare token count X needs an explicit producer. Keep the standalone token
+// parser conservative; bind only a complete single effect on a paid-X ability
+// or the self-entry trigger of a permanent whose mana cost contains X.
+const bindCostXTokens = (effects,kind) => {
+  if(effects.length!==1 || effects[0].kind!=='unparsed' || !/^create x\s/i.test(effects[0].raw||''))return effects;
+  const token=parseTokenSpec(effects[0].raw.replace(/^create x\s/i,'Create a ').replace(/\.$/,''));
+  return token ? [{...token,amount:'X',xFrom:{kind},raw:effects[0].raw}] : effects;
+};
+
 /** Loyalty abilities use U+2212 MINUS SIGN in oracle text, not a hyphen. */
 const LOYALTY_RE = /^([+−-]?\d+):\s*(.+)$/s;
 
@@ -5123,6 +5136,10 @@ const classifyClause = (clause, card, index) => {
     const monarchCondition = effectText.match(/^if you'?re the monarch,\s*(.+)$/i);
     const creatureDeath=effectText.match(/^if a creature died this turn,\s*(.+)$/i);
     let triggeredEffects = parseEffectAtoms(landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : effectText);
+    const selfEntry = split?.trigger?.match(/^when (.+?) enters(?: the battlefield)?$/i);
+    if (selfEntry && namesCard(selfEntry[1],card) && /\{X\}/i.test(card?.manaCost||'')) {
+      triggeredEffects = bindCostXTokens(triggeredEffects,'entryX');
+    }
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
@@ -5430,6 +5447,7 @@ const classifyClause = (clause, card, index) => {
       // terms, and validateCosts enforces it on every surface.
       const conditionAtom = effects.find(e => e.kind === 'activationCondition');
       if (conditionAtom) effects = effects.filter(e => e.kind !== 'activationCondition');
+      if (costs.some(c=>c.kind==='mana' && c.cost.x>0)) effects=bindCostXTokens(effects,'activationX');
       // 0.7.19 — a pumpX's X is the count the COST consumed; on an ability
       // whose cost list records no 'X' count there is nothing to read, so the
       // atom re-tags unparsed and the ability refuses whole downstream.
@@ -5455,18 +5473,9 @@ const classifyClause = (clause, card, index) => {
         // as a sorcery to add its ability") rather than on each level line, so
         // the rider test below can never see it.
         ...(timingAtom?.step ? { activationStep: timingAtom.step } : {}),
+        ...(timingAtom?.timing==='ownTurn' || conditionAtom?.ownTurn || /\bactivate\b[^.]*\bonly during your turn\b/i.test(clause) ? {activationTurn:'own'} : {}),
         timing: (timingAtom?.timing === 'sorcery' || effects.some(e => e.kind === 'levelUp')) ? 'sorcery'
-          : /activate (?:this ability )?only (?:any time you could cast a sorcery|during your turn)/i.test(clause)
-            // 0.7.19 — the same restriction with a CONDITION in front of it:
-            // "Activate only if you control no creatures and only during your
-            // turn" (Defenders of Humanity). The contiguous form above cannot
-            // see it, so the ability read as instant-speed. Narrowing only, and
-            // it matters now because the new `exileSelf` cost is what first
-            // brings that card into the activated branch at all. The "only if
-            // you control no creatures" half stays unenforced and unclaimed,
-            // exactly as it is on the eleven other corpus abilities carrying an
-            // "Activate only if …" this engine cannot check.
-            || /\bactivate\b[^.]*\bonly during your turn\b/i.test(clause)
+          : /activate (?:this ability )?only any time you could cast a sorcery/i.test(clause)
             ? 'sorcery' : 'instant',
         targetSpec: effects.some(e => /^target/i.test(e.raw || '')) ? { scope: 'any' } : null,
         ...(conditionAtom ? { activationCondition: conditionAtom.condition } : {}),
@@ -7584,7 +7593,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -8156,7 +8165,7 @@ export const toMutations = (ability, ctx = {}) => {
   // X-carrying emitter and the pre-scan below read the same answer.
   const xctx = {
     state, controller, sourceCard, targetId,
-    subject: ctx.subject || null, costPaid: ctx.costPaid || null
+    subject: ctx.subject || null, costPaid: ctx.costPaid || null, xValue:ctx.xValue
   };
   // The where-tail an atom's X came from, or the implicit spell-{X} for a
   // draw whose amount is the bare 'X' (Blue Sun's Zenith — the stack card is

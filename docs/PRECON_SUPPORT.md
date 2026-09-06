@@ -517,6 +517,14 @@ contains 353 unique cards and does not depend on a private deck or live API.
   source's current copy values or departure information. Multiple triggers
   cannot reuse one exiled card. Endless Evil's 1/1 exception remains intact
   through subsequent self-copies.
+- Defenders of Humanity binds X separately for casting and activation. The
+  entry trigger waits on the stack, survives the source leaving, and uses X=0
+  after noncast re-entry. Its activation exiles the source as a cost and can
+  respond to the entry trigger, following the [Warhammer release notes](https://magic.wizards.com/en/news/feature/warhammer-40000-commander-release-notes-2022-09-19).
+  Own-turn activation is distinct from sorcery speed. The no-creatures gate
+  checks current types and ignores phased-out creatures; gaining a creature
+  after activation does not stop resolution. Phased sources cannot activate.
+  Practice Mode selects a positive affordable X for casting and activation.
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -534,10 +542,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 164 completed browser scenarios, including extort, regeneration,
+There are 169 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,292
+The latest completed full suite passed 6,325
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -576,11 +584,14 @@ trample requirements, choosing no trample damage, and fresh double-strike
 allocations. The Indomitable Might browser scenarios were also rechecked.
 The uchuulon driver checks optional graveyard targeting, growing copies,
 scenario reload, and two triggers competing for one graveyard card.
+The defenders-humanity driver checks different paid X values on the same
+stack, source exile, vigilant tokens, scenario reload, X=0, activation during
+combat, and both the no-creatures and own-turn restrictions.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 81 seconds, with zero stalls and zero validator refusals on the 0.11.1 checkpoint.
-The current audit reports 33 cards with classified gaps: Planar Portal
+The current audit reports 32 cards with classified gaps: Planar Portal
 131/141 ability rows, Draconic Rage 149/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 135/155, and Forces of the Imperium 144/160.
+Mind Flayarrrs 135/155, and Forces of the Imperium 146/160.
 
 ## Remaining work
 

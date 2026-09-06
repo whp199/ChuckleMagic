@@ -273,7 +273,8 @@ const classify = (card, engine) => {
         // 0.7.19 — a payment record, ONLY for an ability whose cost list
         // carries a controller-sized 'X' (the shared hasVariableCountCost
         // answer): the game always records one before such an effect resolves.
-        costPaid: probeCostPaidFor(ability, engine)
+        costPaid: probeCostPaidFor(ability, engine),
+        ...(ability.costs?.some(c=>c.kind==='mana'&&c.cost.x>0)?{xValue:3}:{})
       }).length > 0;
     } catch {
       return false;
@@ -784,7 +785,8 @@ export const classifyPerAbility = (card, engine) => {
         // having done nothing.
         damage: 3, subject: card, subjectController: 'ai',
         // 0.7.19 — see the card-level probe: only where the game records one.
-        costPaid: probeCostPaidFor(ability, engine)
+        costPaid: probeCostPaidFor(ability, engine),
+        ...(ability.costs?.some(c=>c.kind==='mana'&&c.cost.x>0)?{xValue:3}:{})
       }).length > 0;
     } catch {
       return false;
