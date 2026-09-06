@@ -9,6 +9,7 @@
 
 import { hasKeyword, hasKeywordWithStatics, toNumber } from '../services/rules';
 import { staticsFor } from './statics';
+import { spellManaValue } from './delayedMana';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 
@@ -40,6 +41,14 @@ export const wardCost = (card, staticsMap = null) => {
   return Math.max(m ? parseInt(m[1], 10) : 0, granted);
 };
 
+export const wardCosts = (card, staticsMap = null) => {
+  const record = staticsMap ? staticsFor(staticsMap, card) : null;
+  const granted = record?.wardCosts || (record?.keywordParams?.ward ? [record.keywordParams.ward] : []);
+  const printed = !record?.losesAbilities && hasKeyword(card, 'ward')
+    ? [...String(card.rulesText || '').replace(/\([^)]*\)/g, '').matchAll(/^ward\s*\{(\d+)\}/gmi)].map(m=>Number(m[1])) : [];
+  return [...printed, ...granted];
+};
+
 /**
  * Shroud / hexproof, from the printed keyword OR the continuous-effects layer.
  *
@@ -60,6 +69,10 @@ const COLOR_LETTERS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' 
 /** The set of colors a card is (lowercase words). */
 export const cardColors = (card) => {
   const colors = new Set();
+  if (Array.isArray(card?.tempColors)) {
+    card.tempColors.forEach(l=>{const word=COLOR_LETTERS[l];if(word)colors.add(word);});
+    return colors;
+  }
   // 0.8.5 S19 — a colour-SETTING effect (CR 613 layer 5: "becomes a green Elk
   // creature", Oko's +1) writes `setColors`, an array of colour letters, and
   // that is the whole answer: the mana cost still on the card is no longer
@@ -68,6 +81,14 @@ export const cardColors = (card) => {
     card.setColors.forEach(l => { const w = COLOR_LETTERS[String(l).toUpperCase()]; if (w) colors.add(w); });
     return colors;
   }
+  // Printed colors and token color definitions are copiable characteristics.
+  // A token's empty mana cost does not make a black Horror colorless.
+  if (Array.isArray(card?.colors)) {
+    card.colors.forEach(l => { const w = COLOR_LETTERS[String(l).toUpperCase()]; if (w) colors.add(w); });
+    return colors;
+  }
+  const declared = String(card?.color || '').toLowerCase();
+  COLOR_WORDS.forEach(w => { if (new RegExp(`\\b${w}\\b`).test(declared)) colors.add(w); });
   const cost = card?.manaCost || '';
   const pips = cost.match(/\{[^}]+\}/g) || [];
   pips.forEach(p => {
@@ -101,6 +122,9 @@ export const protectionFrom = (card, staticsMap = null) => {
     ? staticsMap.get(card?.instanceId)?.keywordParams?.protection : null;
   (granted || []).forEach(c => out.push(String(c).toLowerCase()));
   if (hasKeyword(card, 'protection')) {
+    if (/\bprotection from everything\b/.test(t)) out.push('everything');
+    const mana = t.match(/\bprotection from mana value (\d+) or less\b/);
+    if (mana) out.push(`mana value ${mana[1]} or less`);
     const re = /protection from (white|blue|black|red|green)/g;
     let m;
     while ((m = re.exec(t)) !== null) out.push(m[1]);
@@ -119,6 +143,27 @@ export const protectionFrom = (card, staticsMap = null) => {
   return [...new Set(out)];
 };
 
+export const protectionBlocksSource = (qualities, source, { onStack = false } = {}) => {
+  if (qualities.includes('everything')) return true;
+  if (!source) return false;
+  const original = source.originalCard || source;
+  const colors = cardColors(original);
+  const value = spellManaValue({ ...original,
+    xValue: onStack && !source.isAbility && !source.isTrigger ? original.xValue : 0 });
+  return qualities.some(quality => {
+    const cap = quality.match(/^mana value (\d+) or less$/);
+    return cap ? value <= Number(cap[1]) : colors.has(quality);
+  });
+};
+
+export const hasProtectionFromSource = (target, source, staticsMap = null, options = {}) =>
+  protectionBlocksSource(protectionFrom(target, staticsMap), source, options);
+
+export const protectionClauseServed = (card) => {
+  const clause = String(card?.rulesText || '').trim().replace(/^[A-Z][A-Za-z'!,\- ]{0,44}—\s*/, '');
+  return /^protection from (?:everything|mana value \d+ or less)\.?$/i.test(clause) && protectionFrom(card).length > 0;
+};
+
 /**
  * Can `source` (a spell/ability cast by `sourceController`) legally target
  * `target` (a permanent controlled by `targetController`)?
@@ -130,11 +175,7 @@ export const canTarget = (source, sourceController, target, targetController, st
   const sameSide = sourceController === targetController;
   if (hasShroud(target, staticsMap)) return false;
   if (!sameSide && hasHexproof(target, staticsMap)) return false;
-  const prot = protectionFrom(target, staticsMap);
-  if (prot.length > 0 && source) {
-    const srcColors = cardColors(source);
-    if (prot.some(c => srcColors.has(c))) return false;
-  }
+  if (hasProtectionFromSource(target, source, staticsMap, { onStack: !source?.wasCast })) return false;
   return true;
 };
 
@@ -155,12 +196,14 @@ export const legalTargets = ({ spec, source, sourceController, fields, playerFie
     ? fields
     : { player: playerField || [], ai: aiField || [] };
   const consider = (card, controller) => {
-    if (spec && !spec.legal(card)) return;
+    if (spec && !spec.legal(card, staticsMap)) return;
     // 0.7.19 review — a spec that says its target is controller-only
     // ("exile target creature YOU CONTROL") narrows here too, so target
     // highlighting and the AI's response reasoning agree with the click
     // validation instead of drifting from it.
-    if (spec?.side === 'own' && controller !== sourceController) return;
+    if ((spec?.side === 'own' || spec?.ownSideOnly) && controller !== sourceController) return;
+    if (spec?.opponentOnly && controller === sourceController) return;
+    if (spec?.targetSeat && controller !== spec.targetSeat) return;
     if (!canTarget(source, sourceController, card, controller, staticsMap)) return;
     legalIds.add(card.instanceId);
     wardBy.set(card.instanceId, wardCost(card, staticsMap));

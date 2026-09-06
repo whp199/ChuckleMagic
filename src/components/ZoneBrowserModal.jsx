@@ -16,6 +16,7 @@ export default function ZoneBrowserModal({
   // this player cast from where they sit (Villainous Wealth's impulse
   // exile). Separate from pickMode, which returns a card to a zone.
   castMode = null,
+  activationMode = null, // Printed activated abilities functioning in this zone.
   // 5A (the four-seat series) — `{ options: [{ id, label, accent }], onPick }`:
   // the SEAT PICKER a pod's browser shows in its header, one button per seat
   // labelled by persona, so the same zone of every seat is one click away.
@@ -158,6 +159,13 @@ export default function ZoneBrowserModal({
                   }}
                 >
                   <Sparkles size={10} /> {card.castPermission?.free ? 'Cast free' : 'Cast'}
+                </button>
+              )}
+              {!pickMode && activationMode?.canActivate(card) && (
+                <button data-zone-activate={card.name} onClick={() => activationMode.onActivate(card)}
+                  style={{ color: '#d8b4fe', background: 'rgba(192,132,252,0.12)', border: '1px solid #a78bfa',
+                    borderRadius: '6px', padding: '6px', cursor: 'pointer' }}>
+                  Activate ability
                 </button>
               )}
               {showActions && (

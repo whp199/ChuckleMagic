@@ -306,7 +306,7 @@ describe('the self pump', () => {
       controller: 'player', sourceCard: dragon, targetId: 'xv_art', state
     });
     expect(muts).toEqual([
-      { type: 'MOVE_CARD', cardId: 'xv_art', to: 'graveyard' },
+      { type: 'MOVE_CARD', cardId: 'xv_art', to: 'graveyard', destroy: true },
       { type: 'GRANT_TEMP', cardIds: [dragon.instanceId], tempPower: 5, tempToughness: 0 }
     ]);
   });

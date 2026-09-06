@@ -102,24 +102,25 @@ const fourSeatState = () => ({
   }),
   ...perSeat('ai3', {
     ai3Life: 0, ai3DeckedOut: true, ai3MulliganCount: 1,
-    ai3Battlefield: [card('ai3', 'z', { attachedTo: 'ai3_cmd_1' })]
+    ai3Battlefield: [card('ai3', 'z', { attachedTo: 'ai3_cmd_1', cantAttackSeats: ['player', 'ai2'] })]
   }),
   commanderDamage: { player: {}, ai: {}, ai2: { player_cmd_1: 7 }, ai3: { ai_cmd_1: 21 } },
   lifeLostThisTurn: { player: 0, ai: 0, ai2: 5, ai3: 0 },
+  lifeGainedThisTurn: { player: 2, ai: 0, ai2: 6, ai3: 0 },
   damageToPlayersThisTurn: { player: 0, ai: 0, ai2: 5, ai3: 0 },
   spellsCastThisTurn: { player: { all: 1, noncreature: 0 }, ai: { all: 0, noncreature: 0 }, ai2: { all: 0, noncreature: 0 }, ai3: { all: 0, noncreature: 0 } },
   extraLandDrops: { ai2: 1 },
   startingLife: { player: 40, ai: 40, ai2: 40, ai3: 40 },
   playerProtection: { ai2: { everything: true, lifeLocked: false, source: 'ai2_tp' } },
   stack: [{
-    instanceId: 'stack_1', controller: 'ai2', card: card('ai2', 'fp', { typeLine: 'Instant' }), targetCardId: 'player_k',
-    triggerContext: { eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's') },
+    instanceId: 'stack_1', controller: 'ai2', card: card('ai2', 'fp', { typeLine: 'Instant' }), targetCardId: 'player_k', targetCardIds: ['player_k', 'ai3'],
+    triggerContext: { eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3' } },
     mutations: [{ type: 'CHANGE_LIFE', target: 'ai3', amount: -2 }, { type: 'DESTROY_ALL', filter: { side: 'ai3' } }],
     tokensFor: 'ai2', thenController: 'ai', affected: ['ai', 'ai3'], duringTurnOf: 'ai2', sourceSide: 'ai2',
-    castBy: 'ai2', defender: 'ai3', attacker: 'player', attackerSeat: 'player', defenderSeat: 'ai3', who: 'ai2',
+    castBy: 'ai2', defender: 'ai3', attacker: 'player', attackerSeat: 'player', defenderSeat: 'ai3', targetSeat: 'ai3', monarch: 'ai2', who: 'ai2',
     facing: 'ai3', from: 'ai2Graveyard', by: 'ai2', loser: 'ai3',
     // wave-3 3E — the split search's deciding opponent (a `search` request field).
-    decidingSeat: 'ai'
+    decidingSeat: 'ai', startingSeat: 'ai2'
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],
@@ -162,7 +163,7 @@ const LEGACY = (() => {
     SUFFIXES_AT_WAVE_0.forEach(p => { m[`player${p}`] = `ai${p}`; m[`ai${p}`] = `player${p}`; });
     return m;
   })();
-  const MAPS = new Set(['commanderDamage', 'lifeLostThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn', 'extraLandDrops', 'seats', 'startingLife', 'playerProtection']);
+  const MAPS = new Set(['commanderDamage', 'lifeLostThisTurn', 'lifeGainedThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn', 'extraLandDrops', 'seats', 'startingLife', 'playerProtection']);
   const VALUE_KEYS = new Set([
     'owner', 'controller', 'side', 'by', 'subjectController', 'attachedToPlayer', 'sourceSide',
     'activePlayer', 'priorityPlayer', 'target', 'tokensFor', 'from', 'duringTurnOf', 'who',
@@ -414,7 +415,7 @@ describe('0B — the ai2 view, field by field', () => {
     expect(v.aiCommanderCard).toEqual({ name: 'Commander of ai2', instanceId: 'ai_cmd_1' });
     expect(v.ai3Life).toBe(0);
     expect(v.ai3DeckedOut).toBe(true);
-    expect(v.ai3Battlefield).toEqual(s.ai3Battlefield);
+    expect(v.ai3Battlefield).toEqual(s.ai3Battlefield.map(c => ({ ...c, cantAttackSeats: ['player', 'ai'] })));
     expect(v.ai3CommandZone).toEqual(s.ai3CommandZone);
     expect(v.playerLife).toBe(31);
     expect(Object.keys(v).sort()).toEqual(Object.keys(s).sort());
@@ -466,7 +467,7 @@ describe('0B — the ai2 view, field by field', () => {
     // A bare array of instance ids at depth 0 (4D's `spellStopIds`) is rule 4
     // like any other id, and the involution above covers it for every pair.
     expect(v.spellStopIds).toEqual(['ai_s1', 'player_s2']);
-    expect(v.stack[0].triggerContext).toEqual({ eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's') });
+    expect(v.stack[0].triggerContext).toEqual({ eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3' } });
     expect(v.stack[0].mutations).toEqual(s.stack[0].mutations);
     expect(v.pendingKeepSacrifice).toEqual({
       side: 'player', keep: 1, audience: 'ai', remainingSeats: ['ai3', 'player'],

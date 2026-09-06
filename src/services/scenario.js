@@ -90,9 +90,11 @@ import { generateInstanceId, createEmptyManaPool } from './gameEngine';
 import { STEPS, normalizeStep } from '../engine/phases';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf } from '../engine/asEnters';
 import { withStartingLoyalty } from '../engine/planeswalkers';
+import { compileAbilities } from '../engine/abilities';
+import { triggerEventsOf } from '../engine/abilityTriggers';
 import {
   DEFAULT_ORDER, DEFAULT_SEATS, isSeatId, seatsOf, seatOf, isEliminated, opponentsOf,
-  zoneKey, allOf, labelFor
+  zoneKey, allOf, findPermanent, labelFor
 } from '../engine/seats';
 
 /** Is this a pod spec — one that names extra seats? */
@@ -138,9 +140,14 @@ const namesIn = (spec, sides) => {
  * because two entries sharing an id is a React key collision that looks like
  * a rendering bug three hours later.
  */
+import { bestowCard } from '../engine/bestow';
+
+const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors'];
+const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
 const mintCard = (data, owner, mods = {}) => {
   const card = {
     ...data,
+    ...(mods.isToken && mods.tokenCopy ? copyCharacteristics(mods.tokenCopy) : {}),
     instanceId: generateInstanceId(owner),
     owner,
     tapped: !!mods.tapped,
@@ -154,6 +161,8 @@ const mintCard = (data, owner, mods = {}) => {
   // here the creature is simply an attacker either way.
   if (mods.attacking) card.attacking = true;
   if (mods.blocking) card.blocking = mods.blocking;
+  if (Number(mods.damageMarked) > 0) card.damageMarked = Number(mods.damageMarked);
+  if (mods.damageDeathtouch) card.damageDeathtouch = true;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
   // the card, so a scenario has to be able to state it. The loader mints
   // straight onto the battlefield and never goes through enterBattlefield, so
@@ -170,6 +179,7 @@ const mintCard = (data, owner, mods = {}) => {
   // made the token-stack view (services/stackPermanents.js) unreachable from a
   // scenario and therefore unverifiable in the running app.
   if (mods.isToken) card.isToken = true;
+  if (mods.permanentKeywords?.length) card.permanentKeywords = [...mods.permanentKeywords];
   // 0.7.2 — an impulse window (E12a/G1) is board state the same way an
   // as-enters choice is: the stamp lives on the card, and a scenario about
   // "castable from exile" cannot exist without it. Copied, not referenced,
@@ -179,7 +189,9 @@ const mintCard = (data, owner, mods = {}) => {
   // enforces maxMv/includeLands only at stamp TIME) — that is the authoring
   // freedom, not a leak.
   if (mods.castPermission) card.castPermission = { ...mods.castPermission };
-  return card;
+  if (Array.isArray(mods.goads)) card.goads = mods.goads.map(g => ({ ...g }));
+  if (Array.isArray(mods.cantAttackSeats)) card.cantAttackSeats = [...mods.cantAttackSeats];
+  return mods.bestowed ? bestowCard(card) : card;
 };
 
 /** Turn a `{ W: 1, G: 2 }` shorthand into a full mana pool. */
@@ -293,6 +305,7 @@ export const loadScenario = async (spec) => {
     priorityPlayer: 'priority' in spec ? spec.priority : activePlayer,
     passedInSuccession: spec.passedInSuccession ?? 0,
     turnNumber: spec.turn ?? 1,
+    ...(spec.phaseTriggersFiredFor ? { phaseTriggersFiredFor: spec.phaseTriggersFiredFor } : {}),
     hasPlayedLandThisTurn: !!spec.hasPlayedLandThisTurn,
     landsPlayedThisTurn: spec.landsPlayedThisTurn ?? 0,
     // The four side-keyed trackers `initializeGame` writes, one entry per
@@ -304,6 +317,8 @@ export const loadScenario = async (spec) => {
     damageToPlayersThisTurn: {},
     spellsCastThisTurn: {},
     gameOver: null,
+    ...(spec.monarch ? { monarch: spec.monarch } : {}),
+    ...(spec.delayedMana?.length ? { delayedMana: spec.delayedMana.map(r => ({ ...r })) } : {}),
     // Load straight into play. The phase automation halts entirely while
     // `mulliganPhase` is true, which from outside looks exactly like a hang —
     // a scenario that started there would waste the first minute of every run.
@@ -389,11 +404,34 @@ export const loadScenario = async (spec) => {
     entries.forEach((entry, i) => {
       const hostName = entryMods(entry).attachedToName;
       if (!hostName) return;
-      const host = state[fieldKey].find(c =>
+      const hostSeat = entryMods(entry).attachedToSeat || side;
+      const host = (state[zoneKey(hostSeat, 'Battlefield')] || []).find(c =>
         c.name?.toLowerCase() === String(hostName).toLowerCase());
-      if (host) state[fieldKey][i] = { ...state[fieldKey][i], attachedTo: host.instanceId };
+      if (host) state[fieldKey][i] = { ...state[fieldKey][i], attachedTo: host.instanceId, attachedToName: host.name };
     });
   });
+
+  for (const record of spec.delayedDepartures || []) {
+    if (!sides.includes(record.controller)) continue;
+    const candidate = (state[zoneKey(record.battlefieldSeat, 'Battlefield')] || [])[record.battlefieldIndex];
+    state.delayedDepartures = [...(state.delayedDepartures || []), {
+      controller: record.controller, cardId: candidate?.name === record.card ? candidate.instanceId : null,
+      sourceName: record.sourceName, action: record.action, after: record.after
+    }];
+  }
+
+  // Pending rebound cards are linked to freshly minted exile instances.
+  // Exported snapshots use an index plus name rather than persisting old ids.
+  for (const record of spec.delayedRebound || []) {
+    if (!sides.includes(record.controller) || !sides.includes(record.owner)) continue;
+    const key = zoneKey(record.owner, 'Exile');
+    const candidate = (state[key] || [])[record.exileIndex];
+    if (!candidate || candidate.name !== record.card) continue;
+    const reboundId = generateInstanceId('rebound');
+    state[key] = state[key].map(c => c === candidate ? { ...c, reboundId } : c);
+    state.delayedRebound = [...(state.delayedRebound || []), { controller: record.controller,
+      cardId: candidate.instanceId, reboundId, sourceName: candidate.name }];
+  }
 
   // 0.4.3 Z2 — declared blocks, by NAME, for the same reason. A block is the
   // one piece of combat state a scenario could not express: `attacking` lives
@@ -442,19 +480,22 @@ export const loadScenario = async (spec) => {
       const eventType = item.triggerEvent || 'etb';
       const onField = (state[zoneKey(controller, 'Battlefield')] || []).find(c => c.name === item.card);
       const original = onField || { ...data, instanceId: generateInstanceId(controller), owner: controller };
+      const abilities = compileAbilities(original).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(eventType));
+      const ability = abilities[item.triggerIndex || 0];
       return {
         instanceId: generateInstanceId('stack'),
         card: {
           name: `${data.name} ${eventType === 'etb' ? 'ETB' : eventType} Trigger`,
           typeLine: 'Triggered Ability', manaCost: '', cmc: 0,
-          rulesText: `Triggered ability of ${data.name}: ${data.rulesText || ''}`,
+          rulesText: ability?.raw || ability?.effectText || `Triggered ability of ${data.name}: ${data.rulesText || ''}`,
           instanceId: `${original.instanceId}_${eventType}_trigger`,
           isTrigger: true,
-          originalCard: original
+          originalCard: original,
+          ...(ability ? { ability } : {})
         },
         controller, targetCardId, countered: !!item.countered, isTrigger: true,
         triggerContext: {
-          eventType, subjectName: data.name, payload: null,
+          eventType, subjectName: data.name, subjectController: controller, payload: null,
           subject: {
             name: data.name, typeLine: data.typeLine || '',
             power: data.power ?? null, toughness: data.toughness ?? null,
@@ -524,10 +565,19 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
   if (!state) return null;
   const describe = (card) => {
     const mods = {};
+    if (card.isToken) { mods.isToken = true; mods.tokenCopy = copyCharacteristics(card); }
+    if (card.permanentKeywords?.length) mods.permanentKeywords = [...card.permanentKeywords];
+    if (card.bestowed) mods.bestowed = true;
+    if (card.attachedTo) {
+      const host = findPermanent(state, card.attachedTo);
+      if (host) { mods.attachedToName = host.card.name; mods.attachedToSeat = host.seat; }
+    }
     if (card.tapped) mods.tapped = true;
     if (card.counters) mods.counters = card.counters;
     if (card.attacking) mods.attacking = isSeatId(card.attackingPlayer) ? card.attackingPlayer : true;
     if (card.summoningSickness) mods.summoningSickness = true;
+    if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
+    if (card.damageDeathtouch) mods.damageDeathtouch = true;
     // 0.5.1 — the round trip must keep an as-enters choice (CR 614.12), or
     // capturing a correctly-stamped Cavern and reloading it reproduces the
     // unstamped board state without any author error.
@@ -537,13 +587,15 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     // 0.7.2 R3 — same reasoning, for the impulse stamp: capture a live
     // impulse-window board and the reload must still show its ghosts.
     if (card.castPermission) mods.castPermission = { ...card.castPermission };
+    if (card.goads?.length) mods.goads = card.goads.map(g => ({ ...g }));
+    if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
     return Object.keys(mods).length > 0 ? { name: card.name, ...mods } : card.name;
   };
   const side = (key) => ({
     life: state[zoneKey(key, 'Life')],
     commander: state[zoneKey(key, 'CommandZone')]?.commander?.name || undefined,
     commanderTax: state[zoneKey(key, 'CommandZone')]?.taxCount || undefined,
-    mana: Object.fromEntries(Object.entries(state[zoneKey(key, 'ManaPool')] || {}).filter(([, v]) => v > 0)),
+    mana: Object.fromEntries(Object.entries(state[zoneKey(key, 'ManaPool')] || {}).filter(([k, v]) => k==='lots'||v > 0)),
     hand: (state[zoneKey(key, 'Hand')] || []).map(describe),
     battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(describe),
     graveyard: (state[zoneKey(key, 'Graveyard')] || []).map(describe),
@@ -568,7 +620,27 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     note,
     turn: state.turnNumber,
     phase: state.currentPhase,
+    ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
     activePlayer: state.activePlayer,
+    ...(state.monarch ? { monarch: state.monarch } : {}),
+    ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
+    ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
+      const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after };
+      for (const battlefieldSeat of seatIds) {
+        const pile = state[zoneKey(battlefieldSeat, 'Battlefield')] || [];
+        const battlefieldIndex = pile.findIndex(c => c.instanceId === r.cardId);
+        if (battlefieldIndex >= 0) return { ...base, battlefieldSeat, battlefieldIndex, card: pile[battlefieldIndex].name };
+      }
+      return base;
+    }) } : {}),
+    ...(state.delayedRebound?.length ? { delayedRebound: state.delayedRebound.flatMap(r => {
+      for (const owner of seatIds) {
+        const pile = state[zoneKey(owner, 'Exile')] || [];
+        const exileIndex = pile.findIndex(c => c.instanceId === r.cardId && c.reboundId === r.reboundId);
+        if (exileIndex >= 0) return [{ controller: r.controller, owner, exileIndex, card: pile[exileIndex].name }];
+      }
+      return [];
+    }) } : {}),
     priority: state.priorityPlayer,
     passedInSuccession: state.passedInSuccession || 0,
     ...(pod ? { seats: seatIds.map(seatEntry), turnOrder: [...seatIds] } : {}),

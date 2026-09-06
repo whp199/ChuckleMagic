@@ -95,7 +95,7 @@ describe('4A — the one list of request slots and the one list of component pro
     // carries `gates`, so the priority loop is untouched. Twenty-four now,
     // and the eighteen are still the first eighteen, in the plan's order.
     expect(names).toEqual([
-      'castCostChoice', 'abilityCostChoice', 'targeting', 'manaPayment', 'modalChoice',
+      'castCostChoice', 'abilityCostChoice', 'zoneTargetChoice', 'targeting', 'manaPayment', 'modalChoice',
       'castModalChoice', 'payGatePrompt', 'mayGatePrompt', 'choicePrompt', 'manaColorChoice',
       'xLifeChoice', 'abilityPicker', 'commanderChoice', 'damageOrderPrompt', 'reorderTop',
       'brainstormState', 'librarySearch', 'attackTarget',
@@ -202,8 +202,8 @@ describe('round 3 — componentPromptOpen and the scenario loader read the one l
     // list would have been the wrong repair.
     const body = declarationOf(CODE, 'answerFor');
     const entries = componentPromptEntries();
-    expect(entries).toHaveLength(24);
-    expect(entries.filter(e => e.answerable)).toHaveLength(17);
+    expect(entries).toHaveLength(25);
+    expect(entries.filter(e => e.answerable)).toHaveLength(18);
     for (const { name, answerable } of entries) {
       expect(body.includes(name), answerable
         ? `${name} is marked answerable but answerFor has no arm for it`

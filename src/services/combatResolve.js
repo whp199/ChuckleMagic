@@ -45,6 +45,7 @@
 // stays in Tabletop: it toasts, and it runs per batch.
 
 import { computeStatics } from '../engine/statics';
+import { hasKeywordWithStatics } from './rules';
 import { collectReplacements } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
 import { ownerOf } from '../engine/ownership';
@@ -103,7 +104,7 @@ const lifeOwner = (seat) => LIFE_OWNERS[seat] || `${labelFor(seat)}'s`;
  *   next   — null, or `{ step: 'normal', priorMarked }` when the regular step
  *            is still to be computed after the caller's state-based actions.
  */
-export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = null, step = 'auto', priorMarked = null } = {}) => {
+export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = null, step = 'auto', priorMarked = null, separateSteps = false, firstStrikeIds = null, preserveCombat = false } = {}) => {
   const prev = state;
   const seats = seatsOf(prev);
   const fieldKey = (seat) => zoneKey(seat, 'Battlefield');
@@ -152,12 +153,14 @@ export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = nu
     });
   });
 
-  // THE STEP. The first-strike step exists for the whole combat or not at
-  // all (CR 510.4): asked across every pair, over the attackers and the
-  // attacked seat's whole battlefield, as `resolveCombatSide` asks it.
-  const anyFirstStrike = combatHasFirstStrike(
-    pairs.flatMap(p => [...p.attackers, ...fields[p.defenderSeat]]), combatStatics);
-  const split = step === 'auto' && anyFirstStrike && liveSeats(prev).length > 2;
+  // CR 510.4 checks attacking and blocking creatures only. A spectator
+  // with first strike must not insert a damage step into someone else's combat.
+  const participants = pairs.flatMap(p => {
+    const blockers = new Set(p.attackers.flatMap(a => a.blockedBy || []));
+    return [...p.attackers, ...fields[p.defenderSeat].filter(c => blockers.has(c.instanceId))];
+  });
+  const anyFirstStrike = combatHasFirstStrike(participants, combatStatics);
+  const split = step === 'auto' && anyFirstStrike && (separateSteps || liveSeats(prev).length > 2);
   const stepFilter = step === 'normal' ? 'normal' : (step === 'first' || split) ? 'first' : null;
   const kind = stepFilter || (anyFirstStrike ? 'both' : 'normal');
   const final = stepFilter !== 'first';
@@ -181,7 +184,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = nu
       // the heuristic. Null on every combat with no multi-blocked attacker,
       // which is nearly all of them.
       damageOrder,
-      stepFilter, priorMarked
+      stepFilter, priorMarked, firstStrikeIds
     });
     combat.events.forEach(e => logs.push(`Combat: ${e}`));
     return { ...pair, skipped: false, combat };
@@ -281,27 +284,26 @@ export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = nu
     });
     logs.push(`System: "${c.name}" dies and is placed in ${possessive(graves[owner] ? owner : side)} Graveyard.`);
   };
-  // The end of the damage step: no longer attacking or blocking, and the
-  // stored defender goes with the attack it recorded. After a split's
-  // first-strike batch the survivors keep every flag — they are still in
-  // combat for the regular step (a blocked attacker stays blocked, 509.1h).
+  // The legacy standalone service can clear declarations after damage.
+  // The step engine preserves them until end of combat ends (CR 511.3).
   const clearCombatFlags = (c) => {
     const out = { ...c, attacking: false, blocking: null, blockedBy: [] };
     delete out.attackingPlayer;
     return out;
   };
 
+  const regenerated = new Map(results.flatMap(r=>r.combat.regenerated||[]).map(c=>[c.instanceId,c]));
   const finalFields = {};
   seats.forEach(seat => {
     finalFields[seat] = [];
     fields[seat].forEach(c => {
       if (dead[seat].has(c.instanceId)) buryCasualty(c, seat);
-      else finalFields[seat].push(final ? clearCombatFlags(c) : c);
+      else {const survivor=regenerated.get(c.instanceId)||c;finalFields[seat].push(final && !preserveCombat ? clearCombatFlags(survivor) : survivor);}
     });
   });
 
   logs.push(final
-    ? 'Combat damage resolved. All combat flags cleared.'
+    ? (preserveCombat ? 'Combat damage resolved.' : 'Combat damage resolved. All combat flags cleared.')
     : 'First-strike combat damage resolved.');
 
   let next = {
@@ -313,6 +315,8 @@ export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = nu
     // that applier maintains sat at zero through any amount of combat and
     // every consumer read 0 after an alpha strike.
     lifeLostThisTurn: withCombatLifeLost(prev.lifeLostThisTurn, { bySeat: damageTaken }),
+    lifeGainedThisTurn: Object.fromEntries(seats.map(seat => [seat,
+      (prev.lifeGainedThisTurn?.[seat] || 0) + (isLifeLocked(prev, seat) ? 0 : gains[seat])])),
     // 0.7.19 — and the DAMAGE tracker, from the identical figures. Combat
     // damage to a player is always damage; a life payment never is, which is
     // the whole reason this is a second tracker and not a second read of the
@@ -374,17 +378,22 @@ export const resolveCombatDamage = (state, { damageOrder = null, staticsMap = nu
     pairs: results.map(({ attackerSeat, defenderSeat, attackers, skipped, combat }) =>
       ({ attackerSeat, defenderSeat, attackers: attackers.map(c => c.instanceId), skipped, combat })),
     state: next,
+    beforeBattlefieldState: prev,
     events: next.logHistory.slice(prev.logHistory.length),
     deadBySeat: Object.fromEntries(seats.map(seat => [seat, [...dead[seat]]])),
     casualties,
     walkerDamage,
     playerDamageByAttacker,
+    damageHits: results.flatMap(r => r.combat.damageHits || []),
     unblockedAttackers,
     batches,
     commanderDamage,
     lifelinkBySource
   };
-  return { steps: [batch], next: split ? { step: 'normal', priorMarked: marked } : null };
+  const initialFirstStrikeIds = split ? participants
+    .filter(c => hasKeywordWithStatics(c, 'first strike', combatStatics) || hasKeywordWithStatics(c, 'double strike', combatStatics))
+    .map(c => c.instanceId) : null;
+  return { steps: [batch], next: split ? { step: 'normal', priorMarked: marked, firstStrikeIds: initialFirstStrikeIds } : null };
 };
 
 /** A pair that is not resolved: the shape of `resolveCombatSide`'s result with nothing in it. */

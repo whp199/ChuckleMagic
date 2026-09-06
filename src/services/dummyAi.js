@@ -1,10 +1,17 @@
+import { zoneTargetCandidates } from '../engine/zoneTargets';
+import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // Built-in "Practice Mode" opponent: a scripted heuristic AI with the exact
 // same response contract as queryGeminiAi ({ thoughtProcess, dialogue, actions }).
 // Zero network, deterministic enough for E2E tests, legal by construction
 // (its output passes the same validator as LLM output).
 
 import { parseManaCost, solveManaPayment, getCommanderCost, canDeclareAttacker, getStats, totalManaCost } from './rules';
-import { activatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations } from '../engine/abilities';
+import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
+import { fixedTargetCandidates } from '../engine/fixedTargets';
+import { fixedSpellTargetSpec } from '../engine/abilities';
+import { bestowCard } from '../engine/bestow';
+import { bestowCostOf, castExileSelection } from '../engine/abilities';
+import { castableFromExile, castCostUnderPermission } from '../engine/abilities';
 import { allowedModes } from './modeChoice';
 import { validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
@@ -14,6 +21,8 @@ import { respondableOptions } from '../engine/priority';
 import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
+import { compiledSpellTargetSpec } from '../engine/abilities';
+import { legalPlayerTargets } from '../engine/playerProtection';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
@@ -31,7 +40,7 @@ import { aimSeats } from '../engine/polarity';
 // opponent, and the seat it attacks is the threat policy's answer.
 import { chooseOpponent } from '../engine/threat';
 import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor } from '../engine/seats';
-import { attackersAimedAt, canAttackSeat } from '../engine/attackers';
+import { attackersAimedAt, attackOptionsFor } from '../engine/attackers';
 
 // The legacy attack token for the human's chair: every reader of
 // `DECLARE_ATTACK.target` accepts it, and the two-seat list is pinned on it.
@@ -148,7 +157,7 @@ const heldForResponse = (card) => {
 // included because a free +X/+X on its best creature is always fine; anything
 // it can't read is skipped rather than fired blindly.
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
-const WANTED = new Set(['draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl']);
+const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);
 
 const abilityValue = (ability) => {
   if (ability.keyword === 'equip') return 3;
@@ -174,8 +183,10 @@ const abilityValue = (ability) => {
  */
 const pickAbility = (gameState, battlefield, availableSources) => {
   const options = [];
-  battlefield.forEach(card => {
-    activatableAbilities(card).forEach(ability => {
+  const sources = [...battlefield.map(card => ({ card, abilities: activatableAbilities(card) })),
+    ...(gameState.aiGraveyard || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
+  sources.forEach(({ card, abilities }) => {
+    abilities.forEach(ability => {
       const value = abilityValue(ability);
       if (value === 0) return;
       if (ability.kind === 'loyalty' && !canActivateLoyalty(card).ok) return;
@@ -247,7 +258,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
 /**
  * Produces the practice opponent's actions for the current phase.
  */
-export const generateDummyActions = (gameState) => {
+export const generateDummyActions = (gameState, { resolutionCardId = null } = {}) => {
   const {
     aiHand = [], aiBattlefield = [],
     aiCommandZone, currentPhase, activePlayer, turnNumber = 1,
@@ -258,14 +269,14 @@ export const generateDummyActions = (gameState) => {
   const actions = [];
   const thoughts = [];
 
-  if (activePlayer !== 'ai') {
+  if (activePlayer !== 'ai' && !resolutionCardId) {
     return { thoughtProcess: 'Not my turn.', dialogue: '', actions: [{ type: 'PASS_PHASE' }] };
   }
 
-  if (currentPhase === 'main1' || currentPhase === 'main2') {
+  if (resolutionCardId || currentPhase === 'main1' || currentPhase === 'main2') {
     // 1. Play a land
     let virtualBattlefield = [...aiBattlefield];
-    if (landsPlayedThisTurn < 1) {
+    if (!resolutionCardId && landsPlayedThisTurn < 1) {
       const land = aiHand.find(c => (c.typeLine || '').toLowerCase().includes('land'));
       if (land) {
         actions.push({ type: 'PLAY_LAND', cardId: land.instanceId });
@@ -301,17 +312,20 @@ export const generateDummyActions = (gameState) => {
     const availableSources = virtualBattlefield.filter(c => !c.tapped);
     const candidates = aiHand
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
-      .filter(c => !heldForResponse(c))
-      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.manaCost), gameState, 'ai') }));
+      .filter(c => resolutionCardId || !heldForResponse(c))
+      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? '' : c.manaCost), gameState, 'ai') }));
     // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
     // owner-keyed, so the opponent's pile counts too (that is where
     // Villainous Wealth puts them). A free cast sorts to the front below
     // because its cost is empty. 3C — every live opponent's pile.
     [...(gameState.aiExile || []), ...opponentsOf(gameState, 'ai').flatMap(s => gameState[zoneKey(s, 'Exile')] || [])]
-      .filter(c => c.castPermission?.by === 'ai' && c.castPermission.free)
+      .filter(c => castableFromExile(c, gameState, 'ai'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
-      .filter(c => !heldForResponse(c))
-      .forEach(c => candidates.push({ card: c, cost: parseManaCost('') }));
+      .filter(c => resolutionCardId || !heldForResponse(c))
+      .forEach(c => candidates.push({ card: c, cost: castCostUnderPermission(c, gameState, 'ai',
+        effectiveCost(c, parseManaCost(c.castPermission.free ? '' : c.manaCost), gameState, 'ai')) }));
+    if (resolutionCardId && gameState.pendingResolutionCast?.sourceZone==='Graveyard')
+      resolutionCastCandidates(gameState).forEach(card=>candidates.push({card,cost:effectiveCost(card,parseManaCost(''),gameState,'ai')}));
     if (aiCommandZone?.inZone && aiCommandZone.commander) {
       candidates.push({
         card: aiCommandZone.commander,
@@ -319,9 +333,22 @@ export const generateDummyActions = (gameState) => {
           getCommanderCost(aiCommandZone.commander, aiCommandZone.taxCount), gameState, 'ai')
       });
     }
+    const plannedLandIds = new Set(actions.filter(a => a.type === 'PLAY_LAND').map(a => a.cardId));
+    const castState = { ...gameState, aiHand: aiHand.filter(c => !plannedLandIds.has(c.instanceId)) };
+    if (!resolutionCardId) {
+      (gameState.aiGraveyard || []).forEach(card => {
+        const option = graveyardCastOption(card);
+        if (option && castDiscardSelection(card, castState, 'ai').ok && castExileSelection(card, castState, 'ai').ok) {
+          candidates.push({ card, cost: effectiveCost(card, option.cost, gameState, 'ai') });
+        }
+      });
+    }
     candidates.sort((a, b) => totalManaCost(a.cost) - totalManaCost(b.cost));
 
     for (const { card, cost } of candidates) {
+      if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
+      if (!castDiscardSelection(card, castState, 'ai').ok) continue;
+      if (!castExileSelection(card, castState, 'ai').ok) continue;
       if (cost.x > 0) continue; // practice AI skips X spells
       const payment = solveManaPayment(cost, aiManaPool, availableSources, 0, {
         battlefield: virtualBattlefield,
@@ -333,6 +360,29 @@ export const generateDummyActions = (gameState) => {
         spell: card
       });
       if (payment.ok) {
+        const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');
+        if (fixedTargets) {
+          const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
+          const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>!ownIds.has(c.instanceId))
+            .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,fixedTargets.max).map(c=>c.instanceId);
+          if (ids.length < fixedTargets.min) continue;
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids});
+          thoughts.push(`Casting ${card.name} at ${ids.length} opposing permanents.`);
+          break;
+        }
+        if (bestowCostOf(card) && !resolutionCardId && !card.castPermission?.free) {
+          const aura = bestowCard(card), statics = computeStatics(gameState);
+          const host = virtualBattlefield.find(c => !c.summoningSickness && canEnchant(aura, c, statics) && canTarget(aura, 'ai', c, 'ai', statics));
+          const bestowCost = castCostUnderPermission(aura, gameState, 'ai', effectiveCost(aura, bestowCostOf(card), gameState, 'ai'));
+          if (host && solveManaPayment(bestowCost, aiManaPool, availableSources, 0, {
+            battlefield: virtualBattlefield, staticsMap: statics, allowTokenSelfSac: true, spell: aura,
+            commanderIdentity: aiCommandZone?.commander?.colorIdentity
+          }).ok) {
+            actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, bestow: true, targetCardId: host.instanceId });
+            thoughts.push(`Bestowing ${card.name} on ${host.name}.`);
+            break;
+          }
+        }
         // 0.4.0 W5 — hold up mana. Keeping a Counterspell (W4) is only half
         // of it; an opponent that then taps out for a creature is holding a
         // counter it cannot cast. Cheaper candidates were tried first, so
@@ -345,14 +395,13 @@ export const generateDummyActions = (gameState) => {
         // 0.5.2 — a MODAL spell must be cast with modes and per-mode targets
         // or it resolves choosing nothing (six mana for a blank Casualties of
         // War, every practice game). Pick every mode that needs no target or
-        // has a legal player-side target, one distinct permanent per mode
-        // (CR 601.2c), biggest threats first. Skip the card entirely when
+        // has a legal target, biggest threats first. Each mode can target the
+        // same object when it meets both criteria (CR 115.3). Skip when
         // that yields nothing.
         const modal = soleModalClause(card);
         if (modal) {
           const { min, max } = modalChoiceRange(modal, gameState, 'ai');
           const specs = modalTargetSpecs(card) || [];
-          const taken = new Set();
           const modalStatics = computeStatics(gameState);
           // 0.7.15 ZL — THE SIDE COMES FROM THE MODE, not from an assumption.
           //
@@ -378,13 +427,15 @@ export const generateDummyActions = (gameState) => {
           // 3C — `aimSeats` answers in SEAT IDS: every live opponent's board
           // where `aimFieldKeys` said "the player's", so a pod's removal reaches
           // all three tables and `canTarget` is asked about the real seat.
-          const aimAt = (spec, i) => aimSeats(spec, modal.modes?.[i]?.effects, 'ai', gameState)
+          const aimAt = (spec, i) => (spec.zone === 'graveyard' || (spec.zone === 'stack' && spec.counterFilter))
+            ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai').map(c => ({card:c,side:c.owner}))[0]
+            : aimSeats(spec, modal.modes?.[i]?.effects, 'ai', gameState)
             .flatMap(seat => [...(gameState[zoneKey(seat, 'Battlefield')] || [])]
               .sort((a, b) => getStats(b).power - getStats(a).power)
               .map(c => ({ card: c, side: seat })))
             // Biggest first WITHIN each side: the best thing to buff and the
             // best thing to neutralise are the same creature.
-            .find(({ card: c, side }) => !taken.has(c.instanceId) && spec.legal(c)
+            .find(({ card: c, side }) => spec.legal(c, modalStatics, gameState)
               && canTarget(card, 'ai', c, side, modalStatics));
           // 0.7.14 — EVERY viable mode is collected first, then RANKED by what
           // it would actually do to the board. This used to take the modes in
@@ -401,7 +452,6 @@ export const generateDummyActions = (gameState) => {
             if (!spec) { viable.push({ index: i, targetId: null }); return; }
             const target = aimAt(spec, i);
             if (!target) return;
-            taken.add(target.card.instanceId);
             viable.push({ index: i, targetId: target.card.instanceId });
           });
 
@@ -457,7 +507,18 @@ export const generateDummyActions = (gameState) => {
           thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana) on ${host.name}.`);
           break;
         }
-        actions.push({ type: 'CAST_SPELL', cardId: card.instanceId });
+        if (compiledSpellTargetSpec(card)?.zone==='graveyard') {
+          const target=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai')[0];
+          if(!target)continue;
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId});
+        } else if (compiledSpellTargetSpec(card)?.zone === 'players') {
+          const candidates = legalPlayerTargets(gameState).filter(side => side !== 'ai');
+          const target = candidates.sort((a, b) =>
+            (gameState[zoneKey(b, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length -
+            (gameState[zoneKey(a, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length)[0];
+          if (!target) continue;
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: target });
+        } else actions.push({ type: 'CAST_SPELL', cardId: card.instanceId });
         thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana).`);
         // Spells pause the queue on the stack; only plan one per decision cycle
         break;
@@ -496,7 +557,7 @@ export const generateDummyActions = (gameState) => {
       .filter(c => (c.typeLine || '').toLowerCase().includes('creature') && !c.tapped)
       .reduce((n, c) => n + getStats(c).toughness, 0);
     const theirBlockPotential = opponents.length > 0 ? Math.min(...opponents.map(blockPotentialOf)) : 0;
-    const candidatesFor = (c) => opponents.filter(s => canAttackSeat(c, s, attackStatics));
+    const candidatesFor = (c) => [...new Set(attackOptionsFor(gameState, 'ai', c, attackStatics).map(o => o.defender))];
     const attackers = legalAttackers.filter(c => candidatesFor(c).length > 0);
 
     // Attack when we out-muscle the defense, or late-game regardless
@@ -529,7 +590,8 @@ export const generateDummyActions = (gameState) => {
           purpose: 'attack', attacker: c, staticsMap: attackStatics, candidates: candidatesFor(c)
         });
         const plan = budgetFor(seat);
-        if (plan.walker && plan.budget > 0) {
+        const options = attackOptionsFor(gameState, 'ai', c, attackStatics);
+        if (plan.walker && plan.budget > 0 && options.some(o => o.walkerId === plan.walker.instanceId)) {
           actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: plan.walker.instanceId });
           plan.budget -= getStats(c).power;
           atWalker += 1;
@@ -602,7 +664,18 @@ export const generateDummyResponse = (gameState) => {
   //    — countering a trigger or an ability is a different (and usually
   //    wrong) thing to spend on.
   if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility && !top.countered) {
-    const counter = options.spells.find(({ card }) => /counter target/.test(text(card)));
+    let counter = null, counterMode = null;
+    for (const option of options.spells) {
+      if (!/counter target/.test(text(option.card))) continue;
+      const modal = soleModalClause(option.card);
+      if (modal) {
+        const mode = (modalTargetSpecs(option.card) || []).findIndex(spec => spec?.counterFilter &&
+          zoneTargetCandidates(gameState,spec,'ai').some(c => c.instanceId === top.instanceId));
+        if (mode < 0) continue;
+        counterMode = mode;
+      }
+      counter = option; break;
+    }
     if (counter) {
       return {
         thoughtProcess: `Countering "${top.card?.name || 'that spell'}" with ${counter.card.name}.`,
@@ -610,9 +683,23 @@ export const generateDummyResponse = (gameState) => {
         actions: [{
           type: 'CAST_SPELL',
           cardId: counter.card.instanceId,
-          targetCardId: top.instanceId
+          ...(counterMode === null ? {targetCardId:top.instanceId} : {chosenModes:[counterMode],targetCardIds:[top.instanceId]})
         }]
       };
+    }
+  }
+
+  // Graveyard removal can interrupt an opponent's announced recursion target.
+  if (top && top.controller !== 'ai') {
+    const ids = top.targetCardIds?.length ? top.targetCardIds : [top.targetCardId];
+    for (const { card } of options.spells) {
+      const specs = modalTargetSpecs(card) || [];
+      const mode = specs.findIndex(spec => spec?.zone === 'graveyard' &&
+        zoneTargetCandidates(gameState, spec, 'ai').some(c => ids.includes(c.instanceId)));
+      if (mode < 0) continue;
+      const target = zoneTargetCandidates(gameState, specs[mode], 'ai').find(c => ids.includes(c.instanceId));
+      return { thoughtProcess:`Exiling "${target.name}" before the opponent's ability can use it.`, dialogue:'',
+        actions:[{type:'CAST_SPELL',cardId:card.instanceId,chosenModes:[mode],targetCardIds:[target.instanceId]}] };
     }
   }
 
@@ -649,7 +736,7 @@ export const generateDummyResponse = (gameState) => {
       if (!aimable) return pass('Holding my instants for a better moment.');
       if (modal) {
         const specs = modalTargetSpecs(removal.card) || [];
-        const creatureMode = specs.findIndex(sp => sp && sp.legal(aimable));
+        const creatureMode = specs.findIndex(sp => sp && sp.zone !== 'stack' && sp.legal(aimable, computeStatics(gameState), gameState));
         if (creatureMode >= 0) {
           return {
             thoughtProcess: `Removing "${aimable.name}" before damage.`,

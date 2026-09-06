@@ -102,13 +102,12 @@ describe("'dies' event", () => {
     // Blood Artist on the player side dies in the wipe too — three total deaths
     const state = baseState({ playerBattlefield: [artist], aiBattlefield: [b1, b2] });
     const next = applyMutations(state, [{ type: 'DESTROY_ALL', filter: { types: ['creature'] } }], 'player', {});
-    // All three creatures died. Blood Artist left the battlefield in the wipe,
-    // so observers scanning post-wipe find nothing; only rescue via its own
-    // subject check (registry) → fires for its OWN death only.
+    // Death triggers look back to the battlefield before the simultaneous
+    // wipe, so Blood Artist observes its own death and both opposing Bears.
     expect(next.playerGraveyard.map(c => c.name)).toContain('Blood Artist');
     expect(next.aiGraveyard).toHaveLength(2);
-    expect(next.playerLife).toBe(41);
-    expect(next.aiLife).toBe(39);
+    expect(next.playerLife).toBe(43);
+    expect(next.aiLife).toBe(37);
   });
 });
 

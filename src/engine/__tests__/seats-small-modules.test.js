@@ -353,7 +353,8 @@ describe('1D — land entry forks on the seat record and reads the seat\'s zones
     expect(out.aiLife).toBe(40);
     expect(out.ai2Battlefield[0].tapped).toBe(false);
     expect(out.pendingLandRequests).toEqual([]);
-    expect(out.logHistory).toEqual(['AI2 pays 2 life; "Watery Grave" enters untapped.']);
+    expect(out.logHistory).toContain('AI2 pays 2 life; "Watery Grave" enters untapped.');
+    expect(out.lifeLostThisTurn.ai2).toBe(2);
   });
 
   it('two-seat regression: a shock land entering for ai deep-equals the pre-step result', () => {
@@ -409,11 +410,11 @@ describe('1D — the effects registry resolves against the controller\'s seat', 
     const s = fourSeatState({ ai3Battlefield: [victim], playerBattlefield: [bear('player', 1)] });
     expect(resolve(putrefy(), 'ai2', s, { targetCardId: victim.instanceId }).mutations).toEqual([
       { type: 'LOG_MESSAGE', message: '"Putrefy" destroys "Grizzly Bears".' },
-      { type: 'MOVE_CARD', cardId: 'ai3_bear_1', to: 'graveyard' }
+      { type: 'MOVE_CARD', cardId: 'ai3_bear_1', to: 'graveyard', destroy: true, noRegeneration: true }
     ]);
     // 3E: chooseOpponent — until then the next live opponent after the caster.
-    expect(resolve(putrefy(), 'ai2', s).mutations[1]).toEqual({ type: 'MOVE_CARD', cardId: 'ai3_bear_1', to: 'graveyard' });
-    expect(resolve(putrefy(), 'ai2', withEliminated(s, 'ai3')).mutations[1]).toEqual({ type: 'MOVE_CARD', cardId: 'player_bear_1', to: 'graveyard' });
+    expect(resolve(putrefy(), 'ai2', s).mutations[1]).toEqual({ type: 'MOVE_CARD', cardId: 'ai3_bear_1', to: 'graveyard', destroy: true, noRegeneration: true });
+    expect(resolve(putrefy(), 'ai2', withEliminated(s, 'ai3')).mutations[1]).toEqual({ type: 'MOVE_CARD', cardId: 'player_bear_1', to: 'graveyard', destroy: true, noRegeneration: true });
   });
 
   it('an ANY-graveyard reanimation by ai3 reads every seat\'s pile and charges ai3', () => {

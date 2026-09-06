@@ -87,7 +87,7 @@ export const SIDE_PREFIXES = [
 
 /** Top-level maps keyed by seat: { player: …, ai: …, ai2: … }. Depth 0 only. */
 export const SIDE_KEYED_MAPS = new Set([
-  'commanderDamage', 'lifeLostThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
+  'commanderDamage', 'lifeLostThisTurn', 'lifeGainedThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
   'extraLandDrops', 'seats', 'startingLife',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
   'playerProtection',
@@ -97,7 +97,8 @@ export const SIDE_KEYED_MAPS = new Set([
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */
 export const SIDE_VALUE_KEYS = new Set([
-  'owner', 'controller', 'side', 'by', 'subjectController', 'attachedToPlayer', 'sourceSide',
+  'owner', 'controller', 'side', 'by', 'subjectController', 'attachedToPlayer', 'sourceSide', 'affectedPlayer',
+  'targetCardId', 'targetCardIds',
   'activePlayer', 'priorityPlayer', 'target', 'tokensFor', 'from', 'duringTurnOf', 'who',
   'thenController', 'affected', 'castBy', 'enchantedPlayer', 'defender', 'attacker',
   // 0.8.4 S18 — which battlefield a phased-out permanent returns to; who won.
@@ -109,13 +110,13 @@ export const SIDE_VALUE_KEYS = new Set([
   // the villainous facing, whose library a look reads, the step owner, the
   // combat pair, the spectating seat — and the draw-step echo the turn wrap
   // stamps (`pendingTurnDrawEvent: <seat>`), which was never swapped before.
-  'turnOrder', 'attackingPlayer', 'proposedDefender', 'listenerController', 'seat', 'audience',
+  'turnOrder', 'attackingPlayer', 'cantAttackSeats', 'proposedDefender', 'listenerController', 'seat', 'audience',
   'remainingSeats', 'among', 'chosenSeat', 'facing', 'libraryOwner', 'stepOwner', 'attackerSeat',
-  'defenderSeat', 'spectator', 'pendingTurnDrawEvent',
+  'defenderSeat', 'targetSeat', 'monarch', 'spectator', 'pendingTurnDrawEvent',
   // wave-3 3E — the opponent a split search names as its decider ("an
   // opponent chooses one of them": the `search` request's `decidingSeat`,
   // stamped only in a pod). Registered the day it is born (§13.3 rule 3).
-  'decidingSeat'
+  'decidingSeat', 'startingSeat'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a
@@ -173,6 +174,9 @@ const swapId = (id, P) => {
 
 // Rules 3, 5 and 4, in that order, for one string node under `key`.
 const swapString = (s, key, P) => {
+  if (key === 'phaseTriggersFiredFor') {
+    return s.replace(/^(\d+):(player|ai\d*):/, (_, turn, side) => `${turn}:${P.values[side] || side}:`);
+  }
   if (SIDE_VALUE_KEYS.has(key)) {
     const v = P.values[s];
     if (v !== undefined) return v;

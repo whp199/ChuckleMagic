@@ -1,0 +1,28 @@
+import { spellManaValue } from './delayedMana';
+import { zoneKey, seatOfPermanent } from './seats';
+
+export const withinControllerGraveyard = (state, card, controller = null) => {
+  if (!state || !card) return false;
+  const side = controller || seatOfPermanent(state, card.instanceId);
+  return !!side && spellManaValue(controller ? card : { ...card, xValue:0 }) <= (state[zoneKey(side, 'Graveyard')] || []).length;
+};
+
+export const matchesCounterFilter = (item, filter = { any:true }, state = null) => {
+  const card = item?.card || {};
+  const ability = !!(item?.isTrigger || card.isAbility || card.isTrigger || /^(?:Activated|Triggered) Ability$/i.test(card.typeLine || ''));
+  if (filter.abilityOnly) return ability;
+  if (ability) return !!filter.allowAbilities;
+  if (filter.controllerGraveyardCap && !withinControllerGraveyard(state, card, item.controller)) return false;
+  if (filter.any) return true;
+  const typeLine = String(card.typeLine || '').toLowerCase();
+  if (filter.include) return filter.include.some(t => typeLine.includes(t));
+  if (filter.exclude) return !filter.exclude.some(t => typeLine.includes(t));
+  return true;
+};
+
+export const counterTargetSpec = (ability, excludeStackId = null) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'counterSpell' || effects[0].optional) return null;
+  return { zone:'stack', hint:effects[0].filterText || 'spell', excludeStackId, counterFilter:effects[0].filter,
+    legal:(item, _statics, state) => matchesCounterFilter(item, effects[0].filter, state) };
+};

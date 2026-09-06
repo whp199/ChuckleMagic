@@ -97,13 +97,8 @@ describe('what it refuses', () => {
   // v3-counter-riders rather than being deleted, so the transition is on the
   // record.
 
-  it('still refuses a counter whose rider is a DELAYED trigger', () => {
-    // Mana Drain's mana arrives "at the beginning of your next main phase" and
-    // is sized by the countered spell's mana value. That needs a delayed
-    // trigger system, which does not exist.
-    refuses('Mana Drain',
-      "Counter target spell. At the beginning of your next main phase, add an amount of {C} equal to that spell's mana value.");
-  });
+  // Mana Drain's delayed mana now has a server; the end-to-end regression
+  // lives in mana-drain.test.js. Other delayed shapes still refuse whole.
 
   // Dispatch was refused when U3 shipped — its metalcraft condition was
   // unreadable. U4 taught the compiler board conditionals, so it now resolves;
@@ -125,7 +120,8 @@ describe('applying a counter', () => {
       { type: 'COUNTER_STACK_ITEM', stackItemId: null, filter: { any: true }, filterText: 'spell' }
     ], 'player', {});
 
-    expect(res.stack[0].countered).toBe(true);
+    expect(res.stack).toHaveLength(0);
+    expect(res.aiGraveyard).toHaveLength(1);
     expect(res.logHistory.some(l => /"Divination" is countered/.test(l))).toBe(true);
   });
 
@@ -137,7 +133,8 @@ describe('applying a counter', () => {
       { type: 'COUNTER_STACK_ITEM', stackItemId: 'stk_a', filter: { any: true } }
     ], 'player', {});
 
-    expect(res.stack.find(s => s.instanceId === 'stk_a').countered).toBe(true);
+    expect(res.stack.find(s => s.instanceId === 'stk_a')).toBeUndefined();
+    expect(res.aiGraveyard.map(c=>c.name)).toEqual(['Divination']);
     expect(res.stack.find(s => s.instanceId === 'stk_b').countered).toBe(false);
   });
 
@@ -158,7 +155,8 @@ describe('applying a counter', () => {
     const res = applyMutations(state, [
       { type: 'COUNTER_STACK_ITEM', stackItemId: null, filter: { exclude: ['creature'] } }
     ], 'player', {});
-    expect(res.stack[0].countered).toBe(true);
+    expect(res.stack).toHaveLength(0);
+    expect(res.aiGraveyard).toHaveLength(1);
   });
 
   it('a type-restricted counter misses the wrong type', () => {
@@ -202,7 +200,8 @@ describe('the compiled counter reaches the applier intact', () => {
     const negate = spell('Negate', 'Counter target noncreature spell.');
     const state = baseState({ stack: [stackItem('stk_a', 'Divination', 'Sorcery')] });
     const res = applyMutations(state, mutsFor(negate), 'player', {});
-    expect(res.stack[0].countered).toBe(true);
+    expect(res.stack).toHaveLength(0);
+    expect(res.aiGraveyard).toHaveLength(1);
   });
 
   it('Negate pointed at a creature spell does nothing at all', () => {

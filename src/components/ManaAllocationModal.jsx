@@ -1,0 +1,29 @@
+import {useState} from 'react';
+import {ALLOCATION_COLORS,validManaAllocation} from '../engine/manaAllocation';
+
+const COLORS={W:['White','#f8e6b1'],U:['Blue','#60a5fa'],B:['Black','#c4b5fd'],R:['Red','#fb7185'],G:['Green','#4ade80']};
+
+export default function ManaAllocationModal({request,onConfirm}) {
+  const [mana,setMana]=useState({});
+  const chosen=Object.values(mana).reduce((n,v)=>n+v,0);
+  return <div style={{position:'fixed',inset:0,background:'rgba(7,5,12,0.94)',backdropFilter:'blur(14px)',zIndex:2450,display:'grid',placeItems:'center',color:'#f8fafc'}}>
+    <section role="dialog" aria-modal="true" aria-labelledby="mana-allocation-title" style={{width:'min(580px,90vw)',padding:28,background:'#171321',border:'1px solid #54406e',borderRadius:14}}>
+      <h2 id="mana-allocation-title" style={{margin:'0 0 10px'}}>Choose {request.amount} mana</h2>
+      <p style={{margin:'0 0 8px'}}>{request.sourceCardName}</p>
+      {request.restriction?.spellOnly&&<p style={{color:'#c4b5fd',fontSize:14}}>Spend this mana only to cast spells. It stays in your pool until end of turn.</p>}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:10,margin:'24px 0'}}>
+        {ALLOCATION_COLORS.map(color=><label key={color} style={{display:'grid',gap:10,color:COLORS[color][1]}}>
+          {COLORS[color][0]}
+          <input type="number" aria-label={`${COLORS[color][0]} mana`} min="0" max={request.amount} value={mana[color]||0}
+            onChange={e=>setMana({...mana,[color]:Math.max(0,Math.min(request.amount,Math.floor(Number(e.target.value)||0)))})}
+            style={{minWidth:0,width:'100%',boxSizing:'border-box',padding:8,borderRadius:6,border:'1px solid #54406e',background:'#0d0914',color:'#fff'}} />
+          <button className="btn-secondary" onClick={()=>setMana({[color]:request.amount})} aria-label={`All ${COLORS[color][0].toLowerCase()}`}>All</button>
+        </label>)}
+      </div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+        <span aria-live="polite">{chosen} / {request.amount} chosen</span>
+        <button className="btn-primary" disabled={!validManaAllocation(request.amount,mana)} onClick={()=>onConfirm(mana)}>Add mana</button>
+      </div>
+    </section>
+  </div>;
+}

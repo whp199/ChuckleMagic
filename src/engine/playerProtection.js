@@ -25,13 +25,14 @@
 // lands on ITS row and a read for a third seat reads ITS row, never the
 // human's. (The applier feeds this module real seat ids from step 1A on.)
 
-import { asSeat, seatsOf, labelFor } from './seats';
+import { asSeat, seatsOf, labelFor, isEliminated } from './seats';
 
 export const sideOf = (who) => asSeat(who, 'player');
 
 export const playerProtectionFor = (state, side) => state?.playerProtection?.[sideOf(side)] || null;
 
 export const isPlayerProtected = (state, side) => !!playerProtectionFor(state, side)?.everything;
+export const legalPlayerTargets = state => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side));
 
 export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?.lifeLocked;
 

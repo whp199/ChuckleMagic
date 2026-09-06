@@ -215,14 +215,13 @@ describe('D1 — the AI cast is validated, never repaired', () => {
     expect(oob.ok).toBe(false);
   });
 
-  it('rejects the same permanent as the target of two modes (CR 601.2c)', () => {
+  it('accepts the same permanent as the target of separate modes (CR 115.3)', () => {
     const artCreature = perm('p_ac1', 'Filigree Familiar', 'Artifact Creature — Fox', { owner: 'player' });
     const res = validateAiAction(stateWith([artCreature]), {
       type: 'CAST_SPELL', cardId: 'ai_cow1',
       chosenModes: [0, 1], targetCardIds: ['p_ac1', 'p_ac1']
     });
-    expect(res.ok).toBe(false);
-    expect(res.reason).toMatch(/same permanent/);
+    expect(res.ok).toBe(true);
   });
 
   it('strips a stray scalar targetCardId from a validated modal cast', () => {

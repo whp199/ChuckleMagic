@@ -27,6 +27,8 @@
     "preview": "vite preview",
     "deck-report": "node scripts/deck-report.mjs",
     "coverage-report": "node scripts/coverage-report.mjs",
+    "precon-support": "node scripts/precon-support.mjs",
+    "debug-report": "node scripts/debug-report.mjs",
     "verify-oracle": "node scripts/verify-oracle.mjs",
     "dist:linux": "vite build && electron-builder --linux",
     "dist:win": "vite build && electron-builder --win"

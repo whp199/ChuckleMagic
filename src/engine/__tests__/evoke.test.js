@@ -178,21 +178,17 @@ describe('save/resume: the new cast-time facts round-trip through JSON', () => {
   });
 });
 
-describe('DEFERRED keywords must still refuse WHOLE', () => {
-  it('Woe Strider: escape claims no rung', () => {
-    // graveyardCastOption serves flashback only, and deliberately refuses a
-    // non-mana cost — "Exile four other cards from your graveyard" has no
-    // picker and no cost atom anywhere in this engine.
-    expect(graveyardCastOption(mk('woe strider', 'ws'))).toBeNull();
+describe('Alternate casting keywords stay separate from activated abilities', () => {
+  it('Woe Strider: escape is a graveyard cast option, not an activation', () => {
+    expect(graveyardCastOption(mk('woe strider', 'ws'))).toMatchObject({ keyword: 'escape', counters: 2 });
     const escape = compileAbilities(mk('woe strider', 'ws'))
       .find(a => /^escape/i.test(a.raw || ''));
     expect(escape.effects.every(e => e.kind === 'unparsed')).toBe(true);
     expect(escape.kind).not.toBe('activated');
   });
 
-  it('Woe Strider: "escapes with two +1/+1 counters" seeds nothing', () => {
-    // A cast-method-conditional entry rider. seedEnterCounters cannot see HOW
-    // the spell was cast, so it must not seed — the impending precedent.
+  it('Woe Strider: an ordinary entry does not get escape counters', () => {
+    // Only resolving an escaped spell receives these counters.
     const s = enterBattlefield(state(), mk('woe strider', 'ws'), 'player', {});
     expect(s.playerBattlefield[0].counters['+1/+1']).toBeUndefined();
   });
@@ -204,12 +200,15 @@ describe('DEFERRED keywords must still refuse WHOLE', () => {
     expect(suspend.kind).not.toBe('activated');
   });
 
-  it('Throes of Chaos: neither cascade nor retrace is claimed', () => {
+  it('Throes of Chaos: retrace is a graveyard permission with an additional cost', () => {
     const abilities = compileAbilities(mk('throes of chaos', 'toc'));
-    // Cascade is NOT classified as ignorable: skipping it at cast would be a
-    // silent rules loss on a card whose entire purpose is cascade.
+    // Neither keyword replaces the printed mana cost. Their casting behavior
+    // is exercised by the precon cascade and retrace integration tests.
     expect(abilities.every(a => a.kind !== 'altCast')).toBe(true);
-    expect(graveyardCastOption(mk('throes of chaos', 'toc'))).toBeNull();
+    expect(graveyardCastOption(mk('throes of chaos', 'toc'))).toMatchObject({
+      keyword: 'retrace', exileOnResolve: false,
+      additionalCosts: [{ kind: 'discard', amount: 1, filter: 'land' }]
+    });
   });
 
   it('Consuming Vapors: rebound is not classified as an alternative cost', () => {

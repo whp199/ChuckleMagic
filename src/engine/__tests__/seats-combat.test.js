@@ -541,7 +541,7 @@ describe('2C — one batch per combat-damage step across a state-based boundary'
     const step1 = first.steps[0];
     expect(step1.kind).toBe('first');
     expect(step1.final).toBe(false);
-    expect(first.next).toEqual({ step: 'normal', priorMarked: [] });
+    expect(first.next).toEqual({ step: 'normal', priorMarked: [], firstStrikeIds: ['player_cmd_k'] });
     expect(step1.state.ai2Life).toBe(37);
     expect(step1.state.commanderDamage.ai2).toEqual({ player_cmd_k: 21 });
     expect(step1.state.ai3Life).toBe(40);
@@ -597,7 +597,7 @@ describe('2C — one batch per combat-damage step across a state-based boundary'
       ai2Battlefield: [blocking(bear('ai2', 'bear'), 'player_d')]
     }));
     const first = resolveCombatDamage(before);
-    expect(first.next).toEqual({ step: 'normal', priorMarked: [{ instanceId: 'ai2_bear', total: 1, deathtouch: false }] });
+    expect(first.next).toEqual({ step: 'normal', priorMarked: [{ instanceId: 'ai2_bear', total: 1, deathtouch: false }], firstStrikeIds: ['player_d'] });
     expect(first.steps[0].state.ai2Battlefield.map(c => c.name)).toEqual(['Bear bear']);
     const second = resolveCombatDamage(first.steps[0].state, first.next);
     const s = second.steps[0].state;

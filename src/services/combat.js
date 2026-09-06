@@ -1,9 +1,10 @@
 // Keyword-aware combat damage resolution. Pure functions — the Tabletop feeds
 // in attacker/defender arrays and applies the returned outcome to state.
 
+import { canRegenerate, regenerateCard } from '../engine/regeneration';
 import { getStats, hasKeyword, toNumber } from './rules';
-import { hasKeywordWithStatics } from '../engine/statics';
-import { protectionFrom } from '../engine/targeting';
+import { hasKeywordWithStatics, staticsFor } from '../engine/statics';
+import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/targeting';
 import { replaceDamageAmount } from '../engine/replacements';
 
 /**
@@ -97,19 +98,12 @@ export const isUnblockableAttacker = (attacker, staticsMap = null) => {
 // has either, and a restriction nobody can test is a restriction that will be
 // wrong when someone finally does.
 
-/** Colour words a creature is, from its mana cost pips and its type line. */
-const COLOR_PIPS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
-const colorsOf = (card) => {
-  const out = new Set();
-  (String(card?.manaCost || '').match(/\{[^}]+\}/g) || []).forEach(pip => {
-    pip.slice(1, -1).toUpperCase().split('/').forEach(sym => {
-      if (COLOR_PIPS[sym]) out.add(COLOR_PIPS[sym]);
-    });
-  });
-  const tl = String(card?.typeLine || '').toLowerCase();
-  Object.values(COLOR_PIPS).forEach(w => { if (tl.includes(w)) out.add(w); });
-  return out;
-};
+const colorsOf = cardColors;
+
+const cantBlockLine = /(?:^|\n)this (?:creature|token) can't block\.?(?:\n|$)/i;
+const colorBlockLine = /(?:^|\n)this creature can't be blocked by (white|blue|black|red|green) creatures\.?(?:\n|$)/i;
+export const combatRestrictionClauseServed = card =>
+  /^(?:this (?:creature|token) can't block|this creature can't be blocked by (?:white|blue|black|red|green) creatures)\.?$/i.test((card?.rulesText || '').trim());
 
 const isArtifactCreature = (c) => /\bartifact\b/i.test(String(c?.typeLine || ''));
 
@@ -145,7 +139,7 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // isUnblockableAttacker — reminder text or a restriction printed ABOUT
   // another card must never mark this one. 'token' covers Cybernetica
   // Datasmith's Robots.
-  if (/(?:^|\n)this (?:creature|token) can't block\.?(?:\n|$)/i.test(blocker.rulesText || '')) {
+  if (blocker.cantBlock || (!(staticsMap && staticsFor(staticsMap,blocker).losesAbilities) && cantBlockLine.test(blocker.rulesText || ''))) {
     return `"${blocker.name}" can't block.`;
   }
 
@@ -193,8 +187,7 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // PRINTED colour restriction (Dauthi Horror: "This creature can't be blocked
   // by white creatures"). Anchored on its own sentence so a reminder-text
   // mention cannot trip it.
-  const colorBan = String(attacker.rulesText || '')
-    .match(/(?:^|\n)this creature can't be blocked by (white|blue|black|red|green) creatures\.?(?:\n|$)/i);
+  const colorBan = !(staticsMap && staticsFor(staticsMap,attacker).losesAbilities) && String(attacker.rulesText || '').match(colorBlockLine);
   if (colorBan && colorsOf(blocker).has(colorBan[1].toLowerCase())) {
     return `"${attacker.name}" can't be blocked by ${colorBan[1].toLowerCase()} creatures.`;
   }
@@ -203,13 +196,10 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // be blocked by creatures with that quality. `protectionFrom` is targeting.js's
   // answer, already used for the targeting half of the same keyword, so the two
   // cannot disagree about what a creature is protected from.
-  const prot = protectionFrom(attacker, staticsMap);
-  if (prot.length > 0) {
-    const blockerColors = colorsOf(blocker);
-    const hit = prot.find(c => blockerColors.has(String(c).toLowerCase()));
-    if (hit) {
-      return `"${attacker.name}" has protection from ${hit} and can't be blocked by "${blocker.name}".`;
-    }
+  const protectedQuality = protectionFrom(attacker, staticsMap)
+    .find(quality => protectionBlocksSource([quality], blocker));
+  if (protectedQuality) {
+    return `"${attacker.name}" has protection from ${protectedQuality} and can't be blocked by "${blocker.name}".`;
   }
   // 0.6.3 — evasion and its answers both read the statics map. Every one of
   // these keywords is more often GRANTED than printed (an anthem's flying, an
@@ -543,8 +533,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   // first step's marked damage into the normal step's lethality reads, in
   // the shape `marked` is returned. Both absent: the two steps run back to
   // back exactly as they always have — every existing caller passes neither.
-  stepFilter = null, priorMarked = null }) => {
+  stepFilter = null, priorMarked = null, firstStrikeIds = null }) => {
   const events = [];
+  const regenerated = new Map();
   // CR 614.6 (0.7.19) — damage replacements (Gisela's doubling/halving,
   // Gratuitous Violence, Losheel) apply AT DEALING TIME: assignment (the
   // lethal-requirement loop below) stays on printed power per CR 510.1c-d,
@@ -615,6 +606,8 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   };
 
   // damage marked this combat: instanceId -> { total, deathtouch }
+  const damageHits = [];
+  let damageStep = null;
   const marked = new Map();
   (priorMarked || []).forEach(({ instanceId, total, deathtouch }) => {
     if (instanceId && total > 0) marked.set(instanceId, { total, deathtouch: !!deathtouch });
@@ -637,6 +630,10 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     }).amount;
     if (amount <= 0) return 0;
     const entry = marked.get(target.instanceId) || { total: 0, deathtouch: false };
+    damageHits.push({ source, sourceSide: sourceIsAttacker ? attackerSide : defenderSide,
+      target: { ...target, lifelink: kwOf(target, 'lifelink'), deathtouch: kwOf(target, 'deathtouch') },
+      targetPower: statsOf(target).power,
+      targetSide: sourceIsAttacker ? defenderSide : attackerSide, targetKind: 'permanent', amount, step: damageStep });
     entry.total += amount;
     if (kwOf(source, 'deathtouch')) entry.deathtouch = true;
     marked.set(target.instanceId, entry);
@@ -663,6 +660,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
       if (amount <= 0) return 0;
       walkerDamage.set(attacker.attackingWalkerId,
         (walkerDamage.get(attacker.attackingWalkerId) || 0) + amount);
+      damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: defenderSide, targetKind: 'permanent', amount, step: damageStep });
       if (kwOf(attacker, 'lifelink')) {
         attackerLifeGain += amount;
         creditLifelink(attacker, amount, true);
@@ -677,6 +675,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     }).amount;
     if (amount <= 0) return 0;
     damageToDefender += amount;
+    damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: defenderSide, targetKind: 'player', amount, step: damageStep });
     playerDamageHits.push({ instanceId: attacker.instanceId, name: attacker.name, amount });
     if (kwOf(attacker, 'lifelink')) {
       attackerLifeGain += amount;
@@ -698,26 +697,35 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   const strikesInStep = (card, step) => {
     const fs = kwOf(card, 'first strike');
     const ds = kwOf(card, 'double strike');
-    return step === 'first' ? (fs || ds) : (!fs || ds);
+    const hadFirstStrike = firstStrikeIds ? firstStrikeIds.includes(card.instanceId) : fs;
+    return step === 'first' ? (fs || ds) : (!hadFirstStrike || ds);
   };
 
   const sweepDeaths = (stepName) => {
     [...attackers, ...defenders].forEach(card => {
       if (!dead.has(card.instanceId) && isLethallyMarked(card)) {
-        dead.add(card.instanceId);
-        events.push(`"${card.name}" takes lethal ${stepName} damage and will be destroyed.`);
+        if (canRegenerate(card)) {
+          regenerated.set(card.instanceId,regenerateCard(card));
+          marked.set(card.instanceId,{total:0,deathtouch:false});
+          events.push(`"${card.name}" regenerates instead of being destroyed by ${stepName} damage.`);
+        } else {
+          dead.add(card.instanceId);
+          events.push(`"${card.name}" takes lethal ${stepName} damage and will be destroyed.`);
+        }
       }
     });
   };
 
-  const anyFirstStrike = [...attackers, ...defenders].some(c =>
+  const blockingIds = new Set(attackers.flatMap(a => a.blockedBy || []));
+  const anyFirstStrike = [...attackers, ...defenders.filter(c => blockingIds.has(c.instanceId))].some(c =>
     kwOf(c, 'first strike') || kwOf(c, 'double strike'));
   const steps = (anyFirstStrike ? ['first', 'normal'] : ['normal'])
     .filter(step => !stepFilter || step === stepFilter);
 
   for (const step of steps) {
+    damageStep = step;
     for (const attacker of attackers) {
-      if (dead.has(attacker.instanceId)) continue;
+      if (dead.has(attacker.instanceId) || regenerated.has(attacker.instanceId)) continue;
 
       // 0.8.4 S18 fix — BLOCKED is the declared status, not the roll call.
       // CR 506.4: a blocked creature remains blocked even if every creature
@@ -733,7 +741,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
       const blockers = blockedBy
         .map(id => defenders.find(d => d.instanceId === id))
         .filter(Boolean);
-      const livingBlockers = blockers.filter(b => !dead.has(b.instanceId));
+      const livingBlockers = blockers.filter(b => !dead.has(b.instanceId) && !regenerated.has(b.instanceId) && !(b.regeneratedThisTurn && !b.blocking));
 
       // Attacker deals damage this step?
       if (strikesInStep(attacker, step)) {
@@ -825,6 +833,8 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
 
   return {
     events,
+    ...(regenerated.size ? {regenerated:[...regenerated.values()]} : {}),
+    damageHits,
     damageToDefender: toNumber(damageToDefender),
     attackerLifeGain,
     defenderLifeGain,

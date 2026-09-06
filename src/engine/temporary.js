@@ -47,13 +47,16 @@
  * record at all.
  */
 export const UNTIL_EOT_FLAGS = [
-  'tempPower', 'tempToughness', 'tempProtection', 'haste',
+  'tempColors',
+  'tempPower', 'tempToughness', 'tempLostKeywords', 'regenerationShields', 'regeneratedThisTurn', 'tempProtection', 'haste',
   'hasHeroicStatus', 'hasTrampleStatus', 'hexproof', 'indestructible',
   // 0.8.1 — "its activated abilities can't be activated this turn".
   'activationLocked',
-  // 0.6.0 E7b — marked non-combat damage wears off in the cleanup step
-  // (CR 514.2). Combat damage computes its own lethality and does not mark.
-  'damageMarked'
+  // Combat restrictions expire earlier at main2; this also scrubs a new
+  // battlefield object and covers effects that end the turn during combat.
+  'cantAttackSeats',
+  // Marked damage from combat and noncombat wears off in cleanup (CR 514.2).
+  'damageMarked', 'damageDeathtouch'
 ];
 
 /**

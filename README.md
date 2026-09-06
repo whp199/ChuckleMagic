@@ -193,6 +193,14 @@ before you post one publicly.
 If the AI simply stopped playing, that is a bug too — and the log is the only
 thing that can tell a stalled model from a stalled game.
 
+To review a captured playtest, run
+`npm run debug-report -- /path/to/debug.json --md /path/to/report.md`.
+The report lists cards sent to the AI judge and flags missing-target claims,
+validator refusals, and explicit failures for review. It can also read older
+captures. Log events are evidence to inspect, not a guarantee that every
+ability on a card worked. Current Commander coverage and priorities are in
+[`docs/COMMANDER_SUPPORT.md`](docs/COMMANDER_SUPPORT.md).
+
 ---
 
 ## For developers

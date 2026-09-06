@@ -79,6 +79,9 @@ const slot = (key, { list = false, addressee = [], parties = [] } = {}) =>
  * mirror.js) — nowhere else.
  */
 export const PENDING_REQUEST_SLOTS = Object.freeze([
+  slot('pendingManaAllocation', { addressee: ['controller'] }),
+  slot('pendingZoneTarget', { addressee: ['controller'] }),
+  slot('pendingResolutionCast', { addressee: ['controller'] }),
   // mutations.js DISCARD — `{ side, count, sourceName, … }`.
   slot('pendingDiscardRequest', { addressee: ['side', 'who'] }),
   // mutations.js LOOK_TOP (scry / surveil) — `{ side, mode, remaining, … }`.
@@ -164,7 +167,7 @@ const nameOf = (request) => request?.sourceCardName || request?.cardName || requ
  * The walk itself. `order` is already APNAP-sorted; `answers` are the entries
  * recorded before this call (a resumed walk). Returns `{ state, request }`.
  */
-const walk = (state, order, { decide, settle, resumeKey, controller, mode, answers }) => {
+const walk = (state, order, { decide, settle, resumeKey, controller, mode, answers, startingSeat }) => {
   const collected = answers.map(a => ({ seat: a.seat, answer: a.answer }));
   let current = state;
   for (let i = 0; i < order.length; i += 1) {
@@ -183,6 +186,7 @@ const walk = (state, order, { decide, settle, resumeKey, controller, mode, answe
         answers: collected,
         resumeKey,
         ...(controller !== undefined ? { controller } : {}),
+        ...(startingSeat !== undefined ? { startingSeat } : {}),
         mode
       };
       return { state: current, request: parked };
@@ -215,11 +219,14 @@ const walk = (state, order, { decide, settle, resumeKey, controller, mode, answe
  * inline, else the ONE parked request (with its continuation when there is
  * anything to continue). `answers` seeds a resumed walk.
  */
-export const askEachSeat = (state, seats, { decide, settle, resumeKey, controller, mode, answers = [] } = {}) => {
+const choiceOrder = (state, seats, startingSeat) =>
+  apnapSort(isSeatId(startingSeat) ? {...state,activePlayer:startingSeat} : state,seats);
+
+export const askEachSeat = (state, seats, { decide, settle, resumeKey, controller, mode, answers = [], startingSeat } = {}) => {
   if (typeof decide !== 'function') throw new TypeError('askEachSeat: decide must be a function');
   if (typeof settle !== 'function') throw new TypeError('askEachSeat: settle must be a function');
-  return walk(state, apnapSort(state, seats), {
-    decide, settle, resumeKey, controller, mode: modeOf(mode), answers: Array.isArray(answers) ? answers : []
+  return walk(state, choiceOrder(state, seats, startingSeat), {
+    decide, settle, resumeKey, controller, startingSeat, mode: modeOf(mode), answers: Array.isArray(answers) ? answers : []
   });
 };
 
@@ -269,12 +276,12 @@ export const resumeRequest = (state, request, answer, ctx = {}) => {
   const mode = modeOf(request.mode);
   const entry = { seat: request.audience, answer: answer === undefined ? null : answer };
   const answers = [...(Array.isArray(request.answers) ? request.answers : []), entry];
-  const order = apnapSort(next, Array.isArray(request.remainingSeats) ? request.remainingSeats : []);
+  const order = choiceOrder(next, Array.isArray(request.remainingSeats) ? request.remainingSeats : [], request.startingSeat);
   if (mode === 'sequential') {
     next = settle(next, [entry], { mode, complete: order.length === 0, answers: answers.map(a => ({ ...a })) });
     if (order.length === 0) return { state: next, request: null };
   }
-  return walk(next, order, { decide, settle, resumeKey: request.resumeKey, controller: request.controller, mode, answers });
+  return walk(next, order, { decide, settle, resumeKey: request.resumeKey, controller: request.controller, startingSeat:request.startingSeat, mode, answers });
 };
 
 // A parked walk whose asked seat has left: the rest of the audience still
@@ -286,9 +293,9 @@ const continuePast = (state, slotKey, request, seat, ctx) => {
   if (!callbacks) return withLog(state, discardLine(request));
   const rest = (Array.isArray(request.remainingSeats) ? request.remainingSeats : []).filter(s => s !== seat);
   const answers = (Array.isArray(request.answers) ? request.answers : []).filter(a => a?.seat !== seat);
-  const result = walk(state, apnapSort(state, rest).filter(s => s !== seat), {
+  const result = walk(state, choiceOrder(state, rest, request.startingSeat).filter(s => s !== seat), {
     decide: callbacks.decide, settle: callbacks.settle, resumeKey: request.resumeKey,
-    controller: request.controller, mode: modeOf(request.mode), answers
+    controller: request.controller, startingSeat:request.startingSeat, mode: modeOf(request.mode), answers
   });
   return result.request ? { ...result.state, [slotKey]: result.request } : result.state;
 };

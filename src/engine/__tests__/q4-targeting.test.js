@@ -152,6 +152,7 @@ describe('fizzle on resolution', () => {
     const res = resolveScriptedItem(state, state.stack[1]);
     // Should counter the spell, not fizzle (stack targets are valid)
     expect(res.state.logHistory.some(l => /no legal targets/i.test(l))).toBe(false);
-    expect(res.state.stack.find(s => s.instanceId === 'stk_spell')?.countered).toBe(true);
+    expect(res.state.stack.find(s => s.instanceId === 'stk_spell')).toBeUndefined();
+    expect(res.state.aiGraveyard).toHaveLength(1);
   });
 });

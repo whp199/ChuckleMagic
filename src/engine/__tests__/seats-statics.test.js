@@ -235,21 +235,18 @@ describe('1B — attackTaxFor reads the named defender only', () => {
 // ---------------------------------------------------------------------------
 
 describe("1B — events.js reads the event controller's own seat", () => {
-  it("an ai3 upkeep removes ai3's vanishing counter and stacks ai3's upkeep trigger", () => {
+  it("an ai3 upkeep removes ai3's vanishing counter and draws for ai3's Shrine", () => {
     const riftwatcher = card('a3_rift', 'Aven Riftwatcher', 'Creature — Bird Rebel Soldier',
       { owner: 'ai3', rulesText: RIFTWATCHER, power: '2', toughness: '3', counters: { time: 3 } });
-    // A "your upkeep" trigger no registry entry claims, so it reaches the
-    // stack as ai3's item whether or not the compiler reads its effect.
+    // The shared count template now executes Honden's Shrine-sized draw.
     const honden = card('a3_hd', 'Honden of Seeing Winds', 'Legendary Enchantment — Shrine', { owner: 'ai3', rulesText: HONDEN });
-    const s = fourSeatState({ ai3Battlefield: [riftwatcher, honden], activePlayer: 'ai3', priorityPlayer: 'ai3' });
+    const s = fourSeatState({ ai3Battlefield: [riftwatcher, honden], ai3Library: [card('drawn', 'Island', 'Basic Land — Island')], activePlayer: 'ai3', priorityPlayer: 'ai3' });
     const res = emitEvent(s, { type: 'upkeep', controller: 'ai3' });
     const after = res.state;
     expect(after.ai3Battlefield.find(c => c.instanceId === 'a3_rift').counters).toEqual({ time: 2 });
     expect(after.logHistory).toContain('[Vanishing] Removed a time counter from "Aven Riftwatcher" (2 left).');
-    expect(res.stacked).toContain('Honden of Seeing Winds');
-    const item = (after.stack || []).find(i => /Honden of Seeing Winds/.test(i.card?.name || ''));
-    expect(item).toBeTruthy();
-    expect(item.controller).toBe('ai3');
+    expect(res.fired).toContain('Honden of Seeing Winds');
+    expect(after.ai3Hand.map(c => c.instanceId)).toContain('drawn');
     // Nobody else's board was read as ai3's.
     expect(after.aiBattlefield).toEqual([]);
     expect(after.playerBattlefield).toEqual([]);

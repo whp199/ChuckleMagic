@@ -1,3 +1,4 @@
+import { zoneTargetCandidates } from './zoneTargets';
 // 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
 // order (Oko, Thief of Crowns' −5: "target artifact or creature you control"
 // and then "target creature an opponent controls with power 3 or less"), and
@@ -208,6 +209,13 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
  * holds an Aura with no legal host.
  */
 export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = null) => {
+  const zoneSpec=triggerTargetSpec(ability);
+  if(zoneSpec?.zone==='players') {
+    const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat && (state[c.instanceId+'Library']||[]).length>0)
+      .sort((a,b)=>state[a.instanceId+'Library'].length-state[b.instanceId+'Library'].length)[0];
+    return pick?{targetCardId:pick.instanceId}:null;
+  }
+  if(zoneSpec?.zone==='graveyard'){const pick=zoneTargetCandidates(state,zoneSpec,seat).sort((a,b)=>(b.cmc||0)-(a.cmc||0))[0];return pick?{targetCardId:pick.instanceId}:null;}
   const spec = triggerTargetSpec(ability);
   if (!spec) return {};
   const statics = staticsMap || computeStatics(state);

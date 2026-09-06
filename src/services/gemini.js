@@ -5,7 +5,7 @@ import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, norma
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
-import { activatableAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs } from '../engine/abilities';
+import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs } from '../engine/abilities';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics } from '../engine/statics';
@@ -21,6 +21,8 @@ import { personaPromptOf } from './personas';
 import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman, seatPersonaId } from '../engine/seats';
 import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
+import { compiledSpellTargetSpec } from '../engine/abilities';
+import { legalPlayerTargets } from '../engine/playerProtection';
 
 /**
  * 4C (plan §8.2) — THE BOARD BUDGET, in characters of rendered prompt.
@@ -199,6 +201,9 @@ export const compileGameStatePrompt = (gameState, personality) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      if (compiledSpellTargetSpec(c)?.zone === 'players') {
+        desc += ` | Cast target: pass targetCardId as one of these player seats: ${legalPlayerTargets(gameState).join(', ')}.`;
+      }
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
       desc += counterNote(c);
@@ -269,7 +274,7 @@ Your objective is to play your cards strategically, manage your mana correctly, 
 CURRENT GAME STATE
 =========================
 Active Player: ${activeLabel}
-Current Phase: ${currentPhase.toUpperCase()}
+Current Phase: ${currentPhase.toUpperCase()}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}
 Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
 
 -- THE ACTIVE STACK (FILO) --
@@ -311,8 +316,9 @@ ${(() => {
 -- YOUR ACTIVATABLE ABILITIES (AI) --
 ${(() => {
     const rows = [];
-    (aiBattlefield || []).forEach(card => {
-      activatableAbilities(card).forEach(ability => {
+    [...(aiBattlefield || []).map(card => ({ card, zone: 'battlefield' })),
+      ...(aiGraveyard || []).map(card => ({ card, zone: 'graveyard' }))].forEach(({ card, zone }) => {
+      manuallyActivatedAbilities(card, zone).forEach(ability => {
         const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
         if (!check.ok) return; // don't offer what the rules already forbid
         // 0.8.5 S19 — say what an aimed ability targets and how to name it:
@@ -464,7 +470,9 @@ To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your 
 2. **Casting Spells & The Stack**: When you execute a 'CAST_SPELL' action, it does NOT resolve immediately. Instead, it enters the shared FILO **Stack**.
    - If the player has a spell on the stack and you are holding an Instant-speed spell (like *Counterspell*, *Arcane Denial*, or *Cancel*) and have enough mana in your pool, you can response-cast it to counter their threat!
    - When countering a spell, you MUST specify \`targetCardId\` as the instance ID of the card currently on the Stack that you want to counter, e.g.: \`{"type": "CAST_SPELL", "cardId": "your_counterspell_id", "payMana": {"U": 2}, "targetCardId": "player_spell_stack_id"}\`.
-   - **Modal spells** ("Choose one —", "Choose one or more —"): pass \`chosenModes\` as the 0-based indices of the bullet modes you pick, and \`targetCardIds\` as one battlefield instance ID per chosen mode that says "target", in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: \`{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}\`. Illegal mode counts or targets are rejected outright, so match each target to its mode's type — and each target must be a DIFFERENT permanent (the same permanent can't be chosen for two modes). Do not also set \`targetCardId\` on a modal cast.
+   - **Multiple targets**: Hex and Curtains' Call require \`targetCardIds\` with exactly six or two distinct creature IDs. Return to Dust accepts one target artifact/enchantment, plus an optional second only during your own main phase. Declare these targets when casting.
+   - **Bestow**: to cast a bestow creature as an Aura, pass \`bestow: true\` and \`targetCardId\` for a legal creature. Pay the printed bestow cost. Omit \`bestow\` to cast the creature normally. Bestow cannot be combined with a permission to cast without paying its mana cost.
+   - **Modal spells** ("Choose one —", "Choose one or more —"): pass \`chosenModes\` as the 0-based indices of the bullet modes you pick, and \`targetCardIds\` as one target ID per chosen targeted mode (battlefield card ID, graveyard card ID, or stack item ID as required), in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: \`{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}\`. Illegal mode counts or targets are rejected outright, so match each target to its mode’s zone and criteria. Separate modes may target the same object when it qualifies for both. Do not also set \`targetCardId\` on a modal cast.
 3. **Attacking**: During the DECLARE ATTACKERS step on your turn, you can declare attackers by tapping untapped creatures you control. Creatures suffer summoning sickness and cannot attack the turn they are cast unless they have Haste.
 ${legacy
     ? `   - Set \`target\` to "Player" to attack the opponent's life total, or to the instance ID of one of THEIR planeswalkers to attack that walker instead. Damage dealt to a planeswalker removes that much loyalty; at 0 loyalty it is destroyed. A walker left alone will keep generating value every turn, so weigh killing it against pushing damage.
@@ -1070,7 +1078,7 @@ Your job is to:
 CURRENT BATTLEFIELD STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}
+Current Phase: ${currentPhase.toUpperCase()}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}
 Stack (top resolving first):
 ${formatStack(stack)}
 
@@ -1170,7 +1178,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
 
   const card = stackItem.card;
   const controller = stackItem.controller;
-  const targetCardId = stackItem.targetCardId;
+  const targetCardId = stackItem.targetCardIds?.[0] || stackItem.targetCardId;
 
   // 3C — the seats. Every zone lookup and every section walks them: the
   // target search over every seat's zones (an eliminated seat's are empty
@@ -1219,7 +1227,9 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     const allZones = [
       ...['Battlefield', 'Hand', 'Graveyard', 'Exile'].flatMap(suffix =>
         everySeat.map(seat => ({ name: `${seatLabel(seat)} ${suffix}`, cards: zone(seat, suffix), controller: seat }))),
-      { name: 'Stack', cards: (stack || []).map(s => s.card).filter(Boolean), controller: 'unknown' }
+      { name: 'Stack', cards: (stack || []).filter(s => s.card).map(s => ({
+        ...s.card, stackItemId: s.instanceId, stackController: s.controller
+      })), controller: 'unknown' }
     ];
 
     let foundCard = null;
@@ -1227,11 +1237,11 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     let foundController = '';
 
     for (const zone of allZones) {
-      const match = zone.cards.find(c => c.instanceId === targetCardId);
+      const match = zone.cards.find(c => c.instanceId === targetCardId || c.stackItemId === targetCardId);
       if (match) {
         foundCard = match;
         foundZoneName = zone.name;
-        foundController = zone.controller;
+        foundController = match.stackController || zone.controller;
         break;
       }
     }
@@ -1240,6 +1250,9 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
       // 0.7.12 Z4 — counters and effective P/T here too: this block is what the
       // model reads FIRST about the thing it is acting on, and it named neither.
       targetDetails = `[ID: ${foundCard.instanceId}] "${foundCard.name}"\n  Zone: ${foundZoneName}\n  Controller: ${foundController.toUpperCase()}\n  Type: ${foundCard.typeLine}${statNote(foundCard, boardStatics)}${counterNote(foundCard)}\n  Rules: ${foundCard.rulesText || 'None'}`;
+      if (foundCard.stackItemId) {
+        targetDetails += `\n  Stack object ID: ${foundCard.stackItemId}\n  Mana cost: ${foundCard.manaCost || '0'}\n  Printed mana value: ${foundCard.cmc ?? 'unknown'}\n  Chosen X: ${foundCard.xValue ?? 0}`;
+      }
     } else {
       targetDetails = `Card with ID "${targetCardId}" was targeted, but is no longer in any public zone (it may have been removed or countered).`;
     }
@@ -1311,7 +1324,11 @@ ${targetDetails}
 CURRENT GAME STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}
+Current Phase: ${currentPhase.toUpperCase()}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${stack?.length ? `
+
+-- THE ACTIVE STACK (bottom to top; these objects have NOT resolved) --
+${stack.map(s => `[Stack ID: ${s.instanceId}] [Card ID: ${s.card?.instanceId}] "${s.card?.name}" | Controller: ${s.controller} | Type: ${s.card?.typeLine} | ${s.countered ? 'Countered' : 'Pending'}`).join('\n')}
+Use the Card ID for MOVE_CARD. A Stack ID and its Card ID identify the same spell here.` : ''}
 
 -- LIFE TOTALS --
 ${shown.map(s => `${seatLabel(s)} Life: ${gameState[zoneKey(s, 'Life')]} HP`).join('\n')}

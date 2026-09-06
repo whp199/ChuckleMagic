@@ -215,6 +215,7 @@ export const firstStepOfGroup = (groupKey) => {
 export const phaseTriggerEventFor = (step) => {
   const s = normalizeStep(step);
   if (s === 'upkeep') return 'upkeep';
+  if (s === 'main1') return 'firstMain';
   // 0.8.0 S7 — "At the beginning of your draw step" (Mana Vault). The draw
   // itself is turn-based and happens first; the trigger goes on the stack
   // after it, in the same step (CR 504.1–504.2).
@@ -225,6 +226,10 @@ export const phaseTriggerEventFor = (step) => {
   if (s === 'end') return 'endStep';
   return null;
 };
+
+export const phaseTriggerKey = state =>
+  `${state?.turnNumber}:${state?.activePlayer}:${normalizeStep(state?.currentPhase)}${
+    normalizeStep(state?.currentPhase) === 'end' && (state?.endStepOrdinal || 1) > 1 ? `:${state.endStepOrdinal}` : ''}`;
 
 // ---------------------------------------------------------------------------
 // 0.6.2 G1 — turn windows for impulse exile.

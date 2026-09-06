@@ -313,6 +313,7 @@ export const mulliganBottomCount = (state, count) => Math.max(0, (count || 0) - 
  * `pendingAsEntersChoice` has its own funnel and is not answered here.
  */
 export const ANSWER_SLOT_ORDER = Object.freeze([
+  'pendingManaAllocation', 'pendingZoneTarget', 'pendingResolutionCast',
   'pendingKeepSacrifice', 'pendingCardPick', 'pendingLookRequest', 'pendingPlayerChoice',
   'pendingDiscardRequest', 'pendingLandRequests', 'pendingTaxRequests', 'pendingWardRequests'
 ]);

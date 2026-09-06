@@ -20,9 +20,7 @@
 //      Damn printed without the rider would STILL have been refused. Overload
 //      reached exactly one card in Magic — Cyclonic Rift — out of twenty-eight.
 //
-// "Can't be regenerated" is a genuine no-op here: this engine has no
-// regeneration (effects.js REMOVAL_IGNORABLE says so, and the other wording was
-// already taught in 0.4.2). It is a readable rider, not a dropped clause.
+// Regeneration prohibitions survive overload and prevent shields replacing destruction.
 
 import { describe, it, expect } from 'vitest';
 import { overloadCost, overloadEffects, compiledSpellEffects, toMutations } from '../abilities';
@@ -57,13 +55,13 @@ const baseState = (over = {}) => ({
 describe('Z3 — the rider is readable', () => {
   it('compiles Damn\'s normal mode instead of refusing the whole card', () => {
     const effects = compiledSpellEffects(DAMN).flatMap(a => a.effects);
-    expect(effects.map(e => e.kind)).toEqual(['destroy', 'noop']);
+    expect(effects.map(e => e.kind)).toEqual(['destroy', 'preventRegeneration']);
   });
 
   it('reads the other printed wordings of the same rider', () => {
     const wrath = spell('Wrathy', 'Destroy all creatures. They can\'t be regenerated.');
     expect(compiledSpellEffects(wrath).flatMap(a => a.effects).map(e => e.kind))
-      .toEqual(['wipe', 'noop']);
+      .toEqual(['wipe', 'preventRegeneration']);
   });
 });
 
@@ -75,7 +73,7 @@ describe('Z3 — the overload is offered, and destroys all creatures', () => {
   it('converts destroy into the wipe atom the compiler already owns', () => {
     const effects = overloadEffects(DAMN).flatMap(a => a.effects);
     expect(effects[0]).toMatchObject({ kind: 'wipe', filter: 'creature', side: 'both' });
-    expect(effects[1]).toMatchObject({ kind: 'noop' });
+    expect(effects[1]).toMatchObject({ kind: 'preventRegeneration' });
   });
 
   it('resolves as DESTROY_ALL and kills BOTH sides', () => {

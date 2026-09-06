@@ -16,6 +16,8 @@
 // AI seat other than `ai` takes the policy arm under its own label.
 
 import { zoneKey, asSeat, seatIsAi, opponentsOf, labelFor } from './seats';
+import { applyMutations } from './mutations';
+import { isLifeLocked } from './playerProtection';
 
 // ---------- detectors ----------
 // An unknown controller reads the AI's keys, the bias this file always had.
@@ -374,9 +376,8 @@ export const resolveLandChoice = (state, request, answer) => {
   let updated = { ...state, logHistory: [...state.logHistory] };
 
   if (request.type === 'shockChoice') {
-    if (answer === 'pay') {
-      const lifeKey = zoneKey(seat, 'Life');
-      updated[lifeKey] = Math.max(0, (updated[lifeKey] || 0) - 2);
+    if (answer === 'pay' && !isLifeLocked(updated, seat) && updated[zoneKey(seat, 'Life')] >= 2) {
+      updated = applyMutations(updated, [{ type: 'CHANGE_LIFE', target: seat, amount: -2 }], seat);
       updated[fieldKey] = (updated[fieldKey] || []).map(c =>
         c.instanceId === request.instanceId ? { ...c, tapped: false } : c);
       updated.logHistory.push(`${WHO} pays 2 life; "${request.cardName}" enters untapped.`);

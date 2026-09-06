@@ -70,8 +70,8 @@ describe('resolveScriptedItem', () => {
     const result = resolveScriptedItem(state, counter);
     expect(result.handled).toBe(true);
     const remaining = result.state.stack;
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0].countered).toBe(true);
+    expect(remaining).toHaveLength(0);
+    expect(result.state.aiGraveyard).toHaveLength(1);
     // The counterspell itself went to the graveyard (fallback placement)
     expect(result.state.playerGraveyard.map(c => c.name)).toEqual(['Counterspell']);
   });
@@ -196,11 +196,12 @@ describe('resolveWithFallback', () => {
 });
 
 describe('applyMutations extensions', () => {
-  it('COUNTER_STACK_ITEM marks the item countered', () => {
+  it('COUNTER_STACK_ITEM immediately removes the spell to its owner’s graveyard', () => {
     const item = stackItem(card('Cultivate', { typeLine: 'Sorcery' }), 'ai');
     const next = applyMutations(baseState({ stack: [item] }),
       [{ type: 'COUNTER_STACK_ITEM', stackItemId: item.instanceId }], 'player', {});
-    expect(next.stack[0].countered).toBe(true);
+    expect(next.stack).toHaveLength(0);
+    expect(next.aiGraveyard.map(c=>c.name)).toEqual(['Cultivate']);
   });
 
   it('GRANT_TEMP applies buffs and flags to listed cards only', () => {

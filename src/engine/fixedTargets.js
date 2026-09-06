@@ -1,0 +1,20 @@
+import { fixedSpellTargetSpec } from './abilities';
+import { computeStatics } from './statics';
+import { effectiveTypeLine } from './replacements';
+import { canTarget } from './targeting';
+import { liveSeats, zoneKey, findPermanent } from './seats';
+
+export const fixedTargetLegal = (state, card, controller, id, spec = fixedSpellTargetSpec(card, state, controller)) => {
+  const host = findPermanent(state, id);
+  if (!spec || !host || host.card.phasedOut) return false;
+  const statics = computeStatics(state), type = effectiveTypeLine(host.card, statics).toLowerCase();
+  return spec.types.some(t => new RegExp(`\\b${t}\\b`).test(type)) && canTarget(card, controller, host.card, host.seat, statics);
+};
+export const fixedTargetCandidates = (state, card, controller) => liveSeats(state).flatMap(side =>
+  (state[zoneKey(side,'Battlefield')] || []).filter(c => fixedTargetLegal(state,card,controller,c.instanceId)));
+export const fixedTargetSelection = (state, card, controller, ids) => {
+  const spec = fixedSpellTargetSpec(card,state,controller);
+  if (!spec) return true;
+  return Array.isArray(ids) && ids.length >= spec.min && ids.length <= spec.max && new Set(ids).size === ids.length &&
+    ids.every(id => fixedTargetLegal(state,card,controller,id,spec));
+};

@@ -169,7 +169,8 @@ describe('1A — wipes, bounces and graveyard exile name seats', () => {
   it("Deadly Tempest's rider charges each seat for its own casualties", () => {
     const s = apply(boards(), [{ type: 'DESTROY_ALL', lifePerDestroyed: true, filter: { types: ['creature'], side: 'all' } }]);
     SEATS.forEach(seat => expect(s[`${seat}Life`]).toBe(39));
-    expect(log(s)).toMatch(/AI3 loses 1 life for creatures destroyed this way \(now 39\)\./);
+    expect(log(s)).toMatch(/AI3 life total changes by -1/);
+    SEATS.forEach(seat => expect(s.lifeLostThisTurn[seat]).toBe(1));
   });
 
   it('BOUNCE_ALL with a seat list returns each permanent to its OWNER’s hand', () => {

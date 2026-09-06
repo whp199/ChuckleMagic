@@ -108,11 +108,16 @@ export const summarizeState = (s) => {
     hand: { player: names(s.playerHand), ai: names(s.aiHand) },
     graveyard: { player: names(s.playerGraveyard), ai: names(s.aiGraveyard) },
     stack: (s.stack || []).map(i => ({
+      ...(i.instanceId ? { instanceId: i.instanceId } : {}),
+      ...(i.card?.instanceId ? { cardId: i.card.instanceId } : {}),
       name: i.card?.name, controller: i.controller,
       isAbility: !!(i.isAbility || i.card?.isAbility),
       isTrigger: !!(i.isTrigger || i.card?.isTrigger),
-      countered: !!i.countered, target: i.targetCardId || null
+      countered: !!i.countered, target: i.targetCardId || null,
+      ...(i.targetCardIds?.length ? { targets: i.targetCardIds } : {})
     })),
+    ...(s.delayedMana?.length ? { delayedMana: s.delayedMana.map(r => ({ ...r })) } : {}),
+    ...(s.delayedRebound?.length ? { delayedRebound: s.delayedRebound.map(r => ({ ...r })) } : {}),
     // The board, by name only — enough to see a card vanish without dumping
     // every field of every card.
     board: {

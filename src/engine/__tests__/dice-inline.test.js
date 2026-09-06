@@ -298,11 +298,11 @@ describe('0.7.19 dice — what must STAY refused', () => {
     expect(ability.effects.map(e => e.kind)).toEqual(['rollDice', 'unparsed']);
   });
 
-  it("Sword of Hours — its d12 trigger has no event and no roll-vs-damage atom", () => {
-    const c = refuses('Sword of Hours', 'Artifact — Equipment', SWORD_OF_HOURS);
+  it("Sword of Hours — its d12 trigger uses the combat damage outcome resolver", () => {
+    const c = card('Sword of Hours', 'Artifact — Equipment', { rulesText: SWORD_OF_HOURS });
     const trigger = compileAbilities(c).find(a => /d12/.test(a.raw || ''));
-    expect(trigger.effects.map(e => e.kind)).toEqual(['rollDice', 'unparsed']);
-    expect(decisionServedTrigger(trigger)).toBe(false);
+    expect(trigger.effects.map(e => e.kind)).toEqual(['rollDice', 'resultDoubleSubjectCounters']);
+    expect(decisionServedTrigger(trigger)).toBe(true);
   });
 
   it("Bucknard's Everfull Purse — the token half must not light on its own", () => {

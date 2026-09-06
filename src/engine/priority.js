@@ -17,7 +17,7 @@ import { stepGrantsPriority } from './phases';
 import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './priorityCore';
 import { runStateBasedActions } from './sba';
 import { hasKeyword, parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
-import { activatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
+import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
 import { validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { getEffectTargetSpec } from './effects';
@@ -105,6 +105,7 @@ export const afterResolution = (state) => {
  * *between* priority rounds.
  */
 export const passPriority = (state) => {
+  if (state?.pendingZoneTarget || state?.pendingManaAllocation) return {state,action:PASS_RESULT.NONE};
   const holder = state?.priorityPlayer;
   if (!holder) return { state, action: PASS_RESULT.NONE };
 
@@ -358,9 +359,11 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // 0.7.21 ZH — one map for the walk: the targets below read it, and a
   // permanent that lost all its abilities has nothing to activate.
   const respStatics = computeStatics(state);
-  for (const card of battlefield) {
-    if (hasLostAllAbilities(respStatics, card)) continue;
-    for (const ability of activatableAbilities(card)) {
+  const abilitySources = [...battlefield.map(card => ({ card, zone: 'battlefield', abilities: activatableAbilities(card) })),
+    ...(state[zoneKey(side, 'Graveyard')] || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
+  for (const { card, zone, abilities } of abilitySources) {
+    if (zone === 'battlefield' && (card.activationLocked || hasLostAllAbilities(respStatics, card))) continue;
+    for (const ability of abilities) {
       if (!anySpeed && ability.timing === 'sorcery') continue;
       if (!validateCosts(ability, card, state, side, { manaSolvable: true }).ok) continue;
       // 0.6.3 H6b — an ability with a READABLE target spec and no legal target

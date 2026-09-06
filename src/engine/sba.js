@@ -24,11 +24,13 @@
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
+import { canRegenerate, regenerateCard } from './regeneration';
+import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
-import { getStats, normalizeCounters } from '../services/rules';
+import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers } from './events';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
@@ -386,6 +388,7 @@ const sbaPass = (state) => {
   // alive rather than letting the engine destroy it over an invented 0.
   const statics = computeStatics(state);
   const statsOf = (card) => getStats(card, staticsFor(statics, card));
+  const deaths = [];
 
   seatsOf(state).forEach(side => {
     const fieldKey = zoneKey(side, 'Battlefield');
@@ -393,20 +396,31 @@ const sbaPass = (state) => {
     const dying = [];
     const staying = [];
     field.forEach(card => {
-      if (isCreature(card, statics) && hasPrintedToughness(card) && statsOf(card).toughness <= 0) {
-        dying.push(card);
+      const toughness = statsOf(card).toughness;
+      const lethalDamage = card.damageMarked > 0 && (card.damageMarked >= toughness || card.damageDeathtouch) &&
+        !hasKeywordWithStatics(card, 'indestructible', statics);
+      if (!card.phasedOut && isCreature(card, statics) && hasPrintedToughness(card) && (toughness <= 0 || lethalDamage)) {
+        if (toughness > 0 && lethalDamage && canRegenerate(card)) {
+          staying.push(regenerateCard(card));changed=true;
+          updated={...updated,logHistory:[...updated.logHistory,`[SBA] "${card.name}" regenerates instead of dying from lethal damage.`]};
+        } else dying.push(card);
       } else {
         staying.push(card);
       }
     });
-    if (dying.length === 0) return;
+    if (dying.length === 0) {
+      if (staying.some((c,i)=>c!==field[i])) updated={...updated,[fieldKey]:staying};
+      return;
+    }
 
     changed = true;
     updated = { ...updated, [fieldKey]: staying };
     dying.forEach(card => {
       updated = {
         ...updated,
-        logHistory: [...updated.logHistory, `[SBA] "${card.name}" has toughness ${statsOf(card).toughness} and dies.`]
+        logHistory: [...updated.logHistory, statsOf(card).toughness <= 0
+          ? `[SBA] "${card.name}" has toughness ${statsOf(card).toughness} and dies.`
+          : `[SBA] "${card.name}" has lethal damage marked and dies.`]
       };
       if (card.isToken) {
         updated = {
@@ -423,10 +437,14 @@ const sbaPass = (state) => {
       // side that lost the creature, not the side that owns the cardboard.
       // 0.6.6 L2 — through the one departure funnel, so a creature swept by an
       // SBA announces its leaving as well as its death.
-      updated = emitPermanentLeft(updated, card, side, {}).state;
+      deaths.push({ card, side });
     });
   });
 
+  for (const { card, side } of deaths) {
+    updated = emitPermanentLeft(updated, card, side, { beforeBattlefieldState: state }).state;
+  }
+  updated = orderSimultaneousTriggers(updated, state.stack);
   return { state: updated, changed };
 };
 
@@ -510,5 +528,5 @@ export const runStateBasedActions = (state) => {
     if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
         !attachmentsChanged && !control.changed && !departed.changed) break;
   }
-  return updated;
+  return observeTargetEvents(updated);
 };

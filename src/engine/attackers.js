@@ -1,3 +1,4 @@
+import { payManaPool } from './manaPool';
 // Declaring attackers — one turn-based action, not a click per creature.
 //
 // 0.7.20 ZC / CR 508.1. Until now the Swords button on a creature tapped it,
@@ -42,13 +43,14 @@
 import { computeStatics, attackTaxFor, attackTaxSources, hasLostAllAbilities } from './statics';
 import { mustAttackEachCombat } from '../services/triggers';
 import {
-  canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment, MANA_COLORS
+  canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment
 } from '../services/rules';
 import { applyTapPlanSacrifices } from './mutations';
 import { emitEvent } from './events';
 import { isPlaneswalker } from './planeswalkers';
 import { turnOrdinal } from './phases';
 import { chooseOpponent } from './threat';
+import { goadersOf } from './goad';
 import {
   zoneKey, asSeat, isSeatId, seatOf, seatIsAi, isEliminated, opponentsOf, liveSeats,
   defaultDefender, nextSeatAfter, findPermanent, seatOfPermanent, labelFor
@@ -74,21 +76,34 @@ export const DECLARE_FIRST_RULE =
 /**
  * Can `card` attack `seat` at all? (CR 508.1c — restrictions per defender.)
  *
- * True today: no "creatures can't attack you" static is parsed (only the
- * attack TAX is, statics.js `ATTACK_TAX_RE`), and goad is not in the engine.
- * It exists so that the one predicate every future restriction consults is
- * already the one the declaration, the compelled-creature default, the attack
- * modal's rows and `chooseOpponent(purpose: 'attack')`'s candidates read. A
- * statics record may carry `cantAttackSeats: [seatId…]` — nothing writes it
- * yet; it is the shape such a static (or goad's "can't attack its goader")
- * will take when it lands, and the tests exercise it through a hand-built
- * map.
+ * Restrictions live here; goad's requirements are compared separately by
+ * attackOptionsFor. Goad can require attacking its own goader when no other
+ * player can be attacked, so it must never become an absolute restriction.
  */
 export const canAttackSeat = (card, seat, statics = null) => {
   if (!card || !isSeatId(seat)) return false;
+  if (card.cantAttackSeats?.includes(seat)) return false;
   const rec = statics && typeof statics.get === 'function' ? statics.get(card.instanceId) : null;
   if (Array.isArray(rec?.cantAttackSeats) && rec.cantAttackSeats.includes(seat)) return false;
   return true;
+};
+
+/** Legal destinations satisfying the most goad requirements (CR 508.1d).
+ * A player may decline paying an attack tax. Free destinations determine the
+ * mandatory score; a voluntarily paid destination must still meet that score.
+ * A planeswalker satisfies "attacks" but no "attacks another player" clause.
+ */
+export const attackOptionsFor = (state, side, card, statics = computeStatics(state)) => {
+  const goaders = goadersOf(state, card, statics);
+  const options = opponentsOf(state, side).filter(seat => canAttackSeat(card, seat, statics)).flatMap(defender => [
+    { defender, walkerId: null, tax: attackTaxFor(state, defender),
+      score: goaders.filter(g => g !== defender).length },
+    ...(state[zoneKey(defender, 'Battlefield')] || []).filter(c => !c.phasedOut && isPlaneswalker(c))
+      .map(c => ({ defender, walkerId: c.instanceId, tax: 0, score: 0 }))
+  ]);
+  if (!goaders.length) return options;
+  const required = Math.max(0, ...options.filter(o => o.tax === 0).map(o => o.score));
+  return options.filter(o => o.score >= required);
 };
 
 /**
@@ -300,10 +315,19 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   // for either seat. Not in sandbox, and not once it has lost its abilities.
   // Requirements are obeyed as a whole: it attacks a seat it CAN attack.
   const compelled = sandbox ? [] : (state[fieldKey] || []).filter(c =>
-    !c.attacking && !seen.has(c.instanceId) && mustAttackEachCombat(c) &&
-    !hasLostAllAbilities(statics, c) && canDeclareAttacker(c, statics).ok);
+    !c.attacking && !seen.has(c.instanceId) &&
+    ((mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || goadersOf(state, c, statics).length > 0) &&
+    canDeclareAttacker(c, statics).ok);
   compelled.forEach(c => {
     seen.add(c.instanceId);
+    if (goadersOf(state, c, statics).length) {
+      const options = attackOptionsFor(state, side, c, statics).filter(o => o.tax === 0);
+      if (!options.length) return; // No obligation to pay for attacking.
+      const chosen = options.find(o => o.defender === declaredDefault && !o.walkerId) || options[0];
+      wanted.push({ cardId: c.instanceId, ...chosen });
+      logs.push(`Combat: "${c.name}" is goaded and must attack.`);
+      return;
+    }
     const candidates = opponents.filter(s => canAttackSeat(c, s, statics));
     let defender = null;
     if (candidates.length === 1) {
@@ -384,14 +408,29 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         return;
       }
     }
-    const target = resolveTarget(card, entry);
+    let target = resolveTarget(card, entry);
+    if (target.reason && !sandbox && goadersOf(state, card, statics).length) {
+      const fallback = attackOptionsFor(state, side, card, statics).find(o => o.tax === 0);
+      if (fallback) target = { defender: fallback.defender,
+        walker: fallback.walkerId ? findPermanent(state, fallback.walkerId)?.card : null };
+    }
     if (target.reason) {
       refused.push({ card, reason: target.reason });
       return;
     }
-    const { defender, walker } = target;
+    let { defender, walker } = target;
+    if (!sandbox && goadersOf(state, card, statics).length) {
+      const options = attackOptionsFor(state, side, card, statics);
+      if (!options.some(o => o.defender === defender && o.walkerId === (walker?.instanceId || null))) {
+        const chosen = options.find(o => o.tax === 0);
+        if (!chosen) { refused.push({ card, reason: `"${card.name}" has no legal attack satisfying goad.` }); return; }
+        defender = chosen.defender;
+        walker = chosen.walkerId ? findPermanent(state, chosen.walkerId)?.card : null;
+        logs.push(`Combat: "${card.name}" must satisfy goad — its attack is redirected to ${walker ? `"${walker.name}"` : labelFor(defender)}.`);
+      }
+    }
 
-    const { tax, taxNames } = taxFor(defender);
+    const { tax, taxNames } = walker ? { tax: 0, taxNames: '' } : taxFor(defender);
     if (tax > 0) {
       const cost = parseManaCost(`{${tax}}`);
       // The attackers themselves are about to tap; none may pay for its own
@@ -414,10 +453,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       // poolSpend, leftover returned — both halves of the solver's answer.
       const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
       field = field.map(c => tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-      const nextPool = { ...pool };
-      MANA_COLORS.forEach(color => {
-        nextPool[color] = Math.max(0, (nextPool[color] || 0) - (payment.poolSpend?.[color] || 0)) + (payment.leftover?.[color] || 0);
-      });
+      const nextPool = payManaPool(pool, payment);
       pool = nextPool;
       logs.push((payment.tapPlan || []).length > 0
         ? `[Attack tax] ${label} taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to attack with "${card.name}".`
@@ -489,6 +525,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       {
         type: 'attack', controller: side, subject: attacker,
         defender, walkerId: attacker.attackingWalkerId || null,
+        payload: { wasGoaded: goadersOf(next, attacker, statics).length > 0 },
         batchIndex: i, batchSize: declared.length
       },
       { tokensData });
@@ -496,5 +533,9 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     fired.push(...res.fired);
   });
 
+  for (const defender of new Set(declared.filter(d => !d.walker).map(d => d.defender))) {
+    const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender } }, { tokensData });
+    next = res.state; fired.push(...res.fired);
+  }
   return { state: next, declared: declared.map(d => d.card), refused, fired };
 };

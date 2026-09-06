@@ -65,7 +65,7 @@ describe('M2 — one answer for the pool and the count', () => {
 
   it('the pool respects the filter', () => {
     expect(sacrificePool(board, 'creature').map(c => c.name)).toEqual(['Bear']);
-    expect(sacrificePool(board, 'permanent').map(c => c.name)).toEqual([]);
+    expect(sacrificePool(board, 'permanent').map(c => c.name)).toEqual(['Bear', 'Ring', 'Wood']);
     expect(sacrificePool(board, 'artifact').map(c => c.name)).toEqual(['Ring']);
   });
 
@@ -124,7 +124,8 @@ describe('M2 — a dice row may not carry a rung-only shape', () => {
   // rung-only atom would roll the die and silently do nothing while reporting
   // executable. The guard is checked against the shared RUNG_ONLY list, so a
   // future rung cannot quietly become servable in a row it was never written for.
-  it('still refuses Earth-Cult Elemental, now for the RIGHT reason', () => {
-    expect(diceTable(card('Earth-Cult Elemental', 'Creature — Elemental', EARTH_CULT))).toBeNull();
+  it('tags Earth-Cult Elemental for its dedicated sacrifice outcome resolver', () => {
+    const table = diceTable(card('Earth-Cult Elemental', 'Creature — Elemental', EARTH_CULT));
+    expect(table.rows.every(r => r.keepSacrifice?.filter === 'permanent')).toBe(true);
   });
 });

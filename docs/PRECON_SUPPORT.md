@@ -1,0 +1,372 @@
+# Included Commander deck support
+
+The active implementation target is full printed behavior for Planar Portal,
+Draconic Rage, Lorehold Legacies, Mind Flayarrrs, and Forces of the Imperium in
+four-player pods. Work is in progress. A parsed ability is not evidence that
+all of a card's costs, choices, timing, targets, and effects work.
+
+`npm run precon-support -- --gaps` audits the canonical public card fixture
+against the actual included deck lists. `--json <path>` saves the complete
+per-ability report; `--check` fails while classified gaps remain. The fixture
+contains 353 unique cards and does not depend on a private deck or live API.
+
+## Verified additions
+
+- Mana Drain counters the selected spell across pod seats and schedules the
+  mana for its controller's next main phase, including uncounterable targets.
+- Osgir exiles a chosen artifact as a cost, binds and pays X from its mana
+  value, and creates two copies with the copied cost, colors, and keywords.
+- Vrondiss's dice/self-damage/enrage chain uses separate choices and triggers.
+  Damage can trigger enrage even when lethal. Simultaneous blockers cause one
+  enrage trigger; separate damage steps cause separate triggers. Dragon Spirits
+  carry their printed damage-sacrifice ability, which uses the stack.
+- Dragonborn Champion observes qualifying damage to players from its
+  controller's sources and draws separately for each qualifying event.
+- Shared effects cover Investigate/Clues, opponent-count tokens, targeted
+  pumps, temporary blocking restrictions, attacking-creature keyword grants,
+  Dragon attack triggers, power-threshold draw/life gain, Chain Reaction, and
+  Magmaquake's creature/planeswalker damage.
+- Copy tokens preserve printed characteristics separately from temporary and
+  noncopiable keyword grants.
+- Earth-Cult Elemental's die result chooses the correct sacrifice audience and
+  count. Human choices survive a save/reload without rerolling. Sword of Hours
+  compares its roll with the equipped creature's total combat damage.
+- First strike and regular combat damage have separate priority windows. Marked
+  damage persists, and Dragon Spirits can be sacrificed between those steps.
+- Only attacking and blocking creatures create a first-strike damage step.
+  Combat status persists through end of combat, enabling Desert to target
+  attackers after damage. Desert enforces its step restriction and rechecks
+  target legality on resolution. Guiltfeeder's unblocked trigger stacks after
+  all blockers are declared and resolves before combat damage, following
+  [Comprehensive Rules 509–511](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
+- Chaos Dragon rolls for every live player, including its controller, and
+  excludes all opponents tied for the highest result and their planeswalkers
+  for that combat. Restrictions combine across copied triggers, survive
+  seat transposition, and expire at combat's end. Each roller's replacements
+  and dice triggers apply. Inactive Class levels no longer create fallback
+  dice triggers. The tie behavior follows the
+  [official release notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09).
+- Fiendlash uses the equipped creature's power and damage source, including
+  last known characteristics after death. Noncombat lifelink and deathtouch
+  apply after prevention. Life gained is tracked separately from life lost.
+- Component Pouch offers ten different-color mana pairs and pays its counter
+  and tap costs immediately. Ebony Fly enters tapped and grants flying only to
+  another attacking creature.
+- Pilgrim's Eye and Mycosynth Wellspring search their controller's library for
+  basic lands, reveal the chosen cards, and offer a real optional search.
+  Declining preserves library order; Wellspring also triggers on its own death.
+- Anger's graveyard haste and Jor Kadeen's metalcraft anthem check the actual
+  controller's board and disappear when their conditions cease to hold.
+- Vexilus Praetor and Reaver Titan enforce protection for targeting, damage,
+  blocking, and attachments, following the [official release notes](https://magic.wizards.com/en/news/feature/warhammer-40000-commander-release-notes-2022-09-19).
+  Untargeted destruction still affects protected permanents.
+- Celestine uses life gained during the current turn, including combat and
+  noncombat lifelink. Sun Titan returns eligible permanents on entering and
+  attacking. Human graveyard choices support declining these optional returns.
+- Mindcrank uses stack triggers for actual opponent life loss from damage,
+  effects, and payments. Simultaneous combat damage is counted together;
+  first-strike and regular damage remain separate. The payment behavior follows
+  [Comprehensive Rules 119.4](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
+- Spit Flame deals four to a creature and offers its graveyard return when its
+  controller's Dragon enters. Mortuary Mire offers a creature-only graveyard
+  choice and puts the chosen card on top of the library.
+- Myriad Landscape sacrifices itself, pays two mana, and finds up to two basic
+  lands sharing a land type. The human search prevents selecting mismatched
+  types. Archaeomancer's Map checks the entering land's controller and checks
+  the land-count condition again when its trigger resolves.
+- Death Tyrant and Drownyard Temple can be activated from the graveyard through
+  the graveyard browser, AI actions, and priority system. They pay their printed
+  costs and return tapped after priority. Death Tyrant stacks Zombie triggers
+  for its controller's attacking creatures and opposing blocking creatures
+  dying, including itself and simultaneous combat casualties.
+- Disrupt Decorum, Shiny Impetus, Vengeful Ancestor, and Karazikar use shared
+  goad requirements, including multiple goaders, optional attack taxes,
+  planeswalker choices, control changes, and expiration. Vengeful Ancestor's
+  attacking creature deals its own damage. Karazikar triggers once per player
+  attacked, targets only that player's creatures, and rewards attacks between
+  its opponents. These behaviors follow the
+  [official goad rulings](https://magic.wizards.com/en/news/feature/commander-masters-release-notes).
+- Skyline Despot grants monarch through its entry trigger and creates its
+  printed Dragon only if its controller is monarch both at upkeep and at
+  resolution. The crown has source-free end-step draw and combat-transfer
+  triggers, persists without Despot, and transfers when its holder leaves.
+  The scoreboard displays the monarch and AI prompts identify that seat.
+  Upkeep, beginning-of-combat, and end-step triggers now fire when those steps
+  begin in the desktop, with a shared latch preventing duplicate emissions.
+- Cascade resolves as a separate cast trigger, exiles through ineligible
+  cards, and offers a cast during that resolution. The chosen spell resolves
+  before the original spell; declining returns all revealed cards to the
+  bottom in a random order. Chained cascades, countered originals, X values,
+  free-cast taxes and optional squad payments have behavioral tests.
+  Wild-Magic Sorcerer grants additional cascade instances only to the first
+  exile cast of each turn, including when earlier casts were countered or
+  happened before it entered. These behaviors follow the
+  [official cascade rulings](https://magic.wizards.com/en/news/feature/modern-horizons-3-release-notes).
+- Throes of Chaos can be retraced from its owner's graveyard. Human and AI
+  casts pay 3R and discard a land, trigger cascade, and return it to the
+  graveyard after resolution or countering. Hand and cascade casts do not
+  charge that discard. Graveyard casts no longer trigger Prosper as exile
+  casts. The human picker and four-seat regressions cover this behavior.
+  [Official retrace rulings](https://magic.wizards.com/en/news/feature/modern-horizons-release-notes-2019-05-31).
+- Etali's attack trigger exiles from every live player's library and offers
+  any number of free casts, in the controller's chosen order, during that
+  resolution. Finishing removes permission from the uncast cards. Cascades
+  created during those choices wait above all the chosen spells. The human
+  casting path now removes permitted cards from every seat's exile pile.
+- Rishkar's Expertise draws using current creature power before offering a
+  free spell of mana value five or less from hand. Epistolary Librarian uses
+  the number of attackers when its ability resolves. Both support declining,
+  additional costs, and normal spell casting during their resolution windows.
+  Four-seat tests and real human controls cover both cards.
+  [Official Librarian rulings](https://media.wizards.com/2022/downloads/40K_Release_Notes/EN_40K%20Commander%20Release%20Notes_20220830.pdf).
+- Hurl Through Hell exiles its creature target and grants casting permission
+  through the end of the caster's next turn. The spell still costs mana,
+  retains its owner, and follows normal casting timing. Any-color permissions
+  preserve colorless requirements; Gonti's any-type permission also covers
+  those. The practice AI now considers paid casts from exile, and a browser
+  check casts the fourth seat's Sun Titan without white mana.
+- Crippling Fear and And They Shall Know No Fear offer the complete creature
+  type list with a searchable human choice. Their temporary effects respect
+  changeling, phasing, controller restrictions, and later-entering creatures.
+  The same catalog is available for choices as permanents enter.
+- The Flesh Is Weak stacks its enter trigger, allowing state-based deaths
+  before counters are added. Counters grant artifact types dynamically;
+  artifact bonuses, counts, sacrifice costs, and removal targets read those
+  types. Permanent spell resolution now checks state-based actions before
+  returning priority.
+- Fevered Suspicion exiles through each opponent's first nonland and offers
+  free casts during resolution. Hand-cast rebound spells exile only after
+  successful resolution and create a counterable trigger at their controller's
+  next upkeep. Declining that cast leaves the card exiled without permission;
+  a rebound cast resolves to the graveyard. Scenario snapshots preserve the
+  delayed record. Behavior follows the
+  [official rebound rulings](https://magic.wizards.com/en/news/feature/iconic-masters-release-notes-2017-09-11).
+- Consuming Vapors announces its player target before casting. That player
+  chooses the creature to sacrifice; the caster gains its current toughness,
+  then the spell rebounds if cast from hand. The upkeep cast can name a new
+  player. Human controls, AI planning, target revalidation, saved choices,
+  tokens, empty boards, and four-seat transposition have regression coverage.
+- Digsite Engineer offers its two-mana payment before the artifact spell
+  resolves. The Construct counts itself and updates with the artifact count.
+  Triplicate Titan creates three artifact Golems with flying, vigilance, and
+  trample separately after its death trigger resolves.
+- Assault Intercessor triggers for each opposing creature death, including
+  tokens and creatures dying alongside it. Simultaneous death checks look
+  back to the battlefield before a wipe, combat damage, or zero-toughness
+  deaths, and group the resulting stack triggers in APNAP order. Phased-out
+  sources do not observe events; exile is not death.
+- Endless Evil stacks both abilities, copies the enchanted creature as a 1/1,
+  omits replaced characteristic-defining power/toughness abilities, and returns
+  to its owner's hand after its Horror host dies. Pending copies retain last
+  known attachment information when the host or Aura leaves. These behaviors
+  follow [Comprehensive Rules 608.2h and 707.9d](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
+- Thousand-Year Elixir allows newly entered creatures to activate tap and
+  untap abilities, including mana abilities, and can untap a chosen creature.
+  It does not grant attack haste, as clarified in the
+  [official release notes](https://media.wizards.com/2026/downloads/ECL_Release_Notes_06HVqa76yI/AIuLLXK62r_EN_MTGECL_ReleaseNotes_20260106.pdf).
+- Black Market stacks its death-counter and first-main-phase mana triggers.
+  Mana uses current charge counters, or last known counters after departure.
+- Losheel draws through the stack once per turn for artifact-creature entry,
+  including tokens. Its combat protection includes creatures made into
+  artifacts by The Flesh Is Weak.
+- Brainstealer Dragon's entry trigger charges the entering permanent's owner,
+  including its own entry when another player owns it. Raine's attack trigger
+  counts other current attackers and causes every opponent to lose that much life.
+- Birth of the Imperium creates one vigilant Warrior per opponent, makes
+  opponents sacrifice, and draws two per opponent with fewer creatures. Saga
+  chapters use the stack; subsequent lore counters arrive as the first main
+  phase begins. Saved scenarios preserve the phase-trigger latch so reloading
+  the same phase does not advance the Saga again.
+- Woe Strider can escape for 3BB and four other graveyard cards. Human casts
+  offer a cancellable exile picker; AI casts validate and pay the same costs.
+  Escaping adds two +1/+1 counters on entry. Hand casts and reanimation do not
+  receive those counters, and countering the spell leaves its costs paid.
+
+- Nighthowler offers bestow before choosing its creature target, pays 2BB,
+  and resolves as an Aura. An illegal resolution target or lost host ends
+  bestow without a new entry. Countered or removed cards regain their printed
+  form; permanent copies and spell copies follow their different bestow rules.
+  Save/load preserves the attachment. See the
+  [official bestow rules notes](https://magic.wizards.com/en/news/feature/modern-horizons-3-release-notes).
+- Wake the Past returns its controller's artifacts together with haste,
+  including artifact lands. Entry replacements read the prior battlefield;
+  entry observers see the complete batch. Human Cursed Mirror choices occur
+  before any artifact enters, and cannot choose another arriving creature.
+- Exterminatus removes opposing indestructible before destroying nonlands,
+  while the caster's indestructible permanents survive. Wipes now use derived
+  card types and skip phased-out permanents.
+
+- Hex and Curtains' Call announce six or two distinct creature targets before
+  payment. Surviving legal targets still resolve if others disappear, and
+  indestructible is respected. Undaunted counts live opponents. Return to Dust
+  offers its optional second target only during the caster's own main phase,
+  and preserves that casting-time fact for resolution.
+- Pontiff of Blight gives other creatures separate extort instances; multiple
+  grants stack. Each instance is counterable, offers one white-or-black payment,
+  drains every live opponent, and gains the total life actually lost. Source
+  removal after triggering does not remove the trigger. These checks follow
+  the [official extort rulings](https://magic.wizards.com/en/news/feature/ravnica-remastered-release-notes).
+
+- Fiend of the Shadows sacrifices a Human before its regeneration ability
+  resolves. Shields expire at end of turn, replace destruction or lethal damage,
+  tap the creature, clear damage, and remove it from combat. Sacrifice, exile,
+  zero toughness, and “can't be regenerated” bypass shields. The human picker
+  and four-seat regressions cover the ability, following
+  [Comprehensive Rules 701.19](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
+
+- Dark-Dweller Oracle pays its sacrifice and mana before exiling the top card,
+  and permits playing it only during that turn, including legal land plays.
+- Izzet Chemister announces its graveyard target before paying and links the
+  exiled card to that battlefield incarnation. Its sacrifice ability offers
+  free casts in the chosen order during resolution. Reentry does not reconnect
+  old exiled cards, and leaving exile clears a card's link.
+- Dire Fleet Daredevil announces its opposing graveyard target before priority,
+  offers a paid any-type-mana cast for the turn, and exiles that spell after
+  resolution or countering. A removed source does not remove the trigger.
+- Memory Plunder targets an opposing graveyard card before payment and offers
+  a free cast during resolution. It supports casting a sorcery at that time,
+  declining, owner-correct disposal, and all four seats. Graveyard pickers name
+  the owning player's pile, and unfulfillable trigger announcements are removed.
+
+- Savage Ventmaw retains its attack-trigger mana until end of turn, including
+  across both combat damage steps and save/load. Klauth uses current attacking
+  power, offers a five-color allocation, and restricts that mana to spells.
+  The payment solver preserves restrictions on unspent mana and cannot use it
+  to pay a mana ability's activation cost.
+- The Golden Throne offers all three-mana color combinations after tapping and
+  sacrificing a creature. Its loss replacement exiles it and adjusts life to
+  one before elimination, including the final two-player check. Failed draws,
+  explicit loss effects, commander damage, life locks, stolen ownership, and
+  simultaneous losses follow the
+  [official rulings](https://magic.wizards.com/en/news/feature/warhammer-40000-commander-release-notes-2022-09-19).
+
+- Feldon chooses a creature in its controller's graveyard before payment,
+  creates its artifact token copy with haste and entry abilities, and schedules
+  a separate sacrifice trigger. The trigger can be countered and cannot
+  sacrifice a token another player now controls. The token's granted haste is
+  not copiable and persists if the sacrifice is countered. Token characteristics
+  and the delayed record survive save/reload.
+
+- Forgotten Creation and Ruin Grinder collect optional hand-redraw choices,
+  including accepting with an empty hand. Ruin Grinder uses APNAP choice and
+  draw order, discards chosen hands simultaneously, and checks state-based
+  actions only when resolution finishes. Human discards emit their triggers.
+- Wharf Infiltrator offers its optional combat-damage draw, then a mandatory
+  discard choice from the resulting hand. Discarding a creature creates its
+  separate optional payment trigger for a 3/2 Eldrazi Horror. A failed draw
+  waits for the discard to finish before loss replacement or elimination.
+
+- Sister of Silence casts with flash and announces its entry trigger's stack
+  target before priority. Its filter accepts instants, sorceries, activated
+  abilities, and triggered abilities, excludes permanent spells and itself,
+  and rechecks the chosen target without switching to another stack item.
+  Countering the ability leaves Sister on the battlefield.
+
+- Drown in the Loch chooses and pays for either mode, targets a spell or
+  creature using its controller’s graveyard size, includes X on the stack,
+  and rechecks that threshold and controller when resolving.
+
+- Return to Nature offers all three modes with the correct battlefield or
+  graveyard targets. The practice opponent can exile an announced recursion
+  target before that ability resolves. Separate modal targets may be the same
+  object when each mode accepts it, following
+  [CR 115.3](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+
+- Nephalia Drownyard and Zellix announce a player target before paying and
+  tapping. Player protection and departure invalidate the target. Zellix
+  stacks one Horror trigger per qualifying mill event, across all seats,
+  and multiple observers are ordered in APNAP order. Colored tokens retain
+  their colors for protection checks.
+
+- Consuming Aberration stacks its cast trigger and reveals each opponent’s
+  library through the first land. Its size tracks all opposing graveyards.
+  These moves do not trigger Zellix; they do qualify for Captain N’ghathrod.
+  Leaving a graveyard clears that card’s earlier eligibility stamp.
+
+- Grazilaxx offers an optional return for each blocked creature after
+  blockers are declared. Its combat draw stacks once per damaged player
+  per damage step, including when Grazilaxx dies in that same step.
+
+- Druid of Purification collects choices starting with its controller,
+  shows earlier choices, allows duplicates and declining, and destroys the
+  chosen permanents simultaneously. Choices do not target.
+- Demanding Dragon announces an opponent before priority and lets that
+  player sacrifice a creature or take five damage. Source control and
+  last-known lifelink apply even after the Dragon leaves the battlefield.
+- Heirloom Blade offers its reveal after the equipped creature dies, using
+  that creature's last types and preserving the order of unseen cards.
+  Kindred Summons chooses from the complete creature-type list, counts the
+  current battlefield, and puts the revealed matches onto the battlefield
+  together before shuffling. Both handle changeling and missing matches.
+- Scourge of Valkas now triggers for itself and other Dragons, announces a
+  player/creature/planeswalker target before priority, and attributes damage
+  to the entering Dragon, including its lifelink and protection interactions.
+- Ward is a separate stack trigger after costs and targets are announced.
+  Each printed or granted instance triggers independently, including on copied
+  spells and activated abilities. Its controller can counter the ward trigger;
+  the targeting player chooses whether to pay when it resolves. The behavior
+  follows the [official ward release notes](https://magic.wizards.com/en/news/feature/strixhaven-school-mages-and-commander-2021-edition-release-notes-2021-04-16).
+- Countering immediately removes the spell or ability from the stack. Real
+  cards reach their owner's graveyard, flashback spells reach exile, and
+  synthetic abilities and copies leave no graveyard card. Later counterspells
+  and ward triggers cannot act on the removed object.
+- Thunderbreak Regent observes opposing spells and abilities targeting its
+  controller's Dragons, including changelings, and damages the targeting player.
+  Tectonic Giant also observes attacks, and reacts only to opposing spells.
+  Its controller announces a mode before priority, then either damages every
+  opponent or exiles two cards and chooses exactly one to play through their
+  next turn, including lands. The other card remains exiled without permission.
+- Dimir Keyrune pays its animation cost and becomes an unblockable blue and
+  black Horror artifact creature. Shared animation preserves colors and proper
+  creature subtypes, handles protection and blocking, and clears its temporary
+  characteristics on cleanup or a new battlefield entry. Copies take printed
+  characteristics.
+- Thunderhawk Gunship and Company Commander put their mass keyword grants on
+  the stack. Grants use the current eligible creatures and skip phased-out
+  permanents. Arco-Flagellant and Dauthi Horror's printed blocking restrictions
+  are covered by behavioral checks and the audit now recognizes that support.
+- Apex of Power exiles seven before its human mana-color choice, grants ten
+  mana only for a cast from hand, and permits casting nonlands until cleanup.
+  The choice continuation preserves priority, the spell's owner, copies, and
+  casting permissions that require exile afterward.
+
+Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
+`scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
+and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
+Vexilus Praetor, Sun Titan, Arco-Flagellant with an opposing Mindcrank,
+Spit Flame, Myriad Landscape, Death Tyrant, and Drownyard Temple.
+The browser checks also exercise Vengeful Ancestor, goaded attack choices, and
+Karazikar's target restriction, Skyline Despot's crown, Dragon and draw,
+Desert, Guiltfeeder, Chaos Dragon, cascade choices, a cascaded Zephyrim's paid
+squad, Wild-Magic Sorcerer's first-exile-cast grant, retrace's land discard,
+Etali's casting order, Rishkar's Expertise, Epistolary Librarian, Hurl Through
+Hell, both creature-type spells, The Flesh Is Weak, Fevered Suspicion, and
+Consuming Vapors, Digsite Engineer, and a simultaneous Triplicate Titan /
+Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
+Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
+Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
+The Hex, Curtains' Call, and Return to Dust browser controls also pass.
+There are 79 completed browser scenarios, including extort, regeneration,
+Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
+The Golden Throne’s loss replacement.
+The latest completed full suite passed 5,676
+tests with one existing expected failure; lint has no errors (two existing
+hook warnings), and the production build passes.
+`scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
+Tectonic scenarios; `scripts/drive-precon-followups.mjs` preserves Keyrune,
+Apex, and Gunship scenarios.
+
+## Remaining work
+
+The generated audit is the complete current list of classified gaps. It still
+contains substantial work across all five decks. The main outstanding groups
+are linked exile/casting permissions, alternate and additional costs,
+graveyard choices and recursion, copying/control effects, targeted multi-part
+effects, dice outcome choices, type and characteristic effects, and multiplayer
+trigger coverage. Keywords marked served by the old coverage classifier also
+need behavioral review, particularly alternate costs and casting during resolution.
+
+Known engine-wide timing approximations, including inline triggered effects
+and some resolution-only casting windows, must be checked before calling any
+deck fully supported. Neither the legacy coverage snapshot nor the absence of
+Judge messages certifies complete rules behavior.

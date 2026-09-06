@@ -21,7 +21,8 @@
 /**
  * The CREATE_TOKEN mutation for a token copy of `source`.
  *
- * WHAT IT COPIES: name, type line, printed power/toughness, colour, rules
+ * WHAT IT COPIES: name, type line, mana cost/value, printed keywords,
+ * printed power/toughness, colour, rules
  * text — and the art (0.7.3 S6: a copy that renders as a CSS placeholder
  * frame reads as a different object than the thing it copies). That is the copiable set this engine can carry today, and the parts it
  * DROPS are dropped correctly rather than by omission — counters, `tempPower`,
@@ -29,11 +30,6 @@
  * the card object (`getStats` keeps `card.power` printed and adds counters,
  * temp deltas and statics only on READ), so lifting `source.power` is
  * CR 707-faithful for P/T.
- *
- * WHAT IT DOES NOT COPY, and these are real gaps rather than choices:
- *  · the `keywords` array — CREATE_TOKEN has no such field, so a copy falls
- *    back to `hasKeyword`'s oracle-text regex and inherits the 0.6.3 H4
- *    "grants versus has" hazard.
  *
  * WHAT IT DOES NOT COPY BY RULE, corrected in 0.9.2:
  *  · as-enters choices (`chosenType`, `chosenColor`). This entry used to sit
@@ -86,8 +82,9 @@
  * A missing source returns null rather than a token of nothing — silence is the
  * safe answer, and every caller already branches on it.
  */
-export const tokenCopySpec = (source, { controller, amount = 1 } = {}) => {
+export const tokenCopySpec = (source, { controller, amount = 1, copyingSpell = false } = {}) => {
   if (!source) return null;
+  if (source.bestowOriginal && !copyingSpell) source = { ...source, ...source.bestowOriginal };
   // 0.7.10 Y1 — the PRINTED values, which is what a copy takes (CR 707.2).
   // The `original*` stamps are how this engine records "a durational effect
   // changed me": crew (0.7.0 P7) writes originalTypeLine, animation
@@ -108,11 +105,16 @@ export const tokenCopySpec = (source, { controller, amount = 1 } = {}) => {
     type: 'CREATE_TOKEN',
     controller,
     name: source.name,
+    ...(copyingSpell && source.bestowed ? { bestowed: true, bestowOriginal: { ...source.bestowOriginal } } : {}),
     // A copy of a token is still a token, and must not become "Token Token …".
     typeLine: /^token\b/i.test(printedType) ? printedType : `Token ${printedType}`.trim(),
     power: printedPower ?? null,
     toughness: printedToughness ?? null,
     color: source.color || '',
+    ...(source.manaCost !== undefined ? { manaCost: source.manaCost } : {}),
+    ...(source.cmc !== undefined ? { cmc: source.cmc } : {}),
+    ...(Array.isArray(source.colors) ? { colors: [...source.colors] } : {}),
+    ...(Array.isArray(source.keywords) ? { keywords: [...source.keywords] } : {}),
     rulesText: source.rulesText || '',
     imageUrl: source.imageUrl || '',
     // 0.9.2 — PRINTED LOYALTY, a copiable value (CR 707.2) that the mint had

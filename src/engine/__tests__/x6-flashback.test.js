@@ -112,7 +112,7 @@ describe('X6 — CR 702.34a: it is EXILED on resolution, not put in the graveyar
       'player', { resolvingCard: fl, exileOnResolve: true });
     expect(s.playerExile.map(c => c.instanceId)).toContain('fl');
     expect(s.playerGraveyard.map(c => c.instanceId)).not.toContain('fl');
-    expect(s.logHistory.join('\n')).toMatch(/is exiled \(flashback\)/);
+    expect(s.logHistory.join('\n')).toMatch(/is exiled by its casting permission/);
   });
 
   it('and WITHOUT the marker it still goes to the graveyard', () => {

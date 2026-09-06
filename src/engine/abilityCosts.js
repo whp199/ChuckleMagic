@@ -10,11 +10,13 @@
 // unify. validateCosts reports whether the mana is solvable; Tabletop spends
 // it with the same plumbing casting uses.
 
-import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
+import { normalizeCounters, activationSummoningSick } from '../services/rules';
 import { computeStatics, effectiveStats } from './statics';
+import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
 import { zoneKey, asSeat, labelFor } from './seats';
+import { normalizeStep, labelOf } from './phases';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -72,7 +74,8 @@ const NON_TYPE_QUALIFIERS = new Set([
 // since no type line contains it.
 const FILTER_FILLER = new Set(['card', 'cards', 'target', 'permanent', 'permanents']);
 
-export const matchesFilter = (card, filter, source) => {
+export const matchesFilter = (card, filter, source, statics = null) => {
+  if (card && statics) card = { ...card, typeLine: effectiveTypeLine(card, statics) };
   const f = String(filter || '').toLowerCase().trim();
   if (!f) return false;
   if (/^(a|an|another|other)\s+/.test(f) && /another|other/.test(f) &&
@@ -139,23 +142,26 @@ export const matchesFilter = (card, filter, source) => {
 
 /** Permanents on `side`'s battlefield that could pay a filtered cost atom. */
 export const candidatesFor = (state, side, atom, source) => {
-  const field = state[fieldKey(side)] || [];
+  const field = (state[fieldKey(side)] || []).filter(c => !c.phasedOut);
+  const statics = computeStatics(state);
   switch (atom.kind) {
     case 'sacrifice':
-      return field.filter(c => matchesFilter(c, atom.filter, source));
+      return field.filter(c => matchesFilter(c, atom.filter, source, statics));
     case 'tapOther':
-      return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source) &&
+      return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source, statics) &&
         c.instanceId !== source?.instanceId);
     case 'returnToHand':
-      return field.filter(c => matchesFilter(c, atom.filter, source));
+      return field.filter(c => matchesFilter(c, atom.filter, source, statics));
     case 'discard':
       return state[handKey(side)] || [];
+    case 'exile':
+      return (state[zoneKey(side, 'Graveyard')] || []).filter(c => matchesFilter(c, atom.filter, source));
     // 0.7.0 P7 — crew taps UNTAPPED CREATURES you control, and the Vehicle
     // itself is a legal crewer once it is one (it never is here — a Vehicle is
     // not a creature until it has been crewed). Excluding the source anyway
     // would be a rule this file invented.
     case 'crew':
-      return field.filter(c => !c.tapped && isCreature(c));
+      return field.filter(c => !c.tapped && /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
     default:
       return [];
   }
@@ -172,6 +178,7 @@ export const costNeeds = (ability, source) =>
     // walks the CostChoiceModal it always has.
     (atom.kind === 'discard' && !atom.self) ||
     atom.kind === 'tapOther' ||
+    atom.kind === 'exile' ||
     atom.kind === 'returnToHand' ||
     atom.kind === 'crew'
   ).map(atom => ({
@@ -212,6 +219,26 @@ export const manaSourcesFor = (battlefield, ability, source) => {
   if (!tapsItself || !source) return battlefield || [];
   return (battlefield || []).filter(c => c.instanceId !== source.instanceId);
 };
+
+/** Osgir's X is the mana value of the chosen cost card, not a free number. */
+export const hasExileBoundX = (ability) => (ability?.costs || []).some(c => c.kind === 'exile' && c.manaValueX);
+
+export const exileCostX = (state, ability, source, side, chosen = {}) => {
+  const needs = costNeeds(ability, source);
+  const index = needs.findIndex(n => n.atom.kind === 'exile' && n.atom.manaValueX);
+  if (index < 0 || chosen[index]?.length !== 1) return null;
+  const picked = candidatesFor(state, side, needs[index].atom, source).find(c => c.instanceId === chosen[index][0]);
+  return picked ? Math.max(0, Number(picked.cmc) || 0) : null;
+};
+
+export const validExileCostChoices = (state, ability, source, side, chosen = {}) =>
+  costNeeds(ability, source).every((need, index) => {
+    if (need.atom.kind !== 'exile') return true;
+    const picked = chosen[index] || [];
+    const candidates = candidatesFor(state, side, need.atom, source);
+    return picked.length === need.count && new Set(picked).size === picked.length &&
+      picked.every(id => candidates.some(c => c.instanceId === id));
+  });
 
 /**
  * Pick cards to pay each choice-requiring cost, for a side with no UI
@@ -305,6 +332,16 @@ export const activationConditionHolds = (condition, state, side) => {
 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
+  if (state.pendingResolutionCast && ability.kind === 'activated') {
+    return { ok: false, reason: 'Finish resolving the current spell or ability before activating this ability.' };
+  }
+  if (ability.activationStep && normalizeStep(state.currentPhase) !== ability.activationStep) {
+    return { ok: false, reason: `Activate only during ${labelOf(ability.activationStep)}.` };
+  }
+  if (ability.activationZone === 'graveyard' && !(state?.[zoneKey(side, 'Graveyard')] || [])
+    .some(c => c.instanceId === source?.instanceId)) {
+    return { ok: false, reason: 'This ability can only be activated from your graveyard.' };
+  }
 
   // 0.8.4 S16 — the activation restriction, before any cost is weighed:
   // Shifting Woodland's delirium gates the whole activation, on both sides.
@@ -319,14 +356,16 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         if (source.tapped) return { ok: false, reason: `"${source.name}" is already tapped.` };
         // A creature's {T} ability needs haste on the turn it arrived.
         // 0.6.3 — haste GRANTED by an Equipment or aura counts (statics).
-        if (isCreature(source) && source.summoningSickness &&
-            !hasKeywordWithStatics(source, 'haste', computeStatics(state))) {
+        if (isCreature(source) && activationSummoningSick(source, computeStatics(state))) {
           return { ok: false, reason: `"${source.name}" has summoning sickness — its {T} ability isn't available yet.` };
         }
         break;
       }
       case 'untap':
         if (!source.tapped) return { ok: false, reason: `"${source.name}" is already untapped.` };
+        if (isCreature(source) && activationSummoningSick(source, computeStatics(state))) {
+          return { ok: false, reason: `"${source.name}" has summoning sickness — its {Q} ability isn't available yet.` };
+        }
         break;
 
       case 'mana':
@@ -418,6 +457,14 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         break;
       }
 
+      case 'exile': {
+        const need = atom.count ?? 1;
+        if (candidatesFor(state, side, atom, source).length < need) {
+          return { ok: false, reason: `You need ${need} ${atom.filter} card(s) in your graveyard to exile.` };
+        }
+        break;
+      }
+
       case 'removeCounter': {
         const counters = normalizeCounters(source);
         const have = counters[atom.counterType] || 0;
@@ -478,6 +525,9 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
  * sacrifice cost must be able to trigger Blood Artist.
  */
 export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
+  if (!validExileCostChoices(state, ability, source, side, chosen)) {
+    return { state, logs: ['[Cost] The chosen graveyard card is no longer available.'], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
+  }
   let next = { ...state };
   const logs = [];
   const mutations = [];
@@ -510,8 +560,10 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         break;
 
       case 'life':
-        next[lifeKey(side)] = Math.max(0, (next[lifeKey(side)] || 0) - atom.amount);
-        logs.push(`[Cost] ${who} pays ${atom.amount} life (now ${next[lifeKey(side)]}).`);
+        // The caller applies cost mutations after putting the ability on
+        // the stack, so triggers from paying life go above that ability.
+        mutations.push({ type: 'CHANGE_LIFE', target: side, amount: -atom.amount });
+        logs.push(`[Cost] ${who} pays ${atom.amount} life.`);
         break;
 
       // 0.7.0 P7 — crew taps the chosen creatures.
@@ -552,6 +604,15 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         if (going.length > 0) {
           logs.push(`[Cost] ${who} sacrifices ${going.map(c => `"${c.name}"`).join(', ')}.`);
         }
+        break;
+      }
+
+      case 'exile': {
+        const ids = takeChoice(atom).picked;
+        const cards = candidatesFor(next, side, atom, source).filter(c => ids.has(c.instanceId));
+        paid.exiled = [...(paid.exiled || []), ...cards.map(c => ({ ...c }))];
+        cards.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
+        logs.push(`[Cost] ${who} exiles ${cards.map(c => `"${c.name}"`).join(', ')} from their graveyard.`);
         break;
       }
 

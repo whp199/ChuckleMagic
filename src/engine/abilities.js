@@ -1,3 +1,5 @@
+import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec } from './zoneTargets';
+import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
 //
@@ -19,15 +21,20 @@
 // (see aiValidation.js) rather than a new one, per the standing architecture
 // rule: there stays exactly one state applier.
 
-import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats } from '../services/rules';
+import { extortProperty, extortAbility } from './extort';
+import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
-  parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed,
-  parseCountPhrase, evaluateCount, countMatching
+  parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
+  parseCountPhrase, evaluateCount, countMatching, computeStatics
 } from './statics';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { isPlayerProtected, isLifeLocked } from './playerProtection';
+import { attachmentHost } from './attachmentMemory';
+import { spellManaValue } from './delayedMana';
+import { candidatesFor as costCandidatesFor } from './abilityCosts';
+import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry } from './phases';
+import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { attachTransformServed } from './statics';
@@ -38,7 +45,7 @@ import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsA
 // statics.js, which this file already trades imports with; neither is called
 // at load.
 import { chooseOpponent } from './threat';
-import { replaceMutation } from './replacements';
+import { replaceMutation, effectiveTypeLine } from './replacements';
 
 const text = (card) => String(card?.rulesText || '');
 
@@ -158,6 +165,9 @@ export const countXPermanents = (descriptor, battlefield) =>
  */
 export const parseXDescriptor = (definition) => {
   const t = String(definition || '').trim();
+  if (/^(?:the number of )?opponents(?: you have)?$/i.test(t)) return { kind: 'opponents' };
+  const powerCount = t.match(/^(?:the number of )?creatures? you control with power (\d+) or greater$/i);
+  if (powerCount) return { kind: 'creaturesWithPower', min: Number(powerCount[1]) };
   // 0.7.19 — the ZONE-COUNT half of this vocabulary is statics.js's
   // `parseCountPhrase`, which the CDA parser also calls. There is exactly one
   // list of countable phrases in the engine, and it is that one; the kinds
@@ -266,6 +276,11 @@ export const namesCard = (phrase, card) => {
 
 export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null } = {}) => {
   switch (xFrom?.kind) {
+    case 'opponents':
+      return state ? opponentsOf(state, controller).length : null;
+    case 'creaturesWithPower':
+      return state ? (state[zoneKey(controller, 'Battlefield')] || [])
+        .filter(c => /creature/i.test(c.typeLine || '') && effectiveStats(state, c).power >= xFrom.min).length : null;
     case 'spellX': {
       const x = Number(sourceCard?.xValue);
       return Number.isFinite(x) ? Math.max(0, x) : null;
@@ -467,7 +482,10 @@ const parseCostSegment = (segment, card) => {
 
   // Exile <filter> from your graveyard
   m = seg.match(/^exile (.+?) from your graveyard$/i);
-  if (m) return [{ kind: 'exile', zone: 'graveyard', filter: m[1].trim() }];
+  if (m) {
+    const bound = m[1].match(/^(?:an? )?(artifact|creature) card with mana value X$/i);
+    return [{ kind: 'exile', zone: 'graveyard', filter: bound ? bound[1].toLowerCase() : m[1].trim(), ...(bound ? { manaValueX: true } : {}) }];
+  }
 
   // 0.7.19 — "Exile this land" as a COST (Underdark Rift). parseCostAtoms is
   // all-or-nothing, so this one unreadable segment kept the WHOLE line out of
@@ -586,6 +604,23 @@ export const PREDEFINED_TOKENS = {
  */
 export const parseTokenSpec = (sentence) => {
   let text = String(sentence || '');
+  const staticToken = text.match(/^(create .+? token) with "([^"]+)"$/i);
+  if (staticToken && selfCountBoostServed(staticToken[2])) {
+    const token = parseTokenSpec(staticToken[1]);
+    return token ? { ...token, rulesText: staticToken[2] } : null;
+  }
+  const damageSpirit = text.match(/^(create .+? token) with "(When this (?:token|creature) deals damage, sacrifice it\.)"$/i);
+  if (damageSpirit) {
+    const token = parseTokenSpec(damageSpirit[1]);
+    return token ? { ...token, rulesText: damageSpirit[2] } : null;
+  }
+  const opponentCount = text.match(/^create a number of (.+?) tokens equal to the number of opponents you have$/i);
+  if (opponentCount) return parseTokenSpec(`create a ${opponentCount[1]} token for each opponent`);
+  const perOpponent = text.match(/^(create (?:a|an|one) .+?) for each opponent(?: you have)?$/i);
+  if (perOpponent) {
+    const token = parseTokenSpec(perOpponent[1]);
+    return token ? { ...token, amount: 'X', xFrom: { kind: 'opponents' } } : null;
+  }
   // 0.7.19 — a ", where X is <definition>" tail is a fact about the AMOUNT
   // (or the P/T), not part of the token phrase — the same split the damage
   // template made in 0.6.4 J3b. Peeled BEFORE the rider guard so "that
@@ -671,6 +706,7 @@ export const parseTokenSpec = (sentence) => {
     .join(' ');
   if (!subtype) return null;
 
+  const colors = COLOR_WORDS.filter(c => c !== 'colorless' && new RegExp(`\\b${c}\\b`, 'i').test(body));
   const color = COLOR_WORDS.find(c => new RegExp(`\\b${c}\\b`, 'i').test(body)) || null;
 
   // "artifact"/"enchantment" are stripped from the SUBTYPE as noise, but they
@@ -685,6 +721,7 @@ export const parseTokenSpec = (sentence) => {
 
   return {
     kind: 'token', amount, subtype, color,
+    ...(colors.length > 1 ? { colors: colors.map(c => ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' })[c]) } : {}),
     power: ptX ? 'X' : parseInt(pt[1], 10),
     toughness: ptX ? 'X' : parseInt(pt[2], 10),
     keywords: (m[4] || '').trim(),
@@ -822,6 +859,18 @@ const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
 const EXCHANGE_FILTER_RE = /^(?:artifact or creature|creature or artifact|creature|artifact|permanent|nonland permanent)(?: you control| an opponent controls| you don't control)?(?: with power \d+ or (?:less|greater))?$/i;
 
 const EFFECT_TEMPLATES = [
+  {re:/^regenerate this (?:creature|permanent)\.?$/i,build:()=>({kind:'regenerateSelf'})},
+  {re:/^exile target instant or sorcery card from your graveyard\.?$/i,
+    build:()=>({kind:'graveyardSpell',action:'linkedExile',audience:'own'})},
+  {re:/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i,
+    build:()=>({kind:'graveyardSpell',action:'borrowExile',audience:'opponent'})},
+  {re:/^(?:you may )?cast target instant or sorcery card from an opponent'?s graveyard without paying its mana cost\.?$/i,
+    build:()=>({kind:'graveyardSpell',action:'cast',audience:'opponent'})},
+  {re:/^cast any number of cards exiled with this creature without paying their mana costs\.?$/i,
+    build:()=>({kind:'castLinkedExile'})},
+  { re: /^destroy (two|three|four|five|six|\d+) target creatures\.?$/i,
+    build: m => ({kind:'fixedTargets',action:'destroy',types:['creature'],min:toCount(m[1]),max:toCount(m[1])}) },
+  { re: /^nonland permanents your opponents control lose indestructible until end of turn\.?$/i, build: () => ({kind:'opponentIndestructibleLoss'}) },
   // 0.7.19 — THE INLINE DICE CONSUMERS.
   //
   // 0.6.2 G3 read the roll and a TABLE of numbered outcome rows beneath it.
@@ -931,6 +980,10 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'curseHopRandom' })
   },
   // Mana abilities. Matched first: they never use the stack.
+  {
+    re: /^add two mana of different colors$/i,
+    build: () => ({ kind: 'mana', differentColors: 2 })
+  },
   {
     re: /^add ((?:\{[^}]+\}\s*)+)$/i,
     build: (m) => ({ kind: 'mana', produces: m[1].trim() })
@@ -1043,6 +1096,13 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'drawPerSelfCounter', per: toCount(m[1]) ?? 1, counterType: m[2], on: m[3].trim() })
   },
   {
+    re: /^draw a card for each (.+)$/i,
+    build: (m) => {
+      const xFrom = parseXDescriptor(m[1]);
+      return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
+    }
+  },
+  {
     re: new RegExp(`^(?:you )?draw ${COUNT_RE} cards?`, 'i'),
     build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'you' })
   },
@@ -1107,6 +1167,8 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'millSetDamage', mill: toCount(m[1]) ?? 1 })
   },
   { re: new RegExp(`^mill ${COUNT_RE} cards?`, 'i'), build: (m) => ({ kind: 'mill', amount: toCount(m[1]) ?? 1 }) },
+  { re: new RegExp(`^target player mills ${COUNT_RE} cards?\\.?$`, 'i'),
+    build: m => ({kind:'millPlayer',target:'any player',amount:toCount(m[1])}) },
   // 0.7.1 Q7b — Captain N'ghathrod: "Whenever a Horror you control deals combat
   // damage to a player, THAT PLAYER MILLS THAT MANY CARDS." Both halves of that
   // sentence come from the EVENT rather than the text — who was damaged, and
@@ -1306,6 +1368,14 @@ const EFFECT_TEMPLATES = [
   // permission are the same grant, and serving only the exile half would be
   // the hideaway anti-pattern — a cost with no payoff.
   {
+    re: /^(?:you may )?cast a spell with mana value (\d+) or less from your hand without paying its mana cost\.?$/i,
+    build: m => ({ kind: 'castFromHandFree', maxManaValue: Number(m[1]) })
+  },
+  {
+    re: /^(?:you may )?cast a spell with mana value x or less from your hand without paying its mana cost, where x is the number of attacking creatures\.?$/i,
+    build: () => ({ kind: 'castFromHandFree', maxManaValue: 'attackers' })
+  },
+  {
     re: /^exile the top card of each player'?s library, then you may cast any number of spells from among those cards without paying their mana costs\.?$/i,
     build: () => ({ kind: 'impulseEachFree', amount: 1 })
   },
@@ -1477,11 +1547,10 @@ const EFFECT_TEMPLATES = [
     re: /^put the rest on the bottom of that library in a random order\.?$/i,
     build: () => ({ kind: 'bottomRest', whose: 'opponent' })
   },
-  // Gonti's payoff sentence. "Mana of any type" ⊇ mana of any colour, and a
-  // colourless pip is already payable by anything, so `anyColor` covers it.
+  // Gonti permits spending any mana type, including for a colorless pip.
   {
     re: /^cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell\.?$/i,
-    build: () => ({ kind: 'grantExiledCast', free: false, anyColor: true })
+    build: () => ({ kind: 'grantExiledCast', free: false, anyColor: true, anyType: true })
   },
   // 0.6.2 G1 — the SELF impulse: exile the top N of YOUR OWN library, then
   // play them inside a WINDOW. Its E12a sibling above exiles a target
@@ -1591,6 +1660,17 @@ const EFFECT_TEMPLATES = [
   // matters: it is what makes a loyalty ability like Liliana's −3 readable,
   // and what stops them counting as unknown text in the coverage report.
   {
+    re: /^return this card from your graveyard to (your hand|the battlefield)( tapped)?\.?$/i,
+    build: m => ({ kind: 'returnSelfFromGraveyard', destination: /hand/i.test(m[1]) ? 'hand' : 'battlefield', tapped: !!m[2] })
+  },
+  {
+    re: /^return target (creature|permanent|artifact) card with mana value (\d+|X) or less from your graveyard to the battlefield(?:, where X is the amount of life you gained this turn)?\.?$/i,
+    build: (m, raw) => m[2].toUpperCase() === 'X' && !/where X is the amount of life you gained this turn/i.test(raw)
+      ? { kind: 'unparsed' }
+      : { kind: 'graveyardReturn', filter: m[1].toLowerCase(),
+        maxManaValue: m[2].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[2]) }
+  },
+  {
     re: /^(?:you may\s+)?(?:returns?|puts?)\s+(?:target\s+|a\s+|each\s+)?((?:[\w-]+\s+){0,3})creature\s+cards?\s+from\s+(?:your|a|their)\s+graveyard\s+(?:to|onto)\s+the\s+battlefield/i,
     build: (m) => ({ kind: 'reanimate', filter: `${m[1] || ''}creature`.trim() })
   },
@@ -1637,7 +1717,7 @@ const EFFECT_TEMPLATES = [
     re: new RegExp(`^you gain ${COUNT_RE} life for each (.+)$`, 'i'),
     build: (m) => {
       const per = toCount(m[1]);
-      const count = parseCountPhrase(m[2]);
+      const count = parseXDescriptor(m[2]);
       return (typeof per === 'number' && count)
         ? { kind: 'life', who: 'you', sign: 1, per, xFrom: count }
         : { kind: 'unparsed' };
@@ -1819,8 +1899,9 @@ const EFFECT_TEMPLATES = [
   // the TRIGGERING creature's snapshot; WHO takes it is a choice the E7b
   // trigger rung asks on the Z5 channel. Never emitted inline.
   {
-    re: /^(?:this creature|that creature|it) deals damage equal to (?:that creature's|its) power to any target\.?$/i,
-    build: () => ({ kind: 'damageSubjectPower' })
+    re: /^(this creature|that creature|it) deals damage equal to (?:that creature's|its) power to (any target|target player or planeswalker)\.?$/i,
+    build: (m) => ({ kind: 'damageSubjectPower', ...(m[1].toLowerCase() === 'this creature' ? { sourceSelf: true } : {}),
+      ...(m[2].toLowerCase() === 'target player or planeswalker' ? { playersAndWalkers: true } : {}) })
   },
   // 0.6.0 E10a — the villainous choice (CR 701.39): the OPPONENT facing
   // it chooses between the two options. Both options must parse whole or
@@ -1853,6 +1934,8 @@ const EFFECT_TEMPLATES = [
       };
     }
   },
+  { re: /^it deals (\d+) damage to its controller\.?$/i,
+    build: m => ({ kind: 'attackerDamagesController', amount: Number(m[1]) }) },
   // Damage
   // 0.7.19 — "deals X damage to any target AND YOU SCRY X" (Alibou), one atom
   // because the two halves share ONE X and one trigger. Sits ABOVE the generic
@@ -1955,6 +2038,10 @@ const EFFECT_TEMPLATES = [
 
   // Tokens. parseTokenSpec refuses anything it can't build faithfully, so the
   // sentence stays unparsed and falls through to the enactor.
+  {
+    re: /^investigate\.?$/i,
+    build: () => ({ kind: 'token', amount: 1, ...PREDEFINED_TOKENS.clue })
+  },
   // 0.6.0 E8b — Archfiend of Depravity: "that player chooses up to two
   // creatures they control, then sacrifices the rest." A decision made by
   // the STEP player (the opponent of the trigger's controller); served by
@@ -1975,15 +2062,9 @@ const EFFECT_TEMPLATES = [
   // Elemental's dice rows, and Dusk Mangler's ETB all use it, and the filter is
   // not always `creature`: Earth-Cult says `permanent`.
   {
-    // "each OPPONENT" only. "Each player sacrifices …" also takes the card's own
-    // controller, and the one corpus card printing it — Earth-Cult Elemental —
-    // prints it in a DICE ROW, which refuses regardless (see diceTable). Support
-    // for it was written and then removed: machinery whose only consumer cannot
-    // reach it reads as coverage that does not exist, which is the class 0.5.1
-    // named and 0.6.4 already reverted a scry rider over.
     // 0.8.0 S9 — "that player" is the opponent whose step it is (Sheoldred,
     // Whispering One's "each opponent's upkeep"); two players, one opponent.
-    re: /^(?:each opponent|that player|target opponent) sacrifices (a|an|one|two|three|\d+) (creature|permanent|artifact|enchantment|land)s? of their choice\.?$/i,
+    re: /^(?:each player|each opponent|that player|target opponent) sacrifices (a|an|one|two|three|\d+) (creature|permanent|artifact|enchantment|land)s? of their choice\.?$/i,
     build: (m) => ({
       kind: 'keepSacrifice',
       sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1),
@@ -2001,6 +2082,10 @@ const EFFECT_TEMPLATES = [
   {
     re: /^create a token that's a copy of (?:that (?:artifact|creature|permanent)|it)\.?$/i,
     build: () => ({ kind: 'tokenCopyOfSubject' })
+  },
+  {
+    re: /^create two tokens that are copies of the exiled card\.?$/i,
+    build: () => ({ kind: 'tokenCopyOfExiledCost', amount: 2 })
   },
   // 0.7.1 Q2 — Second Harvest. "For each token you control, create a token
   // that's a copy of that permanent." A pure board read over the controller's
@@ -2040,11 +2125,11 @@ const EFFECT_TEMPLATES = [
   {
     // "That token gains haste." — a rider on the token the sentence before
     // it created; the emitter writes the keyword into that token's text.
-    re: /^that token gains (.+?)\.?$/i,
+    re: /^that token gains (.+?)( until end of turn)?\.?$/i,
     build: (m) => {
       const parsed = parseKeywordList(m[1]);
       return parsed && parsed.keywords.length > 0 && !(parsed.protection && parsed.protection.length)
-        ? { kind: 'lastTokenKeywords', keywords: parsed.keywords }
+        ? { kind: 'lastTokenKeywords', keywords: parsed.keywords, ...(m[2] ? { untilEndOfTurn: true } : {}) }
         : { kind: 'unparsed' };
     }
   },
@@ -2279,6 +2364,10 @@ const EFFECT_TEMPLATES = [
   // the enactor: the template directly above serves it. Every other zone noun
   // still refuses exactly as before.
   {
+    re: /^exile target card from a graveyard\.?$/i,
+    build: () => ({ kind: 'exileTarget', target: 'card', zone: 'graveyard' })
+  },
+  {
     re: /^exile target (.+?)\.?$/i,
     build: (m) => /\b(graveyard|hand|library|exile)\b/i.test(m[1])
       ? { kind: 'unparsed' }
@@ -2306,6 +2395,10 @@ const EFFECT_TEMPLATES = [
   {
     re: /^(destroy|exile) (?:that|it)(?:\s+(?:creature|permanent|artifact|card))?\.?$/i,
     build: (m) => ({ kind: m[1].toLowerCase() === 'exile' ? 'exileTarget' : 'destroy', target: 'that' })
+  },
+  {
+    re: /^return it to its owner'?s hand\.?$/i,
+    build: () => ({kind:'returnSubjectHand'})
   },
   {
     re: /^return target (.+?) to (?:its|their) owner'?s? hand/i,
@@ -2371,6 +2464,11 @@ const EFFECT_TEMPLATES = [
     }
   },
 
+  { re: /^goad target (creature(?: an opponent controls)?)\.?$/i,
+    build: m => ({ kind: 'goad', target: m[1] }) },
+  { re: /^goad all creatures you don'?t control\.?$/i,
+    build: () => ({ kind: 'goad', allOpponents: true }) },
+  { re: /^you become the monarch\.?$/i, build: () => ({ kind: 'becomeMonarch' }) },
   // Control change (0.3.2 T3). Two printed shapes and no more.
   //
   // Silence is the safe answer here more than anywhere else in the compiler: a
@@ -2455,23 +2553,11 @@ const EFFECT_TEMPLATES = [
   // effect read `unparsed` and the ability charged mana and did nothing.
   { re: /^level (\d+)$/i, build: (m) => ({ kind: 'levelUp', to: Number(m[1]) }) },
 
-  // 0.4.2 — "It can't be regenerated." This engine has no regeneration at
-  // all, so the clause has nothing to prevent: it is a genuine no-op, not a
-  // clause being quietly dropped. Recognising it lets Pongify and friends
-  // reach the compiled rung with their REAL riders (the 3/3 token) intact,
-  // instead of being claimed by generic-removal, which executed the destroy
-  // and threw the token away.
-  //
-  // 0.7.12 Z3 — widened to the wordings actually printed. Damn says "A creature
-  // destroyed this way can't be regenerated.", and that one unread sentence
-  // made the whole card `unparsed`: its normal cast survived only because the
-  // named generic-removal rung claimed it, and its OVERLOAD was never offered
-  // at all, because `overloadEffects` refuses a card with no compiled spell
-  // effects. Reported live: "I went to board wipe with Damn and was not offered
-  // to overload it to destroy all creatures."
+  // The prohibition modifies this effect's destruction mutations, including
+  // overload's mass form, while leaving token/life riders intact.
   {
     re: /^(?:it|they|that (?:creature|permanent)|those (?:creatures|permanents)|(?:an?|those|the) (?:creature|permanent)s? destroyed this way|(?:creatures|permanents) destroyed this way) can'?t be regenerated\.?$/i,
-    build: () => ({ kind: 'noop' })
+    build: () => ({ kind: 'preventRegeneration' })
   },
 
   // 0.4.2 — Swords to Plowshares' rider. The amount is not in the text; it is
@@ -2548,7 +2634,7 @@ const EFFECT_TEMPLATES = [
   // GRANT_TEMP already existed for these; what was missing was any way to
   // reach it from oracle text, and an exact cleanup (see mutations.js).
   {
-    re: /^(?:(.+?)\s+)?(creatures?|permanents?) you control (?:gain|gains|have|has) (.+?) until end of turn\.?$/i,
+    re: /^(?!target\b)(?:(.+?)\s+)?(creatures?|permanents?) you control (?:gain|gains|have|has) (.+?) until end of turn\.?$/i,
     build: (m) => {
       // 0.6.0 E1 — "TARGET creature you control gains …" matched here with
       // filter='target', which matches nothing on any battlefield: a claimed
@@ -2565,7 +2651,7 @@ const EFFECT_TEMPLATES = [
     }
   },
   {
-    re: /^(?:(.+?)\s+)?creatures? you control gets? ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
+    re: /^(?!target\b)(?:(.+?)\s+)?creatures? you control gets? ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
     build: (m) => {
       if (/\btarget\b/i.test(m[1] || '')) return { kind: 'unparsed' };  // E1, as above
       return {
@@ -2576,18 +2662,27 @@ const EFFECT_TEMPLATES = [
     }
   },
   {
+    re: /^(?!target\b)(?:(.+?)\s+)?creatures you control get ([+-]\d+)\/([+-]\d+) and gain (.+?) until end of turn\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[4]);
+      return parsed ? { kind: 'massPump', filter: (m[1] || '').trim().toLowerCase() || null,
+        power: Number(m[2]), toughness: Number(m[3]), keywords: parsed.keywords, protection: parsed.protection }
+        : { kind: 'unparsed' };
+    }
+  },
+  {
     // "(?: you control)?" — 0.6.0 E3: the E1 fix stopped the MASS templates
     // from claiming "Target creature you control gains …"; this is the
     // template that actually owns that shape.
-    re: /^target (creature|permanent)( you control)? gains? (.+?) until end of turn\.?$/i,
+    re: /^(another )?target (attacking )?(creature|permanent)( you control)? gains? (.+?) until end of turn\.?$/i,
     build: (m) => {
-      const parsed = parseKeywordList(m[3]);
+      const parsed = parseKeywordList(m[5]);
       // 0.7.0 P4 — carry the FILTER. Without `target` the atom is invisible to
       // TARGETING_KINDS, so nothing ever aimed it and the emitter's
       // `if (targetId)` was never true. "you control" rides along so
       // `ownSideOnly` can narrow the picker to the caster's own board.
       return parsed
-        ? { kind: 'targetGrant', target: `${m[1]}${m[2] || ''}`.trim(),
+        ? { kind: 'targetGrant', target: `${m[1] || ''}${m[2] || ''}${m[3]}${m[4] || ''}`.trim(),
           keywords: parsed.keywords, protection: parsed.protection }
         : { kind: 'unparsed' };
     }
@@ -2623,6 +2718,10 @@ const EFFECT_TEMPLATES = [
   {
     re: /^target creature can't be blocked this turn\.?$/i,
     build: () => ({ kind: 'targetGrant', target: 'creature', keywords: ['unblockable'], protection: [] })
+  },
+  {
+    re: /^target creature can't block this turn\.?$/i,
+    build: () => ({ kind: 'targetGrant', target: 'creature', keywords: ['cantBlock'], protection: [] })
   },
   // 0.6.0 E3 — "It gains hexproof until end of turn." after a targeted
   // sentence (Snakeskin Veil). The haste-only form above keeps its Act of
@@ -2673,31 +2772,14 @@ const EFFECT_TEMPLATES = [
   // because a template sees the sentence and never the card, and the app always
   // resolves current Scryfall text.
   //
-  // WHAT IT DELIBERATELY REFUSES, all of it by falling through parseKeywordList
-  // or the subtype check, so the ability stays on the enactor rung rather than
-  // becoming a half-right animation:
-  //   Mutavault, Faceless Haven   "with all creature types"  — changeling
-  //                               reaches nothing in this engine
-  //   Den of the Bugbear          a QUOTED granted ability
-  //   Hall of Storm Giants        "with ward {3}" — 0.6.3 H4: the statics
-  //                               record has no room for the cost
-  //   Inkmoth Nexus               infect, and an `artifact` in the type blob
-  //   Lair of the Hydra           X/X — no number to set
-  //   Creeping Tar Pit            its third sentence, "It can't be blocked this
-  //                               turn", which nothing here can grant
-  //
-  // THE ONE THING IT DROPS ON PURPOSE is the colour ("white and blue"). The
-  // animation verb has no colour field, and combat.js's `colorsOf` reads mana
-  // cost and type line — a land has neither colour. The only consumers are
-  // protection-from-colour and printed colour block restrictions, and losing it
-  // makes MORE blocks legal rather than fewer, which is the narrowing
-  // direction. Recorded here rather than left to be rediscovered.
+  // Fixed-size self-animation preserves the named colors and card types.
+  // Unsupported X/X values and quoted ability grants still refuse as a whole.
   {
-    re: /^(?:until end of turn,\s*)?(?:this (?:land|creature|permanent)|it) becomes an? (\d+)\/(\d+)\s+([^.]*?)creature(?:\s+with\s+(.+?))?(?:\s+until end of turn)?\.?$/i,
+    re: /^(?:until end of turn,\s*)?(?:this (?:land|artifact|creature|permanent)|it) becomes an? (\d+)\/(\d+)\s+([^.]*?)creature(?:\s+with\s+(.+?))?(?:\s+until end of turn)?\.?$/i,
     build: (m) => {
       const COLOR_WORDS = new Set([...ALL_COLORS, 'colorless', 'and', 'or', '']);
       const blob = String(m[3] || '').trim();
-      const rest = blob.split(/\s+/).filter(w => !COLOR_WORDS.has(w.toLowerCase()));
+      const rest = blob.split(/\s+/).filter(w => !COLOR_WORDS.has(w.toLowerCase()) && w.toLowerCase() !== 'artifact');
       // A creature subtype is always capitalised. Anything lowercase left in
       // the blob is a CARD type ("artifact") or a word this cannot read, and
       // either way the sentence has not been understood.
@@ -2713,7 +2795,11 @@ const EFFECT_TEMPLATES = [
       return {
         kind: 'animateSelf',
         power: Number(m[1]), toughness: Number(m[2]),
-        subtypes: rest.slice(0, 3), keywords
+        subtypes: rest.slice(0, 3), keywords,
+        ...(/\bartifact\b/i.test(blob) ? {cardTypes:['Artifact']} : {}),
+        ...(/\b(?:white|blue|black|red|green|colorless)\b/i.test(blob) ? {colors:
+          Object.entries({white:'W',blue:'U',black:'B',red:'R',green:'G'})
+            .filter(([word])=>new RegExp(`\\b${word}\\b`,'i').test(blob)).map(([,pip])=>pip)} : {})
       };
     }
   },
@@ -2739,7 +2825,7 @@ const EFFECT_TEMPLATES = [
   // 0.7.12 Z8 — the sentence that always rides beside it. ANIMATE_PERMANENT
   // ADDS Creature to the type line without removing Land, so "It's still a
   // land." is honoured structurally and there is genuinely nothing to do — the
-  // same class of readable-but-inert rider as "can't be regenerated" above,
+  // type preservation is handled by the animation mutation,
   // and recognising it is what lets the animation clause reach the rung at all
   // (a compiled ability refuses whole on any unparsed sibling).
   {
@@ -2856,6 +2942,10 @@ const EFFECT_TEMPLATES = [
   {
     re: /^activate only as a sorcery\.?$/i,
     build: () => ({ kind: 'activationTiming', timing: 'sorcery' })
+  },
+  {
+    re: /^activate only during the end of combat step\.?$/i,
+    build: () => ({ kind: 'activationTiming', step: 'endCombat' })
   },
   // 0.7.20 ZE — "This ability triggers only once each turn." (Morbid
   // Opportunist, Elvish Warmaster, Losheel). A fact about the ABILITY, not an
@@ -3133,9 +3223,10 @@ function parseSearchSpec(filterPhrase, sentence) {
 
   return {
     kind: 'search',
-    filter,
+    filter: { ...filter, ...(/that share a land type/.test(s) ? { sharedLandType: true } : {}) },
     destination,
     tapped: destination === 'battlefield' && /\btapped\b/.test(s),
+    ...(/\breveal (?:it|them|that card|those cards)\b/.test(s) ? { reveal: true } : {}),
     amount
   };
 }
@@ -3165,6 +3256,7 @@ export const soleModalClause = (card) => {
  * could have picked the unreadable one.
  */
 export const modalAbilityClause = (ability) => {
+  if (ability?.attackOrOpponentSpellTargeted) return null; // announcement and exile choice have their own continuation
   if (!ability || !Array.isArray(ability.modes) || ability.modes.length === 0) return null;
   if (ability.kind !== 'triggered' && ability.kind !== 'activated') return null;
   if (ability.confidence === 'unparsed') return null;
@@ -3230,6 +3322,7 @@ export const modalAbilityTargetSpecs = (ability) => {
 };
 
 const modeTargetSpecs = (modal) => modal.modes.map(mode => {
+  const counter = counterTargetSpec(mode); if (counter) return counter;
   const atom = (mode.effects || []).find(e => TARGETING_KINDS[e.kind] && e.target);
   return atom ? TARGETING_KINDS[atom.kind](atom) : null;
 });
@@ -3253,6 +3346,15 @@ export const choiceOptionMutations = (choice, index, ctx) =>
   toMutations({ effects: choice?.options?.[index] || [] }, ctx);
 
 /** Does a library card satisfy a parsed search filter? */
+export const searchSelectionLegal = (cards, filter) => {
+  if (filter?.distinctNames && new Set(cards.map(c => c.name)).size !== cards.length) return false;
+  if (filter?.sharedLandType && cards.length > 1) {
+    const subtypes = c => String(c.typeLine || '').split(/[—–]/)[1]?.trim().toLowerCase().split(/\s+/) || [];
+    if (!subtypes(cards[0]).some(type => cards.every(c => subtypes(c).includes(type)))) return false;
+  }
+  return true;
+};
+
 export const matchesSearchFilter = (card, filter) => {
   if (!filter || filter.any) return true;
   const typeLine = String(card?.typeLine || '').toLowerCase();
@@ -3383,6 +3485,9 @@ const parseGraveyardCondition = (text, whose) => {
  */
 const parseControlCondition = (text) => {
   const t = String(text || '').trim().toLowerCase().replace(/\.$/, '');
+  const power = t.match(/^a creature with power (\d+) or greater$/);
+  if (power) return { kind: 'creaturePower', min: Number(power[1]) };
+  if (/^(?:a|your) commander$/.test(t)) return { kind: 'controlCommander' };
 
   // "three or more artifacts" FIRST — the "or" here is part of the count, not
   // a compound condition. Checking the compound guard before this rejected
@@ -3475,6 +3580,9 @@ export const overloadCost = (card) =>
 export const evokeCostOf = (card) =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.evokeCost)?.evokeCost || null;
 
+export const bestowCostOf = card =>
+  compileAbilities(card).find(a => a.kind === 'altCast' && a.bestowCost)?.bestowCost || null;
+
 /**
  * The compiled spell effects of `card` as they resolve when OVERLOADED: every
  * single-target atom becomes its mass equivalent.
@@ -3497,7 +3605,7 @@ export const overloadEffects = (card) => {
       // overloaded. Without this arm, teaching the compiler Damn's
       // can't-be-regenerated rider would have made the card compile and STILL
       // refuse the overload, one line further down.
-      else if (e.kind === 'noop') effects.push(e);
+      else if (e.kind === 'noop' || e.kind === 'preventRegeneration') effects.push(e);
       // 0.7.12 Z3 — the mass form of `destroy` is the `wipe` atom the compiler
       // already owns, and `toMutations` already turns into DESTROY_ALL. Until
       // now `bounce` was the ONLY atom with a mass counterpart, so overload
@@ -3533,6 +3641,7 @@ export const overloadEffects = (card) => {
  */
 export const castableFromExile = (card, state, controller) => {
   if (!card || card.castPermission?.by !== controller) return false;
+  if (card.castPermission.resolutionOnly && !resolutionCastAllowed(state, card, controller)) return false;
   // 0.6.2 G1 — a window that has closed is not a permission any more. The
   // end-of-turn sweep strips lapsed stamps, but this is the answer every read
   // site consults, and a stamp can reach a read site the sweep never saw: a
@@ -3581,10 +3690,8 @@ export const castableFromExile = (card, state, controller) => {
  * with: "mana of any type can be spent to cast that spell" (Gonti), "you may
  * spend mana as though it were mana of any color" (Brainstealer Dragon).
  *
- * Folds every PIP into generic — the colourless {C} pip included, because
- * generic is the only cost this engine has that any mana may pay, and "mana of
- * any type" says exactly that. Hybrid pips fold the same way; each is one mana
- * whose colour requirement the permission has just removed.
+ * Folds colored pips into generic. Only an any-type permission also waives
+ * a colorless {C} requirement; an any-color permission must preserve it.
  *
  * GATED ON `castableFromExile`, at both call sites and again here. The whole
  * hazard is that a cost-folding helper reachable from a normal cast would let
@@ -3597,13 +3704,14 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
   if (!card?.castPermission?.anyColor) return cost;
   if (!castableFromExile(card, state, controller)) return cost;
   const pips = cost.pips || {};
-  const colored = MANA_COLORS.reduce((n, c) => n + (pips[c] || 0), 0);
+  const payableColors = MANA_COLORS.filter(c => c !== 'C' || card.castPermission.anyType);
+  const colored = payableColors.reduce((n, c) => n + (pips[c] || 0), 0);
   const hybrid = (cost.hybrid || []).length + (cost.phyrexian || []).length;
   if (colored === 0 && hybrid === 0) return cost;
   return {
     ...cost,
     generic: (cost.generic || 0) + colored + hybrid,
-    pips: { ...pips, ...Object.fromEntries(MANA_COLORS.map(c => [c, 0])) },
+    pips: { ...pips, ...Object.fromEntries(payableColors.map(c => [c, 0])) },
     hybrid: []
   };
 };
@@ -3642,6 +3750,15 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
  * creatures", Curse of the Swine): { filter, action } for the cast flow to
  * open an X-long target session once X is paid, or null.
  */
+export const fixedSpellTargetSpec = (card, state, controller, item = null) => {
+  if (!/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '')) return null;
+  const spells = compiledSpellEffects(card), effects = spells.flatMap(a => a.effects || []);
+  if (effects.length !== 1 || effects[0].kind !== 'fixedTargets') return null;
+  const e = effects[0], ownMain = item ? !!item.castDuringOwnMain :
+    state?.activePlayer === controller && ['main1','main2'].includes(state?.currentPhase);
+  return { ...e, max: e.ownMainBonus && !ownMain ? e.min : e.max };
+};
+
 export const variableTargetSpec = (card) => {
   const spells = compiledSpellEffects(card);
   if (spells.length !== 1) return null;
@@ -3694,7 +3811,25 @@ export const needsVariableTargets = (card) => {
  * A flashback line carrying any NON-mana cost also refuses — "Flashback—{1}{B},
  * Sacrifice a creature" is a cost this returns no shape for.
  */
+export const escapeCostOf = card => {
+  const line = String(card?.rulesText || '').split('\n').map(stripReminder)
+    .find(line => /^escape\s*[—-]/i.test(line));
+  const match = line?.match(/^escape\s*[—-]\s*((?:\{[^}]+\})+),\s*exile (\w+) other cards from your graveyard\.?$/i);
+  const count = match && toCount(match[2]);
+  if (!match || !Number.isInteger(count) || count < 0) return null;
+  const counters = String(card.rulesText || '').match(/this creature escapes with (\w+) \+1\/\+1 counters? on it/i);
+  return { keyword: 'escape', cost: parseManaCost(match[1]), exileOnResolve: false,
+    additionalCosts: [{ kind: 'exile', count, filter: 'card', zone: 'graveyard', other: true }],
+    counters: counters ? toCount(counters[1]) || 0 : 0 };
+};
+
 export const graveyardCastOption = (card) => {
+  const escape = escapeCostOf(card);
+  if (escape) return escape;
+  if (/^retrace\b/im.test(card.rulesText || '') && /\b(?:instant|sorcery)\b/i.test(card.typeLine || '')) {
+    return { keyword: 'retrace', cost: parseManaCost(card.manaCost), exileOnResolve: false,
+      additionalCosts: [{ kind: 'discard', amount: 1, filter: 'land' }] };
+  }
   const fb = compileAbilities(card).find(a => a.kind === 'activated' && a.keyword === 'flashback');
   if (!fb) return null;
   const costs = fb.costs || [];
@@ -3750,6 +3885,7 @@ export const ghostHandEntries = (state, controller) => {
 };
 
 export const canCastFree = (card, state, controller) => {
+  if (resolutionCastAllowed(state, card, controller)) return true;
   const option = freeCastOption(card);
   if (!option) return false;
   const { condition } = option;
@@ -3790,6 +3926,13 @@ const MINT_ATOM_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'token
 
 export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
+  if (condition.kind === 'controlCommander') {
+    return (state?.[zoneKey(controller, 'Battlefield')] || []).some(c => c.isCommander);
+  }
+  if (condition.kind === 'creaturePower') {
+    return (state?.[zoneKey(controller, 'Battlefield')] || [])
+      .some(c => /creature/i.test(c.typeLine || '') && effectiveStats(state, c).power >= condition.min);
+  }
   // 0.8.0 S7 — the source's own tapped state, read off the LIVE permanent
   // (the compiled source is a snapshot from cast or trigger time).
   if (condition.kind === 'selfTapped') {
@@ -3892,7 +4035,7 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
 const isSelfCost = (atom) =>
   (atom.kind === 'discard' && atom.who !== 'opponent') ||
   (atom.kind === 'life' && atom.amount < 0 && atom.who !== 'opponent') ||
-  atom.kind === 'sacrifice';
+  atom.kind === 'sacrifice' || atom.kind === 'sacrificeSelf';
 
 /**
  * 0.6.0 E10a — one villainous-choice OPTION. "That player …" re-anchors
@@ -3943,6 +4086,23 @@ const parseVillainousOption = (text) => {
  */
 const parseSentence = (sentence, depth = 0) => {
   if (depth > 6) return [{ kind: 'unparsed', raw: sentence }];
+  const unblockableAnimation = sentence.match(/^((?:this (?:land|artifact|creature|permanent)|it) becomes .+ until end of turn) and can'?t be blocked this turn\.?$/i);
+  if (unblockableAnimation) return [...parseSentence(unblockableAnimation[1],depth+1),...parseSentence("It can't be blocked this turn",depth+1)];
+  if (/^tap target creature that player controls and goad it\.?$/i.test(sentence)) return [
+    { kind: 'tapTarget', target: 'creature', goad: true, raw: sentence }];
+  if (/^you and the attacking player each draw a card and lose 1 life\.?$/i.test(sentence)) return [
+    { kind: 'attackerAndYouDrawLose', raw: sentence }];
+  const diceCounters = sentence.match(/^if the result is greater than the damage dealt or the result is (\d+), double the number of \+1\/\+1 counters on that creature$/i);
+  if (diceCounters) return [{ kind: 'resultDoubleSubjectCounters', alwaysOn: Number(diceCounters[1]), raw: sentence }];
+  if (/^sacrifice (?:it|this (?:creature|permanent|token))$/i.test(sentence)) return [{ kind: 'sacrificeSelf', raw: sentence }];
+  if (/^Ferocious — /i.test(sentence)) return parseSentence(sentence.replace(/^Ferocious — /i, ''), depth + 1);
+  const massDamage = sentence.match(/^.+? deals (X|\d+) damage to each creature( without flying)?( and each planeswalker)?(?:, where X is (.+))?$/i);
+  if (massDamage) {
+    const amount = /^x$/i.test(massDamage[1]) ? 'X' : Number(massDamage[1]);
+    const xFrom = amount === 'X' ? (massDamage[4] ? parseXDescriptor(massDamage[4]) : { kind: 'spellX' }) : null;
+    if ((amount === 'X' && !xFrom) || (amount !== 'X' && massDamage[4])) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'massDamage', amount, ...(xFrom ? { xFrom } : {}), nonFlying: !!massDamage[2], planeswalkers: !!massDamage[3], raw: sentence }];
+  }
 
   // 0.7.15 ZJ — a leading "Then" LINKS this sentence to the one before it and
   // is never an effect of its own. The word is already stripped in three places
@@ -4212,6 +4372,65 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  if (/^you may reveal cards from the top of your library until you reveal a creature card that shares a creature type with it\. Put that card into your hand and the rest on the bottom of your library in a random order\.?$/i.test(wholeText))
+    return [{kind:'revealSharedCreatureType',raw:wholeText}];
+  if (/^choose a creature type\. Reveal cards from the top of your library until you reveal X creature cards of the chosen type, where X is the number of creatures you control of that type\. Put those cards onto the battlefield, then shuffle the rest of the revealed cards into your library\.?$/i.test(wholeText))
+    return [{kind:'kindredSummons',raw:wholeText}];
+  const sacrificeDamage = wholeText.match(/^(?:it|this creature|[\w ,'’-]+) deals (\d+) damage to target opponent unless that player sacrifices a creature(?: of their choice)?\.?$/i);
+  if (sacrificeDamage) return [{kind:'damageUnlessSacrifice',target:'opponent',amount:Number(sacrificeDamage[1]),raw:wholeText}];
+  if (/^starting with you, each player may choose an artifact or enchantment you don't control\. Destroy each permanent chosen this way\.?$/i.test(wholeText))
+    return [{kind:'purification',raw:wholeText}];
+  if (/^each opponent reveals cards from the top of their library until they reveal a land card, then puts those cards into their graveyard\.?$/i.test(wholeText))
+    return [{kind:'revealUntilLandToGraveyard',raw:wholeText}];
+  if (/^destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard\.?$/i.test(wholeText)) return [{kind:'destroy',target:'creature',controllerGraveyardCap:true,raw:wholeText}];
+  if (/^you may discard all the cards in your hand\. If you do, draw that many cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'own',draw:'discarded',raw:wholeText}];
+  if (/^each player may discard their hand and draw seven cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'all',draw:7,raw:wholeText}];
+  if (/^create a token that's a copy of target creature card in your graveyard, except it's an artifact in addition to its other types\. It gains haste\. Sacrifice it at the beginning of the next end step\.?$/i.test(wholeText)) return [{ kind:'graveyardTokenCopy', audience:'own', artifact:true, haste:true, delayedAction:'sacrifice', raw:wholeText }];
+  if(/^add X mana in any combination of colors, where X is the total power of attacking creatures\. Spend this mana only to cast spells\. Until end of turn, you don'?t lose this mana as steps and phases end\.?$/i.test(wholeText)) return [{kind:'attackersMana',raw:wholeText}];
+  const retainedMana=wholeText.match(/^add ((?:\{[WUBRGC]\})+)\. Until end of turn, you don'?t lose this mana as steps and phases end\.?$/i);
+  if(retainedMana)return [{kind:'mana',produces:retainedMana[1],retainThroughTurn:true,raw:wholeText}];
+  const combinedMana=wholeText.match(/^add (one|two|three|four|five|six|\d+) mana in any combination of colors\.?$/i);
+  if(combinedMana)return [{kind:'mana',anyCombination:toCount(combinedMana[1]),raw:wholeText}];
+  if (/^exile target artifact or enchantment\. If you cast this spell during your main phase, you may exile up to one other target artifact or enchantment\.?$/i.test(wholeText)) return [{kind:'fixedTargets',action:'exile',types:['artifact','enchantment'],min:1,max:2,ownMainBonus:true,raw:wholeText}];
+  if (/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i.test(wholeText)) return [{kind:'graveyardSpell',action:'borrowExile',audience:'opponent',raw:wholeText}];
+  if (/^return all artifact cards from your graveyard to the battlefield\. They gain haste until end of turn\.?$/i.test(wholeText)) return [{kind:'returnAllArtifacts',haste:true,raw:wholeText}];
+  if (/^nonland permanents your opponents control lose indestructible until end of turn\.?$/i.test(wholeText)) return [{kind:'opponentIndestructibleLoss',raw:wholeText}];
+  if (/^they lose life equal to its mana value\.?$/i.test(wholeText)) return [{ kind: 'subjectOwnerManaLoss', raw: wholeText }];
+  if (/^each opponent loses X life, where X is the number of other attacking creatures\.?$/i.test(wholeText)) return [{ kind: 'otherAttackersLifeLoss', raw: wholeText }];
+  if (/^draw two cards for each opponent who controls fewer creatures than you\.?$/i.test(wholeText)) return [{ kind: 'drawPerSmallerOpponent', amount: 2, raw: wholeText }];
+  const counterMana = wholeText.match(/^add (\{[WUBRGC]\}) for each ([\w+-]+) counter on this (?:enchantment|artifact|permanent)\.?$/i);
+  if (counterMana) return [{ kind: 'mana', produces: counterMana[1], counterType: counterMana[2].toLowerCase(), variable: `${counterMana[2]} counter on this permanent`, raw: wholeText }];
+  if (/^if that creature was a Horror, return this card to its owner's hand\.?$/i.test(wholeText)) {
+    return [{ kind: 'returnAuraAfterHostDies', subtype: 'Horror', raw: wholeText }];
+  }
+  if (/^create /i.test(wholeText)) {
+    const parts = wholeText.replace(/\.$/, '').split(/,\s+(?:and\s+)?(?=(?:a|an|one|two|three|\d+)\s+\d+\/\d+)/i);
+    if (parts.length > 1) {
+      const tokens = parts.map((part, i) => parseTokenSpec(i ? `create ${part}` : part));
+      if (tokens.every(Boolean)) return [{ kind: 'tokenGroup', tokens, raw: wholeText }];
+    }
+  }
+  if (/^that player loses \d+ life\.?$/i.test(wholeText)) {
+    return [{ kind: 'subjectControllerLifeLoss', amount: Number(wholeText.match(/\d+/)[0]), raw: wholeText }];
+  }
+  if (/^target player sacrifices a creature(?: of their choice)?\. you gain life equal to that creature's toughness\.?$/i.test(wholeText)) {
+    return [{ kind: 'sacrificeGainToughness', target: 'player', raw: wholeText }];
+  }
+  if (/^each opponent exiles cards from the top of their library until they exile a nonland card\. you may cast any number of spells from among those nonland cards without paying their mana costs\.?$/i.test(wholeText)) {
+    return [{ kind: 'opponentNonlandFreeCast', raw: wholeText }];
+  }
+  if (/^choose a creature type\. creatures that aren't of the chosen type get -3\/-3 until end of turn\.?$/i.test(wholeText)) {
+    return [{ kind: 'chooseTypePump', scope: 'otherTypes', power: -3, toughness: -3, flags: [], raw: wholeText }];
+  }
+  if (/^choose a creature type\. creatures you control of the chosen type get \+1\/\+0 and gain indestructible until end of turn\.?$/i.test(wholeText)) {
+    return [{ kind: 'chooseTypePump', scope: 'ownType', power: 1, toughness: 0, flags: ['indestructible'], raw: wholeText }];
+  }
+  if (/^exile target creature\. until the end of your next turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell\.?$/i.test(wholeText)) {
+    return [{ kind: 'exileTarget', target: 'target creature', castWindow: { duration: 'endOfNextTurn', anyColor: true }, raw: wholeText }];
+  }
+  if (/^each player rolls a d20\. if one or more opponents had the highest result, (?:this creature|chaos dragon) can't attack those players or planeswalkers they control this combat\.?$/i.test(wholeText)) {
+    return [{ kind: 'combatRollRestrictions', sides: 20, raw: wholeText }];
+  }
   if (/^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r\.?$/i.test(wholeText)) {
     return [{ kind: 'mana', anyColor: 1, variable: 'devotion', raw: wholeText }];
   }
@@ -4433,8 +4652,10 @@ const FREE_CAST_RE = /^if (.+?), you may cast this spell without paying its mana
 // exactly as bad as countering nothing and much harder to notice.
 const COUNTER_FILTERS = {
   'spell': { any: true },
+  "spell with mana value less than or equal to the number of cards in its controller's graveyard": { any:true, controllerGraveyardCap:true },
   'noncreature spell': { exclude: ['creature'] },
-  'noncreature spell or ability': { exclude: ['creature'] },
+  'noncreature spell or ability': { exclude: ['creature'], allowAbilities:true },
+  'instant spell, sorcery spell, activated ability, or triggered ability': { include:['instant','sorcery'], allowAbilities:true },
   'activated or triggered ability': { abilityOnly: true }
 };
 
@@ -4535,7 +4756,7 @@ const LOYALTY_RE = /^([+−-]?\d+):\s*(.+)$/s;
 // reason. The trailing lookahead is the load-bearing guard and is untouched:
 // it is what keeps "Choose one —" mode lists and bullet chapters from being
 // eaten, because neither is followed by a trigger word.
-const ABILITY_WORD_RE = /^(?:•\s*)?[A-Z][A-Za-z'’-]*(?: [A-Z]?[a-z'’-]+){0,4}\s+—\s+(?=(?:when|whenever|at the beginning)\b)/i;
+const ABILITY_WORD_RE = /^(?:•\s*)?[A-Z][A-Za-z'’-]*(?: [A-Z]?[a-z'’-]+){0,4}!?\s+—\s+(?=(?:when|whenever|at the beginning)\b)/i;
 
 const stripAbilityWord = (clause) => clause.replace(ABILITY_WORD_RE, '');
 
@@ -4570,6 +4791,21 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if (/^the first spell you cast from exile each turn has cascade\.?$/i.test(clause)) {
+    return { ...base, kind: 'property', property: 'firstExileCascade', effects: [], confidence: 'exact' };
+  }
+
+  // Mana Drain's two sentences form ONE spell effect. Capture the target's
+  // value while countering it; the main-phase transition owns the delayed
+  // trigger. Exact text shape, so an unreadable rider still refuses the spell.
+  if (/instant|sorcery/i.test(card?.typeLine || '') &&
+      /^counter target spell\.\s+at the beginning of your next main phase, add an amount of \{C\} equal to that spell['’]s mana value\.?$/i.test(clause)) {
+    return {
+      ...base, kind: 'spell', costs: [], timing: null, targetSpec: null,
+      confidence: 'parsed',
+      effects: [{ kind: 'counterSpell', filter: { any: true }, filterText: 'spell', manaAtNextMain: true }]
+    };
+  }
 
   // Additional cast cost (0.3.3 U2b). "As an additional cost to cast this
   // spell, discard a card." is a COST, not spell text — it is paid on the way
@@ -4623,6 +4859,13 @@ const classifyClause = (clause, card, index) => {
       evokeCost: parseManaCost(evoke[1].replace(/\s+/g, ''))
     };
   }
+
+  if (extortProperty({rulesText:clause}).own) return {...base,...extortAbility(base.id)};
+  if (extortProperty({rulesText:clause}).grants) return {...base,kind:'static',grantsExtort:true,costs:[],effects:[],confidence:'exact'};
+  if (/^undaunted\.?$/i.test(clause)) return {...base,kind:'property',property:'undaunted',costs:[],effects:[],confidence:'exact'};
+  const bestow = clause.match(/^bestow\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i);
+  if (bestow) return { ...base, kind: 'altCast', costs: [], effects: [], timing: null,
+    targetSpec: null, confidence: 'exact', bestowCost: parseManaCost(bestow[1].replace(/\s+/g, '')) };
 
   // 0.7.19 — "Spectacle {R}". Same class as overload and evoke above.
   if (SPECTACLE_RE.test(clause)) {
@@ -4752,7 +4995,7 @@ const classifyClause = (clause, card, index) => {
     // is the same rule at the ability level, where the replacement lives in a
     // different sentence from the thing it replaces.
     const hasReplacement = /\binstead\b/i.test(effectText);
-    if (hasReplacement) {
+    if (hasReplacement && !graveyardSpellShape({effects:parseEffectAtoms(effectText)})) {
       return {
         ...base, kind: 'triggered', costs: [], timing: 'triggered',
         trigger: split ? split.trigger : triggerText,
@@ -4765,7 +5008,12 @@ const classifyClause = (clause, card, index) => {
     // the ability (the activationTiming folding precedent): hoisted onto
     // `oncePerTurn` and dropped from the list, so the readable effects beside
     // it are not refused over a rider engine/abilityTriggers.js enforces.
-    let triggeredEffects = parseEffectAtoms(effectText);
+    const landComparison = effectText.match(/^if that player controls more lands than you,\s*(.+)$/i);
+    const monarchCondition = effectText.match(/^if you'?re the monarch,\s*(.+)$/i);
+    let triggeredEffects = parseEffectAtoms(landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : effectText);
+    const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
+      /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
+    if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
     const oncePerTurn = triggeredEffects.some(e => e.kind === 'oncePerTurn');
     if (oncePerTurn) triggeredEffects = triggeredEffects.filter(e => e.kind !== 'oncePerTurn');
     return {
@@ -4773,6 +5021,17 @@ const classifyClause = (clause, card, index) => {
       trigger: split ? split.trigger : triggerText,
       effectText,
       effects: triggeredEffects,
+      ...(dragonTargeted ? {dragonTargeted:true} : {}),
+      ...(/^whenever this creature or another Dragon you control enters$/i.test(split?.trigger || '') ? {entrySelfOrType:'Dragon'} : {}),
+      ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
+      ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
+      ...(/^whenever you attack a player$/i.test(split?.trigger || '') ? { playerAttack: 'own' } : {}),
+      ...(/^whenever an opponent attacks another one of your opponents$/i.test(split?.trigger || '') ? { playerAttack: 'opponent' } : {}),
+      ...(/^whenever a goaded creature attacks$/i.test(split?.trigger || '') ? { goadedAttack: true } : {}),
+      ...(/^whenever an attacking creature you control or a blocking creature an opponent controls dies$/i.test(split?.trigger || '')
+        ? { combatDeathRoles: true } : {}),
+      ...(landComparison ? { interveningIf: { kind: 'subjectHasMoreLands' } } : {}),
+      ...(monarchCondition ? { interveningIf: { kind: 'isMonarch' } } : {}),
       ...(oncePerTurn ? { oncePerTurn: true } : {}),
       targetSpec: null,
       confidence: split ? 'parsed' : 'unparsed'
@@ -5031,7 +5290,7 @@ const classifyClause = (clause, card, index) => {
     let left = clause.slice(0, colon);
     let costs = parseCostAtoms(left, card);
     if (!costs) {
-      const stripped = left.replace(/^(?:•\s*)?[A-Z][\w'’-]*(?: [A-Za-z'’-]+){0,2}\s+—\s+/, '');
+      const stripped = left.replace(/^(?:•\s*)?[A-Z][\w'’-]*(?: [A-Za-z'’-]+)*\s+—\s+/, '');
       if (stripped !== left) {
         const retry = parseCostAtoms(stripped, card);
         if (retry) costs = retry;
@@ -5064,6 +5323,7 @@ const classifyClause = (clause, card, index) => {
         kind: mana ? 'mana' : 'activated',
         costs,
         effects,
+        ...(isGraveyardReturnAbility({ effects }) ? { activationZone: 'graveyard' } : {}),
         // The clause right of the colon — what the ability actually does,
         // without repeating the cost. Logs and the enactor read this.
         effectText,
@@ -5073,7 +5333,8 @@ const classifyClause = (clause, card, index) => {
         // card states it once in reminder text at the top ("Gain the next level
         // as a sorcery to add its ability") rather than on each level line, so
         // the rider test below can never see it.
-        timing: (timingAtom || effects.some(e => e.kind === 'levelUp')) ? 'sorcery'
+        ...(timingAtom?.step ? { activationStep: timingAtom.step } : {}),
+        timing: (timingAtom?.timing === 'sorcery' || effects.some(e => e.kind === 'levelUp')) ? 'sorcery'
           : /activate (?:this ability )?only (?:any time you could cast a sorcery|during your turn)/i.test(clause)
             // 0.7.19 — the same restriction with a CONDITION in front of it:
             // "Activate only if you control no creatures and only during your
@@ -5126,7 +5387,7 @@ const classifyClause = (clause, card, index) => {
   // the compiler may only file a clause as `static` when the statics scan can
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
-  if ((STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause)) &&
+  if ((STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause) || activationHasteServed(clause)) &&
       !/until end of turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
@@ -5551,6 +5812,12 @@ const classifyModal = (clause, card, index) => {
   // `modal` would leave it unreachable from the event bus no matter how well
   // its modes compiled.
   if (clause.condition) {
+    if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(clause.condition) &&
+        modes.length === 2 && /^this creature deals 3 damage to each opponent\.?$/i.test(modes[0].text) &&
+        /^Exile the top two cards of your library\. Choose one of them\. Until the end of your next turn, you may play that card\.?$/i.test(modes[1].text)) return {
+      ...base,kind:'triggered',timing:'triggered',trigger:clause.condition,effectText:clause.raw,
+      attackOrOpponentSpellTargeted:true,effects:[{kind:'tectonicChoice',raw:clause.raw}],confidence:'parsed'
+    };
     const colon = clause.condition.indexOf(':');
     if (colon > 0) {
       const costs = parseCostAtoms(clause.condition.slice(0, colon), card);
@@ -5615,7 +5882,19 @@ const isSpellClause = (a) => a.kind === 'spell';
 // card the way "Basic landcycling {1}" refused everything around it before the
 // compile arm existed.
 const CASTING_MODIFIER_KEYWORDS = new Set(['flashback', 'retrace', 'jump-start', 'cycling', 'landcycling']);
+export const isGraveyardReturnAbility = ability => {
+  const hasReturn = effects => (effects || []).some(e => e.kind === 'returnSelfFromGraveyard' ||
+    (e.kind === 'ifYouDo' && hasReturn(e.then)));
+  return hasReturn(ability?.effects);
+};
 const isCastingModifier = (a) =>
+  !!escapeCostOf({ rulesText: a.raw }) ||
+  /^this creature escapes with \w+ \+1\/\+1 counters? on it\.?$/i.test(String(a.raw || '').trim()) ||
+  /^cascade(?:\s*,\s*cascade)*\.?$/i.test(String(a.raw || '').trim()) ||
+  /^retrace\.?$/i.test(String(a.raw || '').trim()) ||
+  /^rebound\.?$/i.test(String(a.raw || '').trim()) ||
+  // This ability functions in the graveyard, independently of the spell.
+  (['triggered', 'activated'].includes(a.kind) && isGraveyardReturnAbility(a)) ||
   (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||
   // 0.7.1 Q8 — the TRIGGER that belongs to one of those keywords. "When you
   // cycle this card, each opponent mills four cards" fires when the card is
@@ -5641,6 +5920,11 @@ const isCastingModifier = (a) =>
   // always legal — unlike an ADDITIONAL cost, which must be charged.
   a.kind === 'altCast';
 
+export const spellHasNoResolutionEffects = card => {
+  const abilities = compileAbilities(card);
+  return abilities.length > 0 && abilities.every(isCastingModifier);
+};
+
 /**
  * The additional cast costs printed on a card, as cost atoms — the same
  * vocabulary activated abilities use, so validateCosts / costNeeds /
@@ -5650,10 +5934,46 @@ const isCastingModifier = (a) =>
  * Returns [] when the card has none, or when the printed cost is one this
  * engine cannot charge (parseCostAtoms is all-or-nothing).
  */
-export const additionalCastCosts = (card) =>
-  compileAbilities(card)
+export const additionalCastCosts = (card, state, controller) => {
+  const printed = compileAbilities(card)
     .filter(a => a.kind === 'additionalCost')
     .flatMap(a => a.costs || []);
+  const buried = state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')]
+    ?.some(c => c.instanceId === card.instanceId);
+  return [...printed, ...(buried ? graveyardCastOption(card)?.additionalCosts || [] : [])];
+};
+
+/** Shared eligibility for the cast-cost picker and the AI's chosen discards. */
+export const castDiscardCandidates = (card, state, controller) => {
+  const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'discard');
+  return (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
+    atoms.every(a => !a.filter || (a.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))));
+};
+
+export const castDiscardSelection = (card, state, controller, selectedIds = null) => {
+  const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'discard');
+  const candidates = castDiscardCandidates(card, state, controller);
+  const count = atoms.reduce((n, a) => n + (a.amount === 'hand' ? candidates.length : a.amount), 0);
+  const ids = selectedIds ?? candidates.slice(0, count).map(c => c.instanceId);
+  const ok = ids.length === count && new Set(ids).size === count &&
+    ids.every(id => candidates.some(c => c.instanceId === id));
+  return { ok, ids, count };
+};
+
+export const castExileCandidates = (card, state, controller) => {
+  const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'exile');
+  return (state?.[zoneKey(controller, 'Graveyard')] || []).filter(c => c.instanceId !== card.instanceId &&
+    atoms.every(atom => costCandidatesFor(state, controller, atom, card).some(candidate => candidate.instanceId === c.instanceId)));
+};
+
+export const castExileSelection = (card, state, controller, selectedIds = null) => {
+  const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'exile');
+  const count = atoms.reduce((n, a) => n + (a.count || 0), 0);
+  const candidates = castExileCandidates(card, state, controller);
+  const ids = selectedIds ?? candidates.slice(0, count).map(c => c.instanceId);
+  return { count, ids, ok: ids.length === count && new Set(ids).size === count &&
+    ids.every(id => candidates.some(c => c.instanceId === id)) };
+};
 
 /**
  * 0.6.0 E8c→E11a — the effect kinds only a DECISION RUNG may serve. They
@@ -5664,6 +5984,10 @@ export const additionalCastCosts = (card) =>
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'tectonicChoice',
+  'chooseTypePump',
+  'castFromHandFree',
+  'combatRollRestrictions',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
@@ -5698,7 +6022,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // which is what stops a row from parsing perfectly and doing nothing.
   'rollTwoChoose', 'resultDamageEachCreature', 'resultTokens', 'resultBasicLands',
   'resultAnimateSelf', 'resultTuckTarget', 'resultRevealHunt',
-  'huntedToBattlefieldRestBottom', 'resultDamageEnchanted', 'curseHopRandom',
+  'huntedToBattlefieldRestBottom', 'resultDamageEnchanted', 'curseHopRandom', 'resultDoubleSubjectCounters',
   // 0.7.19 — the impulse-exile cluster. Every one of these grants or shapes a
   // PLAY PERMISSION, and a permission is the one thing a half-delivering
   // emitter can never take back: the card is already in exile by then. So they
@@ -5707,7 +6031,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // `soleEachImpulse`, `soleOpponentImpulse`, `soleThief`, `soleChaosDig`,
   // `soleOpponentLookSteal`, `soleLinkedImpulse`, `soleStealMilled`) that no
   // generic emitter can reach.
-  'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree',
+  'targetingPlayerDamage', 'revealSharedCreatureType', 'kindredSummons', 'damageUnlessSacrifice', 'purification', 'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree', 'opponentNonlandFreeCast', 'sacrificeGainToughness',
   'exileTopOpponents', 'playExiledUnbounded', 'anyColorRider',
   'exileHandOfDamaged', 'digToInstantSorcery', 'castDugFree', 'bottomUncastDug',
   'stealMilled', 'putChosenUnderYourControl', 'grantExiledCast',
@@ -5737,7 +6061,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   //
   // They are the first entries here a rung serves by OPENING A PICKER rather
   // than by emitting, which is what MAY_GATE_PICKER_KINDS below is for.
-  'regrowth', 'reanimate'
+  'regrowth', 'reanimate', 'graveyardReturn'
 ];
 
 /**
@@ -5856,6 +6180,11 @@ export const compiledSpellEffects = (card) => {
   // which asks the player a colour. Card-level, so it sits with the other
   // card-level escapes rather than inside the per-ability loop.
   if (soleApexShape(abilities)) return abilities;
+  if (handResolutionCastShape(abilities)) return abilities;
+  if (soleCreatureTypePump(abilities)) return abilities;
+  if (soleKindredSummons(abilities)) return abilities;
+  if (soleOpponentNonlandCast(abilities)) return abilities;
+  if (soleSacrificeGain(abilities)) return abilities;
   // 0.7.19 — "Roll two dN and choose one result", on the same terms as the
   // impulse escapes above: the two numbers do not exist until the rung has
   // rolled, and CHOOSING between them is a request only the stack item can
@@ -5907,12 +6236,14 @@ const targetLabelFor = (filter) => {
 
 /** Effect kinds that need a target chosen before the spell can resolve. */
 const specFor = (e) => ({
-  legal: legalForFilter(e.target),
-  hint: e.target,
+  legal: (card, statics, state) => legalForFilter(e.target)(card, statics) &&
+    (!e.controllerGraveyardCap || withinControllerGraveyard(state, card)),
+  hint: e.controllerGraveyardCap ? `${e.target} with mana value no greater than its controller's graveyard size` : e.target,
+  ...(e.controllerGraveyardCap ? {controllerGraveyardCap:true} : {}),
   // 0.6.2 G4 — battlefield unless the filter says "spell", in which case the
   // question is about the stack. Every consumer reads this rather than
   // assuming the battlefield.
-  zone: targetZoneFor(e.target),
+  zone: e.zone || targetZoneFor(e.target),
   // "you don't control" / "an opponent controls" — whose objects qualify.
   opponentOnly: /\byou don'?t control\b|\ban opponent controls\b/i.test(String(e.target || '')),
   // 0.7.0 P4 — the sibling, and it is NOT optional. `opponentOnly` existed
@@ -5943,6 +6274,10 @@ const targetedSpecFor = (e) =>
   /\btarget\b/i.test(String(e.target || '')) ? specFor(e) : null;
 
 const TARGETING_KINDS = {
+  damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
+  millPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
+  sacrificeGainToughness: () => ({ zone: 'players', hint: 'player', legal: () => false }),
+  goad: specFor,
   gainControl: specFor,
   // 0.8.5 S19 — Oko's +1 ("Target artifact or creature loses all abilities and
   // becomes a green Elk creature …"). The emitter refuses an unaimed atom, so
@@ -6020,20 +6355,11 @@ const TARGETING_KINDS = {
   // 0.8.4 S18 — "up to one target creature phases out" (Talon Gates of
   // Madara). The emitter refuses an unaimed atom, so this is the P4 case.
   phaseOut: specFor,
-  // 0.6.3 H7a — `damage` was ADDED here and then TAKEN BACK OUT. Measured over
-  // the 710-card corpus, adding it delivered exactly ONE new working effect and
-  // that effect was a bug: Rip Apart's "target creature or planeswalker" became
-  // askable, and DAMAGE_CREATURE annihilated the walker. Meanwhile 18 rows —
-  // Desert among them — gained a spec the emitter could not serve, so they
-  // demanded a target, charged a cost and did nothing: the exact 0.6.3 H6 hole
-  // this milestone's own warning was written to prevent, reproduced by the
-  // milestone that quoted it.
-  //
-  // The emitter (toMutations' `case damage:`) is the part that carries the
-  // value and it stays: damage now goes to the thing the card names instead of
-  // to the caster's face. Aiming it needs the E7b decision rung widened to
-  // spells and activated abilities, not a battlefield-only target spec —
-  // recorded as follow-up 6b in docs/milestones/granted-keywords-063.md.
+  // Flat damage to a permanent can be aimed before casting/activation.
+  // DAMAGE_CREATURE handles creature damage and planeswalker loyalty loss.
+  // Other phrases need their own player choices, qualifiers, or timing gates.
+  damage: e => Number.isFinite(e.amount) && /^target (?:attacking creature|creature|planeswalker|creature or planeswalker)$/i.test(e.target || '')
+    ? specFor(e) : null,
 };
 
 /** A permanent-type filter from oracle wording ("creature", "artifact you control"). */
@@ -6079,7 +6405,8 @@ const legalForFilter = (filter) => {
   const types = TYPES.filter(t => scan.includes(t));
   const anyOf = /\bor\b/.test(scan);
   return (c, staticsMap = null) => {
-    const tl = (c?.typeLine || '').toLowerCase();
+    const tl = effectiveTypeLine(c, staticsMap).toLowerCase();
+    if (/\battacking\b/.test(want) && !c?.attacking) return false;
     if (nonland && tl.includes('land')) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (powerCap) {
@@ -6222,7 +6549,8 @@ export const soleKeepSacrifice = (ability) => {
  * disagree about what the player was even choosing from.
  */
 export const sacrificePool = (cards, filter = 'creature') =>
-  (cards || []).filter(c => String(c?.typeLine || '').toLowerCase().includes(filter));
+  (cards || []).filter(c => !c.phasedOut &&
+    (filter === 'permanent' || String(c?.typeLine || '').toLowerCase().includes(filter)));
 
 /**
  * How many of the pool actually go, for either printing of the shape.
@@ -6281,6 +6609,14 @@ export const soleDestroyPerPlayer = (ability) => {
  * from it. The CONTROLLER pays and picks; only the graveyard-gate rung
  * may serve it.
  */
+export const soleGraveyardReturn = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1) return null;
+  if (effects[0].kind === 'graveyardReturn') return { ...effects[0], destination: 'battlefield' };
+  if (effects[0].kind === 'gyToTop') return { ...effects[0], maxManaValue: null, destination: 'library' };
+  return null;
+};
+
 export const soleGraveyardGate = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 2) return null;
@@ -6366,6 +6702,14 @@ export const diceTable = (card) => {
       });
       continue;
     }
+    // Earth-Cult Elemental: collect each player's choice before sacrificing
+    // the chosen permanents together. The dice resolver owns this decision.
+    const sacrifice = soleKeepSacrifice({ effects });
+    if (sacrifice) {
+      rows.push({ min: Number(m[1]), max: Number(m[2] || m[1]), effects,
+        text: m[3], keepSacrifice: sacrifice });
+      continue;
+    }
     if (effects.some(e => e.kind === 'unparsed')) return null;   // refuse whole
     // 0.6.7 M2b — and refuse a row carrying a RUNG-ONLY shape, which is a
     // different failure from being unreadable and a worse one.
@@ -6422,6 +6766,7 @@ export const diceRowFor = (table, result) =>
  * Returns { sides, consumers } or null.
  */
 const INLINE_DICE_CHAINS = [
+  ['resultDoubleSubjectCounters'],
   ['resultAnimateSelf'],
   ['resultTuckTarget'],
   ['resultRevealHunt', 'huntedToBattlefieldRestBottom'],
@@ -6626,6 +6971,33 @@ export const soleEachImpulse = (ability) => {
   return { amount: Math.max(1, parseInt(effects[0].amount, 10) || 1) };
 };
 
+export const handResolutionCastShape = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  const last = effects.at(-1);
+  if (last?.kind !== 'castFromHandFree' || effects.slice(0, -1).some(e => e.kind !== 'draw')) return null;
+  return { maxManaValue: last.maxManaValue, pre: effects.slice(0, -1) };
+};
+
+export const soleCreatureTypePump = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  return effects.length === 1 && effects[0].kind === 'chooseTypePump' ? effects[0] : null;
+};
+
+export const soleKindredSummons = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  return effects.length === 1 && effects[0].kind === 'kindredSummons' ? effects[0] : null;
+};
+
+export const soleOpponentNonlandCast = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  return effects.length === 1 && effects[0].kind === 'opponentNonlandFreeCast' ? effects[0] : null;
+};
+
+export const soleSacrificeGain = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  return effects.length === 1 && effects[0].kind === 'sacrificeGainToughness' ? effects[0] : null;
+};
+
 /**
  * 0.7.19 — Brainstealer Dragon: exile the opponents' top card, play it for as
  * long as it stays exiled, optionally paying with any colour.
@@ -6685,7 +7057,8 @@ export const soleOpponentLookSteal = (ability) => {
     amount,
     filter: effects[1].filter,
     free: effects[3].free === true,
-    anyColor: effects[3].anyColor === true
+    anyColor: effects[3].anyColor === true,
+    anyType: effects[3].anyType === true
   };
 };
 
@@ -6783,6 +7156,9 @@ export const xBoundToTargetMv = (ability) =>
 
 export const decisionServedActivated = (ability) => {
   if (ability?.kind !== 'activated') return false;
+  if (playerMillTargetSpec(ability)) return true;
+  if (graveyardTargetSpec(ability) || ability.effects?.[0]?.kind==='castLinkedExile') return true;
+  if (soleSelfImpulse(ability)?.fromX === false) return true;
   if (soleGyToTop(ability)) return true;
   // 0.8.4 S16 — Shifting Woodland's graveyard copy, served by the
   // resolution rung's pick. Taught here in the same commit as the rung.
@@ -7046,8 +7422,31 @@ export const soleCopyThatSpell = (ability) => {
   return atom && !atom.target && atom.subject ? atom : null;
 };
 
+export const optionalLootShape = ability => {
+  const effects = ability?.effects || [];
+  const [draw, gate] = effects;
+  if (effects.length !== 2 || draw.kind !== 'draw' || !draw.optional || draw.amount !== 1 ||
+      gate.kind !== 'ifYouDo' || gate.then?.length !== 1 || gate.then[0].kind !== 'discard' || gate.then[0].amount !== 1) return null;
+  return { audience:'own', draw:1, loot:true };
+};
+
+export const stackedEffectRequired = ability => !!optionalLootShape(ability) || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+  (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
+    ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
+  (['massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+    (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
+    (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
+    (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
+
 export const decisionServedTrigger = (ability) => {
+  if (graveyardSpellShape(ability)) return true;
   if (ability?.kind !== 'triggered') return false;
+  if (ability.dragonTargeted) return true;
+  if (/^whenever a player mills one or more creature cards$/i.test(ability.trigger || '') &&
+      ability.effects?.length === 1 && ability.effects[0].kind === 'token') return true;
+  if (counterTargetSpec(ability)) return true;
+  if (stackedEffectRequired(ability)) return true;
+  if (ability.effects?.length === 1 && ability.effects[0].kind === 'combatRollRestrictions') return true;
   // 0.8.4 S16 — Reflections of Littjara: the copy rung reads the spell off
   // the cast event and asks (or answers) the new-targets question. Claimed
   // here, in the same commit as the rung, because this is the shared answer
@@ -7059,6 +7458,8 @@ export const decisionServedTrigger = (ability) => {
   // creature). Serving its effect would execute a mis-firing trigger with
   // confidence — refuse whole, enactor owns it, declared in the plan.
   if (/enters from/i.test(ability.trigger || '')) return false;
+  if (soleGraveyardReturn(ability)) return true;
+  if (soleSearchSpec([ability])) return true;
   if (solePayGateShape(ability)) return true;
   // 0.7.3 S7 — the may-gate rung asks the player or answers for the AI.
   // Taught in the SAME commit as the funnel refusal, or 22 rows flip to
@@ -7110,6 +7511,7 @@ export const decisionServedTrigger = (ability) => {
   // it, so a rung taught without a line here measures as zero movement.
   if (soleLinkedImpulse(ability)) return true;
   if (soleEachImpulse(ability)) return true;
+  if (handResolutionCastShape([ability])) return true;
   if (soleOpponentImpulse(ability)) return true;
   if (soleThief(ability)) return true;
   if (soleOpponentLookSteal(ability)) return true;
@@ -7145,7 +7547,7 @@ export const decisionServedTrigger = (ability) => {
  * anything, so such an ability must go to the STACK, where the targeting
  * flow and the resolution rung exist.
  */
-export const hasTargetedEffect = (ability) =>
+export const hasTargetedEffect = (ability) => !!entryDamageTargetSpec(ability) || !!graveyardTargetSpec(ability) || !!counterTargetSpec(ability) ||
   (ability?.effects || []).some(e => {
     const build = TARGETING_KINDS[e.kind];
     // 0.6.3 H7 — ask the BUILDER, not just the table. `damage` is in the table
@@ -7162,14 +7564,21 @@ export const hasTargetedEffect = (ability) =>
  * single-targetId stack item cannot express — null, enactor. `optional`
  * carries "up to one" / "you may": declining is a real answer.
  */
-export const triggerTargetSpec = (ability) => {
+export const triggerTargetSpec = (ability, source = null) => {
+  const entryDamage=entryDamageTargetSpec(ability,source);if(entryDamage)return entryDamage;
+  const sacrificeDamage=sacrificeOrDamageTargetSpec(ability);if(sacrificeDamage)return sacrificeDamage;
+  const player=playerMillTargetSpec(ability);if(player)return player;
+  const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
   const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target);
   if (targeted.length !== 1) return null;
   // 0.6.3 H7 — a builder may DECLINE (return null) for a phrase its rung
   // cannot aim, which is how `damage` refuses "any target" and player targets.
   const spec = TARGETING_KINDS[targeted[0].kind](targeted[0]);
   if (!spec) return null;
-  return { ...spec, optional: !!targeted[0].optional };
+  const another = /\banother\b/i.test(targeted[0].target || '');
+  return { ...spec, optional: !!targeted[0].optional,
+    ...(ability.targetSeat ? { targetSeat: ability.targetSeat } : {}),
+    ...(another && source ? { legal: (card, statics) => card?.instanceId !== source.instanceId && spec.legal(card, statics) } : {}) };
 };
 
 /** 0.8.5 S19 — does this atom name several targets with DIFFERENT filters? */
@@ -7202,6 +7611,7 @@ export const sequencedTargetSpecs = (ability) => {
  */
 export const compiledSpellTargetSpec = (card) => {
   for (const ability of compiledSpellEffects(card)) {
+    const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
     for (const e of ability.effects || []) {
       const build = TARGETING_KINDS[e.kind];
       if (!build || !e.target) continue;
@@ -7295,6 +7705,22 @@ export const orphanedManaAbilities = (card) =>
     abilityIsLive(card, a) &&
     a.kind === 'mana' && (a.costs || []).some(c => !TAP_FLOW_COSTS.has(c.kind)));
 
+// Mana with additional costs is a manual action, but never a stack response.
+export const graveyardActivatableAbilities = card => compileAbilities(card)
+  .filter(a => a.kind === 'activated' && a.activationZone === 'graveyard' &&
+    a.effects?.length === 1 && a.effects[0].kind === 'returnSelfFromGraveyard');
+
+export const manuallyActivatedAbilities = (card, zone = 'battlefield') => zone === 'graveyard'
+  ? graveyardActivatableAbilities(card) : [...activatableAbilities(card), ...orphanedManaAbilities(card)];
+
+export const activationSource = (state, side, cardId) => {
+  for (const [zone, suffix] of [['battlefield', 'Battlefield'], ['graveyard', 'Graveyard']]) {
+    const card = (state?.[zoneKey(side, suffix)] || []).find(c => c.instanceId === cardId);
+    if (card) return { card, zone, side };
+  }
+  return null;
+};
+
 /**
  * The single mana-producing effect of a mana ability, when it has exactly one.
  * `anyColor` needs the player to pick, so the caller has to prompt rather than
@@ -7356,7 +7782,23 @@ export const manaAbilityProduction = (ability) => {
   if (effects.length !== 1) return null;
   const e = effects[0];
   if (e.variable) return null;                       // "equal to your devotion"
-  if (e.anyColor || e.choice) return { anyColor: true };
+  const colors = MANA_COLORS.filter(c => c !== 'C');
+  if(e.anyCombination){
+    const options=[];
+    const walk=(index,left,mana,key)=>{
+      if(index===colors.length-1){const next={...mana,...(left?{[colors[index]]:left}:{})};options.push({key:key+colors[index].repeat(left),mana:next});return;}
+      for(let n=0;n<=left;n++)walk(index+1,left-n,{...mana,...(n?{[colors[index]]:n}:{})},key+colors[index].repeat(n));
+    };
+    walk(0,e.anyCombination,{},'');return {anyColor:true,options};
+  }
+  if (e.differentColors === 2) return { anyColor: true, options: colors.flatMap((first, i) =>
+    colors.slice(i + 1).map(second => ({ key: first + second, mana: { [first]: 1, [second]: 1 } }))) };
+  if (e.anyColor) return Number(e.anyColor) === 1 ? { anyColor: true } : {
+    anyColor: true, options: colors.map(c => ({ key: c, mana: { [c]: Number(e.anyColor) } })) };
+  if (e.choice) return { anyColor: true, options: e.choice.map(symbol => {
+    const key = symbol.replace(/[{}]/g, '').toUpperCase();
+    return { key, mana: { [key]: 1 } };
+  }) };
   const symbols = String(e.produces || '').match(/\{([^}]+)\}/g) || [];
   if (symbols.length === 0) return null;
   const mana = {};
@@ -7366,6 +7808,14 @@ export const manaAbilityProduction = (ability) => {
     mana[inner] = (mana[inner] || 0) + 1;
   }
   return { mana };
+};
+
+export const manaAbilityChoices = ability => {
+  const production = manaAbilityProduction(ability);
+  if (!production) return [];
+  if (production.options) return production.options;
+  return production.anyColor ? MANA_COLORS.filter(c => c !== 'C').map(c => ({ key: c, mana: { [c]: 1 } }))
+    : [{ key: Object.keys(production.mana).join(''), mana: production.mana }];
 };
 
 /** The total mana component of a cost list, or null when it has none. */
@@ -7415,7 +7865,7 @@ export const describeCost = (ability) =>
 // answer "is the source a creature, and whose" (Gratuitous Violence's scope)
 // without embedding a whole card object in a mutation.
 const damageSourceSnapshot = (sourceCard) => sourceCard
-  ? { name: sourceCard.name, typeLine: sourceCard.typeLine || '', instanceId: sourceCard.instanceId }
+  ? { ...sourceCard }
   : null;
 
 export const toMutations = (ability, ctx = {}) => {
@@ -7618,6 +8068,7 @@ export const toMutations = (ability, ctx = {}) => {
   if ((ability?.effects || []).some(e => e.kind === 'unparsed')) {
     return [];
   }
+  if ((ability?.effects || []).some(e => e.kind === 'tokenCopyOfExiledCost') && ctx.costPaid?.exiled?.length !== 1) return [];
 
   // 0.7.19 — an UNRESOLVABLE X refuses the WHOLE list, before anything emits.
   // The same rule the unparsed-sibling guard above states, one field deeper:
@@ -7768,6 +8219,7 @@ export const toMutations = (ability, ctx = {}) => {
           if (!state) break;
           const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
           const matching = (state[fieldKey] || []).filter(c => {
+            if (c.phasedOut) return false;
             const tl = String(c.typeLine || '').toLowerCase();
             if (!tl.includes('creature')) return false;
             if (!e.filter) return true;
@@ -7813,6 +8265,51 @@ export const toMutations = (ability, ctx = {}) => {
         }
         break;
       }
+      case 'tokenGroup':
+        out.push(...toMutations({ effects: e.tokens }, ctx));
+        break;
+      case 'returnAllArtifacts':
+        out.push({ type: 'RETURN_ALL_GRAVEYARD', controller, cardType: 'artifact', haste: !!e.haste });
+        break;
+      case 'opponentIndestructibleLoss': {
+        const statics = computeStatics(state);
+        const ids = opponentsOf(state, controller).flatMap(side => (state[zoneKey(side, 'Battlefield')] || [])
+          .filter(c => !c.phasedOut && !/\bland\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId));
+        out.push({ type: 'REMOVE_KEYWORDS_TEMP', cardIds: ids, keywords: ['indestructible'] });
+        break;
+      }
+      case 'subjectOwnerManaLoss': {
+        const subject = ctx.subjectLastKnown || allOf(state, 'Battlefield').find(c => c.instanceId === ctx.subject?.instanceId) || ctx.subject;
+        const owner = ctx.subject?.owner;
+        if (owner && !isEliminated(state, owner)) out.push({ type: 'CHANGE_LIFE', target: owner,
+          amount: -spellManaValue({ ...subject, xValue: 0 }) });
+        break;
+      }
+      case 'otherAttackersLifeLoss': {
+        const map = computeStatics(state);
+        const amount = allOf(state, 'Battlefield').filter(c => !c.phasedOut && c.attacking &&
+          c.instanceId !== sourceCard?.instanceId && /\bcreature\b/i.test(effectiveTypeLine(c, map))).length;
+        for (const side of opponentsOf(state, controller)) out.push({ type: 'CHANGE_LIFE', target: side, amount: -amount });
+        break;
+      }
+      case 'drawPerSmallerOpponent': {
+        const map = computeStatics(state);
+        const count = side => (state[zoneKey(side, 'Battlefield')] || [])
+          .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, map))).length;
+        const own = count(controller);
+        out.push({ type: 'DRAW_CARDS', controller, amount: e.amount * opponentsOf(state, controller).filter(side => count(side) < own).length });
+        break;
+      }
+      case 'returnAuraAfterHostDies': {
+        const aura = allOf(state, 'Graveyard').find(c => c.instanceId === sourceCard?.instanceId);
+        if (aura) out.push({ type: 'MOVE_CARD', cardId: aura.instanceId, to: 'hand' });
+        break;
+      }
+      case 'subjectControllerLifeLoss':
+        if (ctx.subjectController && !isEliminated(state, ctx.subjectController)) {
+          out.push({ type: 'CHANGE_LIFE', target: ctx.subjectController, amount: -e.amount });
+        }
+        break;
       case 'life': {
         // 0.4.3 Z7 — an amount read off the TARGET (Feed the Swarm's "life
         // equal to that permanent's mana value") rather than printed.
@@ -7956,10 +8453,13 @@ export const toMutations = (ability, ctx = {}) => {
         if (!state) break;
         const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
         const wantCreature = e.kind === 'massPump' || e.scope !== 'permanent';
+        const statics = computeStatics(state);
         const ids = (state[fieldKey] || []).filter(c => {
-          const tl = String(c.typeLine || '').toLowerCase();
+          if (c.phasedOut) return false;
+          const tl = effectiveTypeLine(c,statics).toLowerCase();
           if (wantCreature && !tl.includes('creature')) return false;
           if (!e.filter) return true;
+          if (e.filter === 'attacking') return !!c.attacking;
           // "Non-Human creatures you control" and friends.
           const neg = e.filter.match(/^non-?(.+)$/);
           if (neg) return !tl.includes(neg[1].toLowerCase());
@@ -7967,7 +8467,8 @@ export const toMutations = (ability, ctx = {}) => {
         }).map(c => c.instanceId);
         if (ids.length === 0) break;
         out.push(e.kind === 'massPump'
-          ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: e.power, tempToughness: e.toughness }
+          ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: e.power, tempToughness: e.toughness,
+            ...(e.keywords ? { flags: e.keywords, protection: e.protection } : {}) }
           : { type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection });
         break;
       }
@@ -7986,6 +8487,14 @@ export const toMutations = (ability, ctx = {}) => {
           });
         }
         break;
+
+      case 'returnSelfFromGraveyard': {
+        const source = (state?.[zoneKey(controller, 'Graveyard')] || [])
+          .find(c => c.instanceId === ctx.sourceCard?.instanceId);
+        if (source) out.push({ type: 'MOVE_CARD', cardId: source.instanceId, to: e.destination,
+          controller, ...(e.tapped ? { tapped: true } : {}) });
+        break;
+      }
 
       case 'targetGrant':
         if (targetId) {
@@ -8009,10 +8518,14 @@ export const toMutations = (ability, ctx = {}) => {
 
       // 0.6.0 E3 — "It gains <keywords> until end of turn" aimed at the
       // spell's own target (Snakeskin Veil's second sentence).
-      case 'grantKeywordsIt':
-        if (targetId) {
-          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection });
-        }
+      case 'grantKeywordsIt': {
+        const id = targetId || ctx.subject?.instanceId;
+        if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], flags: e.keywords, protection: e.protection });
+        break;
+      }
+
+      case 'pump':
+        if (targetId) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: e.power, tempToughness: e.toughness });
         break;
 
       // 0.7.4 T7 — the self grant: lands on the resolving source, silence
@@ -8086,6 +8599,8 @@ export const toMutations = (ability, ctx = {}) => {
             cardIds: [ctx.sourceCard.instanceId],
             power: e.power, toughness: e.toughness,
             subtypes: e.subtypes || [],
+            ...(e.cardTypes ? {cardTypes:e.cardTypes} : {}),
+            ...(e.colors ? {colors:e.colors} : {}),
             flags: e.keywords || []
           });
         }
@@ -8099,6 +8614,12 @@ export const toMutations = (ability, ctx = {}) => {
       // never reaches here — those resolve through getManaProduction and the
       // tap flow, and mana-kind abilities are excluded from activatable ones.
       case 'mana': {
+        if (e.counterType) {
+          const source = ctx.sourceLastKnown || allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard?.instanceId) || sourceCard;
+          const amount = normalizeCounters(source)[e.counterType] || 0;
+          out.push({ type: 'ADD_MANA', controller, mana: { [e.produces.slice(1, -1).toUpperCase()]: amount } });
+          break;
+        }
         if (!e.produces || e.variable || e.choice || e.anyColor) break;
         const symbols = String(e.produces).match(/\{([^}]+)\}/g) || [];
         const mana = {};
@@ -8108,7 +8629,8 @@ export const toMutations = (ability, ctx = {}) => {
           if (!MANA_COLORS.includes(inner)) { readable = false; return; }
           mana[inner] = (mana[inner] || 0) + 1;
         });
-        if (readable) out.push({ type: 'ADD_MANA', controller, mana });
+        if (readable) out.push({ type: 'ADD_MANA', controller, mana,
+          ...(e.retainThroughTurn?{retainThroughTurn:windowExpiry(state,controller,'endOfTurn')}:{}) });
         break;
       }
 
@@ -8121,9 +8643,24 @@ export const toMutations = (ability, ctx = {}) => {
           type: 'COUNTER_STACK_ITEM',
           stackItemId: targetId || null,
           filter: e.filter || { any: true },
-          filterText: e.filterText || 'spell'
+          filterText: e.filterText || 'spell',
+          ...(e.manaAtNextMain ? { manaAtNextMain: true, sourceName: sourceCard?.name || 'Counterspell' } : {})
         });
         break;
+      case 'massDamage': {
+        if (!state) break;
+        const amount = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
+        if (!Number.isFinite(amount)) break;
+        if (amount <= 0) { logX0(); break; }
+        const statics = computeStatics(state);
+        const affected = allOf(state, 'Battlefield').filter(c =>
+          (/creature/i.test(c.typeLine || '') && (!e.nonFlying || !hasKeywordWithStatics(c, 'flying', statics))) ||
+          (e.planeswalkers && /planeswalker/i.test(c.typeLine || '')));
+        if (!affected.length) out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name}: no permanents to damage.` });
+        for (const c of affected) out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount,
+          sourceName: sourceCard?.name, sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
+        break;
+      }
       case 'damage':
         // 0.6.2 audit — an amount the compiler could not compute is not a
         // number, and must not become a mutation. "X damage, where X is the
@@ -8272,7 +8809,11 @@ export const toMutations = (ability, ctx = {}) => {
             break;
           }
         }
-        out.push({ type: 'ADD_COUNTER', cardId: targetId || sourceCard?.instanceId, counterType: e.counterType, amount: e.amount });
+        {
+          const subjectRef = /^(?:it|that (?:creature|artifact|permanent|token)|(?:equipped|enchanted) creature)$/i.test(e.target || '');
+          const recipient = targetId || (subjectRef ? ctx.subject?.instanceId || sourceCard?.attachedTo : sourceCard?.instanceId);
+          if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount: e.amount });
+        }
         break;
       case 'token': {
         // 0.3.4 V3: "Its controller creates …" aims the token at the countered
@@ -8305,6 +8846,7 @@ export const toMutations = (ability, ctx = {}) => {
           // actually tap for mana, since getManaProduction reads it.
           typeLine: e.typeLine || `Token Creature — ${e.subtype}`,
           power, toughness, color: e.color,
+          ...(e.colors ? { colors: e.colors } : {}),
           amount,
           // Keywords ride in the rules text: hasKeyword reads it by regex, so
           // a Drake "with flying" actually flies in combat.
@@ -8314,13 +8856,38 @@ export const toMutations = (ability, ctx = {}) => {
         });
         break;
       }
+      case 'tokenCopyOfExiledCost': {
+        const exiled = ctx.costPaid?.exiled;
+        if (exiled?.length === 1) out.push(tokenCopySpec(exiled[0], { controller, amount: e.amount }));
+        break;
+      }
+      case 'sacrificeSelf': {
+        const id = sourceCard?.instanceId;
+        if (id && state && seatOfPermanent(state, id) === controller) out.push({ type: 'MOVE_CARD', cardId: id, to: 'graveyard' });
+        else out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name}: the permanent is no longer controlled by ${labelFor(controller)}.` });
+        break;
+      }
+      case 'regenerateSelf':
+        if (sourceCard?.instanceId) out.push({type:'ADD_REGENERATION_SHIELD',cardId:sourceCard.instanceId});
+        break;
+      case 'preventRegeneration':
+        out.forEach(m => {if(m.type==='DESTROY_ALL'||m.destroy)m.noRegeneration=true;});
+        break;
       case 'destroy':
       case 'exileTarget':
-        if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: e.kind === 'destroy' ? 'graveyard' : 'exile' });
+        if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: e.kind === 'destroy' ? 'graveyard' : 'exile', ...(e.kind==='destroy'?{destroy:true}:{}) });
+        if (targetId && e.castWindow) out.push({ type: 'GRANT_EXILED_CAST', cardId: targetId, controller,
+          sourceName: sourceCard?.name, ...e.castWindow });
         break;
       case 'bounce':
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'hand' });
         break;
+      case 'returnSubjectHand': {
+        const id=ctx.subject?.instanceId;
+        if (id && allOf(state,'Battlefield').some(c=>c.instanceId===id&&!c.phasedOut))
+          out.push({type:'MOVE_CARD',cardId:id,to:'hand'});
+        break;
+      }
 
       // 0.4.2 Y7 — the overloaded form of `bounce`. The filter is the same
       // phrase the targeted version reads ("nonland permanent you don't
@@ -8390,9 +8957,7 @@ export const toMutations = (ability, ctx = {}) => {
       // follow-up sentences. They fold into the GAIN_CONTROL this ability
       // already emitted rather than becoming mutations of their own, so a
       // stray "Untap it" with no control clause does nothing at all.
-      // A clause that is genuinely nothing in this engine ("can't be
-      // regenerated"). It emits no mutation BY DESIGN, and that is different
-      // from an unparsed clause: it must not block the card.
+      // Structurally satisfied riders emit no additional mutation.
       case 'noop':
         break;
 
@@ -8442,6 +9007,7 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.exceptKeywords?.length) {
           const add = e.exceptKeywords.map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
           spec.rulesText = [String(spec.rulesText || '').trim(), add].filter(Boolean).join('\n');
+          if (Array.isArray(spec.keywords)) spec.keywords = [...new Set([...spec.keywords, ...e.exceptKeywords])];
         }
         out.push(spec);
         break;
@@ -8510,14 +9076,15 @@ export const toMutations = (ability, ctx = {}) => {
       // Missing host or missing state emits nothing, matching tokenCopySpec's
       // null contract — an orphaned aura's upkeep makes no token.
       case 'tokenCopyOfHost': {
-        const hostId = ctx.sourceCard?.attachedTo;
-        if (!hostId) break;
-        const host = allOf(state, 'Battlefield')
-          .find(c => c.instanceId === hostId);
+        const host = attachmentHost(state, ctx.sourceCard, ctx.attachmentMemory);
         if (!host) break;
         const spec = tokenCopySpec(host, { controller, amount: 1 });
         if (!spec) break;
         if (e.exceptPT) {
+          // Copy exceptions do not copy a CDA defining the replaced P/T
+          // (CR 707.9d). Ordinary bonuses, such as Nighthowler's, still apply.
+          spec.rulesText = String(spec.rulesText || '').split('\n')
+            .filter(line => !parseCdaStats(host, line)).join('\n');
           spec.power = e.exceptPT.power;
           spec.toughness = e.exceptPT.toughness;
         }
@@ -8527,12 +9094,11 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       case 'lastTokenKeywords': {
-        // The token the previous atom minted gains the keywords for good:
-        // hasKeyword reads a token's rules text, so the text is the grant.
+        // A separate grant isn't part of the token's copiable text.
         const last = out[out.length - 1];
         if (!last || last.type !== 'CREATE_TOKEN') break;
-        const add = (e.keywords || []).map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
-        last.rulesText = [String(last.rulesText || '').trim(), add].filter(Boolean).join('\n');
+        last.grantedKeywords = [...new Set([...(last.grantedKeywords || []), ...e.keywords])];
+        if (e.untilEndOfTurn) last.temporaryKeywords = [...new Set([...(last.temporaryKeywords || []), ...e.keywords])];
         break;
       }
       case 'noteEnchantment':
@@ -8599,6 +9165,27 @@ export const toMutations = (ability, ctx = {}) => {
       }
       case 'tapTarget':
         if (targetId) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !e.untap });
+        if (targetId && e.goad) out.push({ type: 'GOAD', cardIds: [targetId], controller });
+        break;
+      case 'attackerAndYouDrawLose': {
+        const sides = [...new Set([ctx.subjectController, controller].filter(Boolean))];
+        out.push(...sides.map(side => ({ type: 'DRAW_CARDS', controller: side, amount: 1 })),
+          ...sides.map(side => ({ type: 'CHANGE_LIFE', target: side, amount: -1 })));
+        break;
+      }
+      case 'goad': {
+        const ids = e.allOpponents ? allOf(state, 'Battlefield').filter(c =>
+          /\bcreature\b/i.test(c.typeLine || '') && !c.phasedOut && seatOfPermanent(state, c.instanceId) !== controller)
+          .map(c => c.instanceId) : targetId ? [targetId] : [];
+        if (ids.length) out.push({ type: 'GOAD', cardIds: ids, controller });
+        break;
+      }
+      case 'becomeMonarch':
+        out.push({ type: 'BECOME_MONARCH', controller });
+        break;
+      case 'attackerDamagesController':
+        if (ctx.subject && ctx.subjectController) out.push({ type: 'CHANGE_LIFE', target: ctx.subjectController,
+          amount: -e.amount, isDamage: true, sourceCard: ctx.subject, sourceSide: ctx.subjectController });
         break;
       case 'untapSelf':
         if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
@@ -8808,6 +9395,20 @@ export const toMutations = (ability, ctx = {}) => {
       // Step 3D — "each player" is every live seat (the caster included);
       // "each opponent" / "defending player" the seats the scope names — a
       // defending player OUTSIDE combat is refused, never defaulted (§0.4 R10).
+      case 'revealUntilLandToGraveyard':
+        for (const side of opponentsOf(state,controller)) {
+          const library=state[zoneKey(side,'Library')]||[];
+          const land=library.findIndex(c=>/\bland\b/i.test(c.typeLine||''));
+          const revealed=library.slice(0,land<0?library.length:land+1);
+          out.push({type:'LOG_MESSAGE',message:`${labelFor(side)} reveals ${revealed.length?revealed.map(c=>`"${c.name}"`).join(', '):'no cards'} and puts those cards into their graveyard.`});
+          // Revealing and putting cards into a graveyard is not the mill
+          // action: Zellix must not trigger from this ability.
+          out.push(...revealed.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'graveyard'})));
+        }
+        break;
+      case 'millPlayer':
+        if (legalPlayerTargets(state).includes(targetId)) out.push({type:'MILL',controller:targetId,amount:e.amount});
+        break;
       case 'millPlayers': {
         const sides = e.who === 'opponent'
           ? seatsFor(e, e, 'mill')
@@ -8818,10 +9419,14 @@ export const toMutations = (ability, ctx = {}) => {
       }
 
       case 'millDamagedPlayer': {
-        const dealt = toNumber(ctx.damage);
+        // "That many" binds to the event, whether it was damage or life
+        // loss. Life payments are loss too, without being damage.
+        const dealt = toNumber(ctx.lifeLost ?? ctx.damage);
         if (!Number.isFinite(dealt) || dealt <= 0) break;
-        // Step 3D — the seat the damage was dealt to (the event's defender).
-        const sides = seatsFor(e, { who: 'opponent', scope: 'damaged' }, 'mill');
+        const affected = asSeat(ctx.affectedPlayer, null);
+        const sides = ctx.lifeLost != null
+          ? (affected && liveSeats(state).includes(affected) ? [affected] : [])
+          : seatsFor(e, { who: 'opponent', scope: 'damaged' }, 'mill');
         if (!sides) break;
         sides.forEach(side => out.push({ type: 'MILL', controller: side, amount: dealt }));
         break;

@@ -263,9 +263,9 @@ describe('3E — "any target": every live opponent\'s face leads the menu', () =
       'Deal 3 to Jace', 'Deal 3 to Liliana', 'Deal 3 to Chandra',
       'Deal 3 to "Wall"', 'Deal 3 to "Ox"', 'Deal 3 to yourself'
     ]);
-    expect(req.optionMutations[1]).toEqual([{
+    expect(req.optionMutations[1]).toMatchObject([{
       type: 'CHANGE_LIFE', target: 'ai2', amount: -3, isDamage: true,
-      sourceCard: { name: 'Lightning Bolt', typeLine: 'Instant', instanceId: 'player_bolt' }, sourceSide: 'player'
+      sourceCard: { name: 'Lightning Bolt', typeLine: 'Instant', instanceId: 'player_bolt', manaCost: '{R}' }, sourceSide: 'player'
     }]);
   });
 
@@ -2199,14 +2199,15 @@ describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchan
     const s = withEliminated(fourSeatState(), 'ai3');
     const res = resolve(s, spellItem(opulence('ai'), 'ai', { attachedToPlayer: 'ai3' }));
     expect(res.state.pendingPlayerChoice).toBeUndefined();   // an AI controller is never asked
-    const entered = res.state.aiBattlefield.find(c => c.name === 'Curse of Opulence');
-    expect(entered).toMatchObject({ attachRefused: 'departed' });
+    const entered = res.state.aiGraveyard.find(c => c.name === 'Curse of Opulence');
+    expect(entered).toMatchObject({ name: 'Curse of Opulence' });
+    expect(entered.attachRefused).toBeUndefined();
     expect(entered.attachedToPlayer).toBeUndefined();
     expect(log(res)).toMatch(/\[Aura\] "Curse of Opulence": AI3 has left the game — it enchants no one and the CR 704\.5m sweep puts it into the graveyard\./);
     const swept = sweepOrphanedAuras(res.state);
     expect(swept.aiBattlefield).toEqual([]);
     expect(swept.aiGraveyard.map(c => c.name)).toEqual(['Curse of Opulence']);
-    expect(swept.logHistory[swept.logHistory.length - 1]).toMatch(/the player it would enchant has left the game/);
+    expect(swept.logHistory.some(line => /the player it would enchant has left the game/.test(line))).toBe(true);
   });
 
   it('a Curse already on the battlefield attached to a seat that left is swept too, whatever route put it there', () => {
@@ -2265,8 +2266,9 @@ describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchan
     const parked = resolveScriptedItem(stacked(fourSeatState(), item), item, {});
     expect(parked.state.pendingPlayerChoice).toMatchObject({ purpose: 'curse', among: ['player', 'ai', 'ai2', 'ai3'] });
     const gone = dropRequestsFor(withEliminated(parked.state, 'player'), 'player', {});
-    const entered = gone.playerBattlefield.find(c => c.name === 'Curse of Opulence');
-    expect(entered).toMatchObject({ attachRefused: 'departed' });
+    const entered = gone.playerGraveyard.find(c => c.name === 'Curse of Opulence');
+    expect(entered).toMatchObject({ name: 'Curse of Opulence' });
+    expect(entered.attachRefused).toBeUndefined();
     expect(entered.attachedToPlayer).toBeUndefined();
     expect(entered.attachedToName).toBeUndefined();
     expect(gone.logHistory).toContain('[Stack Resolve] "Curse of Opulence" resolves and enters the Battlefield.');
@@ -2331,8 +2333,9 @@ describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchan
       const parked = resolveScriptedItem(stacked(fourSeatState(), item), item, {});
       expect(parked.state.pendingPlayerChoice).toMatchObject({ purpose: 'curse', among: ['player', 'ai', 'ai2', 'ai3'] });
       const gone = dropRequestsFor(withEliminated(parked.state, 'player'), 'player', {});
-      const entered = gone.playerBattlefield.find(c => c.name === 'Curse of Opulence');
-      expect(entered).toMatchObject({ attachRefused: 'departed' });
+      const entered = gone.playerGraveyard.find(c => c.name === 'Curse of Opulence');
+      expect(entered).toMatchObject({ name: 'Curse of Opulence' });
+    expect(entered.attachRefused).toBeUndefined();
       expect(entered.attachedToPlayer).toBeUndefined();
       expect(entered.attachedToName).toBeUndefined();
       expect(entered.attachedTo).toBeUndefined();
@@ -2344,14 +2347,15 @@ describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchan
       const swept = sweepOrphanedAuras(gone);
       expect(swept.playerBattlefield).toEqual([]);
       expect(swept.playerGraveyard.map(c => c.name)).toEqual(['Curse of Opulence']);
-      expect(swept.logHistory[swept.logHistory.length - 1]).toMatch(/the player it would enchant has left the game/);
+      expect(swept.logHistory.some(line => /the player it would enchant has left the game/.test(line))).toBe(true);
     });
 
     it('four seats, the departed-STAMP arm: the item names a corpse and the card names its old host', () => {
       const s = withEliminated(fourSeatState(), 'ai3');
       const res = resolve(s, spellItem(staleOpulence('ai'), 'ai', { attachedToPlayer: 'ai3' }));
-      const entered = res.state.aiBattlefield.find(c => c.name === 'Curse of Opulence');
-      expect(entered).toMatchObject({ attachRefused: 'departed' });
+      const entered = res.state.aiGraveyard.find(c => c.name === 'Curse of Opulence');
+      expect(entered).toMatchObject({ name: 'Curse of Opulence' });
+    expect(entered.attachRefused).toBeUndefined();
       expect(entered.attachedToPlayer).toBeUndefined();
       expect(entered.attachedToName).toBeUndefined();
       expect(log(res)).toContain('[Stack Resolve] "Curse of Opulence" resolves and enters the Battlefield.');
@@ -2365,8 +2369,9 @@ describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchan
     it('two seats, the protection arm: a recast Curse on a protected opponent enters attached to nothing', () => {
       const s = stampPlayerProtection(seatedTwoState(), 'ai', { everything: true, source: "Teferi's Protection" });
       const res = resolve(s, spellItem(staleOpulence('player'), 'player'));
-      const entered = res.state.playerBattlefield[0];
-      expect(entered).toMatchObject({ name: 'Curse of Opulence', attachRefused: 'protection' });
+      const entered = res.state.playerGraveyard[0];
+      expect(entered).toMatchObject({ name: 'Curse of Opulence' });
+      expect(entered.attachRefused).toBeUndefined();
       expect(entered.attachedToPlayer).toBeUndefined();
       expect(entered.attachedToName).toBeUndefined();
       expect(log(res)).toContain('[Stack Resolve] "Curse of Opulence" resolves and enters the Battlefield.');
@@ -2377,7 +2382,7 @@ describe('wave 4 — an "enchant player" Aura whose stamped seat has left enchan
       // A CLEAN card on the same protected seat is unchanged — the only thing
       // this fix moves is the stale stamp.
       const clean = resolve(s, spellItem(opulence('player'), 'player'));
-      expect(clean.state.playerBattlefield[0]).toEqual(entered);
+      expect(clean.state.playerGraveyard[0]).toEqual(entered);
       expect(clean.state.logHistory).toEqual(res.state.logHistory);
     });
 

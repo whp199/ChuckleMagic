@@ -303,13 +303,11 @@ describe('the count-sized self boost', () => {
     expect(effectiveStats(st, st.playerBattlefield[0])).toEqual({ power: 0, toughness: 0 });
   });
 
-  it('is claimed by the compiler as a static, and Bestow stays honestly dead', () => {
+  it('keeps its static boost alongside its bestow alternative cost', () => {
     const abilities = compileAbilities(nighthowler());
     const kinds = abilities.map(a => a.kind);
     expect(kinds).toContain('static');
-    // Bestow has no aura-casting machinery; the card scores 1/2, not 2/2.
-    expect(abilities.some(a => (a.effects || []).some(e =>
-      e.kind === 'unparsed' && /^Bestow/i.test(e.raw || '')))).toBe(true);
+    expect(abilities.some(a => a.kind === 'altCast' && a.bestowCost)).toBe(true);
     expect(ownsStaticGrant(nighthowler())).toBe(true);
   });
 

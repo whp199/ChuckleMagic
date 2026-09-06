@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { emitEvent } from '../events';
 import { compileAbilities } from '../abilities';
 import { compiledTriggerMutations } from '../abilityTriggers';
+import { resolveScriptedItem } from '../resolution';
 
 const card = (name, over = {}) => ({
   instanceId: `s3_${name.replace(/\W/g, '')}`, owner: 'ai',
@@ -74,6 +75,8 @@ describe('S3 — the copy-of-host atom', () => {
       .find(m => m.type === 'CREATE_TOKEN');
     expect(mint).toMatchObject({ name: "Captain N'ghathrod", power: 1, toughness: 1 });
     const res = emitEvent(state, { type: 'upkeep', controller: 'ai' }, {});
+    expect(res.state.stack).toHaveLength(1);
+    res.state = resolveScriptedItem(res.state, res.state.stack.at(-1), {}).state;
     expect(res.state.logHistory).toContain(`AI creates 1 "Captain N'ghathrod" token(s) on the Battlefield.`);
     expect(res.state.logHistory.some(l => /creates .*Spellskite/.test(l))).toBe(false);
     expect(res.state.logHistory).toContain(`[Legend Rule] AI keeps "Captain N'ghathrod" (the card over the token copy) and puts 1 into the graveyard.`);

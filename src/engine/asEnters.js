@@ -34,6 +34,7 @@
 // engine quietly deciding, which is what 0.4.3 existed to stop.
 
 import { zoneKey, asSeat } from './seats';
+import creatureCatalog from './creatureTypes.json';
 
 // Which of a seat's piles a "what does this deck have" scan reads. Any seat
 // (four-seat series, step 1D); an unknown side reads the AI's, as before.
@@ -83,7 +84,7 @@ export const asEntersChoice = (card) => {
  * offering a fixed handful would be wrong for most decks. What a player wants
  * to name is nearly always a type already in their deck.
  */
-export const creatureTypeOptions = (state, side) => {
+export const creatureTypeOptions = (state, side, { complete = false } = {}) => {
   const zones = zonesOf(side, ['Battlefield', 'Hand', 'Library', 'Graveyard']);
 
   const counts = new Map();
@@ -100,6 +101,7 @@ export const creatureTypeOptions = (state, side) => {
   }));
 
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+  if (complete) return [...new Set([...ranked.filter(t => creatureCatalog.types.includes(t)), ...creatureCatalog.types])];
   // A deck with no creatures still has to be able to answer.
   return ranked.length > 0 ? ranked.slice(0, 8) : ['Human', 'Elf', 'Goblin', 'Zombie'];
 };

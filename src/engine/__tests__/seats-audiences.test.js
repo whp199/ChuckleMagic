@@ -239,9 +239,9 @@ describe('3D — "each player" reaches the caster (CR 102.1–102.3)', () => {
     // Every creature on every LIVE field (ai3 has left; its objects are gone with it — the fixture's bear is a leftover the sweep would have removed).
     expect(hits).toEqual(['player_PlagueSpitter', 'player_elf', 'ai_bear', 'ai2_elf']);
     expect(muts.filter(m => m.type === 'CHANGE_LIFE')).toEqual([
-      { type: 'CHANGE_LIFE', target: 'player', amount: -1, isDamage: true, sourceCard: { name: 'Plague Spitter', typeLine: 'Creature — Phyrexian Horror', instanceId: 'player_PlagueSpitter' }, sourceSide: 'player' },
-      { type: 'CHANGE_LIFE', target: 'ai', amount: -1, isDamage: true, sourceCard: { name: 'Plague Spitter', typeLine: 'Creature — Phyrexian Horror', instanceId: 'player_PlagueSpitter' }, sourceSide: 'player' },
-      { type: 'CHANGE_LIFE', target: 'ai2', amount: -1, isDamage: true, sourceCard: { name: 'Plague Spitter', typeLine: 'Creature — Phyrexian Horror', instanceId: 'player_PlagueSpitter' }, sourceSide: 'player' }
+      { type: 'CHANGE_LIFE', target: 'player', amount: -1, isDamage: true, sourceCard: spitter, sourceSide: 'player' },
+      { type: 'CHANGE_LIFE', target: 'ai', amount: -1, isDamage: true, sourceCard: spitter, sourceSide: 'player' },
+      { type: 'CHANGE_LIFE', target: 'ai2', amount: -1, isDamage: true, sourceCard: spitter, sourceSide: 'player' }
     ]);
     const after = applyMutations(state, muts, 'player', {});
     expect(lifeOf(after)).toEqual({ player: 39, ai: 39, ai2: 39, ai3: 40 });

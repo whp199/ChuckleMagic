@@ -394,7 +394,7 @@ describe('S19 — the human seat is asked', () => {
       ['a delayed-trigger stamp', { atNextEndStep: { action: 'sacrifice', after: null } }]
     ];
     cases.forEach(([what, over]) => {
-      const s = runStateBasedActions(twoSeat({ playerBattlefield: [legendToken('player_a', 'player', over), legendToken('player_b', 'player')] }));
+      const s = runStateBasedActions(twoSeat({ playerBattlefield: [legendToken('player_a', 'player', { tempToughness: 1, ...over }), legendToken('player_b', 'player', { tempToughness: 1 })] }));
       expect(s.pendingCardPick, what).toMatchObject({ action: 'keepLegend', candidateIds: ['player_a', 'player_b'], rider: { keepId: 'player_b' } });
       expect(s.pendingCardPick.label, what).toMatch(/Cancel keeps the newest\)$/);
       expect(ids(s.playerBattlefield), what).toEqual(['player_a', 'player_b']);
@@ -410,7 +410,7 @@ describe('S19 — the human seat is asked', () => {
       expect(ids(chose.state.playerBattlefield), what).toEqual(['player_a']);
     });
     // The verifier's exact repro, with the damage on the OLDER one.
-    const repro = runStateBasedActions(twoSeat({ playerBattlefield: [legend('player_a', 'player', { damageMarked: 1 }), legend('player_b', 'player')] }));
+    const repro = runStateBasedActions(twoSeat({ playerBattlefield: [legend('player_a', 'player', { damageMarked: 1, tempToughness: 1 }), legend('player_b', 'player', { tempToughness: 1 })] }));
     expect(repro.pendingCardPick).toMatchObject({ action: 'keepLegend', rider: { keepId: 'player_b' } });
     expect(ids(repro.playerBattlefield)).toEqual(['player_a', 'player_b']);
     expect(legendKeepFor(repro, repro.playerBattlefield, 'player')).toMatchObject({ distinguishable: true, reason: 'the newest' });
@@ -429,7 +429,7 @@ describe('S19 — the human seat is asked', () => {
     expect(legendKeepFor(twoSeat(), [a, { ...b, damageMarked: 0 }], 'player')).toMatchObject({ distinguishable: true, reason: 'the newest' });
   });
   it('an AI seat with the same difference keeps the newest by policy, and the log says just that', () => {
-    const ai = runStateBasedActions(twoSeat({ aiBattlefield: [legendToken('t_a', 'ai', { damageMarked: 1 }), legendToken('t_b', 'ai')] }));
+    const ai = runStateBasedActions(twoSeat({ aiBattlefield: [legendToken('t_a', 'ai', { damageMarked: 1, tempToughness: 1 }), legendToken('t_b', 'ai', { tempToughness: 1 })] }));
     expect(ai.pendingCardPick).toBeFalsy();
     expect(ids(ai.aiBattlefield)).toEqual(['t_b']);
     expect(legendLines(ai)).toEqual([

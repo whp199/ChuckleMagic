@@ -1,5 +1,19 @@
 # Next session — start here
 
+**Active Commander deck support work (2026-09-06):** Full printed behavior
+for the five official included precons is the acceptance target. The user
+also requests broad support for ordinary Commander decks and has authorized
+commit, push, tag, and release at a suitable tested milestone. Work remains
+in progress; do not describe these decks as fully supported. The current
+audit reports 60 cards with classified gaps, and legacy classifications still
+need behavioral scrutiny. See [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for the
+implemented mechanics and 79 completed browser scenarios. The latest suite
+passes 5,676 tests plus one existing expected failure. Mana Drain now counters
+immediately and grants delayed mana, and shared ward, target events, choices,
+mana restrictions, copying, graveyard effects, and combat have expanded since
+the original incident. [COMMANDER_SUPPORT.md](COMMANDER_SUPPORT.md) retains
+the original incident and corpus snapshot. The 0.10.1 history below is older.
+
 **Written 2026-09-05 at v0.10.1 "Table Manners" — the wave-6 merge
 `1b2872b` plus the `chore: 0.10.1` commit that bumped the version and
 brought these documents current.**

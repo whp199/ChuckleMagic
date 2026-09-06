@@ -16,6 +16,7 @@ import { describe, it, expect } from 'vitest';
 import { emitEvent } from '../events';
 import { applyMutations } from '../mutations';
 import { triggerEventOf } from '../abilityTriggers';
+import { resolveScriptedItem } from '../resolution';
 
 const SKULKER = 'Whenever you draw a card, put a +1/+1 counter on this creature.\nWhen this creature dies, create X 1/1 blue Squid creature tokens with "This creature can\'t be blocked," where X is the number of +1/+1 counters on this creature.';
 const CRAWLER = 'Psychosis Crawler\'s power and toughness are each equal to the number of cards in your hand.\nWhenever you draw a card, each opponent loses 1 life.';
@@ -212,7 +213,11 @@ describe('combatDamageBatch — one trigger, however many attackers', () => {
     const g = card('Grazilaxx, Illithid Scholar', 'Legendary Creature — Horror', { rulesText: GRAZILAXX });
     const res = emitEvent(baseState({ playerBattlefield: [g], playerLibrary: library(3) }),
       { type: 'combatDamageBatch', controller: 'player' }, {});
-    expect(res.state.playerHand).toHaveLength(1);
+    expect(res.state.playerHand).toHaveLength(0);
+    expect(res.state.stack).toHaveLength(1);
+    const done = resolveScriptedItem(res.state, res.state.stack[0], {});
+    expect(done.handled).toBe(true);
+    expect(done.state.playerHand).toHaveLength(1);
   });
 
   it('does not fire for the opponent’s combat damage', () => {

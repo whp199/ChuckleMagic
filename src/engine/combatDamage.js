@@ -1,0 +1,135 @@
+import { emptyManaAtBoundary } from './manaPool';
+import { turnOrdinal } from './phases';
+// Damage, triggers and state-based actions for one combat damage step.
+// Keeping this outside React lets the same path resume after first strike.
+import { resolveCombatDamage } from '../services/combatResolve';
+import { emitDamageEvents } from './damageEvents';
+import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
+import { runStateBasedActions } from './sba';
+import { allOf, seatsOf, zoneKey } from './seats';
+import { beginStepPriority } from './priority';
+import { hasOpenRequest } from './requests';
+import { finishBlockDeclarations } from './combatDeclarations';
+
+export const applyCombatDamageBatch = (batch, ctx = {}) => {
+  const { tokensData } = ctx;
+  let next = emitDamageEvents(batch.state, batch.damageHits, { tokensData });
+  // All damage in this step happens together, causing one life-loss event
+  // for each player. Separate first-strike and regular steps stay separate.
+  const losses = new Map();
+  for (const hit of batch.damageHits || []) if (hit.targetKind === 'player' && hit.amount > 0) {
+    losses.set(hit.targetSide, (losses.get(hit.targetSide) || 0) + hit.amount);
+  }
+  for (const [side, amount] of losses) next = emitEvent(next, {
+    type: 'lifeLost', controller: side, payload: { lifeLost: amount, affectedPlayer: side }
+  }, ctx).state;
+  // 0.7.6 V2 — state-based actions run AFTER the casualty events below,
+  // not here. Every other death site in the engine emits first and sweeps
+  // second (sba.js, and all three MOVE_CARD/damage/wipe appliers); combat
+  // was the one outlier, and the sweep it ran early DETACHES equipment —
+  // so by the time `dies` fired, Skullclamp had already lost the
+  // attachedTo that says whose death it watches. A leaves-the-battlefield
+  // trigger looks back at the board as it was (CR 603.10a), which is
+  // exactly what emitting first restores. Without this, V2a's host arm
+  // would turn Skullclamp's over-fire into permanent silence.
+
+  // "Deals combat damage to a player" triggers (e.g. Lathril's Elf Warriors).
+  // Registry-known cards resolve immediately; unknown cards with matching
+  // oracle text push a generic trigger onto the stack for the enactor.
+  // The payload names the DEFENDER (2C): what Kotis, Fiend of the Shadows,
+  // Myr Battlesphere and the "defending player" scopes read in a pod.
+  batch.playerDamageByAttacker.forEach(({ attackerSeat, defenderSeat, attacker, amount }) => {
+    // Unified event bus: registry-known → scripted mutations + toast;
+    // oracle-matched unknown → generic stack trigger for the enactor
+    const res = emitEvent(next, {
+      type: 'combatDamageToPlayer', controller: attackerSeat, subject: attacker,
+      payload: { damage: amount, defender: defenderSeat }
+    }, { tokensData });
+    next = res.state;
+    res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));
+  });
+
+  // 0.6.2 audit — the BATCH trigger: "whenever ONE OR MORE creatures you
+  // control deal combat damage to a player" (Grim Hireling, Grazilaxx).
+  // Fired once per pair that connected, after the per-attacker loop above,
+  // because that loop fires per creature and no number of those makes one
+  // batch trigger. Three attackers connecting is one Treasure pair, not
+  // three.
+  batch.batches.forEach(({ attackerSeat, defenderSeat }) => {
+    // The damage event occurs before lethal creatures leave. An observer
+    // dying in this same damage step still sees its creatures connect.
+    const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat },
+      { tokensData, eventBattlefieldState:batch.beforeBattlefieldState });
+    next = res.state;
+    res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));
+  });
+
+  // 'dies' events for every combat casualty (Blood Artist-class observers,
+  // "when ~ dies" self-triggers) — after the post-combat board settles.
+  //
+  // 0.7.6 V2 review — every casualty in one combat dies SIMULTANEOUSLY,
+  // and a leaves-the-battlefield trigger looks back at the board as it
+  // was (CR 603.10a). Emitting first is not enough on its own: the first
+  // casualty whose trigger applies mutations re-enters applyMutations,
+  // which ends in runStateBasedActions, whose orphan sweep DETACHES the
+  // equipment — so whether Skullclamp saw its own host die came down to
+  // which casualty happened to be processed first. The attachment map is
+  // snapshotted before the loop and restored before each emission, so
+  // every casualty's triggers read the same pre-combat bindings.
+  const attachSnapshot = new Map();
+  allOf(next, 'Battlefield').forEach(c => {
+    if (c.attachedTo) attachSnapshot.set(c.instanceId, { attachedTo: c.attachedTo, attachedToName: c.attachedToName });
+  });
+  const restoreAttachments = (st) => {
+    if (attachSnapshot.size === 0) return st;
+    const patch = (field) => (field || []).map(c => {
+      const snap = attachSnapshot.get(c.instanceId);
+      return (snap && !c.attachedTo) ? { ...c, ...snap } : c;
+    });
+    const out = { ...st };
+    seatsOf(st).forEach(seat => { out[zoneKey(seat, 'Battlefield')] = patch(st[zoneKey(seat, 'Battlefield')]); });
+    return out;
+  };
+  batch.casualties.forEach(({ card: dead, seat }) => {
+    // 0.6.6 L2 — through the one departure funnel: a combat casualty left the
+    // battlefield as well as died, and both halves have the same six sites.
+    const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { tokensData, beforeBattlefieldState: batch.beforeBattlefieldState || batch.state });
+    next = res.state;
+    res.fired.forEach(n => ctx.onTrigger?.(`Death trigger: "${n}" resolves.`));
+  });
+
+  // 0.7.6 V2 — NOW the board settles: state-based actions (which subsume
+  // the aura/equipment sweep and loop to a fixed point) run once the
+  // casualties' triggers have seen the board they died on.
+  return runStateBasedActions(orderSimultaneousTriggers(next, batch.beforeBattlefieldState?.stack || batch.state.stack));
+};
+
+export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
+  if (state.combatDamageComplete || state.stack?.length || hasOpenRequest(state)) return state;
+  state = finishBlockDeclarations(state, ctx);
+  if (state.stack?.length || hasOpenRequest(state)) return state;
+  const continuation = state.pendingCombatDamage || null;
+  if(continuation){state={...state};for(const side of seatsOf(state))state[zoneKey(side,'ManaPool')]=emptyManaAtBoundary(state[zoneKey(side,'ManaPool')],turnOrdinal(state));}
+  // Damage persists until cleanup, including damage dealt before combat and
+  // changes made in the priority window between the two damage steps.
+  const priorMarked = allOf(state, 'Battlefield').filter(c => c.damageMarked > 0)
+    .map(c => ({ instanceId: c.instanceId, total: c.damageMarked, deathtouch: !!c.damageDeathtouch }));
+  const res = resolveCombatDamage(state, { ...options, ...continuation, priorMarked, separateSteps: true, preserveCombat: true });
+  const batch = res.steps[0];
+  const marks = new Map();
+  for (const pair of batch.pairs) for (const mark of pair.combat.marked || []) {
+    const old = marks.get(mark.instanceId);
+    if (!old || mark.total > old.total) marks.set(mark.instanceId, mark);
+  }
+  const markedState = { ...batch.state };
+  for (const seat of seatsOf(markedState)) markedState[zoneKey(seat, 'Battlefield')] =
+    (markedState[zoneKey(seat, 'Battlefield')] || []).map(c => {
+      const mark = marks.get(c.instanceId);
+      return mark ? { ...c, damageMarked: mark.total, damageDeathtouch: mark.deathtouch } : c;
+    });
+  const next = applyCombatDamageBatch({ ...batch, state: markedState }, ctx);
+  return beginStepPriority({ ...next,
+    combatDamageComplete: !res.next,
+    pendingCombatDamage: res.next ? { ...res.next, damageOrder: options.damageOrder || continuation?.damageOrder || null } : null
+  });
+};
