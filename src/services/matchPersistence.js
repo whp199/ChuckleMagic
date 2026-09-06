@@ -14,6 +14,8 @@
 //
 // Never put the AI API key or anything from `aiConfig` in this payload.
 
+import {migrateClassLevels} from '../engine/classLevels';
+
 const STORAGE_KEY = 'chucklemagic_save_v1';
 
 const currentVersion = () => (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'unknown');
@@ -60,7 +62,7 @@ export const loadMatch = async () => {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    return parsed?.gameState || null;
+    return migrateClassLevels(parsed?.gameState || null);
   } catch {
     return null; // a corrupt save is the same as no save, not a crash
   }

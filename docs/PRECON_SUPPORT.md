@@ -472,6 +472,16 @@ contains 353 unique cards and does not depend on a private deck or live API.
   entering together after any clone choices. Commanders stay available during
   resolution. The command-zone sweep now covers all AI seats and waits for
   pending choices, following the [official Forgotten Realms release notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09).
+- Warlock Class remembers creature deaths throughout the turn, puts its
+  end-step abilities on the stack separately, and lets the human choose their
+  resolution order. Its level-two trigger offers exactly one of the top three
+  cards for the hand and puts the rest in the graveyard without drawing or
+  milling. Level three reads each opponent's actual life lost, unaffected by
+  life gain. Choices and turn history survive save/reload and seat transposition.
+  Class levels are separate from counters, migrate from older saves, reset on
+  re-entry, and have a visible battlefield badge. Barbarian Class's paid third
+  level now grants its controller's creatures haste. A stacked trigger resolves
+  only its recorded ability, even when its source has another matching trigger.
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -489,10 +499,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 145 completed browser scenarios, including extort, regeneration,
+There are 149 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,129
+The latest completed full suite passed 6,171
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -519,10 +529,12 @@ The extract-darkness driver verifies choosing both an existing creature and
 a newly milled creature from another player's graveyard after all players mill.
 The danse-macabre driver covers low/high results, optional zero returns, and
 a sacrificed opposing commander through the real human choice controls.
+The warlock-class driver covers paid levels, the mandatory card choice,
+both end-step orders, persisted levels, and Barbarian Class's haste in combat.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-61 seconds, with zero stalls and zero validator refusals.
-The current audit reports 37 cards with classified gaps: Planar Portal
-129/141 ability rows, Draconic Rage 148/156, Lorehold Legacies 150/150,
+104 seconds, with zero stalls and zero validator refusals on the 0.11.0 checkpoint.
+The current audit reports 36 cards with classified gaps: Planar Portal
+131/141 ability rows, Draconic Rage 148/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 133/155, and Forces of the Imperium 143/160.
 
 ## Remaining work

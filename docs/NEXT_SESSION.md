@@ -14,7 +14,16 @@ lint with no errors and two standing warnings, and a clean production build.
 A full four-seat practice pod passed in 104 seconds with no stalls or validator
 refusals. See [PROJECT_STATE.md](PROJECT_STATE.md) for the measured corpus totals.
 
-The remaining classifier reports **37 cards with gaps**. Lorehold Legacies has
+Since the release, Warlock Class and the shared Class level model have been
+completed: 42 new behavior tests and four human browser scenarios. Levels are
+designations, migrate from old saves, reset on re-entry, and display on cards.
+Warlock has separate, orderable end-step triggers and a mandatory top-three
+card choice. Barbarian Class's third level grants haste. Trigger resolution
+uses the recorded ability instead of re-running every matching source ability.
+Current validation: 6,171 passing tests plus one expected failure, 149 browser
+scenarios, no lint errors, and a clean production build.
+
+The remaining classifier reports **36 cards with gaps**. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
 The next implementation work includes linked exile/casting permissions,
 alternate and additional casting costs, targeted multi-part effects, and

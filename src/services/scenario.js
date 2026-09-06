@@ -142,6 +142,7 @@ const namesIn = (spec, sides) => {
  */
 import { bestowCard } from '../engine/bestow';
 import { imprintKey } from '../engine/imprint';
+import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 
 const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
@@ -164,6 +165,9 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.blocking) card.blocking = mods.blocking;
   if (Number(mods.damageMarked) > 0) card.damageMarked = Number(mods.damageMarked);
   if (mods.damageDeathtouch) card.damageDeathtouch = true;
+  if(isClass(card))Object.assign(card,migrateClassCard({...card,
+    ...(mods.classLevel!==undefined?{classLevel:mods.classLevel}:{})}));
+  if(isClass(card))card.classLevel=classLevelOf(card);
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
@@ -321,6 +325,7 @@ export const loadScenario = async (spec) => {
     // the same shape as a played one.
     commanderDamage: {},
     lifeLostThisTurn: {},
+    ...(spec.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     damageToPlayersThisTurn: {},
     spellsCastThisTurn: {},
     gameOver: null,
@@ -364,7 +369,7 @@ export const loadScenario = async (spec) => {
     state[zoneKey(side, 'MulliganCount')] = spec.mulligans ? (s.mulliganCount || 0) : 0;
     state[zoneKey(side, 'MulliganState')] = spec.mulligans ? (s.mulliganState || 'deciding') : 'kept';
     state.commanderDamage[side] = {};
-    state.lifeLostThisTurn[side] = 0;
+    state.lifeLostThisTurn[side] = spec.lifeLostThisTurn?.[side] || 0;
     state.damageToPlayersThisTurn[side] = 0;
     state.spellsCastThisTurn[side] = { all: 0, noncreature: 0 };
   });
@@ -628,6 +633,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     }
     if (card.tapped) mods.tapped = true;
     if (card.counters) mods.counters = card.counters;
+    if(isClass(card))mods.classLevel=classLevelOf(card);
     if (card.attacking) mods.attacking = isSeatId(card.attackingPlayer) ? card.attackingPlayer : true;
     if (card.summoningSickness) mods.summoningSickness = true;
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
@@ -683,6 +689,8 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     note,
     turn: state.turnNumber,
     phase: state.currentPhase,
+    ...(state.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
+    ...(Object.values(state.lifeLostThisTurn||{}).some(n=>n>0)?{lifeLostThisTurn:{...state.lifeLostThisTurn}}:{}),
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
     ...(state.pendingUntapTriggers?.length ? {pendingUntapTriggers:state.pendingUntapTriggers} : {}),
     ...(state.emblems?.length ? {emblems:state.emblems.map(e=>({...e}))} : {}),

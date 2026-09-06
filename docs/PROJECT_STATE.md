@@ -2,6 +2,13 @@
 
 **As of 2026-09-06 · version 0.11.0 "Commander Workshop"**
 
+Post-release Class work: Warlock Class's three levels, persisted Class
+designations and badges, ordered end-step triggers, and Barbarian Class's haste
+have 42 new behavior tests and four browser checks. Current totals are 6,171
+passing tests plus one expected failure and 149 completed browser scenarios;
+the precon audit has 36 cards with gaps (Planar Portal 131/141). The health
+table below records the published 0.11.0 checkpoint.
+
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
 as MTG Arena, but 1v1 Commander against an AI"* — actually lies. Everything below
@@ -4841,4 +4848,3 @@ console buffer is also retained per tab across navigations, so stale errors
 from a previous edit will still be sitting there.
 
 ---
-

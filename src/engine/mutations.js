@@ -3,6 +3,7 @@ import {collectUntapTriggers} from './untap';
 import {addControlEffect,withPostControlGrants} from './linkedControl';
 import {stackPendingUntapTriggers} from './events';
 import {rememberCopiedStackItem} from './stackCopies';
+import {classLevelOf,isClass,migrateClassLevels} from './classLevels';
 // Pure mutation engine: the ONE place game state changes in response to
 // resolved effects — scripted registry entries, trigger registry emissions,
 // and validated LLM-enactor output all funnel through applyMutations.
@@ -499,8 +500,9 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'graveyardObjectId', 'zoneChoiceMade'
+    'wasCast', 'goads', 'permanentKeywords', 'graveyardObjectId', 'zoneChoiceMade', 'classLevel'
   ].forEach(f => { delete clean[f]; });
+  if(isClass(clean))clean.classLevel=1;
   return clean;
 };
 
@@ -1245,6 +1247,7 @@ export const enterBattlefieldBatch = (state, cards, controller, ctx = {}, overri
 export { distinctCardTypes } from './cardTypes';
 
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
+  state=migrateClassLevels(state);
   const { tokensData = {}, resolvingCard = null } = ctx;
   let updated = updateCityBlessing({ ...state },resolvingCard,controller);
   const logs = [...updated.logHistory];
@@ -3109,17 +3112,22 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // has to be monotonic, because a level is never lost and an out-of-order
         // mutation must not walk one backwards.
         case 'LEVEL_UP': {
+          const leveled=[];
           battlefieldKeys(updated).forEach(key => {
             updated[key] = (updated[key] || []).map(c => {
               if (c.instanceId !== mut.cardId) return c;
-              const counters = { ...normalizeCounters(c) };
-              const now = Math.max(counters.level || 1, mut.to || 1);
-              if (now === (counters.level || 1)) return c;
-              counters.level = now;
+              if('sourceEnteredAt' in mut&&(c.enteredAt??null)!==mut.sourceEnteredAt)return c;
+              const now = Math.max(classLevelOf(c), mut.to || 1);
+              if (now === classLevelOf(c)) return c;
               logs.push(`"${c.name}" is now level ${now}.`);
-              return { ...c, counters };
+              const card={...c,classLevel:now};leveled.push({card,controller:parseZoneKey(key).seat});return card;
             });
           });
+          for(const entry of leveled){
+            updated=emitEvent({...updated,logHistory:logs.splice(0,logs.length)},
+              {type:'classLevel',controller:entry.controller,subject:entry.card,payload:{level:entry.card.classLevel}},ctx).state;
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          }
           break;
         }
 

@@ -3,6 +3,7 @@ import { RotateCw, RefreshCw, Plus, Minus, Trash2, Play, Shield, CornerUpLeft, S
 import { normalizeCounters, counterTypeMeta } from '../services/rules';
 import { activatableAbilities, orphanedManaAbilities, handActivatableAbilities, describeCost } from '../engine/abilities';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
+import {classLevelOf,isClass} from '../engine/classLevels';
 
 export default function CardWidget({ 
   card, 
@@ -198,6 +199,14 @@ export default function CardWidget({
             letterSpacing: '0.1em', fontFamily: 'Outfit', pointerEvents: 'none', zIndex: 5
           }}>
             Token
+          </div>
+        )}
+
+        {isClass(card) && zone === 'battlefield' && (
+          <div data-class-level={classLevelOf(card)} title={`Class level ${classLevelOf(card)}`}
+            style={{position:'absolute',bottom:'4px',right:'4px',background:'#0f172a',
+              color:'#f8fafc',border:'1px solid #cbd5e1',borderRadius:'5px',padding:'2px 5px',fontWeight:800,fontSize:'0.64rem'}}>
+            Level {classLevelOf(card)}
           </div>
         )}
 

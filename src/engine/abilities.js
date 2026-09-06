@@ -27,6 +27,7 @@ import {imprintCharacteristics} from './imprint';
 import {printedCommanderPermission} from './commanderPermission';
 import {equippedAbilityCopyCost} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
+import {classLevelOf} from './classLevels';
 import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
@@ -4419,6 +4420,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const lookChoose=wholeText.match(/^look at the top (one|two|three|four|five|\d+) cards? of your library\. Put one of them into your hand and the rest into your graveyard\.?$/i);
+  if(lookChoose)return [{kind:'lookChooseGraveyard',amount:toCount(lookChoose[1]),raw:wholeText}];
   const millReanimate=wholeText.match(/^each player mills (one|two|three|four|five|\d+) cards?\. Then you put a creature card from a graveyard onto the battlefield under your control\.?$/i);
   if(millReanimate)return [{kind:'millThenReanimate',amount:toCount(millReanimate[1]),raw:wholeText}];
   const rummageUpTo=wholeText.match(/^discard up to (one|two|three|\d+) cards?, then draw that many cards\.?$/i);
@@ -5111,7 +5114,8 @@ const classifyClause = (clause, card, index) => {
     // it are not refused over a rider engine/abilityTriggers.js enforces.
     const landComparison = effectText.match(/^if that player controls more lands than you,\s*(.+)$/i);
     const monarchCondition = effectText.match(/^if you'?re the monarch,\s*(.+)$/i);
-    let triggeredEffects = parseEffectAtoms(landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : effectText);
+    const creatureDeath=effectText.match(/^if a creature died this turn,\s*(.+)$/i);
+    let triggeredEffects = parseEffectAtoms(landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : effectText);
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
@@ -5135,6 +5139,7 @@ const classifyClause = (clause, card, index) => {
         ? { combatDeathRoles: true } : {}),
       ...(landComparison ? { interveningIf: { kind: 'subjectHasMoreLands' } } : {}),
       ...(monarchCondition ? { interveningIf: { kind: 'isMonarch' } } : {}),
+      ...(creatureDeath ? {interveningIf:{kind:'creatureDiedThisTurn'}} : {}),
       ...(conditionalWin ? {interveningIf:{kind:'boardCondition',condition:triggeredEffects[0].condition}} : {}),
       ...(imprintCharacteristics(card) && triggeredEffects.length===1 && triggeredEffects[0].kind==='exileTarget' &&
         triggeredEffects[0].target==='nontoken creature' ? {imprintCharacteristics:true} : {}),
@@ -5781,7 +5786,7 @@ export const stageReachable = (ability) => {
 export const canLevelUp = (card, ability) => {
   const step = (ability?.effects || []).find(e => e.kind === 'levelUp');
   if (!step) return true;
-  const current = normalizeCounters(card).level || 1;
+  const current = classLevelOf(card);
   return current === step.to - 1;
 };
 
@@ -5789,7 +5794,7 @@ export const abilityIsLive = (card, ability) => {
   const stage = ability?.stage;
   if (!stage) return true;
   const counters = normalizeCounters(card);
-  if (stage.kind === 'level') return (counters.level || 1) >= stage.n;
+  if (stage.kind === 'level') return classLevelOf(card) >= stage.n;
   if (stage.kind === 'chapter') return (counters.lore || 0) === stage.n;
   if (stage.kind === 'mode') {
     return String(card?.chosenMode || '').toLowerCase() === String(stage.name || '').toLowerCase();
@@ -6107,6 +6112,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null) 
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'lookChooseGraveyard',
   'sacrificeRollReanimate',
   'millThenReanimate',
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
@@ -6310,6 +6316,7 @@ export const compiledSpellEffects = (card) => {
   if (handResolutionCastShape(abilities)) return abilities;
   if (soleCreatureTypePump(abilities)) return abilities;
   if (soleMillReanimate(abilities)) return abilities;
+  if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='lookChooseGraveyard')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (soleKindredSummons(abilities)) return abilities;
   if (soleOpponentNonlandCast(abilities)) return abilities;
@@ -7565,7 +7572,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -9683,11 +9690,9 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
-      // 0.6.5 K3 — the level band is a COUNTER, deliberately: saves, the counter
-      // UI and the CR 614 replacement layer all work on counters already, so a
-      // Class's level needs no plumbing of its own.
+      // A Class level is a designation, separate from counters and copying.
       case 'levelUp':
-        out.push({ type: 'LEVEL_UP', cardId: sourceCard?.instanceId, to: e.to });
+        out.push({ type: 'LEVEL_UP', cardId: sourceCard?.instanceId, to: e.to, sourceEnteredAt:sourceCard?.enteredAt??null });
         break;
       case 'scry':
       case 'surveil':

@@ -11424,7 +11424,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       <CardPreview card={hoveredCard} />
 
       {gameState.pendingResolutionChoice && <ResolutionChoiceModal
-        key={[gameState.pendingResolutionChoice.payload.item.instanceId,gameState.pendingResolutionChoice.payload.stage,
+        key={[gameState.pendingResolutionChoice.payload.item?.instanceId||gameState.pendingResolutionChoice.resumeKey,gameState.pendingResolutionChoice.payload.stage,
           gameState.pendingResolutionChoice.who,gameState.pendingResolutionChoice.payload.index,gameState.pendingResolutionChoice.payload.cloneCardId].join(':')}
         request={gameState.pendingResolutionChoice}
         onAnswer={answer=>setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})))} />}

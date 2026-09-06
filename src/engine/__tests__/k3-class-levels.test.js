@@ -26,7 +26,7 @@ const BARBARIAN = '(Gain the next level as a sorcery to add its ability.)\nIf yo
 const klass = (level) => ({
   instanceId: 'k3_class', owner: 'player', name: 'Barbarian Class',
   typeLine: 'Enchantment — Class', rulesText: BARBARIAN, manaCost: '{R}', cmc: 1,
-  counters: level ? { level } : 0
+  classLevel: level || 1, counters: 0
 });
 
 const baseState = (bf) => ({
@@ -52,7 +52,7 @@ describe('K3 — the level-up compiles', () => {
 
   it('it emits a LEVEL_UP mutation', () => {
     const muts = toMutations(levelStep(klass(), 2), { controller: 'player', sourceCard: klass(), state: baseState([]) });
-    expect(muts).toEqual([{ type: 'LEVEL_UP', cardId: 'k3_class', to: 2 }]);
+    expect(muts).toEqual([{ type: 'LEVEL_UP', cardId: 'k3_class', to: 2, sourceEnteredAt:null }]);
   });
 });
 
@@ -83,14 +83,14 @@ describe('K3 — the mutation, and what arrives with the level', () => {
 
   it('raises the level and says so', () => {
     const next = levelTo(klass(), 2);
-    expect(next.playerBattlefield[0].counters.level).toBe(2);
+    expect(next.playerBattlefield[0].classLevel).toBe(2);
     expect(next.logHistory.join('\n')).toMatch(/is now level 2/);
   });
 
   it('never walks a level BACKWARDS', () => {
     // A level is never lost. An out-of-order mutation must not undo one.
     const next = levelTo(klass(3), 2);
-    expect(next.playerBattlefield[0].counters.level).toBe(3);
+    expect(next.playerBattlefield[0].classLevel).toBe(3);
   });
 
   it('the level-3 trigger arrives exactly when the level does', () => {

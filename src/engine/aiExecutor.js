@@ -708,7 +708,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
       if (!source) break;
       const abilities = manuallyActivatedAbilities(source, found.zone);
       const ability = abilities.find(a => a.id === action.abilityId) ||
-        (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) ? abilities[0] : null);
+        (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
+          (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')) ? abilities[0] : null);
       if (!ability) break;
       const seqSpecs=sequencedTargetSpecs(ability);
       if(seqSpecs && (!Array.isArray(action.targetCardIds) || action.targetCardIds.length!==seqSpecs.length ||

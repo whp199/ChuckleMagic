@@ -1,5 +1,5 @@
 import { payManaPool } from './manaPool';
-import { announceZoneTargets } from './zoneTargets';
+import {orderLifeLossTriggers} from './triggerOrder';
 // Unified trigger event bus (0.2.1 P1). Every game event runs the same
 // three-tier ladder that the five original bespoke pipelines converged on:
 //
@@ -1154,6 +1154,12 @@ export const EVENT_CATALOG = {
     fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} became untapped.`
   },
+  classLevel: {
+    mode:'subject',forceStack:true,patterns:[/\bbecomes level \d+\b/i],
+    idSuffix:'_level_trigger',stackName:card=>`${card.name} Level Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} reached its new Class level.`
+  },
   combatDamageToPlayer: {
     // 0.7.1 Q7 — 'observed', not 'subject'. See observesCombatDamage.
     // PAYLOAD: `{ damage, defender? }`. `defender` (the four-seat series, step
@@ -1516,6 +1522,7 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
 };
 
 export const emitEvent = (state, event, ctx = {}) => {
+  if(event.type==='dies'&&!leftGameEvent(event)&&/\bcreature\b/i.test(event.subject?.lastKnownTypeLine||event.subject?.typeLine||''))state={...state,creatureDiedThisTurn:true};
   const inherent = monarchTriggerFor(state, event);
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
   const draws = upkeepDrawTriggersFor(rebound.state, event, generateInstanceId);
@@ -1524,14 +1531,14 @@ export const emitEvent = (state, event, ctx = {}) => {
   const result = insertMonarchTrigger(state, emitCardEvent(emblems.state, event, ctx), inherent);
   const extra = [...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
-  if (!extra.length) return {...result,state:announceZoneTargets(result.state)};
+  if (!extra.length) return {...result,state:orderLifeLossTriggers(result.state,event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
   const prior = (result.state.stack || []).filter(i => existing.has(i.instanceId));
   const order = apnapOrder(result.state);
   const fresh = [...(result.state.stack || []).filter(i => !existing.has(i.instanceId)), ...extra]
     .sort((a, b) => order.indexOf(a.controller) - order.indexOf(b.controller));
   return { ...result, stacked: [...result.stacked, ...extra.map(i => i.card.name)],
-    state: announceZoneTargets(afterStackPush({ ...result.state, stack: [...prior, ...fresh] })) };
+    state: orderLifeLossTriggers(afterStackPush({ ...result.state, stack: [...prior, ...fresh] }),event,state.stack) };
 };
 
 // Triggers from one simultaneous event form one APNAP group, even when the
@@ -1589,6 +1596,9 @@ const emitCardEvent = (state, event, ctx = {}) => {
     if (!card) return { state, fired, stacked };
     if (silenced(card)) return { state: updated, fired, stacked };
     if (departed(controller)) return { state: updated, fired, stacked };
+    // A printed level-2 trigger is not a fallback trigger for reaching 3.
+    if(event.type==='classLevel'&&!matchTriggeredAbilities(card,event.type,{controller,
+      subjectController:controller,subject:card,state:updated,...event.payload}).length)return {state:updated,fired,stacked};
 
     if (hasRegisteredTrigger(event.type, card)) {
       const mutations = fireTriggers(event.type, {

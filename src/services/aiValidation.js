@@ -520,7 +520,8 @@ export const validateAiAction = (state, action) => {
       if (!ability) {
         // Unambiguous cards are forgiving; ambiguous ones are not, because
         // guessing would let a bad id pick the wrong ability.
-        if (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId)) {
+        if (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
+            (!action.abilityId || !/\bClass\b/i.test(found.card.typeLine||''))) {
           ability = abilities[0];
         } else {
           return {
