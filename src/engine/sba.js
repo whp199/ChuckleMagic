@@ -24,6 +24,7 @@
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
+import { updateCityBlessing } from './ascend';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
@@ -458,6 +459,7 @@ export const runStateBasedActions = (state) => {
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.
   for (let i = 0; i < 8; i++) {
+    updated = updateCityBlessing(updated);
     const pass = sbaPass(updated);
     updated = pass.state;
     // 0.3.2 T3: control granted by a permanent ends when that permanent leaves

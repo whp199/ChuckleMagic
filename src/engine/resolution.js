@@ -1,7 +1,10 @@
+import { soleRevealPiles } from './abilities';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
 import { resolveCreatureDig } from './creatureDig';
+import { resolveRevealPiles } from './revealPiles';
+import { resolveOpponentImpulseChoice } from './impulseChoice';
 import { resolveTectonicGiant } from './tectonicGiant';
 import { resolveWard } from './ward';
 import { resolveDelayedDraw } from './delayedDraw';
@@ -1788,6 +1791,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const next = beginExiledResolutionCast(state, item, candidate ? [candidate] : []);
     return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
+  const pileSpell=soleRevealPiles(compiledSpellEffects(card));
+  if (pileSpell) return resolveRevealPiles(state,item,pileSpell.amount,ctx);
   if (soleSacrificeGain(compiledSpellEffects(card))) {
     if (!legalPlayerTargets(state).includes(item.targetCardId)) return { handled: false };
     return { handled: true, state: resolveSacrificeGain(state, item, ctx) };
@@ -4884,6 +4889,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if (ok) live.push(i);
           else droppedTexts.push(modal.modes[i]?.text || `mode ${i + 1}`);
         });
+        const decision = resolveOpponentImpulseChoice(state,item,modal,live,targetsByMode,ctx);
+        if (decision.handled) return decision;
         const mutations = modalMutations(modal, live,
           { controller, sourceCard: card, state }, targetsByMode);
         const popped = popStack(state);

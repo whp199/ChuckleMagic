@@ -1,3 +1,4 @@
+import { playableExiledLands } from './abilities';
 import { modalSelectionLegal } from './modalTargets';
 import { payManaPool } from './manaPool';
 import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
@@ -41,7 +42,7 @@ import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '.
 import {
   getStats, parseManaCost, formatManaCost, solveManaPayment,
   getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
-  getManaProduction
+  getManaProduction, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
@@ -240,7 +241,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
       if (card) {
         const modeSpecs = modalTargetSpecs(card);
-        if (action.chosenModes || modeSpecs?.some(spec => spec?.zone === 'graveyard' || spec?.counterFilter)) {
+        if (action.chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) {
           if (!modalSelectionLegal(updated, card, 'ai', action.chosenModes, action.targetCardIds || [])) {
             logs.push(`[Validator] Blocked "${card.name}": choose legal modes and targets before payment.`); break;
           }
@@ -590,7 +591,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
         canPlayLandsFromTop(updated.aiBattlefield) && libraryTop?.instanceId === cardId &&
         /\bland\b/i.test(String(libraryTop.typeLine || ''))
         ? libraryTop : null;
-      const land = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard || fromTop;
+      const fromExile = playableExiledLands(updated,'ai').find(c=>c.instanceId===cardId);
+      if (fromExile && !canActivateSorcerySpeed(updated,'ai').ok) break;
+      const land = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard || fromTop || fromExile;
       if (land) {
         // 0.7.20 ZD — plus this turn's one-shot allowance, the same sum the player's gate reads.
         const maxLands = 1 + getExtraLandAllowance(updated.aiBattlefield) + (updated.extraLandDrops?.ai || 0);
@@ -603,12 +606,15 @@ export const applyAiAction = (state, action, ctx = {}) => {
           updated.aiHand = updated.aiHand.filter(c => c.instanceId !== cardId);
           if (fromGraveyard) updated.aiGraveyard = (updated.aiGraveyard || []).filter(c => c.instanceId !== cardId);
           if (fromTop) updated.aiLibrary = (updated.aiLibrary || []).filter(c => c.instanceId !== cardId);
+          if (fromExile) for (const side of seatsOf(updated)) updated[zoneKey(side,'Exile')] = (updated[zoneKey(side,'Exile')] || []).filter(c=>c.instanceId!==cardId);
           // Route through the engine's single battlefield-entry path so AI
           // special lands run their auto-behavior (shock auto-pay, scry/
           // surveil, karoo bounce, tapped) + landfall/ETB. Splice logs in
           // and back out so nothing is lost when logHistory is reassigned.
           const currentLogs = logs.splice(0, logs.length);
-          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, { ...land }, 'ai', { tokensData });
+          const entering={...land}; delete entering.castPermission;
+          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, entering, 'ai', { tokensData });
+          if (fromExile) updated = emitEvent(updated,{type:'playFromExile',controller:'ai',subject:land},{tokensData}).state;
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           updated.landsPlayedThisTurn = (updated.landsPlayedThisTurn || 0) + 1;

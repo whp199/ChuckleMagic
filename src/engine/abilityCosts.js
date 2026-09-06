@@ -1,3 +1,4 @@
+import { hasCityBlessing } from './ascend';
 // Activated-ability cost checking and payment (0.3.0 R2).
 //
 // Pure counterpart to the abilities.js compiler: given an ability's parsed
@@ -318,6 +319,8 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
  */
 export const activationConditionHolds = (condition, state, side) => {
   if (!condition) return { ok: true, reason: null };
+  if (condition.kind === 'cityBlessing') return hasCityBlessing(state,side) ? {ok:true,reason:null}
+    : {ok:false,reason:"Activate only if you have the city's blessing."};
   if (condition.kind === 'graveyardCardTypes') {
     const grave = state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || [];
     const types = distinctCardTypes(grave.map(c => c.typeLine));
@@ -332,6 +335,7 @@ export const activationConditionHolds = (condition, state, side) => {
 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
+  if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
   if (state.pendingResolutionCast && ability.kind === 'activated') {
     return { ok: false, reason: 'Finish resolving the current spell or ability before activating this ability.' };
   }

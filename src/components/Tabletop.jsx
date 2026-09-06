@@ -1,3 +1,5 @@
+import ResolutionChoiceModal from './ResolutionChoiceModal';
+import { answerResolutionChoice } from '../engine/resolutionChoices';
 import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards } from '../engine/openingHand';
 import { modalSelectionLegal } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
@@ -2204,7 +2206,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }, delayFor('autoAnswer', transitionInvolvesHuman(gameState)));
     return () => clearTimeout(timer);
-  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, damageOrderPrompt, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, gameState?.pendingResolutionChoice, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, damageOrderPrompt, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Event taunts (0.2.2 Q6): watch for big moments — a board wipe (total
   // creature count drops sharply), the AI commander entering, or the
@@ -2920,7 +2922,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const collected = [...m.collected, { mode: modeIndex, targetId: targetCard.instanceId }];
     if (collected.length < m.queue.length) {
       const nextSpec = m.specs[m.queue[collected.length]];
-      if (nextSpec.zone === 'graveyard' || (nextSpec.zone === 'stack' && nextSpec.counterFilter)) {
+      if (['graveyard','players','damageTargets'].includes(nextSpec.zone) || (nextSpec.zone === 'stack' && nextSpec.counterFilter)) {
         setTargeting(null); setZoneTargetChoice({card:t.card,spec:nextSpec,modalSession:{...t,modal:{...m,collected}}}); return;
       }
       setTargeting({ ...t, modal: { ...m, collected } });
@@ -4718,7 +4720,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       executeCastSpell({ ...pending.card, chosenModes, modeTargets: [] }, pending.isKicked);
       return;
     }
-    if (specs[queue[0]].zone === 'graveyard' || (specs[queue[0]].zone === 'stack' && specs[queue[0]].counterFilter)) {
+    if (['graveyard','players','damageTargets'].includes(specs[queue[0]].zone) || (specs[queue[0]].zone === 'stack' && specs[queue[0]].counterFilter)) {
       setZoneTargetChoice({card:pending.card,spec:specs[queue[0]],modalSession:{card:pending.card,isKicked:pending.isKicked,
         modal:{chosenModes,queue,specs,collected:[]}}}); return;
     }
@@ -5329,8 +5331,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // impulse-exiled land is played from EXILE. instanceIds are unique, so
       // filtering both piles removes it from wherever it actually is rather
       // than assuming the hand.
-      const fromExile = [...(prev.playerExile || []), ...(prev.aiExile || [])]
+      const fromExile = seatsOf(prev).flatMap(side=>prev[zoneKey(side,'Exile')] || [])
         .some(c => c.instanceId === card.instanceId);
+      if (fromExile && !sandboxMode && (!card.castPermission?.includeLands || !castableFromExile(card,prev,'player') ||
+        !canActivateSorcerySpeed(prev,'player').ok)) return prev;
       // 0.7.22 ZM — a land played from the GRAVEYARD leaves it, and only while
       // a permanent grants that (re-read here, at removal, the 0.7.2 R1 rule).
       const fromGraveyard = (prev.playerGraveyard || []).some(c => c.instanceId === card.instanceId);
@@ -5353,7 +5357,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         ...prev,
         playerHand: prev.playerHand.filter(c => c.instanceId !== card.instanceId),
         playerExile: (prev.playerExile || []).filter(c => c.instanceId !== card.instanceId),
-        aiExile: (prev.aiExile || []).filter(c => c.instanceId !== card.instanceId),
+        ...Object.fromEntries(seatsOf(prev).map(side=>[zoneKey(side,'Exile'),(prev[zoneKey(side,'Exile')] || []).filter(c=>c.instanceId!==card.instanceId)])),
         playerGraveyard: (prev.playerGraveyard || []).filter(c => c.instanceId !== card.instanceId),
         playerLibrary: fromTop ? (prev.playerLibrary || []).filter(c => c.instanceId !== card.instanceId) : prev.playerLibrary,
         landsPlayedThisTurn: activePlayer === 'player' ? nextPlayed : (prev.landsPlayedThisTurn || 0),
@@ -5513,7 +5517,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(prev,zoneSpec,'player',stackItem.targetCardId)) return prev;
       const modeSpecs = modalTargetSpecs(card);
-      if ((chosenModes || modeSpecs?.some(spec => spec?.zone === 'graveyard' || spec?.counterFilter)) &&
+      if ((chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) &&
           !modalSelectionLegal(prev, card, 'player', chosenModes, (modeTargets || []).map(t => t.targetId))) return prev;
       if (card.bestowed) {
         const host = findPermanent(prev, stackItem.targetCardId), statics = computeStatics(prev);
@@ -9024,7 +9028,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ? seatsOf(gameState).map(seat => {
       const v = seatViewOf(seat);
       return {
-        id: seat, monarch: gameState.monarch === seat,
+        id: seat, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat],
         label: v.isMine ? (playerPersona ? `${playerPersona.short} · your seat` : 'You') : v.short,
         color: v.accent, life: v.life, active: activePlayer === seat, hasPriority: v.hasPriority,
         eliminated: eliminatedViewOf(seat, v.eliminated), isMine: v.isMine,
@@ -9032,8 +9036,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       };
     })
     : [
-      { id: 'player', monarch: gameState.monarch === 'player', label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
-      { id: 'ai', monarch: gameState.monarch === 'ai', label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
+      { id: 'player', monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
+      { id: 'ai', monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
     ];
   const commanderMatrix = podSized
     ? {
@@ -9110,6 +9114,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
   };
   const answerFor = (s) => {
+    if (s.pendingResolutionChoice) {
+      const req=s.pendingResolutionChoice;
+      const answer=req.kind==='cards' ? req.cards.slice(0,Math.ceil(req.cards.length/2)).map(c=>c.instanceId) : 0;
+      setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})));
+      return 'resolutionChoice';
+    }
     const best = (pool, n) => rankForAi(pool || []).slice(0, Math.max(0, n)).map(c => c.instanceId);
     const worst = (pool, n) => (n > 0 ? rankForAi(pool || []).slice(-n) : []).map(c => c.instanceId);
     if (castCostChoice) {
@@ -9294,6 +9304,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const api = {
       // — playing from hand, or a ghost castable from another zone —
       cast: (name) => handlePlayerCastSpell(findPlayable(name)),
+      resolutionChoice: answer => setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData}))),
       playLand: (name) => handlePlayerPlayLand(findPlayable(name)),
       // 0.7.3 S8 — the drag-to-arrange write, by NAME, through the same
       // handler the pointer drop calls. beforeName null moves to the end.
@@ -9543,6 +9554,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Which prompt is currently blocking, if any — the harness's version of
       // "look at the screen".
       prompt: () => {
+        if(live()?.pendingResolutionChoice)return {...live().pendingResolutionChoice,kind:'resolutionChoice',choiceKind:live().pendingResolutionChoice.kind};
         if (evokeChoice) return { kind: evokeChoice.keyword === 'bestow' ? 'bestowChoice' : 'evokeChoice', source: evokeChoice.card.name };
         if (castCostChoice) return { kind: 'castCost', mode: castCostChoice.mode, candidates: (castCostChoice.candidates || []).map(c => c.name) };
         if(zoneTargetPrompt())return {kind:'zoneTarget',card:zoneTargetPrompt().card.name,candidates:zoneTargetPrompt().candidates.map(c=>c.name)};
@@ -11365,6 +11377,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           here at the top level so it sits ABOVE the zone browser and the
           search modal, which is the case the sidebar version could not serve. */}
       <CardPreview card={hoveredCard} />
+
+      {gameState.pendingResolutionChoice && <ResolutionChoiceModal
+        key={gameState.pendingResolutionChoice.payload.item.instanceId+gameState.pendingResolutionChoice.payload.stage}
+        request={gameState.pendingResolutionChoice}
+        onAnswer={answer=>setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})))} />}
 
       {/* Damage assignment order (0.4.3 Z2 / CR 510.1c). Mounted only when one
           of the player's attackers is blocked by more than one creature. */}

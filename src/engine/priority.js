@@ -106,7 +106,7 @@ export const afterResolution = (state) => {
  * *between* priority rounds.
  */
 export const passPriority = (state) => {
-  if (state?.mulliganPhase || state?.pendingZoneTarget || state?.pendingManaAllocation) return {state,action:PASS_RESULT.NONE};
+  if (state?.mulliganPhase || state?.pendingResolutionChoice || state?.pendingZoneTarget || state?.pendingManaAllocation) return {state,action:PASS_RESULT.NONE};
   const holder = state?.priorityPlayer;
   if (!holder) return { state, action: PASS_RESULT.NONE };
 

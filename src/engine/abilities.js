@@ -2169,6 +2169,10 @@ const EFFECT_TEMPLATES = [
     // surface already asks — Tabletop, the AI validator, priority's walk and
     // the practice AI. Rung-only, so a copy that leaks past the fold refuses
     // the whole list rather than counting a restriction as done.
+    re: /^activate only if you have the city['’]s blessing$/i,
+    build: () => ({kind:'activationCondition',condition:{kind:'cityBlessing'}})
+  },
+  {
     re: new RegExp(`^activate only if there are ${COUNT_RE} or more card types among cards in your graveyard$`, 'i'),
     build: (m) => {
       const n = toCount(m[1]);
@@ -3326,7 +3330,14 @@ export const modalAbilityTargetSpecs = (ability) => {
   return modal ? modeTargetSpecs(modal) : null;
 };
 
+export const soleRevealPiles = abilities => abilities?.length===1 && abilities[0].effects?.length===1 && abilities[0].effects[0].kind==='revealPiles'
+  ? abilities[0].effects[0] : null;
+
+export const opponentImpulseChoice = mode => mode?.effects?.length === 1 && mode.effects[0].kind === 'impulseOpponentChoice'
+  ? mode.effects[0] : null;
+
 const modeTargetSpecs = (modal) => modal.modes.map(mode => {
+  if (opponentImpulseChoice(mode)) return {zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false};
   const player=playerBoardPumpSpec(mode);if(player)return player;
   const counter = counterTargetSpec(mode); if (counter) return counter;
   const atom = (mode.effects || []).find(e => TARGETING_KINDS[e.kind] && e.target);
@@ -3705,6 +3716,9 @@ export const castableFromExile = (card, state, controller) => {
  * means it can only ever fire for a card sitting in exile with the field set.
  * Returns the cost UNCHANGED for every card without it.
  */
+export const playableExiledLands = (state,controller) => seatsOf(state).flatMap(side => state[zoneKey(side,'Exile')] || [])
+  .filter(card => /\bland\b/i.test(card.typeLine || '') && card.castPermission?.includeLands && castableFromExile(card,state,controller));
+
 export const castCostUnderPermission = (card, state, controller, cost) => {
   if (!cost) return cost;
   if (!card?.castPermission?.anyColor) return cost;
@@ -4378,6 +4392,10 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const revealPiles = wholeText.match(/^reveal the top (one|two|three|four|five|six|\d+) cards? of your library\. An opponent separates those cards into two piles\. Put one pile into your hand and the other into your graveyard\.?$/i);
+  if (revealPiles) return [{kind:'revealPiles',amount:toCount(revealPiles[1]),raw:wholeText}];
+  const opponentImpulse = wholeText.match(/^exile the top (one|two|three|four|five|six|\d+) cards? of target opponent's library\. Choose one of them\. Until the end of your next turn, you may play that card, and you may spend mana as though it were mana of any color to cast it\.?$/i);
+  if (opponentImpulse) return [{kind:'impulseOpponentChoice',amount:toCount(opponentImpulse[1]),raw:wholeText}];
   if (/^look at the top card of your library\. If it's a creature card of the chosen type, you may reveal it and put it into your hand\.?$/i.test(wholeText))
     return [{ kind: 'lookTopChosenCreature', raw: wholeText }];
   if (/^you may reveal cards from the top of your library until you reveal a creature card that shares a creature type with it\. Put that card into your hand and the rest on the bottom of your library in a random order\.?$/i.test(wholeText))
@@ -4799,6 +4817,7 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if (/^ascend$/i.test(clause)) return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'ascend'};
   if (/instant|sorcery/i.test(card?.typeLine || '') && /^counter target spell, activated ability, or triggered ability\. Its controller loses life equal to the number of creatures you control\.?$/i.test(clause)) {
     return { ...base, kind: 'spell', costs: [], confidence: 'parsed', effects: [{ kind: 'counterSpell',
       filter: { any: true, allowAbilities: true }, filterText: 'spell, activated ability, or triggered ability', lifeLossCreatures: true }] };
@@ -5814,7 +5833,12 @@ const linkExilePermission = (abilities) => {
 const classifyModal = (clause, card, index) => {
   const modes = clause.modes.map(text => ({ text,
     effects: parseEffectAtoms(text.replace(/^[A-Za-z][A-Za-z'’ -]*\s+[—–]\s+/, '')) }));
-  const allReadable = modes.every(m => m.effects.every(e => e.kind !== 'unparsed'));
+  // This continuation resolves one spell mode; other modal decision shapes
+  // must not claim support until they can resume the remaining modes.
+  const decisionModes = modes.filter(m => m.effects.some(e => e.kind === 'impulseOpponentChoice'));
+  const allReadable = modes.every(m => m.effects.every(e => !['unparsed','revealPiles'].includes(e.kind))) &&
+    (!decisionModes.length || (!clause.condition && clause.choose === 1 && !clause.bothIfCommander &&
+      decisionModes.every(m => m.effects.length === 1)));
   const base = {
     id: `${card.instanceId || name(card)}#${index}`,
     source: card.instanceId ?? null,
@@ -6008,7 +6032,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null) 
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
-  'tectonicChoice',
+  'tectonicChoice', 'impulseOpponentChoice', 'revealPiles',
   'chooseTypePump',
   'castFromHandFree',
   'combatRollRestrictions',
@@ -6191,6 +6215,7 @@ export const compiledSpellEffects = (card) => {
   // E12b review — the SPELL escape takes only the spell-X member. The
   // damage member is a trigger's, and letting it through here would land
   // it on the generic spell rung, which emits nothing and reports success.
+  if (soleRevealPiles(abilities)) return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.

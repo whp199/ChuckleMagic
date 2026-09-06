@@ -1,0 +1,10 @@
+import CostChoiceModal from './CostChoiceModal';
+import ModalChoiceModal from './ModalChoiceModal';
+
+export default function ResolutionChoiceModal({request,onAnswer}) {
+  if (!request) return null;
+  if (request.kind==='cards') return <CostChoiceModal candidates={request.cards} sourceName={request.sourceCardName}
+    need={{atom:{kind:'choice'},count:request.max,min:request.min,prompt:request.prompt}} onConfirm={onAnswer} />;
+  return <ModalChoiceModal isOpen sourceCardName={request.sourceCardName} modes={request.labels}
+    choiceLabel={request.choiceLabel || 'option'} min={1} max={1} onComplete={({selectedIndices})=>onAnswer(selectedIndices[0])} />;
+}

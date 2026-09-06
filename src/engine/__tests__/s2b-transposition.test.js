@@ -70,7 +70,7 @@ const fourSeatState = () => ({
   },
   activePlayer: 'player', priorityPlayer: 'ai2', passedInSuccession: 1, turnNumber: 4, holdingPriority: false,
   currentPhase: 'declareBlockers', attackersDeclared: true,
-  blocksDeclaredBy: { ai2: true }, blocksDeclared: false,
+  blocksDeclaredBy: { ai2: true }, cityBlessing:{ai2:true}, blocksDeclared: false,
   pendingTurnDrawEvent: 'ai2',
   // 4D fourth fix pass — the ids of the objects the human's spell stops were
   // spent on this turn. Not a seat-valued or seat-keyed field, so it needs no
@@ -113,7 +113,7 @@ const fourSeatState = () => ({
   startingLife: { player: 40, ai: 40, ai2: 40, ai3: 40 },
   playerProtection: { ai2: { everything: true, lifeLocked: false, source: 'ai2_tp' } },
   stack: [{
-    instanceId: 'stack_1', controller: 'ai2', card: card('ai2', 'fp', { typeLine: 'Instant' }), targetCardId: 'player_k', targetCardIds: ['player_k', 'ai3'],
+    instanceId: 'stack_1', controller: 'ai2', card: card('ai2', 'fp', { typeLine: 'Instant' }), targetCardId: 'player_k', targetCardIds: ['player_k', 'ai3'], modeTargets:[{mode:1,targetId:'ai3'}],
     triggerContext: { eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3' } },
     mutations: [{ type: 'CHANGE_LIFE', target: 'ai3', amount: -2 }, { type: 'DESTROY_ALL', filter: { side: 'ai3' } }],
     tokensFor: 'ai2', thenController: 'ai', affected: ['ai', 'ai3'], duringTurnOf: 'ai2', sourceSide: 'ai2',

@@ -285,6 +285,7 @@ const classify = (card, engine) => {
   // nothing. Second time this script has needed teaching about a rung that
   // asks the UI — worth remembering when the next one is added.
   if (soleModalClause(card)) return { bucket: 'modalExecutes', executable: true };
+  if (engine.abilities.soleRevealPiles?.(compiledSpellEffects(card))) return {bucket:'abilityExecutes',executable:true};
   if (engine.abilities.handResolutionCastShape?.(compiledSpellEffects(card))) {
     return { bucket: 'choiceExecutes', executable: true };
   }
@@ -956,6 +957,7 @@ export const classifyPerAbility = (card, engine) => {
       return { text, served: true, by: 'decision' };
     }
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && A.soleRevealPiles?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     if (a.kind === 'spell' && A.handResolutionCastShape?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };
     }

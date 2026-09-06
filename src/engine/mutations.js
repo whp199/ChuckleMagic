@@ -1,3 +1,4 @@
+import { updateCityBlessing } from './ascend';
 // Pure mutation engine: the ONE place game state changes in response to
 // resolved effects — scripted registry entries, trigger registry emissions,
 // and validated LLM-enactor output all funnel through applyMutations.
@@ -1111,6 +1112,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       }
     }
   }
+  updated = updateCityBlessing(updated);
   if (ctx.deferEntryEvents) {
     ctx.deferEntryEvents({ card: cardToInsert, controller, entryRolled, evoked });
     return updated;
@@ -1237,7 +1239,7 @@ export { distinctCardTypes } from './cardTypes';
 
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
   const { tokensData = {}, resolvingCard = null } = ctx;
-  let updated = { ...state };
+  let updated = updateCityBlessing({ ...state },resolvingCard,controller);
   const logs = [...updated.logHistory];
   const movedCardIds = new Set();
   // 0.8.4 S18 — "Exile Teferi's Protection": the resolving spell asked to be
@@ -1673,6 +1675,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             updated.entryOrdinal = ordinal;
           }
           updated[fieldKey] = [...(updated[fieldKey] || []), ...newTokens];
+          const blessed = updateCityBlessing(updated);
+          if (blessed !== updated) {
+            logs.push(...blessed.logHistory.slice((updated.logHistory || []).length));
+            updated = {...blessed,logHistory:updated.logHistory};
+          }
           // 0.9.2 — a BATCH of choices through a single slot. Two token copies
           // of Roaming Throne are two questions and `pendingAsEntersChoice`
           // holds one; `queueAsEntersChoices` keeps the head's shape and hangs
@@ -3947,6 +3954,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
         default:
           console.warn(`Mutations: unknown mutation type: ${mut.type}`);
+      }
+      const blessed = updateCityBlessing(updated);
+      if (blessed !== updated) {
+        logs.push(...blessed.logHistory.slice((updated.logHistory || []).length));
+        updated = {...blessed,logHistory:updated.logHistory};
       }
     });
   }

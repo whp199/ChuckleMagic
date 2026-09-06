@@ -351,6 +351,24 @@ contains 353 unique cards and does not depend on a private deck or live API.
 - Pending target prompts render from the current React state, so a newly
   created trigger cannot stall with its choice hidden behind a stale ref.
 
+- You Find Some Prisoners announces its artifact or opponent target before
+  payment. Interrogate Them exiles the opponent's top three cards, asks which
+  one may be played through the caster's next turn, and preserves its owner.
+  Both player and AI land plays consume the permission from the correct exile
+  pile and trigger Prosper. Any-color payment preserves colorless requirements.
+- Orazca Relic checks ascend continuously, including during resolution and
+  before a tenth permanent dies to state-based actions. The city's blessing
+  persists after losing permanents, survives serialization and seat changes,
+  gates the Relic's sacrifice ability, and appears on the scoreboard. Ascend
+  on instants and sorceries checks during resolution, following the
+  [official ascend explanation](https://magic.wizards.com/en/news/feature/modern-horizons-3-mechanics).
+- Fact or Fiction reveals five cards, lets the caster choose an opponent,
+  lets that opponent split the cards into two piles (including an empty pile),
+  and lets the caster choose which pile enters their hand. These are neither
+  draws nor mills. A shared state-carried resolution-choice channel preserves
+  successive questions, their audience, and spell disposal through JSON and
+  seat changes, while withholding priority until resolution finishes.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -367,19 +385,21 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 93 completed browser scenarios, including extort, regeneration,
+There are 101 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 5,743
+The latest completed full suite passed 5,808
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
 Tectonic scenarios; `scripts/drive-precon-followups.mjs` preserves Keyrune,
 Apex, and Gunship scenarios. The Leyline, delayed-draw, Horn/Deny, and
 announced-removal drivers preserve the subsequent human browser checks.
-The current audit reports 56 cards with classified gaps: Planar Portal
-125/144 ability rows, Draconic Rage 147/156, Lorehold Legacies 139/152,
-Mind Flayarrrs 130/155, and Forces of the Imperium 141/160.
+The prisoners, ascend, and fact-fiction drivers cover eight additional
+scenarios across exile permissions, blessing status, and pile choices.
+The current audit reports 53 cards with classified gaps: Planar Portal
+127/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 139/152,
+Mind Flayarrrs 131/155, and Forces of the Imperium 141/160.
 
 ## Remaining work
 

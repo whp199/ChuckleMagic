@@ -5,7 +5,7 @@ import { findPermanent } from './seats';
 import { canTarget } from './targeting';
 
 export const modalTargetLegal = (state, spec, source, controller, id) => {
-  if (spec?.zone === 'graveyard' || (spec?.zone === 'stack' && spec.counterFilter))
+  if (['graveyard','players','damageTargets'].includes(spec?.zone) || (spec?.zone === 'stack' && spec.counterFilter))
     return zoneTargetLegal(state, spec, controller, id);
   const found = findPermanent(state, id), statics = computeStatics(state);
   return !!found && (!spec.ownSideOnly || found.seat === controller) &&

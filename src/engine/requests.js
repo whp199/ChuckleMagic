@@ -79,6 +79,7 @@ const slot = (key, { list = false, addressee = [], parties = [] } = {}) =>
  * mirror.js) — nowhere else.
  */
 export const PENDING_REQUEST_SLOTS = Object.freeze([
+  slot('pendingResolutionChoice', {addressee:['who','audience'],parties:['controller']}),
   slot('pendingManaAllocation', { addressee: ['controller'] }),
   slot('pendingZoneTarget', { addressee: ['controller'] }),
   slot('pendingResolutionCast', { addressee: ['controller'] }),

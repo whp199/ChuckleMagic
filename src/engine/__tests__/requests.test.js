@@ -491,7 +491,7 @@ describe('PENDING_REQUEST_SLOTS — the one list', () => {
 
   it('names the state-carried slots, single or list, each with its addressee fields', () => {
     expect(KEYS).toEqual([
-      'pendingManaAllocation', 'pendingZoneTarget', 'pendingResolutionCast',
+      'pendingResolutionChoice', 'pendingManaAllocation', 'pendingZoneTarget', 'pendingResolutionCast',
       'pendingDiscardRequest', 'pendingLookRequest', 'pendingKeepSacrifice', 'pendingCardPick',
       'pendingAsEntersChoice', 'pendingPlayerChoice', 'pendingLandRequests', 'pendingTaxRequests', 'pendingWardRequests'
     ]);

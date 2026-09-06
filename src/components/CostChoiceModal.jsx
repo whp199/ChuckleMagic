@@ -86,16 +86,16 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
             fontSize: '1.05rem', fontWeight: 800, letterSpacing: '0.06em',
             textTransform: 'uppercase', color: '#fb7185'
           }}>
-            {threshold !== null
+            {need.prompt || (threshold !== null
               ? `${verb} — total power ${threshold}`
               : need.variable
                 ? `${verb} any number (X)`
                 : need.atom.kind === 'target' && need.min != null && need.min < required
                   ? `Choose ${need.min}–${required} targets`
-                : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`}
+                : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`)}
           </span>
           <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
-            {['target','mode'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {threshold !== null
+            {['target','mode','choice'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {threshold !== null
               ? `${total}/${threshold} power chosen`
               : `${picked.length}/${required} chosen`}
           </span>

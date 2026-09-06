@@ -1,3 +1,4 @@
+import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
 import { zoneTargetCandidates } from '../engine/zoneTargets';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // Built-in "Practice Mode" opponent: a scripted heuristic AI with the exact
@@ -150,6 +151,7 @@ const RESPONSE_SPENDABLE = /counter target|destroy target|exile target/;
 const heldForResponse = (card) => {
   const typeLine = (card?.typeLine || '').toLowerCase();
   if (!typeLine.includes('instant')) return false;
+  if (soleModalClause(card)?.modes.some(opponentImpulseChoice)) return false;
   return RESPONSE_SPENDABLE.test((card?.rulesText || '').toLowerCase());
 };
 
@@ -277,7 +279,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // 1. Play a land
     let virtualBattlefield = [...aiBattlefield];
     if (!resolutionCardId && landsPlayedThisTurn < 1) {
-      const land = aiHand.find(c => (c.typeLine || '').toLowerCase().includes('land'));
+      const land = playableExiledLands(gameState,'ai')[0] || aiHand.find(c => (c.typeLine || '').toLowerCase().includes('land'));
       if (land) {
         actions.push({ type: 'PLAY_LAND', cardId: land.instanceId });
         virtualBattlefield = [...virtualBattlefield, { ...land, tapped: false }];
@@ -427,8 +429,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // 3C — `aimSeats` answers in SEAT IDS: every live opponent's board
           // where `aimFieldKeys` said "the player's", so a pod's removal reaches
           // all three tables and `canTarget` is asked about the real seat.
-          const aimAt = (spec, i) => (spec.zone === 'graveyard' || (spec.zone === 'stack' && spec.counterFilter))
-            ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai').map(c => ({card:c,side:c.owner}))[0]
+          const aimAt = (spec, i) => (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
+            ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
+              .filter(c => !opponentImpulseChoice(modal.modes[i]) || (gameState[zoneKey(c.instanceId,'Library')] || []).length)
+              .map(c => ({card:c,side:c.owner}))[0]
             : aimSeats(spec, modal.modes?.[i]?.effects, 'ai', gameState)
             .flatMap(seat => [...(gameState[zoneKey(seat, 'Battlefield')] || [])]
               .sort((a, b) => getStats(b).power - getStats(a).power)
@@ -469,7 +473,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // so reaching it is safe rather than merely unlikely; Rakdos Charm's
           // "each creature deals 1 damage to its controller" is untargeted and
           // still rests on the veto, which refuses it when it is self-harming.
-          const picked = allowed.slice(0, max);
+          // Decision effects have no speculative mutation batch. Their
+          // continuation is useful when the selected library has a card.
+          const decisionChoices = viable.filter(v => opponentImpulseChoice(modal.modes[v.index]) &&
+            (gameState[zoneKey(v.targetId,'Library')] || []).length > 0);
+          const picked = [...allowed, ...decisionChoices].sort((a,b)=>a.index-b.index).slice(0, max);
           const chosenModes = picked.map(p => p.index);
           const targetCardIds = picked.map(p => p.targetId).filter(Boolean);
           if (chosenModes.length < Math.max(1, min)) {

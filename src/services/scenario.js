@@ -318,6 +318,7 @@ export const loadScenario = async (spec) => {
     spellsCastThisTurn: {},
     gameOver: null,
     ...(spec.monarch ? { monarch: spec.monarch } : {}),
+    ...(spec.cityBlessing ? {cityBlessing:{...spec.cityBlessing}} : {}),
     ...(spec.delayedMana?.length ? { delayedMana: spec.delayedMana.map(r => ({ ...r })) } : {}),
     // Load straight into play. The phase automation halts entirely while
     // `mulliganPhase` is true, which from outside looks exactly like a hang —
@@ -623,6 +624,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),
+    ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after };

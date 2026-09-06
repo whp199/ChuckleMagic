@@ -1,3 +1,4 @@
+import { playableExiledLands } from '../engine/abilities';
 import { zoneTargetLegal } from '../engine/zoneTargets';
 import { canCastAtInstantSpeed } from '../engine/castingTiming';
 // Validation layer between LLM output and game state. The model can hallucinate
@@ -160,6 +161,7 @@ const resolveAttackTarget = (state, attacker, target) => {
  * what it can prove illegal.
  */
 const castTimingProblem = (state, card) => {
+  if (state?.pendingResolutionChoice) return 'finish the current resolution choice first.';
   if (state?.mulliganPhase) return 'finish opening-hand decisions before casting spells.';
   if (state?.pendingResolutionCast) return resolutionCastAllowed(state, card, 'ai')
     ? null : 'finish the resolving spell or ability before casting another card.';
@@ -323,7 +325,7 @@ export const validateAiAction = (state, action) => {
         }
         for (let k = 0; k < targeted.length; k++) {
           const spec = specs[targeted[k]];
-          if (spec.zone === 'graveyard' || (spec.zone === 'stack' && spec.counterFilter)) {
+          if (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter)) {
             if (!zoneTargetLegal(state, spec, 'ai', ids[k])) return {ok:false,action,reason:`CAST_SPELL requires a legal ${spec.zone} target for the selected mode.`};
             continue;
           }
@@ -368,7 +370,9 @@ export const validateAiAction = (state, action) => {
       // 0.7.22 ZM — a land in the AI's graveyard is playable only while a
       // permanent grants it; re-derived from the board, never from the action.
       const libraryTop = (state.aiLibrary || [])[0];
-      const land = (state.aiHand || []).find(c => c.instanceId === action.cardId) ||
+      const fromExile = playableExiledLands(state,'ai').find(c=>c.instanceId===action.cardId);
+      if (fromExile && !canActivateSorcerySpeed(state,'ai').ok) return {ok:false,action,reason:canActivateSorcerySpeed(state,'ai').reason};
+      const land = fromExile || (state.aiHand || []).find(c => c.instanceId === action.cardId) ||
         (canPlayLandsFromGraveyard(state.aiBattlefield)
           ? (state.aiGraveyard || []).find(c => c.instanceId === action.cardId && /\bland\b/i.test(String(c.typeLine || '')))
           : null) ||
@@ -376,7 +380,7 @@ export const validateAiAction = (state, action) => {
         (canPlayLandsFromTop(state.aiBattlefield) && libraryTop?.instanceId === action.cardId &&
           /\bland\b/i.test(String(libraryTop.typeLine || '')) ? libraryTop : null);
       if (!land) {
-        return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand (or playable from its graveyard or the top of its library).`, action };
+        return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand (or playable from exile, its graveyard, or the top of its library).`, action };
       }
       if (!(land.typeLine || '').toLowerCase().includes('land')) {
         return { ok: false, reason: `PLAY_LAND: "${land.name}" is not a land.`, action };
