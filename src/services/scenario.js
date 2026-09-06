@@ -141,6 +141,7 @@ const namesIn = (spec, sides) => {
  * a rendering bug three hours later.
  */
 import { bestowCard } from '../engine/bestow';
+import { imprintKey } from '../engine/imprint';
 
 const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
@@ -424,6 +425,18 @@ export const loadScenario = async (spec) => {
     }];
   }
 
+  // Linked exile follows the source's battlefield slot across reminted ids.
+  for (const side of sides) {
+    const key = zoneKey(side, 'Exile');
+    for (const [index, entry] of (spec[side]?.exile || []).entries()) {
+      const link = entryMods(entry).imprintSource;
+      if (!link || !sides.includes(link.seat)) continue;
+      const source = (state[zoneKey(link.seat, 'Battlefield')] || [])[link.index];
+      if (!source || source.name !== link.name || !state[key][index]) continue;
+      state[key][index] = { ...state[key][index], imprintedBy: imprintKey(source), imprintOrdinal: link.ordinal };
+    }
+  }
+
   // Pending rebound cards are linked to freshly minted exile instances.
   // Exported snapshots use an index plus name rather than persisting old ids.
   for (const record of spec.delayedRebound || []) {
@@ -590,6 +603,10 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
+    if (card.imprintedBy) for (const seat of seatsOf(state)) {
+      const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
+      if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal };
+    }
     const hits=(state.combatPlayerDamageThisTurn||[]).filter(hit=>hit.sourceId===card.instanceId && hit.enteredAt===card.enteredAt);
     if(hits.length)mods.combatDamageToPlayers=hits.map(({defender,amount})=>({defender,amount}));
     // 0.5.1 — the round trip must keep an as-enters choice (CR 614.12), or

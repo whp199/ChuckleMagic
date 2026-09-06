@@ -589,7 +589,7 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
     });
   });
 
-  it("a DESTROY_ALL 'both' deep-equals the old applier’s output", () => {
+  it("a DESTROY_ALL 'both' preserves seat routing and clears departed counters", () => {
     const bear = creature('player_bear', 'player', 'Grizzly Bears');
     const titan = creature('ai_titan', 'ai', 'Grave Titan', { power: '6', toughness: '6', cmc: 6 });
     const rock = { instanceId: 'ai_rock', owner: 'ai', name: 'Sol Ring', typeLine: 'Artifact', rulesText: '{T}: Add {C}{C}.', cmc: 1, counters: {}, tapped: false };
@@ -599,8 +599,8 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
       ...state,
       playerBattlefield: [],
       aiBattlefield: [rock],
-      playerGraveyard: [bear],
-      aiGraveyard: [titan],
+      playerGraveyard: [Object.fromEntries(Object.entries(bear).filter(([key]) => key !== 'counters'))],
+      aiGraveyard: [Object.fromEntries(Object.entries(titan).filter(([key]) => key !== 'counters'))],
       logHistory: [
         '"Grizzly Bears" is destroyed and moves to PLAYER\'s Graveyard.',
         '"Grave Titan" is destroyed and moves to AI\'s Graveyard.'

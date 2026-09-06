@@ -45,7 +45,7 @@ import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveMa
 import { afterStackPush } from './priorityCore';
 import { applyMutations, sweepAtNextEndStep } from './mutations';
 // 0.8.4 S16 fix — the leaf that owns until-end-of-turn residue; imports nothing.
-import { restoreDepartedCopy } from './temporary';
+import { restoreDepartedCopy, stripUntilEndOfTurn } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
 import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman } from './seats';
@@ -275,6 +275,20 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   if (unstamped.restored) {
     updated = { ...unstamped.state, logHistory: [...(unstamped.state.logHistory || []),
       `[Vanilla] "${card.name}" leaves the battlefield and has its printed characteristics again.`] };
+  }
+  // CR 400.7: the destination contains a new object. Keep the departing
+  // object intact below for death/leave triggers and their last known values.
+  // In particular, an animated artifact is no longer a creature card in exile.
+  updated = { ...updated };
+  for (const side of seatsOf(updated)) for (const zone of ['Hand', 'Graveyard', 'Exile', 'Library']) {
+    const key = zoneKey(side, zone);
+    if (!updated[key]?.some(c => c.instanceId === card.instanceId)) continue;
+    updated[key] = updated[key].map(c => {
+      if (c.instanceId !== card.instanceId) return c;
+      const clean = stripUntilEndOfTurn(c);
+      delete clean.counters;
+      return clean;
+    });
   }
   const fired = [];
   const stacked = [];

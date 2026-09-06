@@ -58,6 +58,7 @@ export const graveyardTargetSpec = ability => {
 };
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  (ability?.imprintCharacteristics?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
   playerTokenTarget(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||

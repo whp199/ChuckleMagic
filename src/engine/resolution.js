@@ -1,5 +1,6 @@
 import { soleRevealPiles,soleRollTokensPass } from './abilities';
 import {resolveRevealEntry} from './revealEntry';
+import {resolveImprint} from './imprintResolution';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget} from './zoneTargets';
@@ -1756,6 +1757,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='revealEntrySelfDamage')
     return {handled:true,state:resolveRevealEntry(state,item,card.ability.effects[0],ctx)};
+  if(card.isTrigger && card.ability?.imprintCharacteristics){
+    if(!zoneTargetLegal(state,announcedTriggerSpec(item),controller,item.targetCardId))return declineWith(`[Fizzle] "${card.name}" has no legal nontoken creature target.`);
+    return {handled:true,state:resolveImprint(state,item,ctx)};
+  }
   if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='damagedPlayerWipe'){
     const targets=damagedPlayerWipeTargets(state,card.originalCard,item.xValue??0);
     return {handled:true,state:applyMutations(popStack(state),targets.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'graveyard',destroy:true})),controller,{...ctx,resolvingCard:card})};

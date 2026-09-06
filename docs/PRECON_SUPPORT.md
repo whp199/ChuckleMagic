@@ -416,6 +416,13 @@ contains 353 unique cards and does not depend on a private deck or live API.
   history to the newly created card IDs and keeps the spent activation.
   Human and AI activation paths now carry a chosen, paid X value.
 
+- Duplicant announces a nontoken creature before priority and offers optional
+  exile on resolution. Its linked power, toughness, and creature types follow
+  the most recent creature card still exiled with it, including changing star
+  values. Multiple imprints and scenario save/reload preserve the links.
+  Departed permanents immediately lose animation, temporary boosts, and counters;
+  death triggers retain the departing object’s last known characteristics.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -432,10 +439,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 123 completed browser scenarios, including extort, regeneration,
+There are 125 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 5,956
+The latest completed full suite passed 5,975
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -449,9 +456,10 @@ The tyrant-paragon and key-city drivers add eight combat, upkeep, target,
 discard, and payment scenarios. The purse-horror and datasmith drivers add
 six multiplayer recipient, token, and target-cancellation scenarios.
 The reshapers and steel-hellkite drivers add five reveal, copy-choice,
-X-payment, and scenario-reload checks.
-The current audit reports 44 cards with classified gaps: Planar Portal
-128/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 145/152,
+X-payment, and scenario-reload checks. The duplicant driver adds optional
+exile and decline scenarios with linked characteristics after reload.
+The current audit reports 43 cards with classified gaps: Planar Portal
+128/143 ability rows, Draconic Rage 147/156, Lorehold Legacies 145/151,
 Mind Flayarrrs 132/155, and Forces of the Imperium 143/160.
 
 ## Remaining work

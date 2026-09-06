@@ -74,7 +74,8 @@ describe('W2 — a permanent returning from the graveyard is a new object', () =
     let s = baseState({ playerBattlefield: [skulker] });
     s = applyMutations(s, [{ type: 'MOVE_CARD', cardId: skulker.instanceId, to: 'graveyard', controller: 'player' }], 'player', {});
     const inGrave = s.playerGraveyard.find(c => c.instanceId === skulker.instanceId);
-    expect(inGrave.counters?.['+1/+1']).toBe(4);
+    expect(inGrave.counters).toBeUndefined();
+    expect(s.playerBattlefield.filter(c => c.isToken && /Squid/.test(c.typeLine))).toHaveLength(4);
   });
 
   it('entry-time stamps still land: a planeswalker arrives with its loyalty', () => {

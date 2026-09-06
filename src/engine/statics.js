@@ -10,6 +10,7 @@
 import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
 import { creatureTypeNames } from './creatureTypeEffects';
+import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf } from './seats';
@@ -1266,6 +1267,19 @@ const computeStaticsUncached = (state) => {
   });
 
   // Type additions precede effects that ask whether a creature is an artifact.
+  for(const source of allPermanents){
+    const shape=imprintCharacteristics(source);
+    if(!shape||source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+    const exiled=lastImprintedCreature(state,source,seatsOf(state));if(!exiled)continue;
+    const rec=ensure(source.instanceId),cda=parseCdaStats(exiled);
+    const count=cda?.readable?evaluateCount(cda.count,state,exiled.owner):null;
+    const printed=getStats(exiled);
+    rec.basePower=count??printed.power;
+    rec.baseToughness=count!==null&&!cda.powerOnly?count+(cda.toughnessPlus||0):printed.toughness;
+    const head=effectiveTypeLine(source,out).split('—')[0].trim();
+    rec.typeLineOverride=`${head} — ${[...new Set([shape.keepType,...creatureTypeNames(exiled)])].join(' ')}`;
+  }
+
   // These records are derived again after counter, control, or zone changes.
   const liveSources = allPermanents.filter(c => !c.phasedOut && !out.get(c.instanceId)?.losesAbilities);
   for (const source of liveSources.filter(c => String(c.rulesText || '').split('\n').some(activationHasteServed))) {
@@ -1326,6 +1340,7 @@ const staticsSignature = (state) => {
   const sig = [state.activePlayer, state.turnOrder, state.seats];
   seatsOf(state).forEach(seat => {
     sig.push(state[zoneKey(seat, 'Battlefield')], state[zoneKey(seat, 'Graveyard')],
+      state[zoneKey(seat,'Exile')],
       state[zoneKey(seat, 'Hand')], state[zoneKey(seat, 'Life')]);
   });
   return sig;
@@ -1339,13 +1354,14 @@ export const computeStatics = (state) => {
   const hit = STATICS_MEMO.get(state);
   if (hit && sameSignature(hit.sig, sig)) return hit.map;
   let map = computeStaticsUncached(state);
-  if (allOf(state, 'Battlefield').some(grantsArtifactTypeWithCounters)) {
+  if (allOf(state, 'Battlefield').some(c=>grantsArtifactTypeWithCounters(c)||imprintCharacteristics(c))) {
     const typed = { ...state };
     let changed = false;
     for (const side of seatsOf(state)) {
       const key = zoneKey(side, 'Battlefield');
       typed[key] = (state[key] || []).map(c => {
         const typeLine = effectiveTypeLine(c, map);
+        if(imprintCharacteristics(c) && typeLine!==c.typeLine){changed=true;return {...c,typeLine};}
         if (!(normalizeCounters(c)['+1/+1'] > 0) || /\bartifact\b/i.test(c.typeLine || '') || !/\bartifact\b/i.test(typeLine)) return c;
         changed = true; return { ...c, typeLine };
       });

@@ -5,10 +5,10 @@ for the five official included precons is the acceptance target. The user
 also requests broad support for ordinary Commander decks and has authorized
 commit, push, tag, and release at a suitable tested milestone. Work remains
 in progress; do not describe these decks as fully supported. The current
-audit reports 44 cards with classified gaps, and legacy classifications still
+audit reports 43 cards with classified gaps, and legacy classifications still
 need behavioral scrutiny. See [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for the
-implemented mechanics and 123 completed browser scenarios. The latest suite
-passes 5,956 tests plus one existing expected failure. Mana Drain now counters
+implemented mechanics and 125 completed browser scenarios. The latest suite
+passes 5,975 tests plus one existing expected failure. Mana Drain now counters
 immediately and grants delayed mana, and shared ward, target events, choices,
 mana restrictions, copying, graveyard effects, and combat have expanded since
 the original incident. [COMMANDER_SUPPORT.md](COMMANDER_SUPPORT.md) retains
@@ -27,6 +27,9 @@ adds distinct player targets and protection from creature types. Audacious
 Reshapers now resolves reveal/entry/copy choices/self-damage; Steel Hellkite
 uses per-source combat history, paid X, and once-per-turn activation limits.
 Human X activation and scenario history remapping have browser checks.
+Duplicant now has optional exile, linked characteristics, and browser save/reload
+coverage. Departure cleanup now removes counters and temporary animation in the
+destination while retaining last known values for death triggers.
 The next work includes remaining
 modal/linked-exile cards, alternate
 and additional costs, and legacy classifications that still need behavioral
