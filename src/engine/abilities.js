@@ -3345,6 +3345,9 @@ export const modalAbilityTargetSpecs = (ability) => {
 export const soleRevealPiles = abilities => abilities?.length===1 && abilities[0].effects?.length===1 && abilities[0].effects[0].kind==='revealPiles'
   ? abilities[0].effects[0] : null;
 
+export const soleMillReanimate = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='millThenReanimate'
+  ? abilities[0].effects[0] : null;
+
 // Optional targets belong to separate printed occurrences of “target”, not
 // modes. Preserve their categories even when a card qualifies for several.
 export const groupedGraveyardReturnShape = abilities => {
@@ -4415,6 +4418,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const millReanimate=wholeText.match(/^each player mills (one|two|three|four|five|\d+) cards?\. Then you put a creature card from a graveyard onto the battlefield under your control\.?$/i);
+  if(millReanimate)return [{kind:'millThenReanimate',amount:toCount(millReanimate[1]),raw:wholeText}];
   const rummageUpTo=wholeText.match(/^discard up to (one|two|three|\d+) cards?, then draw that many cards\.?$/i);
   if(rummageUpTo)return [{kind:'rummageUpTo',max:toCount(rummageUpTo[1]),raw:wholeText}];
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
@@ -6098,6 +6103,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null) 
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'millThenReanimate',
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
   'chooseTypePump',
   'castFromHandFree',
@@ -6298,6 +6304,7 @@ export const compiledSpellEffects = (card) => {
   if (soleApexShape(abilities)) return abilities;
   if (handResolutionCastShape(abilities)) return abilities;
   if (soleCreatureTypePump(abilities)) return abilities;
+  if (soleMillReanimate(abilities)) return abilities;
   if (soleKindredSummons(abilities)) return abilities;
   if (soleOpponentNonlandCast(abilities)) return abilities;
   if (soleSacrificeGain(abilities)) return abilities;
@@ -7561,6 +7568,7 @@ export const stackedEffectRequired = ability => ability?.imprintCharacteristics 
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(soleMillReanimate([ability]))return true;
   if(ability?.keyword==='demonstrate')return true;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='equippedAbilityCopy')return true;
   if (graveyardSpellShape(ability)) return true;

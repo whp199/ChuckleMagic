@@ -461,6 +461,11 @@ contains 353 unique cards and does not depend on a private deck or live API.
   damage, player, and graveyard target zones; declined abilities no longer
   append a misleading successful-resolution log message.
 
+- Extract from Darkness mills every live player before choosing a creature
+  from any graveyard. The choice includes both existing and newly milled
+  cards, is not a target, preserves ownership, and cannot remill when resumed
+  from JSON. Copies mill separately; empty libraries cause no draw loss.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -477,10 +482,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 139 completed browser scenarios, including extort, regeneration,
+There are 141 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,091
+The latest completed full suite passed 6,105
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -503,11 +508,13 @@ The copy-triggers driver adds five Bracers payment/decline, Feldon retarget,
 and Excavation Technique demonstrate/decline scenarios using human controls.
 The bosh driver adds target cancellation, announced player damage, and a
 Bracers copy with a different player target.
+The extract-darkness driver verifies choosing both an existing creature and
+a newly milled creature from another player's graveyard after all players mill.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 61 seconds, with zero stalls and zero validator refusals.
-The current audit reports 39 cards with classified gaps: Planar Portal
+The current audit reports 38 cards with classified gaps: Planar Portal
 128/143 ability rows, Draconic Rage 148/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 132/155, and Forces of the Imperium 143/160.
+Mind Flayarrrs 133/155, and Forces of the Imperium 143/160.
 
 ## Remaining work
 
