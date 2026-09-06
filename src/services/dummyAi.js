@@ -7,7 +7,7 @@ import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // (its output passes the same validator as LLM output).
 
 import { parseManaCost, solveManaPayment, getCommanderCost, canDeclareAttacker, getStats, totalManaCost } from './rules';
-import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
+import { compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec } from '../engine/abilities';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
@@ -31,6 +31,19 @@ import { legalPlayerTargets } from '../engine/playerProtection';
 import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTargets';
 import {damagedPlayerWipeTargets} from '../engine/combatHistory';
 import {effectiveTypeLine} from '../engine/replacements';
+
+// Token armies benefit monotonically from X. Ask the actual payment solver,
+// using a bounded number of probes even when a mana source produces a lot.
+const largestAffordableX = canPay => {
+  let low=0,high=1;
+  while(canPay(high)){
+    low=high;
+    if(high===Number.MAX_SAFE_INTEGER)return high;
+    high=Math.min(Number.MAX_SAFE_INTEGER,high*2);
+  }
+  while(high-low>1){const mid=low+Math.floor((high-low)/2);if(canPay(mid))low=mid;else high=mid;}
+  return low;
+};
 // 3E landed `aimSeats` (plan Appendix C; §0.4 M17): the seat form of
 // `aimFieldKeys` — opponents in cyclic turn order after the controller, an
 // eliminated seat absent, a printed restriction outranking the polarity. 3C
@@ -229,6 +242,11 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       }
       const cost = manaCostOf(ability);
       let xValue=0;
+      if(ability.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='activationX')){
+        xValue=largestAffordableX(x=>solveManaPayment(cost,gameState.aiManaPool,
+          manaSourcesFor(availableSources,ability,card),x,{battlefield,staticsMap:computeStatics(gameState)}).ok);
+        if(!xValue)return;
+      }
       if(ability.effects?.[0]?.kind==='damagedPlayerWipe'){
         const candidates=damagedPlayerWipeTargets(gameState,card,null);
         const values=[...new Set(candidates.map(c=>Math.max(0,Number(c.cmc)||0)))].map(x=>({x,score:candidates.filter(c=>(Number(c.cmc)||0)===x)
@@ -371,8 +389,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
       if (!castDiscardSelection(card, castState, 'ai').ok) continue;
       if (!castExileSelection(card, castState, 'ai').ok) continue;
-      if (cost.x > 0) continue; // practice AI skips X spells
-      const payment = solveManaPayment(cost, aiManaPool, availableSources, 0, {
+      let xValue=0;
+      if(cost.x>0){
+        if(!compileAbilities(card).some(a=>a.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='entryX')))continue;
+        xValue=largestAffordableX(x=>solveManaPayment(cost,aiManaPool,availableSources,x,{
+          battlefield:virtualBattlefield,commanderIdentity:aiCommandZone?.commander?.colorIdentity,
+          staticsMap:computeStatics(gameState),allowTokenSelfSac:true,spell:card}).ok);
+        if(!xValue)continue;
+      }
+      const payment = solveManaPayment(cost, aiManaPool, availableSources, xValue, {
         battlefield: virtualBattlefield,
         commanderIdentity: aiCommandZone?.commander?.colorIdentity,
         staticsMap: computeStatics(gameState),
@@ -553,7 +578,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             (gameState[zoneKey(a, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length)[0];
           if (!target) continue;
           actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: target });
-        } else actions.push({ type: 'CAST_SPELL', cardId: card.instanceId });
+        } else actions.push({ type: 'CAST_SPELL', cardId: card.instanceId,...(cost.x>0?{xValue}:{}) });
         thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana).`);
         // Spells pause the queue on the stack; only plan one per decision cycle
         break;

@@ -321,6 +321,11 @@ export const activationConditionHolds = (condition, state, side) => {
   if (!condition) return { ok: true, reason: null };
   if (condition.kind === 'cityBlessing') return hasCityBlessing(state,side) ? {ok:true,reason:null}
     : {ok:false,reason:"Activate only if you have the city's blessing."};
+  if (condition.kind === 'noCreatures') {
+    const statics=computeStatics(state);
+    return (state[zoneKey(side,'Battlefield')]||[]).some(c=>!c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c,statics)))
+      ? {ok:false,reason:'Activate only if you control no creatures.'} : {ok:true,reason:null};
+  }
   if (condition.kind === 'graveyardCardTypes') {
     const grave = state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || [];
     const types = distinctCardTypes(grave.map(c => c.typeLine));
@@ -335,6 +340,9 @@ export const activationConditionHolds = (condition, state, side) => {
 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
+  if (source?.phasedOut) return {ok:false,reason:'A phased-out permanent cannot activate abilities.'};
+  if (ability.activationTurn==='own' && state.activePlayer!==side)
+    return {ok:false,reason:'Activate only during your turn.'};
   if(ability.activationLimit && source?.activationLimits?.[ability.id.split('#').at(-1)]===turnOrdinal(state))
     return {ok:false,reason:`"${source.name}": activate this ability only once each turn.`};
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
