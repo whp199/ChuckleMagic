@@ -27,6 +27,11 @@ by a fourth AI, and one conversation with four voices.
 
 Grab the latest installer from the [Releases page](../../releases):
 
+Version 0.11.0 expands Commander mechanics, including the Mana Drain fix,
+multi-player choices, copying, graveyard effects, and commander recovery.
+Support for the five official included decks is still being completed; see
+the [current support notes](docs/PRECON_SUPPORT.md) for verified behavior and gaps.
+
 | Your computer | Download | After downloading |
 |---|---|---|
 | **Windows** | `ChuckleMagic-Setup-x.y.z.exe` | Windows may show a blue **"Windows protected your PC"** screen because the app isn't code-signed. Click **More info → Run anyway**. |

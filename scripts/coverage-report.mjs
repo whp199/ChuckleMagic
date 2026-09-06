@@ -480,6 +480,9 @@ const classify = (card, engine) => {
     // flow has collected its targets, so a target-less probe sees nothing;
     // asked of the shape the cast flow reads (variableTargetSpec).
     if (engine.abilities.variableTargetSpec?.(card)) return { bucket: 'spellExecutes', executable: true };
+    // Fixed target sessions also emit in the resolution rung, after the
+    // announced targets have been rechecked (Return to Dust, Hex).
+    if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.

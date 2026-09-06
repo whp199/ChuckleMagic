@@ -1,6 +1,6 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-05 · shipped version 0.10.1 "Table Manners"**
+**As of 2026-09-06 · version 0.11.0 "Commander Workshop"**
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -29,12 +29,15 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **4779 passed + 1 expected fail, 293 files** in the main checkout (measured 2026-09-05 on the 0.10.1 tree by the 6B step, not recalled — the same count the 6A integrator measured on the wave-6 merge `1b2872b`; 4755 + 1 / 291 at 0.10.0, 4747 + 1 on the wave-5 prelude `8f8750e`, 4652 + 1 at `462dad1`, the tree the 0.9.2 tag-readiness pass measured). On a fresh worktree **15 of these skip** (the same file count and the same total; 4740 + 1 + 15 at 0.10.0, measured with `SCRYFALL_CACHE_ABSENT=1`): `src/engine/__tests__/zg-compound-self-dies.test.js`'s `describe.skipIf(!cacheAvailable())` block runs only where the git-ignored `.scryfall-cache/` exists — say which count you measured, and check for the 15 skips before hunting a regression. History: 4358 + 1 / 275 at 0.9.1; 4041 + 1 / 267 at 0.9.0; 3868 + 1 + 2 / 260 at 0.8.5; 3770 + 1 + 2 / 257 after wave 1; 3527 + 1 / 249 after wave 0; 3396 + 1 / 243 at 0.8.4. The gate is vitest's own count on a worktree no sibling session writes tests into. |
-| `npm run lint` | 0 errors, 2 warnings (intentional `exhaustive-deps` on the load-bearing automation effects, `Tabletop.jsx:1066` and `:1909` at 0.10.1 — 1017/1848 at 0.10.0, 843/1560 at 0.9.2, 875/1633 on the wave-5 prelude; the lines move with the file, the count does not; 0.8.0 added the seat effects, same reason; 0.9.1's 3A rewrite retired one) |
-| `npm run build` | clean (`npx vite build`, measured on the 0.10.1 tree) |
-| `coverage-report` (merged playtest decks) | **270/310 cards (87.1%) · 471/577 abilities (81.6%)** — re-measured on the 0.10.1 tree, 0 regressions / 0 gains against the 0.10.0 capture |
-| `coverage-report --presets` (the seven shipping decks) | **427/553 cards · 766/1015 abilities** — Golgari 71/78, Simic 71/78, Planar Portal 52/75, Draconic Rage 53/75, Lorehold 65/82, Mind Flayarrrs 56/82, Forces 59/83 (re-measured on the 0.10.1 tree, 0 / 0 against 0.10.0) |
-| `coverage-report --top 2000` (play-rate corpus) | **736/1000 cards (73.6%) · 1319/1781 abilities (74.1%)** (re-measured on the 0.10.1 tree, 0 / 0 against 0.10.0). **`--top` caps at 1000** — Scryfall's page limit — so "top 2000" scores 1000 |
+| `npm test` | **6,129 passed + 1 expected fail, 382 files** on the 0.11.0 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
+| `npm run lint` | 0 errors, 2 standing hooks warnings at `Tabletop.jsx:1090` and `:1911` |
+| `npm run build` | clean production build; the existing bundle-size advisory remains |
+| `coverage-report` (merged playtest decks A–D) | **272/310 cards · 481/576 ability rows**, measured with `--merge` |
+| `coverage-report --presets` (seven included decks) | **508/553 cards · 922/1007 ability rows**; 81 card gains and no card or positional ability regressions against 0.10.1 |
+| `coverage-report --top 1000` | **766/1000 cards · 1374/1780 ability rows**; 30 card gains, no card regressions. Springheart Nantuko's bestow row was removed from the ability list: one served row remains one, but the positional diff flags the shift. |
+| Five official precon audit | **37 cards with classified gaps** among 353 unique cards. Planar Portal 129/141 rows, Draconic Rage 148/156, Lorehold Legacies 150/150, Mind Flayarrrs 133/155, Forces of the Imperium 143/160. Classification does not certify full printed behavior. |
+| Human browser checks | **145 completed scenarios** across the mechanics work; the newest four cover Danse Macabre, including returning a sacrificed opposing commander |
+| Four-seat practice pod | **PASS in 104 seconds**, zero stalls and zero validator refusals; all driver and chat-audit criteria held |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
