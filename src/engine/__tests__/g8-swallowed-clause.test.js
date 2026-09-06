@@ -28,7 +28,6 @@ describe('sentences that swallowed a second clause', () => {
   const SWALLOWED = [
     // 0.7.19 — Alibou moved OUT of this table: its sentence now compiles to
     // the sole damageScryX atom (rung-only), read whole. See the pin below.
-    ['Karazikar, the Eye Tyrant', 'tap target creature that player controls and goad it'],
     ['Out of the Tombs', 'Put an eon counter on this enchantment, then mill cards equal to the number of eon counters on it'],
     ['Y\'shtola Rhul', 'Exile target creature you control, then return it to the battlefield under its owner\'s control']
   ];
@@ -58,6 +57,10 @@ describe('sentences that swallowed a second clause', () => {
 // The other three templates in the sweep (damage, tapTarget, exileTarget) still
 // reach the guard and still refuse. This narrowing is one template wide.
 describe('a swallowed clause that CAN be read is served, not refused', () => {
+  it('Karazikar reads tapping and goading together', () => {
+    expect(parseEffectAtoms('tap target creature that player controls and goad it')[0])
+      .toMatchObject({ kind: 'tapTarget', goad: true, target: 'creature' });
+  });
   it('Palantír of Orthanc reads both halves', () => {
     expect(kinds('Put an influence counter on Palantír of Orthanc and scry 2'))
       .toEqual(['counter', 'scry']);
@@ -108,7 +111,7 @@ describe('sentences that merely list things', () => {
   // reads exactly the same way, and all three of these WORK today.
   const LISTS = [
     ['Plague Spitter', 'Plague Spitter deals 1 damage to each creature and each player', 'damage'],
-    ['Magmaquake', 'Magmaquake deals 3 damage to each creature without flying and each planeswalker', 'damage'],
+    ['Magmaquake', 'Magmaquake deals 3 damage to each creature without flying and each planeswalker', 'massDamage'],
     ['Hornet Queen', 'Create four 1/1 green Insect creature tokens with flying and deathtouch', 'token']
   ];
 

@@ -58,7 +58,7 @@ describe('optional effects — "you may <upside>"', () => {
       'When this creature enters, you may destroy target artifact or enchantment.');
     const trigger = compileAbilities(sage).find(a => a.kind === 'triggered');
     const muts = toMutations(trigger, { controller: 'player', sourceCard: sage, targetId: 'X' });
-    expect(muts).toEqual([{ type: 'MOVE_CARD', cardId: 'X', to: 'graveyard' }]);
+    expect(muts).toEqual([{ type: 'MOVE_CARD', cardId: 'X', to: 'graveyard', destroy: true }]);
   });
 
   it('a may that costs its controller cards is a PAY-GATE, never optional-upside', () => {

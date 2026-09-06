@@ -64,7 +64,7 @@ describe('Z8 — the animation reaches the compiled rung', () => {
     const colonnade = land('Celestial Colonnade', COLONNADE);
     expect(mutationsOf(colonnade)).toEqual([{
       type: 'ANIMATE_PERMANENT', cardIds: [colonnade.instanceId],
-      power: 4, toughness: 4, subtypes: ['Elemental'], flags: ['flying', 'vigilance']
+      power: 4, toughness: 4, subtypes: ['Elemental'], colors:['W','U'], flags: ['flying', 'vigilance']
     }]);
   });
 

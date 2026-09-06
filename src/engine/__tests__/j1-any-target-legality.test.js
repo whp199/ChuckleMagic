@@ -36,15 +36,15 @@ const baseState = (over = {}) => ({
   ...over
 });
 
-// Warstorm Surge's subject is the creature that ENTERED — "it deals damage
-// equal to its power" — so that creature, not the enchantment, is the source
-// protection has to be measured against.
+// Warstorm Surge is the source of the triggered ability (targeting); the
+// entering creature is the source of damage (prevention and lifelink).
+// https://media.wizards.com/2025/downloads/TLA_Release_Notes_06HVqa76yI/EN_MTGTLA_ReleaseNotes_20250925.pdf
 const surgeItem = (controller, subject) => ({
   instanceId: 'j1_s1',
   card: {
     name: 'Warstorm Surge Trigger', typeLine: 'Triggered Ability',
     rulesText: WARSTORM_TEXT, instanceId: 'j1_s1c', isTrigger: true,
-    originalCard: card('Warstorm Surge', 'Enchantment', WARSTORM_TEXT, { owner: controller })
+    originalCard: card('Warstorm Surge', 'Enchantment', WARSTORM_TEXT, { owner: controller, manaCost: '{5}{R}' })
   },
   controller, targetCardId: null, countered: false, isTrigger: true,
   triggerContext: {
@@ -54,7 +54,7 @@ const surgeItem = (controller, subject) => ({
 
 const SUBJECT = {
   name: 'Big Beast', typeLine: 'Creature — Beast', power: 5, toughness: 5,
-  rulesText: '', manaCost: '{4}{R}', cmc: 5, color: 'R'
+  rulesText: '', manaCost: '{4}{G}', cmc: 5, color: 'G'
 };
 
 const labelsFor = (state, controller = 'player') => {
@@ -88,13 +88,15 @@ describe('J1 — the any-target rung asks canTarget', () => {
       .toContain('Deal 5 to "My Bear"');
   });
 
-  it('protection is measured against the SUBJECT, not the enchantment', () => {
-    // The subject is red. A creature with protection from red must drop out
-    // even though Warstorm Surge itself is a colourless-costed enchantment —
-    // reading colours off the stack item was 0.6.3 H6b's bug one rung over.
+  it('targeting checks protection against Warstorm Surge even when the creature is green', () => {
     const bear = card('Red Ward Bear', 'Creature — Bear', 'Protection from red', { owner: 'ai', instanceId: 'j1_pro' });
     expect(labelsFor(baseState({ aiBattlefield: [bear] })))
       .not.toContain('Deal 5 to "Red Ward Bear"');
+  });
+
+  it('protection from the green damage source does not prevent the red ability targeting it', () => {
+    const bear = card('Green Ward Bear', 'Creature — Bear', 'Protection from green', { owner: 'ai' });
+    expect(labelsFor(baseState({ aiBattlefield: [bear] }))).toContain('Deal 5 to "Green Ward Bear"');
   });
 
   it('a planeswalker IS offered — it never was before', () => {

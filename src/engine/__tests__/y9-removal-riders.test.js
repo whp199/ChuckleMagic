@@ -55,7 +55,7 @@ describe('what the registry entry may still claim', () => {
     expect(matchEffect(rollick)?.id).toBe('generic-removal');
   });
 
-  it('ignores "can\'t be regenerated" — there is no regeneration to prevent', () => {
+  it('handles "can\'t be regenerated" in the destruction mutation', () => {
     expect(removalRiders(spell('X', "Destroy target creature. It can't be regenerated."))).toEqual([]);
   });
 });

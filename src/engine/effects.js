@@ -10,13 +10,13 @@
 // spell DOES. Entries with `targetSpec` use the cast-time click-to-target flow.
 
 import { getStats } from '../services/rules';
-import { effectiveStats } from './statics';
+import { effectiveStats, computeStatics } from './statics';
+import { effectiveTypeLine } from './replacements';
 import { isFetchLand, isTrueFetch, fetchTargets } from './landEntry';
 import { soleModalClause, triggerTargetSpec, recursionFilterOf, compileAbilities, toMutations, toCount, evaluateCondition } from './abilities';
 import { matchesFilter } from './abilityCosts';
 import { ownerOf } from './ownership';
 import { canTarget } from './targeting';
-import { computeStatics } from './statics';
 import { seatsOf, zoneKey, asSeat, allOf, seatOfPermanent, opponentsOf, seatIsAi, seatIsHuman, labelFor } from './seats';
 import { chooseOpponent } from './threat';
 
@@ -537,13 +537,15 @@ export const BLINK_RE =
 export const MULTI_BLINK_RE = /exile\s+(?:up to\s+)?(?:two|three|four|\d+)\s+target/i;
 
 const destroyTargetResolve = (predicate, restrictionNote) => ({ state, item, controller }) => {
+  const statics = computeStatics(state);
+  const legal = target => predicate({ ...target, typeLine: effectiveTypeLine(target, statics) }, statics);
   let target = item.targetCardId ? findTargetAnywhere(state, item.targetCardId) : null;
-  if (target && !predicate(target)) {
+  if (target && !legal(target)) {
     return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves, but its target is no longer legal (${restrictionNote}).` }] };
   }
   // The SOURCE permanent, not the synthetic ability wrapper — protection reads
   // the source's colours (see resolution.js allTargetsInvalid, same fix).
-  if (!target) target = bestOpposingTarget(state, controller, predicate,
+  if (!target) target = bestOpposingTarget(state, controller, legal,
     item.card?.originalCard || item.card);
   if (!target) {
     return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves with no legal target (${restrictionNote}).` }] };
@@ -551,7 +553,7 @@ const destroyTargetResolve = (predicate, restrictionNote) => ({ state, item, con
   return {
     mutations: [
       { type: 'LOG_MESSAGE', message: `"${item.card.name}" destroys "${target.name}".` },
-      { type: 'MOVE_CARD', cardId: target.instanceId, to: 'graveyard' }
+      { type: 'MOVE_CARD', cardId: target.instanceId, to: 'graveyard', destroy:true, noRegeneration:/can'?t be regenerated/i.test(item.card.rulesText||'') }
     ],
     destroyedTarget: target
   };
@@ -643,8 +645,7 @@ const buildRemovalSpec = (card) => {
 // this list is a rider it cannot execute, and its presence makes the entry
 // decline the card entirely.
 const REMOVAL_IGNORABLE = [
-  // There is no regeneration in this engine, so preventing it really is a
-  // no-op — this is not a clause being dropped, it is one with nothing to do.
+  // The removal resolver carries this prohibition on its destruction mutation.
   /can'?t be regenerated/i,
   // Alternative casting costs belong to the CAST flow, not to resolution
   // (0.3.4 V2, 0.4.2 Y7). Deadly Rollick and Vandalblast.
@@ -666,7 +667,7 @@ export const removalRiders = (card) => String(card?.rulesText || '')
 export const EFFECT_REGISTRY = [
   {
     id: 'counterspell',
-    match: nameIncludes('counterspell', 'cancel', 'deny', 'arcane denial'),
+    match: card => /^(counterspell|cancel)$/i.test(card?.name || ''),
     resolve: ({ state, item }) => {
       const stack = state.stack || [];
       // Explicit target first, else top-of-stack beneath this spell
@@ -674,7 +675,7 @@ export const EFFECT_REGISTRY = [
       if (item.targetCardId) {
         target = stack.find(s => s.instanceId === item.targetCardId || s.card?.instanceId === item.targetCardId);
       }
-      if (!target) {
+      if (!target && !item.targetCardId) {
         const beneath = stack.filter(s => s.instanceId !== item.instanceId);
         target = beneath[beneath.length - 1] || null;
       }
@@ -685,12 +686,6 @@ export const EFFECT_REGISTRY = [
         return { mutations: [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves, but "Abrupt Decay" cannot be countered!` }] };
       }
       const mutations = [{ type: 'COUNTER_STACK_ITEM', stackItemId: target.instanceId }];
-      // Arcane Denial's rider: the countered spell's controller draws next turn
-      // (approximated as an immediate draw)
-      if ((item.card.name || '').toLowerCase().includes('arcane denial')) {
-        mutations.push({ type: 'DRAW_CARDS', controller: target.controller, amount: 1 });
-        mutations.push({ type: 'LOG_MESSAGE', message: `Arcane Denial: ${labelFor(target.controller)} draws a card.` });
-      }
       return { mutations };
     }
   },
@@ -826,7 +821,9 @@ export const EFFECT_REGISTRY = [
     // sacrificed by the activation-cost path. True fetches pay 1 life.
     match: (card) => {
       const source = card?.originalCard || card;
-      return !!(card?.isAbility && isFetchLand(source));
+      // This legacy resolver finds one land. Multi-card searches use the
+      // compiled search path, which preserves count and shared-type rules.
+      return !!(card?.isAbility && isFetchLand(source) && !/search your library for up to (?:two|three|four|\d+)\b/i.test(source.rulesText || ''));
     },
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
@@ -975,7 +972,7 @@ export const EFFECT_REGISTRY = [
       return {
         mutations: [
           { type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves: ${note}. Indestructible creatures survive.` },
-          { type: 'DESTROY_ALL', filter }
+          { type: 'DESTROY_ALL', filter, noRegeneration:/can'?t be regenerated/i.test(item.card.rulesText||'') }
         ]
       };
     }
@@ -1820,7 +1817,7 @@ export const matchEffect = (card) => {
 };
 
 /** Cast-time targeting spec (click-to-target) for a card, if its effect wants one. */
-export const getEffectTargetSpec = (card) => {
+const rawEffectTargetSpec = (card) => {
   const entry = matchEffect(card);
   if (entry) {
     // A per-card spec builder wins over a static spec: the blink family
@@ -1857,4 +1854,10 @@ export const getEffectTargetSpec = (card) => {
   if (!scriptedSpellShapeOk(card)) return null;
   const spec = buildRemovalSpec(card);
   return spec ? { legal: spec.legal, hint: spec.hint } : null;
+};
+
+export const getEffectTargetSpec = card => {
+  const spec = rawEffectTargetSpec(card);
+  return spec ? { ...spec, legal: (target, statics) => spec.legal(target && statics
+    ? { ...target, typeLine: effectiveTypeLine(target, statics) } : target, statics) } : null;
 };

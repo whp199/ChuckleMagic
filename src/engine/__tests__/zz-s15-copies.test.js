@@ -37,7 +37,8 @@ describe('S15 — beginning of combat and Helm of the Host', () => {
     expect(trig.confidence).toBe('parsed');
     const muts = toMutations(trig, { controller: 'player', sourceCard: helm, state: base({ playerBattlefield: [cmd, helm] }) });
     expect(muts).toEqual([expect.objectContaining({ type: 'CREATE_TOKEN', name: 'Lathril, Blade of the Elves', typeLine: 'Token Creature — Elf Noble' })]);
-    expect(muts[0].rulesText).toMatch(/Haste/);
+    expect(muts[0].grantedKeywords).toContain('haste');
+    expect(muts[0].rulesText).not.toMatch(/Haste/);
   });
 });
 

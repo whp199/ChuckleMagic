@@ -24,6 +24,7 @@
 
 import { rollDice } from '../services/gameEngine';
 import { zoneKey, asSeat, labelFor } from './seats';
+import {computeStatics,hasLostAllAbilities} from './statics';
 
 // Barbarian Class, level 1, verbatim. Matched on RAW rules text rather than on
 // a compiled atom because a level-1 Class line is a static replacement that is
@@ -56,7 +57,8 @@ export const diceModifiersFor = (state, controller) => {
   // Any seat's field; an unknown controller reads the player's, as it always
   // did here (this site's fallback bias, stated in the `asSeat` call).
   const key = zoneKey(asSeat(controller, 'player'), 'Battlefield');
-  return ((state || {})[key] || []).filter(ownsDiceModifier).length;
+  const statics=computeStatics(state || {});
+  return ((state || {})[key] || []).filter(card=>!card.phasedOut && !hasLostAllAbilities(statics,card) && ownsDiceModifier(card)).length;
 };
 
 /**

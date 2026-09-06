@@ -1,0 +1,21 @@
+{
+  "name": "vrondiss-pod",
+  "note": "Roll Component Pouch's d20, accept Vrondiss's self-damage and enrage as separate choices, and create a red/green Dragon Spirit with its damage-sacrifice trigger.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Vrondiss, Rage of Ancients", "Component Pouch"],
+    "library": ["Mountain", "Forest", "Mountain", "Forest"]
+  },
+  "ai": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

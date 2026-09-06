@@ -96,7 +96,9 @@ describe('S18 — winning the game', () => {
     expect(log(after)).toMatch(/=== GAME OVER: PLAYER wins \(effect\) ===/);
     // through the event bus, on the controller's upkeep
     const fired = emitEvent(enough, { type: 'upkeep', controller: 'player' }, ctx);
-    expect(fired.state.gameOver?.winner).toBe('player');
+    expect(fired.state.gameOver).toBeFalsy();
+    expect(fired.state.stack).toHaveLength(1);
+    expect(resolveScriptedItem(fired.state,fired.state.stack[0],ctx).state.gameOver?.winner).toBe('player');
     // a game already over stays as it ended
     const again = applyMutations({ ...after, gameOver: { over: true, winner: 'ai', reason: 'life', detail: null } }, muts, 'player', ctx);
     expect(again.gameOver.winner).toBe('ai');
@@ -120,10 +122,15 @@ describe('S18 — winning the game', () => {
     expect(evaluateCondition(four, trig.effects[0].condition, 'player', four.playerBattlefield[0])).toBe(true);
     // the AI's end step reaches a "the end step" card on the player's side
     const fired = emitEvent(four, { type: 'endStep', controller: 'ai' }, ctx);
-    expect(fired.state.gameOver?.winner).toBe('player');
+    expect(fired.state.gameOver).toBeFalsy();
+    expect(fired.state.stack).toHaveLength(4);
+    expect(resolveScriptedItem(fired.state,fired.state.stack.at(-1),ctx).state.gameOver?.winner).toBe('player');
+    const reduced={...fired.state,playerBattlefield:fired.state.playerBattlefield.slice(0,3)};
+    expect(resolveScriptedItem(reduced,reduced.stack.at(-1),ctx).state.gameOver).toBeFalsy();
     // and the player's own
     const own = emitEvent({ ...four, activePlayer: 'player' }, { type: 'endStep', controller: 'player' }, ctx);
-    expect(own.state.gameOver?.winner).toBe('player');
+    expect(own.state.gameOver).toBeFalsy();
+    expect(resolveScriptedItem(own.state,own.state.stack.at(-1),ctx).state.gameOver?.winner).toBe('player');
   });
 
   it('Mechanized Production: the copy is counted — the eighth token wins, checked AFTER the mint', () => {

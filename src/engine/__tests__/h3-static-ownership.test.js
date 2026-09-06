@@ -249,7 +249,9 @@ describe('0.6.3 H3 — ownsStaticGrant covers EVERY static this module owns', ()
     ['For the Emperor!', 'Instant', 'Creatures you control get +2/+2 and gain vigilance and lifelink until end of turn.']
   ];
   NOT_OWNED.forEach(([name, typeLine, rulesText]) => {
-    it(`does NOT own ${name}`, () => expect(ownsStaticGrant(card(name, typeLine, rulesText))).toBe(false));
+    const conditional = ['Jor Kadeen, the Prevailer', 'Anger'].includes(name);
+    it(`${conditional ? 'owns the conditional grant on' : 'does NOT own'} ${name}`, () =>
+      expect(ownsStaticGrant(card(name, typeLine, rulesText))).toBe(conditional));
   });
 });
 

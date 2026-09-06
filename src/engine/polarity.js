@@ -54,7 +54,7 @@ export const atomPolarity = (e) => {
   switch (e?.kind) {
     // 0.8.5 S19 — `becomeVanillaCreature` is Oko's +1: a permanent that
     // loses everything it printed.
-    case 'destroy': case 'exileTarget': case 'bounce':
+    case 'destroy': case 'destroyOrExileType': case 'exileTarget': case 'bounce':
     case 'gainControl': case 'wipe': case 'becomeVanillaCreature':
       return POLARITY.HARM;
     // The compiler writes `untap` as a BOOLEAN on the same atom kind, and

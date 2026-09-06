@@ -109,8 +109,9 @@ describe('G3 — the outcome table', () => {
     expect(table.rows.every(r => r.selfImpulse?.duration === 'endOfTurn')).toBe(true);
   });
 
-  it('refuses Earth-Cult Elemental, whose rows need a sacrifice choice', () => {
-    expect(diceTable(card('Earth-Cult Elemental', 'Creature — Elemental', { rulesText: EARTH_CULT }))).toBeNull();
+  it('routes Earth-Cult Elemental rows through sacrifice choices', () => {
+    const table = diceTable(card('Earth-Cult Elemental', 'Creature — Elemental', { rulesText: EARTH_CULT }));
+    expect(table.rows.map(r => r.keepSacrifice.sacrifice)).toEqual([1, 1, 2]);
   });
 });
 

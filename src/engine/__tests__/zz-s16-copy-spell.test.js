@@ -175,7 +175,7 @@ describe('S16 — Dualcaster Mage, the player: two asks, then a copy on top', ()
     expect(r.handled).toBe(true);
     const next = r.state;
     expect(next.stack).toHaveLength(2);
-    expect(next.stack[0]).toBe(doomItem);
+    expect(next.stack[0]).toEqual({ ...doomItem, observedTargets: ['p_bear'] });
     const copy = top(next);
     expect(copy).toMatchObject({ isCopy: true, controller: 'player', countered: false, targetCardId: 'ai_big' });
     expect(copy.card).toMatchObject({ name: 'Test Doom', isCopy: true, owner: 'player' });
@@ -191,7 +191,7 @@ describe('S16 — Dualcaster Mage, the player: two asks, then a copy on top', ()
     expect(afterCopy.handled).toBe(true);
     expect(afterCopy.state.aiBattlefield.map(c => c.instanceId)).toEqual(['ai_small']);
     expect(graveyardNames(afterCopy.state)).toEqual(['Bear ai_big']);
-    expect(afterCopy.state.stack).toEqual([doomItem]);
+    expect(afterCopy.state.stack).toEqual([{ ...doomItem, observedTargets: ['p_bear'] }]);
     expect(afterCopy.state.logHistory.join('\n')).toMatch(/copy of "Test Doom" resolves and ceases to exist/);
 
     // and the original still resolves as printed, into its owner's graveyard

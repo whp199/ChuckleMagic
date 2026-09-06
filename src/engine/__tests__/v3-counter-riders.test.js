@@ -11,7 +11,7 @@
 // Swan Song's Bird for the wrong player hands an opponent a free blocker,
 // which is a confident wrong answer of the worst kind.
 //
-// Mana Drain stays refused on purpose — see the last block.
+// Mana Drain's delayed trigger is covered in mana-drain.test.js.
 //
 // Every oracle string below is real Scryfall text.
 
@@ -125,7 +125,8 @@ describe('end to end', () => {
     const state = stateWith([aiSpellOnStack()]);
     const res = applyMutations(state, mutsFor(swanSong, state), 'player', {});
 
-    expect(res.stack[0].countered).toBe(true);
+    expect(res.stack).toHaveLength(0);
+    expect(res.aiGraveyard).toHaveLength(1);
     expect(res.aiBattlefield.map(c => c.name)).toEqual(['Bird Token']);
     expect(res.playerBattlefield).toHaveLength(0);
   });
@@ -141,20 +142,10 @@ describe('end to end', () => {
   });
 });
 
-describe('Mana Drain stays refused', () => {
-  it('needs a delayed trigger this engine does not have', () => {
-    // "At the beginning of your next main phase, add an amount of {C} equal to
-    // that spell's mana value." Delayed timing AND a value read off the
-    // countered spell. Countering while silently dropping the mana would be a
-    // confident wrong answer, so the whole card goes to the enactor.
-    expect(compiledSpellEffects(instant('Mana Drain',
-      "Counter target spell. At the beginning of your next main phase, add an amount of {C} equal to that spell's mana value.")))
-      .toEqual([]);
-  });
-
-  it('and so does Arcane Denial\'s delayed draw', () => {
+describe('delayed counter riders', () => {
+  it('Arcane Denial preserves the optional delayed draw beside its counter', () => {
     expect(compiledSpellEffects(instant('Arcane Denial',
       "Counter target spell. Its controller may draw up to two cards at the beginning of the next turn's upkeep.")))
-      .toEqual([]);
+      .toMatchObject([{effects:[{kind:'counterSpell',drawAtNextUpkeep:2}]}]);
   });
 });

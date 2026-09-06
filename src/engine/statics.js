@@ -9,11 +9,18 @@
 
 import { toNumber, normalizeCounters, getStats } from '../services/rules';
 import { effectiveTypeLine } from './replacements';
+import { creatureTypeNames } from './creatureTypeEffects';
+import {imprintCharacteristics,lastImprintedCreature} from './imprint';
+import {hasControlLock} from './linkedControl';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf } from './seats';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const COUNTER_ARTIFACT_TYPE = /^creatures you control with \+1\/\+1 counters on them are artifacts in addition to their other types\.?$/i;
+const NONARTIFACT_PUMP = /^nonartifact creatures get ([+-]\d+)\/([+-]\d+)\.?$/i;
+export const grantsArtifactTypeWithCounters = card => String(card?.rulesText || '').split('\n').some(line => COUNTER_ARTIFACT_TYPE.test(line.trim()));
 
 // The anthem/lord shape. Three real phrasings, all in the preset decks:
 //   "Creatures you control get +X/+Y"            (plain anthem)
@@ -440,17 +447,17 @@ const keywordParamsFrom = (tail) => {
       .map(c => c.toLowerCase());
     out.protection = [...new Set(colors)];
   }
+  if (/\bprotection from everything\b/i.test(readable)) out.protection = ['everything'];
   return out;
 };
 
 /**
- * Merge granted parameters into a record. Ward takes the MAX, deliberately and
- * not the sum: two granted wards are two separate triggers in real Magic, and
- * this engine's ward flow charges one. Summing would OVER-charge, which is the
- * direction that silently changes games. Written here so nobody "fixes" it.
+ * Keep individual ward grants for their separate triggers. The maximum remains
+ * available to the older targeting heuristics through keywordParams.ward.
  */
 const mergeKeywordParams = (rec, params) => {
   Object.entries(params).forEach(([kw, n]) => {
+    if (kw === 'ward' && Number.isFinite(n)) rec.wardCosts = [...(rec.wardCosts || []), n];
     // 0.8.2 S13 — a colour LIST (protection) unions; a number (ward) maxes.
     if (Array.isArray(n)) {
       rec.keywordParams[kw] = [...new Set([...(rec.keywordParams[kw] || []), ...n])];
@@ -564,6 +571,39 @@ export const staticClauses = (card) => {
     });
   });
   return out;
+};
+
+// Conditional continuous grants reuse the ordinary anthem/keyword readers
+// only while their printed condition holds, including abilities in a graveyard.
+const conditionalGrants = (card) => {
+  const out = [];
+  let gated = false;
+  for (const raw of String(card?.rulesText || '').split('\n')) {
+    if (BACK_MARKER.test(raw) || LEVEL_MARKER.test(raw)) gated = true;
+    if (gated) continue;
+    const text = raw.trim().replace(ABILITY_WORD_PREFIX, '').replace(/\.$/, '');
+    const grave = text.match(/^as long as this card is in your graveyard and you control an? (Plains|Island|Swamp|Mountain|Forest), (creatures you control have [^.]+)$/i);
+    if (grave) {
+      out.push({ zone: 'Graveyard', text: grave[2], type: grave[1], count: 1 });
+      continue;
+    }
+    const count = text.match(/^(creatures you control (?:get|have) .+?) as long as you control (one|two|three|four|five|\d+) or more (artifacts|creatures|enchantments|lands)$/i);
+    if (count) out.push({ zone: 'Battlefield', text: count[1], type: count[3].slice(0, -1),
+      count: ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[count[2].toLowerCase()] || Number(count[2]) });
+  }
+  return out;
+};
+
+const activeGrantSentences = (source, state, side, zone = 'Battlefield') => {
+  const clauses = zone === 'Battlefield' ? staticClauses(source) : [];
+  const field = state[zoneKey(side, 'Battlefield')] || [];
+  for (const grant of conditionalGrants(source)) {
+    if (grant.zone !== zone) continue;
+    const matching = field.filter(c => !c.phasedOut &&
+      new RegExp(`\\b${grant.type}\\b`, 'i').test(effectiveTypeLine(c)));
+    if (matching.length >= grant.count) clauses.push(grant.text);
+  }
+  return clauses;
 };
 
 
@@ -757,6 +797,8 @@ const EMPTY_STATICS = () => ({
   manaBonus: null
 });
 
+export const activationHasteServed = sentence => /^you may activate abilities of creatures you control as though those creatures had haste\.?$/i.test(String(sentence || '').trim());
+
 // 0.7.21 ZL — "Lands you control have '{T}: Add one mana of any color.'"
 // (Chromatic Lantern, rank 80 in the play-rate corpus and scored dead).
 const LANDS_ANY_COLOR_RE = /^lands you control have "\{T\}: Add one mana of any color\.?"?$/i;
@@ -908,6 +950,19 @@ const computeStaticsUncached = (state) => {
     if (!out.has(id)) out.set(id, EMPTY_STATICS());
     return out.get(id);
   };
+  // These restrictions belong to a resolving effect, independently of which
+  // control effect currently wins. Blank only the scan's view of the text;
+  // the permanent retains its actual characteristics for when the effect ends.
+  if(allOf(state,'Battlefield').some(hasControlLock)){
+    state={...state};
+    for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>{
+      if(!hasControlLock(card))return card;
+      const rec=ensure(card.instanceId);rec.losesAbilities=true;rec.controlLock=true;rec.cantAttack=true;rec.cantBlock=true;
+      if(/\*/.test(String(card.power)))rec.basePower=0;
+      if(/\*/.test(String(card.toughness)))rec.baseToughness=0;
+      return {...card,rulesText:'',keywords:[]};
+    });
+  }
 
   // Every seat's battlefield in seat order (the four-seat series, step 1B).
   const allPermanents = allOf(state, 'Battlefield');
@@ -931,8 +986,12 @@ const computeStaticsUncached = (state) => {
 
     // ---- Anthem/lord sources on this side ----
     // 0.6.3 H3 — one STATIC SENTENCE at a time, anchored. See staticClauses.
-    field.forEach(source => {
-      staticClauses(source).forEach(sentence => {
+    const grantSources = [
+      ...field.map(source => ({ source, zone: 'Battlefield' })),
+      ...(state?.[zoneKey(side, 'Graveyard')] || []).map(source => ({ source, zone: 'Graveyard' }))
+    ];
+    grantSources.forEach(({ source, zone }) => {
+      activeGrantSentences(source, state, side, zone).forEach(sentence => {
         // 0.7.19 — a self-boost sized by a COUNT (Nighthowler). Checked first
         // because it is neither a lord nor a keyword grant: the subject is the
         // source itself, and — when bestowed — the host it is attached to. Both
@@ -1221,6 +1280,49 @@ const computeStaticsUncached = (state) => {
     });
   });
 
+  // Type additions precede effects that ask whether a creature is an artifact.
+  for(const source of allPermanents){
+    const shape=imprintCharacteristics(source);
+    if(!shape||source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+    const exiled=lastImprintedCreature(state,source,seatsOf(state));if(!exiled)continue;
+    const rec=ensure(source.instanceId),cda=parseCdaStats(exiled);
+    const count=cda?.readable?evaluateCount(cda.count,state,exiled.owner):null;
+    const printed=getStats(exiled);
+    rec.basePower=count??printed.power;
+    rec.baseToughness=count!==null&&!cda.powerOnly?count+(cda.toughnessPlus||0):printed.toughness;
+    const head=effectiveTypeLine(source,out).split('—')[0].trim();
+    rec.typeLineOverride=`${head} — ${[...new Set([shape.keepType,...creatureTypeNames(exiled)])].join(' ')}`;
+  }
+
+  // These records are derived again after counter, control, or zone changes.
+  const liveSources = allPermanents.filter(c => !c.phasedOut && !out.get(c.instanceId)?.losesAbilities);
+  for (const source of liveSources.filter(c => String(c.rulesText || '').split('\n').some(activationHasteServed))) {
+    const side = seatsOf(state).find(s => (state[zoneKey(s, 'Battlefield')] || []).includes(source));
+    for (const c of state[zoneKey(side, 'Battlefield')] || []) {
+      if (!c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, out))) ensure(c.instanceId).activateAsThoughHaste = true;
+    }
+  }
+  for (const source of liveSources.filter(grantsArtifactTypeWithCounters)) {
+    const side = seatsOf(state).find(s => (state[zoneKey(s, 'Battlefield')] || []).includes(source));
+    for (const c of state[zoneKey(side, 'Battlefield')] || []) {
+      if (c.phasedOut || !(normalizeCounters(c)['+1/+1'] > 0) || !/\bcreature\b/i.test(effectiveTypeLine(c, out))) continue;
+      const rec = ensure(c.instanceId);
+      if (!rec.addedTypes.includes('Artifact')) rec.addedTypes.push('Artifact');
+      if (rec.typeLineOverride && !/\bartifact\b/i.test(rec.typeLineOverride)) rec.typeLineOverride = `Artifact ${rec.typeLineOverride}`;
+    }
+  }
+  for (const source of liveSources) {
+    for (const line of String(source.rulesText || '').split('\n')) {
+      const match = line.trim().match(NONARTIFACT_PUMP);
+      if (!match) continue;
+      for (const c of allPermanents) {
+        const types = effectiveTypeLine(c, out);
+        if (c.phasedOut || !/\bcreature\b/i.test(types) || /\bartifact\b/i.test(types)) continue;
+        const rec = ensure(c.instanceId);
+        rec.powerDelta += Number(match[1]); rec.toughnessDelta += Number(match[2]);
+      }
+    }
+  }
   return out;
 };
 
@@ -1252,6 +1354,7 @@ const staticsSignature = (state) => {
   const sig = [state.activePlayer, state.turnOrder, state.seats];
   seatsOf(state).forEach(seat => {
     sig.push(state[zoneKey(seat, 'Battlefield')], state[zoneKey(seat, 'Graveyard')],
+      state[zoneKey(seat,'Exile')],
       state[zoneKey(seat, 'Hand')], state[zoneKey(seat, 'Life')]);
   });
   return sig;
@@ -1264,7 +1367,23 @@ export const computeStatics = (state) => {
   const sig = staticsSignature(state);
   const hit = STATICS_MEMO.get(state);
   if (hit && sameSignature(hit.sig, sig)) return hit.map;
-  const map = computeStaticsUncached(state);
+  let map = computeStaticsUncached(state);
+  if (allOf(state, 'Battlefield').some(c=>grantsArtifactTypeWithCounters(c)||imprintCharacteristics(c))) {
+    const typed = { ...state };
+    let changed = false;
+    for (const side of seatsOf(state)) {
+      const key = zoneKey(side, 'Battlefield');
+      typed[key] = (state[key] || []).map(c => {
+        const typeLine = effectiveTypeLine(c, map);
+        if(imprintCharacteristics(c) && typeLine!==c.typeLine){changed=true;return {...c,typeLine};}
+        if (!(normalizeCounters(c)['+1/+1'] > 0) || /\bartifact\b/i.test(c.typeLine || '') || !/\bartifact\b/i.test(typeLine)) return c;
+        changed = true; return { ...c, typeLine };
+      });
+    }
+    // Count-based stats and artifact lords must see the layer-four type grant.
+    // The projection is local to this read; printed card data never changes.
+    if (changed) map = computeStaticsUncached(typed);
+  }
   STATICS_MEMO.set(state, { sig, map });
   return map;
 };
@@ -1474,7 +1593,7 @@ const SELF_COUNT_BOOST_RE =
 // count. Nighthowler's "+X/+X, where X is" form stays as it was; this one
 // carries the per-unit deltas, and both are answered by `selfCountBoostOf`.
 const SELF_FOR_EACH_RE =
-  /^this creature gets? ([+-]\d+)\/([+-]\d+) for each (.+)$/i;
+  /^this (?:creature|token) gets? ([+-]\d+)\/([+-]\d+) for each (.+)$/i;
 
 const selfCountBoostOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
@@ -1774,6 +1893,7 @@ const spellMatchesFilter = (spell, filter) => {
  */
 export const hasCostModifier = (card) => {
   const text = String(card?.rulesText || '');
+  if (/^undaunted\b/im.test(text)) return true;
   COST_RE.lastIndex = 0;
   if (COST_RE.test(text)) return true;
   // 0.6.0 E1 — affinity and explicit self-reduction have been EXECUTED by
@@ -1840,9 +1960,12 @@ export const unclaimedStaticRestriction = (card) => {
 export const costAdjustmentFor = (spell, state, side) => {
   if (!spell) return 0;
   let delta = 0;
+  if (!allOf(state, 'Battlefield').some(hasCostModifier)) return 0;
+  const map = computeStatics(state);
 
   seatsOf(state).forEach(owner => {
     (state?.[zoneKey(owner, 'Battlefield')] || []).forEach(source => {
+      if (source.phasedOut || hasLostAllAbilities(map, source)) return;
       const text = source.rulesText || '';
       COST_RE.lastIndex = 0;
       let m;
@@ -1867,7 +1990,8 @@ export const costAdjustmentFor = (spell, state, side) => {
         if (chosenTypeOnly) {
           const chosen = String(source.chosenType || '').toLowerCase();
           if (!chosen) continue;
-          if (!String(spell.typeLine || '').toLowerCase().includes(chosen)) continue;
+          const printedTypes = String(spell.typeLine || '').toLowerCase().split(/[\s—–-]+/);
+          if (!printedTypes.includes(chosen) && !creatureTypeNames(spell).some(type => type.toLowerCase() === chosen)) continue;
         }
 
         delta += cheaper ? -amount : amount;
@@ -1961,6 +2085,7 @@ const xReductionMetricOf = (text) => {
 
 export const selfCostReductionFor = (spell, state, side) => {
   const text = String(spell?.rulesText || '');
+  if (/^undaunted\b/im.test(text)) return -opponentsOf(state, asSeat(side, 'ai')).length + 0;
   const xMetric = xReductionMetricOf(text);
   if (xMetric) return -xMetric(state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [], state) + 0;
   const affinity = text.match(AFFINITY_RE);
@@ -2035,6 +2160,9 @@ export const attackTaxSources = (state, defendingSide) =>
  */
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
+  if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;
+  if (grantsArtifactTypeWithCounters(card) || String(card.rulesText || '').split('\n').some(line => NONARTIFACT_PUMP.test(line.trim()))) return true;
+  if (conditionalGrants(card).some(grant => ownsStaticGrant({ ...card, rulesText: grant.text }))) return true;
 
   // Cost modifiers and attack taxes are statics with their own hooks; neither
   // shows up in computeStatics' per-card deltas.

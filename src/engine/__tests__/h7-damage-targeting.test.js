@@ -58,21 +58,11 @@ describe('0.6.3 H7 — a damage spell hits the creature, not the caster', () => 
     expect(muts(SPIT_FLAME, null)).toEqual([]);
   });
 
-  it('but damage is NOT given a target spec — the fix is the emitter alone', () => {
-    // 0.6.3 H7a. `damage` was added to TARGETING_KINDS and then taken back out.
-    // Measured over the 710-card corpus, adding it delivered exactly ONE new
-    // working effect and that effect was a bug (Rip Apart annihilating a
-    // planeswalker), while 18 rows gained a spec the emitter could not serve —
-    // demanding a target, charging a cost, doing nothing. That is the 0.6.3 H6
-    // hole this milestone quoted a warning about and then dug again.
-    //
-    // What survives is the part that carries the value: damage goes where the
-    // card points it instead of to the caster's face. Aiming it needs the E7b
-    // decision rung widened, not a battlefield-only spec.
+  it('flat permanent damage gets a legal target spec without claiming unsupported sibling clauses', () => {
     expect(compiledSpellTargetSpec(card('Plain Bolt', 'Instant',
-      'Plain Bolt deals 4 damage to target creature.'))).toBeNull();
-    expect(compiledSpellTargetSpec(BITUMINOUS)).toBeNull();
-    expect(compiledSpellTargetSpec(SPIT_FLAME)).toBeNull();
+      'Plain Bolt deals 4 damage to target creature.'))).toBeTruthy();
+    expect(compiledSpellTargetSpec(BITUMINOUS)).toBeTruthy();
+    expect(compiledSpellTargetSpec(SPIT_FLAME)).toBeTruthy();
     expect(muts(BITUMINOUS, null)).toEqual([]);
   });
 });
@@ -96,22 +86,27 @@ describe('0.6.3 H7 — "any target" is refused, not guessed', () => {
     // permanent and no face — a spec that cannot express the card. True for
     // every damage atom since H7a, not just this one.
     const ability = compileAbilities(HELLKITE).find(a => a.kind === 'activated');
-    expect(triggerTargetSpec(ability)).toBeNull();
+    expect(triggerTargetSpec(ability)).toMatchObject({zone:'damageTargets',hint:'any target'});
   });
 });
 
 describe('0.6.3 H7 — the face is still a legal destination when the card says so', () => {
   const FACE = [
     ['Llanowar Wastes', 'Land', '{T}: Add {C}.\n{T}: Add {B} or {G}. This land deals 1 damage to you.', 'player', -1],
-    ['Knight Paladin', 'Creature — Human Knight', 'When this creature enters, it deals 4 damage to each opponent.', 'ai', -4],
-    ['Thunderbreak Regent', 'Creature — Dragon',
-      'Flying\nWhenever a Dragon you control becomes the target of a spell or ability an opponent controls, this creature deals 3 damage to that player.', 'ai', -3]
+    ['Knight Paladin', 'Creature — Human Knight', 'When this creature enters, it deals 4 damage to each opponent.', 'ai', -4]
   ];
   FACE.forEach(([name, typeLine, rulesText, side, amount]) => {
     it(`${name} still hits a face`, () => {
       expect(muts(card(name, typeLine, rulesText, { power: 2, toughness: 2 }), null))
         .toContainEqual(expect.objectContaining({ type: 'CHANGE_LIFE', target: side, amount }));
     });
+  });
+
+  it('Thunderbreak Regent waits for the actual targeting player recorded by its trigger', () => {
+    const regent = card('Thunderbreak Regent', 'Creature — Dragon',
+      'Flying\nWhenever a Dragon you control becomes the target of a spell or ability an opponent controls, this creature deals 3 damage to that player.');
+    expect(compileAbilities(regent).find(a=>a.dragonTargeted)).toBeTruthy();
+    expect(muts(regent)).toEqual([]);
   });
 
   it('Theater of Horrors keeps its opponent half', () => {
@@ -148,7 +143,7 @@ describe('0.6.3 H7 — a swallowed clause still refuses whole', () => {
     // "deals 13 damage to each creature" was 13 to the CASTER.
     expect(muts(card('Blasphemous Act', 'Sorcery',
       'This spell costs {1} less to cast for each creature on the battlefield.\nBlasphemous Act deals 13 damage to each creature.'), null))
-      .toEqual([]);
+      .toEqual([expect.objectContaining({ type: 'LOG_MESSAGE' })]);
   });
 
   it('…and is not a SINGLE hit either, whatever id happens to ride the item', () => {
@@ -162,7 +157,8 @@ describe('0.6.3 H7 — a swallowed clause still refuses whole', () => {
         'Flying, lifelink\nAt the beginning of each upkeep, Piru deals 7 damage to each nonlegendary creature.']
     ];
     MASS.forEach(([n, t, r]) =>
-      expect([n, muts(card(n, t, r, { power: 6, toughness: 6 }), 'someCreature')]).toEqual([n, []]));
+      expect(muts(card(n, t, r, { power: 6, toughness: 6 }), 'someCreature')
+        .filter(m => m.type !== 'LOG_MESSAGE')).toEqual([]));
     // 3D — the Pestilence shape is served WHOLE now: one hit per creature on
     // every field (none on this empty board — and never one at the stray id)
     // and one to EVERY face, the controller's included (CR 102.1–102.3).

@@ -377,7 +377,7 @@ export const untapsDuringOthersUntap = (card) => UNTAPS_ON_OTHERS_RE.test(String
  */
 const MUST_ATTACK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) attacks each combat if able\b/;
 export const mustAttackServed = (sentence) => MUST_ATTACK_RE.test(String(sentence || ''));
-export const mustAttackEachCombat = (card) => MUST_ATTACK_RE.test(String(card?.rulesText || ''));
+export const mustAttackEachCombat = (card) => MUST_ATTACK_RE.test(String(card?.rulesText || '').replace(/\([^()]*\)/g, ''));
 
 /** Whether a card has a registry-known trigger for the given event. */
 export const hasRegisteredTrigger = (event, card) =>

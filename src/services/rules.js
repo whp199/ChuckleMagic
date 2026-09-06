@@ -2,6 +2,9 @@
 // Everything here is a pure function of (card/state, args) so it can be unit tested.
 
 import { isMainPhase } from '../engine/phases';
+import {grantedAfterControlLock} from '../engine/linkedControl';
+import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
+import { canCastAtInstantSpeed } from '../engine/castingTiming';
 // engine/replacements.js imports nothing, so this cannot cycle. It owns the one
 // answer to "what types does this permanent actually have" (0.7.0 P6's added
 // types, 0.7.12 Z7's removed ones).
@@ -117,10 +120,12 @@ export const getStats = (card, statics) => {
 export const hasKeyword = (card, keyword) => {
   if (!card) return false;
   const kw = keyword.toLowerCase();
+  if (card.tempLostKeywords?.includes(kw)) return false;
   if (Array.isArray(card.keywords) && card.keywords.some(k => String(k).toLowerCase() === kw)) {
     return true;
   }
   if (card[kw] === true) return true;
+  if (card.permanentKeywords?.some(k => String(k).toLowerCase() === kw)) return true;
   if (Array.isArray(card.keywords)) return false;
   const rules = (card.rulesText || '').toLowerCase();
   return new RegExp(`\\b${kw}\\b`).test(rules);
@@ -141,16 +146,20 @@ export const hasKeyword = (card, keyword) => {
 export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
   if (!card) return false;
   const kw = String(keyword).toLowerCase();
+  if (card.tempLostKeywords?.includes(kw)) return false;
   if (staticsMap && typeof staticsMap.get === 'function') {
     const rec = staticsMap.get(card.instanceId);
     if (rec && (rec.grantedKeywords || []).some(k => String(k).toLowerCase() === kw)) return true;
     // 0.7.21 ZH — a permanent that has LOST all its abilities has no printed
     // keywords left; only what an attachment grants (Darksteel Mutation's
     // indestructible) survives, and that was answered just above.
-    if (rec?.losesAbilities) return false;
+    if (rec?.losesAbilities) return rec.controlLock && grantedAfterControlLock(card,kw) && hasKeyword(card,kw) || false;
   }
   return hasKeyword(card, kw);
 };
+
+export const activationSummoningSick = (card, staticsMap) => !!card?.summoningSickness &&
+  !hasKeywordWithStatics(card, 'haste', staticsMap) && !staticsMap?.get(card.instanceId)?.activateAsThoughHaste;
 
 // ---------------------------------------------------------------------------
 // Mana costs and payment
@@ -435,7 +444,7 @@ export const getManaProduction = (card, ctx = {}) => {
   // of any color.'" Stamped on each land by the statics scan; read here so the
   // solver on both sides sees the option, and the land's printed taps stay.
   const grantsAnyColor = !!transformed?.manaGrantAny && typeLine.includes('land');
-  const usableWhileSick = !typeLine.includes('creature');
+  const usableWhileSick = !typeLine.includes('creature') || !!transformed?.activateAsThoughHaste;
   const options = [];
 
   let lineIsSelfSac = false;   // set per oracle line, read by pushOption
@@ -719,19 +728,22 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     }))
     .filter(src => src.options.length > 0);
 
-  // Floating pool as free single-mana pseudo-sources, minus what pre-floated
-  // sources already account for
+  // Restricted/retained lots are separate single-mana sources. All lots
+  // are subtracted from the anonymous pool, including currently ineligible ones.
   const poolSources = [];
+  for(const lot of floatingPool?.lots||[]) {
+    if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source))continue;
+    for(const color of MANA_COLORS)for(let i=0;i<(lot.mana[color]||0);i++) poolSources.push({
+      kind:'pool',color,lotId:lot.id,options:[{bundle:{...emptyBundle(),[color]:1},cost:0,restriction:lot.restriction}]
+    });
+  }
   MANA_COLORS.forEach(color => {
     let available = floatingPool?.[color] || 0;
     preFloatByCard.forEach(bundle => { available -= (bundle[color] || 0); });
-    for (let i = 0; i < Math.max(0, available); i++) {
-      poolSources.push({
-        kind: 'pool',
-        color,
-        options: [{ bundle: { ...emptyBundle(), [color]: 1 }, cost: 0 }]
-      });
-    }
+    for(const lot of floatingPool?.lots||[])available-=lot.mana[color]||0;
+    for (let i = 0; i < Math.max(0, available); i++) poolSources.push({
+      kind:'pool',color,options:[{bundle:{...emptyBundle(),[color]:1},cost:0}]
+    });
   });
 
   // Hybrid pips: enumerate concrete color choices up front (rare; cap 4 groups)
@@ -835,13 +847,22 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     // sorts with them), then costed ascending; a generic activation cost
     // burns the colors with the most surplus over remaining pip need, which
     // is optimal; the final pool must cover every colored pip.
+    let unusedLots = {}, simulatedLeftover = null;
     const sequenceable = () => {
       const picked = [];
-      sources.forEach((s, i) => { if (chosen[i] !== null) picked.push(s.options[chosen[i]]); });
+      sources.forEach((s, i) => { if (chosen[i] !== null) picked.push({...s.options[chosen[i]],lotId:s.lotId}); });
       const ordered = [...picked].sort((a, b) => a.cost - b.cost);
       const pipNeed = { ...cost.pips };
       hybridColors.forEach(color => { if (!String(color).startsWith('LIFE:')) pipNeed[color] += 1; });
       const sim = emptyBundle();
+      const locked = emptyBundle(), tracked = {};
+      const spendTracked=(color,amount,activation)=>{
+        let left=amount;
+        for(const lot of Object.values(tracked)){
+          if(activation&&lot.restriction)continue;
+          const n=Math.min(left,lot.mana[color]||0);lot.mana[color]=(lot.mana[color]||0)-n;left-=n;
+        }
+      };
       let simTotal = 0;
       for (const option of ordered) {
         let toPay = option.cost;
@@ -849,11 +870,12 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
         while (toPay > 0) {
           let best = null;
           MANA_COLORS.forEach(color => {
-            if ((sim[color] || 0) <= 0) return;
+            if ((sim[color] || 0)-(locked[color]||0) <= 0) return;
             const surplus = sim[color] - (pipNeed[color] || 0);
             if (best === null || surplus > best.surplus) best = { color, surplus };
           });
           if (!best) return false;
+          spendTracked(best.color,1,true);
           sim[best.color] -= 1;
           simTotal -= 1;
           toPay -= 1;
@@ -861,9 +883,17 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
         MANA_COLORS.forEach(color => {
           sim[color] += option.bundle[color] || 0;
           simTotal += option.bundle[color] || 0;
+          if(option.restriction)locked[color]+=option.bundle[color]||0;
+          if(option.lotId){tracked[option.lotId]||={restriction:option.restriction,mana:{}};tracked[option.lotId].mana[color]=(tracked[option.lotId].mana[color]||0)+(option.bundle[color]||0);}
         });
       }
-      return MANA_COLORS.every(color => sim[color] >= pipNeed[color]);
+      if(!MANA_COLORS.every(color => sim[color] >= pipNeed[color]))return false;
+      for(const color of MANA_COLORS){spendTracked(color,pipNeed[color]||0,false);sim[color]-=pipNeed[color]||0;}
+      let generic=cost.generic+cost.x*xValue;
+      for(const color of MANA_COLORS){const n=Math.min(sim[color],generic);spendTracked(color,n,false);sim[color]-=n;generic-=n;}
+      unusedLots=Object.fromEntries(Object.entries(tracked).map(([id,lot])=>[id,lot.mana]));
+      simulatedLeftover=sim;
+      return generic<=0;
     };
 
     // Count of chosen options with an activation cost: sequencing may need
@@ -962,10 +992,12 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     });
 
     const poolSpend = createPool();
+    const lotSpend = {};
     const tapPlan = [];
     picks.forEach(({ source, option }) => {
       if (source.kind === 'pool') {
         poolSpend[source.color] += 1;
+        if(source.lotId){lotSpend[source.lotId]||={};lotSpend[source.lotId][source.color]=(lotSpend[source.lotId][source.color]||0)+1;}
       } else {
         // A PRE-FLOATED source is already paid for: its mana is sitting in the
         // floating pool right now. Using it here spends that mana, so charge
@@ -1002,7 +1034,14 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       }
     });
 
-    return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay };
+    if(floatingPool?.lots){
+      for(const color of MANA_COLORS)leftover[color]=simulatedLeftover[color]||0;
+      for(const [id,mana] of Object.entries(unusedLots))for(const color of MANA_COLORS){
+        const n=mana[color]||0;poolSpend[color]-=n;leftover[color]-=n;
+        if(lotSpend[id])lotSpend[id][color]=Math.max(0,(lotSpend[id][color]||0)-n);
+      }
+    }
+    return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay, ...(Object.keys(lotSpend).length?{lotSpend}:{}) };
   };
 
   for (const hybridColors of hybridChoices) {
@@ -1104,11 +1143,18 @@ export const addCosts = (a, b) => {
  * We don't model full priority — instants/flash are allowed any time.
  */
 export const canCastNow = (card, state, side) => {
+  if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
+  if (state.mulliganPhase) return { ok: false, reason: 'Finish opening-hand decisions before casting spells.' };
+  if (state.pendingResolutionCast) {
+    return resolutionCastAllowed(state, card, side)
+      ? { ok: true, reason: null }
+      : { ok: false, reason: 'Finish the current spell or ability before casting another card.' };
+  }
   const typeLine = (card?.typeLine || '').toLowerCase();
   if (typeLine.includes('land')) {
     return { ok: false, reason: 'Lands are played (one per turn), not cast.' };
   }
-  if (typeLine.includes('instant') || hasKeyword(card, 'flash')) {
+  if (canCastAtInstantSpeed(card, state, side)) {
     return { ok: true, reason: null };
   }
   if (state.activePlayer !== side) {
@@ -1182,6 +1228,7 @@ export { checkGameEnd } from '../engine/elimination';
  */
 export const canDeclareAttacker = (card, staticsMap = null) => {
   if (!card) return { ok: false, reason: 'No creature selected.' };
+  if(card.cantAttack||staticsMap?.get(card.instanceId)?.cantAttack)return {ok:false,reason:`"${card.name}" can't attack.`};
   // 0.7.12 Z7 — through effectiveTypeLine, so a permanent a static has stopped
   // being a creature cannot attack. Arixmethes, Slumbering Isle with slumber
   // counters on it is a land; it read as a 12/12 Kraken here. Callers that pass

@@ -1,7 +1,7 @@
 {
   "name": "chucklemagic",
   "private": true,
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "AI-Powered Playtest Harness \u2014 test your decks against an AI opponent",
   "license": "AGPL-3.0-or-later",
   "homepage": "https://gitgud.io/PunishedChuckle/ChuckleMagic",
@@ -27,6 +27,8 @@
     "preview": "vite preview",
     "deck-report": "node scripts/deck-report.mjs",
     "coverage-report": "node scripts/coverage-report.mjs",
+    "precon-support": "node scripts/precon-support.mjs",
+    "debug-report": "node scripts/debug-report.mjs",
     "verify-oracle": "node scripts/verify-oracle.mjs",
     "dist:linux": "vite build && electron-builder --linux",
     "dist:win": "vite build && electron-builder --win"

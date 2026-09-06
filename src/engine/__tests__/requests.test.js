@@ -489,8 +489,9 @@ describe('the leaves import what their headers say', () => {
 describe('PENDING_REQUEST_SLOTS — the one list', () => {
   const KEYS = PENDING_REQUEST_SLOTS.map(s => s.key);
 
-  it('names the nine state-carried slots, single or list, each with its addressee fields', () => {
+  it('names the state-carried slots, single or list, each with its addressee fields', () => {
     expect(KEYS).toEqual([
+      'pendingResolutionChoice', 'pendingManaAllocation', 'pendingZoneTarget', 'pendingResolutionCast',
       'pendingDiscardRequest', 'pendingLookRequest', 'pendingKeepSacrifice', 'pendingCardPick',
       'pendingAsEntersChoice', 'pendingPlayerChoice', 'pendingLandRequests', 'pendingTaxRequests', 'pendingWardRequests'
     ]);

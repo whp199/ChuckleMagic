@@ -6,21 +6,11 @@
 // or on the stack the bus built, and each four-seat pin has its two-seat
 // regression beside it. Every oracle string is real Scryfall text.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { emitEvent, emitPermanentLeft, pushSpellToStack } from '../events';
 import { audienceFor, audiencesFor } from '../decisions';
 import { fourSeatState, twoSeatState, card } from './seats-statics.fixture';
 import { realCard } from './real-cards';
-import { drawCards } from '../../services/gameEngine';
-
-// The engine's draw is wrapped, not replaced: every draw still happens, and
-// the wrapper records which SEAT each draw was addressed to. The declined-tax
-// pin below reads it beside the hand itself (2A's `drawCards` routes a third
-// seat's draw through `zoneKey` since the wave-2 merge).
-vi.mock('../../services/gameEngine', async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, drawCards: vi.fn(actual.drawCards) };
-});
 
 const KOMA_TEXT = "This spell can't be countered.\nAt the beginning of each upkeep, create a 3/3 blue Serpent creature token named Koma's Coil.\nSacrifice another Serpent: Choose one —\n• Tap target permanent. Its activated abilities can't be activated this turn.\n• Koma gains indestructible until end of turn.";
 const ARCHFIEND_TEXT = "Flying\nAt the beginning of each opponent's end step, that player chooses up to two creatures they control, then sacrifices the rest.";
@@ -263,18 +253,18 @@ describe('the intervention fork asks the actor\'s KIND, and an AI seat pays from
     expect(paid.state.playerManaPool).toEqual(paying.playerManaPool);
 
     const broke = fourSeatState({ ai2Battlefield: [rhystic('ai2')], ai2Library: [top('ai2')], ai3ManaPool: {} });
-    drawCards.mockClear();
     const declined = pushSpellToStack(broke, spellItem('sp3', 'ai3', 'Brainstorm'), {});
     expect(declined.fired).toEqual(['Rhystic Study']);
     expect(declined.state.logHistory).toContain('[Intervention] AI3 declines to pay for "Rhystic Study".');
     expect(declined.state.logHistory).toContain('[Rhystic Study] Tax declined — AI2 draws a card.');
     expect(declined.state.pendingTaxRequests || []).toHaveLength(0);
-    // The declined tax's draw is addressed to ai2 — the listener's seat, not
-    // "the other side" — exactly once, and (2A merged: `gameEngine.drawCards`
-    // routes through `zoneKey`) the card lands in `ai2Hand`. The two-seat
-    // draw is pinned on the hand in the regression below.
-    expect(drawCards.mock.calls.map(([, seat, n]) => [seat, n])).toEqual([['ai2', 1]]);
-    expect(declined.state.ai2Hand).toHaveLength(1);
+    // Verify the actual draw and all untouched hands. A function spy across
+    // the engine's module cycles can miss a call through an unwrapped import.
+    expect(declined.state.ai2Hand.map(c => c.instanceId)).toEqual(['ai2_top']);
+    for (const side of ['player', 'ai', 'ai3']) {
+      expect(declined.state[side + 'Hand']).toEqual(broke[side + 'Hand']);
+      expect(declined.state[side + 'Library']).toEqual(broke[side + 'Library']);
+    }
     expect(declined.state.ai2Library).toHaveLength(0);
   });
 

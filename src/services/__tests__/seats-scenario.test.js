@@ -161,6 +161,16 @@ describe('1C — a pod spec loads with every seat', () => {
     expect(state.attackersDeclared).toBe(false);
   });
 
+  it('a loaded trigger carries its compiled effect and actual source/controller', async () => {
+    const { state } = await loadScenario({name:'loaded-trigger',seats:[{id:'ai2'}],activePlayer:'ai',
+      ai2:{battlefield:['Wall of Omens'],library:['Forest']},
+      stack:[{card:'Wall of Omens',controller:'ai2',etbTrigger:true}]});
+    const item=state.stack[0];
+    expect(item.card.ability.effects).toMatchObject([{kind:'draw',amount:1}]);
+    expect(item.card.originalCard).toBe(state.ai2Battlefield[0]);
+    expect(item.triggerContext.subjectController).toBe('ai2');
+  });
+
   it('a seat entry for player or ai overrides the default record; an unknown id or a human ai2 warns', async () => {
     const { state, warnings } = await loadScenario({
       name: 't',
@@ -372,7 +382,7 @@ describe('1C — the debug capture', () => {
     gameOver: null
   });
 
-  it('summarizeState of a two-seat state deep-equals the pre-step shape', () => {
+  it('summarizeState keeps the compact two-seat shape with stack identity', () => {
     expect(summarizeState(twoSeatState())).toEqual({
       turn: 5, phase: 'main1', active: 'player', priority: 'ai', passed: 1,
       holding: false, searching: false, brainstorming: false, mulligan: false, gameOver: null,
@@ -381,7 +391,7 @@ describe('1C — the debug capture', () => {
       mana: { player: { G: 2 }, ai: {} },
       hand: { player: ['Forest'], ai: ['Swamp', 'Counterspell'] },
       graveyard: { player: ['Llanowar Elves'], ai: [] },
-      stack: [{ name: 'Counterspell', controller: 'ai', isAbility: false, isTrigger: false, countered: false, target: 'player_x' }],
+      stack: [{ instanceId: 'stack_1', name: 'Counterspell', controller: 'ai', isAbility: false, isTrigger: false, countered: false, target: 'player_x' }],
       board: { player: ['Grizzly Bears (T)'], ai: ['Wall of Omens'] }
     });
   });

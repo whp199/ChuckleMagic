@@ -27,6 +27,11 @@ by a fourth AI, and one conversation with four voices.
 
 Grab the latest installer from the [Releases page](../../releases):
 
+Version 0.11.0 expands Commander mechanics, including the Mana Drain fix,
+multi-player choices, copying, graveyard effects, and commander recovery.
+Support for the five official included decks is still being completed; see
+the [current support notes](docs/PRECON_SUPPORT.md) for verified behavior and gaps.
+
 | Your computer | Download | After downloading |
 |---|---|---|
 | **Windows** | `ChuckleMagic-Setup-x.y.z.exe` | Windows may show a blue **"Windows protected your PC"** screen because the app isn't code-signed. Click **More info → Run anyway**. |
@@ -192,6 +197,14 @@ before you post one publicly.
 
 If the AI simply stopped playing, that is a bug too — and the log is the only
 thing that can tell a stalled model from a stalled game.
+
+To review a captured playtest, run
+`npm run debug-report -- /path/to/debug.json --md /path/to/report.md`.
+The report lists cards sent to the AI judge and flags missing-target claims,
+validator refusals, and explicit failures for review. It can also read older
+captures. Log events are evidence to inspect, not a guarantee that every
+ability on a card worked. Current Commander coverage and priorities are in
+[`docs/COMMANDER_SUPPORT.md`](docs/COMMANDER_SUPPORT.md).
 
 ---
 

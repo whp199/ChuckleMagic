@@ -44,6 +44,7 @@
 // which is the right question for scoring the compiler.
 
 import { writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { loadDecks, loadPresetDecks, fetchCards, toEngineCard, loadEngine, fetchTopCommanderCards } from './lib/deck-source.mjs';
 
 // 0.6.3 H7a — the probe used to hand every atom a target id. That is a
@@ -70,7 +71,10 @@ const PROBE_TARGET = '__probe_target__';
 // permanent per each-filter the ability carries, exactly as probeTargetFor
 // synthesizes a target: the question is "would this emit once the GAME
 // hands it what it needs".
-const probeStateFor = (ability, baseState) => {
+const probeStateFor = (ability, baseState, source = null) => {
+  if (ability.activationZone === 'graveyard' && source) baseState = {
+    ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
+  };
   const eachFilters = (ability?.effects || [])
     .map(e => (e.kind === 'counter' && typeof e.target === 'string')
       ? (e.target.match(/^each\s+(.+?)(?:\s+you control)?$/i)?.[1] ?? null)
@@ -121,7 +125,9 @@ const probeSourceFor = (card) =>
 const probeCostPaidFor = (ability, engine) =>
   engine.abilities.hasVariableCountCost?.(ability)
     ? { sacrificed: [{ name: 'Probe', cmc: 2 }, { name: 'Probe', cmc: 2 }], tapped: ['probe_c1', 'probe_t1'] }
-    : null;
+    : (ability?.costs || []).some(c => c.kind === 'exile')
+      ? { sacrificed: [], tapped: [], exiled: [{ instanceId: 'probe_exiled_cost', name: 'Probe Artifact', typeLine: 'Artifact', manaCost: '{3}', cmc: 3, rulesText: '' }] }
+      : null;
 
 // Some atoms read the BOARD rather than the text — Windfall's redraw count is
 // the largest hand pitched, "untap up to three lands" needs lands that are
@@ -261,9 +267,9 @@ const classify = (card, engine) => {
         // stamped, or Blue Sun's Zenith scores refused over a value the game
         // always supplies.
         sourceCard: probeSourceFor(card),
-        targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE),
+        targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card)),
         // 0.7.1 Q7b — see the sibling probe in classifyPerAbility.
-        damage: 3, subject: card,
+        damage: 3, subject: card, subjectController: 'ai',
         // 0.7.19 — a payment record, ONLY for an ability whose cost list
         // carries a controller-sized 'X' (the shared hasVariableCountCost
         // answer): the game always records one before such an effect resolves.
@@ -279,6 +285,23 @@ const classify = (card, engine) => {
   // nothing. Second time this script has needed teaching about a rung that
   // asks the UI — worth remembering when the next one is added.
   if (soleModalClause(card)) return { bucket: 'modalExecutes', executable: true };
+  if (engine.abilities.soleRevealPiles?.(compiledSpellEffects(card))) return {bucket:'abilityExecutes',executable:true};
+  if (engine.abilities.groupedGraveyardReturnShape?.(compiledSpellEffects(card))) return {bucket:'abilityExecutes',executable:true};
+  if (engine.abilities.handResolutionCastShape?.(compiledSpellEffects(card))) {
+    return { bucket: 'choiceExecutes', executable: true };
+  }
+  if (engine.abilities.soleCreatureTypePump?.(compiledSpellEffects(card))) {
+    return { bucket: 'choiceExecutes', executable: true };
+  }
+  if (engine.abilities.soleKindredSummons?.(compiledSpellEffects(card))) {
+    return { bucket: 'choiceExecutes', executable: true };
+  }
+  if (engine.abilities.soleOpponentNonlandCast?.(compiledSpellEffects(card))) {
+    return { bucket: 'choiceExecutes', executable: true };
+  }
+  if (engine.abilities.soleSacrificeGain?.(compiledSpellEffects(card))) {
+    return { bucket: 'choiceExecutes', executable: true };
+  }
 
   // --- compiled SEARCH (0.3.4 V1) ------------------------------------------
   // A search resolves through a REQUEST, not a mutation: the player picks in
@@ -457,6 +480,9 @@ const classify = (card, engine) => {
     // flow has collected its targets, so a target-less probe sees nothing;
     // asked of the shape the cast flow reads (variableTargetSpec).
     if (engine.abilities.variableTargetSpec?.(card)) return { bucket: 'spellExecutes', executable: true };
+    // Fixed target sessions also emit in the resolution rung, after the
+    // announced targets have been rechecked (Return to Dust, Hex).
+    if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -680,7 +706,7 @@ const abilitiesOf = (card, engine) => engine.abilities.compileAbilities(card)
  * an entry really does implement the whole card, and narrowing it needs the
  * wrapper question P2 builds.
  */
-const classifyPerAbility = (card, engine) => {
+export const classifyPerAbility = (card, engine) => {
   const A = engine.abilities;
   const triggerIsReachable = (c, a) =>
     engine.events?.triggerReachable ? engine.events.triggerReachable(c, a) : true;
@@ -749,14 +775,14 @@ const classifyPerAbility = (card, engine) => {
   const emits = (ability) => {
     try {
       return A.toMutations(ability, {
-        controller: 'player', sourceCard: probeSourceFor(card), targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE),
+        controller: 'player', sourceCard: probeSourceFor(card), targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card)),
         // 0.7.1 Q7b — the EVENT facts a clause may be sized by, supplied for
         // the same reason `lifeLostThisTurn` is in PROBE_STATE (0.6.7 M3): the
         // question is "would this emit once the GAME hands it what it needs",
         // and an amount nobody can compute correctly refuses. Probing at zero
         // scores every such card dead and the rung that serves them measures as
         // having done nothing.
-        damage: 3, subject: card,
+        damage: 3, subject: card, subjectController: 'ai',
         // 0.7.19 — see the card-level probe: only where the game records one.
         costPaid: probeCostPaidFor(ability, engine)
       }).length > 0;
@@ -784,6 +810,7 @@ const classifyPerAbility = (card, engine) => {
   const table = A.diceTable?.(card) || null;
   const rows = abilities.map((a, i) => {
     const text = (a.raw || a.effectText || '').split('\n')[0].slice(0, 70);
+    if (a.grantsExtort) return {text,served:true,by:'extort grant'};
     if (wholeCardRung) return { text, served: true, by: wholeCardRung };
     // 0.7.0 P2 — this ability's own wrapper, which is what the engine puts on
     // the stack for it.
@@ -794,6 +821,12 @@ const classifyPerAbility = (card, engine) => {
     if (owned) return { text, served: true, by: owned };
     // A bare keyword line is an ability, and rules.js hasKeyword runs it.
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
+    if (engine.targeting?.protectionClauseServed(clauseCard(a))) return { text, served: true, by: 'protection' };
+    if (engine.castingTiming?.flashPermissionClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
+    if (engine.openingHand?.openingHandClauseServed?.(clauseCard(a))) return {text,served:true,by:'opening hand'};
+    if (engine.combat?.combatRestrictionClauseServed?.(clauseCard(a))) return {text,served:true,by:'combat restriction'};
+    if (engine.mutations.selfEntersTapped?.(clauseCard(a)) &&
+        !/\bwith\b/i.test(a.raw || '')) return { text, served: true, by: 'entry' };
     // 0.7.0 P1 — "Vanishing 3" / "Fading 2". A bare keyword line whose meaning
     // is entirely in reminder text the compiler strips, so isKeywordLine above
     // does not know it and nothing downstream can tell the machine exists. It
@@ -923,10 +956,30 @@ const classifyPerAbility = (card, engine) => {
     // leaves the battlefield" has NO event pattern, `triggerReachable` says
     // false, the card-level measure correctly excluded it — and this one counted
     // it anyway.
+    if (a.grantsExtort) return {text,served:true,by:'extort grant'};
     if (A.decisionServedTrigger?.(a) && (a.kind !== 'triggered' || triggerIsReachable(card, a))) {
       return { text, served: true, by: 'decision' };
     }
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && A.soleRevealPiles?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
+    if (a.kind === 'spell' && A.groupedGraveyardReturnShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'announced targets'};
+    if (a.kind === 'spell' && A.handResolutionCastShape?.(A.compiledSpellEffects(card))) {
+      return { text, served: true, by: 'decision' };
+    }
+    if (a.kind === 'spell' && A.soleCreatureTypePump?.(A.compiledSpellEffects(card))) {
+      return { text, served: true, by: 'decision' };
+    }
+    if (a.kind === 'spell' && A.soleKindredSummons?.(A.compiledSpellEffects(card))) {
+      return { text, served: true, by: 'decision' };
+    }
+    if (a.kind === 'spell' && A.soleApexShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
+    if (a.kind === 'spell' && A.soleOpponentNonlandCast?.(A.compiledSpellEffects(card))) {
+      return { text, served: true, by: 'decision' };
+    }
+    if (a.kind === 'spell' && A.fixedSpellTargetSpec?.(card, {activePlayer:'player',currentPhase:'main1'}, 'player')) return {text,served:true,by:'announced targets'};
+    if (a.kind === 'spell' && A.soleSacrificeGain?.(A.compiledSpellEffects(card))) {
+      return { text, served: true, by: 'decision' };
+    }
     if (A.soleChoiceAtom?.(a) && a.kind === 'triggered') return { text, served: true, by: 'choice' };
     // The roll and its outcome rows are ONE ability wearing several lines.
     if (table && (a.effects || []).some(e => e.kind === 'rollDice')) return { text, served: true, by: 'dice' };
@@ -975,6 +1028,16 @@ const classifyPerAbility = (card, engine) => {
     if (a.kind === 'activated' && String(a.keyword).toLowerCase() === 'flashback' &&
         A.graveyardCastOption?.(card)) {
       return { text, served: true, by: 'flashback' };
+    }
+    if (a.kind === 'altCast' && a.bestowCost && A.bestowCostOf?.(card)) return { text, served: true, by: 'bestow' };
+    if (/^retrace\b/i.test((a.raw || '').trim()) && A.graveyardCastOption?.(card)?.keyword === 'retrace') {
+      return { text, served: true, by: 'retrace' };
+    }
+    if ((/^escape\s*[—-]/i.test((a.raw || '').trim()) || /^this creature escapes with /i.test((a.raw || '').trim())) && A.escapeCostOf?.(card)) {
+      return { text, served: true, by: 'escape' };
+    }
+    if (/^rebound\b/i.test((a.raw || '').trim()) && engine.rebound?.reboundsOnResolution({ card, castFrom: 'hand' })) {
+      return { text, served: true, by: 'rebound' };
     }
     if (isSpellCard(card) && a.kind === 'spell') {
       const compiled = A.compiledSpellEffects(card);
@@ -1348,7 +1411,9 @@ const main = async () => {
   }
 };
 
-main().catch(err => {
-  console.error(`\ncoverage-report failed: ${err.message}\n`);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(err => {
+    console.error(`\ncoverage-report failed: ${err.message}\n`);
+    process.exit(1);
+  });
+}

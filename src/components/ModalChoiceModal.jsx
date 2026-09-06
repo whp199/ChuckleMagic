@@ -14,9 +14,11 @@ import { Layers, Check } from 'lucide-react';
  * either as an exact count locks the player out of resolving at all.
  */
 export default function ModalChoiceModal({
-  isOpen, sourceCardName = '', modes = [], min = 1, max = 1, onComplete
+  isOpen, sourceCardName = '', modes = [], min = 1, max = 1, onComplete,
+  searchable = false, choiceLabel = 'mode'
 }) {
   const [selected, setSelected] = useState([]);
+  const [query, setQuery] = useState('');
   if (!isOpen) return null;
 
   const hi = Math.min(max, modes.length);
@@ -61,11 +63,19 @@ export default function ModalChoiceModal({
         </div>
         <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '0 0 16px 0' }}>
           Choose <strong style={{ color: '#c084fc' }}>{lo === hi ? lo : `${lo}–${hi}`}</strong>
-          {hi === 1 ? ' mode' : ' modes'}
+          {` ${choiceLabel}${hi === 1 ? '' : 's'}`}
         </p>
+
+        {searchable && <input
+          type="search" aria-label={`Search ${choiceLabel}s`} placeholder={`Search ${choiceLabel}s`}
+          value={query} onChange={e => setQuery(e.target.value)}
+          style={{ width: '100%', boxSizing: 'border-box', padding: '10px', marginBottom: '12px',
+            borderRadius: '8px', border: '1px solid #64748b', background: '#0f172a', color: '#f8fafc' }}
+        />}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {modes.map((text, i) => {
+            if (searchable && !String(text).toLowerCase().includes(query.trim().toLowerCase())) return null;
             const on = selected.includes(i);
             return (
               <button

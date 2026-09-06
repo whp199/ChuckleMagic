@@ -43,7 +43,7 @@ describe('the atom', () => {
 describe('resolution charges the CASTER the target\'s mana value', () => {
   it('a 6-drop costs 6 life', () => {
     expect(muts(feed(), board(6))).toEqual([
-      { type: 'MOVE_CARD', cardId: 'T', to: 'graveyard' },
+      { type: 'MOVE_CARD', cardId: 'T', to: 'graveyard', destroy: true },
       { type: 'CHANGE_LIFE', target: 'player', amount: -6 }
     ]);
   });

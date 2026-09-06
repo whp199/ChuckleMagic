@@ -1,5 +1,7 @@
 import { turnOrdinal } from './phases';
 import { protectionReplacements } from './playerProtection';
+import { protectionFrom, protectionBlocksSource } from './targeting';
+import { computeStatics } from './statics';
 import { zoneKey, asSeat, seatsOf, findPermanent, seatOfPermanent } from './seats';
 // Replacement effects (CR 614). 0.5.0 B1.
 //
@@ -118,9 +120,14 @@ export const collectReplacements = (state) => {
   // combat and every CHANGE_LIFE tagged isDamage meet it here, where the
   // printed preventions already live.
   const out = [...protectionReplacements(state)];
+  const statics = computeStatics(state);
   seatsOf(state).forEach(side => {
     (state?.[zoneKey(side, 'Battlefield')] || []).forEach(source => {
       const text = String(source?.rulesText || '');
+      const protection = protectionFrom(source, statics);
+      if (protection.length) out.push({ id: `${source.instanceId}:protection`,
+        source: source.name, sourceInstanceId: source.instanceId, side,
+        event: 'damage', mode: 'preventAll', scope: 'protectedPermanent', protection });
 
       // 0.7.23 ZO — Esix is collected so the applier consults the layer at all
       // (it skips replaceMutation on a batch with an empty collection); whether
@@ -309,6 +316,12 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
     if (r.event !== 'damage') return false;
     if (r.combatOnly && !event.isCombat) return false;
     switch (r.scope) {
+      case 'protectedPermanent':
+        return event.targetCard?.instanceId === r.sourceInstanceId &&
+          protectionBlocksSource(r.protection, event.sourceCard, {
+            staticsMap:state && computeStatics(state),
+            onStack: !event.isCombat && /\b(?:instant|sorcery)\b/i.test(event.sourceCard?.typeLine || '')
+          });
       case 'toOpponents':
         return !!event.targetSide && event.targetSide !== r.side;
       case 'toYou':
@@ -325,8 +338,8 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
       case 'toOwnAttackingArtifacts':
         return event.targetSide === r.side && event.targetKind === 'permanent' &&
           !!event.targetAttacking && !!event.targetCard &&
-          /artifact/i.test(effectiveTypeLine(event.targetCard)) &&
-          /creature/i.test(effectiveTypeLine(event.targetCard));
+          /artifact/i.test(effectiveTypeLine(event.targetCard, state && computeStatics(state))) &&
+          /creature/i.test(effectiveTypeLine(event.targetCard, state && computeStatics(state)));
       default:
         return false;
     }
@@ -616,9 +629,13 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
  * and the trigger-count one (`extraTriggerTimes`). `coverage-report` asked the
  * first and therefore filed Roaming Throne as a card doing nothing.
  */
+// A copied permanent keeps the effect even if its name changes.
+export const hasGameLossReplacement = card =>
+  /if you would lose the game, instead exile [^.\n]+ and your life total becomes 1\./i.test(card?.rulesText || '');
+
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
-  return TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
+  return hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||

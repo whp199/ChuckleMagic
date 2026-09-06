@@ -3,8 +3,11 @@ import { X, Check } from 'lucide-react';
 import CardWidget from './CardWidget';
 
 const VERB = {
+  mode: 'Choose mode',
+  target: 'Choose target',
   sacrifice: 'Sacrifice',
   discard: 'Discard',
+  exile: 'Exile from graveyard',
   tapOther: 'Tap',
   returnToHand: 'Return to hand',
   crew: 'Tap to crew'
@@ -83,14 +86,16 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
             fontSize: '1.05rem', fontWeight: 800, letterSpacing: '0.06em',
             textTransform: 'uppercase', color: '#fb7185'
           }}>
-            {threshold !== null
+            {need.prompt || (threshold !== null
               ? `${verb} — total power ${threshold}`
               : need.variable
                 ? `${verb} any number (X)`
-                : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`}
+                : need.atom.kind === 'target' && need.min != null && need.min < required
+                  ? `Choose ${need.min}–${required} targets`
+                : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`)}
           </span>
           <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
-            to pay {sourceName}&apos;s cost · {threshold !== null
+            {['target','mode','choice'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {threshold !== null
               ? `${total}/${threshold} power chosen`
               : `${picked.length}/${required} chosen`}
           </span>
@@ -108,13 +113,13 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
           >
             <Check size={13} /> Confirm
           </button>
-          <button
+          {onCancel && <button
             onClick={onCancel}
             className="btn-secondary"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', fontSize: '0.72rem' }}
           >
             <X size={13} /> Cancel
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -124,7 +129,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
       }}>
         {candidates.length === 0 ? (
           <div style={{ color: '#475569', fontSize: '0.85rem', fontStyle: 'italic' }}>
-            Nothing available to pay this cost.
+            {need.atom.kind==='target'?'No legal targets remain.':'Nothing available to pay this cost.'}
           </div>
         ) : candidates.map(card => {
           const isPicked = picked.includes(card.instanceId);
@@ -141,7 +146,8 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
                 transition: 'transform 0.15s ease, box-shadow 0.15s ease'
               }}
             >
-              <CardWidget card={card} canInteract={false} showActionsMenu={false} />
+              {card.isPlayerTarget ? <div style={{padding:'24px 8px',textAlign:'center',fontWeight:700}}>{card.name}</div> : <CardWidget card={card} canInteract={false} showActionsMenu={false} />}
+              {card.targetZoneLabel && <div style={{padding:'6px',fontSize:'0.75rem',textAlign:'center'}}>{card.targetZoneLabel}</div>}
             </div>
           );
         })}

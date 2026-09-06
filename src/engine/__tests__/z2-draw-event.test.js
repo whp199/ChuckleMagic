@@ -238,16 +238,17 @@ describe('Z2 gate 3 — triggerReachable asks whether the row would SELECT the c
     expect(triggerReachable(c, ability)).toBe(true);
   });
 
-  it('says no to a scan-row trigger whose pattern cannot match it', () => {
-    // A landfall-shaped trigger scoped to the OPPONENT's lands: the row exists,
-    // it is 'scan', and its pattern is about YOUR lands. Naming the event is
-    // not the same as being selected by it.
+  it('recognizes opponent-land triggers through ETB rather than the own-land scan', () => {
     const [c, ability] = abilityFor(
       "Archaeomancer's Map", 'Artifact',
       'Whenever a land an opponent controls enters, you may search your library for a basic land card.',
       'enters'
     );
     expect(ability).toBeDefined();
-    expect(triggerReachable(c, ability)).toBe(false);
+    expect(triggerReachable(c, ability)).toBe(true);
+    const land = card('Island', 'Basic Land — Island', '');
+    const state = baseState({ playerBattlefield: [c] });
+    expect(emitEvent(state, { type: 'etb', controller: 'ai', subject: land }).state.stack).toHaveLength(1);
+    expect(emitEvent(state, { type: 'etb', controller: 'player', subject: land }).state.stack).toHaveLength(0);
   });
 });

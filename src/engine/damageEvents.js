@@ -1,0 +1,37 @@
+// Damage is observed after prevention/replacement, with the source and recipient
+// captured before casualties leave. Each combat damage step is a separate batch.
+import { emitEvent } from './events';
+
+export const emitDamageEvents = (state, hits, ctx = {}) => {
+  let next = state;
+  const sources = new Set();
+  const recipients = new Map();
+  const sourceTotals = new Map();
+  for (const hit of hits || []) if (hit.amount > 0 && hit.source?.instanceId) {
+    const key = `${hit.step || ''}:${hit.source.instanceId}`;
+    sourceTotals.set(key, (sourceTotals.get(key) || 0) + hit.amount);
+  }
+  for (const hit of hits || []) {
+    if (!(hit.amount > 0)) continue;
+    if (hit.source?.instanceId) {
+      const key = `${hit.step || ''}:${hit.source.instanceId}`;
+      next = emitEvent(next, { type: 'damageDealt', controller: hit.sourceSide, subject: hit.source,
+        payload: { damage: hit.amount, damageBySource: sourceTotals.get(key), isCombat: !!hit.step,
+          defender: hit.targetSide, targetKind: hit.targetKind,
+          firstForSource: !sources.has(key) } }, ctx).state;
+      sources.add(key);
+    }
+    if (hit.target?.instanceId) {
+      const key = `${hit.step || ''}:${hit.target.instanceId}`;
+      const old = recipients.get(key);
+      recipients.set(key, { ...hit, amount: (old?.amount || 0) + hit.amount });
+    }
+  }
+  // Multiple blockers dealing simultaneous damage produce one enrage trigger.
+  for (const hit of recipients.values()) {
+    next = emitEvent(next, { type: 'damageReceived', controller: hit.targetSide, subject: hit.target,
+      payload: { damage: hit.amount, subjectPower: hit.targetPower,
+        source: hit.source, sourceSide: hit.sourceSide } }, ctx).state;
+  }
+  return next;
+};

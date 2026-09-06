@@ -9,6 +9,7 @@
 
 import { bulkFetchCards, autocompleteCardName } from './scryfall';
 import { parseDecklist } from './decklist';
+import {printedCommanderPermission} from '../engine/commanderPermission';
 
 /** Builds a complete engine card object from a Scryfall payload. */
 export const buildCompleteCard = (cardName, scryfallData = {}) => {
@@ -41,7 +42,7 @@ export const findCommanders = (deck) => {
   const seen = new Set();
   return deck.filter(c => {
     const type = (c.typeLine || '').toLowerCase();
-    const eligible = c.isLegendary && (type.includes('creature') || type.includes('planeswalker'));
+    const eligible = printedCommanderPermission(c) || c.isLegendary && (type.includes('creature') || type.includes('planeswalker'));
     if (!eligible || seen.has(c.name)) return false;
     seen.add(c.name);
     return true;

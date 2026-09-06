@@ -3,6 +3,7 @@ import CardWidget from './CardWidget';
 import { Search, X, Check, Shuffle, AlertCircle, BookOpen } from 'lucide-react';
 import { shuffle } from '../services/gameEngine';
 import { buildSelectableCheck } from './librarySearchFilter';
+import { searchSelectionLegal } from '../engine/abilities';
 
 export default function LibrarySearchModal({
   isOpen,
@@ -13,6 +14,7 @@ export default function LibrarySearchModal({
   subtype = '',        // ETB tutors: restrict selectable cards to this subtype (e.g. 'elf')
   fetchSubtypes = null, // fetch lands: array of land subtypes to allow
   basicOnly = false,    // fetch lands: only basic lands
+  optional = false,
   // 0.3.4 V1: an EXPLICIT filter from the compiled search rung
   // ({ any } | { types, subtypes, basicOnly }). Everything below it is a chain
   // of heuristics that reads the card's rules text and guesses; when the
@@ -29,6 +31,7 @@ export default function LibrarySearchModal({
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [validOnly, setValidOnly] = useState(true);
+  const [accepted, setAccepted] = useState(!optional);
   
   // Tracks assignments in each slot: { slotId: [cardObj1, cardObj2, ...] }
   const [assignments, setAssignments] = useState(() => {
@@ -44,9 +47,11 @@ export default function LibrarySearchModal({
 
   // 0.6.3 H2 — the rule lives in librarySearchFilter.js so it is testable
   // without rendering this modal.
-  const isSelectable = buildSelectableCheck({
+  const matchesFilter = buildSelectableCheck({
     rulesText, sourceCardName, subtype, fetchSubtypes, basicOnly, cardFilter
   });
+  const isSelectable = card => matchesFilter(card) &&
+    searchSelectionLegal([...Object.values(assignments).flat(), card], cardFilter);
 
   // Filtered library list (excluding already selected cards)
   const filteredLibrary = library.filter(card => {
@@ -140,6 +145,25 @@ export default function LibrarySearchModal({
   const totalAssigned = assignedIds.length;
 
   if (!isOpen) return null;
+
+  // Choose whether to search before exposing any cards. Declining does not
+  // search or shuffle; failing to find after accepting still shuffles.
+  if (!accepted) return (
+    <div role="dialog" aria-label="Optional library search" style={{ position: 'fixed', inset: 0,
+      zIndex: 2000, background: 'rgba(7, 5, 12, 0.96)', display: 'grid', placeItems: 'center' }}>
+      <div style={{ maxWidth: '480px', padding: '24px', color: '#f8fafc',
+        background: '#171125', border: '1px solid #6d4c91', borderRadius: '12px' }}>
+        <h2>{sourceCardName}</h2>
+        <p>You may search your library.</p>
+        <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+          <button className="btn-primary" onClick={() => setAccepted(true)}>Search library</button>
+          <button className="btn-secondary" onClick={() => onComplete({
+            assignments: {}, removedInstanceIds: [], newLibrary: library, declined: true
+          })}>Decline search</button>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div style={{
@@ -412,6 +436,7 @@ export default function LibrarySearchModal({
             return (
               <div
                 key={card.instanceId}
+                data-search-card={card.name}
                 onClick={() => selectable && handleSelectCard(card)}
                 style={{
                   cursor: selectable ? 'pointer' : 'not-allowed',

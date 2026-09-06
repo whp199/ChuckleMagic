@@ -143,7 +143,7 @@ export const pickActionMutations = (action, picked, { controller = 'player', tap
     case 'exileCards':
       return ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' }));
     case 'destroy':
-      return ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'graveyard' }));
+      return ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'graveyard', destroy: true }));
     case 'grantCastWindow':
       return ids.map(cardId => ({ type: 'GRANT_CAST_WINDOW', cardId, controller }));
     case 'proliferate':

@@ -256,7 +256,11 @@ describe('2C — the extracted resolver reproduces the inline damage step', () =
       expect(ledgerOf(after.logHistory)).toEqual(old.ledgerLines);
       // The whole log, and the whole state: the extraction is verbatim.
       expect(after.logHistory).toEqual(old.state.logHistory);
-      expect(after).toEqual(old.state);
+      const { lifeGainedThisTurn, ...legacyAfter } = after;
+      expect(legacyAfter).toEqual(old.state);
+      expect(lifeGainedThisTurn).toEqual(Object.fromEntries(['player', 'ai'].map(seat => [seat,
+        after[`${seat}Life`] - before[`${seat}Life`] + after.lifeLostThisTurn[seat] - before.lifeLostThisTurn[seat]
+      ])));
     });
   });
 

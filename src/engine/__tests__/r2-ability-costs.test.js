@@ -150,9 +150,10 @@ describe('R2 — paying costs', () => {
   it('taps the source and charges the printed life, not a hardcoded 1', () => {
     const c = card('Well', { typeLine: 'Artifact', rulesText: '{T}, Pay 3 life: Draw a card.' });
     const state = baseState({ playerBattlefield: [c], playerLife: 40 });
-    const { state: after, logs } = payNonManaCosts(state, abilityOf(c), c, 'player');
+    const { state: after, logs, mutations } = payNonManaCosts(state, abilityOf(c), c, 'player');
     expect(after.playerBattlefield[0].tapped).toBe(true);
-    expect(after.playerLife).toBe(37);
+    expect(after.playerLife).toBe(40);
+    expect(mutations).toEqual([{ type: 'CHANGE_LIFE', target: 'player', amount: -3 }]);
     expect(logs.join(' ')).toMatch(/pays 3 life/);
   });
 
@@ -163,7 +164,8 @@ describe('R2 — paying costs', () => {
     });
     const state = baseState({ playerBattlefield: [fetch] });
     const { state: after, mutations } = payNonManaCosts(state, abilityOf(fetch), fetch, 'player');
-    expect(mutations).toEqual([{ type: 'MOVE_CARD', cardId: 'f1', to: 'graveyard', controller: 'player' }]);
+    expect(mutations).toEqual([{ type: 'CHANGE_LIFE', target: 'player', amount: -1 },
+      { type: 'MOVE_CARD', cardId: 'f1', to: 'graveyard', controller: 'player' }]);
     // The pure pass does not move it itself — applyMutations does
     expect(after.playerGraveyard).toHaveLength(0);
   });

@@ -342,7 +342,7 @@ export const toEngineCard = (c, index) => {
 /** Loads the engine modules through Vite (Node can't resolve src/'s extensionless imports). */
 export const loadEngine = async () => {
   const { createServer } = await import('vite');
-  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' });
   const engine = {
     abilities: await server.ssrLoadModule('/src/engine/abilities.js'),
     planeswalkers: await server.ssrLoadModule('/src/engine/planeswalkers.js'),
@@ -359,6 +359,7 @@ export const loadEngine = async () => {
     handSize: await server.ssrLoadModule('/src/engine/handSize.js'),
     abilityTriggers: await server.ssrLoadModule('/src/engine/abilityTriggers.js'),
     events: await server.ssrLoadModule('/src/engine/events.js'),
+    rebound: await server.ssrLoadModule('/src/engine/rebound.js'),
     auras: await server.ssrLoadModule('/src/engine/auras.js'),
     equipment: await server.ssrLoadModule('/src/engine/equipment.js'),
     // 0.7.0 P1 — seedEnterCounters runs an "enters with N counters" clause on
@@ -371,6 +372,8 @@ export const loadEngine = async () => {
     // ask that module directly (the handSize/equipment precedent).
     dice: await server.ssrLoadModule('/src/engine/dice.js'),
     combat: await server.ssrLoadModule('/src/services/combat.js'),
+    castingTiming: await server.ssrLoadModule('/src/engine/castingTiming.js'),
+    openingHand: await server.ssrLoadModule('/src/engine/openingHand.js'),
     sba: await server.ssrLoadModule('/src/engine/sba.js'),
     targeting: await server.ssrLoadModule('/src/engine/targeting.js'),
     // 0.7.0 P1 — an as-enters choice (CR 614.12) is a rung too, and the report

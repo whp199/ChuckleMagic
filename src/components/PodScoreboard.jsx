@@ -52,6 +52,9 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
               <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#cbd5e1', fontFamily: 'Outfit' }}>
                 {row.label}
               </span>
+              {row.cityBlessing && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
+              {(row.emblems||[]).map(e=><span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>)}
+              {row.monarch && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
               {curses.length > 0 && (
                 <span
                   title={curses.map(c => `${c.name} (enchanting you)`).join('\n')}
@@ -129,6 +132,9 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
             <span style={{ fontSize: '0.78rem', fontWeight: 800, color: out ? '#64748b' : '#cbd5e1', fontFamily: 'Outfit', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
               {row.label}
             </span>
+            {row.cityBlessing && !out && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
+            {!out&&(row.emblems||[]).map(e=><span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>)}
+            {row.monarch && !out && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
             {curses.length > 0 && !out && (
               <span
                 title={curses.map(c => `${c.name} (enchanting ${row.isMine ? 'you' : row.label})`).join('\n')}

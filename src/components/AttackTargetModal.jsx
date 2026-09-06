@@ -99,7 +99,7 @@ export default function AttackTargetModal({
                   lie the moment there are three of them, and that nothing
                   outside this file reads (no driver, no test). A walker row
                   keeps its instance id, as before. */}
-              {row(r.seat, r.name, r.sub, <User size={16} style={{ color: '#fb7185' }} />,
+              {r.canAttackPlayer !== false && row(r.seat, r.name, r.sub, <User size={16} style={{ color: '#fb7185' }} />,
                 () => onChoose({ defender: r.seat, walkerId: null }))}
               {(r.walkers || []).map(w =>
                 row(w.instanceId, w.name, `Planeswalker · ${loyaltyOf(w)} loyalty`,

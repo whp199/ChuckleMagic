@@ -17,6 +17,8 @@
 import { getStats, hasKeyword } from '../services/rules';
 import { seatsOf, zoneKey, allOf, labelFor } from './seats';
 import { isAura } from './auras';
+import { hasProtectionFromSource } from './targeting';
+import { computeStatics } from './statics';
 
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
@@ -34,9 +36,9 @@ const isCreatureLine = (card) => /\bcreature\b/.test(type(card));
 // keeps the attachment model and the AI heuristic.
 
 /** Legality: equipment can only attach to a creature its controller controls. */
-export const canEquip = (equipment, host, controller, hostController) =>
+export const canEquip = (equipment, host, controller, hostController, statics = null) =>
   isEquipment(equipment) &&
-  host && controller === hostController &&
+  host && controller === hostController && !hasProtectionFromSource(host, equipment, statics) &&
   (host.typeLine || '').toLowerCase().includes('creature');
 
 /** Stamp attachment data onto the equipment (mirrors attachAuraOnResolve). */
@@ -95,14 +97,18 @@ export const unattachReason = (card, hostIds) => {
  * runStateBasedActions. Returns the same state object when nothing changed.
  */
 export const sweepOrphanedEquipment = (state) => {
-  const hostIds = new Set(allOf(state, 'Battlefield').map(c => c.instanceId));
+  const hosts = new Map(allOf(state, 'Battlefield').map(c => [c.instanceId, c]));
+  const hostIds = new Set(hosts.keys());
+  const statics = computeStatics(state);
   let changed = false;
   const updated = { ...state };
 
   seatsOf(state).forEach(side => {
     const fKey = zoneKey(side, 'Battlefield');
     const detaching = (updated[fKey] || [])
-      .map(c => ({ card: c, why: unattachReason(c, hostIds) }))
+      .map(c => ({ card: c, why: unattachReason(c, hostIds) ||
+        (c.attachedTo && !isAura(c) && hasProtectionFromSource(hosts.get(c.attachedTo), c, statics)
+          ? 'the equipped permanent has protection from it' : null) }))
       .filter(d => d.why);
     if (detaching.length > 0) {
       changed = true;

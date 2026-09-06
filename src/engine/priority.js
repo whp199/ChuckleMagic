@@ -11,17 +11,19 @@
 // touches React. The caller performs whatever action it returns.
 
 import { stepGrantsPriority } from './phases';
+import { canCastAtInstantSpeed } from './castingTiming';
 // 0.6.6 L1 — the pure grant primitives live in a leaf so this module can import
 // sba.js without the cycle priority → sba → events → priority. Re-exported below
 // so every existing import path keeps working.
 import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './priorityCore';
 import { runStateBasedActions } from './sba';
-import { hasKeyword, parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
-import { activatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
+import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
+import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
 import { validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
+import {zoneTargetCandidates} from './zoneTargets';
 import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated } from './seats';
 
 /**
@@ -105,6 +107,7 @@ export const afterResolution = (state) => {
  * *between* priority rounds.
  */
 export const passPriority = (state) => {
+  if (state?.mulliganPhase || state?.pendingResolutionChoice || state?.pendingZoneTarget || state?.pendingManaAllocation) return {state,action:PASS_RESULT.NONE};
   const holder = state?.priorityPlayer;
   if (!holder) return { state, action: PASS_RESULT.NONE };
 
@@ -242,9 +245,6 @@ const zonesFor = (side) => {
 const fieldsOf = (state) => Object.fromEntries(
   seatsOf(state).map(seat => [seat, state?.[zoneKey(seat, 'Battlefield')] || []]));
 
-const isInstantSpeed = (card) =>
-  (card?.typeLine || '').toLowerCase().includes('instant') || hasKeyword(card, 'flash');
-
 /**
  * Can `side` pay `cost` from its pool plus its untapped permanents?
  *
@@ -328,7 +328,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   const commander = state[z.cmd]?.inZone ? state[z.cmd]?.commander : null;
 
   for (const card of castable) {
-    if (!anySpeed && !isInstantSpeed(card)) continue;
+    if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
     if (anySpeed && /\bland\b/i.test(String(card?.typeLine || ''))) continue;   // played, not cast
     if (ruledOutByTargeting(card, state, side)) continue;
     if (canCastFree(card, state, side)) {
@@ -342,7 +342,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     }
   }
 
-  if (commander && (anySpeed || isInstantSpeed(commander)) && !ruledOutByTargeting(commander, state, side)) {
+  if (commander && (anySpeed || canCastAtInstantSpeed(commander, state, side)) && !ruledOutByTargeting(commander, state, side)) {
     const cost = effectiveCost(commander,
       getCommanderCost(commander, state[z.cmd]?.taxCount), state, side);
     if (canPay(state, side, cost, untapped, commander)) {
@@ -358,9 +358,11 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // 0.7.21 ZH — one map for the walk: the targets below read it, and a
   // permanent that lost all its abilities has nothing to activate.
   const respStatics = computeStatics(state);
-  for (const card of battlefield) {
-    if (hasLostAllAbilities(respStatics, card)) continue;
-    for (const ability of activatableAbilities(card)) {
+  const abilitySources = [...battlefield.map(card => ({ card, zone: 'battlefield', abilities: activatableAbilities(card) })),
+    ...(state[zoneKey(side, 'Graveyard')] || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
+  for (const { card, zone, abilities } of abilitySources) {
+    if (zone === 'battlefield' && (card.activationLocked || hasLostAllAbilities(respStatics, card))) continue;
+    for (const ability of abilities) {
       if (!anySpeed && ability.timing === 'sorcery') continue;
       if (!validateCosts(ability, card, state, side, { manaSolvable: true }).ok) continue;
       // 0.6.3 H6b — an ability with a READABLE target spec and no legal target
@@ -370,7 +372,9 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       // dead-ended on H6's refusal. An UNREADABLE spec is not evidence of "no
       // target" — only a spec we can read may narrow.
       const abilitySpec = triggerTargetSpec(ability);
-      if (abilitySpec && abilitySpec.zone !== 'stack') {
+      const zoneTarget=['damageTargets','players','graveyard'].includes(abilitySpec?.zone);
+      if(zoneTarget && abilitySpec.min!==0 && !zoneTargetCandidates(state,{...abilitySpec,sourceCard:card},side).length)continue;
+      if (abilitySpec && !zoneTarget && abilitySpec.zone !== 'stack') {
         const { legalIds } = legalTargets({
           spec: abilitySpec, source: card, sourceController: side,
           fields: fieldsOf(state),

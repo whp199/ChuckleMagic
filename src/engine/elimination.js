@@ -1,3 +1,4 @@
+import { announceZoneTargets } from './zoneTargets';
 // Elimination — loss as a state-based action, CR 800.4a departure in its
 // printed order, every loser of one check in one sweep, the last seat
 // standing, and the standings (four-seat series, step 2D; plan §7, §0.4 R5,
@@ -196,6 +197,7 @@ import {
   seatOf, seatPersonaId, seatIsHuman, isSeatId, asSeat
 } from './seats';
 import { ownerOf, ownerOfId, revertControlWhere } from './ownership';
+import {settleLinkedControl} from './linkedControl';
 import { dropRequestsFor, PENDING_REQUEST_SLOTS, hasContinuation } from './requests';
 import { turnOrdinal } from './phases';
 import { emitPermanentLeft } from './events';
@@ -203,6 +205,7 @@ import { emitPermanentLeft } from './events';
 // imports the sweep from here; the cycle is function-body only, like every
 // other in this graph).
 import { runStateBasedActions } from './sba';
+import { replaceGameLoss } from './gameLossReplacement';
 
 // rules.js's `toNumber`, inlined so this module does not import the module
 // that re-exports it.
@@ -314,6 +317,12 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
   let updated = { ...state };
   const logs = [`=== ${label} leaves the game (${reasonPhrase(reason, detail, sourceName)}) ===`];
 
+  if (updated.delayedMana) updated.delayedMana = updated.delayedMana.filter(r => r.controller !== seat);
+  if (updated.delayedDraws) updated.delayedDraws = updated.delayedDraws.filter(r => r.controller !== seat);
+  if (updated.delayedRebound) updated.delayedRebound = updated.delayedRebound.filter(r => r.controller !== seat);
+  if (updated.delayedDepartures) updated.delayedDepartures = updated.delayedDepartures.filter(r => r.controller !== seat);
+  if (updated.emblems) updated.emblems=updated.emblems.filter(e=>e.controller!==seat);
+
   // Clause 1 — every object it owns leaves, from every zone of every seat.
   const left = [];
   let pileCards = 0;
@@ -416,6 +425,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
   });
 
   // Clause 2 — every control effect in its favour ends.
+  updated=settleLinkedControl(updated,{departedSeat:seat});
   const control = revertControlWhere(updated, (card, side) =>
     side === seat && ownerOf(card, side) !== seat && !!(card.controlSourceId || card.controlUntilEndOfTurn));
   if (control.changed) {
@@ -506,6 +516,10 @@ const announceDepartures = (state, left, ctx) => left.reduce((s, { card, fieldSe
 const settleDepartedSeat = (state, seat, ctx) => {
   const label = labelFor(seat);
   let updated = state;
+  if (updated.monarch === seat) {
+    const monarch = liveSeats(updated).includes(updated.activePlayer) ? updated.activePlayer : nextSeatAfter(updated, updated.activePlayer);
+    updated = withLog({ ...updated, monarch }, monarch ? `[Monarch] ${labelFor(monarch)} becomes the monarch as ${label} leaves the game.` : null);
+  }
 
   // Clause 7 — the requests.
   updated = dropRequestsFor(updated, seat, ctx);
@@ -562,7 +576,7 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
   const stamped = stampEliminated(state, seat, { reason, by, sweep });
   const gone = departStampedSeat(stamped, seat, { reason, detail, sourceName: opts.sourceName || null });
   const announced = announceDepartures(gone.state, gone.left, ctx);
-  return runStateBasedActions(settleDepartedSeat(announced, seat, ctx));
+  return runStateBasedActions(announceZoneTargets(settleDepartedSeat(announced, seat, ctx)));
 };
 
 /**
@@ -576,6 +590,9 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
  */
 export const sweepEliminatedSeats = (state, ctx = {}) => {
   if (!state || state.gameOver) return { state, changed: false, departed: [] };
+  const replaced = liveSeats(state).reduce((s, seat) =>
+    seatLoses(s, seat) ? replaceGameLoss(s, seat, ctx) : s, state);
+  if (replaced !== state) return { state: replaced, changed: true, departed: [] };
   const live = liveSeats(state);
   const losers = live.filter(seat => seatLoses(state, seat));
   if (losers.length === 0 || live.length - losers.length < 2) return { state, changed: false, departed: [] };
@@ -598,7 +615,7 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
   });
   updated = announceDepartures(updated, left, ctx);
   losers.forEach(seat => { updated = settleDepartedSeat(updated, seat, ctx); });
-  return { state: updated, changed: true, departed: losers };
+  return { state: announceZoneTargets(updated), changed: true, departed: losers };
 };
 
 // ---------------------------------------------------------------------------
@@ -749,6 +766,8 @@ export const resolveGameEffect = (state, { type, seat, sourceName }, ctx = {}) =
     const result = { over: true, winner: who, reason: 'effect', detail, standings: standingsFor(state, { finalLosers, finalSweep }) };
     return withLog({ ...state, gameOver: result }, [`[Game] ${detail}`, gameOverLine(result)]);
   }
+  const replacement = replaceGameLoss(state, who, ctx);
+  if (replacement !== state) return runStateBasedActions(replacement);
   const detail = `${source}: ${labelFor(who)} loses the game.`;
   if (others.length >= 2) {
     // CR 800.4a — it leaves; the table plays on.

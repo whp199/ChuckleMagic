@@ -90,12 +90,10 @@ describe('the rung that OWNS the clause', () => {
   });
 });
 
-describe('the upkeep peek stays honest', () => {
-  it('compiles as a trigger whose effects are unreadable, so it reaches the stack', () => {
+describe('the upkeep peek has a choice server', () => {
+  it('compiles the conditional top-card choice as a complete effect', () => {
     const trig = compileAbilities(horn('Elf')).find(a => a.kind === 'triggered');
     expect(trig).toBeTruthy();
-    // A look-at-top plus a conditional reveal is real work; half-resolving it
-    // would be worse than handing it on.
-    expect((trig.effects || []).every(e => e.kind === 'unparsed')).toBe(true);
+    expect(trig.effects).toMatchObject([{kind:'lookTopChosenCreature'}]);
   });
 });

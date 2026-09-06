@@ -8,6 +8,7 @@ nothing was rewritten in the move.
 
 | version | record |
 |---|---|
+| 0.11.0 | [Commander Workshop — expanded mechanics and remaining precon gaps](commander-workshop-0110.md) |
 | 0.2.2 | [0.2.2 — "Board Truth": Statics, SBA, Counters, Equipment + AI Banter](board-truth-022.md) |
 | 0.3.0 | [0.3.0 — "Ability Compiler": oracle text becomes executable](ability-compiler-030.md) |
 | 0.3.1 | [0.3.1 — "Deck Truth": aim the engine at the decks people play](deck-truth-031.md) |

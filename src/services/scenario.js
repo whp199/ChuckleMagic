@@ -90,9 +90,11 @@ import { generateInstanceId, createEmptyManaPool } from './gameEngine';
 import { STEPS, normalizeStep } from '../engine/phases';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf } from '../engine/asEnters';
 import { withStartingLoyalty } from '../engine/planeswalkers';
+import { compileAbilities } from '../engine/abilities';
+import { triggerEventsOf } from '../engine/abilityTriggers';
 import {
   DEFAULT_ORDER, DEFAULT_SEATS, isSeatId, seatsOf, seatOf, isEliminated, opponentsOf,
-  zoneKey, allOf, labelFor
+  zoneKey, allOf, findPermanent, labelFor
 } from '../engine/seats';
 
 /** Is this a pod spec — one that names extra seats? */
@@ -138,11 +140,17 @@ const namesIn = (spec, sides) => {
  * because two entries sharing an id is a React key collision that looks like
  * a rendering bug three hours later.
  */
+import { bestowCard } from '../engine/bestow';
+import { imprintKey } from '../engine/imprint';
+
+const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors'];
+const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
 const mintCard = (data, owner, mods = {}) => {
   const card = {
     ...data,
+    ...(mods.isToken && mods.tokenCopy ? copyCharacteristics(mods.tokenCopy) : {}),
     instanceId: generateInstanceId(owner),
-    owner,
+    owner: isSeatId(mods.owner) ? mods.owner : owner,
     tapped: !!mods.tapped,
     counters: mods.counters ?? 0,
     // A permanent placed by a scenario is assumed to have been there a while.
@@ -154,6 +162,12 @@ const mintCard = (data, owner, mods = {}) => {
   // here the creature is simply an attacker either way.
   if (mods.attacking) card.attacking = true;
   if (mods.blocking) card.blocking = mods.blocking;
+  if (Number(mods.damageMarked) > 0) card.damageMarked = Number(mods.damageMarked);
+  if (mods.damageDeathtouch) card.damageDeathtouch = true;
+  if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
+  if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
+  if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
+  if (mods.combatDamageToPlayers?.length) card.scenarioCombatDamage=mods.combatDamageToPlayers;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
   // the card, so a scenario has to be able to state it. The loader mints
   // straight onto the battlefield and never goes through enterBattlefield, so
@@ -170,6 +184,7 @@ const mintCard = (data, owner, mods = {}) => {
   // made the token-stack view (services/stackPermanents.js) unreachable from a
   // scenario and therefore unverifiable in the running app.
   if (mods.isToken) card.isToken = true;
+  if (mods.permanentKeywords?.length) card.permanentKeywords = [...mods.permanentKeywords];
   // 0.7.2 — an impulse window (E12a/G1) is board state the same way an
   // as-enters choice is: the stamp lives on the card, and a scenario about
   // "castable from exile" cannot exist without it. Copied, not referenced,
@@ -179,7 +194,9 @@ const mintCard = (data, owner, mods = {}) => {
   // enforces maxMv/includeLands only at stamp TIME) — that is the authoring
   // freedom, not a leak.
   if (mods.castPermission) card.castPermission = { ...mods.castPermission };
-  return card;
+  if (Array.isArray(mods.goads)) card.goads = mods.goads.map(g => ({ ...g }));
+  if (Array.isArray(mods.cantAttackSeats)) card.cantAttackSeats = [...mods.cantAttackSeats];
+  return mods.bestowed ? bestowCard(card) : card;
 };
 
 /** Turn a `{ W: 1, G: 2 }` shorthand into a full mana pool. */
@@ -293,6 +310,9 @@ export const loadScenario = async (spec) => {
     priorityPlayer: 'priority' in spec ? spec.priority : activePlayer,
     passedInSuccession: spec.passedInSuccession ?? 0,
     turnNumber: spec.turn ?? 1,
+    ...(spec.phaseTriggersFiredFor ? { phaseTriggersFiredFor: spec.phaseTriggersFiredFor } : {}),
+    ...(spec.pendingUntapTriggers?.length ? {pendingUntapTriggers:spec.pendingUntapTriggers} : {}),
+    ...(spec.emblems?.length ? {emblems:spec.emblems.map(e=>({...e}))} : {}),
     hasPlayedLandThisTurn: !!spec.hasPlayedLandThisTurn,
     landsPlayedThisTurn: spec.landsPlayedThisTurn ?? 0,
     // The four side-keyed trackers `initializeGame` writes, one entry per
@@ -304,10 +324,13 @@ export const loadScenario = async (spec) => {
     damageToPlayersThisTurn: {},
     spellsCastThisTurn: {},
     gameOver: null,
+    ...(spec.monarch ? { monarch: spec.monarch } : {}),
+    ...(spec.cityBlessing ? {cityBlessing:{...spec.cityBlessing}} : {}),
+    ...(spec.delayedMana?.length ? { delayedMana: spec.delayedMana.map(r => ({ ...r })) } : {}),
     // Load straight into play. The phase automation halts entirely while
     // `mulliganPhase` is true, which from outside looks exactly like a hang —
-    // a scenario that started there would waste the first minute of every run.
-    mulliganPhase: false,
+    // a scenario opts into setup only when it explicitly requests mulligans.
+    mulliganPhase: !!spec.mulligans,
     logHistory: [`Scenario "${spec.name || 'unnamed'}" loaded.`]
   };
 
@@ -338,8 +361,8 @@ export const loadScenario = async (spec) => {
       inZone: s.commanderInZone ?? true
     };
     state[zoneKey(side, 'DeckedOut')] = false;
-    state[zoneKey(side, 'MulliganCount')] = 0;
-    state[zoneKey(side, 'MulliganState')] = 'kept';
+    state[zoneKey(side, 'MulliganCount')] = spec.mulligans ? (s.mulliganCount || 0) : 0;
+    state[zoneKey(side, 'MulliganState')] = spec.mulligans ? (s.mulliganState || 'deciding') : 'kept';
     state.commanderDamage[side] = {};
     state.lifeLostThisTurn[side] = 0;
     state.damageToPlayersThisTurn[side] = 0;
@@ -389,11 +412,60 @@ export const loadScenario = async (spec) => {
     entries.forEach((entry, i) => {
       const hostName = entryMods(entry).attachedToName;
       if (!hostName) return;
-      const host = state[fieldKey].find(c =>
+      const hostSeat = entryMods(entry).attachedToSeat || side;
+      const host = (state[zoneKey(hostSeat, 'Battlefield')] || []).find(c =>
         c.name?.toLowerCase() === String(hostName).toLowerCase());
-      if (host) state[fieldKey][i] = { ...state[fieldKey][i], attachedTo: host.instanceId };
+      if (host) state[fieldKey][i] = { ...state[fieldKey][i], attachedTo: host.instanceId, attachedToName: host.name };
     });
   });
+
+  for (const record of spec.delayedDepartures || []) {
+    if (!sides.includes(record.controller)) continue;
+    const candidate = record.action==='return'?(state[zoneKey(record.controller,'Graveyard')]||[])[record.graveyardIndex]:
+      (state[zoneKey(record.battlefieldSeat, 'Battlefield')] || [])[record.battlefieldIndex];
+    state.delayedDepartures = [...(state.delayedDepartures || []), {
+      controller: record.controller, cardId: candidate?.name === record.card ? candidate.instanceId : null,
+      sourceName: record.sourceName, action: record.action, after: record.after,
+      ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{})
+    }];
+  }
+
+  // Linked exile follows the source's battlefield slot across reminted ids.
+  for(const side of sides)for(const [index,entry] of (spec[side]?.battlefield||[]).entries()){
+    const effects=entryMods(entry).controlEffects;
+    if(!Array.isArray(effects)||!state[zoneKey(side,'Battlefield')][index])continue;
+    state[zoneKey(side,'Battlefield')][index].controlEffects=effects.filter(e=>sides.includes(e.controller)).map(effect=>{
+      const next={...effect},ref=effect.sourceRef;delete next.sourceRef;
+      if(ref){
+        const source=sides.includes(ref.seat)&&(state[zoneKey(ref.seat,'Battlefield')]||[])[ref.index];
+        next.sourceId=source?.name===ref.name?source.instanceId:'expired-source';next.sourceEnteredAt=source?.enteredAt;
+      }
+      return next;
+    });
+  }
+  for (const side of sides) {
+    const key = zoneKey(side, 'Exile');
+    for (const [index, entry] of (spec[side]?.exile || []).entries()) {
+      const link = entryMods(entry).imprintSource;
+      if (!link || !sides.includes(link.seat)) continue;
+      const source = (state[zoneKey(link.seat, 'Battlefield')] || [])[link.index];
+      if (!source || source.name !== link.name || !state[key][index]) continue;
+      state[key][index] = { ...state[key][index], imprintedBy: imprintKey(source), imprintOrdinal: link.ordinal };
+    }
+  }
+
+  // Pending rebound cards are linked to freshly minted exile instances.
+  // Exported snapshots use an index plus name rather than persisting old ids.
+  for (const record of spec.delayedRebound || []) {
+    if (!sides.includes(record.controller) || !sides.includes(record.owner)) continue;
+    const key = zoneKey(record.owner, 'Exile');
+    const candidate = (state[key] || [])[record.exileIndex];
+    if (!candidate || candidate.name !== record.card) continue;
+    const reboundId = generateInstanceId('rebound');
+    state[key] = state[key].map(c => c === candidate ? { ...c, reboundId } : c);
+    state.delayedRebound = [...(state.delayedRebound || []), { controller: record.controller,
+      cardId: candidate.instanceId, reboundId, sourceName: candidate.name }];
+  }
 
   // 0.4.3 Z2 — declared blocks, by NAME, for the same reason. A block is the
   // one piece of combat state a scenario could not express: `attacking` lives
@@ -442,19 +514,22 @@ export const loadScenario = async (spec) => {
       const eventType = item.triggerEvent || 'etb';
       const onField = (state[zoneKey(controller, 'Battlefield')] || []).find(c => c.name === item.card);
       const original = onField || { ...data, instanceId: generateInstanceId(controller), owner: controller };
+      const abilities = compileAbilities(original).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(eventType));
+      const ability = abilities[item.triggerIndex || 0];
       return {
         instanceId: generateInstanceId('stack'),
         card: {
           name: `${data.name} ${eventType === 'etb' ? 'ETB' : eventType} Trigger`,
           typeLine: 'Triggered Ability', manaCost: '', cmc: 0,
-          rulesText: `Triggered ability of ${data.name}: ${data.rulesText || ''}`,
+          rulesText: ability?.raw || ability?.effectText || `Triggered ability of ${data.name}: ${data.rulesText || ''}`,
           instanceId: `${original.instanceId}_${eventType}_trigger`,
           isTrigger: true,
-          originalCard: original
+          originalCard: original,
+          ...(ability ? { ability } : {})
         },
         controller, targetCardId, countered: !!item.countered, isTrigger: true,
         triggerContext: {
-          eventType, subjectName: data.name, payload: null,
+          eventType, subjectName: data.name, subjectController: controller, payload: null,
           subject: {
             name: data.name, typeLine: data.typeLine || '',
             power: data.power ?? null, toughness: data.toughness ?? null,
@@ -506,6 +581,13 @@ export const loadScenario = async (spec) => {
     });
   });
 
+  const damageRecords=allOf(state,'Battlefield').flatMap(card=>(card.scenarioCombatDamage||[]).map(hit=>({
+    sourceId:card.instanceId,enteredAt:card.enteredAt,defender:hit.defender,amount:hit.amount
+  })));
+  if(damageRecords.length)state.combatPlayerDamageThisTurn=damageRecords;
+  sides.forEach(side=>{state[zoneKey(side,'Battlefield')]=state[zoneKey(side,'Battlefield')].map(card=>{
+    if(!card.scenarioCombatDamage)return card;const next={...card};delete next.scenarioCombatDamage;return next;
+  });});
   return { state, warnings };
 };
 
@@ -522,12 +604,43 @@ export const loadScenario = async (spec) => {
  */
 export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
   if (!state) return null;
-  const describe = (card) => {
+  const describe = (card, zoneSeat) => {
     const mods = {};
+    if(isSeatId(card.owner)&&card.owner!==zoneSeat)mods.owner=card.owner;
+    if(card.controlEffects)mods.controlEffects=card.controlEffects.map(effect=>{
+      const next={...effect};
+      if(effect.sourceId){
+        delete next.sourceId;delete next.sourceEnteredAt;
+        next.sourceRef={};
+        for(const seat of seatsOf(state)){
+          const index=(state[zoneKey(seat,'Battlefield')]||[]).findIndex(c=>c.instanceId===effect.sourceId&&c.enteredAt===effect.sourceEnteredAt);
+          if(index>=0)next.sourceRef={seat,index,name:state[zoneKey(seat,'Battlefield')][index].name};
+        }
+      }
+      return next;
+    });
+    if (card.isToken) { mods.isToken = true; mods.tokenCopy = copyCharacteristics(card); }
+    if (card.permanentKeywords?.length) mods.permanentKeywords = [...card.permanentKeywords];
+    if (card.bestowed) mods.bestowed = true;
+    if (card.attachedTo) {
+      const host = findPermanent(state, card.attachedTo);
+      if (host) { mods.attachedToName = host.card.name; mods.attachedToSeat = host.seat; }
+    }
     if (card.tapped) mods.tapped = true;
     if (card.counters) mods.counters = card.counters;
     if (card.attacking) mods.attacking = isSeatId(card.attackingPlayer) ? card.attackingPlayer : true;
     if (card.summoningSickness) mods.summoningSickness = true;
+    if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
+    if (card.damageDeathtouch) mods.damageDeathtouch = true;
+    if (card.activationLimits) mods.activationLimits={...card.activationLimits};
+    if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
+    if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
+    if (card.imprintedBy) for (const seat of seatsOf(state)) {
+      const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
+      if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal };
+    }
+    const hits=(state.combatPlayerDamageThisTurn||[]).filter(hit=>hit.sourceId===card.instanceId && hit.enteredAt===card.enteredAt);
+    if(hits.length)mods.combatDamageToPlayers=hits.map(({defender,amount})=>({defender,amount}));
     // 0.5.1 — the round trip must keep an as-enters choice (CR 614.12), or
     // capturing a correctly-stamped Cavern and reloading it reproduces the
     // unstamped board state without any author error.
@@ -537,20 +650,22 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     // 0.7.2 R3 — same reasoning, for the impulse stamp: capture a live
     // impulse-window board and the reload must still show its ghosts.
     if (card.castPermission) mods.castPermission = { ...card.castPermission };
+    if (card.goads?.length) mods.goads = card.goads.map(g => ({ ...g }));
+    if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
     return Object.keys(mods).length > 0 ? { name: card.name, ...mods } : card.name;
   };
   const side = (key) => ({
     life: state[zoneKey(key, 'Life')],
     commander: state[zoneKey(key, 'CommandZone')]?.commander?.name || undefined,
     commanderTax: state[zoneKey(key, 'CommandZone')]?.taxCount || undefined,
-    mana: Object.fromEntries(Object.entries(state[zoneKey(key, 'ManaPool')] || {}).filter(([, v]) => v > 0)),
-    hand: (state[zoneKey(key, 'Hand')] || []).map(describe),
-    battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(describe),
-    graveyard: (state[zoneKey(key, 'Graveyard')] || []).map(describe),
-    exile: (state[zoneKey(key, 'Exile')] || []).map(describe),
+    mana: Object.fromEntries(Object.entries(state[zoneKey(key, 'ManaPool')] || {}).filter(([k, v]) => k==='lots'||v > 0)),
+    hand: (state[zoneKey(key, 'Hand')] || []).map(card=>describe(card,key)),
+    battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(card=>describe(card,key)),
+    graveyard: (state[zoneKey(key, 'Graveyard')] || []).map(card=>describe(card,key)),
+    exile: (state[zoneKey(key, 'Exile')] || []).map(card=>describe(card,key)),
     // Libraries are long and rarely the point; the first few are enough to
     // make draws deterministic, which is what a scenario actually needs.
-    library: (state[zoneKey(key, 'Library')] || []).slice(0, 10).map(describe)
+    library: (state[zoneKey(key, 'Library')] || []).slice(0, 10).map(card=>describe(card,key))
   });
 
   const seatIds = seatsOf(state);
@@ -568,7 +683,34 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     note,
     turn: state.turnNumber,
     phase: state.currentPhase,
+    ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
+    ...(state.pendingUntapTriggers?.length ? {pendingUntapTriggers:state.pendingUntapTriggers} : {}),
+    ...(state.emblems?.length ? {emblems:state.emblems.map(e=>({...e}))} : {}),
     activePlayer: state.activePlayer,
+    ...(state.monarch ? { monarch: state.monarch } : {}),
+    ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
+    ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
+    ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
+      const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after };
+      if(r.action==='return'){
+        const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
+        return {...base,graveyardIndex,card:pile[graveyardIndex]?.name,graveyardObjectId:r.graveyardObjectId};
+      }
+      for (const battlefieldSeat of seatIds) {
+        const pile = state[zoneKey(battlefieldSeat, 'Battlefield')] || [];
+        const battlefieldIndex = pile.findIndex(c => c.instanceId === r.cardId);
+        if (battlefieldIndex >= 0) return { ...base, battlefieldSeat, battlefieldIndex, card: pile[battlefieldIndex].name };
+      }
+      return base;
+    }) } : {}),
+    ...(state.delayedRebound?.length ? { delayedRebound: state.delayedRebound.flatMap(r => {
+      for (const owner of seatIds) {
+        const pile = state[zoneKey(owner, 'Exile')] || [];
+        const exileIndex = pile.findIndex(c => c.instanceId === r.cardId && c.reboundId === r.reboundId);
+        if (exileIndex >= 0) return [{ controller: r.controller, owner, exileIndex, card: pile[exileIndex].name }];
+      }
+      return [];
+    }) } : {}),
     priority: state.priorityPlayer,
     passedInSuccession: state.passedInSuccession || 0,
     ...(pod ? { seats: seatIds.map(seatEntry), turnOrder: [...seatIds] } : {}),

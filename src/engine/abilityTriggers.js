@@ -12,8 +12,13 @@
 // Anything this module can't read returns no match, so the card falls through
 // to the enactor exactly as before. Silence is the safe answer.
 
-import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive} from './abilities';
-import { zoneKey, asSeat } from './seats';
+import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition} from './abilities';
+import { zoneKey, asSeat, opponentsOf } from './seats';
+import { goadersOf } from './goad';
+import { computeStatics } from './statics';
+import { effectiveTypeLine } from './replacements';
+import { hasKeyword } from '../services/rules';
+import { creatureTypeNames } from './creatureTypeEffects';
 // 2A — the positional turn clock the once-per-turn latch is keyed by.
 import { turnOrdinal, hasSeating } from './phases';
 // 3D — the 'compiledAudience' resumer (plan §9.3): a parked CHOOSE_PLAYER
@@ -33,6 +38,10 @@ const typeOf = (card) => lower(card?.typeLine);
  * "enters" case, and combat damage before the bare "deals damage".
  */
 const EVENT_PATTERNS = [
+  [/\bbecomes untapped\b/i, 'untapped'],
+  [/\bbecomes the target of\b/i, 'becameTarget'],
+  [/\bbecomes blocked\b/i, 'becomesBlocked'],
+  [/whenever a player mills one or more creature cards/i, 'milled'],
   // 0.4.3 Z5 — "whenever a land YOU CONTROL enters" must match too, and this
   // is a shipped bug rather than a new wording. 0.4.2 Y1a strips the italic
   // ability word before classification, which removed the literal "Landfall"
@@ -64,13 +73,16 @@ const EVENT_PATTERNS = [
   // discard/draw rules below cannot claim this ahead of it either way.
   [/when(?:ever)? you cycle this card/i, 'cycle'],
   [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) a card/i, 'draw'],
+  [/\bwhen(?:ever)? (?:you|an opponent|each opponent|a player|another player) loses? life\b/i, 'lifeLost'],
   [/\bdiscards?\b[^.]*\bcard\b/i, 'discard'],
   // 0.6.2 G3 — "Whenever you roll one or more dice" (Vrondiss, Barbarian
   // Class). Ahead of the generic rules below because the sentence contains no
   // other trigger word at all; it is here for order-consistency, not conflict.
   [/\brolls? one or more dice\b/i, 'diceRolled'],
+  [/whenever a land an opponent controls enters/i, 'etb'],
   [/\blandfall\b|whenever a land\b[^,]*\benters\b/i, 'landfall'],
   [/at the beginning of [^,]*?upkeep/i, 'upkeep'],
+  [/at the beginning of [^,]*?first main phase/i, 'firstMain'],
   [/at the beginning of [^,]*?draw step/i, 'drawStep'],   // 0.8.0 S7
   [/at the beginning of combat\b/i, 'beginCombat'],       // 0.8.3 S15
   [/at the beginning of [^,]*?end step/i, 'endStep'],
@@ -80,6 +92,9 @@ const EVENT_PATTERNS = [
   // claimed it and fired it once per connecting creature.
   [/whenever one or more[^,]*\bdeal combat damage to a player/i, 'combatDamageBatch'],
   [/deals combat damage to a player/i, 'combatDamageToPlayer'],
+  [/\bdeals combat damage\b/i, 'damageDealt'],
+  [/\bis dealt damage\b/i, 'damageReceived'],
+  [/\bdeals (?:\d+ or more )?damage\b/i, 'damageDealt'],
   // 0.6.6 L2 — BEFORE the dies rule, which would otherwise never see it: a
   // leave clause has no "dies" in it, but the etb rule below matches the bare
   // word "battlefield" in some wordings, so order still matters.
@@ -113,8 +128,9 @@ const EVENT_PATTERNS = [
   // reachable, counted, and wrong.
   [/attacks and isn'?t blocked/i, 'attackUnblocked'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
+  [/^whenever you attack a player$|^whenever an opponent attacks another one of your opponents$/i, 'playerAttack'],
   [/\battacks\b/i, 'attack'],
-  [/\benters\b/i, 'etb']
+  [/\benters?\b/i, 'etb']
 ];
 
 export const triggerEventOf = (condition) => {
@@ -134,7 +150,8 @@ export const triggerEventOf = (condition) => {
  */
 export const triggerEventsOf = (condition) => {
   const text = String(condition || '');
-  if (/\benters or dies\b/i.test(text)) return ['etb', 'dies'];
+  if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(text)) return ['attack', 'becameTarget'];
+  if (/\benters(?: the battlefield)? or (?:dies|is put into a graveyard from the battlefield)\b/i.test(text)) return ['etb', 'dies'];
   // 0.6.0 E11a — Kroxa and Kunoros: "enters or attacks" is one trigger on
   // two events; first-match order classified it attack-only, so the etb
   // half never matched at resolution.
@@ -211,6 +228,11 @@ const excludesSelf = (condition) => {
  */
 const SUBJECT_TYPES = ['creature', 'artifact', 'enchantment', 'land', 'planeswalker'];
 
+export const attackingSubtypeOf = (condition) => {
+  const m = String(condition || '').match(/^whenever (?:a|an|another) ([\w'-]+) you control attacks$/i);
+  return m && !SUBJECT_TYPES.includes(m[1].toLowerCase()) ? m[1] : null;
+};
+
 export const subjectTypeOf = (condition) => {
   const text = lower(condition);
   // 0.6.0 E11b — a compound trigger's SUBJECT type is the one after
@@ -228,11 +250,59 @@ export const subjectTypeOf = (condition) => {
  * Does one compiled triggered ability fire for this event?
  * ctx: { controller, subjectController, subject }
  */
+export const interveningConditionHolds = (ability, ctx = {}) => {
+  if (!ability?.interveningIf) return true;
+  if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,ctx.subject);
+  if (ability.interveningIf.kind === 'isMonarch') return !!ctx.controller && ctx.state?.monarch === ctx.controller;
+  if (ability.interveningIf.kind === 'subjectHasMoreLands') {
+    if (!ctx.state || !ctx.controller || !ctx.subjectController) return false;
+    const lands = side => (ctx.state[zoneKey(side, 'Battlefield')] || [])
+      .filter(c => !c.phasedOut && /\bland\b/i.test(c.typeLine || '')).length;
+    return lands(ctx.subjectController) > lands(ctx.controller);
+  }
+  return false;
+};
+
 export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (!ability || ability.kind !== 'triggered') return false;
   if (!triggerEventsOf(ability.trigger).includes(eventType)) return false;
+  if (!interveningConditionHolds(ability, ctx)) return false;
 
   const { controller, subjectController, subject } = ctx;
+  if (eventType === 'milled') return (ctx.milledCards || []).some(c => /\bcreature\b/i.test(c.typeLine || ''));
+  if (ability.opponentOwnedEntry) return eventType === 'etb' && controller === subjectController &&
+    opponentsOf(ctx.state, controller).includes(subject?.owner) &&
+    !/\bland\b/i.test(effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state)));
+  if (ability.artifactCreatureEntry) {
+    const types = effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state));
+    return eventType === 'etb' && controller === subjectController && !subject?.phasedOut &&
+      /\bartifact\b/i.test(types) && /\bcreature\b/i.test(types);
+  }
+  if (ability.entrySelfOrType) return eventType === 'etb' && controller === subjectController &&
+    (subject?.instanceId === card.instanceId || (subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).includes(ability.entrySelfOrType)));
+  if (ability.dragonTargeted) return eventType === 'becameTarget' && controller === subjectController &&
+    !!ctx.sourceSide && ctx.sourceSide !== controller && creatureTypeNames(subject,ctx.state && computeStatics(ctx.state)).includes('Dragon');
+  if (ability.attackOrOpponentSpellTargeted) return subject?.instanceId === card.instanceId &&
+    (eventType === 'attack' || (eventType === 'becameTarget' && ctx.isSpell && ctx.sourceSide !== controller));
+  const hostReturn = ability.effects?.find(e => e.kind === 'returnAuraAfterHostDies');
+  if (hostReturn && !new RegExp(`\\b${hostReturn.subtype}\\b`, 'i').test(subject?.lastKnownTypeLine ?? subject?.typeLine ?? '') &&
+      !(subject?.lastKnownChangeling ?? hasKeyword(subject, 'changeling'))) return false;
+  if (ability.playerAttack) return eventType === 'playerAttack' && !!ctx.defender &&
+    (ability.playerAttack === 'own' ? subjectController === controller :
+      subjectController !== controller && ctx.defender !== controller);
+  if (ability.goadedAttack) return eventType === 'attack' && !!ctx.state &&
+    (ctx.wasGoaded === true || goadersOf(ctx.state, subject, computeStatics(ctx.state)).length > 0);
+  if (ability.combatDeathRoles) return eventType === 'dies' && !!controller && !!subjectController &&
+    /\bcreature\b/i.test(subject?.typeLine || '') &&
+    (subjectController === controller ? !!subject.attacking : !!subject.blocking);
+  if (eventType === 'damageDealt') {
+    if (/deals combat damage/i.test(ability.trigger || '') && ctx.isCombat === false) return false;
+    const threshold = String(ability.trigger || '').match(/deals (\d+) or more damage to a player/i);
+    if (threshold && ctx.damage != null && (ctx.targetKind !== 'player' || ctx.damage < Number(threshold[1]))) return false;
+    if (!threshold && ctx.firstForSource === false) return false;
+  }
+  const attackType = attackingSubtypeOf(ability.trigger);
+  if (attackType && !new RegExp(`\\b${escapeRe(attackType)}\\b`, 'i').test(subject?.typeLine || '')) return false;
   // 0.8.2 S13 — a granted quoted trigger (Bear Umbra's "Whenever this
   // creature attacks…" on the HOST) says whose it is; the text alone would
   // read as the Aura's own.
@@ -240,7 +310,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
   // 'scan' events (upkeep, end step, landfall) have no subject card to gate on
   if (eventType === 'landfall') return true;
-  if (eventType === 'upkeep' || eventType === 'endStep' || eventType === 'drawStep' || eventType === 'beginCombat') {
+  if (eventType === 'upkeep' || eventType === 'endStep' || eventType === 'drawStep' || eventType === 'beginCombat' || eventType === 'firstMain') {
     // Whose-step scoping is PER ABILITY, not per card. The bus scopes its
     // feeds per CARD (the one-sided scan, the cross-side "each" pass), which
     // is not enough: a card can carry BOTH a "your upkeep" ability and an
@@ -373,6 +443,8 @@ export const stampOncePerTurn = (state, listener, side, abilities) => {
 
 export const matchTriggeredAbilities = (card, eventType, ctx = {}) =>
   compileAbilities(card)
+    // Extort instances (printed and granted) are emitted together by extort.js.
+    .filter(a => a.keyword !== 'extort')
     // 0.7.20 ZE — already fired this turn: not this event's.
     .filter(a => !oncePerTurnSpent(card, a, ctx.state))
     // 0.6.5 K1 — a permanent does not have an ability it has not reached yet.
@@ -495,7 +567,13 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // "that many cards", and neither the number nor the victim is anywhere in
       // its text. Absent here, the emitter refuses rather than guessing a count.
       damage: ctx.damage,
+      lifeLost: ctx.lifeLost,
+      affectedPlayer: ctx.affectedPlayer,
       subject: ctx.subject || null,
+      subjectController: ctx.subjectController || null,
+      attachmentMemory: ctx.attachmentMemory,
+      sourceLastKnown: ctx.sourceLastKnown,
+      subjectLastKnown: ctx.subjectLastKnown,
       // 3D — the seat the event was aimed at (events.js stamps the attack
       // and combat-damage payloads' `defender`), for "defending player" and
       // "that player" atoms; null when the event carried none.

@@ -1,3 +1,10 @@
+import { playableExiledLands } from './abilities';
+import { modalSelectionLegal } from './modalTargets';
+import { payManaPool } from './manaPool';
+import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
+import {sequencedTargetSpecs} from './abilities';
+import {sequencedTargetLegal} from './sequencedTargets';
+import { resolutionCastAllowed } from './resolutionCastPermission';
 // 0.3.2 T4 (roadmap R7) — the AI action executor, extracted from Tabletop.jsx.
 //
 // `executeAiActionList` in the component is ~410 lines, and the switch at its
@@ -37,25 +44,34 @@ import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '.
 import {
   getStats, parseManaCost, formatManaCost, solveManaPayment,
   getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
-  getManaProduction
+  getManaProduction, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
-import { modalTargetSpecs, xBoundToTargetMv } from './abilities';
+import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, preferredManaColor } from './abilities';
 import { replaceMutation } from './replacements';
-import { emitEvent, pushSpellToStack } from './events';
+import { emitEvent, pushSpellToStack, emitActivatedAbility } from './events';
 import { afterStackPush } from './priority';
+import { observeTargetEvents } from './targetEvents';
 import { effectiveCost, computeStatics } from './statics';
 import { attachEquipment } from './equipment';
 import { canTarget } from './targeting';
-import { activatableAbilities, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
-import { payNonManaCosts, autoCostChoices, manaSourcesFor } from './abilityCosts';
+import { compiledSpellTargetSpec } from './abilities';
+import { legalPlayerTargets } from './playerProtection';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
+import { fixedTargetSelection } from './fixedTargets';
+import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
+import {triggerTargetSpec} from './abilities';
+import { fixedSpellTargetSpec } from './abilities';
+import { bestowCard } from './bestow';
+import { bestowCostOf, castExileSelection } from './abilities';
+import { payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
 import { markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
-import { zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, labelFor } from './seats';
+import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, findPermanent, labelFor } from './seats';
 import { chooseOpponent } from './threat';
-import { isAura, enchantScope } from './auras';
+import { isAura, enchantScope, canEnchant } from './auras';
 
 // Every live opponent's battlefield, one array per seat — what the mana
 // solver counts "for each … on the battlefield" over (rules.js unions the
@@ -72,7 +88,7 @@ const opponentBoards = (state) =>
 const castableZoneKeys = (state) => [
   zoneKey('ai', 'Exile'),
   ...opponentsOf(state, 'ai').map(seat => zoneKey(seat, 'Exile')),
-  zoneKey('ai', 'Graveyard')
+  ...seatsOf(state).map(side=>zoneKey(side,'Graveyard'))
 ];
 
 // The player a Curse names when an AI seat casts it (plan §0.4 M16, R17;
@@ -126,6 +142,7 @@ const attackEntryOf = (a) => ({
  * to wait for it to resolve before the next action runs.
  */
 export const applyAiAction = (state, action, ctx = {}) => {
+  if(state.pendingZoneTarget||state.pendingManaAllocation)return {state,shouldPause:true,toasts:[]};
   const { tokensData = {}, sandboxMode = false } = ctx;
   let updated = { ...state };
   const logs = [...updated.logHistory];
@@ -200,11 +217,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
     case 'CAST_SPELL': {
       let pendingCostSacrifices = [];
+      const pendingLifeCosts = [];
+      const pendingDiscards = [];
       const cardId = action.cardId;
       let card = updated.aiHand.find(c => c.instanceId === cardId);
       let fromZone = 'aiHand';
 
-      if (!card && updated.aiCommandZone.commander?.instanceId === cardId) {
+      if (!card && updated.aiCommandZone?.commander?.instanceId === cardId) {
         card = updated.aiCommandZone.commander;
         fromZone = 'aiCommandZone';
       }
@@ -218,18 +237,59 @@ export const applyAiAction = (state, action, ctx = {}) => {
       if (!card) {
         for (const key of castableZoneKeys(updated)) {
           const hit = (updated[key] || []).find(c =>
-            c.instanceId === cardId && c.castPermission?.by === 'ai');
+            c.instanceId === cardId && (resolutionCastAllowed(updated,c,'ai') || castableFromExile(c, updated, 'ai') ||
+              (key === 'aiGraveyard' && graveyardCastOption(c))));
           if (hit) { card = hit; fromZone = key; break; }
         }
       }
 
       if (card) {
+        if (!groupedTargetSelection(updated,card,'ai',action.targetGroups)) {
+          logs.push(`[Validator] Blocked "${card.name}": choose up to one legal graveyard target for each printed category.`); break;
+        }
+        const modeSpecs = modalTargetSpecs(card);
+        if (action.chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) {
+          if (!modalSelectionLegal(updated, card, 'ai', action.chosenModes, action.targetCardIds || [])) {
+            logs.push(`[Validator] Blocked "${card.name}": choose legal modes and targets before payment.`); break;
+          }
+        }
+        const zoneSpec=compiledSpellTargetSpec(card);
+        if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
+        if (!fixedTargetSelection(updated, card, 'ai', action.targetCardIds)) {
+          logs.push(`[Validator] Blocked "${card.name}": choose its required number of distinct legal targets.`);
+          break;
+        }
+        if (action.bestow) {
+          const host = findPermanent(updated, action.targetCardId);
+          const aura = bestowCard(card), statics = computeStatics(updated);
+          if (!bestowCostOf(card) || (fromZone.endsWith('Exile') && card.castPermission?.free) ||
+              !host || !canEnchant(aura, host.card, statics) || !canTarget(aura, 'ai', host.card, host.seat, statics)) {
+            logs.push(`[Validator] Blocked bestow for "${card.name}": its cost or target is unavailable.`);
+            break;
+          }
+          card = aura;
+        }
+        if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(updated).includes(action.targetCardId)) {
+          toasts.push({ type: 'warning', message: `${card.name} requires a legal player target.` });
+          break;
+        }
         // Additional cast costs (0.3.3 U2b). Charged before the mana, and
         // before the sandbox shortcut — sandbox forgives mana, not the card's
         // own printed cost. The AI has no picker, so a discard cost is paid by
         // the same DISCARD mutation the player's resolution path uses, which
         // means the same heuristic chooses.
-        const addlCosts = additionalCastCosts(card);
+        const addlCosts = additionalCastCosts(card, updated, 'ai');
+        const discardChoice = castDiscardSelection(card, updated, 'ai', action.discardIds);
+        const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds);
+        if (!exileChoice.ok) {
+          logs.push(`[Validator] Blocked AI casting "${card.name}": exile ${exileChoice.count} other cards from its graveyard as a cost.`);
+          break;
+        }
+        if (!discardChoice.ok) {
+          logs.push(`[Validator] Blocked AI casting "${card.name}": additional cost is to discard ${discardChoice.count} eligible card(s).`);
+          break;
+        }
+        const graveOption = fromZone === 'aiGraveyard' ? graveyardCastOption(card) : null;
         if (addlCosts.length > 0) {
           const discardNeed = addlCosts
             .filter(c => c.kind === 'discard')
@@ -256,7 +316,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // 0.7.19 — how many times Multikicker was paid, stamped on the cast card
       // below so `seedEnterCounters` can read it on entry.
       let timesKicked = 0;
-        const castsFree = canCastFree(card, updated, 'ai') ||
+        const castsFree = !card.bestowed && (canCastFree(card, updated, 'ai') ||
           // A permission that says "without paying their mana costs" is an
           // alternative cost like any other — and it must still be live:
           // the stamp outlives the exile pile it was granted in.
@@ -270,7 +330,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // Without this check the AI cast those for no mana while the
           // player's own path (Tabletop.jsx, which does test `.free`) charged
           // the player in full.
-          (castableFromExile(card, updated, 'ai') && !!card.castPermission?.free);
+          (castableFromExile(card, updated, 'ai') && !!card.castPermission?.free));
         if (castsFree) {
           xValue = 0;
           logs.push(`[Alt cost] AI casts "${card.name}" without paying its mana cost.`);
@@ -278,15 +338,15 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
         // Real affordability: solve payment from pool + untapped sources,
         // tapping them for real (the model's payMana claim is ignored).
-        if (!sandboxMode && !castsFree) {
+        if (!sandboxMode) {
           const isCmd = fromZone === 'aiCommandZone';
           // 0.7.19 — the any-type/any-colour fold rides on the exile permission
           // and is applied AFTER the reducers, exactly as on the player's path,
           // so both sides charge the same number. Inert for every card without
           // the stamp (it asks `castableFromExile` itself).
-          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, isCmd
+          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, updated.aiCommandZone.taxCount)
-            : parseManaCost(card.manaCost), updated, 'ai'));
+            : (card.bestowed ? bestowCostOf(card) : graveOption?.cost) || parseManaCost(card.manaCost), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             opponentBattlefields: opponentBoards(updated),
@@ -361,21 +421,15 @@ export const applyAiAction = (state, action, ctx = {}) => {
           updated.aiBattlefield = updated.aiBattlefield.map(c =>
             tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c
           );
-          const newPool = { ...updated.aiManaPool };
-          MANA_COLORS.forEach(color => {
-            newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
-          });
+          const newPool = payManaPool(updated.aiManaPool, payment);
           updated.aiManaPool = newPool;
           if (payment.tapPlan.length > 0) {
             logs.push(`[Mana] AI taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cost)}.`);
           }
           // 0.8.2 S14 — life paid for Phyrexian mana, applied with the taps.
           if (payment.lifePaid > 0) {
-            const currentLogs = logs.splice(0, logs.length);
-            updated = applyMutations({ ...updated, logHistory: [...currentLogs, `[Mana] AI pays ${payment.lifePaid} life for Phyrexian mana.`] },
-              [{ type: 'CHANGE_LIFE', target: 'ai', amount: -payment.lifePaid }], 'ai', { tokensData });
-            logs.push(...updated.logHistory);
-            updated.logHistory = [];
+            logs.push(`[Mana] AI pays ${payment.lifePaid} life for Phyrexian mana.`);
+            pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -payment.lifePaid });
           }
           // 0.7.3 review — consumed sources are NOT sacrificed here: they
           // wait for the stack push below, so their dies triggers sit ABOVE
@@ -402,10 +456,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // 0.6.2 audit — the AI's half of "whenever you play a card from
           // exile" (Prosper's Pact Boon). The player's is emitted at the same
           // moment in castWithPayment.
-          updated = emitEvent({ ...updated, logHistory: [...logs.splice(0, logs.length)] },
-            { type: 'playFromExile', controller: 'ai', subject: card }, { tokensData }).state;
-          logs.push(...updated.logHistory);
-          updated = { ...updated, logHistory: [] };
+          if (parseZoneKey(fromZone)?.zone === 'Exile') {
+            updated = emitEvent({ ...updated, logHistory: [...logs.splice(0, logs.length)] },
+              { type: 'playFromExile', controller: 'ai', subject: card }, { tokensData }).state;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          }
         }
 
         // Additional cast costs are charged once the spell has LEFT its
@@ -417,20 +473,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (addlCosts.length > 0) {
           addlCosts.forEach(atom => {
             if (atom.kind === 'life') {
-              updated.aiLife = Math.max(0, (updated.aiLife || 0) - atom.amount);
-              logs.push(`[Cost] AI pays ${atom.amount} life as an additional cost (now ${updated.aiLife}).`);
+              pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -atom.amount });
+              logs.push(`[Cost] AI pays ${atom.amount} life as an additional cost.`);
             }
           });
-          const discardNeed = addlCosts
-            .filter(c => c.kind === 'discard')
-            .reduce((n, c) => n + (c.amount === 'hand' ? 0 : c.amount), 0);
-          if (discardNeed > 0) {
-            const currentLogs = logs.splice(0, logs.length);
-            updated = applyMutations({ ...updated, logHistory: currentLogs },
-              [{ type: 'DISCARD', controller: 'ai', amount: discardNeed }], 'ai', { tokensData });
-            logs.push(...updated.logHistory);
-            updated.logHistory = [];
+          if (discardChoice.count > 0) {
+            pendingDiscards.push({ type: 'DISCARD', controller: 'ai', amount: discardChoice.count, cardIds: discardChoice.ids });
           }
+          pendingDiscards.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' })));
         }
 
         // 0.5.2 — a validated modal cast carries chosenModes + targetCardIds
@@ -456,8 +506,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // 0.6.0 E12a — X rides the stack item the way the player's does
         // (resolution reads `card.xValue`), and the exile permission is
         // SPENT by this cast, so it does not travel on to the graveyard.
-        const castCard = { ...card, ...(xValue > 0 ? { xValue } : {}), ...(squadCount > 0 ? { squadCount } : {}), ...(timesKicked > 0 ? { timesKicked } : {}) };
+        const castCard = { ...card, ...(xValue > 0 || /\{X\}/i.test(card.manaCost || '') ? { xValue } : {}), ...(squadCount > 0 ? { squadCount } : {}), ...(timesKicked > 0 ? { timesKicked } : {}) };
         delete castCard.castPermission;
+        delete castCard.linkedExile;
+        if (graveOption?.keyword === 'escape') castCard.escaped = true;
+        else delete castCard.escaped;
         const stackItem = {
           instanceId: generateInstanceId('stack'),
           card: castCard,
@@ -470,6 +523,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
             ? (modalFields.targetCardIds?.[0] ?? null)
             : (action.targetCardId || null),
           ...modalFields,
+          ...(groupedSpellTargets(card)?{targetGroups:action.targetGroups.map(g=>({...g})),targetCardIds:action.targetGroups.map(g=>g.targetId),targetCardId:action.targetGroups[0]?.targetId??null}:{}),
+          ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0],
+            castDuringOwnMain: updated.activePlayer === 'ai' && ['main1','main2'].includes(updated.currentPhase)} : {}),
           countered: false,
           // 0.7.19 — the same cast-zone fact the player's path stamps, from the
           // `fromZone` this branch already tracked. Apex of Power's "if this
@@ -479,7 +535,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // 3B — ANY seat's exile reads as `'exile'` (`parseZoneKey`).
           castFrom: fromZone === 'aiCommandZone' ? 'command'
             : parseZoneKey(fromZone)?.zone === 'Exile' ? 'exile'
-              : 'hand',
+              : fromZone.endsWith('Graveyard') ? 'graveyard' : 'hand',
+          ...((graveOption?.exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),
           isCommander: fromZone === 'aiCommandZone'
         };
         // 3B — a Curse names its player as it is cast (see `auraPlayerFor`).
@@ -497,6 +554,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           castRes.fired.forEach(n => toasts.push({ kind: 'trigger', message: `Cast trigger: "${n}" resolves.` }));
+          if (pendingLifeCosts.length > 0 || pendingDiscards.length > 0) {
+            updated = applyMutations({ ...updated, logHistory: [] }, [...pendingLifeCosts, ...pendingDiscards], 'ai', { tokensData });
+            logs.push(...updated.logHistory);
+            updated.logHistory = [];
+          }
           if (pendingCostSacrifices.length > 0) {
             updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, pendingCostSacrifices, 'ai', { tokensData });
             logs.push(...updated.logHistory);
@@ -537,7 +599,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
         canPlayLandsFromTop(updated.aiBattlefield) && libraryTop?.instanceId === cardId &&
         /\bland\b/i.test(String(libraryTop.typeLine || ''))
         ? libraryTop : null;
-      const land = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard || fromTop;
+      const fromExile = playableExiledLands(updated,'ai').find(c=>c.instanceId===cardId);
+      if (fromExile && !canActivateSorcerySpeed(updated,'ai').ok) break;
+      const land = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard || fromTop || fromExile;
       if (land) {
         // 0.7.20 ZD — plus this turn's one-shot allowance, the same sum the player's gate reads.
         const maxLands = 1 + getExtraLandAllowance(updated.aiBattlefield) + (updated.extraLandDrops?.ai || 0);
@@ -550,12 +614,15 @@ export const applyAiAction = (state, action, ctx = {}) => {
           updated.aiHand = updated.aiHand.filter(c => c.instanceId !== cardId);
           if (fromGraveyard) updated.aiGraveyard = (updated.aiGraveyard || []).filter(c => c.instanceId !== cardId);
           if (fromTop) updated.aiLibrary = (updated.aiLibrary || []).filter(c => c.instanceId !== cardId);
+          if (fromExile) for (const side of seatsOf(updated)) updated[zoneKey(side,'Exile')] = (updated[zoneKey(side,'Exile')] || []).filter(c=>c.instanceId!==cardId);
           // Route through the engine's single battlefield-entry path so AI
           // special lands run their auto-behavior (shock auto-pay, scry/
           // surveil, karoo bounce, tapped) + landfall/ETB. Splice logs in
           // and back out so nothing is lost when logHistory is reassigned.
           const currentLogs = logs.splice(0, logs.length);
-          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, { ...land }, 'ai', { tokensData });
+          const entering={...land}; delete entering.castPermission;
+          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, entering, 'ai', { tokensData });
+          if (fromExile) updated = emitEvent(updated,{type:'playFromExile',controller:'ai',subject:land},{tokensData}).state;
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           updated.landsPlayedThisTurn = (updated.landsPlayedThisTurn || 0) + 1;
@@ -636,22 +703,55 @@ export const applyAiAction = (state, action, ctx = {}) => {
     // 0.3.0 R3: the AI can finally use its own board. The ability is
     // re-derived from the card here too — the action carries only an id.
     case 'ACTIVATE_ABILITY': {
-      const source = updated.aiBattlefield.find(c => c.instanceId === action.cardId);
+      const found = activationSource(updated, 'ai', action.cardId);
+      const source = found?.card;
       if (!source) break;
-      const abilities = activatableAbilities(source);
+      const abilities = manuallyActivatedAbilities(source, found.zone);
       const ability = abilities.find(a => a.id === action.abilityId) ||
-        (abilities.length === 1 ? abilities[0] : null);
+        (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) ? abilities[0] : null);
       if (!ability) break;
+      const seqSpecs=sequencedTargetSpecs(ability);
+      if(seqSpecs && (!Array.isArray(action.targetCardIds) || action.targetCardIds.length!==seqSpecs.length ||
+        new Set(action.targetCardIds).size!==action.targetCardIds.length ||
+        !action.targetCardIds.every((id,i)=>sequencedTargetLegal(updated,seqSpecs[i],id,source,'ai'))))break;
+      const optionalSpec=triggerTargetSpec(ability);
+      if(optionalSpec?.zone==='damageTargets'&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
+      if (optionalSpec?.min===0 && action.targetCardId &&
+          !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;
+      if (!sandboxMode && !validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
+      let producedMana = null;
+      if (ability.kind === 'mana') {
+        if (!validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
+        const choices = manaAbilityChoices(ability);
+        const requested = Array.isArray(action.manaColors) ? action.manaColors.join('') : action.manaColors;
+        const key = requested ? String(requested).toUpperCase().split('').sort((a, b) => MANA_COLORS.indexOf(a) - MANA_COLORS.indexOf(b)).join('') : null;
+        const preferred = preferredManaColor(updated, 'ai');
+        const choice = key ? choices.find(c => c.key === key) : choices.find(c => c.mana[preferred]) || choices[0];
+        if (!choice) break;
+        producedMana = choice.mana;
+      }
 
       // Mana, solved for real against untapped sources (the model's
       // claim is ignored), exactly as CAST_SPELL does.
+      const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||playerBoardPumpSpec(ability);
+      if(zoneSpec&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
       const abilityCost = manaCostOf(ability);
-      let abilityPayment = null;
+      let abilityPayment;
+      const abilityChoices = autoCostChoices(updated, ability, source, 'ai', action.costChoices || {});
+      if (!validExileCostChoices(updated, ability, source, 'ai', abilityChoices)) {
+        logs.push(`[Validator] Blocked AI activating "${source.name}": no legal graveyard card to exile.`);
+        break;
+      }
       // 0.8.4 S16 — an {X} bound to the target's mana value (The Mycosynth
       // Gardens) is charged from the named target, the same way the player's
       // activation charges it; the number rides the stack item as `xValue`.
       // An unbound {X} keeps the standing X = 0.
-      let abilityX = 0;
+      let abilityX = abilityCost?.x>0 ? action.xValue??0 : 0;
+      if(!Number.isSafeInteger(abilityX)||abilityX<0)break;
+      if (abilityCost?.x > 0 && hasExileBoundX(ability)) {
+        abilityX = exileCostX(updated, ability, source, 'ai', abilityChoices);
+        if (abilityX === null) break;
+      }
       if (abilityCost?.x > 0 && xBoundToTargetMv(ability)) {
         const boundTarget = allOf(updated, 'Battlefield')
           .find(c => c.instanceId === action.targetCardId);
@@ -677,10 +777,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const tappedIds = new Set(abilityPayment.tapPlan.map(t => t.instanceId));
         updated.aiBattlefield = updated.aiBattlefield.map(c =>
           tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-        const newPool = { ...updated.aiManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (abilityPayment.poolSpend[color] || 0)) + (abilityPayment.leftover[color] || 0);
-        });
+        const newPool = payManaPool(updated.aiManaPool, abilityPayment);
         updated.aiManaPool = newPool;
         if (abilityPayment.tapPlan.length > 0) {
           logs.push(`[Mana] AI taps ${abilityPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(abilityCost)}${abilityCost.x ? ` (X=${abilityX})` : ''}.`);
@@ -690,7 +787,6 @@ export const applyAiAction = (state, action, ctx = {}) => {
         updated.logHistory = state.logHistory;
       }
 
-      const abilityChoices = autoCostChoices(updated, ability, source, 'ai', action.costChoices || {});
       const abilityPaid = payNonManaCosts(updated, ability, source, 'ai', abilityChoices);
       updated = abilityPaid.state;
       abilityPaid.logs.forEach(l => logs.push(l));
@@ -703,7 +799,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
       // Equip resolves immediately onto the AI's best creature rather
       // than using the stack; everything else goes on the stack.
-      if (ability.keyword === 'equip') {
+      if (producedMana) {
+        // Mana abilities resolve immediately after their costs, without the stack.
+      } else if (ability.keyword === 'equip') {
         // 0.6.3 H5 — equip TARGETS the creature it is moving to, so a creature
         // already wearing something that grants shroud is not a legal
         // destination. The player is refused this at Tabletop.jsx's click gate;
@@ -739,6 +837,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // for whichever side activated it, or the rule binds one side only.
           costPaid: abilityPaid.paid,
           targetCardId: action.targetCardId || null,
+          ...(optionalSpec?.zone==='damageTargets'?{announcedDamageTarget:true}:{}),
           // 0.8.5 S19 — every target of a sequenced session (Oko's −5), in
           // spec order, as the validator accepted them.
           ...(Array.isArray(action.targetCardIds) && action.targetCardIds.length > 0
@@ -755,16 +854,21 @@ export const applyAiAction = (state, action, ctx = {}) => {
       }
       logs.push(`AI activates "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
 
-      if (abilityPaid.mutations.length > 0) {
+      if (abilityPaid.mutations.length > 0 || producedMana || ability.kind==='loyalty') {
         // 0.6.4 J3b2 — NO `resolvingCard`; see the note on the player's path in
         // Tabletop. A cost is being PAID, nothing is resolving, and passing the
         // source made applyMutations' resolving-spell fallback put the source
         // permanent onto the battlefield a SECOND time. 0.4.2 Y1b fixed the
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-          abilityPaid.mutations, 'ai', { tokensData });
+          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana }] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana });
         logs.push(...updated.logHistory);
         updated.logHistory = [];
+      }
+      if(!producedMana && ability.keyword!=='equip'){
+        const item=updated.stack.findLast(i=>i.card?.originalCard?.instanceId===source.instanceId&&i.card.ability?.id===ability.id&&!i.isCopy);
+        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData});
+        logs.push(...updated.logHistory);updated.logHistory=[];
       }
       break;
     }
@@ -804,10 +908,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const tappedIds = new Set(cyclePayment.tapPlan.map(t => t.instanceId));
         updated.aiBattlefield = updated.aiBattlefield.map(c =>
           tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-        const newPool = { ...updated.aiManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (cyclePayment.poolSpend[color] || 0)) + (cyclePayment.leftover[color] || 0);
-        });
+        const newPool = payManaPool(updated.aiManaPool, cyclePayment);
         updated.aiManaPool = newPool;
         if (cyclePayment.tapPlan.length > 0) {
           logs.push(`[Mana] AI taps ${cyclePayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cycleCost)}.`);
@@ -912,7 +1013,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
   // pause, never removes one.
   const stackGrew = (updated.stack || []).length > (state.stack || []).length;
   return {
-    state: { ...updated, logHistory: logs },
+    state: observeTargetEvents({ ...updated, logHistory: logs }),
     shouldPause: shouldPause || stackGrew,
     toasts
   };

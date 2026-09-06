@@ -15,6 +15,11 @@
 
 import { ownerOf } from './ownership';
 import { isPlayerProtected } from './playerProtection';
+import { hasProtectionFromSource } from './targeting';
+import { computeStatics } from './statics';
+import { effectiveTypeLine } from './replacements';
+import { emitPermanentLeft, orderSimultaneousTriggers } from './events';
+import { endBestow } from './bestow';
 import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor, isEliminated } from './seats';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
@@ -78,11 +83,12 @@ const enchantsNobody = (card, why) => {
 
 /** Legality of a host permanent for this aura's scope, read off the host's
  *  OWN type line (see `sweepOrphanedAuras` for why not a derived one). */
-export const canEnchant = (aura, host) => {
+export const canEnchant = (aura, host, statics = null) => {
+  if (hasProtectionFromSource(host, aura, statics)) return false;
   const scope = enchantScope(aura);
   if (!scope || scope === 'player') return false;
   if (scope === 'permanent') return true;
-  return type(host).includes(scope);
+  return String(effectiveTypeLine(host, statics)).toLowerCase().includes(scope);
 };
 
 /**
@@ -135,7 +141,7 @@ export const attachAuraOnResolve = (card, item, state) => {
   }
   if (item.targetCardId) {
     const host = findPermanent(state, item.targetCardId)?.card;
-    if (host) {
+    if (host && canEnchant(card, host, computeStatics(state))) {
       return { ...card, attachedTo: host.instanceId, attachedToName: host.name };
     }
   }
@@ -179,9 +185,11 @@ export const attachAuraOnResolve = (card, item, state) => {
  */
 export const sweepOrphanedAuras = (state) => {
   const hosts = new Map(allOf(state, 'Battlefield').map(c => [c.instanceId, c]));
+  const statics = computeStatics(state);
   // Why an Aura goes, or null while it is legally attached — the one question
   // the filter and the log line below both ask.
   const orphanReason = (c) => {
+    if (c.phasedOut) return null;
     if (!isAura(c)) return null;
     // 0.8.4 S18 — a Curse whose player had protection from everything
     // when it resolved never attached (attachAuraOnResolve says so on the
@@ -205,11 +213,23 @@ export const sweepOrphanedAuras = (state) => {
     if (!host) return 'the permanent it enchanted left the battlefield';
     // CR 704.5m, the illegal-object arm (header): the host is on a
     // battlefield but is no longer what this Aura can enchant.
-    if (!canEnchant(c, host)) return `"${host.name}" is no longer ${anOf(enchantScope(c))} it can enchant (CR 704.5m)`;
+    if (!canEnchant(c, host, statics)) return `"${host.name}" is no longer ${anOf(enchantScope(c))} it can enchant (CR 704.5m)`;
     return null;
   };
   let changed = false;
-  const updated = { ...state };
+  let updated = { ...state };
+  const casualties = [];
+
+  for (const side of seatsOf(state)) {
+    const key = zoneKey(side, 'Battlefield');
+    updated[key] = (updated[key] || []).map(c => {
+      if (!c.bestowed || !orphanReason(c)) return c;
+      changed = true;
+      const creature = endBestow(c); hosts.set(c.instanceId, creature);
+      updated.logHistory = [...(updated.logHistory || []), `[Bestow] "${c.name}" is no longer attached and becomes a creature.`];
+      return creature;
+    });
+  }
 
   seatsOf(state).forEach(side => {
     const fKey = zoneKey(side, 'Battlefield');
@@ -231,6 +251,7 @@ export const sweepOrphanedAuras = (state) => {
       // previewable and reanimatable. Same rule the SBA death sweep and the
       // vanishing sweep apply to their tokens.
       orphans.forEach(o => {
+        casualties.push({ card: o, side });
         if (o.isToken) return;
         const clean = { ...o };
         delete clean.attachedTo;
@@ -251,5 +272,8 @@ export const sweepOrphanedAuras = (state) => {
     }
   });
 
-  return changed ? updated : state;
+  for (const { card, side } of casualties) {
+    updated = emitPermanentLeft(updated, card, side, { beforeBattlefieldState: state }).state;
+  }
+  return changed ? orderSimultaneousTriggers(updated, state.stack) : state;
 };

@@ -1,3 +1,12 @@
+import ResolutionChoiceModal from './ResolutionChoiceModal';
+import { answerResolutionChoice } from '../engine/resolutionChoices';
+import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards } from '../engine/openingHand';
+import { modalSelectionLegal } from '../engine/modalTargets';
+import ManaAllocationModal from './ManaAllocationModal';
+import { allocateMana, automaticManaAllocation } from '../engine/manaAllocation';
+import { payManaPool } from '../engine/manaPool';
+import { graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget } from '../engine/zoneTargets';
+import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
@@ -18,29 +27,42 @@ import CommanderZoneModal from './CommanderZoneModal';
 import TokenCreatorModal from './TokenCreatorModal';
 import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
 import { multiBlockedAttackers, blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
-import { resolveCombatDamage } from '../services/combatResolve';
+import { resolveCombatDamageStep } from '../engine/combatDamage';
+import { finishBlockDeclarations } from '../engine/combatDeclarations';
+import { finishResolutionCast } from '../engine/resolutionCast';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, enterBattlefield, advanceSagas} from '../engine/mutations';
-import { emitEvent, pushSpellToStack, emitPermanentLeft } from '../engine/events';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield} from '../engine/mutations';
+import { emitEvent, pushSpellToStack, emitActivatedAbility } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
 import { runStateBasedActions } from '../engine/sba';
+import { legalPlayerTargets } from '../engine/playerProtection';
+import { fixedTargetLegal, fixedTargetCandidates, fixedTargetSelection } from '../engine/fixedTargets';
+import {groupedTargetSpecs, groupedTargetSelection} from '../engine/groupedTargets';
+import { fixedSpellTargetSpec } from '../engine/abilities';
+import { bestowCard } from '../engine/bestow';
+import { bestowCostOf } from '../engine/abilities';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, attachEquipment } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, activatableAbilities, handActivatableAbilities, orphanedManaAbilities, manaAbilityProduction, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
+import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection } from '../engine/abilities';
+import { parseZoneKey } from '../engine/seats';
+import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 import { legalSequencedTargets } from '../engine/sequencedTargets';
-import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf } from '../engine/abilityCosts';
+import { searchSelectionLegal, activationSource, graveyardActivatableAbilities, manuallyActivatedAbilities } from '../engine/abilities';
+import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
 import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
 import AttackTargetModal from './AttackTargetModal';
-import { wardCost, protectionFrom, cardColors, hasShroud, hasHexproof } from '../engine/targeting';
+import { canTarget, hasProtectionFromSource, hasShroud, hasHexproof } from '../engine/targeting';
+import { observeTargetEvents } from '../engine/targetEvents';
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
-import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, canDeclareAttackersIn, declarationPending } from '../engine/phases';
+import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, phaseTriggerKey as stepTriggerKey, canDeclareAttackersIn, declarationPending } from '../engine/phases';
 import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, nextSeatAfter, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent, findPermanentNamed } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
@@ -48,13 +70,12 @@ import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEli
 // state-carried half of a departed seat's open questions. The list itself
 // (`PENDING_REQUEST_SLOTS`) stays behind its two readers — `hasPendingSlot`
 // and this — and is deliberately not imported here (3A's source pin).
-import { resumeRequest, dropRequestsFor } from '../engine/requests';
+import { resumeRequest, dropRequestsFor, hasOpenRequest } from '../engine/requests';
+import {commanderReturnChoices,returnAiCommanders} from '../engine/commanderReturn';
 // Four-seat series, step 3A — the scoop and the watcher's line go through
 // elimination.js (2D): today's strings at two seats, the pod's when more.
-// 4A — plus the pod's two: `losersOf` (a seat at 0 life the SBA sweep has
-// not reached yet) and `standingsNow` (the table as it stands, for the human
-// who leaves after being eliminated).
-import { concedeSeat, gameOverLine, losersOf, standingsNow } from '../engine/elimination';
+// The current standings remain available to a human who was eliminated.
+import { concedeSeat, gameOverLine, standingsNow } from '../engine/elimination';
 // 3A — the practice actor answers a non-active AI seat's response window
 // under `responsePolicy: 'practice-for-responses'` (plan §8.5).
 import { generateDummyResponse } from '../services/dummyAi';
@@ -67,11 +88,11 @@ import { viewFor, fromView, swapLogLine } from '../engine/mirror';
 import {
   hasPendingSlot, chairUpdate, chairView, aiHasResponseWindow, idleDeclarationWindow,
   passIsStale, stepStillArmed, stepArmedOn, responsePolicyFor, turnSeatOf, blockWindowOf, classicBlockerSeat, recordBlocksDeclared,
-  mulliganSeatOf, mulliganComplete, mulliganBottomCount, answeringSeatOf,
+  mulliganSeatOf, mulliganBottomCount, answeringSeatOf,
   tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue, runOwnsQueued,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
-import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, canAttackSeat, DECLARE_FIRST_RULE } from '../engine/attackers';
+import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, attackOptionsFor, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
 import { passPriority, foldPasses, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
 import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, SPELL_CAP_UNLIMITED } from '../engine/stops';
@@ -91,7 +112,7 @@ import {
   canActivateLoyalty, markLoyaltyActivated,
   planeswalkersOn
 } from '../engine/planeswalkers';
-import { resolveScriptedItem, resolveWithFallback, legalTargetsForSpec, keepSacrificePolicy } from '../engine/resolution';
+import { resolveScriptedItem, resolveWithFallback, resolveAutomaticCastChoice, legalTargetsForSpec, keepSacrificePolicy } from '../engine/resolution';
 import { getEffectTargetSpec } from '../engine/effects';
 import { isAiHandRevealed, isPlayerHandRevealed } from '../engine/visibility';
 import { resolveLandChoice } from '../engine/landEntry';
@@ -354,6 +375,7 @@ const CLOSED_KICKER = Object.freeze({ isOpen: false, card: null, onConfirm: null
 const COMPONENT_PROMPTS = Object.freeze([
   { state: 'castCostChoice', closed: null, answerable: true },
   { state: 'abilityCostChoice', closed: null, answerable: true },
+  { state: 'zoneTargetChoice', closed: null, gates:true, answerable:true },
   { state: 'targeting', closed: null, answerable: true },
   { state: 'manaPayment', closed: null, answerable: true },
   { state: 'modalChoice', closed: null, answerable: true },
@@ -575,6 +597,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // Activated abilities (0.3.0 R2)
   const [abilityPicker, setAbilityPicker] = useState(null); // { card, abilities }
+  const [zoneTargetChoice, setZoneTargetChoice]=useState(null);
   const [abilityCostChoice, setAbilityCostChoice] = useState(null); // { card, ability, need, needIndex, chosen, candidates }
 
   // Click-to-target mode for the player's removal spells
@@ -922,6 +945,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const promptBag = {
     castCostChoice: [castCostChoice, setCastCostChoice],
     abilityCostChoice: [abilityCostChoice, setAbilityCostChoice],
+    zoneTargetChoice: [zoneTargetChoice, setZoneTargetChoice],
     targeting: [targeting, setTargeting],
     manaPayment: [manaPayment, setManaPayment],
     modalChoice: [modalChoice, setModalChoice],
@@ -1121,10 +1145,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // from the table looks identical to never firing. The FIRST instance keeps
   // the legacy key shape on purpose: a save latched mid-end-step under the
   // old format still matches on resume (no double-fire).
-  const stepTriggerKey = (s) =>
-    `${s?.turnNumber}:${s?.activePlayer}:${normalizeStep(s?.currentPhase)}${
-      normalizeStep(s?.currentPhase) === 'end' && (s?.endStepOrdinal || 1) > 1
-        ? `:${s.endStepOrdinal}` : ''}`;
 
   // 0.6.0 E8c review — the game-state decision requests hold MORE than the
   // step funnel: stack resolution, priority passing, the automation effects
@@ -1218,6 +1238,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // any more than it could over the ones checked above.
     if (live.pendingCardPick) return live;
 
+    // Regular damage follows the priority window after first strike.
+    if (live.pendingCombatDamage) return resolveCombatDamageStep(live, {}, {
+      tokensData, onTrigger: message => toast(message, 'trigger')
+    });
+
     // 0.7.12 Z2 — the turn's own draw reaches the event bus HERE.
     //
     // `progressPhase` performs the draw (services/gameEngine.js) but cannot
@@ -1239,34 +1264,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Held like a Saga chapter: the draw step is not over until the trigger
       // it put on the stack has resolved.
       if ((live.stack || []).length > (cleared.stack || []).length) return live;
-    }
-
-    // 0.6.5 K4 — CR 714.3c: each Saga the active player controls gets a lore
-    // counter and fires the chapter it reached. A turn-based action, so it
-    // rides the same latch as everything else that leaves a step exactly once
-    // — without that the scan re-adds a counter on every re-entry and the Saga
-    // runs to its final chapter in one step.
-    //
-    // KNOWN TIMING DEVIATION, named in 0.9.2's third fix pass rather than
-    // fixed, because moving it moves a pinned scenario log: CR 714.3c puts the
-    // counter on "as a player's precombat main phase begins", and this sweep
-    // runs as the DRAW step ends — one step early. Visible in the
-    // `saga-chapters` capture, where the lore line and the chapter's
-    // resolution both sit between "entering DRAW Phase" and "entering MAIN1
-    // Phase". Harmless in this engine's step model (nothing is castable in the
-    // window it moves through) and cosmetic in the log, but it is a deviation
-    // and not the rule. Carried as N12.
-    //
-    // And it HOLDS the step when a chapter goes on the stack, which is 0.5.1's
-    // rule: the draw step is not over until that chapter resolves.
-    const sagaKey = stepTriggerKey(live);
-    if (normalizeStep(live.currentPhase) === 'draw' && live.phaseTriggersFiredFor !== sagaKey) {
-      const advanced = advanceSagas(live, live.activePlayer, { tokensData });
-      if (advanced !== live) {
-        const base = { ...advanced, phaseTriggersFiredFor: sagaKey };
-        if ((base.stack || []).length > (live.stack || []).length) return base;
-        return progressPhase(base);
-      }
     }
 
     const event = phaseTriggerEventFor(live.currentPhase);
@@ -1815,6 +1812,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
   }, [gameState?.gameOver]);
 
+  useEffect(() => {
+    if (!gameState || gameState.mulliganPhase || gameState.gameOver || pendingDecisionOf(gameState)) return;
+    setGameState(prev => finishBlockDeclarations(beginPhaseTriggers(prev, { tokensData }), { tokensData }));
+  }, [gameState, tokensData]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Effect to automate passive phases and trigger AI decisions based on phase/active player
   useEffect(() => {
     if (!gameState || gameState.isSearchingLibrary || gameState.isBrainstorming || gameState.mulliganPhase || pendingDecisionOf(gameState)) return;
@@ -1956,6 +1958,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return () => clearTimeout(timer);
   }, [gameState?.currentPhase, gameState?.stack, gameState?.gameOver, gameState?.mulliganPhase, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.playerBattlefield, gameState?.aiBattlefield, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.priorityPlayer, gameState?.holdingPriority, stopSettings, passUntilEmpty]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // All seats finish mulligans before opening-hand actions. Keeping the
+  // setup phase occupied prevents priority and turn timers during the choices.
+  useEffect(() => {
+    if (!gameState?.mulliganPhase) return;
+    setGameState(prev => prev?.mulliganPhase === 'opening'
+      ? advanceOpeningHandActions(prev) : beginOpeningHandActions(prev));
+  }, [gameState]);
+
   // AI Mulligan automation. 0.8.0 S2 — the decision is a pure step over the
   // `ai*` half of the state (keep on 2–5 lands or after three mulligans;
   // bottom the highest-cost spells first), so the AI in the player's seat
@@ -2021,13 +2031,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logs.push(`${label} puts ${numToBottom} card(s) on the bottom of its library.`);
       }
 
-      // 3A / CR 103.5 — the phase ends when EVERY live seat has kept
-      // (`mulliganComplete`, read after this seat's own record was written);
-      // at two seats this is "the player has also kept", as before.
-      if (mulliganComplete(updated)) {
-        updated.mulliganPhase = null;
-        logs.push(`Mulligan phase complete! Turn 1 begins.`);
-      }
     } else {
       // Mulligan!
       const nextMullCount = mullCount + 1;
@@ -2205,7 +2208,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }, delayFor('autoAnswer', transitionInvolvesHuman(gameState)));
     return () => clearTimeout(timer);
-  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, damageOrderPrompt, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingTaxRequests, gameState?.pendingWardRequests, gameState?.pendingPlayerChoice, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.seats, gameState?.pendingResolutionChoice, castCostChoice, abilityCostChoice, targeting, manaPayment, modalChoice, castModalChoice, payGatePrompt, mayGatePrompt, choicePrompt, manaColorChoice, xLifeChoice, abilityPicker, commanderChoice, damageOrderPrompt, reorderTop, brainstormState, librarySearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Event taunts (0.2.2 Q6): watch for big moments — a board wipe (total
   // creature count drops sharply), the AI commander entering, or the
@@ -2606,8 +2609,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const seatVitals = gameState
     ? JSON.stringify(seatsOf(gameState).map(s => [gameState[zoneKey(s, 'Life')], !!gameState[zoneKey(s, 'DeckedOut')]]))
     : '';
+  const awaitingRuleChoice = !!(hasOpenRequest(gameState) || gameState?.isBrainstorming);
   useEffect(() => {
-    if (!gameState || gameState.gameOver || gameState.mulliganPhase || sandboxMode) return;
+    if (!gameState || gameState.gameOver || gameState.mulliganPhase || sandboxMode || awaitingRuleChoice) return;
+    // A manual life change, failed draw, or loaded scenario may still need
+    // a loss replacement. Settle those before committing final standings.
+    const settled = runStateBasedActions(gameState);
+    if (settled !== gameState) { setGameState(settled); return; }
     const result = checkGameEnd(gameState);
     if (result.over) {
       setGameState(prev => prev.gameOver ? prev : {
@@ -2617,19 +2625,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       });
       return;
     }
-    // 4A (§7, §0.4 R6) — THE TABLE IS NOT OVER, but a seat may still have
-    // lost: at three or more seats `checkGameEnd` answers `{over: false}`
-    // while two survive, and the departure is the SBA sweep's (2D's
-    // `sweepEliminatedSeats`, inside `runStateBasedActions`). Every applier
-    // runs that sweep, but the nameplate's manual life buttons and a
-    // scenario load do not, and a seat sitting at 0 life that nobody sweeps
-    // keeps taking turns. The fixed point is idempotent, so re-running it
-    // here costs a render and settles. Gated on three or more live seats so
-    // the two-player path is byte-identical: there, a loss is `over`.
-    if (liveSeats(gameState).length > 2 && losersOf(gameState).length > 0) {
-      setGameState(prev => (prev.gameOver ? prev : runStateBasedActions(prev)));
-    }
-  }, [seatVitals, gameState?.commanderDamage, gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [seatVitals, gameState?.commanderDamage, gameState?.seats, awaitingRuleChoice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 4A (§7, §0.4 M20) — THE HUMAN'S SEAT HAS LEFT and the table plays on.
   //
@@ -2699,31 +2695,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // (AI auto-returns; player gets a dialog). Sweep-based because deaths happen
   // in many different reducers.
   useEffect(() => {
-    if (!gameState || gameState.mulliganPhase) return;
-    const isCmd = (c) => c && c.isCommander && !c.zoneChoiceMade;
-
-    // AI: always auto-return
-    const aiDead = (gameState.aiGraveyard || []).find(isCmd) || (gameState.aiExile || []).find(isCmd);
-    if (aiDead) {
-      setGameState(prev => ({
-        ...prev,
-        aiGraveyard: prev.aiGraveyard.filter(c => c.instanceId !== aiDead.instanceId),
-        aiExile: prev.aiExile.filter(c => c.instanceId !== aiDead.instanceId),
-        aiCommandZone: { ...prev.aiCommandZone, inZone: true },
-        logHistory: [...prev.logHistory, `AI returns Commander "${aiDead.name}" to the Command Zone.`]
-      }));
+    const choices=commanderReturnChoices(gameState);
+    if(choices.some(c=>seatIsAi(gameState,c.controller))){
+      setGameState(returnAiCommanders);
       return;
     }
-
-    // Player: open the choice dialog (unless one is already showing)
     if (!commanderChoice) {
-      const inGrave = (gameState.playerGraveyard || []).find(isCmd);
-      const inExile = inGrave ? null : (gameState.playerExile || []).find(isCmd);
-      if (inGrave || inExile) {
-        setCommanderChoice({ card: inGrave || inExile, fromZone: inGrave ? 'graveyard' : 'exile' });
-      }
+      const choice=choices.find(c=>c.controller==='player');
+      if(choice)setCommanderChoice(choice);
     }
-  }, [gameState?.playerGraveyard, gameState?.aiGraveyard, gameState?.playerExile, gameState?.aiExile]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState,commanderChoice]);
 
   // --- Revealed hands (Telepathy-style statics) ---
   // "You play with your hand revealed" on YOUR permanents reveals YOUR hand to
@@ -2928,6 +2909,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const collected = [...m.collected, { mode: modeIndex, targetId: targetCard.instanceId }];
     if (collected.length < m.queue.length) {
       const nextSpec = m.specs[m.queue[collected.length]];
+      if (['graveyard','players','damageTargets'].includes(nextSpec.zone) || (nextSpec.zone === 'stack' && nextSpec.counterFilter)) {
+        setTargeting(null); setZoneTargetChoice({card:t.card,spec:nextSpec,modalSession:{...t,modal:{...m,collected}}}); return;
+      }
       setTargeting({ ...t, modal: { ...m, collected } });
       toast(`${t.card.name}: choose a target — ${nextSpec.hint} (${collected.length + 1}/${m.queue.length}).`, 'info');
       return;
@@ -2953,17 +2937,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule(`"${targetCard.name}" has shroud and can't be targeted — not even by you.`);
       return;
     }
-    const prot = protectionFrom(targetCard, targetStatics);
-    if (srcCard && prot.length > 0) {
-      const srcColors = cardColors(srcCard);
-      const hit = prot.find(c => srcColors.has(c));
-      if (hit) {
-        notifyRule(`"${targetCard.name}" has protection from ${hit} — "${srcCard.name}" can't target it.`);
-        return;
-      }
+    if (hasProtectionFromSource(targetCard, srcCard, targetStatics, { onStack: !srcCard?.wasCast })) {
+      notifyRule(`"${targetCard.name}" has protection from "${srcCard?.name || 'this source'}" and can't be targeted by it.`);
+      return;
     }
 
-    if (targetSide === 'ai' && hasHexproof(targetCard, targetStatics)) {
+    if (targetSide !== 'player' && hasHexproof(targetCard, targetStatics)) {
       notifyRule(`"${targetCard.name}" has hexproof and can't be targeted by your spells.`);
       return;
     }
@@ -2975,18 +2954,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (targeting.modal) {
       const m = targeting.modal;
       const spec = m.specs[m.queue[m.collected.length]];
-      if (spec && !spec.legal(targetCard)) {
+      if (spec && !spec.legal(targetCard, targetStatics, gameStateRef.current || gameState)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — this mode targets ${spec.hint}.`);
         return;
       }
-      // CR 601.2c and the printed Casualties of War ruling: the same
-      // permanent can't be chosen for two different modes of one spell.
-      if (m.collected.some(t => t.targetId === targetCard.instanceId)) {
-        notifyRule(`"${targetCard.name}" is already the target of another mode — choose a different permanent.`);
-        return;
-      }
     } else if (targeting.multi) {
-      if (!targeting.multi.spec.legal(targetCard)) {
+      if (!targeting.multi.spec.legal(targetCard, targetStatics)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — ${targeting.card.name} targets ${targeting.multi.spec.hint}s.`);
         return;
       }
@@ -3025,7 +2998,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     } else if (targeting.card && !targeting.equipment && !targeting.resolveItem) {
       const spec = getTargetSpec(targeting.card);
-      if (spec && !spec.legal(targetCard)) {
+      if (spec && !spec.legal(targetCard, targetStatics)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — ${targeting.card.name} targets ${spec.hint}.`);
         return;
       }
@@ -3036,28 +3009,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         notifyRule(`${targeting.card.name} targets ${spec.hint} — choose one of your own.`);
         return;
       }
-    }
-
-    // Q4: Ward {N} — the targeting player pays or the spell/ability is
-    // countered. Stash the target + targeting shape on the request; the
-    // ward modal completes or cancels.
-    const ward = wardCost(targetCard, computeStatics(gameState));
-    if (ward > 0 && targetSide !== 'player') {
-      const pendingTargeting = targeting;
-      setTargeting(null);
-      setGameState(prev => ({
-        ...prev,
-        pendingWardRequests: [...(prev.pendingWardRequests || []), {
-          cardName: targetCard.name,
-          cost: { generic: ward },
-          sourceName: srcCard?.name || 'your spell',
-          targetCard,
-          targetSide,
-          pendingTargeting
-        }]
-      }));
-      toast(`"${targetCard.name}" has Ward {${ward}} — pay or your spell is countered.`, 'warn');
-      return;
     }
 
     // 0.6.3 H6 — activation-time targeting for an activated ability. Sits after
@@ -3097,13 +3048,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         }
       }
-      const rtSpec = wrapperCard ? getEffectTargetSpec(wrapperCard) : null;
+      const rtSpec = wrapperCard ? (wrapperCard.ability &&
+        triggerTargetSpec(wrapperCard.ability, wrapperCard.originalCard || wrapperCard)) || getEffectTargetSpec(wrapperCard) : null;
       if (rtSpec) {
-        if (!rtSpec.legal(targetCard)) {
+        if (rtSpec.targetSeat && targetSide !== rtSpec.targetSeat) {
+          notifyRule(`That ability targets a creature controlled by ${getOpponent(personaFor(rtSpec.targetSeat)).short}.`);
+          return;
+        }
+        if (!rtSpec.legal(targetCard, targetStatics)) {
           notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${rtSpec.hint}.`);
           return;
         }
-        if (rtSpec.side === 'own' && targetSide !== 'player') {
+        if ((rtSpec.side === 'own' || rtSpec.ownSideOnly) && targetSide !== 'player') {
           notifyRule(`That ability targets ${rtSpec.hint} — choose one of your own.`);
           return;
         }
@@ -3144,10 +3100,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setGameState(prev => {
         // Spend the mana per the solver's plan (mirrors castWithPayment)
         const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
-        const newPool = { ...prev.playerManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend?.[color] || 0)) + (payment.leftover?.[color] || 0);
-        });
+        const newPool = payManaPool(prev.playerManaPool, payment);
         const field = (prev.playerBattlefield || []).map(c => {
           if (c.instanceId === equipment.instanceId) return attachEquipment(c, targetCard);
           if (tappedIds.has(c.instanceId)) return { ...c, tapped: true, floatingFrom: undefined };
@@ -3174,7 +3127,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    if (isAura(targeting.card) && !canEnchant(targeting.card, targetCard)) {
+    if (targeting.multi) {
+      advanceMultiTargeting(targeting, targetCard);
+      return;
+    }
+
+    if (isAura(targeting.card) && !canEnchant(targeting.card, targetCard, computeStatics(gameStateRef.current || gameState))) {
       notifyRule(`"${targetCard.name}" can't be enchanted — ${targeting.card.name} enchants a ${enchantScope(targeting.card)}.`);
       return;
     }
@@ -3186,7 +3144,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // Commander recovery: a commander that died/was exiled can return to the command zone
   const isPlayerCommanderCard = (c) => c && (c.isCommander || (c.instanceId || '').startsWith('player_cmd'));
-  const playerCommanderRecoverable = !playerCommandZone.inZone &&
+  const playerCommanderRecoverable = !hasOpenRequest(gameState) && !playerCommandZone.inZone &&
     (playerGraveyard.some(isPlayerCommanderCard) || playerExile.some(isPlayerCommanderCard));
 
   // Manual token creation through the one shared mutation applier
@@ -4412,7 +4370,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
   };
 
-  const handleCompleteLibrarySearch = ({ assignments, newLibrary }) => {
+  const handleCompleteLibrarySearch = ({ assignments, newLibrary, declined = false }) => {
+    if (!searchSelectionLegal(Object.values(assignments || {}).flat(), librarySearch.cardFilter)) {
+      notifyRule('The selected cards do not satisfy this search’s requirements.');
+      return;
+    }
     recordHistory();
     // 0.7.9 — landfall toast computed BEFORE the updater, from the existing
     // battlefield, because `enterBattlefield` fires landfall internally rather
@@ -4432,6 +4394,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const card = librarySearch.card;
 
       if (!card) return prev;
+      if (librarySearch.reveal) {
+        for (const chosen of Object.values(assignments).flat()) {
+          logs.push(`PLAYER reveals "${chosen.name}" from their library.`);
+        }
+      }
 
       // 1. Move assigned cards from assignments
       const battlefieldLands = assignments.battlefield || [];
@@ -4565,7 +4532,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // point of Vampiric Tutor, and shuffling them in would silently turn
         // it into a random draw.
         updated.playerLibrary = newLibrary;
-        logs.push(`PLAYER shuffles their library.`);
+        logs.push(declined ? 'PLAYER declines to search their library.' : 'PLAYER shuffles their library.');
       }
       if (topCards.length > 0) {
         updated.playerLibrary = [...topCards, ...updated.playerLibrary];
@@ -4642,7 +4609,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!choice) return;
     const picked = selectedInstanceIds || [];
     executeCastSpell(choice.card, choice.isKicked, choice.explicitTargetId,
-      choice.mode === 'sacrifice' ? { sacrificeIds: picked } : { discardIds: picked });
+      choice.mode === 'sacrifice' ? { sacrificeIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : { discardIds: picked });
   };
 
   const handleCompleteDiscard = ({ selectedInstanceIds }) => {
@@ -4725,6 +4692,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const handleCompleteCastModal = ({ selectedIndices }) => {
     const pending = castModalChoice;
     if (!pending) return;
+    if (pending.targetSeats) {
+      const side = pending.targetSeats[selectedIndices?.[0]];
+      if (!legalPlayerTargets(gameStateRef.current).includes(side)) return;
+      setCastModalChoice(null);
+      executeCastSpell(pending.card, pending.isKicked, side, pending.addlChoice);
+      return;
+    }
     setCastModalChoice(null);
     const chosenModes = selectedIndices || [];
     const specs = modalTargetSpecs(pending.card) || [];
@@ -4732,6 +4706,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (queue.length === 0) {
       executeCastSpell({ ...pending.card, chosenModes, modeTargets: [] }, pending.isKicked);
       return;
+    }
+    if (['graveyard','players','damageTargets'].includes(specs[queue[0]].zone) || (specs[queue[0]].zone === 'stack' && specs[queue[0]].counterFilter)) {
+      setZoneTargetChoice({card:pending.card,spec:specs[queue[0]],modalSession:{card:pending.card,isKicked:pending.isKicked,
+        modal:{chosenModes,queue,specs,collected:[]}}}); return;
     }
     setTargeting({
       card: pending.card, isKicked: pending.isKicked,
@@ -4812,10 +4790,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay — declined.`] };
         }
         const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
-        const newPool = { ...prev.playerManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
-        });
+        const newPool = payManaPool(prev.playerManaPool, payment);
         const updated = applyTapPlanSacrifices({
           ...prev,
           playerBattlefield: prev.playerBattlefield.map(c =>
@@ -5055,7 +5030,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }
         notes.push(`tapped — "${req.sourceCardName}" gets +${pump}/+0 and deals ${dmg} damage`);
       } else if (req.action === 'destroy') {
-        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' }));
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', destroy:true }));
         notes.push('destroyed');
         // Demonic Junker's rider: a casualty of the controller's OWN side
         // grows the Vehicle. The rider rides the own-side request only —
@@ -5343,8 +5318,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // impulse-exiled land is played from EXILE. instanceIds are unique, so
       // filtering both piles removes it from wherever it actually is rather
       // than assuming the hand.
-      const fromExile = [...(prev.playerExile || []), ...(prev.aiExile || [])]
+      const fromExile = seatsOf(prev).flatMap(side=>prev[zoneKey(side,'Exile')] || [])
         .some(c => c.instanceId === card.instanceId);
+      if (fromExile && !sandboxMode && (!card.castPermission?.includeLands || !castableFromExile(card,prev,'player') ||
+        !canActivateSorcerySpeed(prev,'player').ok)) return prev;
       // 0.7.22 ZM — a land played from the GRAVEYARD leaves it, and only while
       // a permanent grants that (re-read here, at removal, the 0.7.2 R1 rule).
       const fromGraveyard = (prev.playerGraveyard || []).some(c => c.instanceId === card.instanceId);
@@ -5367,7 +5344,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         ...prev,
         playerHand: prev.playerHand.filter(c => c.instanceId !== card.instanceId),
         playerExile: (prev.playerExile || []).filter(c => c.instanceId !== card.instanceId),
-        aiExile: (prev.aiExile || []).filter(c => c.instanceId !== card.instanceId),
+        ...Object.fromEntries(seatsOf(prev).map(side=>[zoneKey(side,'Exile'),(prev[zoneKey(side,'Exile')] || []).filter(c=>c.instanceId!==card.instanceId)])),
         playerGraveyard: (prev.playerGraveyard || []).filter(c => c.instanceId !== card.instanceId),
         playerLibrary: fromTop ? (prev.playerLibrary || []).filter(c => c.instanceId !== card.instanceId) : prev.playerLibrary,
         landsPlayedThisTurn: activePlayer === 'player' ? nextPlayed : (prev.landsPlayedThisTurn || 0),
@@ -5414,6 +5391,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     executeCastSpell(card, false);
   };
 
+  const handleResolutionCastChoice = ({ selectedIndices }) => {
+    const live = gameStateRef.current;
+    const request = live?.pendingResolutionCast;
+    if (!request || request.controller !== 'player') return;
+    const candidates = resolutionCastCandidates(live);
+    const candidate = candidates[selectedIndices[0]];
+    if (candidate) handlePlayerCastSpell(candidate);
+    else setGameState(prev => finishResolutionCast(prev));
+  };
+
   /**
    * Shared cast path for hand spells and the commander. When `payment` is
    * present its tapPlan/poolSpend are applied atomically with the cast; in
@@ -5435,14 +5422,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const modeTargets = chosenModes ? (card.modeTargets || []) : null;
     // 0.8.1 — X targets collected after payment (Curse of the Swine).
     const multiTargets = Array.isArray(card.multiTargets) ? card.multiTargets : null;
+    const targetGroups = Array.isArray(card.targetGroups) ? card.targetGroups : null;
 
     // Explicit battlefield target (click-to-target removal) wins; otherwise
     // instants may target the top item of the stack (counterspell support).
     // A modal cast never defaults to the stack top — its targets are its own.
     const currentStack = gameStateRef.current?.stack || [];
     let targetCardId = explicitTargetId;
-    if (!targetCardId && !isCommander && !chosenModes && currentStack.length > 0) {
-      targetCardId = currentStack[currentStack.length - 1].instanceId;
+    if (!targetCardId && !isCommander && !chosenModes && /\bcounter target\b[^.]*\bspell\b/i.test(card.rulesText || '')) {
+      targetCardId = [...currentStack].reverse().find(i => !i.card?.isAbility && !i.card?.isTrigger)?.instanceId || null;
     }
 
     // The mode stamps must NOT survive on the card object itself: the choice
@@ -5453,11 +5441,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.chosenModes;
     delete castCard.modeTargets;
     delete castCard.multiTargets;
+    delete castCard.targetGroups;
+    delete castCard.bestowChosen;
     // 0.6.0 E12a review — the permission is SPENT by this cast. Dropping
     // it here is what keeps the resolved (or countered, or later dead)
     // card from carrying a free-cast stamp into the graveyard, where the
     // review drove an unlimited re-cast loop off exactly that.
     delete castCard.castPermission;
+    delete castCard.linkedExile;
     // 0.7.19 — and the same for evoke: the decision belongs to THIS cast, so it
     // travels on the stack item below and never on the card. See the note at
     // the entry site in resolution.js.
@@ -5474,9 +5465,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // because that is the ONE answer to "is this really an exile cast" — a
     // stale stamp on a card that has since reached a hand must not read as one.
     const castFrom = isCommander ? 'command'
-      : exileOnResolve ? 'graveyard'
+      : seatsOf(gameStateRef.current).some(side=>(gameStateRef.current[zoneKey(side,'Graveyard')]||[]).some(c=>c.instanceId===card.instanceId)) ? 'graveyard'
         : castableFromExile(card, gameStateRef.current, 'player') ? 'exile'
           : 'hand';
+    if (castFrom === 'graveyard' && graveyardCastOption(card)?.keyword === 'escape') castCard.escaped = true;
+    else delete castCard.escaped;
     const stackItem = {
       instanceId: generateInstanceId('stack'),
       // `isOverloaded` rides on the card the way `isKicked` does, so
@@ -5490,13 +5483,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         targetCardIds: modeTargets.map(t => t.targetId).filter(Boolean)
       } : {}),
       ...(multiTargets ? { targetCardIds: multiTargets } : {}),
+      ...(targetGroups ? {targetGroups, targetCardIds:targetGroups.map(g=>g.targetId), targetCardId:targetGroups[0]?.targetId??null} : {}),
+      ...(fixedSpellTargetSpec(card, gameStateRef.current, 'player') ? {castDuringOwnMain: gameStateRef.current.activePlayer==='player' && ['main1','main2'].includes(gameStateRef.current.currentPhase)} : {}),
       countered: false,
       // 0.7.9 X6 — flashback exiles the card on resolution (CR 702.34a). The
       // marker rides the STACK ITEM and never the card object, which is the
       // whole lesson of `delete castCard.castPermission` a few lines up: a
       // stamp that outlives its zone drove an unlimited re-cast loop. This one
       // is consumed by disposal and dies with the item.
-      ...(exileOnResolve ? { exileOnResolve: true } : {}),
+      ...((exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),
       ...(wasEvoked ? { evoked: true } : {}),
       castFrom,
       ...(isCommander ? { isCommander: true } : {})
@@ -5506,6 +5501,28 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const updated = { ...prev };
       const logs = [...prev.logHistory];
       let sacrificeMutations = [];
+
+      if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(prev).includes(stackItem.targetCardId)) return prev;
+      if (!fixedTargetSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
+      if (!groupedTargetSelection(prev,card,'player',stackItem.targetGroups)) return prev;
+      const zoneSpec=compiledSpellTargetSpec(card);
+      if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(prev,zoneSpec,'player',stackItem.targetCardId)) return prev;
+      const modeSpecs = modalTargetSpecs(card);
+      if ((chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) &&
+          !modalSelectionLegal(prev, card, 'player', chosenModes, (modeTargets || []).map(t => t.targetId))) return prev;
+      if (card.bestowed) {
+        const host = findPermanent(prev, stackItem.targetCardId), statics = computeStatics(prev);
+        if (!host || !canEnchant(card, host.card, statics) || !canTarget(card, 'player', host.card, host.seat, statics)) return prev;
+      }
+
+      const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || []);
+      const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || []);
+      if (!exileChoice.ok) return { ...prev, logHistory: [...prev.logHistory,
+        `[Rules] "${card.name}" needs ${exileChoice.count} other graveyard cards exiled as its cost.`] };
+      if (!discardChoice.ok) {
+        return { ...prev, logHistory: [...prev.logHistory,
+          `[Rules] "${card.name}" needs ${discardChoice.count} eligible card(s) discarded as its additional cost.`] };
+      }
 
       if (payment) {
         const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
@@ -5522,10 +5539,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // tapPlan and cleared above; one that was not is still reserved.
           return c;
         });
-        const newPool = { ...prev.playerManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
-        });
+        const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         if (payment.tapPlan.length > 0) {
           logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}${cost?.x ? ` (X=${xValue})` : ''}.`);
@@ -5579,7 +5593,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // copy reaches the stack, which is the duplicate-instanceId failure
         // this block was written for — and for flashback specifically it is an
         // unbounded loop, since the card would still be there to cast again.
-        const originKey = ['playerHand', 'playerExile', 'aiExile', 'playerGraveyard']
+        const originKey = ['playerHand', ...seatsOf(prev).flatMap(side => [zoneKey(side,'Exile'),zoneKey(side,'Graveyard')])]
           .find(k => (prev[k] || []).some(c => c.instanceId === card.instanceId));
         if (!originKey) {
           return {
@@ -5593,7 +5607,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // sit open across the turn boundary that lapses the stamp (the G1
         // sweep), and no click-time gate can see that. Same single authority,
         // freshest state. Sandbox stays anything-goes, like the rest of it.
-        if (!sandboxMode && (originKey === 'playerExile' || originKey === 'aiExile')
+        if (!sandboxMode && parseZoneKey(originKey)?.zone === 'Exile'
             && !castableFromExile(card, prev, 'player')) {
           return {
             ...prev,
@@ -5606,8 +5620,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // removal rather than trusted from wherever the click came from.
         // 0.7.21 ZJ — or a graveyard card wearing a cast WINDOW (Emry's stamp),
         // asked of the same single authority the exile arm above asks.
-        if (!sandboxMode && originKey === 'playerGraveyard' && !graveyardCastOption(card)
-            && !castableFromExile(card, prev, 'player')) {
+        if (!sandboxMode && originKey.endsWith('Graveyard') && !(originKey==='playerGraveyard'&&graveyardCastOption(card))
+            && !resolutionCastAllowed(prev,card,'player') && !castableFromExile(card, prev, 'player')) {
           return {
             ...prev,
             logHistory: [...prev.logHistory,
@@ -5620,7 +5634,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // watching it happen, so Planar Portal's entire Treasure plan had
         // never once fired. Emitted at the removal, which is the moment the
         // card is played from that zone.
-        if (originKey === 'playerExile' || originKey === 'aiExile') {
+        if (parseZoneKey(originKey)?.zone === 'Exile') {
           updated.logHistory = [...(updated.logHistory || prev.logHistory)];
           const evX = emitEvent({ ...updated, logHistory: [] },
             { type: 'playFromExile', controller: 'player', subject: card }, { tokensData });
@@ -5653,7 +5667,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // to their OWNER's graveyard via the normal applier, which means a
       // discarded creature still fires anything watching the graveyard.
       if (addlCosts && addlCosts.length > 0) {
-        const chosenIds = new Set(addlChoice?.discardIds || []);
         addlCosts.forEach(atom => {
           if (atom.kind === 'life') {
             // A variable amount ("pay X life") arrives as the STRING "X" and
@@ -5663,19 +5676,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // 0.4.2.
             const amt = Number.isFinite(atom.amount) ? atom.amount : Number(addlChoice?.xLife);
             if (!Number.isFinite(amt) || amt < 0) return;
-            updated.playerLife = Math.max(0, (updated.playerLife ?? prev.playerLife) - amt);
-            logs.push(`[Cost] PLAYER pays ${amt} life as an additional cost (now ${updated.playerLife}).`);
+            sacrificeMutations.push({ type: 'CHANGE_LIFE', target: 'player', amount: -amt });
+            logs.push(`[Cost] PLAYER pays ${amt} life as an additional cost.`);
           }
         });
-        const discarded = (updated.playerHand || []).filter(c => chosenIds.has(c.instanceId));
-        if (discarded.length > 0) {
-          updated.playerHand = updated.playerHand.filter(c => !chosenIds.has(c.instanceId));
-          discarded.forEach(c => {
-            const gKey = zoneKey(ownerOf(c, 'player'), 'Graveyard');
-            updated[gKey] = [...(updated[gKey] || []), c];
-          });
-          logs.push(`[Cost] PLAYER discards ${discarded.map(c => `"${c.name}"`).join(', ')} as an additional cost.`);
+        if (discardChoice.count > 0) {
+          sacrificeMutations.push({ type: 'DISCARD', controller: 'player', amount: discardChoice.count, cardIds: discardChoice.ids });
         }
+        sacrificeMutations.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' })));
         // 0.4.2 Y1b — a sacrificed cost goes through the one applier, never
         // spliced out of the array by hand, so `dies` fires and Blood Artist
         // drains. Collected here and applied after the stack push below: the
@@ -5713,6 +5721,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const executeCastSpell = (card, isKicked = false, explicitTargetId = null, addlChoice = null, { isOverloaded = false, skipOverload = false } = {}) => {
+    const castState = gameStateRef.current || gameState;
+    const freeOption = !card.bestowed && (canCastFree(card, castState, 'player') ||
+      (castableFromExile(card, castState, 'player') && !!card.castPermission.free));
     // 0.4.2 Y7 — Overload is asked FIRST, ahead of targeting: an overloaded
     // spell has no targets at all ("each" replaced every instance of
     // "target"), so prompting for one before offering the choice asks the
@@ -5725,7 +5736,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // one creature would be unrecoverable.
     {
       const ovCost = overloadCost(card);
-      if (ovCost && !isOverloaded && !skipOverload && overloadEffects(card)) {
+      if (!freeOption && ovCost && !isOverloaded && !skipOverload && overloadEffects(card)) {
         const live = gameStateRef.current || gameState;
         const ovPayment = solveManaPayment(effectiveCost(card, ovCost, live, 'player'),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
@@ -5750,7 +5761,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // pass. `squadCount` rides the card for exactly this reason.
     {
       const evCost = evokeCostOf(card);
-      if (evCost && card.evoked === undefined && !isOverloaded) {
+      if (!freeOption && evCost && card.evoked === undefined && !isOverloaded) {
         const live = gameStateRef.current || gameState;
         const evPayment = solveManaPayment(effectiveCost(card, evCost, live, 'player'),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
@@ -5758,6 +5769,26 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           setEvokeChoice({ card, isKicked, explicitTargetId, addlChoice, cost: evCost });
           return;
         }
+      }
+    }
+
+    // Bestow is chosen before targets and priced as an Aura spell.
+    if (card.bestowChosen === undefined && bestowCostOf(card) &&
+        !(castableFromExile(card, castState, 'player') && card.castPermission?.free)) {
+      const aura = bestowCard(card), statics = computeStatics(castState), cost = bestowCostOf(card);
+      const hasHost = liveSeats(castState).some(seat => (castState[zoneKey(seat, 'Battlefield')] || []).some(host =>
+        canEnchant(aura, host, statics) && canTarget(aura, 'player', host, seat, statics)));
+      if (hasHost && (sandboxMode || solveManaPayment(effectiveCost(aura, cost, castState, 'player'),
+        castState.playerManaPool, castState.playerBattlefield, 0, playerSolveCtx(castState, aura)).ok)) {
+        setEvokeChoice({ keyword: 'bestow', card, isKicked, explicitTargetId, addlChoice, cost });
+        return;
+      }
+    }
+    if (card.bestowed && explicitTargetId) {
+      const host = findPermanent(castState, explicitTargetId), statics = computeStatics(castState);
+      if (!host || !canEnchant(card, host.card, statics) || !canTarget(card, 'player', host.card, host.seat, statics)) {
+        toast(`${card.name}: choose a legal creature to enchant.`, 'warning');
+        return;
       }
     }
 
@@ -5770,7 +5801,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const squad = getSquadCost(card);
       if (squad) {
         const live = gameStateRef.current || gameState;
-        const base = effectiveCost(card, parseManaCost(card.manaCost), live, 'player');
+        const base = effectiveCost(card, freeOption ? parseManaCost('') : parseManaCost(card.manaCost), live, 'player');
         // How many extra payments are affordable, probed one at a time against
         // the real solver rather than by counting lands — the same question
         // the payment step will ask, so the prompt cannot offer a count that
@@ -5805,7 +5836,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const mk = getMultikickerCost(card);
       if (mk) {
         const live = gameStateRef.current || gameState;
-        const base = effectiveCost(card, parseManaCost(card.manaCost), live, 'player');
+        const base = effectiveCost(card, freeOption ? parseManaCost('') : parseManaCost(card.manaCost), live, 'player');
         // Probed one payment at a time against the real solver, the same
         // question the payment step will ask, so the prompt cannot offer a
         // count that then fails to pay.
@@ -5826,6 +5857,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         });
         return;
       }
+    }
+
+    const groupedSpecs=groupedTargetSpecs(card);
+    if (groupedSpecs && !Array.isArray(card.targetGroups)) {
+      setZoneTargetChoice({card,spec:groupedSpecs[0],groupIndex:0,targetGroups:[],isKicked,addlChoice,isOverloaded,skipOverload});
+      return;
+    }
+    const fixedTargets = fixedSpellTargetSpec(card, castState, 'player');
+    if (fixedTargets && !Array.isArray(card.multiTargets)) {
+      const available = fixedTargetCandidates(castState,card,'player');
+      if (available.length < fixedTargets.min) { notifyRule(`${card.name} needs ${fixedTargets.min} distinct legal targets.`); return; }
+      const spec = {hint:fixedTargets.types.join(' or '),legal:c=>fixedTargetLegal(gameStateRef.current,card,'player',c.instanceId)};
+      setTargeting({card,isKicked,multi:{count:Math.min(fixedTargets.max,available.length),min:fixedTargets.min,collected:[],spec,
+        pendingExecute:{isKicked,addlChoice}}});
+      toast(`${card.name}: choose ${fixedTargets.min === fixedTargets.max ? fixedTargets.min : `${fixedTargets.min}–${fixedTargets.max}`} targets.`, 'info');
+      return;
     }
 
     // A sole-modal spell chooses its modes AT CAST TIME (CR 601.2b), then one
@@ -5854,7 +5901,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // cannot ask it, so the topmost legal spell is the target — the 0.3.3 U3
     // default counterspells take — and a stack with none refuses the cast
     // rather than binning the spell at resolution.
-    const castSpec = !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
+    const castSpec = !groupedSpecs && !fixedTargets && !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
+    if(castSpec?.zone==='graveyard'){
+      const candidates=zoneTargetCandidates(castState,castSpec,'player');
+      if(!candidates.length){notifyRule(`${card.name}: no legal graveyard target.`);return;}
+      setZoneTargetChoice({card,spec:castSpec,isKicked,addlChoice,isOverloaded,skipOverload});return;
+    }
+    if (castSpec?.zone === 'players') {
+      const targetSeats = legalPlayerTargets(castState);
+      if (!targetSeats.length) { notifyRule(`${card.name} has no legal player target.`); return; }
+      setCastModalChoice({ card, isKicked, addlChoice, targetSeats,
+        modes: targetSeats.map(side => `Target ${seatShortIn(castState, side)}`),
+        min: 1, max: 1, sourceCardName: card.name });
+      return;
+    }
     if (castSpec?.zone === 'stack') {
       const legalOnStack = ((gameStateRef.current || gameState).stack || [])
         .filter(s => s.card && !s.card.isTrigger && !s.card.isAbility && !s.isTrigger && castSpec.legal(s.card));
@@ -5885,14 +5945,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // this sits ahead of the mana solve AND ahead of the sandbox shortcut —
     // sandbox forgives mana, not the card's own printed cost. Skipping it
     // would hand the player Tormenting Voice as a free "draw two".
-    const addlCosts = additionalCastCosts(card);
+    const addlCosts = additionalCastCosts(card, gameStateRef.current || gameState, 'player');
     if (addlCosts.length > 0 && !addlChoice) {
+      const live = gameStateRef.current || gameState;
+      const exile = castExileSelection(card, live, 'player');
+      if (exile.count > 0) {
+        if (!exile.ok) {
+          notifyRule(`You can't cast ${card.name} — exile ${exile.count} other cards from your graveyard to pay its cost.`);
+          return;
+        }
+        setCastCostChoice({ mode: 'exile', card, isKicked, explicitTargetId, costs: addlCosts,
+          need: exile.count, candidates: castExileCandidates(card, live, 'player') });
+        return;
+      }
       const discardNeed = addlCosts
         .filter(c => c.kind === 'discard')
         .reduce((n, c) => n + (c.amount === 'hand' ? 0 : c.amount), 0);
       // The spell itself is still in hand and cannot pay for its own cast.
-      const candidates = (gameStateRef.current || gameState).playerHand
-        .filter(c => c.instanceId !== card.instanceId);
+      const candidates = castDiscardCandidates(card, gameStateRef.current || gameState, 'player');
       if (candidates.length < discardNeed) {
         notifyRule(`You can't cast ${card.name} — its additional cost is to discard ${discardNeed} card(s) and you have ${candidates.length}.`);
         return;
@@ -5967,21 +6037,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // the same reasoning U4 uses for optional upside effects. The additional
     // costs above are still charged — those are not waived by an alternative
     // cost, only the mana is.
-    if (canCastFree(card, state, 'player')) {
-      toast(`${card.name} is cast for free — you control a commander.`, 'info');
-      castWithPayment(card, { isKicked, explicitTargetId, addlCosts, addlChoice, freeCast: true });
-      return;
-    }
     // 0.6.0 E12a — a permission stamped on the card itself (Villainous
     // Wealth's impulse exile). The permission is the authority, so it is
     // re-read here rather than trusted from wherever the click came from
     // — and castableFromExile also requires the card to still BE in an
     // exile pile, because the stamp outlives the zone (E12a review).
-    if (castableFromExile(card, state, 'player') && card.castPermission.free) {
-      toast(`${card.name} is cast from exile without paying its mana cost.`, 'info');
-      castWithPayment(card, { isKicked, explicitTargetId, addlCosts, addlChoice, freeCast: true });
-      return;
-    }
 
     // 0.7.9 X6 — flashback. The SECOND alternative cost this flow knows, and
     // like overload it REPLACES the printed cost rather than adding to it. The
@@ -5997,12 +6057,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // cost, not an addition, so the kicker branch below is skipped with it.
     // 0.7.19 — evoke REPLACES the printed cost, like overload, so the kicker
     // and multikicker additions below are skipped with it for the same reason.
-    let cost = isOverloaded ? overloadCost(card)
-      : card.evoked ? (evokeCostOf(card) || parseManaCost(card.manaCost))
+    let cost = freeOption ? parseManaCost('') : isOverloaded ? overloadCost(card)
+      : card.bestowed ? bestowCostOf(card)
+        : card.evoked ? (evokeCostOf(card) || parseManaCost(card.manaCost))
         : graveOption ? graveOption.cost
           : parseManaCost(card.manaCost);
     if (graveOption) {
-      toast(`${card.name} is cast from your graveyard for its flashback cost.`, 'info');
+      toast(`${card.name} is cast from your graveyard using ${graveOption.keyword}.`, 'info');
     }
     if (isKicked && !isOverloaded) {
       const kicker = getKickerCost(card);
@@ -6043,13 +6104,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // cast that opens the payment modal loses it and the card would go to
       // the graveyard instead of exile — castable again, forever.
       setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: payment.reason, explicitTargetId,
-        exileOnResolve: !!graveOption?.exileOnResolve });
+        addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
     }
     // A life-X cost feeds the spell's own effect too (Toxic Deluge's -X/-X),
     // so the chosen number travels as xValue exactly like a mana X.
     castWithPayment(card, {
-      isKicked, payment, cost, explicitTargetId, addlCosts, addlChoice, isOverloaded,
+      isKicked, payment, cost, explicitTargetId, addlCosts, addlChoice, isOverloaded, freeCast: freeOption,
       exileOnResolve: !!graveOption?.exileOnResolve,
       xValue: Number.isFinite(Number(addlChoice?.xLife)) ? Number(addlChoice.xLife) : 0
     });
@@ -6118,7 +6179,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // `ability` on the request means the mana is paying an activation cost.
     if (ability) {
       // Resume the cost-choice walk with the mana already settled.
-      beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0, paymentSolution);
+      beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0, {...paymentSolution,xValue});
       return;
     }
     // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X is known
@@ -6127,7 +6188,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const multi = !isCommander ? variableTargetSpec(card) : null;
     if (multi) {
       const count = Math.max(0, Number(xValue) || 0);
-      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue, exileOnResolve: !!manaPayment.exileOnResolve };
+      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue,
+        addlCosts: manaPayment.addlCosts, addlChoice: manaPayment.addlChoice,
+        freeCast: !!manaPayment.freeCast, exileOnResolve: !!manaPayment.exileOnResolve };
       if (count === 0) {
         castWithPayment({ ...card, multiTargets: [] }, pendingCast);
         return;
@@ -6138,7 +6201,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     castWithPayment(card, { isKicked, isCommander, payment: paymentSolution, cost, xValue, explicitTargetId,
-      exileOnResolve: !!manaPayment.exileOnResolve });
+      addlCosts: manaPayment.addlCosts, addlChoice: manaPayment.addlChoice,
+      freeCast: !!manaPayment.freeCast, exileOnResolve: !!manaPayment.exileOnResolve });
   };
 
   // 0.8.1 — the legality of one click in an X-target session, by the printed
@@ -6165,7 +6229,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     setTargeting(null);
-    castWithPayment({ ...t.card, multiTargets: collected }, m.pendingCast);
+    if (m.pendingExecute) executeCastSpell({...t.card,multiTargets:collected},m.pendingExecute.isKicked,null,m.pendingExecute.addlChoice);
+    else castWithPayment({ ...t.card, multiTargets: collected }, m.pendingCast);
+  };
+
+  const finishOptionalTargets = () => {
+    const t = targeting, m = t?.multi;
+    if (!m?.pendingExecute || m.collected.length < m.min) return;
+    setTargeting(null);
+    executeCastSpell({...t.card,multiTargets:m.collected},m.pendingExecute.isKicked,null,m.pendingExecute.addlChoice);
   };
 
   // --- Activated abilities (0.3.0 R2) -------------------------------------
@@ -6175,15 +6247,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // appeared anywhere in their text.
 
   const handlePlayerActivateAbility = (card) => {
+    const found = activationSource(gameStateRef.current || gameState, 'player', card?.instanceId);
+    if (!found) { notifyRule('That card is no longer in a zone where you can activate it.'); return; }
+    card = found.card;
     // 0.7.21 ZH — a permanent under a transform Aura (Imprisoned in the Moon,
     // Darksteel Mutation) has no abilities to activate; its granted tap, if
     // any, goes through the mana path like any land's.
-    if (!sandboxMode && hasLostAllAbilities(computeStatics(gameStateRef.current || gameState), card)) {
+    if (!sandboxMode && found.zone === 'battlefield' && hasLostAllAbilities(computeStatics(gameStateRef.current || gameState), card)) {
       notifyRule(`"${card.name}" has lost all its abilities.`);
       return;
     }
     // 0.8.1 — "its activated abilities can't be activated this turn" (Koma).
-    if (!sandboxMode && card.activationLocked) {
+    if (!sandboxMode && found.zone === 'battlefield' && card.activationLocked) {
       notifyRule(`"${card.name}"'s activated abilities can't be activated this turn.`);
       return;
     }
@@ -6192,7 +6267,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // list and a mana ability is not a response (CR 605.3), and out of
     // `getManaProduction` because the solver must never sacrifice a creature
     // on its own initiative to pay for a spell.
-    const abilities = [...activatableAbilities(card), ...orphanedManaAbilities(card)];
+    const abilities = manuallyActivatedAbilities(card, found.zone);
     if (abilities.length === 0) {
       notifyRule(`"${card.name}" has no activated ability we can read.`);
       return;
@@ -6235,6 +6310,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const beginAbilityActivation = (card, ability, chosen = {}, needIndex = 0, manualPayment = null, targetCardId = null) => {
     setAbilityPicker(null);
     const state = gameStateRef.current || gameState;
+    if(ability.activationLimit){const check=validateCosts(ability,card,state,'player');if(!check.ok){notifyRule(check.reason);return;}}
 
     // 0.7.20 ZC / CR 508.1 — crew, animate, pump: none of it in the declare
     // attackers step before the declaration. The beginning of combat step is
@@ -6287,7 +6363,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // X = 0 solve below would otherwise activate the ability for free with an
     // X nobody chose.
     const xFromTarget = !!cost?.x && xBoundToTargetMv(ability);
-    let xValue = null;
+    const xFromExile = !!cost?.x && hasExileBoundX(ability);
+    let xValue = xFromExile ? exileCostX(state, ability, card, 'player', chosen) : cost?.x>0 ? manualPayment?.xValue??null : null;
+    if(cost?.x>0 && !xFromTarget && !xFromExile && xValue===null){
+      setManaPayment({card,cost,ability,chosen,needIndex});return;
+    }
     if (xFromTarget) {
       if (!targetCardId) {
         const spec = triggerTargetSpec(ability);
@@ -6303,7 +6383,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const bound = findPermanent(state, targetCardId)?.card;
       xValue = Math.max(0, Number(bound?.cmc) || 0);
     }
-    let payment = manualPayment;
+    // Recompute after the graveyard choice: the earlier plan was for X=0.
+    let payment = xFromExile ? null : manualPayment;
     if (cost && !sandboxMode && !payment) {
       // A permanent that taps as part of the cost can't also be tapped for mana
       payment = solveManaPayment(cost, state.playerManaPool,
@@ -6321,7 +6402,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (cost && !payment?.ok) {
           // 0.8.4 S16 — a bound X is not the player's to choose, so the modal's
           // X input would be a lie here; say what X is and stop.
-          if (xFromTarget) {
+          if (xFromTarget || (xFromExile && xValue !== null)) {
             notifyRule(`"${card.name}": X is that target's mana value (${xValue}) — ${payment?.reason || 'not enough mana'}.`);
             return;
           }
@@ -6343,6 +6424,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       });
       return;
     }
+    if (xFromExile && xValue === null) {
+      notifyRule(`"${card.name}": choose an artifact from your graveyard to set X.`);
+      return;
+    }
 
     // 0.6.3 H6 — an activated ability that TARGETS asks for its target here,
     // where a spell asks for one: when the ability goes on the stack, before a
@@ -6357,17 +6442,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // at a time through completeTargeting, the toast naming which.
     const seqSpecs = sequencedTargetSpecs(ability);
     if (seqSpecs && !targetCardId) {
+      if(seqSpecs.every(spec=>spec.zone==='players')){
+        if(zoneTargetCandidates(state,seqSpecs[0],'player').length<seqSpecs.length){notifyRule('This ability needs two different legal player targets.');return;}
+        setZoneTargetChoice({card,ability,spec:seqSpecs[0],seqSpecs,seqIds:[],payment,cost,chosen,xValue});return;
+      }
       const short = seqSpecs.find(spec => legalSequencedTargets(state, spec, card, 'player').length === 0);
       if (short) {
         notifyRule(`"${card.name}": there is no legal target for that ability — it needs ${short.label}.`);
         return;
       }
-      setTargeting({ card, ability, abilityActivation: { payment, cost, chosen }, spec: seqSpecs[0], seq: { specs: seqSpecs, collected: [] } });
+      setTargeting({ card, ability, abilityActivation: { payment, cost, chosen, xValue }, spec: seqSpecs[0], seq: { specs: seqSpecs, collected: [] } });
       toast(`${card.name}: choose a target — ${seqSpecs[0].label} (1/${seqSpecs.length}).`, 'info');
       return;
     }
 
     const abilitySpec = triggerTargetSpec(ability);
+    if(abilitySpec?.zone==='damageTargets'&&!targetCardId){
+      const spec={...abilitySpec,sourceCard:card};
+      if(!zoneTargetCandidates(state,spec,'player').length){notifyRule('There is no legal damage target.');return;}
+      setZoneTargetChoice({card,ability,spec,payment,cost,chosen,xValue});return;
+    }
+    if (abilitySpec?.min===0 && !targetCardId) {
+      setZoneTargetChoice({card,ability,spec:{...abilitySpec,sourceCard:card},payment,cost,chosen,xValue});return;
+    }
     if (abilitySpec && !targetCardId) {
       // CR 601.2c: an ability with no legal target cannot be activated at all,
       // so refuse BEFORE charging anything rather than after.
@@ -6378,13 +6475,52 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         }
       } else {
-        setTargeting({ card, ability, abilityActivation: { payment, cost, chosen }, spec: abilitySpec });
+        if(abilitySpec.zone==='graveyard'||abilitySpec.zone==='players'){setZoneTargetChoice({card,ability,spec:abilitySpec,payment,cost,chosen,xValue});return;}
+        setTargeting({ card, ability, abilityActivation: { payment, cost, chosen, xValue }, spec: abilitySpec });
         toast(`${card.name}: choose a target — ${abilitySpec.hint}.`, 'info');
         return;
       }
     }
 
     finalizeAbilityActivation(card, ability, { payment, cost, chosen, targetCardId, xValue });
+  };
+
+  const zoneTargetPrompt = (s=gameState) => {
+    if(zoneTargetChoice)return {...zoneTargetChoice,candidates:zoneTargetCandidates(s,zoneTargetChoice.spec,'player')};
+    const req=s?.pendingZoneTarget;
+    if(!req||req.controller!=='player')return null;
+    const item=s.stack.find(i=>i.instanceId===req.stackItemId);
+    if(!item)return null;
+    const spec=announcedTriggerSpec(item);
+    return {stackItemId:item.instanceId,card:item.card.originalCard||item.card,spec,candidates:zoneTargetCandidates(s,spec,'player')};
+  };
+  const handleZoneTargetChosen = ids => {
+    const choice=zoneTargetPrompt(gameStateRef.current),id=ids[0];if(!choice)return;
+    if(choice.stackItemId){setGameState(prev=>chooseZoneTriggerTarget(prev,ids));return;}
+    if (choice.groupIndex != null) {
+      if (ids.length>1 || (ids.length && !zoneTargetLegal(gameStateRef.current,choice.spec,'player',id))) return;
+      const targetGroups=[...choice.targetGroups,...(ids.length?[{group:choice.groupIndex,targetId:id}]:[])];
+      const specs=groupedTargetSpecs(choice.card), groupIndex=choice.groupIndex+1;
+      if (groupIndex<specs.length) setZoneTargetChoice({...choice,groupIndex,spec:specs[groupIndex],targetGroups});
+      else {
+        setZoneTargetChoice(null);
+        executeCastSpell({...choice.card,targetGroups},choice.isKicked,null,choice.addlChoice,{isOverloaded:choice.isOverloaded,skipOverload:choice.skipOverload});
+      }
+      return;
+    }
+    if(ids.length>(choice.spec.max??1) || ids.length<(choice.spec.min??1) ||
+        !ids.every(id=>zoneTargetLegal(gameStateRef.current,choice.spec,'player',id)))return;
+    if(choice.seqSpecs){
+      const seqIds=[...choice.seqIds,id];
+      if(seqIds.length<choice.seqSpecs.length){
+        setZoneTargetChoice({...choice,seqIds,spec:{...choice.seqSpecs[seqIds.length],excludeIds:seqIds}});return;
+      }
+      setZoneTargetChoice(null);finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardIds:seqIds});return;
+    }
+    setZoneTargetChoice(null);
+    if(choice.modalSession){advanceModalTargeting(choice.modalSession,{instanceId:id});return;}
+    if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id});
+    else executeCastSpell(choice.card,choice.isKicked,id,choice.addlChoice,{isOverloaded:choice.isOverloaded,skipOverload:choice.skipOverload});
   };
 
   const handleAbilityCostChosen = (picked) => {
@@ -6418,10 +6554,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
         updated.playerBattlefield = (prev.playerBattlefield || []).map(c =>
           tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-        const newPool = { ...prev.playerManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend?.[color] || 0)) + (payment.leftover?.[color] || 0);
-        });
+        const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         if ((payment.tapPlan || []).length > 0) {
           logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}.`);
@@ -6451,6 +6584,35 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null } = {}) => {
+    const playerSpecs=sequencedTargetSpecs(ability);
+    if(playerSpecs?.every(spec=>spec.zone==='players') && (!Array.isArray(targetCardIds) || targetCardIds.length!==playerSpecs.length ||
+      new Set(targetCardIds).size!==targetCardIds.length || !targetCardIds.every((id,i)=>zoneTargetLegal(gameStateRef.current,playerSpecs[i],'player',id)))){
+      notifyRule('Choose two different legal player targets.');return;
+    }
+    const optionalSpec=triggerTargetSpec(ability);
+    if(optionalSpec?.zone==='damageTargets'&&!zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)){
+      notifyRule('Choose a legal damage target.');return;
+    }
+    if (optionalSpec?.min===0 && targetCardId && !zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)) {
+      notifyRule('The selected creature is no longer a legal target.');return;
+    }
+    if (!sandboxMode) {
+      const live = gameStateRef.current;
+      const source = activationSource(live, 'player', card.instanceId)?.card || card;
+      const check = validateCosts(ability, source, live, 'player');
+      if (!check.ok) { notifyRule(check.reason); return; }
+    }
+    if (ability.activationZone === 'graveyard' && !(gameStateRef.current?.playerGraveyard || [])
+      .some(c => c.instanceId === card.instanceId)) {
+      notifyRule('The card is no longer in your graveyard.');
+      return;
+    }
+    const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability);
+    if(zoneSpec&&!zoneTargetLegal(gameStateRef.current,zoneSpec,'player',targetCardId)){notifyRule('Choose a legal target.');return;}
+    if (!validExileCostChoices(gameStateRef.current, ability, card, 'player', chosen)) {
+      notifyRule('The chosen graveyard card is no longer available.');
+      return;
+    }
     // 0.4.2 Y1c — a mana ability uses no stack and resolves immediately
     // (CR 605.3). "Add one mana of any color" needs the colour picked before
     // anything is paid: guessing it would be a confident wrong answer, and
@@ -6463,10 +6625,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
       if (produced.anyColor && !manaColor) {
-        setManaColorChoice({ card, ability, payment, cost, chosen });
+        setManaColorChoice({ card, ability, payment, cost, chosen, options: manaAbilityChoices(ability) });
         return;
       }
-      const mana = produced.anyColor ? { [manaColor]: 1 } : produced.mana;
+      const mana = produced.anyColor ? manaAbilityChoices(ability).find(c => c.key === manaColor)?.mana : produced.mana;
+      if (!mana) { notifyRule('Choose a legal mana combination for this ability.'); return; }
       finalizeManaAbility(card, ability, { payment, cost, chosen, mana });
       return;
     }
@@ -6481,10 +6644,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
         updated.playerBattlefield = (prev.playerBattlefield || []).map(c =>
           tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-        const newPool = { ...prev.playerManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend?.[color] || 0)) + (payment.leftover?.[color] || 0);
-        });
+        const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         if ((payment.tapPlan || []).length > 0) {
           logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}${cost?.x && xValue !== null ? ` (X=${xValue})` : ''}.`);
@@ -6529,6 +6689,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
         // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.
         targetCardId,
+        ...(optionalSpec?.zone==='damageTargets'?{announcedDamageTarget:true}:{}),
         // 0.8.5 S19 — every target of a sequenced session, in spec order.
         ...(Array.isArray(targetCardIds) && targetCardIds.length > 0 ? { targetCardIds } : {}),
         // 0.8.4 S16 — the X charged, where the activation recorded one (The
@@ -6562,9 +6723,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.4.2 Y1b found this exact class and fixed the mana-ability sibling.
       // These two — the non-mana path here and the AI path in aiExecutor — were
       // left behind, so the rule bound one of three call sites.
-      if (paid.mutations.length > 0) {
-        updated = applyMutations(updated, paid.mutations, 'player', { tokensData });
+      if (paid.mutations.length > 0 || ability.kind==='loyalty') {
+        updated = applyMutations(updated, paid.mutations, 'player', { tokensData, deferStateBasedActions:true });
       }
+      updated=applyMutations(emitActivatedAbility(updated,abilityStackItem),[],'player',{tokensData});
 
       // 0.7.19 — the CYCLE event. Emitted here, after the discard-self cost has
       // been applied through the one applier, so the cycled card is already in
@@ -6581,7 +6743,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           type: 'cycle', controller: 'player', subject: card
         }, { tokensData }).state;
       }
-      return updated;
+      return observeTargetEvents(updated);
     });
   };
 
@@ -6909,7 +7071,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // a board where the removal has already happened. No
             // `resolvingCard`: the spell has not finished (0.4.2 Y1b), the
             // search-completion handler places it.
-            const base = (request.preMutations && request.preMutations.length > 0)
+            let base = (request.preMutations && request.preMutations.length > 0)
               ? applyMutations(prev, request.preMutations, itemToResolve.controller, { tokensData })
               : prev;
             // 0.7.19 — the surviving stack is derived from the board the riders
@@ -6920,10 +7082,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // Endeavor's riders announce a die roll, both of which can put a
             // trigger on the stack. Same list either way when they stack
             // nothing, which is every request written before this release.
-            const newStack = (base.stack || []).filter(s => s.instanceId !== itemToResolve.instanceId);
             // True fetches pay 1 life on activation
             const lifeCost = request.lifeCost || 0;
-            const nextLife = Math.max(0, (base.playerLife || 0) - lifeCost);
+            if (lifeCost > 0) base = applyMutations(base,
+              [{ type: 'CHANGE_LIFE', target: 'player', amount: -lifeCost }], itemToResolve.controller, { tokensData });
+            const newStack = (base.stack || []).filter(s => s.instanceId !== itemToResolve.instanceId);
             setLibrarySearch({
               isOpen: true,
               card,
@@ -6932,6 +7095,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               subtype: request.subtype || '',
               fetchSubtypes: request.fetchSubtypes || null,
               basicOnly: request.basicOnly || false,
+              optional: !!request.optional,
+              reveal: !!request.reveal,
               // 0.3.4 V1: explicit filter from the compiled search rung
               cardFilter: request.cardFilter || null,
               slotConfig: request.slotConfig,
@@ -6941,7 +7106,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             return {
               ...base,
               stack: newStack,
-              playerLife: lifeCost > 0 ? nextLife : base.playerLife,
               isSearchingLibrary: true,
               logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches their library...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`]
             };
@@ -7012,21 +7176,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // rides on the prompt so the answer can find its way back.
           setGameState(prev => {
             if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
+            // A probe can precede the final priority-pass commit. Reapply any
+            // pre-choice effects to the current state so its old priority and
+            // pass count cannot overwrite the active player's new priority.
+            const currentResult = probe.state ? resolveScriptedItem(prev,
+              prev.stack.find(i=>i.instanceId===itemToResolve.instanceId),{tokensData,skipTargeting}) : null;
+            const pendingRequest = currentResult?.requests?.[0] || request;
+            const pendingState = currentResult?.state || prev;
             setChoicePrompt({
-              sourceCardName: request.sourceCardName || card.name,
-              labels: request.labels || [],
+              sourceCardName: pendingRequest.sourceCardName || card.name,
+              labels: pendingRequest.labels || [],
+              choiceKind: pendingRequest.choiceKind,
               optionMutations: [],
-              min: request.min ?? 1,
-              max: request.max ?? 1,
+              min: pendingRequest.min ?? 1,
+              max: pendingRequest.max ?? 1,
               isSpell: !(card.isTrigger || card.isAbility),
-              newStack: prev.stack,
-              resumeKey: request.resumeKey,
-              request
+              newStack: pendingState.stack,
+              resumeKey: pendingRequest.resumeKey,
+              request: pendingRequest
             });
             return {
-              ...prev,
+              ...pendingState,
               isBrainstorming: true,
-              logHistory: [...prev.logHistory,
+              logHistory: [...pendingState.logHistory,
                 `${card.isTrigger || card.isAbility ? '[Trigger]' : '[Spell]'} "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`]
             };
           });
@@ -7041,6 +7213,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               sourceCardName: request.sourceCardName || card.name,
               labels: request.labels || [],
               optionMutations: request.optionMutations || [],
+              choiceKind: request.choiceKind,
               min: request.min ?? 1,
               max: request.max ?? 1,
               // 0.7.20 ZG — a SPELL reaches this channel now (Lightning Bolt);
@@ -7179,7 +7352,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 0.8.4 S16 — a stamped compiled trigger asks its own spec, so a
         // stack-targeting trigger (Dualcaster Mage) reaches the click flow
         // without the text scan below having to know its verb.
-        (card.ability && triggerTargetSpec(card.ability)) ||
+        (card.ability && triggerTargetSpec(card.ability, card.originalCard || card)) ||
         // The ORIGINAL card's text — an ETB wrapper's own rulesText is the
         // placeholder "Enters the battlefield ability of X", which can never
         // match, so targeted ETB triggers (Noxious Gearhulk) skipped straight
@@ -7204,7 +7377,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     try {
       noteLlmCall(asSeat(itemToResolve.controller, 'player'), 'enactor');
-      const response = await queryAiEnactor(apiKey, gameStateRef.current || gameState, itemToResolve);
+      const response = await queryAiEnactor(apiKey, gameStateRef.current || gameState, itemToResolve, {
+        seat: itemToResolve.controller,
+        persona: seatPersonaId(gameStateRef.current || gameState, itemToResolve.controller) || null
+      });
 
       const { accepted, rejected } = validateEnactorMutations(gameStateRef.current || gameState, response.mutations);
       if (accepted.length === 0 && rejected.length > 0) {
@@ -7625,10 +7801,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
         updated.playerBattlefield = prev.playerBattlefield.map(c =>
           tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-        const newPool = { ...prev.playerManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
-        });
+        const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         updated.logHistory = [...updated.logHistory, `PLAYER pays {${iv.cost.generic}} for "${activeTaxRequest.cardName}".`];
         updated = applyTapPlanSacrifices(updated, payment.tapPlan, 'player', { tokensData });
@@ -7673,10 +7846,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
         updated.playerBattlefield = prev.playerBattlefield.map(c =>
           tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
-        const newPool = { ...prev.playerManaPool };
-        MANA_COLORS.forEach(color => {
-          newPool[color] = Math.max(0, (newPool[color] || 0) - (payment.poolSpend[color] || 0)) + (payment.leftover[color] || 0);
-        });
+        const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         updated.logHistory = [...updated.logHistory, `PLAYER pays Ward {${cost.generic}} — ${sourceName} may target "${activeWardRequest.cardName}".`];
         return applyTapPlanSacrifices(updated, payment.tapPlan, 'player', { tokensData });
@@ -7829,7 +7999,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const statics = computeStatics(state);
     const opponents = opponentsOf(state, side);
     const solo = opponents.length === 1;
-    return opponents.filter(seat => canAttackSeat(card, seat, statics)).map(seat => {
+    const options = attackOptionsFor(state, side, card, statics);
+    return opponents.filter(seat => options.some(o => o.defender === seat)).map(seat => {
       const field = state[zoneKey(seat, 'Battlefield')] || [];
       const untapped = field.filter(c => !c.tapped && !c.attacking
         && effectiveTypeLine(c, statics).toLowerCase().includes('creature')).length;
@@ -7845,13 +8016,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         seat,
         name: solo ? 'The opponent' : getOpponent(personaFor(seat)).short,
         sub: solo ? 'Damage hits their life total' : parts.join(' · '),
-        walkers: planeswalkersOn(field)
+        canAttackPlayer: options.some(o => o.defender === seat && !o.walkerId),
+        walkers: planeswalkersOn(field).filter(w => options.some(o => o.walkerId === w.instanceId))
       };
     });
   };
 
   /** How many things the modal would offer: a seat is a row, and so is each walker. */
-  const attackRowCount = (rows) => rows.reduce((n, r) => n + 1 + (r.walkers || []).length, 0);
+  const attackRowCount = (rows) => rows.reduce((n, r) => n + (r.canAttackPlayer === false ? 0 : 1) + (r.walkers || []).length, 0);
 
   /**
    * The remembered default defender for THIS combat and THIS seat, or
@@ -7939,11 +8111,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // tick is not offered, and the walker prompt must still open.
         const remembered = rows.length > 1 && attackDefault?.sticky
           ? declarationDefaultFor(live, side) : undefined;
-        if (remembered && rows.some(r => r.seat === remembered)) {
+        if (remembered && rows.some(r => r.seat === remembered && r.canAttackPlayer !== false)) {
           defender = remembered;
         } else if (attackRowCount(rows) > 1) {
           setAttackTarget({ cardId, side, attackerName: currentCard.name, rows });
           return;
+        } else if (rows[0].canAttackPlayer === false) {
+          defender = rows[0].seat;
+          walkerId = rows[0].walkers[0].instanceId;
         } else if (opponentsOf(live, side).length > 1) {
           // One attackable seat out of several (a restriction ruled the
           // others out): nothing to ask, but the choice is still recorded.
@@ -8430,119 +8605,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // merged per seat, one batch per CR 510 damage step. What follows is the
     // trigger tail — it toasts, so it stays here — run once per batch, per
     // pair, in the order the inline block ran it.
-    const applyBatch = (batch) => {
-      let next = batch.state;
-      // 0.7.6 V2 — state-based actions run AFTER the casualty events below,
-      // not here. Every other death site in the engine emits first and sweeps
-      // second (sba.js, and all three MOVE_CARD/damage/wipe appliers); combat
-      // was the one outlier, and the sweep it ran early DETACHES equipment —
-      // so by the time `dies` fired, Skullclamp had already lost the
-      // attachedTo that says whose death it watches. A leaves-the-battlefield
-      // trigger looks back at the board as it was (CR 603.10a), which is
-      // exactly what emitting first restores. Without this, V2a's host arm
-      // would turn Skullclamp's over-fire into permanent silence.
-
-      // "Deals combat damage to a player" triggers (e.g. Lathril's Elf Warriors).
-      // Registry-known cards resolve immediately; unknown cards with matching
-      // oracle text push a generic trigger onto the stack for the enactor.
-      // The payload names the DEFENDER (2C): what Kotis, Fiend of the Shadows,
-      // Myr Battlesphere and the "defending player" scopes read in a pod.
-      batch.playerDamageByAttacker.forEach(({ attackerSeat, defenderSeat, attacker, amount }) => {
-        // Unified event bus: registry-known → scripted mutations + toast;
-        // oracle-matched unknown → generic stack trigger for the enactor
-        const res = emitEvent(next, {
-          type: 'combatDamageToPlayer', controller: attackerSeat, subject: attacker,
-          payload: { damage: amount, defender: defenderSeat }
-        }, { tokensData });
-        next = res.state;
-        res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
-      });
-
-      // 0.7.19 — "attacks and isn't blocked" (Guiltfeeder). Fired for every
-      // declared attacker that nobody blocked, ONCE, at the damage step.
-      //
-      // Two things this deliberately does not do. It does not read the damage
-      // map: Guiltfeeder is a 0/4, deals no combat damage, and would never
-      // appear there — the whole point of the card is a drain that happens
-      // instead of damage. And it does not fire at declare-blockers, where CR
-      // puts it, because this engine has no declare-blockers emission point;
-      // the damage step is the earliest moment `blockedBy` is settled for both
-      // sides. The observable difference is ordering against combat damage,
-      // not whether the ability happens.
-      batch.unblockedAttackers.forEach(({ attackerSeat, defenderSeat, attacker }) => {
-        const res = emitEvent(next, {
-          type: 'attackUnblocked', controller: attackerSeat, subject: attacker, defender: defenderSeat
-        }, { tokensData });
-        next = res.state;
-        res.fired.forEach(n => toast(`Unblocked attack: "${n}" trigger resolves.`, 'trigger'));
-      });
-
-      // 0.6.2 audit — the BATCH trigger: "whenever ONE OR MORE creatures you
-      // control deal combat damage to a player" (Grim Hireling, Grazilaxx).
-      // Fired once per pair that connected, after the per-attacker loop above,
-      // because that loop fires per creature and no number of those makes one
-      // batch trigger. Three attackers connecting is one Treasure pair, not
-      // three.
-      batch.batches.forEach(({ attackerSeat, defenderSeat }) => {
-        const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat }, { tokensData });
-        next = res.state;
-        res.fired.forEach(n => toast(`Combat damage: "${n}" trigger resolves.`, 'trigger'));
-      });
-
-      // 'dies' events for every combat casualty (Blood Artist-class observers,
-      // "when ~ dies" self-triggers) — after the post-combat board settles.
-      //
-      // 0.7.6 V2 review — every casualty in one combat dies SIMULTANEOUSLY,
-      // and a leaves-the-battlefield trigger looks back at the board as it
-      // was (CR 603.10a). Emitting first is not enough on its own: the first
-      // casualty whose trigger applies mutations re-enters applyMutations,
-      // which ends in runStateBasedActions, whose orphan sweep DETACHES the
-      // equipment — so whether Skullclamp saw its own host die came down to
-      // which casualty happened to be processed first. The attachment map is
-      // snapshotted before the loop and restored before each emission, so
-      // every casualty's triggers read the same pre-combat bindings.
-      const attachSnapshot = new Map();
-      allOf(next, 'Battlefield').forEach(c => {
-        if (c.attachedTo) attachSnapshot.set(c.instanceId, { attachedTo: c.attachedTo, attachedToName: c.attachedToName });
-      });
-      const restoreAttachments = (st) => {
-        if (attachSnapshot.size === 0) return st;
-        const patch = (field) => (field || []).map(c => {
-          const snap = attachSnapshot.get(c.instanceId);
-          return (snap && !c.attachedTo) ? { ...c, ...snap } : c;
-        });
-        const out = { ...st };
-        seatsOf(st).forEach(seat => { out[zoneKey(seat, 'Battlefield')] = patch(st[zoneKey(seat, 'Battlefield')]); });
-        return out;
-      };
-      batch.casualties.forEach(({ card: dead, seat }) => {
-        // 0.6.6 L2 — through the one departure funnel: a combat casualty left the
-        // battlefield as well as died, and both halves have the same six sites.
-        const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { tokensData });
-        next = res.state;
-        res.fired.forEach(n => toast(`Death trigger: "${n}" resolves.`, 'trigger'));
-      });
-
-      // 0.7.6 V2 — NOW the board settles: state-based actions (which subsume
-      // the aura/equipment sweep and loop to a fixed point) run once the
-      // casualties' triggers have seen the board they died on.
-      return runStateBasedActions(next);
-    };
-
-    setGameState(prev => {
-      let res = resolveCombatDamage(prev, { damageOrder });
-      let next = applyBatch(res.steps[0]);
-      // CR 510.4 (plan §6.5, §0.4 R8): a first-strike step that could take a
-      // seat out of the game is applied, state-based actions run — 2D's
-      // elimination sweep among them — and only then is the regular step
-      // computed, against what survived. `next` is null at two seats: there
-      // the resolver runs both steps in one batch, exactly as it always has.
-      while (res.next) {
-        res = resolveCombatDamage(next, { damageOrder, ...res.next });
-        next = applyBatch(res.steps[0]);
-      }
-      return next;
-    });
+    setGameState(prev => resolveCombatDamageStep(prev, { damageOrder }, {
+      tokensData, onTrigger: message => toast(message, 'trigger')
+    }));
 
     setActiveBlockingCreatureId(null);
   };
@@ -9008,7 +9073,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ? seatsOf(gameState).map(seat => {
       const v = seatViewOf(seat);
       return {
-        id: seat,
+        id: seat, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat], emblems:(gameState.emblems||[]).filter(e=>e.controller===seat),
         label: v.isMine ? (playerPersona ? `${playerPersona.short} · your seat` : 'You') : v.short,
         color: v.accent, life: v.life, active: activePlayer === seat, hasPriority: v.hasPriority,
         eliminated: eliminatedViewOf(seat, v.eliminated), isMine: v.isMine,
@@ -9016,8 +9081,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       };
     })
     : [
-      { id: 'player', label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
-      { id: 'ai', label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
+      { id: 'player', emblems:(gameState.emblems||[]).filter(e=>e.controller==='player'), monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
+      { id: 'ai', emblems:(gameState.emblems||[]).filter(e=>e.controller==='ai'), monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
     ];
   const commanderMatrix = podSized
     ? {
@@ -9094,6 +9159,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
   };
   const answerFor = (s) => {
+    if (s.pendingResolutionChoice) {
+      const req=s.pendingResolutionChoice;
+      const answer=req.kind==='cards' ? req.cards.slice(0,Math.ceil(req.cards.length/2)).map(c=>c.instanceId) : 0;
+      setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})));
+      return 'resolutionChoice';
+    }
     const best = (pool, n) => rankForAi(pool || []).slice(0, Math.max(0, n)).map(c => c.instanceId);
     const worst = (pool, n) => (n > 0 ? rankForAi(pool || []).slice(-n) : []).map(c => c.instanceId);
     if (castCostChoice) {
@@ -9133,7 +9204,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (manaColorChoice) {
       const c = manaColorChoice;
       setManaColorChoice(null);
-      finalizeAbilityActivation(c.card, c.ability, { payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: 'G' });
+      finalizeAbilityActivation(c.card, c.ability, { payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: c.options.find(o => o.mana.G)?.key || c.options[0].key });
       return 'manaColor';
     }
     if (xLifeChoice) {
@@ -9147,6 +9218,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setAbilityPicker(null);
       if (ab) beginAbilityActivation(abilityPicker.card, ab);
       return 'abilityPicker';
+    }
+    if(zoneTargetChoice||s.pendingZoneTarget){const target=zoneTargetPrompt()?.candidates[0];if(target)handleZoneTargetChosen([target.instanceId]);return 'zoneTarget';}
+    if(s.pendingManaAllocation){setGameState(prev=>allocateMana(prev,automaticManaAllocation(prev,s.pendingManaAllocation.controller,s.pendingManaAllocation.amount),{tokensData}));return 'manaAllocation';}
+    if (s.pendingResolutionCast) {
+      setGameState(prev => resolveAutomaticCastChoice(prev, { tokensData }));
+      return 'resolutionCast';
     }
     if (s.pendingKeepSacrifice) {
       const req = s.pendingKeepSacrifice;
@@ -9272,6 +9349,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const api = {
       // — playing from hand, or a ghost castable from another zone —
       cast: (name) => handlePlayerCastSpell(findPlayable(name)),
+      resolutionChoice: answer => setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData}))),
       playLand: (name) => handlePlayerPlayLand(findPlayable(name)),
       // 0.7.3 S8 — the drag-to-arrange write, by NAME, through the same
       // handler the pointer drop calls. beforeName null moves to the end.
@@ -9293,7 +9371,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // harness that cannot reach a new surface cannot test it.
       cycle: (name) => handlePlayerCycle(find(name, 'playerHand')),
       // — the board —
-      activate: (name) => handlePlayerActivateAbility(find(name, 'playerBattlefield')),
+      activate: (name, zone = 'battlefield') => handlePlayerActivateAbility(find(name, zone === 'graveyard' ? 'playerGraveyard' : 'playerBattlefield')),
+      openZone: (zone = 'graveyard', seat = 'player') => openZoneBrowser(seat, zone),
       tap: (name) => handleCardTapToggle(find(name, 'playerBattlefield').instanceId, 'player'),
       // 0.7.20 ZC — `attack` declares the named creatures as ONE declaration
       // (what a driver means by it); `mark` is the Swords button, and
@@ -9357,6 +9436,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // (Y1b) or an activated/mana ability's (R2, Y1c). They are different
       // prompts with different handlers, and a harness should not have to know
       // which one it tripped.
+      allocateMana:mana=>setGameState(prev=>allocateMana(prev,mana,{tokensData})),
+      zoneTarget:(name,side=null)=>{const prompt=zoneTargetPrompt();const target=prompt?.candidates.find(c=>c.name===name&&(!side||c.owner===side));if(!target)throw new Error('No legal zone target '+name);handleZoneTargetChosen([target.instanceId]);},
+      zoneTargets:(...names)=>{const prompt=zoneTargetPrompt();if(!prompt)throw new Error('No zone target choice');const ids=names.map(name=>{const c=prompt.candidates.find(c=>c.name===name);if(!c)throw new Error('No legal zone target '+name);return c.instanceId;});handleZoneTargetChosen(ids);},
       payCost: (...names) => {
         const choice = castCostChoice || abilityCostChoice;
         if (!choice) throw new Error('No cost prompt is open.');
@@ -9371,10 +9453,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       },
       // Services whichever modal prompt is open — the cast-time choice
       // (0.5.2, before targeting) or the legacy resolution-time one.
+      finishTargets: () => finishOptionalTargets(),
       chooseModes: (...indices) => {
+        if (evokeChoice) {
+          const c = evokeChoice; setEvokeChoice(null);
+          const chosen = indices[0] === 0;
+          return executeCastSpell(c.keyword === 'bestow'
+            ? (chosen ? bestowCard({ ...c.card, bestowChosen: true }) : { ...c.card, bestowChosen: false })
+            : { ...c.card, evoked: chosen }, c.isKicked, c.explicitTargetId, c.addlChoice);
+        }
         if (payGatePrompt) return handleCompletePayGate({ selectedIndices: indices });
         if (mayGatePrompt) return handleCompleteMayGate({ selectedIndices: indices });
         if (castModalChoice) return handleCompleteCastModal({ selectedIndices: indices });
+        if (gameStateRef.current?.pendingResolutionCast) return handleResolutionCastChoice({ selectedIndices: indices });
         return handleCompleteModalChoice({ selectedIndices: indices });
       },
       // 0.6.0 E5 — answer a compiled scry/surveil: 'keep' | 'bottom' | 'graveyard'.
@@ -9446,7 +9537,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const live = gameStateRef.current || gameState;
         const attempt = solveManaPayment(req.cost, live.playerManaPool,
           live.playerBattlefield || [], req.cost.x > 0 ? x : 0,
-          playerSolveCtx(live, req.card));
+          playerSolveCtx(live, req.ability?null:req.card));
         if (!attempt.ok) throw new Error(`Cannot pay ${req.card?.name} with X=${x}.`);
         handleManaPaymentConfirm(attempt, x);
       },
@@ -9508,9 +9599,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Which prompt is currently blocking, if any — the harness's version of
       // "look at the screen".
       prompt: () => {
+        if(live()?.pendingResolutionChoice)return {...live().pendingResolutionChoice,kind:'resolutionChoice',choiceKind:live().pendingResolutionChoice.kind};
+        if (evokeChoice) return { kind: evokeChoice.keyword === 'bestow' ? 'bestowChoice' : 'evokeChoice', source: evokeChoice.card.name };
         if (castCostChoice) return { kind: 'castCost', mode: castCostChoice.mode, candidates: (castCostChoice.candidates || []).map(c => c.name) };
+        if(zoneTargetPrompt())return {kind:'zoneTarget',card:zoneTargetPrompt().card.name,candidates:zoneTargetPrompt().candidates.map(c=>c.name)};
         if (abilityCostChoice) return { kind: 'abilityCost', card: abilityCostChoice.card?.name, candidates: (abilityCostChoice.candidates || []).map(c => c.name) };
-        if (targeting) return { kind: 'targeting', card: targeting.card?.name };
+        if (targeting) return { kind: 'targeting', card: targeting.card?.name, ...(targeting.multi ? {selected:targeting.multi.collected.length,count:targeting.multi.count,min:targeting.multi.min} : {}) };
+        if(live()?.pendingManaAllocation)return {kind:'manaAllocation',...live().pendingManaAllocation};
+        if (live()?.pendingResolutionCast && !anyComponentPrompt()) return { kind: 'resolutionCast',
+          source: live().pendingResolutionCast.sourceCardName,
+          cards: resolutionCastCandidates(live()).map(c => c.name) };
         if (manaPayment) return { kind: 'manaPayment', card: manaPayment.card?.name };
         if (modalChoice) return { kind: 'modalChoice' };
         if (castModalChoice) return { kind: 'castModalChoice', card: castModalChoice.card?.name };
@@ -9534,6 +9632,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (xLifeChoice) return { kind: 'xLife', card: xLifeChoice.card?.name, max: xLifeChoice.maxLife };
         if (abilityPicker) return { kind: 'abilityPicker', card: abilityPicker.card?.name };
         if (commanderChoice) return { kind: 'commanderChoice' };
+        if (live()?.mulliganPhase === 'opening') return { kind: 'openingHand', cards: openingHandCards(live()).map(c => c.name) };
         if (gameState?.mulliganPhase) return { kind: 'mulligan' };
         // Requests that ride on GAME STATE rather than component state — the
         // harness has to see these too, or a resolution that is merely
@@ -11270,6 +11369,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           subtype={librarySearch.subtype}
           fetchSubtypes={librarySearch.fetchSubtypes}
           basicOnly={librarySearch.basicOnly}
+          optional={librarySearch.optional}
           cardFilter={librarySearch.cardFilter}
           slotConfig={librarySearch.slotConfig}
           rulesText={librarySearch.rulesText}
@@ -11295,6 +11395,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <ModalChoiceModal
           isOpen={!!castModalChoice}
           sourceCardName={castModalChoice.sourceCardName}
+          choiceLabel={castModalChoice.targetSeats ? 'target' : 'mode'}
           modes={castModalChoice.modes}
           min={castModalChoice.min}
           max={castModalChoice.max}
@@ -11321,6 +11422,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           here at the top level so it sits ABOVE the zone browser and the
           search modal, which is the case the sidebar version could not serve. */}
       <CardPreview card={hoveredCard} />
+
+      {gameState.pendingResolutionChoice && <ResolutionChoiceModal
+        key={[gameState.pendingResolutionChoice.payload.item.instanceId,gameState.pendingResolutionChoice.payload.stage,
+          gameState.pendingResolutionChoice.who,gameState.pendingResolutionChoice.payload.index,gameState.pendingResolutionChoice.payload.cloneCardId].join(':')}
+        request={gameState.pendingResolutionChoice}
+        onAnswer={answer=>setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})))} />}
 
       {/* Damage assignment order (0.4.3 Z2 / CR 510.1c). Mounted only when one
           of the player's attackers is blocked by more than one creature. */}
@@ -11429,6 +11536,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       {/* 0.7.3 S7 — the may-gate. The label IS the oracle wording, same as
           every reused ModalChoiceModal above. */}
+      {gameState?.pendingManaAllocation?.controller==='player'&&<ManaAllocationModal
+        key={`${gameState.turnNumber}:${gameState.pendingManaAllocation.sourceCardName}:${gameState.pendingManaAllocation.amount}`}
+        request={gameState.pendingManaAllocation} onConfirm={mana=>setGameState(prev=>allocateMana(prev,mana,{tokensData}))} />}
+      {gameState?.pendingResolutionCast?.controller === 'player' && !anyComponentPrompt() && (() => {
+        const req = gameState.pendingResolutionCast;
+        const candidates = resolutionCastCandidates(gameState);
+        return <ModalChoiceModal
+          key={`${req.sourceItemId}:${req.cardIds.join(',')}`}
+          isOpen
+          sourceCardName={req.sourceCardName}
+          modes={[...candidates.map(c => `Cast ${c.name} without paying its mana cost`), req.multiple ? 'Finish casting' : 'Decline']}
+          min={1} max={1}
+          onComplete={handleResolutionCastChoice}
+        />;
+      })()}
       {mayGatePrompt && (
         <ModalChoiceModal
           isOpen
@@ -11440,6 +11562,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           min={1}
           max={1}
           onComplete={handleCompleteMayGate}
+        />
+      )}
+
+      {gameState?.mulliganPhase === 'opening' && openingHandCards(gameState).length > 0 && (
+        <ModalChoiceModal
+          key={openingHandCards(gameState).map(c => c.instanceId).join('|')}
+          isOpen sourceCardName="Before the first turn" choiceLabel="action"
+          modes={[...openingHandCards(gameState).map(c => `Begin with ${c.name} on the battlefield`), 'Keep the remaining cards in hand']}
+          min={1} max={1}
+          onComplete={({ selectedIndices }) => setGameState(prev =>
+            chooseOpeningHandAction(prev, openingHandCards(prev)[selectedIndices[0]]?.instanceId ?? null))}
         />
       )}
 
@@ -11465,6 +11598,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             (gameState.pendingAsEntersChoice.rest || []).length > 0
               ? ` (${(gameState.pendingAsEntersChoice.rest || []).length} more to choose)` : ''}`}
           modes={gameState.pendingAsEntersChoice.options}
+          searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
+          choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : 'option'}
           min={1}
           max={1}
           onComplete={({ selectedIndices }) =>
@@ -11480,6 +11615,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           isOpen
           sourceCardName={choicePrompt.sourceCardName}
           modes={choicePrompt.labels}
+          searchable={choicePrompt.choiceKind === 'creatureType'}
+          choiceLabel={choicePrompt.choiceKind === 'creatureType' ? 'creature type' : 'mode'}
           min={choicePrompt.min}
           max={choicePrompt.max}
           onComplete={handleCompleteChoicePrompt}
@@ -11639,6 +11776,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               >
                 Cast normally
               </button>
+              <button className="btn-secondary" onClick={() => setEvokeChoice(null)}>Cancel Cast</button>
             </div>
           </div>
         </div>
@@ -11659,8 +11797,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </div>
             <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))},
-              or <strong style={{ color: '#38bdf8' }}>evoke</strong> it for {formatManaCost(evokeChoice.cost)} —
-              its enters ability still happens, then it is sacrificed.
+              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : 'evoke'}</strong> it for {formatManaCost(evokeChoice.cost)}.
+              {evokeChoice.keyword === 'bestow' ? ' It enchants a creature, then becomes a creature itself when it is no longer attached.' : ' Its enters ability still happens, then it is sacrificed.'}
             </div>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
               <button
@@ -11669,10 +11807,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  executeCastSpell({ ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
-                Evoke {formatManaCost(evokeChoice.cost)}
+                {evokeChoice.keyword === 'bestow' ? 'Bestow' : 'Evoke'} {formatManaCost(evokeChoice.cost)}
               </button>
               <button
                 className="btn-secondary"
@@ -11680,7 +11818,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  executeCastSpell({ ...c.card, evoked: false }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
                 Cast normally
@@ -11704,11 +11842,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               {manaColorChoice.card.name}
             </div>
             <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px' }}>
-              Choose a color to add
+              Choose mana to add
             </div>
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              {[['W', '#f8f4e3', 'White'], ['U', '#3b82f6', 'Blue'], ['B', '#4b3a63', 'Black'],
-                ['R', '#ef4444', 'Red'], ['G', '#22c55e', 'Green']].map(([sym, bg, label]) => (
+            <div style={{ display: 'flex', flexWrap: 'wrap', maxWidth: '310px', gap: '10px', justifyContent: 'center' }}>
+              {manaColorChoice.options.map(({ key: sym, mana }) => {
+                const bg = { W: '#f8f4e3', U: '#3b82f6', B: '#4b3a63', R: '#ef4444', G: '#22c55e' }[sym[0]];
+                const label = Object.entries(mana).map(([color, amount]) => `${amount} {${color}}`).join(' + ');
+                return (
                 <button
                   key={sym}
                   title={label}
@@ -11728,7 +11868,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 >
                   {sym}
                 </button>
-              ))}
+              ); })}
             </div>
             <button
               onClick={() => setManaColorChoice(null)}
@@ -11766,8 +11906,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           onHover={setHoveredCard}
           count={castCostChoice.need}
           title={`${castCostChoice.card.name} — Additional Cost`}
-          instruction="from hand to discard to cast this spell"
+          instruction={castCostChoice.mode === 'exile' ? 'from your graveyard to exile to cast this spell' : 'from hand to discard to cast this spell'}
           confirmLabel="Pay Cost"
+          secondaryLabel="Cancel Cast"
+          onSecondary={() => setCastCostChoice(null)}
           onComplete={handleCompleteCastCost}
         />
       )}
@@ -11778,8 +11920,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           card={manaPayment.card}
           baseCost={manaPayment.cost}
           pool={playerManaPool}
-          sources={playerBattlefield}
-          solveCtx={playerSolveCtx(undefined, manaPayment?.card)}
+          sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
+          solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}
@@ -11829,6 +11971,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
+      {zoneTargetPrompt() && <CostChoiceModal
+        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??''}`}
+        need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
+        sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}
+        onConfirm={handleZoneTargetChosen}
+        onCancel={zoneTargetChoice?()=>setZoneTargetChoice(null):null} />}
+
       {/* Choosing the cards that pay a sacrifice/discard/tap cost */}
       {abilityCostChoice && (
         <CostChoiceModal
@@ -11871,6 +12020,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           cards={gameState[zoneKey(zoneBrowser.side, zoneBrowser.zoneName === 'graveyard' ? 'Graveyard' : 'Exile')] || []}
           side={zoneBrowser.side}
           zoneName={zoneBrowser.zoneName}
+          activationMode={zoneBrowser.zoneName === 'graveyard' && zoneBrowser.side === 'player' ? {
+            canActivate: c => graveyardActivatableAbilities(c).length > 0,
+            onActivate: c => { setZoneBrowser(null); handlePlayerActivateAbility(c); }
+          } : null}
           seatPicker={podSized ? {
             options: seatsOf(gameState).map(seat => ({ id: seat, label: isCameraSeat(seat) ? 'You' : seatShortIn(gameState, seat), accent: seatViewOf(seat).accent })),
             onPick: (seat) => setZoneBrowser(prev => (prev ? { ...prev, side: seat } : prev))
@@ -12042,6 +12195,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }}>
           <Swords size={15} />
           Targeting with {targeting.card?.name || targeting.resolveItem?.card?.name || 'ability'} — click a permanent
+          {targeting.multi && <span>{targeting.multi.collected.length}/{targeting.multi.count} chosen</span>}
+          {targeting.multi?.pendingExecute && targeting.multi.collected.length >= targeting.multi.min &&
+            <button className="btn-primary" onClick={finishOptionalTargets}>Finish Targets</button>}
           <button
             onClick={() => setTargeting(null)}
             className="btn-secondary"
@@ -12348,7 +12504,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
       {/* Starting Mulligan Phase Overlay */}
-      {gameState?.mulliganPhase && (
+      {gameState?.mulliganPhase && gameState.mulliganPhase !== 'opening' && (
         <div style={{
           position: 'fixed',
           top: 0,
@@ -12621,13 +12777,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                               updated.playerMulliganState = 'kept';
                               const logs = [...updated.logHistory];
                               logs.push(`PLAYER keeps their starting hand after ${mullCount} mulligans.`);
-                              // 3A / CR 103.5 — the phase ends when EVERY
-                              // live seat has kept (`mulliganComplete`), not
-                              // when the one opponent has.
-                              if (mulliganComplete(updated)) {
-                                updated.mulliganPhase = null;
-                                logs.push(`Mulligan phase complete! Turn 1 begins.`);
-                              }
                               updated.logHistory = logs;
                               return updated;
                             });
@@ -12713,12 +12862,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             updated.playerMulliganState = 'kept';
                             
                             logs.push(`PLAYER keeps their starting hand after ${mullCount} mulligans, putting ${numToBottom} card(s) on the bottom of their library.`);
-                            
-                            // 3A / CR 103.5 — every live seat kept (`mulliganComplete`).
-                            if (mulliganComplete(updated)) {
-                              updated.mulliganPhase = null;
-                              logs.push(`Mulligan phase complete! Turn 1 begins.`);
-                            }
                             
                             updated.logHistory = logs;
                             return updated;
@@ -12897,4 +13040,3 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     </div>
   );
 }
-

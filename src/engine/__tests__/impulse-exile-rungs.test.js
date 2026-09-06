@@ -14,6 +14,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { resolveScriptedItem } from '../resolution';
+import { finishResolutionCast } from '../resolutionCast';
 import { applyMutations } from '../mutations';
 import { castableFromExile, castCostUnderPermission, ghostHandEntries, evaluateCondition, compileAbilities } from '../abilities';
 import { progressPhase } from '../../services/gameEngine';
@@ -128,7 +129,7 @@ describe('0.7.19 rung — Apex of Power’s cast-from-hand ritual', () => {
   const bigLib = (side) => libraryOf(side, Array.from({ length: 8 }, (_, i) =>
     ({ name: `Card${i}`, typeLine: 'Instant', cmc: i })));
 
-  it('PLAYER, from hand: one chooseOne carrying BOTH halves, so neither can apply twice', () => {
+  it('PLAYER, from hand: exiles once before the color choice and resumes with mana only', () => {
     const c = apex();
     const item = { instanceId: 'ir_apex_i', card: c, controller: 'player', countered: false, castFrom: 'hand' };
     const res = resolveScriptedItem(baseState({ playerLibrary: bigLib('player'), stack: [item] }), item, {});
@@ -136,14 +137,11 @@ describe('0.7.19 rung — Apex of Power’s cast-from-hand ritual', () => {
     const [req] = res.requests;
     expect(req.type).toBe('chooseOne');
     expect(req.labels).toHaveLength(5);          // five colours; {C} is not one
-    expect(req.optionMutations).toHaveLength(5);
-    req.optionMutations.forEach(opts => {
-      expect(opts.map(m => m.type)).toEqual(['EXILE_TOP', 'ADD_MANA']);
-      expect(opts[0].amount).toBe(7);
-      expect(Object.values(opts[1].mana)).toEqual([10]);
-    });
-    // Nothing has been applied yet — the whole bundle rides the request.
-    expect(res.state).toBeUndefined();
+    expect(req.resumeKey).toBe('apexMana');
+    expect(req.payload.amount).toBe(10);
+    expect(res.state.playerExile).toHaveLength(7);
+    expect(res.state.playerLibrary).toHaveLength(1);
+    expect(Object.values(res.state.playerManaPool).some(n=>n>0)).toBe(false);
   });
 
   it('AI, from hand: seven exiled and ten mana of ONE colour, chosen by policy', () => {
@@ -395,7 +393,7 @@ describe('0.7.19 rung — Theater of Horrors stamps three LIVE conditions', () =
 
 // ─────────────────────────────────────────────────── Etali, Primal Storm (P2.1)
 
-describe('0.7.19 rung — Etali exiles from BOTH libraries, free until end of turn', () => {
+describe('Etali exiles from both libraries and offers casting during resolution', () => {
   const etali = card('Etali, Primal Storm', 'Legendary Creature — Elder Dinosaur',
     { rulesText: ETALI, cmc: 6, instanceId: 'ir_etali', power: 6, toughness: 6 });
 
@@ -420,15 +418,15 @@ describe('0.7.19 rung — Etali exiles from BOTH libraries, free until end of tu
     expect(res.state.playerExile.map(c => c.name)).toEqual(['Doom Blade']);
     expect(res.state.aiExile.map(c => c.name)).toEqual(['Sol Ring']);
     [...res.state.playerExile, ...res.state.aiExile].forEach(c => {
-      expect(c.castPermission).toMatchObject({ by: 'player', free: true, includeLands: false });
+      expect(c.castPermission).toMatchObject({ by: 'player', free: true, resolutionOnly: res.state.pendingResolutionCast.sourceItemId });
     });
     expect(ghostHandEntries(res.state, 'player').map(e => e.card.name).sort())
       .toEqual(['Doom Blade', 'Sol Ring']);
   });
 
-  it('the window CLOSES with the turn — the sweep strips both stamps', () => {
+  it('finishing the resolving ability closes the window and strips both stamps', () => {
     const res = attackWith('player');
-    const next = progressPhase({ ...res.state, currentPhase: 'end' });
+    const next = finishResolutionCast(res.state);
     expect(next.playerExile[0].castPermission).toBeUndefined();
     expect(next.aiExile[0].castPermission).toBeUndefined();
     // Stripped, not moved: Etali says nothing about giving the cards back.
@@ -527,7 +525,7 @@ describe('0.7.19 rung — Gonti looks at the OPPONENT’s library', () => {
     expect(res.state.playerExile.map(c => c.name)).toEqual(['Craterhoof Behemoth']);
     expect(res.state.playerExile[0].castPermission).toEqual({
       by: 'ai', maxMv: null, free: false, includeLands: false,
-      sourceName: 'Gonti, Lord of Luxury', anyColor: true
+      sourceName: 'Gonti, Lord of Luxury', anyColor: true, anyType: true
     });
     // The leftovers go back to the PLAYER's library, not the AI's: three
     // bottomed under the one card that was never looked at.

@@ -169,7 +169,8 @@ describe('1A — wipes, bounces and graveyard exile name seats', () => {
   it("Deadly Tempest's rider charges each seat for its own casualties", () => {
     const s = apply(boards(), [{ type: 'DESTROY_ALL', lifePerDestroyed: true, filter: { types: ['creature'], side: 'all' } }]);
     SEATS.forEach(seat => expect(s[`${seat}Life`]).toBe(39));
-    expect(log(s)).toMatch(/AI3 loses 1 life for creatures destroyed this way \(now 39\)\./);
+    expect(log(s)).toMatch(/AI3 life total changes by -1/);
+    SEATS.forEach(seat => expect(s.lifeLostThisTurn[seat]).toBe(1));
   });
 
   it('BOUNCE_ALL with a seat list returns each permanent to its OWNER’s hand', () => {
@@ -588,7 +589,7 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
     });
   });
 
-  it("a DESTROY_ALL 'both' deep-equals the old applier’s output", () => {
+  it("a DESTROY_ALL 'both' preserves seat routing and clears departed counters", () => {
     const bear = creature('player_bear', 'player', 'Grizzly Bears');
     const titan = creature('ai_titan', 'ai', 'Grave Titan', { power: '6', toughness: '6', cmc: 6 });
     const rock = { instanceId: 'ai_rock', owner: 'ai', name: 'Sol Ring', typeLine: 'Artifact', rulesText: '{T}: Add {C}{C}.', cmc: 1, counters: {}, tapped: false };
@@ -598,8 +599,8 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
       ...state,
       playerBattlefield: [],
       aiBattlefield: [rock],
-      playerGraveyard: [bear],
-      aiGraveyard: [titan],
+      playerGraveyard: [Object.fromEntries(Object.entries(bear).filter(([key]) => key !== 'counters'))],
+      aiGraveyard: [Object.fromEntries(Object.entries(titan).filter(([key]) => key !== 'counters'))],
       logHistory: [
         '"Grizzly Bears" is destroyed and moves to PLAYER\'s Graveyard.',
         '"Grave Titan" is destroyed and moves to AI\'s Graveyard.'

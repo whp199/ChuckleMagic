@@ -1,0 +1,22 @@
+{
+  "name": "mana-drain-pod",
+  "note": "Regression for Jace's Mana Drain failing to counter Liliana's Terror of the Peaks. Drain targets the spell directly beneath it. Terror must go to ai3's graveyard; ai2 gets a delayed trigger for five colorless mana at the beginning of its next main phase, with no AI judge call.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "ai3",
+  "priority": "ai3",
+  "seats": [
+    { "id": "player", "kind": "ai", "personaId": "nissa" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "stack": [
+    { "card": "Terror of the Peaks", "controller": "ai3" },
+    { "card": "Mana Drain", "controller": "ai2" }
+  ]
+}

@@ -1,11 +1,14 @@
+import { emptyManaAtBoundary } from '../engine/manaPool';
+import {collectUntapTriggers} from '../engine/untap';
 // Core MTG Commander Game State Engine
 
 // engine/ownership imports only the seats leaf, so this cannot cycle back
 // through mutations.js → gameEngine.js.
 import { ownerOf, revertControlWhere } from '../engine/ownership';
+import {settleLinkedControl} from '../engine/linkedControl';
 // 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
 // only the seats leaf, so this cannot cycle either.
-import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed } from '../engine/phases';
+import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal } from '../engine/phases';
 // 0.7.8 W8: the shared "what is until-end-of-turn residue?" answer, so the
 // end-of-turn sweep and freshOnEntry cannot drift again. engine/temporary has
 // no imports of its own either — which is the whole reason it is a new leaf
@@ -24,6 +27,7 @@ import {
   isEliminated, isSeatId, asSeat, zoneKey, labelFor
 } from '../engine/seats';
 import { activeForPriority } from '../engine/priorityCore';
+import { triggerNextMainMana } from '../engine/delayedMana';
 
 /**
  * Generates a unique instance ID for a card.
@@ -239,6 +243,7 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   state.playerProtection = {};
 
   state.stack = [];
+  state.monarch = null;
   state.currentPhase = 'untap'; // See engine/phases.js — STEPS is the whole turn
   state.activePlayer = turnOrder[0];
   // 0.4.0 W2: who may act right now, and how many players have passed in
@@ -254,6 +259,7 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   // "every spell" would make Esper Sentinel strictly stronger than printed.
   state.spellsCastThisTurn = Object.fromEntries(order.map(s => [s, { all: 0, noncreature: 0 }]));
   state.lifeLostThisTurn = Object.fromEntries(order.map(s => [s, 0]));
+  state.lifeGainedThisTurn = Object.fromEntries(order.map(s => [s, 0]));
   // 0.7.19 — DAMAGE dealt to each player this turn, the narrower sibling of
   // the tracker above (Spinerock Knoll). Seeded here so a fresh match has the
   // field and JSON round-trips it (matchPersistence).
@@ -520,6 +526,9 @@ export const progressPhase = (state) => {
     // 0.3.2 T3: "gain control … until end of turn" ends here. The permanent
     // goes back to its owner's battlefield, tapped state and all — Act of
     // Treason famously hands back a creature that just attacked.
+    const beforeControlLog=(updatedState.logHistory||[]).length;
+    updatedState = settleLinkedControl(updatedState,{endOfTurn:true});
+    newLogs.push(...(updatedState.logHistory||[]).slice(beforeControlLog));
     const control = revertControlWhere(updatedState, (card) => card.controlUntilEndOfTurn === true);
     if (control.changed) {
       updatedState = control.state;
@@ -592,10 +601,12 @@ export const progressPhase = (state) => {
     // condition Spectacle and Theater of Horrors read. Cleared with the turn,
     // like the two counters above it.
     updatedState.lifeLostThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
+    updatedState.lifeGainedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     // 0.7.19 — cleared beside it, and for the same reason: "this turn" is the
     // whole restriction, and a tracker that leaks would open Spinerock Knoll on
     // a turn nobody was hit.
     updatedState.damageToPlayersThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
+    updatedState.combatPlayerDamageThisTurn=[];
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;
@@ -633,7 +644,7 @@ export const progressPhase = (state) => {
   // their OPPONENT's turn never expired: the wrap cleans both battlefields,
   // then this block restored the incoming active player's from the pre-cleanup
   // copy. Found by 0.3.2 T3, whose control reversion was being reverted.
-  if (nextPhaseName === 'beginCombat') {
+  if (nextPhaseName === 'beginCombat' || nextPhaseName === 'main2') {
     // 0.7.20 ZC — a proposal that never became a declaration dies with the
     // combat it was made for, and the declaration flag resets so the NEXT
     // declare attackers step owes its turn-based action again (CR 508.1).
@@ -643,13 +654,15 @@ export const progressPhase = (state) => {
     // carries them: a two-seat card, which never does, keeps exactly the key
     // set this reset always gave it.
     const withoutDefender = (card) => {
-      if (!('attackingPlayer' in card) && !('proposedDefender' in card)) return card;
+      if (!('attackingPlayer' in card) && !('proposedDefender' in card) && !('attackingWalkerId' in card) && !('cantAttackSeats' in card)) return card;
       // eslint-disable-next-line no-unused-vars
-      const { attackingPlayer, proposedDefender, ...rest } = card;
+      const { attackingPlayer, proposedDefender, attackingWalkerId, cantAttackSeats, ...rest } = card;
       return rest;
     };
     seats.forEach(seat => {
       const key = zoneKey(seat, 'Battlefield');
+      if (nextPhaseName === 'main2' && !(updatedState[key] || []).some(c =>
+        c.attacking || c.blocking || c.blockedBy?.length || c.attackingPlayer || c.attackingWalkerId || c.proposedAttack || c.proposedDefender || c.proposedWalkerId || c.cantAttackSeats?.length)) return;
       updatedState[key] = (updatedState[key] || []).map(card => ({
         ...withoutDefender(card),
         attacking: false,
@@ -659,6 +672,11 @@ export const progressPhase = (state) => {
         blockedBy: []
       }));
     });
+  }
+  if (nextPhaseName === 'beginCombat') {
+    updatedState.combatDamageComplete = false;
+    updatedState.blockTriggersFired = false;
+    updatedState.pendingCombatDamage = null;
     updatedState.attackersDeclared = false;
     // 0.8.0 S2 — the defending AI seat's blocks are asked for once per combat.
     updatedState.blocksDeclared = false;
@@ -690,6 +708,7 @@ export const progressPhase = (state) => {
     }
     // Untap active player's permanents
     const fieldKey = zoneKey(nextActivePlayer, 'Battlefield');
+    const beforeUntap={...updatedState};
     const untapStatics = computeStatics(updatedState);
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => {
       const common = {
@@ -723,6 +742,9 @@ export const progressPhase = (state) => {
         card.tapped && untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)
           ? { ...card, tapped: false } : card);
     });
+
+    const untapTriggers=collectUntapTriggers(beforeUntap,updatedState,c=>!hasLostAllAbilities(computeStatics(updatedState),c));
+    if (untapTriggers.length) updatedState.pendingUntapTriggers=[...(updatedState.pendingUntapTriggers||[]),...untapTriggers];
 
     // Reset active player's mana pool
     const manaKey = zoneKey(nextActivePlayer, 'ManaPool');
@@ -778,20 +800,21 @@ export const progressPhase = (state) => {
   // Per-source pre-float tags die with the emptied pools. Every seat's (2A);
   // a field with no tag keeps its identity.
   seats.forEach(seat => {
-    updatedState[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
+    updatedState[zoneKey(seat,'ManaPool')]=emptyManaAtBoundary(updatedState[zoneKey(seat,'ManaPool')],
+      turnOrdinal({...updatedState,turnNumber:nextTurnNumber,activePlayer:nextActivePlayer}));
     const key = zoneKey(seat, 'Battlefield');
     updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
       c.floatingFrom ? { ...c, floatingFrom: undefined } : c);
   });
 
-  return openPriority({
+  return triggerNextMainMana(openPriority({
     ...updatedState,
     currentPhase: nextPhaseName,
     activePlayer: nextActivePlayer,
     turnNumber: nextTurnNumber,
     hasPlayedLandThisTurn: nextHasPlayedLandThisTurn,
     logHistory: newLogs
-  });
+  }), generateInstanceId);
 };
 
 // The zone names `moveCardBetweenZones` accepts, as per-seat key suffixes.

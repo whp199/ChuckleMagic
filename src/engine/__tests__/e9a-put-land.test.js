@@ -47,7 +47,7 @@ const colossusItem = (controller) => {
     controller, targetCardId: null, countered: false, isTrigger: true,
     triggerContext: {
       eventType: 'etb', subjectName: original.name, payload: null,
-      subject: { name: original.name, typeLine: original.typeLine, power: 0, toughness: 0, rulesText: COLOSSUS_TEXT, manaCost: '', cmc: 7, color: '' }
+      subject: { instanceId: original.instanceId, name: original.name, typeLine: original.typeLine, power: 0, toughness: 0, rulesText: COLOSSUS_TEXT, manaCost: '', cmc: 7, color: '' }
     }
   };
 };

@@ -16,6 +16,7 @@
 import { describe, it, expect } from 'vitest';
 import { resolveScriptedItem } from '../resolution';
 import { applyMutations } from '../mutations';
+import { compileAbilities } from '../abilities';
 
 const SIEGE_TEXT = 'When this enchantment enters, choose Khans or Dragons.\n• Khans — At the beginning of your upkeep, exile the top card of your library. Until end of turn, you may play that card.\n• Dragons — Whenever a creature you control leaves the battlefield, this enchantment deals 1 damage to any target.';
 const PRIEST_TEXT = 'Blood Chalice — Whenever another creature you control dies, this creature deals 1 damage to any target.';
@@ -141,8 +142,12 @@ describe('J3 — flat "any target" damage on an ACTIVATED ability', () => {
 describe('J3b — an X the closed count vocabulary can evaluate', () => {
   const valkasItem = (controller = 'player') => {
     const it = triggerItem('Scourge of Valkas', 'Creature — Dragon', VALKAS_TEXT, 'etb', controller);
+    it.card.ability=compileAbilities(it.card.originalCard).find(a=>a.kind==='triggered');
+    it.targetCardId='ai';
+    it.zoneTargetAnnounced=true;
+    it.triggerContext.subjectController=controller;
     it.triggerContext.subject = {
-      name: 'Baby Dragon', typeLine: 'Creature — Dragon', power: 2, toughness: 2,
+      instanceId:'j3_baby',name: 'Baby Dragon', typeLine: 'Creature — Dragon', power: 2, toughness: 2,
       rulesText: '', manaCost: '{2}{R}', cmc: 3, color: 'R'
     };
     return it;
@@ -160,13 +165,8 @@ describe('J3b — an X the closed count vocabulary can evaluate', () => {
     const item = valkasItem();
     const res = resolveScriptedItem(
       baseState({ playerBattlefield: dragons, aiBattlefield: [bear], stack: [item] }), item, {});
-    expect(labelsOf(res)).toEqual([
-      'Deal 2 to the AI',
-      'Deal 2 to "Plain Bear"',
-      'Deal 2 to "Scourge of Valkas"',
-      'Deal 2 to "Baby Dragon"',
-      'Deal 2 to yourself'
-    ]);
+    expect(res.state.aiLife).toBe(38);
+    expect(res.requests).toBeFalsy();
   });
 
   it('the count is the CONTROLLER\'s Dragons, not the whole board', () => {
@@ -178,7 +178,7 @@ describe('J3b — an X the closed count vocabulary can evaluate', () => {
     const item = valkasItem();
     const res = resolveScriptedItem(
       baseState({ playerBattlefield: mine, aiBattlefield: theirs, stack: [item] }), item, {});
-    expect(labelsOf(res)[0]).toBe('Deal 1 to the AI');
+    expect(res.state.aiLife).toBe(39);
   });
 
   it('X of zero deals nothing rather than offering a choice', () => {

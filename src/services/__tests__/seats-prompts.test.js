@@ -52,7 +52,9 @@ beforeEach(() => {
   getAiConfig.mockImplementation(() => ({ provider: 'openrouter', apiKey: 'k', model: 'test-model' }));
 });
 
-describe('3C — the two-seat prompts are byte-identical to the pre-step capture', () => {
+// Mana Drain follow-up: the enactor snapshots now include the live stack.
+// The other builders retain the original seat-series baseline.
+describe('3C — two-seat prompt regression snapshots', () => {
   it('the actor prompt in the AI\'s own main phase', async () => {
     await expect(compileGameStatePrompt(twoSeatState(), 'jace')).toMatchFileSnapshot(SNAP('actor-ai-active'));
   });

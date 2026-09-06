@@ -1,12 +1,23 @@
+import { playableExiledLands } from '../engine/abilities';
+import { zoneTargetLegal } from '../engine/zoneTargets';
+import { canCastAtInstantSpeed } from '../engine/castingTiming';
 // Validation layer between LLM output and game state. The model can hallucinate
 // illegal moves; everything here re-checks them against the real rules before
 // the Tabletop appliers touch state.
 
-import { canDeclareAttacker, getManaProduction, hasKeyword, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment } from './rules';
+import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canActivateSorcerySpeed } from './rules';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
-import { activatableAbilities, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs } from '../engine/abilities';
+import { attackOptionsFor } from '../engine/attackers';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
+import { fixedTargetSelection } from '../engine/fixedTargets';
+import {groupedTargetSelection} from '../engine/groupedTargets';
+import { bestowCard } from '../engine/bestow';
+import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
+import { compiledSpellTargetSpec } from '../engine/abilities';
+import { legalPlayerTargets } from '../engine/playerProtection';
+import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { validateCosts } from '../engine/abilityCosts';
 import { isMainPhase, normalizeStep, labelOf, canDeclareAttackersIn } from '../engine/phases';
@@ -14,7 +25,7 @@ import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
 import { pickZonesFor, zoneAllowsAction } from '../engine/cardPick';
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
 import {
-  zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
+  seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
 import { chooseOpponent } from '../engine/threat';
 
@@ -151,10 +162,12 @@ const resolveAttackTarget = (state, attacker, target) => {
  * what it can prove illegal.
  */
 const castTimingProblem = (state, card) => {
+  if (state?.pendingResolutionChoice) return 'finish the current resolution choice first.';
+  if (state?.mulliganPhase) return 'finish opening-hand decisions before casting spells.';
+  if (state?.pendingResolutionCast) return resolutionCastAllowed(state, card, 'ai')
+    ? null : 'finish the resolving spell or ability before casting another card.';
   if (!state?.currentPhase) return null;
-  const isInstantSpeed = (card?.typeLine || '').toLowerCase().includes('instant') ||
-    hasKeyword(card, 'flash');
-  if (isInstantSpeed) return null;
+  if (canCastAtInstantSpeed(card, state, 'ai')) return null;
 
   if ((state.stack || []).length > 0) {
     return 'a sorcery-speed spell cannot be cast with something on the stack.';
@@ -202,6 +215,7 @@ const findOnBattlefield = (state, cardId) => {
  * solveManaPayment, so it isn't duplicated here.
  */
 export const validateAiAction = (state, action) => {
+  if(state.pendingZoneTarget||state.pendingManaAllocation)return {ok:false,action,reason:'Finish announcing trigger targets before priority.'};
   if (!action || typeof action !== 'object' || !action.type) {
     return { ok: false, reason: 'Malformed action.', action };
   }
@@ -213,7 +227,7 @@ export const validateAiAction = (state, action) => {
     case 'TAP_CARD': {
       const found = findOnBattlefield(state, action.cardId);
       if (!found || found.side !== 'ai') {
-        return { ok: false, reason: `TAP_CARD: card ${action.cardId} is not on the AI battlefield.`, action };
+        return { ok: false, reason: `TAP_CARD: card ${action.cardId} is not on the AI battlefield or in its graveyard.`, action };
       }
       if (found.card.tapped) {
         return { ok: false, reason: `TAP_CARD: "${found.card.name}" is already tapped.`, action };
@@ -257,13 +271,33 @@ export const validateAiAction = (state, action) => {
         ? [
           ...(state.aiExile || []),
           ...opponentsOf(state, 'ai').flatMap(seat => state[zoneKey(seat, 'Exile')] || []),
-          ...(state.aiGraveyard || [])
-        ].find(c => c.instanceId === action.cardId && c.castPermission?.by === 'ai')
+          ...seatsOf(state).flatMap(side=>state[zoneKey(side,'Graveyard')]||[])
+        ].find(c => c.instanceId === action.cardId && (resolutionCastAllowed(state,c,'ai') || castableFromExile(c, state, 'ai') ||
+          ((state.aiGraveyard || []).includes(c) && graveyardCastOption(c))))
         : null;
       if (!fromHand && !isCommander && !fromExile) {
         return { ok: false, reason: `CAST_SPELL: card ${action.cardId} is not in the AI's hand, castable command zone, or exiled with a cast permission.`, action };
       }
-      const card = fromHand || fromExile || state.aiCommandZone?.commander;
+      let card = fromHand || fromExile || state.aiCommandZone?.commander;
+      if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
+      const zoneSpec=compiledSpellTargetSpec(card);
+      if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal graveyard target.'};
+      if (!fixedTargetSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};
+      if (action.bestow) {
+        if (!bestowCostOf(card) || (fromExile && card.castPermission?.free)) {
+          return { ok: false, reason: 'CAST_SPELL: bestow needs its own alternative cost and a legal casting permission.', action };
+        }
+        card = bestowCard(card);
+      }
+      if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(state).includes(action.targetCardId)) {
+        return { ok: false, reason: `CAST_SPELL: "${card.name}" requires a legal player target.`, action };
+      }
+      if (!castDiscardSelection(card, state, 'ai', action.discardIds).ok) {
+        return { ok: false, reason: `CAST_SPELL: "${card.name}" requires eligible cards to discard as an additional cost.`, action };
+      }
+      if (!castExileSelection(card, state, 'ai', action.exileIds).ok) {
+        return { ok: false, reason: `CAST_SPELL: "${card.name}" requires other graveyard cards to exile as an additional cost.`, action };
+      }
       const timing = castTimingProblem(state, card);
       if (timing) {
         return { ok: false, reason: `CAST_SPELL: ${timing}`, action };
@@ -291,14 +325,14 @@ export const validateAiAction = (state, action) => {
         if (ids.length !== targeted.length) {
           return { ok: false, reason: `CAST_SPELL: ${targeted.length} chosen mode(s) of "${card.name}" need a target, got ${ids.length} targetCardIds.`, action };
         }
-        // CR 601.2c: the same permanent can't be the target of two modes.
-        if (new Set(ids).size !== ids.length) {
-          return { ok: false, reason: `CAST_SPELL: the same permanent can't be the target of two modes of "${card.name}".`, action };
-        }
         for (let k = 0; k < targeted.length; k++) {
           const spec = specs[targeted[k]];
+          if (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter)) {
+            if (!zoneTargetLegal(state, spec, 'ai', ids[k])) return {ok:false,action,reason:`CAST_SPELL requires a legal ${spec.zone} target for the selected mode.`};
+            continue;
+          }
           const found = findOnBattlefield(state, ids[k]);
-          if (!found || !spec.legal(found.card)) {
+          if (!found || !spec.legal(found.card, computeStatics(state), state)) {
             return { ok: false, reason: `CAST_SPELL: ${ids[k]} is not a legal target for mode "${modal.modes[targeted[k]].text}".`, action };
           }
           if (!canTarget(card, 'ai', found.card, found.side, computeStatics(state))) {
@@ -324,7 +358,7 @@ export const validateAiAction = (state, action) => {
         if (!host) {
           return { ok: false, reason: `CAST_SPELL: "${card.name}" is an Aura and needs a targetCardId to enchant.`, action };
         }
-        if (!canEnchant(card, host.card)) {
+        if (!canEnchant(card, host.card, computeStatics(state))) {
           return { ok: false, reason: `CAST_SPELL: "${host.card.name}" is not a legal host for "${card.name}".`, action };
         }
         if (!canTarget(card, 'ai', host.card, host.side, computeStatics(state))) {
@@ -338,7 +372,9 @@ export const validateAiAction = (state, action) => {
       // 0.7.22 ZM — a land in the AI's graveyard is playable only while a
       // permanent grants it; re-derived from the board, never from the action.
       const libraryTop = (state.aiLibrary || [])[0];
-      const land = (state.aiHand || []).find(c => c.instanceId === action.cardId) ||
+      const fromExile = playableExiledLands(state,'ai').find(c=>c.instanceId===action.cardId);
+      if (fromExile && !canActivateSorcerySpeed(state,'ai').ok) return {ok:false,action,reason:canActivateSorcerySpeed(state,'ai').reason};
+      const land = fromExile || (state.aiHand || []).find(c => c.instanceId === action.cardId) ||
         (canPlayLandsFromGraveyard(state.aiBattlefield)
           ? (state.aiGraveyard || []).find(c => c.instanceId === action.cardId && /\bland\b/i.test(String(c.typeLine || '')))
           : null) ||
@@ -346,7 +382,7 @@ export const validateAiAction = (state, action) => {
         (canPlayLandsFromTop(state.aiBattlefield) && libraryTop?.instanceId === action.cardId &&
           /\bland\b/i.test(String(libraryTop.typeLine || '')) ? libraryTop : null);
       if (!land) {
-        return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand (or playable from its graveyard or the top of its library).`, action };
+        return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand (or playable from exile, its graveyard, or the top of its library).`, action };
       }
       if (!(land.typeLine || '').toLowerCase().includes('land')) {
         return { ok: false, reason: `PLAY_LAND: "${land.name}" is not a land.`, action };
@@ -358,7 +394,7 @@ export const validateAiAction = (state, action) => {
     case 'DECLARE_ATTACK': {
       const found = findOnBattlefield(state, action.cardId);
       if (!found || found.side !== 'ai') {
-        return { ok: false, reason: `DECLARE_ATTACK: card ${action.cardId} is not on the AI battlefield.`, action };
+        return { ok: false, reason: `DECLARE_ATTACK: card ${action.cardId} is not on the AI battlefield or in its graveyard.`, action };
       }
       // 0.7.15 ZK / CR 508.1 — the AI half of the same rule. The model is asked
       // for actions in main1 and main2 as well as combat, and nothing here
@@ -384,6 +420,10 @@ export const validateAiAction = (state, action) => {
       // bad id degrades into a legal attack rather than a rejected action;
       // only an explicit seat id that is not a live opponent is refused.
       const aim = resolveAttackTarget(state, found.card, action.target);
+      if (!aim.reason && !attackOptionsFor(state, 'ai', found.card).some(o =>
+        o.defender === aim.defender && o.walkerId === (aim.walkerId || null))) {
+        return { ok: false, reason: `DECLARE_ATTACK: "${found.card.name}" must attack a destination satisfying its restrictions and goad requirements.`, action };
+      }
       if (aim.reason) {
         return { ok: false, reason: `DECLARE_ATTACK: ${aim.reason}`, action };
       }
@@ -393,7 +433,7 @@ export const validateAiAction = (state, action) => {
       // costs mana, and an AI that ignores it is cheating. Per DEFENDER
       // (§0.4 R9): Propaganda taxes creatures attacking ITS controller.
       {
-        const tax = attackTaxFor(state, aim.defender);
+        const tax = aim.walkerId ? 0 : attackTaxFor(state, aim.defender);
         if (tax > 0) {
           const sources = (state.aiBattlefield || []).filter(c => c.instanceId !== action.cardId);
           const pay = solveManaPayment(parseManaCost(`{${tax}}`), state.aiManaPool, sources, 0,
@@ -455,23 +495,24 @@ export const validateAiAction = (state, action) => {
     }
 
     case 'ACTIVATE_ABILITY': {
-      const found = findOnBattlefield(state, action.cardId);
+      if(action.xValue!=null && (!Number.isSafeInteger(action.xValue)||action.xValue<0))return {ok:false,action,reason:'ACTIVATE_ABILITY: X must be a nonnegative integer.'};
+      const found = activationSource(state, 'ai', action.cardId);
       if (!found || found.side !== 'ai') {
-        return { ok: false, reason: `ACTIVATE_ABILITY: card ${action.cardId} is not on the AI battlefield.`, action };
+        return { ok: false, reason: `ACTIVATE_ABILITY: card ${action.cardId} is not on the AI battlefield or in its graveyard.`, action };
       }
 
       // 0.7.21 ZH — a permanent under a transform Aura has no abilities left.
-      if (hasLostAllAbilities(computeStatics(state), found.card)) {
+      if (found.zone === 'battlefield' && hasLostAllAbilities(computeStatics(state), found.card)) {
         return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}" has lost all its abilities.`, action };
       }
       // 0.8.1 — "its activated abilities can't be activated this turn".
-      if (found.card.activationLocked) {
+      if (found.zone === 'battlefield' && found.card.activationLocked) {
         return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s activated abilities can't be activated this turn.`, action };
       }
       // The anti-cheat property: the ability is re-derived from the card's own
       // oracle text. The model picks an id from that list — it can never
       // describe an ability, a cost, or an effect of its own invention.
-      const abilities = activatableAbilities(found.card);
+      const abilities = manuallyActivatedAbilities(found.card, found.zone);
       if (abilities.length === 0) {
         return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}" has no activatable ability.`, action };
       }
@@ -479,7 +520,7 @@ export const validateAiAction = (state, action) => {
       if (!ability) {
         // Unambiguous cards are forgiving; ambiguous ones are not, because
         // guessing would let a bad id pick the wrong ability.
-        if (abilities.length === 1) {
+        if (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId)) {
           ability = abilities[0];
         } else {
           return {
@@ -500,6 +541,10 @@ export const validateAiAction = (state, action) => {
 
       // Mana affordability is enforced in the applier via solveManaPayment,
       // mirroring CAST_SPELL; everything else is checked here.
+      if (ability.timing === 'sorcery') {
+        const timing = canActivateSorcerySpeed(state, 'ai');
+        if (!timing.ok) return { ok: false, reason: `ACTIVATE_ABILITY: ${timing.reason}`, action };
+      }
       const check = validateCosts(ability, found.card, state, 'ai', { manaSolvable: true });
       if (!check.ok) {
         return { ok: false, reason: `ACTIVATE_ABILITY: ${check.reason}`, action };
@@ -524,12 +569,12 @@ export const validateAiAction = (state, action) => {
         if (ids.length !== seqSpecs.length) {
           return {
             ok: false,
-            reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${want} — pass targetCardIds with ${seqSpecs.length} battlefield instance ids in that order.`,
+            reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${want} — pass targetCardIds with ${seqSpecs.length} ${seqSpecs.every(s=>s.zone==='players')?'player seat ids':'battlefield instance ids'} in that order.`,
             action
           };
         }
         if (new Set(ids).size !== ids.length) {
-          return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s targets must be different permanents.`, action };
+          return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s targets must be different ${seqSpecs.every(s=>s.zone==='players')?'players':'permanents'}.`, action };
         }
         const seqStatics = computeStatics(state);
         for (let i = 0; i < ids.length; i += 1) {
@@ -546,6 +591,9 @@ export const validateAiAction = (state, action) => {
       }
 
       const abilitySpec = triggerTargetSpec(ability);
+      if (abilitySpec?.min===0 && !action.targetCardId) return {ok:true,action:{...action,abilityId:ability.id}};
+      if (['graveyard','players','damageTargets'].includes(abilitySpec?.zone)) return zoneTargetLegal(state,{...abilitySpec,sourceCard:found.card},'ai',action.targetCardId)
+        ? {ok:true,action:{...action,abilityId:ability.id}} : {ok:false,action,reason:'Choose a legal target in the required zone.'};
       if (abilitySpec) {
         const tid = action.targetCardId || null;
         const hit = tid ? findOnBattlefield(state, tid) : null;
@@ -833,6 +881,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      Vehicle was crewed is a fact about a COST that was
       //                      paid, which no resolution snapshot records
       //   PUT_FROM_HAND      needs card-specific state the model cannot see
+      //   SCHEDULE_UPKEEP_DRAW delayed timing and trigger ownership are engine-owned
       //   COUNTER_STACK_ITEM documented scripted-only
       //   BOUNCE_ALL         a board-wide bounce with no filter the validator
       //                      could bound; DESTROY_ALL's filter has no twin here
@@ -909,6 +958,12 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      is permission the RULES grant; a model minting
       //                      one for itself would be the cheapest cheat on the
       //                      list, and the compiled rung serves every printing.
+      //   GOAD               only compiled goad effects may impose the status;
+      //                      the engine derives its controller and duration.
+      //   BECOME_MONARCH     the designation changes through printed effects
+      //                      and its inherent triggers, never actor narration.
+      //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
+      //                     controller, mana permission, and expiry window.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine
       //                      is the one source of randomness, engine/dice the one
       //                      place replacements are applied). This verb only
@@ -982,8 +1037,10 @@ export const validateEnactorMutations = (state, mutations) => {
           type: 'ANIMATE_PERMANENT', cardIds: ids,
           power: Math.min(20, p), toughness: Math.min(20, t),
           flags: grantableFlags(mut.flags),
-          // Subtypes are cosmetic on the type line and cannot grant anything,
-          // so they need no whitelist — only a length bound and a shape.
+          ...(Array.isArray(mut.colors) ? {colors:[...new Set(mut.colors.filter(c=>['W','U','B','R','G'].includes(c)))]} : {}),
+          ...(Array.isArray(mut.cardTypes) ? {cardTypes:mut.cardTypes.filter(t=>t==='Artifact')} : {}),
+          // Subtypes affect tribal interactions; retain the existing bounded
+          // vocabulary check while placing them after the type-line separator.
           subtypes: (Array.isArray(mut.subtypes) ? mut.subtypes : [])
             .filter(s => typeof s === 'string' && /^[A-Za-z' -]{2,20}$/.test(s)).slice(0, 3)
         });
@@ -1382,3 +1439,11 @@ export const unappliedClauseNotes = (card, accepted) => {
     .filter(c => c.clause.test(c.outsideActivations ? bare : text) && !c.satisfied(muts))
     .map(c => `[Not applied] "${card?.name || 'This card'}": ${c.note} — this engine cannot fully resolve that part yet.`);
 };
+
+// RETURN_ALL_GRAVEYARD is emitted only by the printed mass-return effect; it coordinates simultaneous entries and clone choices.
+// SACRIFICE_ALL is emitted by the ordered sacrifice/roll effect after every seat has chosen; it applies one simultaneous sacrifice batch.
+// REMOVE_KEYWORDS_TEMP is emitted only by parsed keyword removal; arbitrary ability removal is not an enactor action.
+
+// ADD_REGENERATION_SHIELD comes only from a parsed regeneration ability and replaces destruction through the shared rules.
+// DISCARD_HANDS is built from the collected APNAP choices of a scripted hand-redraw ability; the enactor cannot choose those answers.
+// REVEAL_CREATURE_TYPES requires the scripted choice or the dead creature's recorded types; the enactor cannot supply either.

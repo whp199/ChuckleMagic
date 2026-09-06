@@ -249,7 +249,8 @@ describe('1E — the may-gate judges the payoff against the CONTROLLER\'s own si
     const state = fourSeatState({ stack: [spellBelow('ai')] });
     const res = resolve(state, mysticFor('ai2'));
     expect(log(res)).toMatch(/\[May\] "Frilled Mystic": AI2 takes it — you may counter target spell\./);
-    expect(res.state.stack.find(i => i.instanceId === 'ai_below').countered).toBe(true);
+    expect(res.state.stack.find(i => i.instanceId === 'ai_below')).toBeUndefined();
+    expect(res.state.aiGraveyard).toHaveLength(1);
   });
 
   it('the picker payoff reads ai2\'s graveyard: a creature there is returned, and the MOVE_CARD names ai2', () => {
@@ -375,9 +376,11 @@ describe('1E — Etali exiles the top card of EVERY live library', () => {
     const state = fourSeatState();
     for (const seat of SEATS) state[`${seat}Library`] = filler(seat, 2);
     const res = resolve(state, etaliFor('ai2'));
-    expect(log(res)).toMatch(/each player exiles the top card of their library; AI2 may cast them free this turn/);
+    expect(res.state.pendingResolutionCast).toBeNull();
+    expect(res.state.stack).toHaveLength(4);
+    expect(res.state.stack.every(i => i.controller === 'ai2')).toBe(true);
     expect(exilesOf().map(m => m.from)).toEqual(['player', 'ai', 'ai2', 'ai3']);
-    expect(exilesOf().every(m => m.amount === 1 && m.castPermission.by === 'ai2' && m.castPermission.free === true)).toBe(true);
+    expect(exilesOf().every(m => m.amount === 1)).toBe(true);
   });
 
   it('an eliminated seat has no library to exile from (CR 800.4a)', () => {
@@ -391,8 +394,9 @@ describe('1E — Etali exiles the top card of EVERY live library', () => {
     const state = twoSeatState({ playerLibrary: filler('player', 1), aiLibrary: filler('ai', 1) });
     const res = resolve(state, etaliFor('ai'));
     expect(exilesOf().map(m => m.from)).toEqual(['player', 'ai']);
-    expect(res.state.playerExile).toHaveLength(1);
-    expect(res.state.aiExile).toHaveLength(1);
+    expect(res.state.playerExile).toHaveLength(0);
+    expect(res.state.aiExile).toHaveLength(0);
+    expect(res.state.stack).toHaveLength(2);
   });
 });
 
@@ -540,7 +544,7 @@ describe('1E — two-seat regression: the pay-gate and the may-gate for `ai` dee
       state: twoSeatState({
         aiGraveyard: [hand[2], hand[1], td],
         aiHand: [hand[0], lib[0], lib[1], lib[2]],
-        aiLibrary: [], aiLife: 42, stack: [],
+        aiLibrary: [], aiLife: 42, stack: [], lifeGainedThisTurn: { ai: 2 },
         logHistory: [
           '[Pay-gate] "Thrilling Discovery": AI pays (discard 2 card(s)).',
           'AI life total changes by +2 (New: 42 HP).',
@@ -599,10 +603,10 @@ describe('1E — two-seat regression: the pay-gate and the may-gate for `ai` dee
     expect(taken).toEqual({
       handled: true,
       state: twoSeatState({
-        aiBattlefield: [mystic], stack: [{ ...yours, countered: true }],
+        aiBattlefield: [mystic], stack: [], playerGraveyard: [yours.card],
         logHistory: [
           '[May] "Frilled Mystic": AI takes it — you may counter target spell.',
-          '"Overrun" is countered! It will not resolve.',
+          '"Overrun" is countered and leaves the stack for its owner’s graveyard.',
           '[Ability/Trigger] "Frilled Mystic Trigger" resolves and is removed from the Stack.'
         ]
       })
@@ -701,9 +705,9 @@ describe.skipIf(!APPLIER_ROUTES_SEATS)('1E ⨯ 1A — the batches applied throug
     const etali = card('Etali, Primal Storm', 'Legendary Creature — Elder Dinosaur', ETALI, { owner: 'ai2', instanceId: 'ai2_etali', power: 6, toughness: 6, cmc: 6 });
     const res = resolve(state, trigger(etali, 'ai2', 'attack'));
     for (const seat of SEATS) {
-      expect(res.state[`${seat}Exile`]).toHaveLength(1);
+      expect(res.state[`${seat}Exile`]).toHaveLength(0);
       expect(res.state[`${seat}Library`]).toHaveLength(1);
-      expect(res.state[`${seat}Exile`][0].castPermission.by).toBe('ai2');
+      expect(res.state.stack.some(i => i.card.owner === seat && i.controller === 'ai2')).toBe(true);
     }
   });
 });

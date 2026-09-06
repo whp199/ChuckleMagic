@@ -175,13 +175,13 @@ describe('Y1 review — residue does not outlive the turn ANYWHERE', () => {
   // characteristics; "return a creature card from your graveyard" was
   // offering the rock. Crew's type line had leaked this way since 0.7.0.
   // The sweep now walks every zone through the same shared teardown.
-  it('an animated permanent that DIED is printed-again by end of turn', () => {
+  it('an animated permanent that DIED immediately has its printed characteristics', () => {
     const rock = onField('sol ring', 'rock');
     let s = applyMutations(state({ playerBattlefield: [rock] }),
       [{ type: 'ANIMATE_PERMANENT', cardIds: ['rock'], power: 4, toughness: 4 }], 'player', {});
     s = applyMutations(s, [{ type: 'MOVE_CARD', cardId: 'rock', to: 'graveyard' }], 'player', {});
     const dead = s.playerGraveyard.find(c => c.instanceId === 'rock');
-    expect(dead.typeLine.toLowerCase()).toContain('creature');   // the leak, mid-turn
+    expect(dead.typeLine).toBe(rock.typeLine);
     const swept = progressPhase({ ...s, currentPhase: 'end', turnNumber: 3 });
     const rested = swept.playerGraveyard.find(c => c.instanceId === 'rock');
     expect(rested.typeLine).toBe(rock.typeLine);

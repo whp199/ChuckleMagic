@@ -1,3 +1,4 @@
+import { zoneTargetCandidates } from './zoneTargets';
 // 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
 // order (Oko, Thief of Crowns' −5: "target artifact or creature you control"
 // and then "target creature an opponent controls with power 3 or less"), and
@@ -51,6 +52,7 @@ const isToken = (c) => !!c?.isToken || /^token\b/i.test(String(c?.typeLine || ''
  */
 export const sequencedTargetLegal = (state, spec, id, source, controller, staticsMap = null) => {
   if (!spec || !id) return false;
+  if(spec.zone==='players')return zoneTargetCandidates(state,spec,controller).some(c=>c.instanceId===id);
   const found = findPermanent(state, id);
   if (!found) return false;
   const statics = staticsMap || computeStatics(state);
@@ -67,6 +69,7 @@ export const sequencedTargetLegal = (state, spec, id, source, controller, static
  */
 export const legalSequencedTargets = (state, spec, source, controller, staticsMap = null) => {
   if (!spec) return [];
+  if(spec.zone==='players')return zoneTargetCandidates(state,spec,controller).map(card=>({card,seat:card.instanceId}));
   const statics = staticsMap || computeStatics(state);
   const out = [];
   const walk = spec.ownSideOnly ? [controller]
@@ -134,6 +137,12 @@ export const aiVanillaTarget = (state, seat, spec, source, staticsMap = null) =>
 export const aiSequencedTargets = (state, seat, ability, source, staticsMap = null) => {
   const specs = sequencedTargetSpecs(ability);
   if (!specs || specs.length !== 2) return null;
+  if(specs.every(s=>s.zone==='players')){
+    const eligible=zoneTargetCandidates(state,specs[0],seat).map(c=>c.instanceId);
+    const first=eligible.includes(seat)?seat:eligible[0];
+    const second=eligible.find(id=>id!==first);
+    return first && second && (state[zoneKey(first,'Library')]||[]).length ? [first,second] : null;
+  }
   const statics = staticsMap || computeStatics(state);
   const [giveSpec, takeSpec] = specs;
   const gives = legalSequencedTargets(state, giveSpec, source, seat, statics)
@@ -208,6 +217,18 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
  * holds an Aura with no legal host.
  */
 export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = null) => {
+  const zoneSpec=triggerTargetSpec(ability);
+  if(zoneSpec?.zone==='players') {
+    const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat && (state[c.instanceId+'Library']||[]).length>0)
+      .sort((a,b)=>state[a.instanceId+'Library'].length-state[b.instanceId+'Library'].length)[0];
+    return pick?{targetCardId:pick.instanceId}:null;
+  }
+  if(zoneSpec?.zone==='damageTargets'){
+    const candidates=zoneTargetCandidates(state,{...zoneSpec,sourceCard:source},seat);
+    const pick=candidates.find(c=>c.isPlayerTarget&&c.instanceId!==seat)||candidates.find(c=>c.owner!==seat)||candidates[0];
+    return pick?{targetCardId:pick.instanceId}:null;
+  }
+  if(zoneSpec?.zone==='graveyard'){const pick=zoneTargetCandidates(state,zoneSpec,seat).sort((a,b)=>(b.cmc||0)-(a.cmc||0))[0];return pick?{targetCardId:pick.instanceId}:null;}
   const spec = triggerTargetSpec(ability);
   if (!spec) return {};
   const statics = staticsMap || computeStatics(state);

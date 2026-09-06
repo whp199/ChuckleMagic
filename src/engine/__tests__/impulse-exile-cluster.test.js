@@ -41,7 +41,6 @@ const NGHATHROD = "Horrors you control have menace.\nWhenever a Horror you contr
 
 // The three the design DEFERRED BY NAME, plus three near-misses in the same
 // corpus. Each is a fence, and the fences are the reason the wins are safe.
-const WILD_MAGIC = 'The first spell you cast from exile each turn has cascade. (When you cast your first spell from exile, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)';
 const SHARE_SPOILS = "When this enchantment enters and whenever an opponent loses the game, exile the top card of each player's library.\nDuring each player's turn, that player may play a land or cast a spell from among cards exiled with this enchantment, and they may spend mana as though it were mana of any color to cast that spell. When they do, exile the top card of their library.";
 const PRISONERS = 'Choose one —\n• Break Their Chains — Destroy target artifact.\n• Interrogate Them — Exile the top three cards of target opponent\'s library. Choose one of them. Until the end of your next turn, you may play that card, and you may spend mana as though it were mana of any color to cast it.';
 const NIGHT_MINISTER = "Whenever a player casts a spell they don't own, that player creates a Treasure token.\nWhenever a creature deals combat damage to one of your opponents, its controller looks at the top card of that opponent's library and exiles it face down. They may play that card for as long as it remains exiled. Mana of any type can be spent to cast a spell this way.";
@@ -241,9 +240,9 @@ describe('0.7.19 — the new cluster shapes compile and are decision-served', ()
     expect(kinds(endStep)).toEqual(['exileTopOpponents', 'playExiledUnbounded', 'anyColorRider']);
     expect(soleOpponentImpulse(endStep)).toEqual({ amount: 1, anyColor: true });
     expect(decisionServedTrigger(endStep)).toBe(true);
-    // The card's OTHER trigger stays refused — this milestone claims one clause.
+    // Its entry drain now has a separate stacked effect.
     const drain = abilities.find(a => /nonland permanent an opponent owns/i.test(a.trigger || ''));
-    expect(kinds(drain)).toEqual(['unparsed']);
+    expect(kinds(drain)).toEqual(['subjectOwnerManaLoss']);
   });
 
   it('Fiend of the Shadows — hand exile plus the same unbounded permission', () => {
@@ -252,9 +251,9 @@ describe('0.7.19 — the new cluster shapes compile and are decision-served', ()
     expect(kinds(thief)).toEqual(['exileHandOfDamaged', 'playExiledUnbounded']);
     expect(soleThief(thief)).toEqual({ includeLands: true });
     expect(decisionServedTrigger(thief)).toBe(true);
-    // The regenerate line is out of this cluster's scope and stays honest.
+    // The separate activated ability creates a regeneration shield.
     const regen = abilities.find(a => a.kind === 'activated');
-    expect(kinds(regen)).toEqual(['unparsed']);
+    expect(kinds(regen)).toEqual(['regenerateSelf']);
   });
 
   it('Gonti, Lord of Luxury — four atoms chained across one comma-joined sentence', () => {
@@ -262,7 +261,7 @@ describe('0.7.19 — the new cluster shapes compile and are decision-served', ()
       .find(a => a.kind === 'triggered');
     expect(kinds(etb)).toEqual(['lookTopN', 'takeLooked', 'bottomRest', 'grantExiledCast']);
     expect(soleOpponentLookSteal(etb)).toEqual({
-      amount: 4, filter: { any: true }, free: false, anyColor: true
+      amount: 4, filter: { any: true }, free: false, anyColor: true, anyType: true
     });
     expect(decisionServedTrigger(etb)).toBe(true);
   });
@@ -295,12 +294,6 @@ describe('0.7.19 — REFUSAL FENCES: what this cluster deliberately does NOT cla
     return abilities;
   };
 
-  it('Wild-Magic Sorcerer — cascade does not exist anywhere in this engine', () => {
-    // Three absent mechanisms: a sub-cast flow, a cast-from-exile event to hang
-    // the grant on, and first-each-turn bookkeeping. Deferred by name.
-    stillRefused(card('Wild-Magic Sorcerer', 'Creature — Orc Shaman Sorcerer', WILD_MAGIC, { cmc: 4 }));
-  });
-
   it('Share the Spoils — its exile half must NOT be served alone', () => {
     // "exile the top card of each player's library" is one word away from
     // Etali's sentence, and serving it without the shared, once-per-turn,
@@ -324,9 +317,9 @@ describe('0.7.19 — REFUSAL FENCES: what this cluster deliberately does NOT cla
     expect(abilities.some(a => soleOpponentLookSteal(a))).toBe(false);
   });
 
-  it('Fevered Suspicion — "EACH opponent … until they exile a NONLAND card" is not the dig', () => {
+  it('Fevered Suspicion has its own opponent nonland casting shape, separate from Chaos Warp', () => {
     const c = card('Fevered Suspicion', 'Sorcery', FEVERED, { cmc: 5 });
-    expect(compiledSpellEffects(c)).toEqual([]);
+    expect(compiledSpellEffects(c).flatMap(a => a.effects).map(e => e.kind)).toEqual(['opponentNonlandFreeCast']);
     expect(compileAbilities(c).some(a => soleChaosDig(a))).toBe(false);
   });
 
@@ -362,6 +355,9 @@ describe('0.7.19 — Apex is the FIRST real card to reach the chooseOne channel'
       for (let j = i; j >= 0 && j > i - 200; j--) {
         if (/card\.isTrigger && card\.originalCard/.test(src[j])) return false;
         if (/soleApexShape\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
+        // The type-choice spell rung has behavioral and browser disposal
+        // coverage in precon-type-choice and drive-precon.
+        if (/soleCreatureTypePump\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
         // Wave-4 4B — a rung whose request BUILDER is hoisted to module scope
         // (the villainous walk's `decide`, which the resumer rebuilds from a
         // serialised request and so cannot live inside the rung) has no

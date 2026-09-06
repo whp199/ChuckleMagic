@@ -298,31 +298,31 @@ describe('0.7.19 dice — what must STAY refused', () => {
     expect(ability.effects.map(e => e.kind)).toEqual(['rollDice', 'unparsed']);
   });
 
-  it("Sword of Hours — its d12 trigger has no event and no roll-vs-damage atom", () => {
-    const c = refuses('Sword of Hours', 'Artifact — Equipment', SWORD_OF_HOURS);
+  it("Sword of Hours — its d12 trigger uses the combat damage outcome resolver", () => {
+    const c = card('Sword of Hours', 'Artifact — Equipment', { rulesText: SWORD_OF_HOURS });
     const trigger = compileAbilities(c).find(a => /d12/.test(a.raw || ''));
-    expect(trigger.effects.map(e => e.kind)).toEqual(['rollDice', 'unparsed']);
-    expect(decisionServedTrigger(trigger)).toBe(false);
+    expect(trigger.effects.map(e => e.kind)).toEqual(['rollDice', 'resultDoubleSubjectCounters']);
+    expect(decisionServedTrigger(trigger)).toBe(true);
   });
 
-  it("Bucknard's Everfull Purse — the token half must not light on its own", () => {
+  it("Bucknard's Everfull Purse — the full roll and control pass stays out of the generic emitter", () => {
     const c = refuses("Bucknard's Everfull Purse", 'Artifact', BUCKNARDS_PURSE);
     const ability = compileAbilities(c)[0];
-    // "equal to THE result" is not "that result" / "the other result": the
-    // whole ability stays unread rather than minting Treasures and dropping
-    // the control-pass sentence.
-    expect(ability.effects.every(e => e.kind === 'unparsed')).toBe(true);
+    // Resolution owns the single roll and its control pass. A generic
+    // emitter cannot mint the tokens without also passing the artifact.
+    expect(ability.effects).toHaveLength(1);
+    expect(ability.effects[0].kind).toBe('rollTokensPass');
+    expect(toMutations(ability,{controller:'player',sourceCard:c})).toEqual([]);
   });
 
-  it('Audacious Reshapers — shares the route sentence and not the hunt', () => {
+  it('Audacious Reshapers — the complete reveal and damage sequence uses a resolution branch', () => {
     const c = card('Audacious Reshapers', 'Creature — Human Artificer', { rulesText: AUDACIOUS_RESHAPERS });
     const ability = compileAbilities(c)[0];
-    // The shared sentence is now an ATOM rather than unparsed text — a
-    // reclassification, not a claim. The ability still refuses whole.
+    // The generic emitter cannot reveal, enter, or damage in isolation.
     expect(ability.effects.map(e => e.kind))
-      .toEqual(['unparsed', 'huntedToBattlefieldRestBottom', 'unparsed']);
+      .toEqual(['revealEntrySelfDamage']);
     expect(soleInlineDiceShape(ability)).toBeNull();
-    expect(decisionServedActivated(ability)).toBe(false);
+    expect(decisionServedActivated(ability)).toBe(true);
     expect(toMutations(ability, { controller: 'player', sourceCard: c, state: baseState() })).toEqual([]);
   });
 

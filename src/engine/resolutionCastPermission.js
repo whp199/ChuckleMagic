@@ -1,0 +1,23 @@
+import { seatsOf, zoneKey } from './seats';
+import { spellManaValue } from './delayedMana';
+
+// Casting while an effect resolves has its own timing permission. It never
+// survives that resolution or permits playing a land.
+export const resolutionCastAllowed = (state, card, side) => {
+  const request = state?.pendingResolutionCast;
+  if (!request || request.controller !== side || !request.cardIds.includes(card?.instanceId)) return false;
+  if (!(state.stack || []).some(i => i.instanceId === request.sourceItemId)) return false;
+  if (/\bland\b/i.test(card.typeLine || '')) return false;
+  if (Number.isFinite(request.maxManaValueExclusive) &&
+      spellManaValue({ ...card, xValue: 0 }) >= request.maxManaValueExclusive) return false;
+  return resolutionCastCandidates(state).some(c => c.instanceId === card.instanceId);
+};
+
+export const resolutionCastCandidates = state => {
+  const request = state?.pendingResolutionCast;
+  if (!request) return [];
+  const pool = request.sourceZone === 'Hand'
+    ? state[zoneKey(request.controller, 'Hand')] || []
+    : seatsOf(state).flatMap(side => state[zoneKey(side, request.sourceZone === 'Graveyard' ? 'Graveyard' : 'Exile')] || []);
+  return request.cardIds.map(id => pool.find(c => c.instanceId === id)).filter(Boolean);
+};

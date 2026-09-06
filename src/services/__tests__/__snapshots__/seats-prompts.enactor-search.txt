@@ -21,6 +21,10 @@ CURRENT GAME STATE
 Active Player: AI
 Current Phase: MAIN1
 
+-- THE ACTIVE STACK (bottom to top; these objects have NOT resolved) --
+[Stack ID: stack_1] [Card ID: player_s1] "Cultivate" | Controller: player | Type: Sorcery | Pending
+Use the Card ID for MOVE_CARD. A Stack ID and its Card ID identify the same spell here.
+
 -- LIFE TOTALS --
 AI Life: 40 HP
 Player Life: 31 HP
