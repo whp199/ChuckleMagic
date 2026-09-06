@@ -71,6 +71,7 @@ import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEli
 // (`PENDING_REQUEST_SLOTS`) stays behind its two readers — `hasPendingSlot`
 // and this — and is deliberately not imported here (3A's source pin).
 import { resumeRequest, dropRequestsFor, hasOpenRequest } from '../engine/requests';
+import {commanderReturnChoices,returnAiCommanders} from '../engine/commanderReturn';
 // Four-seat series, step 3A — the scoop and the watcher's line go through
 // elimination.js (2D): today's strings at two seats, the pod's when more.
 // The current standings remain available to a human who was eliminated.
@@ -2694,31 +2695,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // (AI auto-returns; player gets a dialog). Sweep-based because deaths happen
   // in many different reducers.
   useEffect(() => {
-    if (!gameState || gameState.mulliganPhase) return;
-    const isCmd = (c) => c && c.isCommander && !c.zoneChoiceMade;
-
-    // AI: always auto-return
-    const aiDead = (gameState.aiGraveyard || []).find(isCmd) || (gameState.aiExile || []).find(isCmd);
-    if (aiDead) {
-      setGameState(prev => ({
-        ...prev,
-        aiGraveyard: prev.aiGraveyard.filter(c => c.instanceId !== aiDead.instanceId),
-        aiExile: prev.aiExile.filter(c => c.instanceId !== aiDead.instanceId),
-        aiCommandZone: { ...prev.aiCommandZone, inZone: true },
-        logHistory: [...prev.logHistory, `AI returns Commander "${aiDead.name}" to the Command Zone.`]
-      }));
+    const choices=commanderReturnChoices(gameState);
+    if(choices.some(c=>seatIsAi(gameState,c.controller))){
+      setGameState(returnAiCommanders);
       return;
     }
-
-    // Player: open the choice dialog (unless one is already showing)
     if (!commanderChoice) {
-      const inGrave = (gameState.playerGraveyard || []).find(isCmd);
-      const inExile = inGrave ? null : (gameState.playerExile || []).find(isCmd);
-      if (inGrave || inExile) {
-        setCommanderChoice({ card: inGrave || inExile, fromZone: inGrave ? 'graveyard' : 'exile' });
-      }
+      const choice=choices.find(c=>c.controller==='player');
+      if(choice)setCommanderChoice(choice);
     }
-  }, [gameState?.playerGraveyard, gameState?.aiGraveyard, gameState?.playerExile, gameState?.aiExile]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState,commanderChoice]);
 
   // --- Revealed hands (Telepathy-style statics) ---
   // "You play with your hand revealed" on YOUR permanents reveals YOUR hand to
@@ -3158,7 +3144,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // Commander recovery: a commander that died/was exiled can return to the command zone
   const isPlayerCommanderCard = (c) => c && (c.isCommander || (c.instanceId || '').startsWith('player_cmd'));
-  const playerCommanderRecoverable = !playerCommandZone.inZone &&
+  const playerCommanderRecoverable = !hasOpenRequest(gameState) && !playerCommandZone.inZone &&
     (playerGraveyard.some(isPlayerCommanderCard) || playerExile.some(isPlayerCommanderCard));
 
   // Manual token creation through the one shared mutation applier
@@ -11438,7 +11424,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       <CardPreview card={hoveredCard} />
 
       {gameState.pendingResolutionChoice && <ResolutionChoiceModal
-        key={gameState.pendingResolutionChoice.payload.item.instanceId+gameState.pendingResolutionChoice.payload.stage}
+        key={[gameState.pendingResolutionChoice.payload.item.instanceId,gameState.pendingResolutionChoice.payload.stage,
+          gameState.pendingResolutionChoice.who,gameState.pendingResolutionChoice.payload.index,gameState.pendingResolutionChoice.payload.cloneCardId].join(':')}
         request={gameState.pendingResolutionChoice}
         onAnswer={answer=>setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})))} />}
 

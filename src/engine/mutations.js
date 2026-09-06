@@ -499,7 +499,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords'
+    'wasCast', 'goads', 'permanentKeywords', 'graveyardObjectId', 'zoneChoiceMade'
   ].forEach(f => { delete clean[f]; });
   return clean;
 };
@@ -3877,8 +3877,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        case 'SACRIFICE_ALL':
         case 'DESTROY_ALL': {
           const beforeWipe = { ...updated };
+          const sacrificing=mut.type==='SACRIFICE_ALL';
           // Board wipe. filter: { types?: ['creature'...], side?: seatId | seatId[] | 'all' ('both'),
           //   mvMax?, mvMin?, toughnessMax?, excludeIndestructible?: true }
           // Indestructible permanents survive; tokens cease to exist (no graveyard).
@@ -3922,7 +3924,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Indestructible saves a permanent from DESTRUCTION, never from
           // exile — which is exactly why Farewell is played over a Wrath.
           const wipeStatics = computeStatics(updated);
-          const survivors = (c) => mut.exile !== true &&
+          const survivors = (c) => !sacrificing && mut.exile !== true &&
             (filter.excludeIndestructible !== false) &&
             hasKeywordWithStatics(c, 'indestructible', wipeStatics);
 
@@ -3932,11 +3934,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const keep = [];
             (updated[fKey] || []).forEach(c => {
               if (!matchesFilter(c) || survivors(c)) { keep.push(c); return; }
-              if (!mut.exile && canRegenerate(c,mut.noRegeneration)) {
+              if (!sacrificing && !mut.exile && canRegenerate(c,mut.noRegeneration)) {
                 keep.push(regenerateCard(c));logs.push(`"${c.name}" regenerates instead of being destroyed.`);return;
               }
               if (c.isToken) {
-                logs.push(`Token "${c.name}" is destroyed and ceases to exist.`);
+                logs.push(`Token "${c.name}" is ${sacrificing?'sacrificed':'destroyed'} and ceases to exist.`);
               } else {
                 // 0.3.2 T2 / CR 400.3: a wipe sends each permanent to ITS
                 // OWNER's zone, so a Wrath does not launder stolen cards.
@@ -3945,7 +3947,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 const exiling = mut.exile === true;
                 const destKey = zoneKey(owner, exiling ? 'Exile' : 'Graveyard');
                 updated[destKey] = [...(updated[destKey] || []), c];
-                logs.push(`"${c.name}" is ${exiling ? 'exiled' : 'destroyed and moves'} to ${labelFor(owner)}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
+                logs.push(`"${c.name}" is ${exiling ? 'exiled' : sacrificing?'sacrificed and moves':'destroyed and moves'} to ${labelFor(owner)}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
               }
               casualties.push({ card: c, side });
             });

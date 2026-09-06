@@ -26,6 +26,7 @@ import {creatureTypeNames} from './creatureTypeEffects';
 import {imprintCharacteristics} from './imprint';
 import {printedCommanderPermission} from './commanderPermission';
 import {equippedAbilityCopyCost} from './stackCopies';
+import {sacrificeRollShape} from './sacrificeRollShape';
 import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
@@ -5798,6 +5799,9 @@ export const abilityIsLive = (card, ability) => {
 
 export const compileAbilities = (card) => {
   if (!card) return [];
+  const sacrificeRoll=sacrificeRollShape(card);
+  if(sacrificeRoll)return [{id:`${card.instanceId||name(card)}#0`,source:card.instanceId??null,kind:'spell',costs:[],
+    raw:card.rulesText,effects:[sacrificeRoll],confidence:'exact'}];
   const override = REGISTRY[name(card).toLowerCase()];
   if (override) {
     return override.map((a, i) => ({
@@ -6103,6 +6107,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null) 
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'sacrificeRollReanimate',
   'millThenReanimate',
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
   'chooseTypePump',
@@ -6305,6 +6310,7 @@ export const compiledSpellEffects = (card) => {
   if (handResolutionCastShape(abilities)) return abilities;
   if (soleCreatureTypePump(abilities)) return abilities;
   if (soleMillReanimate(abilities)) return abilities;
+  if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (soleKindredSummons(abilities)) return abilities;
   if (soleOpponentNonlandCast(abilities)) return abilities;
   if (soleSacrificeGain(abilities)) return abilities;
@@ -7568,6 +7574,7 @@ export const stackedEffectRequired = ability => ability?.imprintCharacteristics 
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(ability?.effects?.length===1&&ability.effects[0].kind==='sacrificeRollReanimate')return true;
   if(soleMillReanimate([ability]))return true;
   if(ability?.keyword==='demonstrate')return true;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='equippedAbilityCopy')return true;

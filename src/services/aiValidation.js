@@ -1441,6 +1441,7 @@ export const unappliedClauseNotes = (card, accepted) => {
 };
 
 // RETURN_ALL_GRAVEYARD is emitted only by the printed mass-return effect; it coordinates simultaneous entries and clone choices.
+// SACRIFICE_ALL is emitted by the ordered sacrifice/roll effect after every seat has chosen; it applies one simultaneous sacrifice batch.
 // REMOVE_KEYWORDS_TEMP is emitted only by parsed keyword removal; arbitrary ability removal is not an enactor action.
 
 // ADD_REGENERATION_SHIELD comes only from a parsed regeneration ability and replaces destruction through the shared rules.

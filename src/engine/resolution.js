@@ -1,5 +1,6 @@
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
+import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveRevealEntry} from './revealEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
@@ -1649,6 +1650,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
   const millReanimate=soleMillReanimate(card.ability?[card.ability]:compiledSpellEffects(card));
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
+  const sacrificeRoll=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='sacrificeRollReanimate')?.effects[0];
+  if(sacrificeRoll)return resolveSacrificeRoll(state,item,sacrificeRoll,ctx);
   const loyaltyChoice=loyaltyChoiceShape(card.ability);
   if(loyaltyChoice){
     if(loyaltyChoice.kind==='artifactReturnEmblem')return {handled:true,state:applyMutations(addArtifactReturnEmblem(popStack(state),controller,generateInstanceId),[],controller,ctx)};

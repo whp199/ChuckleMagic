@@ -466,6 +466,13 @@ contains 353 unique cards and does not depend on a private deck or live API.
   cards, is not a target, preserves ownership, and cannot remill when resumed
   from JSON. Copies mill separately; empty libraries cause no draw loss.
 
+- Danse Macabre gathers nontoken sacrifice choices in order before rolling,
+  applies deaths simultaneously, and adds only its caster’s sacrificed
+  toughness. Low results require one return; high results allow up to two,
+  entering together after any clone choices. Commanders stay available during
+  resolution. The command-zone sweep now covers all AI seats and waits for
+  pending choices, following the [official Forgotten Realms release notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09).
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -482,10 +489,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 141 completed browser scenarios, including extort, regeneration,
+There are 145 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,105
+The latest completed full suite passed 6,129
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -510,10 +517,12 @@ The bosh driver adds target cancellation, announced player damage, and a
 Bracers copy with a different player target.
 The extract-darkness driver verifies choosing both an existing creature and
 a newly milled creature from another player's graveyard after all players mill.
+The danse-macabre driver covers low/high results, optional zero returns, and
+a sacrificed opposing commander through the real human choice controls.
 A four-seat practice pod also passed all driver and chat-audit criteria in
 61 seconds, with zero stalls and zero validator refusals.
-The current audit reports 38 cards with classified gaps: Planar Portal
-128/143 ability rows, Draconic Rage 148/156, Lorehold Legacies 150/150,
+The current audit reports 37 cards with classified gaps: Planar Portal
+129/141 ability rows, Draconic Rage 148/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 133/155, and Forces of the Imperium 143/160.
 
 ## Remaining work

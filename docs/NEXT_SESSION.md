@@ -5,10 +5,10 @@ for the five official included precons is the acceptance target. The user
 also requests broad support for ordinary Commander decks and has authorized
 commit, push, tag, and release at a suitable tested milestone. Work remains
 in progress; do not describe these decks as fully supported. The current
-audit reports 38 cards with classified gaps, and legacy classifications still
+audit reports 37 cards with classified gaps, and legacy classifications still
 need behavioral scrutiny. See [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for the
-implemented mechanics and 141 completed browser scenarios. The latest suite
-passes 6,105 tests plus one existing expected failure. Mana Drain now counters
+implemented mechanics and 145 completed browser scenarios. The latest suite
+passes 6,129 tests plus one existing expected failure. Mana Drain now counters
 immediately and grants delayed mana, and shared ward, target events, choices,
 mana restrictions, copying, graveyard effects, and combat have expanded since
 the original incident. [COMMANDER_SUPPORT.md](COMMANDER_SUPPORT.md) retains
@@ -49,6 +49,11 @@ successful-resolution log. Battles remain outside the damage-target support.
 Extract from Darkness now mills all live players before its untargeted
 creature choice across graveyards, with ownership and copy behavior covered.
 Its two browser scenarios choose existing and newly milled opposing creatures.
+Danse Macabre now collects all sacrifices before rolling, applies simultaneous
+deaths and returns, and waits through human and clone choices. Four browser
+scenarios cover low/high results, declining returns, and stealing a sacrificed
+commander. Commander recovery now covers every AI seat and waits for pending
+resolution choices; returning cards clear earlier command-zone decline stamps.
 A full four-seat practice pod passed in 61 seconds with no stalls or validator
 refusals. Public corpus reports were refreshed: top 1000 has 766/1000 cards
 and 1374/1780 rows classified as served; these are not full-card guarantees.
