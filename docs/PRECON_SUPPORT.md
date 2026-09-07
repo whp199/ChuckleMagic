@@ -615,6 +615,22 @@ contains 353 unique cards and does not depend on a private deck or live API.
   CR 115.6, 608.2b, 700.2d, and 704.4 in the
   [Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
 
+- Inquisitorial Rosette's attack ability uses the stack and survives departure
+  of the host or Equipment. Its 2/2 white Astartes Warrior token enters untapped
+  with vigilance, attacking a separately chosen opponent or opposing planeswalker.
+  Each doubled token gets its own choice before the batch enters. Entering
+  attacking does not declare an attack or trigger attack observers. Menace is
+  granted to the creatures actually attacking after entry, including the new
+  tokens, and expires at end of turn. An Equipment controlled by a nonattacking
+  player creates a nonattacking token but still grants menace to the attackers.
+  The entry choice composes with other choices before entry and persists through
+  JSON and seat views. Scenario saves now remap planeswalker defenders and keep
+  a departed defender from redirecting combat damage to its player. There are
+  26 behavior tests and three human browser scenarios, following the
+  [official release notes](https://magic.wizards.com/en/news/feature/warhammer-40000-commander-release-notes-2022-09-19)
+  and CR 506.3 and 508.4. Battles and the legacy immediate equip UI remain
+  separate outstanding shared work.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -631,10 +647,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 202 completed browser scenarios, including extort, regeneration,
+There are 205 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,592
+The latest completed full suite passed 6,618
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -692,11 +708,13 @@ cancellation, Dragon casting, ordinary and chosen-X Dragon activations, and
 restricted mana after scenario reload.
 The klauth-will driver checks both modes across seats, zero targets, cancellation,
 X=0, and the single-mode restriction without a commander.
+The rosette driver checks a different defending player, an opposing planeswalker,
+scenario reload, and a response that exiles the equipped attacker.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-166 seconds, with zero stalls and zero validator refusals on the latest source checkpoint.
-The current audit reports 24 cards with classified gaps: Planar Portal
+166 seconds, with zero stalls and zero validator refusals on the Klauth's Will checkpoint.
+The current audit reports 23 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's parsed
+Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Redemptor's parsed
 casting cost no longer counts as an effect row; its payment has behavior tests.
 
 ## Remaining work

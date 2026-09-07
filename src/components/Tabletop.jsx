@@ -756,7 +756,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setGameState(prev => {
       const req = prev.pendingAsEntersChoice;
       if (!req) return prev;
-      if(req.kind==='player')return completeAsEntersChoice(prev,answer,{tokensData});
+      if(req.kind==='player'||req.kind==='attackingDefender')return completeAsEntersChoice(prev,answer,{tokensData});
       // 0.7.9 — a two-way ternary for a THREE-domain choice. `asEntersChoice`
       // has returned kind 'mode' since 0.6.5 K2 (Outpost Siege, Hollowmurk
       // Siege: "As this enchantment enters, choose Khans or Dragons"), and a
@@ -11578,18 +11578,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
             ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
-              player: 'choose a player', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
+              player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it
                always has. */
             (gameState.pendingAsEntersChoice.rest || []).length > 0
               ? ` (${(gameState.pendingAsEntersChoice.rest || []).length} more to choose)` : ''}`}
-          modes={gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options}
+          modes={gameState.pendingAsEntersChoice.kind==='attackingDefender'?gameState.pendingAsEntersChoice.defenderOptions.map(d=>d.cardId?`${d.name} (${seatShortIn(gameState,d.controller)})`:seatShortIn(gameState,d.controller)):
+            gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options}
           searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
           choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : 'option'}
           min={1}
           max={1}
           onComplete={({ selectedIndices }) =>
-            handleAsEntersChoice((gameState.pendingAsEntersChoice.playerOptions||gameState.pendingAsEntersChoice.options)[selectedIndices?.[0]])}
+            handleAsEntersChoice(gameState.pendingAsEntersChoice.kind==='attackingDefender'?selectedIndices?.[0]:
+              (gameState.pendingAsEntersChoice.playerOptions||gameState.pendingAsEntersChoice.options)[selectedIndices?.[0]])}
         />
       )}
 

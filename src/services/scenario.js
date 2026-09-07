@@ -423,6 +423,16 @@ export const loadScenario = async (spec) => {
   const findByName = (name) => allOf(state, 'Battlefield')
     .find(c => c.name === name || c.name?.toLowerCase() === String(name).toLowerCase());
 
+  // Combat references use minted battlefield IDs after reload, just like blocks.
+  sides.forEach(side => (spec[side]?.battlefield || []).forEach((entry,index) => {
+    const ref=entryMods(entry).attackingWalkerRef,attacker=state[zoneKey(side,'Battlefield')][index];
+    if(!ref || !attacker?.attacking)return;
+    const field=state[zoneKey(ref.seat,'Battlefield')] || [];
+    const hit=Number.isInteger(ref.index)?field[ref.index]:field.find(c=>c.name===ref.name);
+    attacker.attackingWalkerId=hit?.name===ref.name && /planeswalker/i.test(hit.typeLine||'')
+      ? hit.instanceId : generateInstanceId('departed_walker');
+  }));
+
   // 0.6.0 E6 — attachments, by NAME like blocks: `attachedToName` on an aura
   // or equipment entry resolves to the SAME side's minted id, so a scenario
   // can state "Aqueous Form on Grizzly Bears" and the statics scan sees it.
@@ -670,6 +680,11 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.counters) mods.counters = card.counters;
     if(isClass(card))mods.classLevel=classLevelOf(card);
     if (card.attacking) mods.attacking = isSeatId(card.attackingPlayer) ? card.attackingPlayer : true;
+    if(card.attacking && card.attackingWalkerId){
+      const hit=findPermanent(state,card.attackingWalkerId);
+      mods.attackingWalkerRef=hit?{seat:hit.seat,index:(state[zoneKey(hit.seat,'Battlefield')]||[]).findIndex(c=>c.instanceId===hit.card.instanceId),name:hit.card.name}:
+        {seat:card.attackingPlayer,index:-1,name:null};
+    }
     if(card.blockedBy?.length){
       mods.wasBlocked=true;
       mods.blockedBy=card.blockedBy.flatMap(id=>{const hit=findPermanent(state,id);return hit?

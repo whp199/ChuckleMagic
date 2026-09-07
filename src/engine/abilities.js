@@ -4432,6 +4432,12 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
+  if(attackingGrant){
+    const token=parseTokenSpec(attackingGrant[1]);
+    if(token)return [{...token,attacking:true,tapped:!!attackingGrant[2],raw:attackingGrant[0]},
+      {kind:'grantAttacking',keywords:['menace'],raw:'Attacking creatures gain menace until end of turn.'}];
+  }
   const damageGrant=wholeText.match(/^until end of turn, permanents your opponents control gain ["“]When this permanent deals damage to the player who cast ([^"”]+?), sacrifice this permanent\. You lose (\d+) life\.["”]\.?$/i);
   if(damageGrant)return [{kind:'grantDamageSacrifice',lifeLoss:Number(damageGrant[2]),raw:wholeText}];
   if(/^exile up to one target creature card from an opponent's graveyard\. If you do, create a token that's a copy of this creature\.?$/i.test(wholeText))
@@ -7627,7 +7633,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -8657,6 +8663,9 @@ export const toMutations = (ability, ctx = {}) => {
       // 0.3.4 V4 — mass grants and pumps. The set of affected permanents is a
       // board read, so like conditionals these need state; without it they
       // emit nothing rather than guessing at an empty board.
+      case 'grantAttacking':
+        out.push({type:'GRANT_ATTACKING',flags:e.keywords});
+        break;
       case 'massGrant':
       case 'massPump': {
         if (!state) break;
@@ -9078,6 +9087,7 @@ export const toMutations = (ability, ctx = {}) => {
         }
         out.push({
           type: 'CREATE_TOKEN', controller: tokenSide,
+          ...(e.attacking ? {attacking:true} : {}),
           ...(e.tapped ? { tapped: true } : {}),
           // A printed token name ("… token named Koma's Coil") wins over the
           // generic "<Subtype> Token" label.

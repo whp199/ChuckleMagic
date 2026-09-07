@@ -1,4 +1,5 @@
 import { updateCityBlessing } from './ascend';
+import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttackingDefender,withAttackingDefender} from './attackingTokens';
 import {collectUntapTriggers} from './untap';
 import {addControlEffect,withPostControlGrants} from './linkedControl';
 import {stackPendingUntapTriggers} from './events';
@@ -932,14 +933,19 @@ const playerEntryRequest = (state,card,controller,payload) => ({
 const appendEntryContinuations = (state,continuations) => ({...state,pendingAsEntersChoice:{...state.pendingAsEntersChoice,
   continuations:[...(state.pendingAsEntersChoice?.continuations||[]),...continuations]}});
 
-// Player choices that determine an entering creature's size happen before
-// entry or its observers. Continuations retain the rest of the resolving
+// Choices that determine an entering creature's size or defender happen
+// before entry or its observers. Continuations retain the rest of the resolving
 // effect, so a later instruction cannot see a guessed choice.
 export const completeAsEntersChoice = (state,answer,ctx={}) => {
   const req=state.pendingAsEntersChoice;
-  if(!deferredEntryChoice(req)||!req.playerOptions.includes(answer)||!liveSeats(state).includes(answer))return state;
+  if(!deferredEntryChoice(req))return state;
+  const defender=req.kind==='attackingDefender'?req.defenderOptions?.[answer]:null;
+  if(req.kind==='attackingDefender'){
+    if(!Number.isInteger(answer)||!validAttackingDefender(state,req.controller,defender))return state;
+  }else if(!req.playerOptions.includes(answer)||!liveSeats(state).includes(answer))return state;
   let next={...state,pendingAsEntersChoice:nextAsEntersChoice(req),logHistory:[...state.logHistory,
-    `[As enters] "${req.cardName}": ${labelFor(answer)}.`]};
+    defender?`[Combat] "${req.cardName}" will enter attacking ${defender.cardId?`"${defender.name}"`:labelFor(defender.controller)}.`:
+      `[As enters] "${req.cardName}": ${labelFor(answer)}.`]};
   if(req.deferredEntry){
     const {card,controller,context,overrides}=req.deferredEntry;
     next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,asEntersAnswer:answer});
@@ -949,7 +955,9 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
       asEntersAnswers:addEntryAnswer(overrides.asEntersAnswers,answerKey,answer)});
   }else{
     const {mutation,controller,context,answerKey}=req.deferredMutation;
-    next=applyMutations(next,[{...mutation,asEntersAnswers:addEntryAnswer(mutation.asEntersAnswers,answerKey,answer)}],controller,
+    const answers=defender?{attackingAnswers:[...(mutation.attackingAnswers||[]).filter(a=>a.cardId!==answerKey),{cardId:answerKey,defender}]}:
+      {asEntersAnswers:addEntryAnswer(mutation.asEntersAnswers,answerKey,answer)};
+    next=applyMutations(next,[{...mutation,...answers}],controller,
       {...ctx,...context,resolvingCard:null,deferStateBasedActions:true});
   }
   const continuations=req.continuations||[];
@@ -1626,6 +1634,17 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
 
           const newTokens = [];
+          const defenders=mut.attacking && /\bcreature\b/i.test(normalizedTypeLine||'') && !/\bbattle\b/i.test(normalizedTypeLine||'')
+            ? attackingDefenders(updated,destController) : [];
+          if(defenders.length && seatIsHuman(updated,destController)){
+            const index=Array.from({length:count},(_,i)=>i).find(i=>!validAttackingDefender(updated,destController,attackingAnswer(mut.attackingAnswers,i)));
+            if(index!==undefined){
+              updated=queueAsEntersChoices(updated,[{cardId:generateInstanceId('attacking_entry'),cardName:name,
+                controller:destController,kind:'attackingDefender',defenderOptions:defenders,
+                deferredMutation:{mutation:rawMut,controller,context:entryContext(ctx),answerKey:index}}]);
+              entryRest=mutations.slice(mutIndex+1);halted=true;break;
+            }
+          }
           if(seatIsHuman(updated,destController)&&asEntersChoice({...mut,rulesText})?.kind==='player'){
             const index=Array.from({length:count},(_,i)=>i).find(i=>!entryAnswer(mut.asEntersAnswers,i));
             if(index!==undefined){
@@ -1757,6 +1776,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             newTokens.forEach((tok, i) => {
               const stamped = stampEntering(updated, tok, destController, { ordinal,asEntersAnswer:entryAnswer(mut.asEntersAnswers,i) });
               newTokens[i] = stamped.card;
+              if(mut.attacking)newTokens[i]=withAttackingDefender(updated,newTokens[i],destController,
+                attackingAnswer(mut.attackingAnswers,i)||defaultAttackingDefender(updated,destController));
               if (mut.permanentKeywords?.length) newTokens[i] = { ...newTokens[i], permanentKeywords: [...mut.permanentKeywords] };
               ordinal = stamped.entryOrdinal;
               entryRolledForTokens += stamped.rolled;
@@ -3764,6 +3785,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        case 'GRANT_ATTACKING': {
+          const statics=computeStatics(updated);
+          const ids=allOf(updated,'Battlefield').filter(c=>!c.phasedOut && c.attacking && /\bcreature\b/i.test(effectiveTypeLine(c,statics))).map(c=>c.instanceId);
+          const granted=applyMutations({...updated,logHistory:[]},[{type:'GRANT_TEMP',cardIds:ids,flags:mut.flags}],controller,
+            {...ctx,resolvingCard:null,deferStateBasedActions:true});
+          logs.push(...granted.logHistory);updated={...granted,logHistory:[]};
+          break;
+        }
         case 'GRANT_TEMP': {
           // Until-end-of-turn buffs/flags for a set of battlefield cards
           const { cardIds, tempPower = 0, tempToughness = 0, flags = [], protection = [] } = mut;

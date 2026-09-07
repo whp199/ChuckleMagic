@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp} from './lib/cdp.mjs';
+const corpus=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/included-precons.json',import.meta.url),'utf8'));
+const base=JSON.parse(await readFile(new URL('../scenarios/vrondiss-pod.json',import.meta.url),'utf8'));
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),player_seat_ai:'0',table_speed:'instant',priority_stops:JSON.stringify({mode:'full'})};
+for(const card of corpus.cards)storage['scryfall_card_v3_'+card.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...card,imageUrl:null});
+storage.scryfall_card_v3_astarteswarriortoken=JSON.stringify({name:'Astartes Warrior Token',typeLine:'Token Creature — Astartes Warrior',power:2,toughness:2,rulesText:'Vigilance',imageUrl:null});
+const cdp=await connect(),name='Inquisitorial Rosette',empty={library:['Forest','Island','Swamp','Mountain']};
+const load=extra=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,name:'rosette-entry-choice',phase:'declareAttackers',player:{...empty,battlefield:['Anger',{name,attachedToName:'Anger'}]},ai:empty,ai2:empty,ai3:empty,...extra})});`);
+const waitFor=(condition,label)=>cdp.until(`const s=window.__chuckle.state;if(${condition})return true;if(s.priorityPlayer==='player'&&s.stack.length&&!s.pendingAsEntersChoice)window.__chuckle.do.pass();return false;`,20000,label);
+const attack=async()=>{await cdp.evaluate(`window.__chuckle.do.attack('Anger','ai');`);await cdp.evaluate(`window.__chuckle.do.confirmAttackers();`);await cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.originalCard?.name===${JSON.stringify(name)});`,5000,'attack trigger');};
+const choose=async(label)=>{await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.trim()===${JSON.stringify(label)});if(!b)throw Error('Defender option missing');b.click();`);await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Resolve (1 / 1)'));if(!b||b.disabled)throw Error('Defender confirmation unavailable');b.click();`);};
+const token=()=>cdp.evaluate(`const {computeStatics,hasKeywordWithStatics}=await import('/src/engine/statics.js');const s=window.__chuckle.state,c=s.playerBattlefield.find(c=>c.name==='Astartes Warrior Token');if(!c)return null;return {attacking:!!c.attacking,defender:c.attackingPlayer,walker:c.attackingWalkerId,tapped:!!c.tapped,power:Number(c.power),vigilance:hasKeywordWithStatics(c,'vigilance',computeStatics(s)),menace:hasKeywordWithStatics(c,'menace',computeStatics(s))};`);
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until(`return !!window.__chuckle?.do;`,10000,'boot');
+ await load({});await attack();assert.equal(await token(),null);await waitFor("s.pendingAsEntersChoice?.kind==='attackingDefender'",'defender choice');assert.equal(await token(),null);await choose('Jace');await waitFor('!s.stack.length&&!s.pendingAsEntersChoice','resolved');
+ let t=await token();assert.equal(t.defender,'ai2');assert.equal(t.tapped,false);assert.equal(t.power,2);assert.equal(t.vigilance,true);assert.equal(t.menace,true);
+ console.log('PASS: Human attacks one opponent and puts the untapped, vigilant 2/2 token into combat against another; both attackers gain menace after entry.');
+ await load({ai3:{...empty,battlefield:[{name:'Daretti, Scrap Savant',counters:{loyalty:5}}]}});await attack();await waitFor("s.pendingAsEntersChoice?.kind==='attackingDefender'",'planeswalker choice');await choose('Daretti, Scrap Savant (Liliana)');await waitFor('!s.stack.length&&!s.pendingAsEntersChoice','resolved');
+ t=await token();assert.equal(t.defender,'ai3');assert.equal(typeof t.walker,'string');
+ const saved=await cdp.evaluate(`return window.__chuckle.do.save();`);await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`);
+ assert.equal(await cdp.evaluate(`const s=window.__chuckle.state;return s.playerBattlefield.find(c=>c.isToken).attackingWalkerId===s.ai3Battlefield.find(c=>c.name==='Daretti, Scrap Savant').instanceId;`),true);
+ assert.equal((await token()).menace,true);
+ console.log('PASS: Human chooses an opposing planeswalker; scenario reload preserves its new ID as the token’s defender and retains vigilance and menace.');
+ await load({player:{...empty,battlefield:['Anger',{name,attachedToName:'Anger'}],hand:['Swords to Plowshares'],mana:{W:1}}});await attack();
+ await cdp.until(`return window.__chuckle.state.priorityPlayer==='player';`,5000,'response priority');await cdp.evaluate(`window.__chuckle.do.cast('Swords to Plowshares');`);await cdp.until(`return window.__chuckle.do.prompt()?.kind==='targeting';`,5000,'exile target');await cdp.evaluate(`window.__chuckle.do.target('Anger','player');`);
+ await cdp.until(`return window.__chuckle.state.stack.length>=2;`,5000,'response stacked');await waitFor("s.pendingAsEntersChoice?.kind==='attackingDefender'",'trigger survives host');await choose('Liliana');await waitFor('!s.stack.length&&!s.pendingAsEntersChoice','resolved');assert.equal((await token()).menace,true);assert.equal(await cdp.evaluate(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='Anger');`),false);
+ console.log('PASS: Exiling the equipped attacker in response leaves its independent Equipment trigger; the token still enters attacking and gains menace.');
+}finally{cdp.close();}
