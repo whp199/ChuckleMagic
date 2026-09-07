@@ -24,10 +24,15 @@ multiple targets, printed mode order, whole-spell fizzles, and copied targets.
 Human and AI casting validate every target before payment. The latest four-seat
 Practice pod passed in 166 seconds with zero stalls or validator refusal lines.
 
-Current totals are 6,592 passing tests plus one existing expected failure and
-202 completed browser scenarios. The audit has 24 cards with classified gaps:
+Inquisitorial Rosette's attack ability adds 26 behavior tests and three browser
+scenarios. Attacking tokens choose independent defenders before entry; menace
+reads the completed attacking set. Scenario reload preserves planeswalker
+combat references. The legacy immediate equip UI remains outstanding.
+
+Current totals are 6,618 passing tests plus one existing expected failure and
+205 completed browser scenarios. The audit has 23 cards with classified gaps:
 Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's casting
+Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Redemptor's casting
 cost is tested separately from effect rows. Full printed support remains
 incomplete, including legacy paths that classification alone cannot verify.
 The health table below records the published 0.11.2 checkpoint.
@@ -65,7 +70,7 @@ provenance and goes.
 | `coverage-report` (merged playtest decks A–D) | **272/310 cards · 481/576 ability rows**, measured with `--merge` |
 | `coverage-report --presets` (seven included decks) | **515/553 cards · 938/1006 ability rows**; five card gains and ten net ability gains, with no regressions against 0.11.1. Redemptor's parsed cost no longer counts as an effect row |
 | `coverage-report --top 1000` | **766/1000 cards · 1377/1780 ability rows**; two ability gains and no regressions against 0.11.1 |
-| Five official precon audit | **26 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 150/156, Lorehold Legacies 150/150, Mind Flayarrrs 140/155, Forces of the Imperium 147/159. Classification does not certify full printed behavior. |
+| Five official precon audit | **26 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 150/156, Lorehold Legacies 150/150, Mind Flayarrrs 140/155, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
 | Human browser checks | **191 completed scenarios** across the mechanics work; 27 added since 0.11.1 cover the six new card implementations and shared interactions |
 | Four-seat practice pod | **PASS in 60 seconds**, zero stalls and zero validator refusals; all driver and chat-audit criteria held |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |

@@ -95,13 +95,21 @@ fizzles, and copied target counts/identities. Modes resolve without damage state
 actions between instructions. Practice Mode chooses affordable useful modes.
 The latest four-seat Practice pod passed in 166 seconds with zero stalls or
 validator refusal lines; the chat audit passed too.
-Current validation: 6,592 passing tests plus one expected failure, 202 browser
+Inquisitorial Rosette's attack ability adds 26 behavior tests and three human
+browser scenarios. Every attacking token's defender is chosen before entry,
+including independent choices after token doubling. Menace reads the attacking
+set after entry. The trigger survives source departure, and creating a token
+attacking does not trigger attack observers. Choices compose with Sewer Nemesis
+and survive JSON and seat views. Scenario saves preserve planeswalker defenders,
+including departed ones without redirecting damage to the player. Battles and
+the legacy immediate equip UI still need shared support work.
+Current validation: 6,618 passing tests plus one expected failure, 205 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **24 cards with gaps**. Mind Flayarrrs has
+The remaining classifier reports **23 cards with gaps**. Mind Flayarrrs has
 140/155 classified rows, and Draconic Rage has 152/156. Planar Portal has
 132/141 classified rows. Forces of the Imperium
-has 147/159 classified rows; Redemptor's casting cost is now excluded from
+has 148/159 classified rows; Redemptor's casting cost is now excluded from
 effect rows and tested as a cost. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
 The next implementation work includes linked exile/casting permissions,
