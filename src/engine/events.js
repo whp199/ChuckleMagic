@@ -855,6 +855,16 @@ const hasEndStepTrigger = (card) => {
 };
 
 export const EVENT_CATALOG = {
+  exploited: {
+    mode:'observed',checkSubject:true,forceStack:true,
+    selfMatches:(card,event,state)=>matchTriggeredAbilities(card,'exploited',{
+      controller:event?.controller,subjectController:event?.controller,subject:card,state
+    }).length>0,
+    observes:()=>false,
+    idSuffix:'_exploit_payoff',stackName:card=>`${card.name} Exploit Payoff`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} triggers after exploiting a creature.`
+  },
   becameTarget: {
     mode:'observed',checkSubject:true,forceStack:true,
     selfMatches:(card,event,state)=>matchTriggeredAbilities(card,'becameTarget',{
@@ -935,7 +945,7 @@ export const EVENT_CATALOG = {
     checkSubject: true,
     selfMatches: (card, event, state) => (hasSelfEtbTrigger(card) && !isLandEntryOwned(card)) ||
       matchTriggeredAbilities(card, 'etb', { controller: event?.controller, subjectController: event?.controller, subject: card, state })
-        .some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry),
+        .some(a => a.keyword==='exploit' || a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry),
     observes: observesEtb,
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} ETB Trigger`,
@@ -1488,8 +1498,8 @@ const applyTriggerTimes = (state, listener, side, mutations, ctx, event = null) 
 
 // Each copy is its own object with its own instanceId, or React keys collide
 // and the second one is invisible.
-const stackTriggerCopies = (state, entry, listener, side, event) => {
-  const copies = 1 + extraTriggerTimes(state, listener, side, event);
+const stackTriggerCopies = (state, entry, listener, side, event, triggerState=state) => {
+  const copies = 1 + extraTriggerTimes(triggerState, listener, side, event);
   // 0.7.6 V3 — name the ability that fired, when the answer is unambiguous.
   // This funnel already holds everything matchTriggeredAbilities needs,
   // including the live counters that make abilityIsLive pick exactly one
@@ -1556,15 +1566,16 @@ export const emitEvent = (state, event, ctx = {}) => {
         buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,damageGrantAbility(g,i)))):[];
   const extra = [...granted,...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
-  if (!extra.length) return {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
+  if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
   const prior = (result.state.stack || []).filter(i => existing.has(i.instanceId));
   const order = apnapOrder(result.state);
   const fresh = [...(result.state.stack || []).filter(i => !existing.has(i.instanceId)), ...extra]
     .sort((a, b) => order.indexOf(a.controller) - order.indexOf(b.controller));
+  const next=afterStackPush({ ...result.state, stack: [...prior, ...fresh],
+    logHistory:[...(result.state.logHistory||[]),...granted.map(i=>`[Trigger] ${labelFor(i.controller)} puts "${i.card.name}" on the Stack after damage.`)] });
   return { ...result, stacked: [...result.stacked, ...extra.map(i => i.card.name)],
-    state: orderLifeLossTriggers(afterStackPush({ ...result.state, stack: [...prior, ...fresh],
-      logHistory:[...(result.state.logHistory||[]),...granted.map(i=>`[Trigger] ${labelFor(i.controller)} puts "${i.card.name}" on the Stack after damage.`)] }),event,state.stack) };
+    state: ctx.deferTriggerAnnouncement ? next : orderLifeLossTriggers(next,event,state.stack) };
 };
 
 // Triggers from one simultaneous event form one APNAP group, even when the
@@ -1692,7 +1703,8 @@ const emitCardEvent = (state, event, ctx = {}) => {
           updated = compiled;
           fired.push(subject.name);
         } else {
-          const { items, extraLog, matched } = stackTriggerCopies(updated, entry, subject, controller, event);
+          const { items, extraLog, matched } = stackTriggerCopies(updated, entry, subject, controller, event,
+            event.type==='exploited'?lookback:updated);
           updated = {
             ...stampOncePerTurn(updated, subject, controller, matched),
             stack: [...(updated.stack || []), ...items],

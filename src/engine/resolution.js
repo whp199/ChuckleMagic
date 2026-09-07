@@ -2,6 +2,7 @@ import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilitie
 import {resolveMillReanimate} from './millReanimate';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
+import {resolveExploit} from './exploit';
 import {resolveRevealEntry} from './revealEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
@@ -1652,6 +1653,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   if (item.ward) return resolveWard(state,item,ctx);
+  if (card.isTrigger&&card.ability?.keyword==='exploit') return resolveExploit(state,item,ctx);
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
   const lookChoose=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='lookChooseGraveyard')?.effects[0];
   if(lookChoose)return resolveLookChooseGraveyard(state,item,lookChoose,ctx);

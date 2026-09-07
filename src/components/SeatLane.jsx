@@ -367,7 +367,8 @@ function SeatLane({
       : (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default';
     const scaled = podLane ? podScale(lands) : null;
     return (
-      <div key={card.instanceId} className={isNew ? 'cm-new-ring' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div key={card.instanceId} className={isNew ? 'cm-new-ring' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center',
+        ...(lands&&groupCount>1&&fannedStackId!==rep.instanceId?{paddingRight:8,paddingBottom:5}:{}) }}>
       <div
         data-cm-card={card.instanceId}
         onPointerDown={mine
@@ -401,6 +402,13 @@ function SeatLane({
             position: 'relative'
           }}
       >
+        {lands&&groupCount>1&&fannedStackId!==rep.instanceId&&Array.from({length:Math.min(groupCount-1,2)},(_,index)=>(
+          <div key={`fan-${index}`} aria-hidden="true" data-cm-land-fan="1" style={{
+            position:'absolute',inset:0,transform:`translate(${(index+1)*8}px, ${(index+1)*5}px)`,
+            border:'2px solid #64748b',borderRadius:10,background:'#172335',pointerEvents:'none',
+            boxShadow:'2px 2px 4px rgba(0,0,0,0.45)',zIndex:-index-1
+          }} />
+        ))}
         {lite ? <LiteCard key={card.instanceId} card={card} onHover={handlers.hover} /> : (
         <CardWidget
           key={card.instanceId}
@@ -428,7 +436,7 @@ function SeatLane({
             ✦{attached.length}
           </span>
         )}
-        {groupCount > 1 && fannedStackId !== rep.instanceId && (
+        {!lands && groupCount > 1 && fannedStackId !== rep.instanceId && (
           <span onClick={(e) => { e.stopPropagation(); handlers.setFannedStack(rep.instanceId); }} title={lands ? `${groupCount} identical permanents — click to fan them out` : `${groupCount} identical tokens — click to fan them out and act on any of them`} style={{
             position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
             background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
@@ -455,6 +463,16 @@ function SeatLane({
         )}
       </div>
       {/* Attached auras nested beneath the host */}
+      {lands&&groupCount>1&&fannedStackId!==rep.instanceId&&(
+        <button type="button" data-cm-land-count={groupCount}
+          aria-label={`Expand ${groupCount} ${card.name} lands`}
+          title={`${groupCount} lands in this group — click to show each card`}
+          onClick={e=>{e.stopPropagation();handlers.setFannedStack(rep.instanceId);}}
+          style={{position:'relative',zIndex:4,marginTop:2,padding:'2px 7px',borderRadius:8,
+            background:'#172335',border:'1px solid #64748b',color:'#f1f5f9',fontSize:'0.7rem',fontWeight:800,cursor:'pointer'}}>
+          ×{groupCount}
+        </button>
+      )}
       <AttachmentFan
         host={card}
         attached={attached}

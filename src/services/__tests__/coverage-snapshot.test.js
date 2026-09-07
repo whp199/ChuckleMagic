@@ -1,4 +1,4 @@
-// Release coverage snapshot, remeasured for 0.11.3 (2026-09-07).
+// Release coverage snapshot, remeasured for 0.11.4 (2026-09-07).
 // These are classification totals, not guarantees of complete card behavior.
 // COVERAGE_JSON_DIR may name a directory containing merged.json, presets.json
 // and top.json to compare freshly generated reports against the release pin.
@@ -8,9 +8,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const COVERAGE_SNAPSHOT = Object.freeze({
-  merged:  { cards: '272/310', abilities: '481/576' },     // deck-playtest.txt --merge
-  presets: { cards: '517/553', abilities: '941/1006' },    // --presets (the seven decks summed)
-  top1000: { cards: '766/1000', abilities: '1377/1780' }   // --top 1000
+  merged:  { cards: '276/310', abilities: '481/576' },     // deck-playtest.txt --merge
+  presets: { cards: '518/553', abilities: '943/1006' },    // --presets (the seven decks summed)
+  top1000: { cards: '774/1000', abilities: '1377/1780' }   // --top 1000
 });
 
 /** The report's `--json` output is one entry per deck; a corpus total is the sum over its entries. */
@@ -28,9 +28,9 @@ const JSON_FILES = { merged: 'merged.json', presets: 'presets.json', top1000: 't
 describe('release coverage-report totals', () => {
   it('the three corpora, as literals (measured on the tree this step lands in)', () => {
     expect(COVERAGE_SNAPSHOT).toEqual({
-      merged:  { cards: '272/310', abilities: '481/576' },
-      presets: { cards: '517/553', abilities: '941/1006' },
-      top1000: { cards: '766/1000', abilities: '1377/1780' }
+      merged:  { cards: '276/310', abilities: '481/576' },
+      presets: { cards: '518/553', abilities: '943/1006' },
+      top1000: { cards: '774/1000', abilities: '1377/1780' }
     });
   });
 

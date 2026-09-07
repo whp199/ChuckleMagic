@@ -1,40 +1,30 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-07 · version 0.11.3 "Commander Mana and Combat"**
+**As of 2026-09-07 · version 0.11.4 "Commander Stack and Exploit"**
 
-Crucible of the Spirit Dragon now offers a combined counter/color choice and
-preserves its mana restriction for Dragon spells and Dragon permanent
-activations. Human and Practice Mode payments use the same restriction,
-including mana abilities used while paying for another spell.
+All seven included Equipment now use the ordinary activation stack, with
+announced targets, paid costs, response windows and identity checks. Attachments
+remain until resolution; equipping the same host does not renew its timestamp.
+Skullclamp's death draw uses a separate, counterable stack trigger.
 
-Klauth's Will announces X and optional targets before payment. Its modes resolve
-in printed order, with correct whole-spell fizzles and no damage state actions
-between instructions. Copies preserve X, target counts, and object identities.
+Overcharged Amalgam has separate exploit and counter triggers. Players choose
+whether and what to sacrifice as exploit resolves, then announce a stack target.
+Self-sacrifice, source departure/control/ability loss, copies, trigger multipliers,
+JSON and all seat views are covered. Human and Practice flash casts have no
+premature spell target; Practice can respond to activated and triggered abilities.
 
-Inquisitorial Rosette's attack ability creates tokens with independently chosen
-defenders, then gives attacking creatures menace. Choices happen before entry,
-and scenario reload preserves planeswalker combat references. Equip still attached immediately in that release; the
-source checkpoint below addresses it.
+Grouped lands show a slight card fan and a readable count. The reported missing
+land was still present: identical untapped Swamps had regrouped. A Return to
+Nature response fix prevents its graveyard mode from targeting an attacker.
 
-This release includes the earlier Mana Drain counter/delayed-mana fix and all
-Commander work from 0.11.2. See [the release milestone](milestones/commander-mana-combat-0113.md)
-and [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for behavior and limits.
-
-Since 0.11.3, all seven included Equipment use the ordinary activation stack,
-with announced targets, paid costs, response windows, and identity checks.
-Equipment stays attached to its old host until resolution. Control changes,
-protection, phasing, creature types, and copied targets are rechecked. Equipping
-the same host does not renew its timestamp. Skullclamp's death draw is a separate
-stack trigger. This adds 35 behavior tests and five human browser scenarios.
-A full four-seat Practice pod passed in 92 seconds with zero stalls or validator
-refusal lines; the chat audit passed.
-
-Current totals are 6,653 passing tests plus one existing expected failure and
-210 completed browser scenarios. The audit has 23 cards with classified gaps:
-Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Full printed support
-remains incomplete, including legacy paths that classification alone cannot
-verify. The health table below records the published 0.11.3 checkpoint.
+This adds 84 behavior tests and 13 human browser scenarios since 0.11.3.
+Current totals are 6,702 passing tests plus one expected failure and 218 browser
+scenarios. The corrected full four-seat Practice game passed in 121 seconds with
+zero stalls and validator refusal lines; all chat-audit criteria passed.
+The release retains Mana Drain and the earlier Commander mechanics. See
+[the release milestone](milestones/commander-stack-exploit-0114.md) and
+[PRECON_SUPPORT.md](PRECON_SUPPORT.md) for behavior and remaining limitations.
+Full printed support for the five official decks remains incomplete.
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -63,15 +53,15 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **6,618 passed + 1 expected fail, 396 files** on the 0.11.3 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
+| `npm test` | **6,702 passed + 1 expected fail, 398 files** on the 0.11.4 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
 | `npm run lint` | 0 errors, 2 standing hooks warnings |
 | `npm run build` | clean production build; the existing bundle-size advisory remains |
-| `coverage-report` (merged playtest decks A–D) | **272/310 cards · 481/576 ability rows**, measured with `--merge` |
-| `coverage-report --presets` (seven included decks) | **517/553 cards · 941/1006 ability rows**; two card gains and three ability gains, with no regressions against 0.11.2 |
-| `coverage-report --top 1000` | **766/1000 cards · 1377/1780 ability rows**; unchanged with no regressions against 0.11.2 |
-| Five official precon audit | **23 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 140/155, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
-| Human browser checks | **205 completed scenarios** across the mechanics work; 14 added since 0.11.2 cover the three new card implementations and shared interactions |
-| Four-seat practice pod | **PASS in 84 seconds**, zero stalls and zero validator refusal lines; all driver and chat-audit criteria held |
+| `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge` |
+| `coverage-report --presets` (seven included decks) | **518/553 cards · 943/1006 ability rows**; one card gain and two ability gains, with no regressions against 0.11.3 |
+| `coverage-report --top 1000` | **774/1000 cards · 1377/1780 ability rows**; eight card gains with no regressions against 0.11.3 |
+| Five official precon audit | **22 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 142/155, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
+| Human browser checks | **218 completed scenarios** across the mechanics work; 13 added since 0.11.3 cover Equip, exploit and grouped lands |
+| Four-seat practice pod | **PASS in 121 seconds**, zero stalls and zero validator refusal lines; all driver and chat-audit criteria held |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

@@ -5383,7 +5383,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // A modal cast never defaults to the stack top — its targets are its own.
     const currentStack = gameStateRef.current?.stack || [];
     let targetCardId = explicitTargetId;
-    if (!targetCardId && !isCommander && !chosenModes && /\bcounter target\b[^.]*\bspell\b/i.test(card.rulesText || '')) {
+    if (!targetCardId && !isCommander && !chosenModes && /\b(?:instant|sorcery)\b/i.test(card.typeLine || '') && /\bcounter target\b[^.]*\bspell\b/i.test(card.rulesText || '')) {
       targetCardId = [...currentStack].reverse().find(i => !i.card?.isAbility && !i.card?.isTrigger)?.instanceId || null;
     }
 

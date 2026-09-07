@@ -1,5 +1,6 @@
 import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
 import { zoneTargetCandidates } from '../engine/zoneTargets';
+import {counterTargetSpec} from '../engine/counterTargets';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // Built-in "Practice Mode" opponent: a scripted heuristic AI with the exact
 // same response contract as queryGeminiAi ({ thoughtProcess, dialogue, actions }).
@@ -768,6 +769,18 @@ export const generateDummyResponse = (gameState) => {
   const top = stack[stack.length - 1];
   const text = (c) => (c?.rulesText || '').toLowerCase();
 
+  // Flash exploit creatures counter through a later triggered ability. They
+  // have no spell target and can also respond to activated/triggered abilities.
+  if(top&&isSeatId(top.controller)&&top.controller!=='ai'&&!top.countered){
+    const exploiter=options.spells.find(option=>{
+      const abilities=compileAbilities(option.card);
+      return abilities.some(a=>a.keyword==='exploit')&&abilities.some(a=>
+        /\bexploits a creature\b/i.test(a.trigger||'')&&counterTargetSpec(a)?.legal(top,null,gameState));
+    });
+    if(exploiter)return {thoughtProcess:`Flashing in ${exploiter.card.name} to exploit and counter "${top.card?.name||'that object'}".`,
+      dialogue:'',actions:[{type:'CAST_SPELL',cardId:exploiter.card.instanceId}]};
+  }
+
   // 1. Counter an opponent's spell (3C: any seat but this one — the spell of
   //    a third seat is as worth countering as the human's). Only a real spell
   //    — countering a trigger or an ability is a different (and usually
@@ -845,7 +858,7 @@ export const generateDummyResponse = (gameState) => {
       if (!aimable) return pass('Holding my instants for a better moment.');
       if (modal) {
         const specs = modalTargetSpecs(removal.card) || [];
-        const creatureMode = specs.findIndex(sp => sp && sp.zone !== 'stack' && sp.legal(aimable, computeStatics(gameState), gameState));
+        const creatureMode = specs.findIndex(sp => sp && (!sp.zone || sp.zone==='battlefield') && sp.legal(aimable, computeStatics(gameState), gameState));
         if (creatureMode >= 0) {
           return {
             thoughtProcess: `Removing "${aimable.name}" before damage.`,
