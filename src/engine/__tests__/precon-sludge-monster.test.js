@@ -100,7 +100,8 @@ describe('Sludge Monster',()=>{
  it('reattaching Equipment gives its grants a new timestamp',()=>{
   const s=setup(),host=s.ai3Battlefield[0],boots=card('Lightning Greaves','ai3',{enteredAt:1,attachedAt:1,attachedTo:host.instanceId});
   s.ai3Battlefield.push(boots);expect(hasKeywordWithStatics(host,'haste',computeStatics(s))).toBe(false);
-  const next={...s,ai3Battlefield:[host,attachEquipment(boots,host,s)]};expect(hasKeywordWithStatics(host,'haste',computeStatics(next))).toBe(true);
+  const detached={...boots,attachedTo:undefined};
+  const next={...s,ai3Battlefield:[host,attachEquipment(detached,host,s)]};expect(hasKeywordWithStatics(host,'haste',computeStatics(next))).toBe(true);
  });
  it('later temporary abilities work, survive reload, and expire at cleanup',async()=>{
   let s=setup();s=applyMutations(s,[{type:'GRANT_TEMP',cardIds:[s.ai3Battlefield[0].instanceId],flags:['haste'],protection:['blue']}],'ai3');

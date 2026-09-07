@@ -42,7 +42,7 @@ import { resolutionCastAllowed } from './resolutionCastPermission';
 
 import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '../services/gameEngine';
 import {
-  getStats, parseManaCost, formatManaCost, solveManaPayment,
+  parseManaCost, formatManaCost, solveManaPayment,
   getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
   getManaProduction, canActivateSorcerySpeed
 } from '../services/rules';
@@ -56,7 +56,7 @@ import { emitEvent, pushSpellToStack, emitActivatedAbility } from './events';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
 import { effectiveCost, computeStatics } from './statics';
-import { attachEquipment } from './equipment';
+import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec } from './abilities';
 import { legalPlayerTargets } from './playerProtection';
@@ -735,6 +735,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
       if(seqSpecs && (!Array.isArray(action.targetCardIds) || action.targetCardIds.length!==seqSpecs.length ||
         new Set(action.targetCardIds).size!==action.targetCardIds.length ||
         !action.targetCardIds.every((id,i)=>sequencedTargetLegal(updated,seqSpecs[i],id,source,'ai'))))break;
+      if(ability.keyword==='equip'){
+        const reason=equipActivationError(updated,source,'ai',action.targetCardId,{ignoreTiming:sandboxMode});
+        if(reason){logs.push(`[Validator] Blocked AI equip: ${reason}`);break;}
+      }
       const optionalSpec=triggerTargetSpec(ability);
       if(optionalSpec?.zone==='damageTargets'&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
       if (optionalSpec?.min===0 && action.targetCardId &&
@@ -819,27 +823,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           c.instanceId === source.instanceId ? markLoyaltyActivated(c) : c);
       }
 
-      // Equip resolves immediately onto the AI's best creature rather
-      // than using the stack; everything else goes on the stack.
       if (producedMana) {
         // Mana abilities resolve immediately after their costs, without the stack.
-      } else if (ability.keyword === 'equip') {
-        // 0.6.3 H5 — equip TARGETS the creature it is moving to, so a creature
-        // already wearing something that grants shroud is not a legal
-        // destination. The player is refused this at Tabletop.jsx's click gate;
-        // without the same check here the AI could bolt a second Equipment onto
-        // its own shrouded creature and the rule would bind one side only.
-        const equipStatics = computeStatics(updated);
-        const best = updated.aiBattlefield
-          .filter(c => (c.typeLine || '').toLowerCase().includes('creature'))
-          .filter(c => canTarget(source, 'ai', c, 'ai', equipStatics))
-          .sort((a, b) => getStats(b).power - getStats(a).power)[0];
-        if (best) {
-          updated.aiBattlefield = updated.aiBattlefield.map(c =>
-            c.instanceId === source.instanceId ? attachEquipment(c, best,updated) : c);
-          updated.entryOrdinal=updated.aiBattlefield.find(c=>c.instanceId===source.instanceId).attachedAt;
-          logs.push(`[Equip] AI equips "${source.name}" to "${best.name}".`);
-        }
       } else {
         updated.stack = [...(updated.stack || []), {
           instanceId: generateInstanceId('ability'),
@@ -859,6 +844,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // to be BOTH: an ability whose amount comes from its cost must work
           // for whichever side activated it, or the rule binds one side only.
           costPaid: abilityPaid.paid,
+          ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(updated,action.targetCardId)?.card.enteredAt??null}:{}),
           targetCardId: action.targetCardId || null,
           ...(optionalSpec?.zone==='damageTargets'?{announcedDamageTarget:true}:{}),
           // 0.8.5 S19 — every target of a sequenced session (Oko's −5), in
@@ -888,7 +874,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         logs.push(...updated.logHistory);
         updated.logHistory = [];
       }
-      if(!producedMana && ability.keyword!=='equip'){
+      if(!producedMana){
         const item=updated.stack.findLast(i=>i.card?.originalCard?.instanceId===source.instanceId&&i.card.ability?.id===ability.id&&!i.isCopy);
         updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData});
         logs.push(...updated.logHistory);updated.logHistory=[];

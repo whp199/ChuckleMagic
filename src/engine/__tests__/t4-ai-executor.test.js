@@ -368,7 +368,7 @@ describe('ACTIVATE_ABILITY', () => {
     expect(res.shouldPause).toBe(false);
   });
 
-  it('equip resolves immediately instead of using the stack', () => {
+  it('equip announces its target on the stack before attaching', () => {
     const sword = {
       instanceId: 'ai_sword', owner: 'ai', name: 'Bonesplitter',
       typeLine: 'Artifact — Equipment', manaCost: '{1}', cmc: 1,
@@ -379,11 +379,12 @@ describe('ACTIVATE_ABILITY', () => {
       aiBattlefield: [sword, bear()],
       aiManaPool: { ...createEmptyManaPool(), C: 5 }
     });
-    const res = applyAiAction(state, { type: 'ACTIVATE_ABILITY', cardId: 'ai_sword' }, {});
+    const res = applyAiAction(state, { type: 'ACTIVATE_ABILITY', cardId: 'ai_sword', targetCardId:'ai_bear_1' }, {});
 
-    expect(res.state.stack).toHaveLength(0);
-    expect(res.state.aiBattlefield.find(c => c.instanceId === 'ai_sword').attachedTo).toBe('ai_bear_1');
-    expect(res.shouldPause).toBe(false);
+    expect(res.state.stack).toHaveLength(1);
+    expect(res.state.stack[0].targetCardId).toBe('ai_bear_1');
+    expect(res.state.aiBattlefield.find(c => c.instanceId === 'ai_sword').attachedTo).toBeUndefined();
+    expect(res.shouldPause).toBe(true);
   });
 });
 

@@ -1,3 +1,4 @@
+import {resolveEquipAttachment} from './equipment';
 import { updateCityBlessing } from './ascend';
 import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttackingDefender,withAttackingDefender} from './attackingTokens';
 import {collectUntapTriggers} from './untap';
@@ -1387,6 +1388,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       replaced.notes.forEach(n => logs.push(n));
 
       switch (mut.type) {
+        case 'ATTACH_EQUIPMENT': {
+          const result=resolveEquipAttachment(updated,mut.sourceCard,mut.targetId,controller,mut.targetEnteredAt);
+          updated=result.state;logs.push(`[Equip] ${result.message}`);break;
+        }
         case 'ADD_REGENERATION_SHIELD': {
           const source=findPermanent(updated,mut.cardId)?.card;
           if (!source || source.phasedOut) break;

@@ -5276,7 +5276,7 @@ const classifyClause = (clause, card, index) => {
       // surface — offered all of them on a permanent in play.
       activationZone: KEYWORD_ZONE[keyword[1].toLowerCase()] || 'battlefield',
       costs: [{ kind: 'mana', cost: parseManaCost(keyword[2].replace(/\s+/g, '')) }],
-      effects: [{ kind: keyword[1].toLowerCase(), raw: clause }],
+      effects: [{ kind: keyword[1].toLowerCase(), raw: clause, ...(kw === 'equip' ? {target:'target creature you control'} : {}) }],
       timing: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? 'sorcery' : 'instant',
       targetSpec: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
       confidence: 'exact'
@@ -6471,6 +6471,7 @@ const targetedSpecFor = (e) =>
   /\btarget\b/i.test(String(e.target || '')) ? specFor(e) : null;
 
 const TARGETING_KINDS = {
+  equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics))}),
   destroyOrExileType: specFor,
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
   millPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
@@ -7633,7 +7634,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -8697,6 +8698,10 @@ export const toMutations = (ability, ctx = {}) => {
       // `ctx.sourceCard` absent means nobody can say WHICH Vehicle became a
       // creature, so this emits nothing rather than guessing — silence is the
       // safe answer.
+      case 'equip':
+        out.push({type:'ATTACH_EQUIPMENT',sourceCard, targetId, targetEnteredAt:ctx.equipTargetEnteredAt});
+        break;
+
       case 'crew':
         if (ctx.sourceCard?.instanceId) {
           out.push({

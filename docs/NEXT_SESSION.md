@@ -7,7 +7,7 @@ Do not stop at this release or claim the decks are fully supported.
 The user has authorized commits, GitGud pushes, tags, and releases at suitable
 milestones, and approved Scryfall card-name lookups for the private comparison.
 
-The source checkpoint contains Mana Drain’s counter/delayed mana fix and the
+The released checkpoint contains Mana Drain’s counter/delayed mana fix and the
 mechanics documented in [PRECON_SUPPORT.md](PRECON_SUPPORT.md): 205 human
 browser scenarios, 6,618 passing tests plus one existing expected failure,
 lint with no errors and two standing warnings, and a clean production build.
@@ -101,9 +101,19 @@ including independent choices after token doubling. Menace reads the attacking
 set after entry. The trigger survives source departure, and creating a token
 attacking does not trigger attack observers. Choices compose with Sewer Nemesis
 and survive JSON and seat views. Scenario saves preserve planeswalker defenders,
-including departed ones without redirecting damage to the player. Battles and
-the legacy immediate equip UI still need shared support work.
-Current validation: 6,618 passing tests plus one expected failure, 205 browser
+including departed ones without redirecting damage to the player. Battles
+still need shared support work.
+Since 0.11.3, Equip uses the ordinary activated-ability stack for human and AI
+players. Its targets and costs are announced before responses, and existing
+attachments remain until resolution. Same-object checks, protection, phasing,
+control changes, current types, and copied target identities have behavior tests.
+Equipping the same host does not reset its timestamp; actually moving Equipment
+does. Skullclamp's death draw now stacks separately and survives source departure.
+Practice Mode announces a legal target and avoids repeatedly equipping an already
+attached Equipment. This adds 35 behavior tests and five human browser scenarios.
+A full four-seat Practice pod passed in 92 seconds with zero stalls or validator
+refusal lines; the chat audit passed.
+Current validation: 6,653 passing tests plus one expected failure, 210 browser
 scenarios, no lint errors, and a clean production build.
 
 The remaining classifier reports **23 cards with gaps**. Mind Flayarrrs has

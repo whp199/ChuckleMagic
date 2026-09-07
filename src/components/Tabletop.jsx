@@ -49,7 +49,7 @@ import { bestowCard } from '../engine/bestow';
 import { bestowCostOf } from '../engine/abilities';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
-import { isEquipment, attachEquipment } from '../engine/equipment';
+import { isEquipment, equipActivationError } from '../engine/equipment';
 import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
 import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection } from '../engine/abilities';
 import { parseZoneKey } from '../engine/seats';
@@ -3071,58 +3071,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
       setTargeting(null);
       completeTargeting(targeting, targetCard);
-      return;
-    }
-
-    // Equip targeting: pay the equip cost and attach to one of your creatures
-    if (targeting.equipment) {
-      const equipment = targeting.equipment;
-      const cost = targeting.equipCost;
-      if (targetSide !== 'player') {
-        notifyRule(`${equipment.name} can only equip a creature you control.`);
-        return;
-      }
-      if (!(targetCard.typeLine || '').toLowerCase().includes('creature')) {
-        notifyRule(`${equipment.name} can only equip a creature.`);
-        return;
-      }
-      // Sorcery-speed: active player's main phase, empty stack. The rule lives
-      // in rules.js so there is one tested copy — the version that used to be
-      // inline here read `st.phase`, a field that has never existed, and so
-      // refused every equip ever attempted.
-      const st = gameStateRef.current || gameState;
-      const timing = canActivateSorcerySpeed(st, 'player');
-      if (!sandboxMode && !timing.ok) {
-        notifyRule(`${equipment.name}'s equip is a sorcery-speed ability — ${timing.reason.replace(/^You can only do that/, 'use it only')}`);
-        return;
-      }
-      const payment = solveManaPayment(cost, st.playerManaPool, st.playerBattlefield || [], 0, playerSolveCtx(st));
-      if (!payment.ok) {
-        notifyRule(`Can't pay ${equipment.name}'s equip cost — ${payment.reason}.`);
-        return;
-      }
-      setTargeting(null);
-      setGameState(prev => {
-        // Spend the mana per the solver's plan (mirrors castWithPayment)
-        const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
-        const newPool = payManaPool(prev.playerManaPool, payment);
-        const field = (prev.playerBattlefield || []).map(c => {
-          if (c.instanceId === equipment.instanceId) return attachEquipment(c, targetCard,prev);
-          if (tappedIds.has(c.instanceId)) return { ...c, tapped: true, floatingFrom: undefined };
-          return c;
-        });
-        const tapLog = (payment.tapPlan || []).length > 0
-          ? ` [Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')}.`
-          : '';
-        return applyTapPlanSacrifices({
-          ...prev,
-          playerBattlefield: field,
-          entryOrdinal:field.find(c=>c.instanceId===equipment.instanceId).attachedAt,
-          playerManaPool: newPool,
-          logHistory: [...prev.logHistory,
-            `[Equip] PLAYER equips "${equipment.name}" to "${targetCard.name}".${tapLog}`]
-        }, payment.tapPlan, 'player', { tokensData });
-      });
       return;
     }
 
@@ -6364,18 +6312,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
-    // Equip targets a creature you control; reuse the existing targeting mode.
-    if (ability.keyword === 'equip') {
-      toast(
-        card.attachedTo
-          ? `${card.name}: choose a new creature to equip (Esc to cancel).`
-          : `${card.name}: choose a creature to equip (Esc to cancel).`,
-        'info'
-      );
-      setTargeting({ equipment: card, equipCost: manaCostOf(ability), ability });
-      return;
-    }
-
     // Mana: solved with the same engine casting uses; unsolvable costs fall
     // back to the manual payment modal rather than silently failing.
     const cost = manaCostOf(ability);
@@ -6608,6 +6544,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null } = {}) => {
+    if(ability.keyword==='equip'){
+      const reason=equipActivationError(gameStateRef.current,card,'player',targetCardId,{ignoreTiming:sandboxMode});
+      if(reason){notifyRule(reason);return;}
+    }
     const playerSpecs=sequencedTargetSpecs(ability);
     if(playerSpecs?.every(spec=>spec.zone==='players') && (!Array.isArray(targetCardIds) || targetCardIds.length!==playerSpecs.length ||
       new Set(targetCardIds).size!==targetCardIds.length || !targetCardIds.every((id,i)=>zoneTargetLegal(gameStateRef.current,playerSpecs[i],'player',id)))){
@@ -6710,6 +6650,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // only moment it is knowable; by resolution the artifact is a graveyard
         // card and no scan can find it.
         costPaid: paid.paid,
+        ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null}:{}),
         // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
         // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.
         targetCardId,

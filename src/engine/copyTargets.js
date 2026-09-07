@@ -39,6 +39,8 @@ export const copyTargetName = (state,id) => liveSeats(state).includes(id)?id.toU
  state.stack?.find(i=>i.instanceId===id)?.card.name || 'original target';
 export const copyTargetPatch = (original,ids,state = null) => ({
  targetCardId:ids[0]??null,
+ ...(original.card?.ability?.keyword==='equip'?{equipTargetEnteredAt:ids[0]===original.targetCardId
+  ? original.equipTargetEnteredAt : (state&&findPermanent(state,ids[0])?.card.enteredAt)??null}:{}),
  ...(original.targetCardIds?{targetCardIds:ids}:{}),
  ...(original.targetGroups?{targetGroups:original.targetGroups.map((g,i)=>({...g,targetId:ids[i]})),targetCardIds:[...new Set(ids)]}:{}),
  ...(original.modeTargets?{modeTargets:copyTargetSlots(original).map((s,i)=>{
