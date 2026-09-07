@@ -628,8 +628,18 @@ contains 353 unique cards and does not depend on a private deck or live API.
   a departed defender from redirecting combat damage to its player. There are
   26 behavior tests and three human browser scenarios, following the
   [official release notes](https://magic.wizards.com/en/news/feature/warhammer-40000-commander-release-notes-2022-09-19)
-  and CR 506.3 and 508.4. Battles and the legacy immediate equip UI remain
-  separate outstanding shared work.
+  and CR 506.3 and 508.4. Battles remain outstanding shared work.
+
+- All seven included Equipment now activate through the ordinary stack for
+  human and AI players. Targets and costs are announced before responses;
+  existing attachments remain until resolution. Illegal targets fizzle, while
+  departed or transformed Equipment cannot attach. Changing Equipment control
+  does not change the ability's controller. Copies preserve or replace the
+  announced target identity. Attachment legality reads current types and
+  protection, and equipping the same host does not reset its timestamp.
+  Skullclamp's death draw uses a separate stack trigger, survives source
+  departure, and can be countered. The behavior follows
+  [Comprehensive Rules 301.5 and 702.6](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
 
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
@@ -647,10 +657,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 205 completed browser scenarios, including extort, regeneration,
+There are 210 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,618
+The latest completed full suite passed 6,653
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -710,8 +720,11 @@ The klauth-will driver checks both modes across seats, zero targets, cancellatio
 X=0, and the single-mode restriction without a commander.
 The rosette driver checks a different defending player, an opposing planeswalker,
 scenario reload, and a response that exiles the equipped attacker.
+The equip driver checks paid and zero-cost activation windows, preserving an
+old attachment after a removal response, cancellation, and Skullclamp's separate
+death-draw trigger.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-84 seconds, with zero stalls and zero validator refusal lines on the 0.11.3 checkpoint.
+92 seconds, with zero stalls and zero validator refusal lines on the Equip checkpoint.
 The current audit reports 23 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Redemptor's parsed

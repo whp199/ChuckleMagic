@@ -173,7 +173,7 @@ const heldForResponse = (card) => {
 };
 
 // Effects the practice opponent understands well enough to want. Equip is
-// included because a free +X/+X on its best creature is always fine; anything
+// included to attach available Equipment to a legal creature; anything
 // it can't read is skipped rather than fired blindly.
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);

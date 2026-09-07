@@ -7,19 +7,20 @@
 //   attachedToName:   host display name
 //
 // Equip {N} is a sorcery-speed activated ability. The player path opens
-// "equip mode" targeting in Tabletop; the AI equips its best creature on
-// its main phase via equipForAi. Stat/keyword grants ride the Q2 statics
+// the ordinary activation target picker in Tabletop; human and AI equip
+// abilities use the stack. Stat/keyword grants ride the Q2 statics
 // layer ("Equipped creature gets +X/+Y [and has <kw>]").
 //
 // Four-seat series, step 1D: the sweep walks every seat's battlefield and the
 // AI heuristic takes the seat it equips for (`'ai'` by default, as always).
 
-import { getStats, hasKeyword } from '../services/rules';
-import { seatsOf, zoneKey, allOf, labelFor } from './seats';
+import { getStats, hasKeywordWithStatics, canActivateSorcerySpeed } from '../services/rules';
+import { seatsOf, zoneKey, allOf, labelFor, findPermanent } from './seats';
 import { isAura } from './auras';
-import { hasProtectionFromSource } from './targeting';
+import { hasProtectionFromSource, canTarget } from './targeting';
 import { computeStatics } from './statics';
 import {nextEffectTimestamp} from './effectTimestamps';
+import {effectiveTypeLine} from './replacements';
 
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
@@ -29,7 +30,6 @@ export const isEquipment = (card) => type(card).includes('equipment');
 // the CR 704.5p sweep below does not treat it as a permanent that cannot be
 // attached the day one does.
 export const isFortification = (card) => type(card).includes('fortification');
-const isCreatureLine = (card) => /\bcreature\b/.test(type(card));
 
 // The bespoke "Equip {N}" cost parser that lived here was subsumed by the
 // 0.3.0 R1 ability compiler: equip is now an ordinary IR ability with
@@ -43,12 +43,54 @@ export const canEquip = (equipment, host, controller, hostController, statics = 
   (host.typeLine || '').toLowerCase().includes('creature');
 
 /** Stamp attachment data onto the equipment (mirrors attachAuraOnResolve). */
-export const attachEquipment = (equipment, host, state = null) => ({
+export const attachEquipment = (equipment, host, state = null) => equipment.attachedTo === host.instanceId ? equipment : ({
   ...equipment,
   ...(state?{attachedAt:nextEffectTimestamp(state)}:{}),
   attachedTo: host.instanceId,
   attachedToName: host.name
 });
+
+/** Equip targets an own creature; source and target are checked before payment. */
+export const equipActivationError = (state, source, controller, targetId, {ignoreTiming = false} = {}) => {
+  const found = findPermanent(state, source?.instanceId);
+  if (!found || found.seat !== controller || found.card.phasedOut ||
+      (found.card.enteredAt ?? null) !== (source.enteredAt ?? null)) return 'The Equipment is no longer available.';
+  if (!ignoreTiming) {
+    if ('priorityPlayer' in state && state.priorityPlayer !== controller) return 'You need priority to activate Equip.';
+    const timing = canActivateSorcerySpeed(state, controller);
+    if (!timing.ok) return timing.reason;
+  }
+  const target = findPermanent(state, targetId), statics = computeStatics(state);
+  if (!target || target.seat !== controller || target.card.phasedOut ||
+      !/\bcreature\b/i.test(effectiveTypeLine(target.card, statics)) ||
+      !canTarget(found.card, controller, target.card, target.seat, statics)) return 'Choose a legal creature you control.';
+  return null;
+};
+
+/** Attachment legality is separate from targeting and does not require shared control. */
+export const canAttachEquipment = (equipment, host, statics = null) => !!equipment && !!host &&
+  !equipment.phasedOut && !host.phasedOut && equipment.instanceId !== host.instanceId &&
+  /\bequipment\b/i.test(effectiveTypeLine(equipment, statics)) &&
+  /\bcreature\b/i.test(effectiveTypeLine(host, statics)) &&
+  (!/\bcreature\b/i.test(effectiveTypeLine(equipment, statics)) || hasKeywordWithStatics(equipment, 'reconfigure', statics)) &&
+  !hasProtectionFromSource(host, equipment, statics);
+
+/** Resolve the announced attachment without finding a replacement source or target. */
+export const resolveEquipAttachment = (state, source, targetId, controller, targetEnteredAt) => {
+  const found = findPermanent(state, source?.instanceId), target = findPermanent(state, targetId);
+  const statics = computeStatics(state);
+  if (!found || (found.card.enteredAt ?? null) !== (source.enteredAt ?? null) ||
+      !target || (targetEnteredAt !== undefined && (target.card.enteredAt ?? null) !== targetEnteredAt) ||
+      target.seat !== controller || !canAttachEquipment(found.card, target.card, statics) ||
+      !canTarget(found.card, controller, target.card, target.seat, statics)) {
+    return {state, message: `"${source?.name || 'Equipment'}" cannot attach to its announced target.`};
+  }
+  if (found.card.attachedTo === targetId) return {state, message: `"${found.card.name}" is already attached to "${target.card.name}".`};
+  const attached = attachEquipment(found.card, target.card, state), key = zoneKey(found.seat, 'Battlefield');
+  return {state: {...state, entryOrdinal: attached.attachedAt,
+    [key]: state[key].map(c => c.instanceId === found.card.instanceId ? attached : c)},
+    message: `${labelFor(controller)} attaches "${found.card.name}" to "${target.card.name}".`};
+};
 
 /** Detach an equipment from its current host (host died, bounced, exiled). */
 export const detachEquipment = (equipment) => {
@@ -74,20 +116,19 @@ export const detachEquipment = (equipment) => {
  *     permanent becomes unattached (the 0.2.2 orphan sweep).
  *   - CR 301.5c — an Equipment that is also a creature can't equip a
  *     creature unless it has reconfigure. Read off the card's own type line,
- *     which is where the crew and animation stamps write; a creature type a
- *     static derives (March of the Machines) is not seen here, the same
- *     approximation the rest of the attachment model makes.
+ *     and the current statics map, including types derived by continuous effects.
  *
  * `hostIds` is every permanent on any battlefield.
  */
-export const unattachReason = (card, hostIds) => {
+export const unattachReason = (card, hostIds, statics = null) => {
+  const types = effectiveTypeLine(card, statics);
   if (!card?.attachedTo) return null;
   if (isAura(card)) return null;
-  if (!isEquipment(card) && !isFortification(card)) {
+  if (!/\b(?:equipment|fortification)\b/i.test(types)) {
     return "it is neither an Aura, an Equipment nor a Fortification, so it can't be attached (CR 704.5p)";
   }
   if (!hostIds.has(card.attachedTo)) return 'the creature it equipped left the battlefield';
-  if (isEquipment(card) && isCreatureLine(card) && !hasKeyword(card, 'reconfigure')) {
+  if (/\bequipment\b/i.test(types) && /\bcreature\b/i.test(types) && !hasKeywordWithStatics(card, 'reconfigure', statics)) {
     return "an Equipment that is also a creature can't equip (CR 301.5c)";
   }
   return null;
@@ -108,8 +149,10 @@ export const sweepOrphanedEquipment = (state) => {
 
   seatsOf(state).forEach(side => {
     const fKey = zoneKey(side, 'Battlefield');
-    const detaching = (updated[fKey] || [])
-      .map(c => ({ card: c, why: unattachReason(c, hostIds) ||
+    const detaching = (updated[fKey] || []).filter(c => !c.phasedOut)
+      .map(c => ({ card: c, why: unattachReason(c, hostIds, statics) ||
+        (c.attachedTo && !isAura(c) && /\bequipment\b/i.test(effectiveTypeLine(c,statics)) && !canAttachEquipment(c,hosts.get(c.attachedTo),statics)
+          ? 'it can no longer legally equip that permanent' : null) ||
         (c.attachedTo && !isAura(c) && hasProtectionFromSource(hosts.get(c.attachedTo), c, statics)
           ? 'the equipped permanent has protection from it' : null) }))
       .filter(d => d.why);

@@ -13,19 +13,28 @@ between instructions. Copies preserve X, target counts, and object identities.
 
 Inquisitorial Rosette's attack ability creates tokens with independently chosen
 defenders, then gives attacking creatures menace. Choices happen before entry,
-and scenario reload preserves planeswalker combat references. The legacy
-immediate equip UI remains outstanding.
+and scenario reload preserves planeswalker combat references. Equip still attached immediately in that release; the
+source checkpoint below addresses it.
 
 This release includes the earlier Mana Drain counter/delayed-mana fix and all
 Commander work from 0.11.2. See [the release milestone](milestones/commander-mana-combat-0113.md)
 and [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for behavior and limits.
 
-Current totals are 6,618 passing tests plus one existing expected failure and
-205 completed browser scenarios. The audit has 23 cards with classified gaps:
+Since 0.11.3, all seven included Equipment use the ordinary activation stack,
+with announced targets, paid costs, response windows, and identity checks.
+Equipment stays attached to its old host until resolution. Control changes,
+protection, phasing, creature types, and copied targets are rechecked. Equipping
+the same host does not renew its timestamp. Skullclamp's death draw is a separate
+stack trigger. This adds 35 behavior tests and five human browser scenarios.
+A full four-seat Practice pod passed in 92 seconds with zero stalls or validator
+refusal lines; the chat audit passed.
+
+Current totals are 6,653 passing tests plus one existing expected failure and
+210 completed browser scenarios. The audit has 23 cards with classified gaps:
 Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Full printed support
 remains incomplete, including legacy paths that classification alone cannot
-verify.
+verify. The health table below records the published 0.11.3 checkpoint.
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good

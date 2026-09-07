@@ -1,3 +1,4 @@
+import {canAttachEquipment} from './equipment';
 import { zoneTargetCandidates } from './zoneTargets';
 // 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
 // order (Oko, Thief of Crowns' −5: "target artifact or creature you control"
@@ -217,6 +218,7 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
  * holds an Aura with no legal host.
  */
 export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = null) => {
+  if(ability.keyword==='equip' && source?.attachedTo)return null;
   const zoneSpec=triggerTargetSpec(ability);
   if(zoneSpec?.zone==='players') {
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat && (state[c.instanceId+'Library']||[]).length>0)
@@ -236,6 +238,7 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
   const eligible = (spec.ownSideOnly || spec.opponentOnly) ? sides
     : aimedPolarity(ability?.effects) === POLARITY.GIFT ? [seat] : sides.filter(s => s !== seat);
   const pool = legalSequencedTargets(state, spec, source, seat, statics)
+    .filter(({card}) => ability.keyword!=='equip' || canAttachEquipment(source,card,statics))
     .filter(({ card, seat: at }) => eligible.includes(at) && aiMayAim(card, at, seat, statics));
   if (pool.length === 0) return null;
   const best = pool.reduce((hi, x) => (permanentValue(x.card, statics) > permanentValue(hi.card, statics) ? x : hi));

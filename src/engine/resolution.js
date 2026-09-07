@@ -1307,7 +1307,11 @@ const allTargetsInvalid = (state, item) => {
     // through. Measured: AI Piper of the Swarm ({1}{B}, black) took control of
     // Chameleon Colossus, which has protection from black. CR 608.2b: this is
     // exactly where protection GRANTED after activation has to fizzle it.
-    const source = item.card?.originalCard || item.card;
+    const originalSource = item.card?.originalCard || item.card;
+    const currentSource = item.card?.ability?.keyword==='equip' && findPermanent(state,originalSource.instanceId)?.card;
+    const source = currentSource && (currentSource.enteredAt??null)===(originalSource.enteredAt??null) ? currentSource : originalSource;
+    if(item.card?.ability?.keyword==='equip' && item.equipTargetEnteredAt!==undefined &&
+      (found.card.enteredAt??null)!==item.equipTargetEnteredAt)return true;
     const statics = computeStatics(state);
     const spec = item.card?.ability && !sequencedTargetSpecs(item.card.ability)
       ? triggerTargetSpec(item.card.ability, source)
@@ -5375,6 +5379,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // stamp it), for an effect sized by its own cost: Grim Hireling's -X/-X
       // is the number of Treasures the payment actually took.
       costPaid: item.costPaid || null,
+      equipTargetEnteredAt:item.equipTargetEnteredAt,
       // 0.8.4 S16 — the X the activation charged, where one was recorded
       // (The Mycosynth Gardens binds it to the target's mana value).
       ...(item.xValue !== undefined && item.xValue !== null ? { xValue: item.xValue } : {})
