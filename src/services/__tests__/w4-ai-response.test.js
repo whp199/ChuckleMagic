@@ -11,6 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateDummyResponse, generateDummyActions } from '../dummyAi';
 import { KNOWN_ACTION_TYPES, RESPONSE_ACTION_TYPES } from '../gemini';
+import {preconCard} from '../../engine/__tests__/precon-helpers';
 
 const emptyPool = () => ({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 });
 
@@ -49,6 +50,18 @@ const playerSpell = {
 };
 
 describe('W4 — the practice opponent finally responds', () => {
+  it('does not use a graveyard-only modal exile on a battlefield attacker',()=>{
+    const state=baseState({aiHand:[preconCard('Return to Nature','ai')],aiManaPool:{C:1,G:1},
+      currentPhase:'combatDamage',playerBattlefield:[{instanceId:'attacker',name:'Attacker',typeLine:'Creature — Bear',
+        power:4,toughness:4,attacking:true,attackingPlayer:'ai'}]});
+    expect(generateDummyResponse(state).actions).toEqual([]);
+  });
+  it('still chooses the artifact mode against an artifact creature attacker',()=>{
+    const state=baseState({aiHand:[preconCard('Return to Nature','ai')],aiManaPool:{C:1,G:1},
+      currentPhase:'combatDamage',playerBattlefield:[{instanceId:'attacker',name:'Attacker',typeLine:'Artifact Creature — Golem',
+        power:4,toughness:4,attacking:true,attackingPlayer:'ai'}]});
+    expect(generateDummyResponse(state).actions[0]).toMatchObject({chosenModes:[0],targetCardIds:['attacker']});
+  });
   it('counters the player\'s spell', () => {
     const res = generateDummyResponse(baseState({ aiHand: [counterspell], stack: [playerSpell] }));
     expect(res.actions).toHaveLength(1);

@@ -34,6 +34,18 @@ export const orderCopyEntryTriggers=(state,event,previousStack=[])=>{
    ? chooseNext(state,event.controller,group.map(i=>i.instanceId)) : state;
 };
 
+// A resolution can create several triggers at once (exploit and the
+// sacrificed creature's death abilities). All exist before targets are chosen.
+export const orderNewControllerTriggers=(state,previousStack=[])=>{
+ const old=new Set(previousStack.map(i=>i.instanceId));
+ const fresh=state.stack.filter(i=>!old.has(i.instanceId)&&(i.isTrigger||i.card?.isTrigger));
+ for(const controller of [...new Set(fresh.map(i=>i.controller))]){
+  const group=fresh.filter(i=>i.controller===controller);
+  if(group.length>1&&seatIsHuman(state,controller))return chooseNext(state,controller,group.map(i=>i.instanceId));
+ }
+ return announceZoneTargets(state);
+};
+
 export const orderLifeLossTriggers=(state,event,previousStack=[])=>{
  if(event.type!=='endStep'||state.pendingResolutionChoice)return announceZoneTargets(state);
  const old=new Set(previousStack.map(i=>i.instanceId));

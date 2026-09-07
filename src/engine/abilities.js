@@ -4765,6 +4765,7 @@ const FREE_CAST_RE = /^if (.+?), you may cast this spell without paying its mana
 // exactly as bad as countering nothing and much harder to notice.
 const COUNTER_FILTERS = {
   'spell': { any: true },
+  'spell, activated ability, or triggered ability': { any: true, allowAbilities: true },
   "spell with mana value less than or equal to the number of cards in its controller's graveyard": { any:true, controllerGraveyardCap:true },
   'noncreature spell': { exclude: ['creature'] },
   'noncreature spell or ability': { exclude: ['creature'], allowAbilities:true },
@@ -4913,6 +4914,8 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if (/^exploit\.?$/i.test(clause)) return {...base,kind:'triggered',keyword:'exploit',
+    trigger:'When this creature enters',costs:[],effects:[{kind:'exploit'}],confidence:'exact'};
   if(equippedAbilityCopyCost(clause))return {...base,kind:'triggered',trigger:'Whenever an ability of equipped creature is activated',costs:[],effects:[{kind:'equippedAbilityCopy',cost:equippedAbilityCopyCost(clause)}],confidence:'exact'};
   if(/^demonstrate\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'demonstrate',trigger:'When you cast this spell',costs:[],effects:[{kind:'demonstrate'}],confidence:'exact'};
   if(printedCommanderPermission(card,clause))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'commanderPermission'};
@@ -7634,7 +7637,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -7643,6 +7646,7 @@ export const stackedEffectRequired = ability => (/^whenever equipped creature di
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if (ability?.keyword==='exploit') return true;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='sacrificeRollReanimate')return true;
   if(soleMillReanimate([ability]))return true;
   if(ability?.keyword==='demonstrate')return true;

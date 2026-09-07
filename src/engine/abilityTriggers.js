@@ -39,6 +39,7 @@ const typeOf = (card) => lower(card?.typeLine);
  * "enters" case, and combat damage before the bare "deals damage".
  */
 const EVENT_PATTERNS = [
+  [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
   [/\bbecomes untapped\b/i, 'untapped'],
   [/\bbecomes the target of\b/i, 'becameTarget'],

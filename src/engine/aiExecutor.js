@@ -1,4 +1,4 @@
-import { playableExiledLands } from './abilities';
+import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
 import { payManaPool } from './manaPool';
 import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
@@ -528,7 +528,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // response would fizzle the whole board wipe.
           targetCardId: isModalCast
             ? (modalFields.targetCardIds?.[0] ?? null)
-            : (action.targetCardId || null),
+            : compileAbilities(card).some(a=>a.keyword==='exploit') ? null : (action.targetCardId || null),
           ...modalFields,
           ...(groupedSpellTargets(card)?{targetGroups:action.targetGroups.map(g=>({...g})),targetCardIds:action.targetGroups.map(g=>g.targetId),targetCardId:action.targetGroups[0]?.targetId??null}:{}),
           ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0],

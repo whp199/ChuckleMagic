@@ -641,6 +641,18 @@ contains 353 unique cards and does not depend on a private deck or live API.
   departure, and can be countered. The behavior follows
   [Comprehensive Rules 301.5 and 702.6](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
 
+- Overcharged Amalgam has separate exploit and counter triggers. The optional
+  sacrifice is chosen at resolution, includes itself, and is not targeted.
+  Source departure, blinking, phasing and ability loss prevent the payoff;
+  source control and sacrificed trigger multipliers use the event's snapshot.
+  Spells, activated abilities and triggered abilities can be countered after
+  a separate target announcement. Costs and the sacrifice stay spent when
+  a payoff is countered. Generic exploit/draw payoffs, copies, trigger ordering,
+  JSON, all seat views and Practice responses have 47 behavior tests and six
+  human browser scenarios, following the
+  [official exploit rulings](https://magic.wizards.com/en/news/feature/innistrad-crimson-vow-release-notes-2021-11-10).
+  Creature casts do not inherit a target from their counter payoff.
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -657,10 +669,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 210 completed browser scenarios, including extort, regeneration,
+There are 218 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,653
+The latest completed full suite passed 6,702
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -724,10 +736,17 @@ The equip driver checks paid and zero-cost activation windows, preserving an
 old attachment after a removal response, cancellation, and Skullclamp's separate
 death-draw trigger.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-92 seconds, with zero stalls and zero validator refusal lines on the Equip checkpoint.
-The current audit reports 23 cards with classified gaps: Planar Portal
+121 seconds, with zero stalls and zero validator refusal lines after the modal
+response zone fix.
+The exploit driver covers sacrificing another creature, itself, declining,
+source removal in response, and countering both Equip and Skullclamp triggers.
+The land-fan driver checks a visible offset/count, expansion and individual taps
+in both table layouts. A reported lost land remained on the battlefield; identical
+untapped lands had grouped together. Return to Nature's response policy now
+excludes graveyard-only modes from battlefield removal, with two regressions.
+The current audit reports 22 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Redemptor's parsed
+Mind Flayarrrs 142/155, and Forces of the Imperium 148/159. Redemptor's parsed
 casting cost no longer counts as an effect row; its payment has behavior tests.
 
 ## Remaining work
