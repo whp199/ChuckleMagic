@@ -9,6 +9,7 @@ import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS,
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import { attackOptionsFor } from '../engine/attackers';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
+import { modalSelectionLegal } from '../engine/modalTargets';
 import { fixedTargetSelection } from '../engine/fixedTargets';
 import {groupedTargetSelection} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
@@ -305,6 +306,9 @@ export const validateAiAction = (state, action) => {
       // 0.5.2 — a modal cast. The model only CHOOSES (rule 4): the modal
       // shape, the choice range and every per-mode target spec are re-derived
       // from the card's own text, and a bad choice is rejected, not repaired.
+      if (modalTargetSpecs(card)?.some(spec => spec?.max === 'X') &&
+          (!Array.isArray(action.chosenModes) || !action.chosenModes.length))
+        return {ok:false,action,reason:'CAST_SPELL requires modes and targets to be announced before paying X.'};
       if (Array.isArray(action.chosenModes) && action.chosenModes.length > 0) {
         const modal = soleModalClause(card);
         if (!modal) {
@@ -320,6 +324,12 @@ export const validateAiAction = (state, action) => {
           return { ok: false, reason: `CAST_SPELL: "${card.name}" allows ${min}–${max} mode(s), got ${modes.length}.`, action };
         }
         const specs = modalTargetSpecs(card) || [];
+        if (specs.some(spec => spec?.max === 'X')) {
+          if (!Number.isInteger(action.xValue ?? 0) || (action.xValue ?? 0) < 0 ||
+              !modalSelectionLegal(state, card, 'ai', modes, action.targetCardIds || [], action))
+            return {ok:false,action,reason:'CAST_SPELL requires legal targets within each selected mode’s X limit.'};
+          return {ok:true,action:{...action,targetCardId:null}};
+        }
         const targeted = modes.filter(i => specs[i]);
         const ids = action.targetCardIds || [];
         if (ids.length !== targeted.length) {

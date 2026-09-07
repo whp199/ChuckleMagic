@@ -424,7 +424,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       if (!castExileSelection(card, castState, 'ai').ok) continue;
       let xValue=0;
       if(cost.x>0){
-        if(!compileAbilities(card).some(a=>a.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='entryX')))continue;
+        if(!compileAbilities(card).some(a=>a.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='entryX')) &&
+            !modalTargetSpecs(card)?.some(spec=>spec?.max==='X'))continue;
         xValue=largestAffordableX(x=>solveManaPayment(cost,aiManaPool,availableSources,x,{
           battlefield:virtualBattlefield,commanderIdentity:aiCommandZone?.commander?.colorIdentity,
           staticsMap:computeStatics(gameState),allowTokenSelfSac:true,spell:card}).ok);
@@ -539,6 +540,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const viable = [];
           specs.forEach((spec, i) => {
             if (!spec) { viable.push({ index: i, targetId: null }); return; }
+            if (spec.max === 'X') {
+              const ids = opponentsOf(gameState,'ai').flatMap(side => (gameState[zoneKey(side,'Battlefield')] || [])
+                .filter(c => !c.phasedOut && spec.legal(c,modalStatics,gameState) && canTarget(card,'ai',c,side,modalStatics)))
+                .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,xValue).map(c=>c.instanceId);
+              viable.push({index:i,targetIds:ids}); return;
+            }
             const target = aimAt(spec, i);
             if (!target) return;
             viable.push({ index: i, targetId: target.card.instanceId });
@@ -547,7 +554,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const allowed = allowedModes(gameState, viable.map(v => ({
             ...v,
             mutations: modalMutations(modal, [v.index],
-              { controller: 'ai', sourceCard: card, state: gameState, targetId: v.targetId })
+              { controller: 'ai', sourceCard: {...card,xValue}, state: gameState, targetId: v.targetId, targetIds:v.targetIds })
           })), 'ai');
 
           // PRINTED ORDER IS PRESERVED — this is a veto, not a ranking. A mode
@@ -564,7 +571,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             (gameState[zoneKey(v.targetId,'Library')] || []).length > 0);
           const picked = [...allowed, ...decisionChoices].sort((a,b)=>a.index-b.index).slice(0, max);
           const chosenModes = picked.map(p => p.index);
-          const targetCardIds = picked.map(p => p.targetId).filter(Boolean);
+          const targetCardIds = picked.flatMap(p => p.targetIds || (p.targetId ? [p.targetId] : []));
           if (chosenModes.length < Math.max(1, min)) {
             // Every mode was evaluated and found blank or self-harming. Casting
             // anyway is the original 0.5.2 bug (a six-mana Casualties of War
@@ -575,7 +582,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             thoughts.push(`Holding ${card.name} — ${why} would help right now.`);
             continue;
           }
-          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, chosenModes, targetCardIds });
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, chosenModes, targetCardIds, ...(cost.x>0?{xValue}:{}) });
           thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana), ${chosenModes.length} mode(s).`);
           break;
         }

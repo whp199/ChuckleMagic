@@ -1,5 +1,5 @@
 import { playableExiledLands } from './abilities';
-import { modalSelectionLegal } from './modalTargets';
+import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
 import { payManaPool } from './manaPool';
 import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import {sequencedTargetSpecs} from './abilities';
@@ -250,8 +250,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked "${card.name}": choose up to one legal graveyard target for each printed category.`); break;
         }
         const modeSpecs = modalTargetSpecs(card);
-        if (action.chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) {
-          if (!modalSelectionLegal(updated, card, 'ai', action.chosenModes, action.targetCardIds || [])) {
+        if (action.chosenModes || modeSpecs?.some(spec => spec?.max === 'X' || ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) {
+          if (!modalSelectionLegal(updated, card, 'ai', action.chosenModes, action.targetCardIds || [], action)) {
             logs.push(`[Validator] Blocked "${card.name}": choose legal modes and targets before payment.`); break;
           }
         }
@@ -420,6 +420,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${payment.reason}`);
             break;
           }
+          if (modeSpecs?.some(spec => spec?.max === 'X') &&
+              !modalSelectionLegal(updated, card, 'ai', action.chosenModes, action.targetCardIds || [], {...action,xValue})) {
+            logs.push(`[Validator] Blocked AI casting "${card.name}": chosen targets exceed the payable X.`);
+            break;
+          }
           const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
           updated.aiBattlefield = updated.aiBattlefield.map(c =>
             tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c
@@ -492,12 +497,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // no id. aiValidation has already checked count and legality.
         let modalFields = {};
         if (Array.isArray(action.chosenModes) && action.chosenModes.length > 0) {
-          const specs = modalTargetSpecs(card) || [];
-          const ids = [...(action.targetCardIds || [])];
-          const modeTargets = [];
-          action.chosenModes.forEach(i => {
-            if (specs[i]) modeTargets.push({ mode: i, targetId: ids.shift() || null });
-          });
+          const modeTargets = stampModalTargets(updated,
+            modalTargetRecords(card, action.chosenModes, action.targetCardIds || [], action.modeTargets ?? null));
           modalFields = {
             chosenModes: action.chosenModes,
             modeTargets,

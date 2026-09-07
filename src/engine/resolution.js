@@ -47,6 +47,7 @@ import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape } from './abilities';
 import { fixedTargetLegal } from './fixedTargets';
+import { modalRecordLegal } from './modalTargets';
 import { fixedSpellTargetSpec } from './abilities';
 import { endBestow } from './bestow';
 import { resolveSacrificeGain } from './sacrificeGain';
@@ -1278,11 +1279,8 @@ const villainousCostToFacing = (atoms, facing, state) => {
 const allTargetsInvalid = (state, item) => {
   if (Array.isArray(item.chosenModes)) {
     const specs = modalTargetSpecs(item.card) || [];
-    const targeted = item.chosenModes.filter(i => specs[i]);
-    return targeted.length > 0 && targeted.every(mode => {
-      const id = item.modeTargets?.find(t => t.mode === mode)?.targetId;
-      return !legalTargetsForSpec(state, specs[mode], item.card, item.controller).some(c => c.instanceId === id);
-    });
+    const targets = (item.modeTargets || []).filter(t => item.chosenModes.includes(t.mode) && specs[t.mode]);
+    return targets.length > 0 && targets.every(t => !modalRecordLegal(state, specs[t.mode], item.card, item.controller, t));
   }
   const ids = item.targetCardIds && item.targetCardIds.length > 0
     ? item.targetCardIds
@@ -5040,15 +5038,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (Array.isArray(item.chosenModes)) {
         const specs = modalTargetSpecs(card) || [];
         const targetsByMode = {};
-        (item.modeTargets || []).forEach(({ mode, targetId }) => { targetsByMode[mode] = targetId; });
         const live = [];
         const droppedTexts = [];
         item.chosenModes.forEach(i => {
           const spec = specs[i];
           if (!spec) { live.push(i); return; }       // untargeted mode
-          const tid = targetsByMode[i];
-          const ok = legalTargetsForSpec(state, spec, card, controller).some(c => c.instanceId === tid);
-          if (ok) live.push(i);
+          const chosen = (item.modeTargets || []).filter(t => t.mode === i);
+          const legal = chosen.filter(t => modalRecordLegal(state, spec, card, controller, t)).map(t => t.targetId);
+          targetsByMode[i] = spec.max === 'X' ? legal : legal[0];
+          if (legal.length || (!chosen.length && spec.min === 0)) live.push(i);
           else droppedTexts.push(modal.modes[i]?.text || `mode ${i + 1}`);
         });
         const decision = resolveOpponentImpulseChoice(state,item,modal,live,targetsByMode,ctx);
@@ -5060,7 +5058,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           `[Fizzle] "${card.name}" mode “${t}” loses its target and is skipped.`);
         const next = applyMutations(
           { ...popped, logHistory: [...popped.logHistory, ...dropLogs] },
-          mutations, controller, { ...ctx, resolvingCard: card });
+          mutations, controller, { ...ctx, resolvingCard: card,
+            simultaneousDamage: live.some(i => modal.modes[i].effects.some(e => e.kind === 'massDamage')) });
         return { handled: true, state: next };
       }
       const { min, max } = modalChoiceRange(modal, state, controller);

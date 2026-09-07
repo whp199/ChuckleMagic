@@ -601,6 +601,20 @@ contains 353 unique cards and does not depend on a private deck or live API.
   are 40 behavior tests and six human browser scenarios, including chosen-X
   activation, cancellation, a non-Dragon refusal, and scenario reload.
 
+- Klauth's Will announces modes, X, and zero through X distinct artifact or
+  enchantment targets before payment. Controlling any unphased commander permits
+  both modes; losing it after casting does not change the choices. Modes resolve
+  in printed order with no state actions between their instructions. Illegal
+  targets lose their effects; if all chosen targets are illegal the entire spell
+  fails, while a zero-target cast still resolves its damage mode. Grounded
+  creatures on every battlefield take X damage; flying and phased creatures are
+  excluded. Copies retain X, modes, target counts, and unchanged target identities.
+  The shared copy continuation can choose separate replacement targets for the
+  variable mode. Practice Mode selects affordable useful modes and opposing
+  targets. There are 48 behavior tests and five human browser scenarios, following
+  CR 115.6, 608.2b, 700.2d, and 704.4 in the
+  [Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020260619.pdf).
+
 Behavioral regression tests are `precon-*.test.js` and `mana-drain.test.js`.
 `scripts/drive-precon.mjs` exercises the real human ability, cost, priority,
 and choice controls for Osgir, Vrondiss, Atarka, Component Pouch, Pilgrim's Eye,
@@ -617,10 +631,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 197 completed browser scenarios, including extort, regeneration,
+There are 202 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,544
+The latest completed full suite passed 6,592
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -676,10 +690,12 @@ illegal target on resolution, zero targets, and five targets across all seats.
 The crucible-spirit driver checks mixed colors, partial counter payment, X=0,
 cancellation, Dragon casting, ordinary and chosen-X Dragon activations, and
 restricted mana after scenario reload.
+The klauth-will driver checks both modes across seats, zero targets, cancellation,
+X=0, and the single-mode restriction without a commander.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-92 seconds, with zero stalls and zero validator refusals on the latest source checkpoint.
-The current audit reports 25 cards with classified gaps: Planar Portal
-132/141 ability rows, Draconic Rage 151/156, Lorehold Legacies 150/150,
+166 seconds, with zero stalls and zero validator refusals on the latest source checkpoint.
+The current audit reports 24 cards with classified gaps: Planar Portal
+132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's parsed
 casting cost no longer counts as an effect row; its payment has behavior tests.
 
