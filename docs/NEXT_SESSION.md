@@ -89,11 +89,17 @@ Practice Mode plans the storage payment before spending that mana. The payment
 dialog explains the restriction when floating mana cannot pay for a spell.
 A fresh four-seat Practice pod passed in 92 seconds with zero stalls or
 validator refusals. Older cached self-name cost wording is also supported.
-Current validation: 6,544 passing tests plus one expected failure, 197 browser
+Klauth's Will adds 48 behavior tests and five human browser scenarios for
+announced X and variable optional targets, printed mode order, whole-spell
+fizzles, and copied target counts/identities. Modes resolve without damage state
+actions between instructions. Practice Mode chooses affordable useful modes.
+The latest four-seat Practice pod passed in 166 seconds with zero stalls or
+validator refusal lines; the chat audit passed too.
+Current validation: 6,592 passing tests plus one expected failure, 202 browser
 scenarios, no lint errors, and a clean production build.
 
-The remaining classifier reports **25 cards with gaps**. Mind Flayarrrs has
-140/155 classified rows, and Draconic Rage has 151/156. Planar Portal has
+The remaining classifier reports **24 cards with gaps**. Mind Flayarrrs has
+140/155 classified rows, and Draconic Rage has 152/156. Planar Portal has
 132/141 classified rows. Forces of the Imperium
 has 147/159 classified rows; Redemptor's casting cost is now excluded from
 effect rows and tested as a cost. Lorehold Legacies has

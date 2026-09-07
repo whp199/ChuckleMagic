@@ -17,6 +17,8 @@ export const copyTargetSlots = original => {
  const ids=original.targetCardIds||[original.targetCardId].filter(Boolean);
  if(original.chosenModes){
   const specs=ability?modalAbilityTargetSpecs(ability):modalTargetSpecs(card);
+  if(original.modeTargets)return original.modeTargets.map(t=>({spec:specs?.[t.mode],id:t.targetId,mode:t.mode,
+   ...(specs?.[t.mode]?.max==='X'?{distinctMode:t.mode}:{})}));
   return original.chosenModes.filter(i=>specs?.[i]).map((mode,index)=>({spec:specs[mode],id:ids[index],mode}));
  }
  const seq=ability&&sequencedTargetSpecs(ability);
@@ -35,9 +37,14 @@ export const copyTargetCandidates = (state,original,controller,slot) => {
 export const copyTargetName = (state,id) => liveSeats(state).includes(id)?id.toUpperCase():
  findPermanent(state,id)?.card.name || liveSeats(state).flatMap(s=>state[zoneKey(s,'Graveyard')]||[]).find(c=>c.instanceId===id)?.name ||
  state.stack?.find(i=>i.instanceId===id)?.card.name || 'original target';
-export const copyTargetPatch = (original,ids) => ({
+export const copyTargetPatch = (original,ids,state = null) => ({
  targetCardId:ids[0]??null,
  ...(original.targetCardIds?{targetCardIds:ids}:{}),
  ...(original.targetGroups?{targetGroups:original.targetGroups.map((g,i)=>({...g,targetId:ids[i]})),targetCardIds:[...new Set(ids)]}:{}),
- ...(original.modeTargets?{modeTargets:copyTargetSlots(original).map((s,i)=>({mode:s.mode,targetId:ids[i]}))}: {})
+ ...(original.modeTargets?{modeTargets:copyTargetSlots(original).map((s,i)=>{
+  const old=original.modeTargets[i];
+  if(old.targetId===ids[i])return {...old};
+  const found=state&&findPermanent(state,ids[i]);
+  return {mode:s.mode,targetId:ids[i],...(found?{targetEnteredAt:found.card.enteredAt??null}:{})};
+ })}: {})
 });

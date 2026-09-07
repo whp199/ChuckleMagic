@@ -19,9 +19,14 @@ activations, and reload. Practice Mode plans the storage payment before using
 the mana; manual payments explain its restriction. A fresh four-seat Practice
 pod passed in 92 seconds with zero stalls or validator refusals.
 
-Current totals are 6,544 passing tests plus one existing expected failure and
-197 completed browser scenarios. The audit has 25 cards with classified gaps:
-Planar Portal 132/141 rows, Draconic Rage 151/156, Lorehold Legacies 150/150,
+Klauth's Will adds 48 behavior tests and five browser scenarios for X, optional
+multiple targets, printed mode order, whole-spell fizzles, and copied targets.
+Human and AI casting validate every target before payment. The latest four-seat
+Practice pod passed in 166 seconds with zero stalls or validator refusal lines.
+
+Current totals are 6,592 passing tests plus one existing expected failure and
+202 completed browser scenarios. The audit has 24 cards with classified gaps:
+Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 140/155, and Forces of the Imperium 147/159. Redemptor's casting
 cost is tested separately from effect rows. Full printed support remains
 incomplete, including legacy paths that classification alone cannot verify.

@@ -476,6 +476,7 @@ To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your 
    - **Multiple targets**: Hex and Curtains' Call require \`targetCardIds\` with exactly six or two distinct creature IDs. Return to Dust accepts one target artifact/enchantment, plus an optional second only during your own main phase. Declare these targets when casting.
    - **Bestow**: to cast a bestow creature as an Aura, pass \`bestow: true\` and \`targetCardId\` for a legal creature. Pay the printed bestow cost. Omit \`bestow\` to cast the creature normally. Bestow cannot be combined with a permission to cast without paying its mana cost.
    - **Modal spells** ("Choose one —", "Choose one or more —"): pass \`chosenModes\` as the 0-based indices of the bullet modes you pick, and \`targetCardIds\` as one target ID per chosen targeted mode (battlefield card ID, graveyard card ID, or stack item ID as required), in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: \`{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}\`. Illegal mode counts or targets are rejected outright, so match each target to its mode’s zone and criteria. Separate modes may target the same object when it qualifies for both. Do not also set \`targetCardId\` on a modal cast.
+   - **X target modes**: Klauth's Will uses \`xValue\` for both damage and its target limit. Its removal mode accepts zero through X distinct artifact/enchantment IDs in \`targetCardIds\`; its damage mode needs no targets. Choose both only if you control a commander while casting. All chosen modes resolve in printed order.
 3. **Attacking**: During the DECLARE ATTACKERS step on your turn, you can declare attackers by tapping untapped creatures you control. Creatures suffer summoning sickness and cannot attack the turn they are cast unless they have Haste.
 ${legacy
     ? `   - Set \`target\` to "Player" to attack the opponent's life total, or to the instance ID of one of THEIR planeswalkers to attack that walker instead. Damage dealt to a planeswalker removes that much loyalty; at 0 loyalty it is destroyed. A walker left alone will keep generating value every turn, so weigh killing it against pushing damage.
@@ -517,7 +518,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
       "payMana": { "G": 1 }, // Detail the mana subtracted from your pool
       "targetCardId": "optional_id_of_spell_on_stack_to_counter", // ONLY if casting a counterspell to target a spell on the stack
       "chosenModes": [0, 1], // ONLY for a modal spell ("Choose one —"): 0-based indices of the modes you pick
-      "targetCardIds": ["battlefield_instance_id"], // ONLY with chosenModes: one target per chosen mode that targets, in mode order
+      "targetCardIds": ["battlefield_instance_id"], // Targets grouped in chosen-mode order; an up-to-X mode can supply zero through X distinct IDs
       "xValue": 3 // ONLY for a spell whose cost contains {X}: the value you choose. Clamped down if you cannot pay it.
     },
     {
@@ -1272,14 +1273,14 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
       ...everySeat.flatMap(s => zone(s, 'Battlefield')),
       ...everySeat.flatMap(s => zone(s, 'Graveyard'))
     ];
-    const byMode = {};
-    (stackItem.modeTargets || []).forEach(t => { byMode[t.mode] = t.targetId; });
-    const lines = stackItem.chosenModes.map(i => {
+    const lines = [...stackItem.chosenModes].sort((a,b)=>a-b).map(i => {
       const text = (modeLines[i] || `mode ${i + 1}`).replace(/^•\s*/, '');
-      const tid = byMode[i];
-      if (!tid) return `- "${text}" (no target)`;
-      const hit = everywhere.find(c => c.instanceId === tid);
-      return `- "${text}" -> [ID: ${tid}] ${hit ? `"${hit.name}" (${hit.typeLine})` : 'target no longer in any public zone — this mode does nothing'}`;
+      const targets = (stackItem.modeTargets || []).filter(t=>t.mode===i);
+      if (!targets.length) return `- "${text}" (no targets chosen)`;
+      return `- "${text}" -> ${targets.map(({targetId})=>{
+        const hit=everywhere.find(c=>c.instanceId===targetId);
+        return `[ID: ${targetId}] ${hit?`"${hit.name}" (${hit.typeLine})`:'target no longer in any public zone'}`;
+      }).join('; ')}`;
     });
     targetDetails = `MODAL SPELL — the caster chose these modes AND their targets while casting. Resolve ONLY the listed modes, each against its own listed target; every unlisted bullet mode was NOT chosen and must not happen:\n${lines.join('\n')}`;
   }

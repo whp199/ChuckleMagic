@@ -8,19 +8,55 @@ export const modalTargetLegal = (state, spec, source, controller, id) => {
   if (['graveyard','players','damageTargets'].includes(spec?.zone) || (spec?.zone === 'stack' && spec.counterFilter))
     return zoneTargetLegal(state, spec, controller, id);
   const found = findPermanent(state, id), statics = computeStatics(state);
-  return !!found && (!spec.ownSideOnly || found.seat === controller) &&
+  return !!found && !found.card.phasedOut && (!spec.ownSideOnly || found.seat === controller) &&
     (!spec.opponentOnly || found.seat !== controller) &&
     spec.legal(found.card, statics, state) && canTarget(source, controller, found.card, found.seat, statics);
 };
 
 // Each mode has its own occurrence of “target” (CR 115.3). An object may
 // therefore be selected by multiple modes if it meets each one's criteria.
-export const modalSelectionLegal = (state, card, controller, modes, ids) => {
+export const modalTargetRecords = (card, modes, ids, records = null) => {
+  if (records !== null) return Array.isArray(records) ? records : null;
+  if (!Array.isArray(modes) || !Array.isArray(ids)) return null;
+  const specs = modalTargetSpecs(card) || [], targeted = modes.filter(i => specs[i]);
+  const variable = targeted.filter(i => specs[i].max === 'X');
+  if (variable.length > 1) return null; // Explicit records disambiguate multiple variable modes.
+  const result = []; let offset = 0;
+  for (const mode of targeted) {
+    const count = specs[mode].max === 'X' ? ids.length - targeted.length + 1 : 1;
+    if (count < 0) return null;
+    for (let i = 0; i < count; i++) result.push({mode, targetId:ids[offset++]});
+  }
+  return offset === ids.length ? result : null;
+};
+
+export const stampModalTargets = (state, records) => records.map(record => {
+  const found = findPermanent(state, record.targetId);
+  return found ? {...record, targetEnteredAt:found.card.enteredAt ?? null} : record;
+});
+
+export const modalRecordLegal = (state, spec, source, controller, record) =>
+  modalTargetLegal(state, spec, source, controller, record.targetId) &&
+  (!Object.prototype.hasOwnProperty.call(record, 'targetEnteredAt') ||
+    (findPermanent(state, record.targetId)?.card.enteredAt ?? null) === record.targetEnteredAt);
+
+export const modalSelectionLegal = (state, card, controller, modes, ids, options = {}) => {
   const modal = soleModalClause(card);
   if (!modal || !Array.isArray(modes) || !Array.isArray(ids)) return false;
   const { min, max } = modalChoiceRange(modal, state, controller);
   if (modes.length < min || modes.length > max || new Set(modes).size !== modes.length ||
       modes.some(i => !Number.isInteger(i) || i < 0 || i >= modal.modes.length)) return false;
   const specs = modalTargetSpecs(card), targeted = modes.filter(i => specs[i]);
-  return targeted.length === ids.length && targeted.every((mode, i) => modalTargetLegal(state, specs[mode], card, controller, ids[i]));
+  const records = modalTargetRecords(card, modes, ids, options.modeTargets ?? null);
+  if (!records || records.length !== ids.length || records.some((r, i) => !r || typeof r.targetId !== 'string' ||
+      !targeted.includes(r.mode) || r.targetId !== ids[i])) return false;
+  const x = options.xValue ?? card.xValue ?? 0;
+  if (specs.some(spec => spec?.max === 'X') && (!Number.isInteger(x) || x < 0)) return false;
+  return targeted.every(mode => {
+    const spec = specs[mode], chosen = records.filter(r => r.mode === mode);
+    const max = spec.max === 'X' ? x : spec.max ?? 1;
+    return Number.isInteger(max) && max >= 0 && chosen.length >= (spec.min ?? 1) && chosen.length <= max &&
+      new Set(chosen.map(r => r.targetId)).size === chosen.length &&
+      chosen.every(r => modalRecordLegal(state, spec, card, controller, r));
+  });
 };

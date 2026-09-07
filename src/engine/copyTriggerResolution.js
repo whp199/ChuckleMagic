@@ -20,7 +20,7 @@ const ask=(state,data,labels)=>({...state,pendingResolutionChoice:{type:'resolut
  labels,min:1,max:1,resumeKey:'stackCopyChoice',remainingSeats:[],answers:[],payload:data}});
 
 const putCopy=(state,data,ctx,keepOriginal=false)=>{
- const targets=keepOriginal?{}:copyTargetPatch(data.original,data.targetCardIds);
+ const targets=keepOriginal?{}:copyTargetPatch(data.original,data.targetCardIds,state);
  const copy=stackCopy(data.original,data.controller,generateInstanceId('copy'),targets);
  const next={...state,stack:[...state.stack,copy],logHistory:[...state.logHistory,
   `[Copy] ${labelFor(data.controller)} copies "${data.original.card.name}" with "${data.item.card.name}".`]};
@@ -37,7 +37,8 @@ const chooseTargets=(state,data,ctx)=>{
  if(isEliminated(state,data.controller))return finish(state,data.item,ctx);
  const slots=copyTargetSlots(data.original);
  if(data.index>=slots.length)return putCopy(state,data,ctx);
- const slot=slots[data.index],taken=slot.distinct?data.targetCardIds:[];
+ const slot=slots[data.index],taken=slot.distinct?data.targetCardIds:
+  slot.distinctMode!==undefined?data.targetCardIds.filter((_,i)=>slots[i].mode===slot.distinctMode):[];
  const candidates=copyTargetCandidates(state,data.original,data.controller,slot).filter(c=>!taken.includes(c.instanceId));
  const keepAllowed=!taken.includes(slot.id);
  if(seatIsHuman(state,data.controller)){

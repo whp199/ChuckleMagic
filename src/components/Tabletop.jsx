@@ -2,7 +2,7 @@ import ResolutionChoiceModal from './ResolutionChoiceModal';
 import { answerResolutionChoice } from '../engine/resolutionChoices';
 import {defaultDamageAssignments} from '../engine/combatDistribution';
 import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards } from '../engine/openingHand';
-import { modalSelectionLegal } from '../engine/modalTargets';
+import { modalSelectionLegal, stampModalTargets } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation, requestCounterMana } from '../engine/manaAllocation';
 import {counterManaShape} from '../engine/counterMana';
@@ -2906,19 +2906,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // No mana has been spent yet — Esc still cancels the whole cast cleanly.
   const advanceModalTargeting = (t, targetCard) => {
     const m = t.modal;
-    const modeIndex = m.queue[m.collected.length];
-    const collected = [...m.collected, { mode: modeIndex, targetId: targetCard.instanceId }];
-    if (collected.length < m.queue.length) {
-      const nextSpec = m.specs[m.queue[collected.length]];
-      if (['graveyard','players','damageTargets'].includes(nextSpec.zone) || (nextSpec.zone === 'stack' && nextSpec.counterFilter)) {
-        setTargeting(null); setZoneTargetChoice({card:t.card,spec:nextSpec,modalSession:{...t,modal:{...m,collected}}}); return;
+    const nextIndex = (m.queueIndex ?? m.collected.length) + 1;
+    const modeIndex = m.queue[nextIndex - 1];
+    const ids = Array.isArray(targetCard) ? targetCard : [targetCard.instanceId];
+    const collected = [...m.collected, ...stampModalTargets(gameStateRef.current, ids.map(targetId => ({mode:modeIndex,targetId})))];
+    if (nextIndex < m.queue.length) {
+      const nextSpec = m.specs[m.queue[nextIndex]];
+      if (nextSpec.max !== undefined || ['graveyard','players','damageTargets'].includes(nextSpec.zone) || (nextSpec.zone === 'stack' && nextSpec.counterFilter)) {
+        setTargeting(null); setZoneTargetChoice({card:t.card,spec:{...nextSpec,sourceCard:t.card},modalSession:{...t,modal:{...m,collected,queueIndex:nextIndex}}}); return;
       }
-      setTargeting({ ...t, modal: { ...m, collected } });
-      toast(`${t.card.name}: choose a target — ${nextSpec.hint} (${collected.length + 1}/${m.queue.length}).`, 'info');
+      setTargeting({ ...t, modal: { ...m, collected, queueIndex:nextIndex } });
+      toast(`${t.card.name}: choose a target — ${nextSpec.hint} (${nextIndex + 1}/${m.queue.length}).`, 'info');
       return;
     }
     setTargeting(null);
-    executeCastSpell({ ...t.card, chosenModes: m.chosenModes, modeTargets: collected }, t.isKicked);
+    const card = { ...t.card, chosenModes: m.chosenModes, modeTargets: collected };
+    if (m.pendingCast) castWithPayment(card, m.pendingCast);
+    else executeCastSpell(card, t.isKicked);
   };
 
   const handleTargetSelected = (targetCard, targetSide) => {
@@ -2954,7 +2958,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // a target the spell can never use.
     if (targeting.modal) {
       const m = targeting.modal;
-      const spec = m.specs[m.queue[m.collected.length]];
+      const spec = m.specs[m.queue[m.queueIndex ?? m.collected.length]];
       if (spec && !spec.legal(targetCard, targetStatics, gameStateRef.current || gameState)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — this mode targets ${spec.hint}.`);
         return;
@@ -4705,7 +4709,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const chosenModes = selectedIndices || [];
     const specs = modalTargetSpecs(pending.card) || [];
     const queue = chosenModes.filter(i => specs[i]);
-    if (queue.length === 0) {
+    if (queue.length === 0 || queue.some(i => specs[i].max === 'X')) {
       executeCastSpell({ ...pending.card, chosenModes, modeTargets: [] }, pending.isKicked);
       return;
     }
@@ -5511,7 +5515,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(prev,zoneSpec,'player',stackItem.targetCardId)) return prev;
       const modeSpecs = modalTargetSpecs(card);
       if ((chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) &&
-          !modalSelectionLegal(prev, card, 'player', chosenModes, (modeTargets || []).map(t => t.targetId))) return prev;
+          !modalSelectionLegal(prev, card, 'player', chosenModes, (modeTargets || []).map(t => t.targetId), {xValue,modeTargets})) return prev;
       if (card.bestowed) {
         const host = findPermanent(prev, stackItem.targetCardId), statics = computeStatics(prev);
         if (!host || !canEnchant(card, host.card, statics) || !canTarget(card, 'player', host.card, host.seat, statics)) return prev;
@@ -5906,7 +5910,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // cannot ask it, so the topmost legal spell is the target — the 0.3.3 U3
     // default counterspells take — and a stack with none refuses the cast
     // rather than binning the spell at resolution.
-    const castSpec = !groupedSpecs && !fixedTargets && !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
+    const castSpec = !card.chosenModes && !groupedSpecs && !fixedTargets && !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
     if(castSpec?.zone==='graveyard'){
       const candidates=zoneTargetCandidates(castState,castSpec,'player');
       if(!candidates.length){notifyRule(`${card.name}: no legal graveyard target.`);return;}
@@ -6190,6 +6194,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X is known
     // only now, so the targets are collected here, X of them, and the cast
     // completes with the payment still unapplied (Esc cancels cleanly).
+    const modalSpecs = !isCommander && card.chosenModes ? modalTargetSpecs(card) : null;
+    if (card.chosenModes?.some(i => modalSpecs?.[i]?.max === 'X')) {
+      const pendingCast = {isKicked,isCommander,payment:paymentSolution,cost,xValue,explicitTargetId,
+        addlCosts:manaPayment.addlCosts,addlChoice:manaPayment.addlChoice,
+        freeCast:!!manaPayment.freeCast,exileOnResolve:!!manaPayment.exileOnResolve};
+      const specs = modalSpecs.map(spec => spec?.max === 'X' ? {...spec,max:xValue,hint:`up to ${xValue} artifacts and/or enchantments`,sourceCard:card} : spec);
+      const queue = card.chosenModes.filter(i => specs[i] && specs[i].max !== 0);
+      if (!queue.length) {castWithPayment({...card,modeTargets:[]},pendingCast);return;}
+      setZoneTargetChoice({card,spec:{...specs[queue[0]],sourceCard:card},modalSession:{card,isKicked,
+        modal:{chosenModes:card.chosenModes,queue,specs,collected:[],queueIndex:0,pendingCast}}});
+      return;
+    }
     const multi = !isCommander ? variableTargetSpec(card) : null;
     if (multi) {
       const count = Math.max(0, Number(xValue) || 0);
@@ -6526,7 +6542,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setZoneTargetChoice(null);finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardIds:seqIds});return;
     }
     setZoneTargetChoice(null);
-    if(choice.modalSession){advanceModalTargeting(choice.modalSession,{instanceId:id});return;}
+    if(choice.modalSession){advanceModalTargeting(choice.modalSession,ids);return;}
     if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id});
     else executeCastSpell(choice.card,choice.isKicked,id,choice.addlChoice,{isOverloaded:choice.isOverloaded,skipOverload:choice.skipOverload});
   };
@@ -11948,7 +11964,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         targets={zoneTargetPrompt().spec.targets.map(t=>({...t,name:t.isPlayerTarget?seatShortIn(gameState,t.controller):`${t.name} (${seatShortIn(gameState,t.controller)})`}))}
         amount={zoneTargetPrompt().spec.amount} onComplete={answers=>setGameState(prev=>chooseDamageDivision(prev,answers))} />}
       {zoneTargetPrompt() && zoneTargetPrompt().spec.zone!=='damageDivision' && <CostChoiceModal
-        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??''}`}
+        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??zoneTargetPrompt().modalSession?.modal.queueIndex??''}`}
         need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
         sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}
         onConfirm={handleZoneTargetChosen}

@@ -3308,7 +3308,7 @@ export const modalChoiceRange = (modal, state, controller) => {
   if (modal.choose === 'any') return { min: 1, max: total };
   if (modal.bothIfCommander) {
     const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
-    if ((state?.[fieldKey] || []).some(c => c.isCommander)) {
+    if ((state?.[fieldKey] || []).some(c => c.isCommander && !c.phasedOut)) {
       return { min: 1, max: Math.min(2, total) };
     }
   }
@@ -3327,10 +3327,10 @@ export const modalChooseCount = (modal, state, controller) =>
  * permanent, which is how Casualties of War "destroyed" one Sphere five times.
  */
 export const modalMutations = (modal, indices, ctx, targetsByMode = null) =>
-  (indices || []).flatMap(i =>
+  [...(indices || [])].sort((a, b) => a - b).flatMap(i =>
     toMutations({ effects: modal.modes[i]?.effects || [] },
       targetsByMode && Object.prototype.hasOwnProperty.call(targetsByMode, i)
-        ? { ...ctx, targetId: targetsByMode[i] }
+        ? (Array.isArray(targetsByMode[i]) ? { ...ctx, targetIds: targetsByMode[i], targetId: targetsByMode[i][0] } : { ...ctx, targetId: targetsByMode[i] })
         : ctx));
 
 /**
@@ -3338,8 +3338,8 @@ export const modalMutations = (modal, indices, ctx, targetsByMode = null) =>
  * index: `{ legal, hint }` where the mode's effect targets a permanent, null
  * where it does not (an untargeted mode needs no click). Returns null when the
  * card is not a sole modal — callers fall back to the single-target flow.
- * One target per mode: that is every printed mode this engine compiles today,
- * and the stack item's `modeTargets` shape assumes it.
+ * Variable target modes carry min/max; each selected target has its own
+ * `{mode, targetId}` record on the stack item.
  */
 export const modalTargetSpecs = (card) => {
   const modal = soleModalClause(card);
@@ -3371,6 +3371,10 @@ export const opponentImpulseChoice = mode => mode?.effects?.length === 1 && mode
   ? mode.effects[0] : null;
 
 const modeTargetSpecs = (modal) => modal.modes.map(mode => {
+  const multiple = mode.effects?.find(e => e.kind === 'xRemovalTargets');
+  if (multiple) return { zone:'battlefield', min:0, max:'X', types:multiple.types,
+    hint:'up to X artifacts and/or enchantments',
+    legal:(card, statics) => multiple.types.some(type => effectiveTypeLine(card, statics).toLowerCase().includes(type)) };
   if (opponentImpulseChoice(mode)) return {zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false};
   const player=playerBoardPumpSpec(mode);if(player)return player;
   const counter = counterTargetSpec(mode); if (counter) return counter;
@@ -5950,8 +5954,14 @@ const linkExilePermission = (abilities) => {
  * WHOLE card unreadable, because the player could have picked that one.
  */
 const classifyModal = (clause, card, index) => {
-  const modes = clause.modes.map(text => ({ text,
-    effects: parseEffectAtoms(text.replace(/^[A-Za-z][A-Za-z'’ -]*\s+[—–]\s+/, '')) }));
+  const modes = clause.modes.map(text => {
+    const effectText = text.replace(/^[A-Za-z][A-Za-z'’ -]*\s+[—–]\s+/, '');
+    // This target-count continuation is served for spells, not modal abilities.
+    const multiple = !clause.condition && /instant|sorcery/i.test(card.typeLine || '') &&
+      effectText.match(/^(destroy|exile) up to X target artifacts and\/or enchantments\.?$/i);
+    return {text, effects:multiple ? [{kind:'xRemovalTargets',action:multiple[1].toLowerCase(),
+      types:['artifact','enchantment'],raw:effectText}] : parseEffectAtoms(effectText)};
+  });
   // This continuation resolves one spell mode; other modal decision shapes
   // must not claim support until they can resume the remaining modes.
   const decisionModes = modes.filter(m => m.effects.some(e => e.kind === 'impulseOpponentChoice'));
@@ -8852,15 +8862,18 @@ export const toMutations = (ability, ctx = {}) => {
       case 'delayedUpkeepDraw':
         out.push({ type: 'SCHEDULE_UPKEEP_DRAW', controller, who: controller, amount: e.amount, sourceName: sourceCard?.name });
         break;
+      case 'xRemovalTargets':
+        if (ctx.targetIds?.length) out.push({type:'DESTROY_ALL',filter:{cardIds:ctx.targetIds},exile:e.action === 'exile'});
+        break;
       case 'massDamage': {
         if (!state) break;
         const amount = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
         if (!Number.isFinite(amount)) break;
         if (amount <= 0) { logX0(); break; }
         const statics = computeStatics(state);
-        const affected = allOf(state, 'Battlefield').filter(c =>
-          (/creature/i.test(c.typeLine || '') && (!e.nonFlying || !hasKeywordWithStatics(c, 'flying', statics))) ||
-          (e.planeswalkers && /planeswalker/i.test(c.typeLine || '')));
+        const affected = allOf(state, 'Battlefield').filter(c => !c.phasedOut && (
+          (/creature/i.test(effectiveTypeLine(c, statics)) && (!e.nonFlying || !hasKeywordWithStatics(c, 'flying', statics))) ||
+          (e.planeswalkers && /planeswalker/i.test(effectiveTypeLine(c, statics)))));
         if (!affected.length) out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name}: no permanents to damage.` });
         for (const c of affected) out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount,
           sourceName: sourceCard?.name, sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });

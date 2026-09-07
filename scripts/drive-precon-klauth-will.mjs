@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp} from './lib/cdp.mjs';
+const corpus=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/included-precons.json',import.meta.url),'utf8'));
+const base=JSON.parse(await readFile(new URL('../scenarios/vrondiss-pod.json',import.meta.url),'utf8'));
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),player_seat_ai:'0',table_speed:'instant',priority_stops:JSON.stringify({mode:'full'})};
+for(const c of corpus.cards)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),name="Klauth's Will",empty={library:['Forest','Swamp','Island','Mountain']};
+const load=(extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,name:'klauth-will-modes',player:{...empty,hand:[name],mana:{R:2,G:1,C:3},battlefield:[{name:'Klauth, Unrivaled Ancient',isCommander:true}]},ai:{...empty,battlefield:['Sol Ring']},ai2:{...empty,battlefield:['Black Market']},ai3:{...empty,battlefield:['Anger','Steel Hellkite']},...extra})});`);
+const begin=async(modes)=>{await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(name)});`);await cdp.until(`return window.__chuckle.do.prompt()?.kind==='castModalChoice';`,5000,'cast modes');await cdp.evaluate(`window.__chuckle.do.chooseModes(${modes.join(',')});`);await cdp.until(`return window.__chuckle.do.prompt()?.kind==='manaPayment';`,5000,'X payment');};
+const pay=async(x)=>{await cdp.evaluate(`const e=document.querySelector('input[type="number"]');if(!e)throw Error('Missing X input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${x});e.dispatchEvent(new Event('input',{bubbles:true}));`);await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText==='Pay & Cast');if(!b||b.disabled)throw Error('Payment unavailable');b.click();`);};
+const targets=async(names)=>{await cdp.until(`return window.__chuckle.do.prompt()?.kind==='zoneTarget';`,5000,'targets');await cdp.evaluate(`window.__chuckle.do.zoneTargets(${names.map(n=>JSON.stringify(n)).join(',')});`);};
+const stacked=()=>cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.name===${JSON.stringify(name)});`,5000,'spell on stack');
+const resolve=()=>cdp.until(`const s=window.__chuckle.state;if(!s.stack.length)return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,20000,'resolve');
+const board=()=>cdp.evaluate(`const s=window.__chuckle.state;return Object.fromEntries(['player','ai','ai2','ai3'].map(seat=>[seat,s[seat+'Battlefield'].map(c=>c.name)]));`);
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until(`return !!window.__chuckle?.do;`,10000,'boot');
+ await load();await begin([1,0]);await pay(3);await targets(['Sol Ring','Black Market']);await stacked();
+ let item=await cdp.evaluate(`return window.__chuckle.state.stack.find(i=>i.card.name===${JSON.stringify(name)});`);assert.equal(item.card.xValue,3);assert.equal(item.modeTargets.length,2);assert.deepEqual(item.chosenModes,[1,0]);await resolve();
+ let b=await board();assert.deepEqual(b.ai,[]);assert.deepEqual(b.ai2,[]);assert.deepEqual(b.ai3,['Steel Hellkite']);
+ console.log('PASS: Human chooses both modes in reverse order, X=3, and two targets across the pod; artifacts and grounded creatures die while flying creatures survive.');
+ await load();await begin([0,1]);await pay(3);await targets([]);await stacked();await resolve();b=await board();assert.deepEqual(b.ai,['Sol Ring']);assert.deepEqual(b.ai2,['Black Market']);assert.deepEqual(b.ai3,['Steel Hellkite']);
+ console.log('PASS: Human chooses zero optional targets while the damage mode still resolves.');
+ await load();await begin([1]);await pay(3);await cdp.until(`return window.__chuckle.do.prompt()?.kind==='zoneTarget';`,5000,'cancel target picker');
+ await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText==='Cancel');if(!b)throw Error('Cancel missing');b.click();`);
+ await cdp.until(`return !window.__chuckle.do.prompt();`,5000,'cancelled');assert.equal(await cdp.evaluate(`return window.__chuckle.state.stack.length;`),0);assert.deepEqual(await cdp.evaluate(`const p=window.__chuckle.state.playerManaPool;return {R:p.R,G:p.G,C:p.C};`),{R:2,G:1,C:3});
+ console.log('PASS: Cancelling after choosing X leaves the card in hand and all mana unspent.');
+ await load();await begin([0,1]);await pay(0);await stacked();await resolve();b=await board();assert.deepEqual(b.ai3,['Anger','Steel Hellkite']);
+ console.log('PASS: X=0 casts without a target picker and leaves the board intact.');
+ await load({player:{...empty,hand:[name],mana:{R:2,G:1,C:2},battlefield:[]}});await begin([1]);await pay(2);await targets(['Sol Ring','Black Market']);await stacked();await resolve();b=await board();assert.deepEqual(b.ai,[]);assert.deepEqual(b.ai2,[]);assert.deepEqual(b.ai3,['Anger','Steel Hellkite']);
+ console.log('PASS: Without a commander, the human casts only the removal mode and leaves creatures undamaged.');
+}finally{cdp.close();}
