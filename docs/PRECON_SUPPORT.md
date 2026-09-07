@@ -711,7 +711,7 @@ X=0, and the single-mode restriction without a commander.
 The rosette driver checks a different defending player, an opposing planeswalker,
 scenario reload, and a response that exiles the equipped attacker.
 A four-seat practice pod also passed all driver and chat-audit criteria in
-166 seconds, with zero stalls and zero validator refusals on the Klauth's Will checkpoint.
+84 seconds, with zero stalls and zero validator refusal lines on the 0.11.3 checkpoint.
 The current audit reports 23 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Redemptor's parsed

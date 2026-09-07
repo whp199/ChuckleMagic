@@ -1,41 +1,31 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-06 · version 0.11.2 "Commander Interactions"**
+**As of 2026-09-07 · version 0.11.3 "Commander Mana and Combat"**
 
-This release adds Defenders of Humanity's independent casting/activation X,
-Redemptor Dreadnought's optional linked exile cost, Hellish Rebuke's temporary
-damage triggers, Sewer Nemesis's player choice before entry and dynamic size,
-Sludge Monster's counter-based ability removal, and Bogardan Hellkite's
-announced targets and damage division. Entry batches wait for player choices;
-divided damage and resulting deaths preserve simultaneous trigger ordering.
-Supported keyword grants, Aura effects, and Equipment reattachment use timestamps
-that survive scenario reload. Shadow classification now matches its tested
-blocking restrictions. See [the release milestone](milestones/commander-interactions-0112.md)
+Crucible of the Spirit Dragon now offers a combined counter/color choice and
+preserves its mana restriction for Dragon spells and Dragon permanent
+activations. Human and Practice Mode payments use the same restriction,
+including mana abilities used while paying for another spell.
+
+Klauth's Will announces X and optional targets before payment. Its modes resolve
+in printed order, with correct whole-spell fizzles and no damage state actions
+between instructions. Copies preserve X, target counts, and object identities.
+
+Inquisitorial Rosette's attack ability creates tokens with independently chosen
+defenders, then gives attacking creatures menace. Choices happen before entry,
+and scenario reload preserves planeswalker combat references. The legacy
+immediate equip UI remains outstanding.
+
+This release includes the earlier Mana Drain counter/delayed-mana fix and all
+Commander work from 0.11.2. See [the release milestone](milestones/commander-mana-combat-0113.md)
 and [PRECON_SUPPORT.md](PRECON_SUPPORT.md) for behavior and limits.
-
-Since 0.11.2, Crucible of the Spirit Dragon adds 40 behavior tests and six
-browser scenarios for counter payments, restricted floating mana, Dragon
-activations, and reload. Practice Mode plans the storage payment before using
-the mana; manual payments explain its restriction. A fresh four-seat Practice
-pod passed in 92 seconds with zero stalls or validator refusals.
-
-Klauth's Will adds 48 behavior tests and five browser scenarios for X, optional
-multiple targets, printed mode order, whole-spell fizzles, and copied targets.
-Human and AI casting validate every target before payment. The latest four-seat
-Practice pod passed in 166 seconds with zero stalls or validator refusal lines.
-
-Inquisitorial Rosette's attack ability adds 26 behavior tests and three browser
-scenarios. Attacking tokens choose independent defenders before entry; menace
-reads the completed attacking set. Scenario reload preserves planeswalker
-combat references. The legacy immediate equip UI remains outstanding.
 
 Current totals are 6,618 passing tests plus one existing expected failure and
 205 completed browser scenarios. The audit has 23 cards with classified gaps:
 Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Redemptor's casting
-cost is tested separately from effect rows. Full printed support remains
-incomplete, including legacy paths that classification alone cannot verify.
-The health table below records the published 0.11.2 checkpoint.
+Mind Flayarrrs 140/155, and Forces of the Imperium 148/159. Full printed support
+remains incomplete, including legacy paths that classification alone cannot
+verify.
 
 This document is the standing snapshot. It records what the app genuinely does,
 what it only appears to do, and where the distance to the stated goal — *"as good
@@ -64,15 +54,15 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **6,504 passed + 1 expected fail, 393 files** on the 0.11.2 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
+| `npm test` | **6,618 passed + 1 expected fail, 396 files** on the 0.11.3 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
 | `npm run lint` | 0 errors, 2 standing hooks warnings |
 | `npm run build` | clean production build; the existing bundle-size advisory remains |
 | `coverage-report` (merged playtest decks A–D) | **272/310 cards · 481/576 ability rows**, measured with `--merge` |
-| `coverage-report --presets` (seven included decks) | **515/553 cards · 938/1006 ability rows**; five card gains and ten net ability gains, with no regressions against 0.11.1. Redemptor's parsed cost no longer counts as an effect row |
-| `coverage-report --top 1000` | **766/1000 cards · 1377/1780 ability rows**; two ability gains and no regressions against 0.11.1 |
-| Five official precon audit | **26 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 150/156, Lorehold Legacies 150/150, Mind Flayarrrs 140/155, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
-| Human browser checks | **191 completed scenarios** across the mechanics work; 27 added since 0.11.1 cover the six new card implementations and shared interactions |
-| Four-seat practice pod | **PASS in 60 seconds**, zero stalls and zero validator refusals; all driver and chat-audit criteria held |
+| `coverage-report --presets` (seven included decks) | **517/553 cards · 941/1006 ability rows**; two card gains and three ability gains, with no regressions against 0.11.2 |
+| `coverage-report --top 1000` | **766/1000 cards · 1377/1780 ability rows**; unchanged with no regressions against 0.11.2 |
+| Five official precon audit | **23 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 140/155, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
+| Human browser checks | **205 completed scenarios** across the mechanics work; 14 added since 0.11.2 cover the three new card implementations and shared interactions |
+| Four-seat practice pod | **PASS in 84 seconds**, zero stalls and zero validator refusal lines; all driver and chat-audit criteria held |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

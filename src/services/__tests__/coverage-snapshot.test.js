@@ -1,4 +1,4 @@
-// Release coverage snapshot, remeasured for 0.11.2 (2026-09-06).
+// Release coverage snapshot, remeasured for 0.11.3 (2026-09-07).
 // These are classification totals, not guarantees of complete card behavior.
 // COVERAGE_JSON_DIR may name a directory containing merged.json, presets.json
 // and top.json to compare freshly generated reports against the release pin.
@@ -9,7 +9,7 @@ import path from 'node:path';
 
 export const COVERAGE_SNAPSHOT = Object.freeze({
   merged:  { cards: '272/310', abilities: '481/576' },     // deck-playtest.txt --merge
-  presets: { cards: '515/553', abilities: '938/1006' },    // --presets (the seven decks summed)
+  presets: { cards: '517/553', abilities: '941/1006' },    // --presets (the seven decks summed)
   top1000: { cards: '766/1000', abilities: '1377/1780' }   // --top 1000
 });
 
@@ -29,7 +29,7 @@ describe('release coverage-report totals', () => {
   it('the three corpora, as literals (measured on the tree this step lands in)', () => {
     expect(COVERAGE_SNAPSHOT).toEqual({
       merged:  { cards: '272/310', abilities: '481/576' },
-      presets: { cards: '515/553', abilities: '938/1006' },
+      presets: { cards: '517/553', abilities: '941/1006' },
       top1000: { cards: '766/1000', abilities: '1377/1780' }
     });
   });
