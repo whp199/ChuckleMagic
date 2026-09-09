@@ -64,7 +64,7 @@ import { legalPlayerTargets } from '../engine/playerProtection';
  * prompt whatever its length (the byte-identity pin).
  */
 export const PROMPT_BUDGET_CHARS = 60_000;
-const archiveNote=c=>c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:'';
+const archiveNote=c=>c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:c.castPermission?.sharedSource?` (Shared exile: ${c.castPermission.sourceName}; link ${c.castPermission.sharedSource})`:'';
 
 /** The first pass over the actor prompt: nothing summarised. */
 const NO_BRIEF = new Set();
@@ -258,6 +258,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
         desc += c.castPermission.free
           ? ' Its mana cost is waived; pay any additional costs.'
           : ' Pay the total mana cost and any additional costs.';
+        if(c.castPermission.sharedSource)desc += ' Playing this card uses your one land-or-spell allowance from this shared pool for this turn. Lands use PLAY_LAND, not CAST_SPELL.';
         desc += c.castPermission.resolutionOnly ? ' Use its current resolution casting window.' : ' Normal spell timing still applies.';
       }
       if (compiledSpellTargetSpec(c)?.zone === 'players') {
@@ -463,7 +464,7 @@ ${(() => {
   if (castable.length === 0) return '';
   return `
 -- CASTABLE FROM EXILE OR YOUR GRAVEYARD (AI) --
-These are NOT in your hand. Each may be cast with CAST_SPELL using its id${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
+These are NOT in your hand. ${castable.some(c=>/\bland\b/i.test(c.typeLine||''))?'Spells use CAST_SPELL and lands use PLAY_LAND, using the card id':'Each may be cast with CAST_SPELL using its id'}${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
 ${formatZone(castable, false)}`;
 })()}
 ${(() => {

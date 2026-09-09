@@ -50,13 +50,14 @@ import {
   getManaProduction, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor } from './mutations';
 import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
 import {counterManaShape} from './counterMana';
 import {requestCounterMana,allocateMana} from './manaAllocation';
 import { replaceMutation } from './replacements';
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
+import {enterPlayedLand} from './landPlay';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
@@ -644,9 +645,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // surveil, karoo bounce, tapped) + landfall/ETB. Splice logs in
           // and back out so nothing is lost when logHistory is reassigned.
           const currentLogs = logs.splice(0, logs.length);
-          const entering={...land}; delete entering.castPermission;
-          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, entering, 'ai', { tokensData });
-          if (fromExile) updated = emitEvent(updated,{type:'playFromExile',controller:'ai',subject:land},{tokensData}).state;
+          updated = enterPlayedLand({ ...updated, logHistory: currentLogs }, land, 'ai', fromExile, { tokensData });
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           updated.landsPlayedThisTurn = (updated.landsPlayedThisTurn || 0) + 1;

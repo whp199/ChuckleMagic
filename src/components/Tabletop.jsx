@@ -44,6 +44,7 @@ import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, can
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from '../engine/events';
 import {orderNewControllerTriggers} from '../engine/triggerOrder';
+import {enterPlayedLand} from '../engine/landPlay';
 import {collectTappedTriggers,queueTappedTriggers} from '../engine/tappedTriggers';
 import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
@@ -5360,14 +5361,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // The single battlefield-entry path: fires special-land behavior (Temple
       // scry, shock, karoo bounce, check/reveal-tapped) + landfall + ETB. Land
       // enters untapped unless evaluateLandEntry decides otherwise.
-      const entering = { ...card };
-      delete entering.castPermission;   // spent; a stamp on a permanent is dead weight
-      updated = enterBattlefield(updated, entering, 'player', { tokensData });
-      // 0.6.2 audit — a LAND played from exile is still a card played from
-      // exile, and Prosper's trigger says PLAY, not cast.
-      if (fromExile) {
-        updated = emitEvent(updated, { type: 'playFromExile', controller: 'player', subject: card }, { tokensData }).state;
-      }
+      updated = enterPlayedLand(updated, card, 'player', fromExile, { tokensData });
       return updated;
     });
   };

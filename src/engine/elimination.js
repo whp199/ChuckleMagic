@@ -1,3 +1,5 @@
+import {sharedExileLossTriggers} from './sharedExile';
+import {generateInstanceId} from '../services/gameEngine';
 import {commanderEntry} from './commandZone';
 import { announceZoneTargets } from './zoneTargets';
 // Elimination — loss as a state-based action, CR 800.4a departure in its
@@ -576,7 +578,8 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
   const stamped = stampEliminated(state, seat, { reason, by, sweep });
   const gone = departStampedSeat(stamped, seat, { reason, detail, sourceName: opts.sourceName || null });
   const announced = announceDepartures(gone.state, gone.left, { ...ctx, beforeBattlefieldState: stamped });
-  return runStateBasedActions(announceZoneTargets(settleDepartedSeat(announced, seat, ctx)));
+  const settled=settleDepartedSeat(announced,seat,ctx);
+  return runStateBasedActions(announceZoneTargets(sharedExileLossTriggers(settled,[seat],generateInstanceId,ctx)));
 };
 
 /**
@@ -616,6 +619,7 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
   });
   updated = announceDepartures(updated, left, { ...ctx, beforeBattlefieldState: beforeDeparture });
   losers.forEach(seat => { updated = settleDepartedSeat(updated, seat, ctx); });
+  updated=sharedExileLossTriggers(updated,losers,generateInstanceId,ctx);
   return { state: announceZoneTargets(updated), changed: true, departed: losers };
 };
 

@@ -1,3 +1,4 @@
+import {resolveSharedExile} from './sharedExileResolution';
 import {borrowedArtifactSpec} from './borrowedAbilities';
 import {resolveBorrowedAbilities} from './borrowedAbilityResolution';
 import {targetRedirectionShape} from './targetRedirectionSpec';
@@ -1689,6 +1690,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   if (item.ward) return resolveWard(state,item,ctx);
+  if(card.isTrigger&&(card.sharedExileTop||card.ability?.sharedExileTop))return resolveSharedExile(state,item,ctx);
   if(card.isTrigger&&card.archivedSacrifice)return resolveArchivedSacrifice(state,item,ctx);
   if(card.ability?.effects?.length===1&&card.ability.effects[0].kind==='rollArchiveReturn')return resolveArchiveReturn(state,item,ctx);
   if (card.isTrigger&&card.ability?.keyword==='exploit') return resolveExploit(state,item,ctx);

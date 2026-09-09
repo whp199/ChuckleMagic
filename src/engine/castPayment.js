@@ -11,7 +11,7 @@ export const pushPaidSpellToStack = (state, stackItem, {
 } = {}) => {
   if (additionalCostSpellTargetSpec(stackItem.card)) stackItem = { ...stackItem,
     spellTargetEnteredAt: findPermanent(state, stackItem.targetCardId)?.card.enteredAt ?? null };
-  if (!costMutations.length && !manaTapPlan.length && !lifePaid && !state.pendingTappedTriggers?.length) return pushSpellToStack(state, stackItem, ctx);
+  if (!costMutations.length && !manaTapPlan.length && !lifePaid && !state.pendingTappedTriggers?.length && !state.pendingSharedExilePlays?.length) return pushSpellToStack(state, stackItem, ctx);
   const previousStack = state.stack || [];
   const previousIds = new Set(previousStack.map(item => item.instanceId));
   const deferred = { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true };

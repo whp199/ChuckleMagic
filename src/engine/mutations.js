@@ -515,7 +515,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -1800,6 +1800,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               destKey = zoneKey(destController, 'Exile');
               if(mut.suspend)foundCard={...foundCard,suspendId:mut.suspend.id,counters:{time:mut.suspend.count}};
               if(mut.castCostExile)foundCard={...foundCard,castCostExile:mut.castCostExile};
+              if(mut.sharedExileLink)foundCard={...foundCard,castPermission:{...mut.sharedExileLink,includeLands:true,anyColor:true,exileId:generateInstanceId('shared_exile')}};
               if(mut.archiveLink)foundCard={...foundCard,sacrificeArchive:{...mut.archiveLink,exileId:generateInstanceId('archive_exile')}};
               // 0.7.6 V1 — Laelia watches cards put into exile FROM A LIBRARY
               // OR GRAVEYARD (Osgir's activation, graveyard hate). A permanent

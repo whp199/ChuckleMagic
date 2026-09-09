@@ -1,3 +1,6 @@
+import {sharedExileKey} from '../../engine/sharedExileShape';
+import {castableFromExile} from '../../engine/abilities';
+import {turnOrdinal} from '../../engine/phases';
 // 0.4.2 Y2a — scenarios: author a board state instead of playing to it.
 //
 // The two properties that matter most here are the ones that came from real
@@ -27,6 +30,7 @@ globalThis.localStorage = {
 // Real Scryfall-shaped data, keyed by name. The loader must go through this
 // path rather than accepting text from the spec.
 const CARDS = {
+  'Share the Spoils': precons.cards.find(c=>c.name==='Share the Spoils'),
   'Bag of Devouring': precons.cards.find(c=>c.name==='Bag of Devouring'),
   'Grizzly Bears': {
     name: 'Grizzly Bears', typeLine: 'Creature — Bear', manaCost: '{1}{G}',
@@ -69,6 +73,17 @@ const { fetchCardDetails } = await import('../scryfall');
 beforeEach(() => { store.clear(); vi.clearAllMocks(); });
 
 describe('Y2a — the loader builds a real gameState', () => {
+  it.each(['live','used','expired'])('preserves a shared exile pool and its allowance: %s',async kind=>{
+    const {state}=await loadScenario({name:'shared-pool',player:{battlefield:['Share the Spoils'],exile:['Grizzly Bears']}});
+    const source=state.playerBattlefield[0];state.playerExile[0].castPermission={sharedSource:sharedExileKey(source),sourceName:source.name,exileId:'visit',anyColor:true,includeLands:true};
+    if(kind==='used')source.sharedExilePlayedTurn=turnOrdinal(state);
+    if(kind==='expired')state.playerBattlefield=[];
+    const named=toScenario(state);if(kind==='expired')named.player.battlefield=['Share the Spoils'];
+    const restored=(await loadScenario(named)).state;
+    expect(castableFromExile(restored.playerExile[0],restored,'player')).toBe(kind==='live');
+    if(kind==='used')expect(castableFromExile(restored.playerExile[0],{...restored,turnNumber:restored.turnNumber+1},'player')).toBe(true);
+  });
+
   it.each([false,true])('preserves a Bag archive without reconnecting an expired link: expired=%s',async expired=>{
     const {state}=await loadScenario({name:'bag-link',player:{battlefield:['Bag of Devouring'],exile:['Grizzly Bears']}});
     const source=state.playerBattlefield[0];state.playerExile[0].sacrificeArchive={key:archiveKey(source),sourceName:source.name,exileId:'first-exile'};

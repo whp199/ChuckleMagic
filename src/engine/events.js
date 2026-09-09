@@ -1,3 +1,5 @@
+import {consumeSharedExilePlay,stackSharedExilePlay} from './sharedExile';
+import {sharedExileAbility} from './sharedExileShape';
 import {rememberGraveyardTarget} from './zoneTargets';
 import {replicateTapCost} from './replicate';
 import { payManaPool } from './manaPool';
@@ -1382,6 +1384,7 @@ const matchesPatterns = (entry, card) =>
  * second copy of them in the report is exactly how the two would drift.
  */
 export const triggerReachable = (card, ability) => {
+  if(ability.sharedExileTop&&sharedExileAbility(card))return true;
   if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
   if(ability.graveyardCollector&&graveyardCollectorAbility(card))return true;
   if(ability.sacrificeArchive&&sacrificeArchiveAbility(card))return true;
@@ -1604,6 +1607,24 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
 };
 
 export const emitEvent = (state, event, ctx = {}) => {
+  const next=event.type==='playFromExile'?consumeSharedExilePlay(state,event,generateInstanceId):state;
+  const shared=next!==state,land=/\bland\b/i.test(event.subject?.typeLine||'');
+  const result=emitEventCore(next,event,shared?{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true}:ctx);
+  if(shared&&!land){
+    // Other play-from-exile observers (Prosper) wait for casting to finish
+    // alongside the refill, so neither their effects nor priority occur early.
+    const old=new Set((state.stack||[]).map(i=>i.instanceId));
+    const waiting=result.state.stack.filter(i=>!old.has(i.instanceId));
+    return {...result,state:{...result.state,stack:result.state.stack.filter(i=>old.has(i.instanceId)),
+      pendingSharedExilePlays:[...result.state.pendingSharedExilePlays,...waiting.map(item=>({cardId:event.subject.instanceId,item}))]}};
+  }
+  if(shared&&land){
+    const ordered=orderSimultaneousTriggers(result.state,state.stack);
+    return {...result,state:ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,state.stack)};
+  }
+  return result;
+};
+const emitEventCore = (state, event, ctx = {}) => {
   const observerState=ctx.eventBattlefieldState||state;
   const copyListeners=opposingEntryCopyListeners(observerState,event);
   if(copyListeners.length)ctx={...ctx,forceStackTriggers:true};
@@ -2165,6 +2186,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     stackItem={...stackItem,targetGraveyardObjectId:remembered.objectId??null};
   }
   let withSpell = { ...state, stack: [...(state.stack || []), stackItem] };
+  if(isCast)withSpell=stackSharedExilePlay(withSpell,stackItem.card.instanceId);
   if (stackItem.isTrigger || stackItem.card?.isTrigger || stackItem.card?.isAbility || (stackItem.card?.isCopy && !stackItem.castFrom)) {
     // Triggers reach the stack DURING a resolution, and CR 117.3b already
     // hands priority to the active player once that resolution finishes.

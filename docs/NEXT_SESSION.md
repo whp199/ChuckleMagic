@@ -11,6 +11,21 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Share the Spoils now exiles each player's top card into a linked pool and
+allows the active player one land or spell from that pool per turn. Normal
+casting and land-play rules apply, with any color of mana allowed for colored
+costs. Playing a card creates a separate counterable refill trigger; its
+allowance remains spent even if the spell or refill is countered. Source
+removal, new battlefield visits, control changes and opponent elimination
+preserve the correct pool identity. Shared plays order their triggers with
+Prosper and landfall after the action finishes. Thirty-six new tests and
+thirteen human browser scenarios cover all four seats, costs, separate pools,
+trigger ordering, exact capture, named scenarios and ordinary Resume match.
+Only Share the Spoils changes in the 2,216-row coverage comparison. Planar
+Portal now has 140/140 classified effect rows; printed-behavior review remains
+necessary. The implementation follows the
+[official Share the Spoils notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09).
+
 Bag of Devouring now observes actual sacrifices separately from destruction,
 tracks each exiled card to the Bag that exiled it, and rolls a d10 for its
 optional return. Both activated abilities pay their mana, tap and sacrifice
@@ -149,8 +164,8 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: implement Share the Spoils’ shared play permissions, one-card-per-turn
-allowance and exiling the next library card after a play, including player-loss triggers.
+Next: implement Berserker’s Frenzy’s casting window, ignored-low-roll behavior,
+mandatory blocking choices and the replacement blocker chooser.
 Full arbitrary-deck support remains the active goal.
 
 The reusable Background pod starts the included Mind Flayarrrs list with Zellix
@@ -365,14 +380,14 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 8,212 tests plus one expected
-failure across 439 files, adding 1,510 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 8,248 tests plus one expected
+failure across 440 files, adding 1,546 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 435. The final four-seat Practice pod passes in 93 seconds
+cumulative total to 448. The final four-seat Practice pod passes in 90 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 12 turns with 175 logged lines and observes both reply
+The chat audit covers 12 turns with 180 logged lines and observes both reply
 caps. All ten Suspend browser regressions pass against the current tree. The nine shared-copy Aboleth browser regressions passed at the preceding checkpoint. Sixty-one earlier browser cases also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
@@ -393,10 +408,10 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **8 cards with classified gaps**; Dusk
+The current five-precon audit reports **7 cards with classified gaps**; Dusk
 Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith and Phthisis are no longer on that list. Mind Flayarrrs has 151/151 effect rows, with
 additional costs and Background deck-construction permissions correctly excluded from the effect-row denominator. The
-seven presets measure **530/553 cards and 959/1000 ability rows**; the public top
+seven presets measure **531/553 cards and 961/1000 ability rows**; the public top
 1000 measures **776/1000 cards and 1378/1778 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
 Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One support, plus additional-cost
@@ -587,7 +602,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and
@@ -602,7 +617,7 @@ Remaining classified cards, grouped by deck:
 
 | Deck | Cards and needed behavior |
 |---|---|
-| Planar Portal | Bag of Devouring: sacrifice observation, linked exile and dice returns; Share the Spoils: shared exile pool and play permissions |
+| Planar Portal | No classified gaps; legacy behavior review remains necessary, including the documented Bag exile-replacement ruling |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
 | Mind Flayarrrs | No classified gaps; legacy behavior review remains necessary |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |

@@ -294,13 +294,14 @@ describe('0.7.19 — REFUSAL FENCES: what this cluster deliberately does NOT cla
     return abilities;
   };
 
-  it('Share the Spoils — its exile half must NOT be served alone', () => {
+  it('Share the Spoils — uses its complete shared-pool path, not a generic impulse exile', () => {
     // "exile the top card of each player's library" is one word away from
     // Etali's sentence, and serving it without the shared, once-per-turn,
     // re-exiling permission would be the hideaway anti-pattern exactly.
-    const abilities = stillRefused(card('Share the Spoils', 'Enchantment', SHARE_SPOILS, { cmc: 2 }));
+    const abilities = compileAbilities(card('Share the Spoils', 'Enchantment', SHARE_SPOILS, { cmc: 2 }));
     expect(abilities.some(a => soleEachImpulse(a))).toBe(false);
-    expect(abilities.some(a => decisionServedTrigger(a))).toBe(false);
+    expect(abilities.every(a => decisionServedTrigger(a))).toBe(true);
+    expect(abilities.map(a=>a.sharedExileTop||a.sharedExilePlay)).toEqual([true,true]);
   });
 
   it('You Find Some Prisoners — a mode that must open a picker has no channel', () => {

@@ -100,9 +100,9 @@ export default function CardPreview({ card }) {
         </div>
       )}
 
-      {card.sacrificeArchive&&(
+      {(card.sacrificeArchive||card.castPermission?.sharedSource)&&(
         <div style={{background:'#20102f',border:'1px solid #8c60ac',borderRadius:8,padding:'8px 12px',color:'#e9d5ff',fontSize:'.85rem'}}>
-          Exiled with: {card.sacrificeArchive.sourceName}
+          Exiled with: {card.sacrificeArchive?.sourceName||card.castPermission.sourceName}
         </div>
       )}
       {card.permanentAddedTypes?.length>0&&(

@@ -1,3 +1,4 @@
+import {sharedExileKey} from '../engine/sharedExileShape';
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
 //
 // A named scenario is a small JSON document describing a game state by CARD NAME.
@@ -90,7 +91,7 @@
 
 import { fetchCardDetails } from './scryfall';
 import { generateInstanceId, createEmptyManaPool } from './gameEngine';
-import { STEPS, normalizeStep } from '../engine/phases';
+import { STEPS, normalizeStep, turnOrdinal } from '../engine/phases';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf } from '../engine/asEnters';
 import { withStartingLoyalty } from '../engine/planeswalkers';
 import { compileAbilities } from '../engine/abilities';
@@ -496,9 +497,19 @@ export const loadScenario = async (spec) => {
       return next;
     });
   }
+  for(const side of sides)for(const [index,entry] of (spec[side]?.battlefield||[]).entries()){
+    if(entryMods(entry).sharedPlayUsed&&state[zoneKey(side,'Battlefield')][index])state[zoneKey(side,'Battlefield')][index].sharedExilePlayedTurn=turnOrdinal(state);
+  }
   for (const side of sides) {
     const key = zoneKey(side, 'Exile');
     for (const [index, entry] of (spec[side]?.exile || []).entries()) {
+      const shared=entryMods(entry).sharedExileSource;
+      if(shared&&state[key][index]){
+        const source=sides.includes(shared.seat)&&state[zoneKey(shared.seat,'Battlefield')]?.[shared.index];
+        const live=source&&source.name===shared.name&&!shared.expired;
+        state[key][index]={...state[key][index],castPermission:{sharedSource:live?sharedExileKey(source):generateInstanceId('expired_shared_exile'),
+          sourceName:shared.name,includeLands:true,anyColor:true,exileId:generateInstanceId('shared_exile')}};
+      }
       const archive=entryMods(entry).archiveSource;
       if(archive&&state[key][index]){
         const source=sides.includes(archive.seat)&&state[zoneKey(archive.seat,'Battlefield')]?.[archive.index];
@@ -717,6 +728,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.summoningSickness) mods.summoningSickness = true;
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
+    if(card.sharedExilePlayedTurn===turnOrdinal(state))mods.sharedPlayUsed=true;
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
     if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
@@ -761,7 +773,13 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.chosenColor) mods.chosenColor = card.chosenColor;
     // 0.7.2 R3 — same reasoning, for the impulse stamp: capture a live
     // impulse-window board and the reload must still show its ghosts.
-    if (card.castPermission) mods.castPermission = { ...card.castPermission };
+    if(card.castPermission?.sharedSource){
+      mods.sharedExileSource={name:card.castPermission.sourceName,expired:true};
+      for(const seat of seatsOf(state)){
+        const field=state[zoneKey(seat,'Battlefield')]||[],index=field.findIndex(source=>sharedExileKey(source)===card.castPermission.sharedSource);
+        if(index>=0)mods.sharedExileSource={seat,index,name:field[index].name};
+      }
+    }else if (card.castPermission) mods.castPermission = { ...card.castPermission };
     if (card.goads?.length) mods.goads = card.goads.map(g => ({ ...g }));
     if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
     return Object.keys(mods).length > 0 ? { name: card.name, ...mods } : card.name;
