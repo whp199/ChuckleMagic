@@ -372,7 +372,7 @@ ${(() => {
     const rows = [];
     [...(aiBattlefield || []).map(card => ({ card, zone: 'battlefield' })),
       ...(aiGraveyard || []).map(card => ({ card, zone: 'graveyard' }))].forEach(({ card, zone }) => {
-      manuallyActivatedAbilities(card, zone).forEach(ability => {
+      manuallyActivatedAbilities(card, zone, computeStatics(gameState)).forEach(ability => {
         const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
         if (!check.ok) return; // don't offer what the rules already forbid
         // 0.8.5 S19 — say what an aimed ability targets and how to name it:
@@ -383,9 +383,12 @@ ${(() => {
         const aimHint = seq
           ? ` (targets ${seq.map(s => s.label).join(', then ')} — pass targetCardIds: [first, second] in that order)`
           : (single ? ` (targets ${single.label || single.hint} — pass targetCardId)` : '');
+        let spendingHint = '';
+        if (ability.borrowedGrant?.controller === 'ai') spendingHint = ' (you may spend blue mana as mana of any color for this ability)';
         rows.push(
           `[abilityId: ${ability.id}] on [ID: ${card.instanceId}] "${card.name}" — Cost: ${describeCost(ability) || 'none'} → ${ability.effectText || ability.raw}` +
-          (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint
+          (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint +
+          spendingHint
         );
       });
     });

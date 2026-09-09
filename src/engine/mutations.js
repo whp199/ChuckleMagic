@@ -3623,13 +3623,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (!idSet.has(c.instanceId)) return c;
-              if (/\bcreature\b/i.test(c.typeLine || '')) {
+              if (/\bcreature\b/i.test(c.typeLine || '') && /\bartifact\b/i.test(c.typeLine || '')) {
                 return { ...c, crewedThisTurn: true };
               }
               return {
                 ...c,
                 originalTypeLine: c.originalTypeLine ?? c.typeLine,
-                typeLine: addCreatureType(c.typeLine),
+                typeLine: addTypesToLine(c.typeLine, ['Artifact','Creature']),
                 crewedThisTurn: true
               };
             });
@@ -3867,8 +3867,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Until-end-of-turn buffs/flags for a set of battlefield cards
           const { cardIds, tempPower = 0, tempToughness = 0, flags = [], protection = [] } = mut;
           const idSet = new Set(cardIds || []);
-          const grantStatics=mut.triggeredAbilities?.length?computeStatics(updated):null;
-          const timestamp=flags.length||protection.length||mut.triggeredAbilities?.length?nextEffectTimestamp(updated):null;
+          const grantStatics=mut.triggeredAbilities?.length||mut.activatedAbilities?.length?computeStatics(updated):null;
+          const timestamp=flags.length||protection.length||mut.triggeredAbilities?.length||mut.activatedAbilities?.length?nextEffectTimestamp(updated):null;
           if(timestamp!==null)updated.entryOrdinal=timestamp;
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
@@ -3894,6 +3894,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               if (protection.length > 0) {
                 next.tempProtection = [...new Set([...(c.tempProtection || []), ...protection])];
               }
+              if(mut.activatedAbilities?.length)next.tempActivatedAbilities=[...(c.tempActivatedAbilities||[]),
+                ...mut.activatedAbilities.map((grant,index)=>({...grant,index,timestamp,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
               if(mut.triggeredAbilities?.length)next.tempTriggeredAbilities=[...(c.tempTriggeredAbilities||[]),
                 ...mut.triggeredAbilities.map(grant=>({...grant,timestamp,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
               return withPostControlGrants(next,[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())]);

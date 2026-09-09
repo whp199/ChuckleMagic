@@ -1,3 +1,4 @@
+import {borrowedArtifactSpec} from './borrowedAbilities';
 import {targetRedirectionSpec} from './targetRedirectionSpec';
 import { liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
 import { counterTargetSpec } from './counterTargets';
@@ -97,6 +98,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
   (ability?.optionalOtherCounter?{zone:'battlefield',min:0,max:1,sourceCard,entryIdentity:true,hint:'up to one other creature',
     legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))}:null) ||
+  borrowedArtifactSpec(ability,sourceCard) ||
   sameNameTargetSpec(ability,sourceCard) ||
   triggeredFlatDamageTargetSpec(ability,sourceCard) ||
   activatedDamageTargetSpec(ability,sourceCard) ||

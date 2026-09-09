@@ -1,3 +1,4 @@
+import {activationAbilityExists} from './borrowedAbilities';
 import { hasCityBlessing } from './ascend';
 // Activated-ability cost checking and payment (0.3.0 R2).
 //
@@ -63,7 +64,8 @@ const label = (side) => labelFor(asSeat(side, 'ai'));
 export const activationLifePaymentContext = (state, side, ability) => ({
   life: Math.max(0, (Number(state?.[lifeKey(side)]) || 0) - (ability?.costs || [])
     .filter(cost => cost.kind === 'life').reduce((total,cost) => total + Math.max(0,Number(cost.amount) || 0),0)),
-  lifeLocked: isLifeLocked(state,side)
+  lifeLocked: isLifeLocked(state,side),
+  ...(ability?.borrowedGrant?.controller === side ? {blueAsAnyColor:true} : {})
 });
 
 /**
@@ -349,7 +351,8 @@ export const activationConditionHolds = (condition, state, side) => {
 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
-  const restriction = activationRestrictionError(source, computeStatics(state));
+  const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
+    ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state));
   if (restriction) return {ok:false,reason:restriction};
   if (ability.activationTurn==='own' && state.activePlayer!==side)
     return {ok:false,reason:'Activate only during your turn.'};
@@ -549,7 +552,8 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
  * sacrifice cost must be able to trigger Blood Artist.
  */
 export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
-  const restriction = activationRestrictionError(source, computeStatics(state));
+  const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
+    ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state));
   if (restriction) return { state, logs: [`[Cost] ${restriction}`], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
   if (!validExileCostChoices(state, ability, source, side, chosen)) {
     return { state, logs: ['[Cost] The chosen graveyard card is no longer available.'], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };

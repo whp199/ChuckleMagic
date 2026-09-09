@@ -11,6 +11,21 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Grell Philosopher now announces an opposing artifact target for its entry and
+upkeep trigger, then grants that artifact’s current activated abilities to the
+Horrors present when it resolves. Each recipient uses its own tap, sacrifice,
+counter and loyalty costs. The grant survives the donor leaving, follows
+ability-loss timestamps, and ends at cleanup or a zone change. Blue mana can
+pay colored symbols only for the granted abilities and only for the player
+who resolved the grant; production and surplus keep their actual colors.
+Human controls and AI use the same ability list and payment rules. The chooser
+shows the donor and duration. Exact captures and ordinary Resume match preserve
+both the announced target and paid activations. Sixty-four new tests and nine human browser scenarios
+cover those paths, including all five Staff of Domination abilities, Pyrite
+Spellbomb, Universal Solvent, Sol Ring and summoning sickness. Only Grell changes
+in the 2,216-row coverage comparison. The implementation follows the
+[official Grell rulings](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
+
 Choose a Background now works in two-seat and four-seat deck setup. A legal
 selected Background starts beside its commander, with both removed from the
 library. Each keeps its own cast count, command-zone presence and damage total;
@@ -68,8 +83,10 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: Grell Philosopher’s borrowed artifact abilities, including source
-references, tap and sacrifice costs, blue-mana payment and end-of-turn expiry.
+Next: fix the Talisman colored-mana ability using the stack, then implement
+Psionic Ritual’s Horror-tap replicate cost and graveyard spell copies.
+The final pod exposed the Talisman timing bug: a mana ability with self-damage
+was classified as a stack ability. Borrowed versions inherit that classification.
 Full arbitrary-deck support remains the active goal.
 
 The reusable Background pod starts the included Mind Flayarrrs list with Zellix
@@ -284,15 +301,15 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,892 tests plus one expected
-failure across 433 files, adding 1,190 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,956 tests plus one expected
+failure across 434 files, adding 1,254 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 378. The final four-seat Practice pod passes in 96 seconds
+cumulative total to 387. The final four-seat Practice pod passes in 152 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 188 logged lines and observes both reply
-caps. Forty-seven existing browser cases also pass for Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
+The chat audit covers 16 turns with 248 logged lines and observes both reply
+caps. Sixty-one existing browser cases also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -312,10 +329,10 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **14 cards with classified gaps**; Dusk
-Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One and Zellix are no longer on that list. Mind Flayarrrs has 148/153 effect rows, with
+The current five-precon audit reports **13 cards with classified gaps**; Dusk
+Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Zellix and Grell Philosopher are no longer on that list. Mind Flayarrrs has 149/153 effect rows, with
 additional costs and Background deck-construction permissions correctly excluded from the effect-row denominator. The
-seven presets measure **525/553 cards and 951/1003 ability rows**; the public top
+seven presets measure **526/553 cards and 952/1003 ability rows**; the public top
 1000 measures **776/1000 cards and 1378/1778 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
 Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One support, plus additional-cost
@@ -523,7 +540,7 @@ Remaining classified cards, grouped by deck:
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
-| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Grell Philosopher: borrowed artifact abilities; Psionic Ritual: Horror-tap replicate and graveyard spell copies |
+| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Psionic Ritual: Horror-tap replicate and graveyard spell copies |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 

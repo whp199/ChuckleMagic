@@ -1,0 +1,42 @@
+import {allOf} from './seats';
+import {effectiveTypeLine} from './replacements';
+
+// A resolving grant snapshots abilities, not a continuing link to their donor.
+// The controller permission belongs to the player who resolved the grant.
+export const borrowedArtifactShape = text => /^each Horror you control gains all activated abilities of target artifact an opponent controls until end of turn\. You may spend blue mana as though it were mana of any color to activate those abilities\.?$/i.test(String(text || '').trim());
+
+export const borrowedArtifactSpec = (ability, sourceCard) => ability?.effects?.length === 1 &&
+  ability.effects[0].kind === 'borrowArtifactAbilities' ? {
+    zone: 'battlefield', opponentOnly: true, entryIdentity: true, sourceCard,
+    hint: "artifact an opponent controls",
+    legal: (card, statics) => /\bartifact\b/i.test(effectiveTypeLine(card, statics))
+  } : null;
+
+export const temporaryAbilitySurvives = (grant, card, statics) => {
+  if (!card || card.phasedOut) return false;
+  const loss = statics?.get(card.instanceId);
+  return !loss?.losesAbilities || (loss.abilityLossSources?.length > 0 &&
+    loss.abilityLossSources.every(id => grant.afterAbilityLossIds?.includes(id) ||
+      loss.counterAbilityLossSources?.includes(id) && grant.timestamp > loss.counterAbilityLossAt));
+};
+
+export const activeBorrowedAbilities = (card, statics) => (card?.tempActivatedAbilities || [])
+  .filter(grant => temporaryAbilitySurvives(grant, card, statics))
+  .map(grant => {
+    const ability = grant.ability;
+    // Structured effects already bind self references to their activation's
+    // source. Rebind display/enactor text and the one named counter binding.
+    const selfText = text => String(text || '').split(grant.donorName).join(card.name);
+    return {...ability, id: `${card.instanceId}#borrow${grant.timestamp}.${grant.index}`,
+      source: card.instanceId, raw: selfText(ability.raw),
+      ...(ability.effectText ? {effectText: selfText(ability.effectText)} : {}),
+      ...(ability.counterSourceName ? {counterSourceName: card.name} : {}),
+      borrowedGrant: grant};
+  });
+
+export const activationAbilityExists = (card, ability, statics, state) => {
+  if (!ability?.borrowedGrant) return !statics?.get(card?.instanceId)?.losesAbilities;
+  const live = state ? allOf(state,'Battlefield').find(c => c.instanceId === card?.instanceId &&
+    (c.enteredAt ?? null) === (card.enteredAt ?? null)) : card;
+  return activeBorrowedAbilities(live, statics).some(a => a.id === ability.id);
+};

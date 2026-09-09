@@ -1,3 +1,4 @@
+import {activationAbilityExists} from '../engine/borrowedAbilities';
 import {commanderIdentity,commanderEntries,commanderEntry,commandersInZone,updateCommander} from '../engine/commandZone';
 import ResolutionChoiceModal from './ResolutionChoiceModal';
 import { answerResolutionChoice } from '../engine/resolutionChoices';
@@ -6278,7 +6279,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 0.7.21 ZH — a permanent under a transform Aura (Imprisoned in the Moon,
     // Darksteel Mutation) has no abilities to activate; its granted tap, if
     // any, goes through the mana path like any land's.
-    if (!sandboxMode && found.zone === 'battlefield' && hasLostAllAbilities(computeStatics(gameStateRef.current || gameState), card)) {
+    if (!sandboxMode && found.zone === 'battlefield' && hasLostAllAbilities(computeStatics(gameStateRef.current || gameState), card) && !manuallyActivatedAbilities(card, found.zone, computeStatics(gameStateRef.current || gameState)).length) {
       notifyRule(`"${card.name}" has lost all its abilities.`);
       return;
     }
@@ -6292,7 +6293,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // list and a mana ability is not a response (CR 605.3), and out of
     // `getManaProduction` because the solver must never sacrifice a creature
     // on its own initiative to pay for a spell.
-    const abilities = manuallyActivatedAbilities(card, found.zone);
+    const abilities = manuallyActivatedAbilities(card, found.zone, computeStatics(gameStateRef.current || gameState));
     if (abilities.length === 0) {
       notifyRule(`"${card.name}" has no activated ability we can read.`);
       return;
@@ -6568,9 +6569,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
    * single ADD_MANA. Nothing here ever reaches `solveManaPayment` — the whole
    * point of the orphan set is that the solver must not spend these on its own.
    */
-  const finalizeManaAbility = (card, ability, { payment = null, cost = null, chosen = {}, mana }) => {
+  const finalizeManaAbility = (card, ability, { payment = null, cost = null, chosen = {}, mana, restriction }) => {
     recordHistory();
     setGameState(prev => {
+      if (!activationAbilityExists(card,ability,computeStatics(prev),prev)) return {...prev,logHistory:[...prev.logHistory,'[Rules] That permanent no longer has the selected ability.']};
       const namedLock = namedActivationLockError(card, computeStatics(prev));
       if (namedLock) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${namedLock}`] };
       let updated = { ...prev };
@@ -6602,7 +6604,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // exactly as it did in Y1b.
       return applyMutations(
         updated,
-        [...paid.mutations, { type: 'ADD_MANA', controller: 'player', mana }],
+        [...paid.mutations, { type: 'ADD_MANA', controller: 'player', mana, ...(restriction?{restriction}:{}) }],
         'player',
         { tokensData }
       );
@@ -6651,23 +6653,26 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // charging a sacrifice and THEN discovering we cannot read the production
     // would be worse.
     if (ability.kind === 'mana') {
-      const produced = manaAbilityProduction(ability);
+      const productionContext={source:card,state:gameStateRef.current || gameState,side:'player'};
+      const produced = manaAbilityProduction(ability,productionContext);
       if (!produced) {
         notifyRule(`"${card.name}": this engine can't read how much mana that makes.`);
         return;
       }
       if (produced.anyColor && !manaColor) {
-        setManaColorChoice({ card, ability, payment, cost, chosen, options: manaAbilityChoices(ability) });
+        setManaColorChoice({ card, ability, payment, cost, chosen, options: manaAbilityChoices(ability,productionContext) });
         return;
       }
-      const mana = produced.anyColor ? manaAbilityChoices(ability).find(c => c.key === manaColor)?.mana : produced.mana;
+      const selected = produced.anyColor ? manaAbilityChoices(ability,productionContext).find(c => c.key === manaColor) : produced;
+      const mana = selected?.mana;
       if (!mana) { notifyRule('Choose a legal mana combination for this ability.'); return; }
-      finalizeManaAbility(card, ability, { payment, cost, chosen, mana });
+      finalizeManaAbility(card, ability, { payment, cost, chosen, mana, restriction:selected.restriction });
       return;
     }
     recordHistory();
 
     setGameState(prev => {
+      if (!activationAbilityExists(card,ability,computeStatics(prev),prev)) return {...prev,logHistory:[...prev.logHistory,'[Rules] That permanent no longer has the selected ability.']};
       const namedLock = namedActivationLockError(card, computeStatics(prev));
       if (namedLock) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${namedLock}`] };
       let updated = { ...prev };

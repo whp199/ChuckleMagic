@@ -517,7 +517,7 @@ export const validateAiAction = (state, action) => {
       }
 
       // 0.7.21 ZH — a permanent under a transform Aura has no abilities left.
-      if (found.zone === 'battlefield' && hasLostAllAbilities(computeStatics(state), found.card)) {
+      if (found.zone === 'battlefield' && hasLostAllAbilities(computeStatics(state), found.card) && !manuallyActivatedAbilities(found.card, found.zone, computeStatics(state)).length) {
         return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}" has lost all its abilities.`, action };
       }
       // 0.8.1 — "its activated abilities can't be activated this turn".
@@ -527,7 +527,7 @@ export const validateAiAction = (state, action) => {
       // The anti-cheat property: the ability is re-derived from the card's own
       // oracle text. The model picks an id from that list — it can never
       // describe an ability, a cost, or an effect of its own invention.
-      const abilities = manuallyActivatedAbilities(found.card, found.zone);
+      const abilities = manuallyActivatedAbilities(found.card, found.zone, computeStatics(state));
       if (abilities.length === 0) {
         return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}" has no activatable ability.`, action };
       }

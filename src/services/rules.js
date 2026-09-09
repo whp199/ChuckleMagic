@@ -1,3 +1,4 @@
+import {activeBorrowedAbilities} from '../engine/borrowedAbilities';
 // Pure MTG rules helpers shared by the tabletop UI, combat, and AI validation.
 // Everything here is a pure function of (card/state, args) so it can be unit tested.
 
@@ -393,6 +394,17 @@ const opponentPermanentsOf = (ctx) => {
 
 export const getManaProduction = (card, ctx = {}) => {
   if (!card) return null;
+  if (card.tempActivatedAbilities?.length) {
+    const loss = ctx.staticsMap?.get(card.instanceId);
+    const borrowed = activeBorrowedAbilities(card, ctx.staticsMap).filter(a => a.kind === 'mana');
+    const lines = [loss?.losesAbilities ? '' : card.rulesText || '', ...borrowed.map(a => a.raw)];
+    if (loss?.losesAbilities && loss.manaGrant) lines.push(`{T}: Add {${loss.manaGrant}}.`);
+    const virtual = {...card, tempActivatedAbilities:undefined, rulesText:lines.filter(Boolean).join('\n')};
+    if (loss?.typeLineOverride) virtual.typeLine = loss.typeLineOverride;
+    const staticsMap = ctx.staticsMap ? new Map(ctx.staticsMap) : undefined;
+    if (loss?.losesAbilities) staticsMap.set(card.instanceId, {...loss, losesAbilities:false});
+    return getManaProduction(virtual, {...ctx,staticsMap});
+  }
   // 0.8.1 — "its activated abilities can't be activated this turn" (Koma's
   // first mode) covers mana abilities too (CR 605.1a).
   if (activationRestrictionError(card, ctx.staticsMap)) return null;
@@ -872,7 +884,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
 
   let nodeBudget = 60000;
 
-  const attempt = (hybridColors) => {
+  const attempt = (hybridColors, bluePips = {}) => {
     const demandPips = { ...cost.pips };
     let genericDemand = cost.generic + cost.x * xValue;
     let lifeToPay = 0;
@@ -881,6 +893,10 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       else if (color === 'GENERIC') genericDemand += 1;
       else demandPips[color] += 1;
     });
+    for (const color of ['W','B','R','G']) {
+      demandPips[color] -= bluePips[color] || 0;
+      demandPips.U += bluePips[color] || 0;
+    }
     if (lifeToPay > 0 && ctx.life !== undefined && ctx.life !== null &&
         (!Number.isFinite(ctx.life) || ctx.life < lifeToPay)) {
       return fail(`You do not have ${lifeToPay} life available for Phyrexian mana.`);
@@ -1114,9 +1130,27 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay, ...(Object.keys(lotSpend).length?{lotSpend}:{}) };
   };
 
+  // Spending permission changes which pips blue can pay, never the colors
+  // produced or returned as surplus. Enumerate counts, not individual pips;
+  // optimistic source capacities prune impossible assignments before the DFS.
+  const capacity = Object.fromEntries(MANA_COLORS.map(color => [color, sources.reduce((n, source) =>
+    n + Math.max(...source.options.map(option => option.bundle[color] || 0)), 0)]));
+  function* blueAssignments(hybridColors) {
+    if (!ctx.blueAsAnyColor) { yield {}; return; }
+    const need = {...cost.pips};
+    for (const color of hybridColors) if (Object.hasOwn(need, color)) need[color]++;
+    const colors = ['W','B','R','G'];
+    function* assign(index, remaining, chosen) {
+      if (index === colors.length) { yield chosen; return; }
+      const color = colors[index], min = Math.max(0, need[color] - capacity[color]);
+      for (let n = min; n <= Math.min(need[color], remaining); n++)
+        yield* assign(index + 1, remaining - n, {...chosen,[color]:n});
+    }
+    yield* assign(0, Math.max(0, capacity.U - need.U), {});
+  }
   let lifeFailure = null;
-  for (const hybridColors of hybridChoices) {
-    const solution = attempt(hybridColors);
+  for (const hybridColors of hybridChoices) for (const bluePips of blueAssignments(hybridColors)) {
+    const solution = attempt(hybridColors, bluePips);
     if (solution?.ok) return solution;
     if (solution) lifeFailure ??= solution;
   }

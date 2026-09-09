@@ -1,3 +1,4 @@
+import {activeBorrowedAbilities} from './borrowedAbilities';
 // Planeswalkers (0.3.0 R5).
 //
 // Cheap by design, because the pieces already existed:
@@ -85,7 +86,7 @@ export const withStartingLoyalty = (card) => {
  * `kind: 'loyalty'` with `timing: 'sorcery'`; this adds the per-turn limit.
  */
 export const canActivateLoyalty = (card) => {
-  if (!isPlaneswalker(card)) {
+  if (!isPlaneswalker(card) && !activeBorrowedAbilities(card).some(a => a.kind === 'loyalty')) {
     return { ok: false, reason: `"${card?.name}" is not a planeswalker.` };
   }
   if (card.loyaltyActivatedThisTurn) {

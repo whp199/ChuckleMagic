@@ -3,4 +3,4 @@
 import {allOf} from './seats';
 export const effectTimestamp = card => card?.attachedAt ?? card?.enteredAt ?? 0;
 export const nextEffectTimestamp = state => 1+Math.max(state.entryOrdinal||0,
-  ...allOf(state,'Battlefield').flatMap(c=>[effectTimestamp(c),...(c.tempKeywordGrants||[]).map(g=>g.timestamp||0)]));
+  ...allOf(state,'Battlefield').flatMap(c=>[effectTimestamp(c),...['tempKeywordGrants','tempTriggeredAbilities','tempActivatedAbilities'].flatMap(field=>(c[field]||[]).map(g=>g.timestamp||0))]));

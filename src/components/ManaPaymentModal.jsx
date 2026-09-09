@@ -114,6 +114,8 @@ export default function ManaPaymentModal({
           {poolTotal > 0 && <span style={{ color: '#64748b' }}>(mana payments use floating mana first)</span>}
         </div>
 
+        {solveCtx.blueAsAnyColor && <p style={{color:'#7dd3fc',fontSize:'0.85rem'}}>You may spend blue mana as any color for this borrowed ability. It cannot pay a colorless symbol.</p>}
+
         {dragonMana>0&&<p style={{color:'#c4b5fd',fontSize:'0.85rem'}}>{dragonMana} floating mana can pay only for Dragon spells or activated abilities of Dragons on the battlefield.</p>}
 
         {reasonHint && (

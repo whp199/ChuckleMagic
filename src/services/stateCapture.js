@@ -116,6 +116,14 @@ const validateState = state => {
     assert(record(c)&&typeof c.instanceId==='string'&&c.instanceId.length>0&&typeof c.name==='string'&&c.name.length>0,
       'INVALID_CARD',path,'must have nonempty instanceId and name strings');
     if(c.owner!==undefined)assert(seats.includes(c.owner),'INVALID_OWNER',`${path}.owner`,'must name a table seat');
+    if(c.tempActivatedAbilities!==undefined){
+      assert(Array.isArray(c.tempActivatedAbilities),'INVALID_GRANT',`${path}.tempActivatedAbilities`,'must be an array');
+      for(const grant of c.tempActivatedAbilities)assert(record(grant)&&record(grant.ability)&&
+        ['activated','mana','loyalty'].includes(grant.ability.kind)&&Array.isArray(grant.ability.costs)&&Array.isArray(grant.ability.effects)&&
+        typeof grant.donorName==='string'&&grant.donorName.length>0&&seats.includes(grant.controller)&&
+        Number.isSafeInteger(grant.timestamp)&&grant.timestamp>=0&&Number.isSafeInteger(grant.index)&&grant.index>=0,
+        'INVALID_GRANT',`${path}.tempActivatedAbilities`,'must contain complete activated-ability grants');
+    }
     if(occupied){
       assert(!occupiedIds.has(c.instanceId),'DUPLICATE_ZONE_ID',`${path}.instanceId`,`already occupies ${occupiedIds.get(c.instanceId)}`);
       occupiedIds.set(c.instanceId,path);

@@ -181,6 +181,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
   if (mods.tempTriggeredAbilities) card.tempTriggeredAbilities=mods.tempTriggeredAbilities;
+  if (mods.tempActivatedAbilities) card.tempActivatedAbilities=mods.tempActivatedAbilities;
   if (mods.tempKeywordGrants) card.tempKeywordGrants=mods.tempKeywordGrants;
   if (mods.tempGrants) {card.tempGrants=mods.tempGrants;for(const flag of mods.tempGrants)card[flag]=true;}
   if (mods.tempProtection) card.tempProtection=mods.tempProtection;
@@ -473,7 +474,7 @@ export const loadScenario = async (spec) => {
 
   // Linked exile follows the source's battlefield slot across reminted ids.
   for(const side of sides)for(const card of state[zoneKey(side,'Battlefield')]||[]){
-    if(card.tempTriggeredAbilities)card.tempTriggeredAbilities=card.tempTriggeredAbilities.map(grant=>({...grant,
+    for(const field of ['tempTriggeredAbilities','tempActivatedAbilities'])if(card[field])card[field]=card[field].map(grant=>({...grant,
       afterAbilityLossIds:(grant.afterAbilityLossIds||[]).flatMap(ref=>{
         if(typeof ref==='string')return [ref];
         const source=sides.includes(ref.seat)&&state[zoneKey(ref.seat,'Battlefield')]?.[ref.index];
@@ -713,7 +714,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.tempProtection) mods.tempProtection=card.tempProtection;
     if (card.enteredAt!==undefined) mods.enteredAt=card.enteredAt;
     if (card.attachedAt!==undefined) mods.attachedAt=card.attachedAt;
-    if(card.tempTriggeredAbilities)mods.tempTriggeredAbilities=card.tempTriggeredAbilities.map(grant=>({...grant,
+    for(const field of ['tempTriggeredAbilities','tempActivatedAbilities'])if(card[field])mods[field]=card[field].map(grant=>({...grant,
       afterAbilityLossIds:(grant.afterAbilityLossIds||[]).map(id=>{
         for(const seat of seatsOf(state)){
           const field=state[zoneKey(seat,'Battlefield')]||[],index=field.findIndex(source=>abilityLossKey(source)===id);

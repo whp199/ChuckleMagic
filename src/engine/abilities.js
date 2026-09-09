@@ -1,3 +1,5 @@
+import {commanderIdentity} from './commandZone';
+import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
 import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
 import {namedActivationProhibitionServed} from './namedActivations';
@@ -32,7 +34,7 @@ import {printedCommanderPermission,chooseBackground} from './commanderPermission
 import {equippedAbilityCopyCost,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {classLevelOf} from './classLevels';
-import { parseManaCost, formatManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
+import { parseManaCost, formatManaCost, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
   parseCountPhrase, evaluateCount, countMatching, computeStatics
@@ -4457,6 +4459,13 @@ const parseSentence = (sentence, depth = 0) => {
  * handed the original wording.
  */
 export const parseEffectAtoms = (right) => {
+  const restrictedMana = String(right || '').match(/^(.+?\.)\s+(Spend this mana only[^.]+\.?)$/i);
+  if (restrictedMana) {
+    const production = parseEffectAtoms(restrictedMana[1]);
+    if (production.length && production.every(atom => atom.kind === 'mana'))
+      return production.map(atom => ({...atom,restriction:parseManaRestriction(restrictedMana[2])}));
+  }
+  if (borrowedArtifactShape(right)) return [{kind:"borrowArtifactAbilities",raw:right}];
   // 0.8.2 S13 — two sentences that are ONE mana ability ("Choose a color.
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
@@ -5913,7 +5922,7 @@ export const abilityIsLive = (card, ability) => {
   return true;
 };
 
-export const compileAbilities = (card) => {
+const compilePrintedAbilities = (card) => {
   if (!card) return [];
   const sacrificeRoll=sacrificeRollShape(card);
   if(sacrificeRoll)return [{id:`${card.instanceId||name(card)}#0`,source:card.instanceId??null,kind:'spell',costs:[],
@@ -5939,6 +5948,11 @@ export const compileAbilities = (card) => {
   });
   return withQuotedGrants(linkExilePermission(abilities), card);
 };
+
+export const compileAbilities = (card, statics) => [
+  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card)),
+  ...activeBorrowedAbilities(card, statics)
+];
 
 /**
  * 0.8.2 S13 — the channel for a GRANTED QUOTED TRIGGER. "Enchanted creature
@@ -7857,6 +7871,7 @@ export const stackedEffectRequired = ability => !!soleHostDeathImpulse(ability) 
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if (borrowedArtifactSpec(ability)) return true;
   if(ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='opposingEntryCopy')return true;
   if (ability?.keyword==='exploit') return true;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='sacrificeRollReanimate')return true;
@@ -8073,13 +8088,13 @@ export const additionalCostSpellTargetSpec = card => {
  * unreadable effect ARE included — the cost is known, so we charge it
  * correctly and let the enactor resolve ability.raw.
  */
-export const activatableAbilities = (card) =>
+export const activatableAbilities = (card, statics) =>
   // 0.6.5 K1 — and it must not offer an ability the permanent has not reached.
   // A Class's level-3 activated ability is not activatable at level 1, and the
   // trigger rung's gate would not have covered this list.
   // 0.8.1 — a permanent whose activated abilities are locked this turn
   // (Koma's first mode) offers none.
-  (card?.activationLocked ? [] : compileAbilities(card))
+  (card?.activationLocked ? [] : compileAbilities(card, statics))
     .filter(a => abilityIsLive(card, a))
     // 0.6.5 K3 — CR 716.2c, one band at a time.
     .filter(a => canLevelUp(card, a))
@@ -8142,18 +8157,18 @@ export const manaAbilities = (card) =>
 // never by the solver.
 const TAP_FLOW_COSTS = new Set(['tap', 'mana']);
 
-export const orphanedManaAbilities = (card) =>
-  (card?.activationLocked ? [] : compileAbilities(card)).filter(a =>
+export const orphanedManaAbilities = (card, statics) =>
+  (card?.activationLocked ? [] : compileAbilities(card, statics)).filter(a =>
     abilityIsLive(card, a) &&
-    a.kind === 'mana' && (a.costs || []).some(c => !TAP_FLOW_COSTS.has(c.kind)));
+    a.kind === 'mana' && (a.borrowedGrant || (a.costs || []).some(c => !TAP_FLOW_COSTS.has(c.kind))));
 
 // Mana with additional costs is a manual action, but never a stack response.
 export const graveyardActivatableAbilities = card => compileAbilities(card)
   .filter(a => a.kind === 'activated' && a.activationZone === 'graveyard' &&
     a.effects?.length === 1 && a.effects[0].kind === 'returnSelfFromGraveyard');
 
-export const manuallyActivatedAbilities = (card, zone = 'battlefield') => zone === 'graveyard'
-  ? graveyardActivatableAbilities(card) : [...activatableAbilities(card), ...orphanedManaAbilities(card)];
+export const manuallyActivatedAbilities = (card, zone = 'battlefield', statics) => zone === 'graveyard'
+  ? graveyardActivatableAbilities(card) : [...activatableAbilities(card, statics), ...orphanedManaAbilities(card, statics)];
 
 export const activationSource = (state, side, cardId) => {
   for (const [zone, suffix] of [['battlefield', 'Battlefield'], ['graveyard', 'Graveyard']]) {
@@ -8219,7 +8234,29 @@ export const preferredManaColor = (state, side) => {
   return best && best[1] > 0 ? best[0] : 'G';
 };
 
-export const manaAbilityProduction = (ability) => {
+const computeManaAbilityProduction = (ability, context = {}) => {
+  if (ability?.borrowedGrant && context.source && context.state) {
+    const {source,state,side} = context, staticsMap = new Map(computeStatics(state));
+    const rec = staticsMap.get(source.instanceId) || {};
+    const taps = ability.costs?.some(cost => cost.kind === 'tap');
+    staticsMap.set(source.instanceId, {...rec,losesAbilities:false,
+      ...(!taps ? {manaMultiplier:1,manaBonus:null,manaEcho:0,manaEchoColors:null} : {})});
+    // Costs are charged by the ordinary activation path. Ask the common
+    // production reader only what this selected ability actually produces.
+    const virtual = {...source,tempActivatedAbilities:undefined,
+      typeLine:/\bcreature\b/i.test(source.typeLine) ? 'Creature' : 'Artifact',
+      rulesText:`{T}: ${ability.effectText || ability.raw.split(':').slice(1).join(':')}`};
+    const identity=commanderIdentity(state[zoneKey(side,'CommandZone')]);
+    if (Array.isArray(identity) && identity.length===0 && /commander's color identity/i.test(virtual.rulesText)) return {mana:{}};
+    const production = getManaProduction(virtual,{staticsMap,battlefield:state[zoneKey(side,'Battlefield')] || [],
+      opponentBattlefields:opponentsOf(state,side).map(s=>state[zoneKey(s,'Battlefield')] || []),
+      commanderIdentity:identity});
+    if (production?.options.length) {
+      const options = production.options.map(option => ({key:MANA_COLORS.filter(c=>option.bundle[c]>0).join(''),
+        mana:option.bundle,...(option.restriction ? {restriction:option.restriction} : {})}));
+      return options.length === 1 ? {...options[0]} : {anyColor:true,options};
+    }
+  }
   const effects = (ability?.effects || []).filter(e => e.kind === 'mana');
   if (effects.length !== 1) return null;
   const e = effects[0];
@@ -8252,12 +8289,19 @@ export const manaAbilityProduction = (ability) => {
   return { mana };
 };
 
-export const manaAbilityChoices = ability => {
-  const production = manaAbilityProduction(ability);
+export const manaAbilityProduction = (ability, context) => {
+  const production = computeManaAbilityProduction(ability, context);
+  const restriction = production?.restriction || ability?.effects?.find(e => e.kind === 'mana')?.restriction;
+  return production && restriction ? {...production,restriction,
+    ...(production.options ? {options:production.options.map(o => ({...o,restriction}))} : {})} : production;
+};
+
+export const manaAbilityChoices = (ability, context) => {
+  const production = manaAbilityProduction(ability, context);
   if (!production) return [];
   if (production.options) return production.options;
-  return production.anyColor ? MANA_COLORS.filter(c => c !== 'C').map(c => ({ key: c, mana: { [c]: 1 } }))
-    : [{ key: Object.keys(production.mana).join(''), mana: production.mana }];
+  return production.anyColor ? MANA_COLORS.filter(c => c !== 'C').map(c => ({ key: c, mana: { [c]: 1 }, ...(production.restriction?{restriction:production.restriction}:{}) }))
+    : [{ key: Object.keys(production.mana).filter(c=>production.mana[c]>0).join(''), mana: production.mana, ...(production.restriction?{restriction:production.restriction}:{}) }];
 };
 
 /** The total mana component of a cost list, or null when it has none. */

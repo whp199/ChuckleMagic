@@ -721,7 +721,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const source = found?.card;
       if (!source) break;
       if (activationRestrictionError(source, computeStatics(updated))) break;
-      const abilities = manuallyActivatedAbilities(source, found.zone);
+      const abilities = manuallyActivatedAbilities(source, found.zone, computeStatics(updated));
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
           (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')) ? abilities[0] : null);
@@ -752,16 +752,17 @@ export const applyAiAction = (state, action, ctx = {}) => {
       if (optionalSpec?.min===0 && action.targetCardId &&
           !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;
       if (!sandboxMode && !validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
-      let producedMana = null;
+      let producedMana = null, producedRestriction = null;
       if (ability.kind === 'mana') {
         if (!validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
-        const choices = manaAbilityChoices(ability);
+        const choices = manaAbilityChoices(ability,{source,state:updated,side:'ai'});
         const requested = Array.isArray(action.manaColors) ? action.manaColors.join('') : action.manaColors;
         const key = requested ? String(requested).toUpperCase().split('').sort((a, b) => MANA_COLORS.indexOf(a) - MANA_COLORS.indexOf(b)).join('') : null;
         const preferred = preferredManaColor(updated, 'ai');
         const choice = key ? choices.find(c => c.key === key) : choices.find(c => c.mana[preferred]) || choices[0];
         if (!choice) break;
         producedMana = choice.mana;
+        producedRestriction = choice.restriction;
       }
 
       // Mana, solved for real against untapped sources (the model's
@@ -877,7 +878,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // permanent onto the battlefield a SECOND time. 0.4.2 Y1b fixed the
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana }] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
+          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(producedRestriction?{restriction:producedRestriction}:{}) }] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
             deferTriggerAnnouncement:!!updated.pendingTappedTriggers?.length });
         logs.push(...updated.logHistory);
         updated.logHistory = [];

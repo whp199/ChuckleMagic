@@ -263,13 +263,13 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
   state = rememberTappedSource(rememberAttachmentDeparture(state, card, controller),card);
-  if(card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length){
+  if(card.tempActivatedAbilities?.length||card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length){
     state={...state};
     for(const side of seatsOf(state))for(const zone of ['Hand','Graveyard','Exile','Library','CommandZone']){
       const key=zoneKey(side,zone);
       const cleanCard=c=>{
         if(c.instanceId!==card.instanceId)return c;
-        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;delete clean.chosenCardName;delete clean.tempKeywordGrants;return clean;
+        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.tempActivatedAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;delete clean.chosenCardName;delete clean.tempKeywordGrants;return clean;
       };
       if(Array.isArray(state[key]))state[key]=state[key].map(cleanCard);
       else if(state[key]?.instanceId===card.instanceId)state[key]=cleanCard(state[key]);

@@ -1,3 +1,5 @@
+import {borrowedArtifactSpec} from './borrowedAbilities';
+import {resolveBorrowedAbilities} from './borrowedAbilityResolution';
 import {targetRedirectionShape} from './targetRedirectionSpec';
 import {resolveTargetRedirection} from './targetRedirection';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
@@ -1690,6 +1692,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger&&card.grantedTap?.kind==='hauntedOne')return {handled:true,
     state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
       logHistory:[...state.logHistory,`[Trigger] "${card.name}" grants +2/+0 and undying until end of turn.`]},hauntedOneMutations(state,item),item.controller,ctx)};
+  if (borrowedArtifactSpec(card.ability)) return resolveBorrowedAbilities(state,item,ctx);
   if (targetRedirectionShape(card.ability)) return resolveTargetRedirection(state,item,ctx);
   const lookChoose=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='lookChooseGraveyard')?.effects[0];
   if(lookChoose)return resolveLookChooseGraveyard(state,item,lookChoose,ctx);

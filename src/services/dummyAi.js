@@ -269,7 +269,7 @@ const abilityValue = (ability) => {
  */
 const pickAbility = (gameState, battlefield, availableSources) => {
   const options = [];
-  const sources = [...battlefield.map(card => ({ card, abilities: activatableAbilities(card) })),
+  const sources = [...battlefield.map(card => ({ card, abilities: activatableAbilities(card, computeStatics(gameState)) })),
     ...(gameState.aiGraveyard || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
   sources.forEach(({ card, abilities }) => {
     abilities.forEach(ability => {
@@ -365,11 +365,11 @@ const pickAbility = (gameState, battlefield, availableSources) => {
 const counterManaPreparation = (state,candidates) => {
   const battlefield=state.aiBattlefield||[],staticsMap=computeStatics(state);
   const intents=[...candidates.filter(({card})=>/\bcreature\b/i.test(card.typeLine||'')),
-    ...battlefield.flatMap(card=>activatableAbilities(card).filter(ability=>abilityValue(ability)>0&&validateCosts(ability,card,state,'ai').ok)
+    ...battlefield.flatMap(card=>activatableAbilities(card,staticsMap).filter(ability=>abilityValue(ability)>0&&validateCosts(ability,card,state,'ai').ok)
       .map(ability=>({card,ability,cost:manaCostOf(ability)})))];
-  for(const source of battlefield)for(const ability of compileAbilities(source)){
+  for(const source of battlefield)for(const ability of compileAbilities(source,staticsMap)){
     const shape=counterManaShape(ability),have=shape?normalizeCounters(source)[shape.counterType]||0:0;
-    if(!shape||!have||source.activationLocked||staticsMap.get(source.instanceId)?.losesAbilities||!validateCosts(bindCounterManaCosts(ability,0),source,state,'ai').ok)continue;
+    if(!shape||!have||source.activationLocked||!validateCosts(bindCounterManaCosts(ability,0),source,state,'ai').ok)continue;
     for(const intent of intents){
       if(!intent.cost||intent.cost.x)continue;
       const ctx={battlefield,staticsMap,allowTokenSelfSac:true,commanderIdentity: commanderIdentity(state.aiCommandZone),

@@ -13,15 +13,30 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,892 tests plus one expected failure
-across 433 files**, adding 1,190 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,956 tests plus one expected failure
+across 434 files**, adding 1,254 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 160 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 378. The current slice also passes 47 existing browser checks for Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
-four-seat Practice pod passes in 96 seconds with zero stalls and zero validator
+All 169 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 387. The current slice also passes 61 existing browser checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 152 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 188 logged lines and observes both reply caps.
+The chat audit covers 16 turns with 248 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Grell Philosopher now announces an opposing artifact target for its entry and
+  upkeep trigger, then grants that artifact’s current activated abilities to the
+  Horrors present when it resolves. Each recipient uses its own tap, sacrifice,
+  counter and loyalty costs. The grant survives the donor leaving, follows
+  ability-loss timestamps, and ends at cleanup or a zone change. Blue mana can
+  pay colored symbols only for the granted abilities and only for the player
+  who resolved the grant; production and surplus keep their actual colors.
+  Human controls and AI use the same ability list and payment rules. The chooser
+  shows the donor and duration. Exact captures and ordinary Resume match preserve
+  both the announced target and paid activations. Sixty-four new tests and nine human browser scenarios
+  cover those paths, including all five Staff of Domination abilities, Pyrite
+  Spellbomb, Universal Solvent, Sol Ring and summoning sickness. Only Grell changes
+  in the 2,216-row coverage comparison. The implementation follows the
+  [official Grell rulings](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
 - Choose a Background now works in two-seat and four-seat deck setup. A legal
   selected Background starts beside its commander, with both removed from the
@@ -1022,10 +1037,10 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 14 cards with classified gaps: Planar Portal
+The current working-tree audit reports 13 cards with classified gaps: Planar Portal
 133/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 148/153, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
-Aboleth Spawn, Haunted One and Zellix are removed from the classified gap list. Dusk Mangler's
+Mind Flayarrrs 149/153, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+Aboleth Spawn, Haunted One, Zellix and Grell Philosopher are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -1046,7 +1061,7 @@ The 14 remaining cards are:
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
-| Mind Flayarrrs | Nihilith; Grell Philosopher; Psionic Ritual |
+| Mind Flayarrrs | Nihilith; Psionic Ritual |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 

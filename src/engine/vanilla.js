@@ -120,6 +120,7 @@ export const applyVanillaCreature = (card, { color, subtype, power, toughness })
   delete next.tempProtection;
   delete next.tempGrants;
   delete next.tempTriggeredAbilities;
+  delete next.tempActivatedAbilities;
   delete next.tempKeywordGrants;
   if (stolenWithHaste) next.summoningSickness = true;
   return next;

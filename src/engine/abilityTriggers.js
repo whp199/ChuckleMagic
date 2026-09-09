@@ -153,6 +153,7 @@ export const triggerEventOf = (condition) => {
  */
 export const triggerEventsOf = (condition) => {
   const text = String(condition || '');
+  if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
   if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(text)) return ['attack', 'becameTarget'];
   if (/\benters(?: the battlefield)? or (?:dies|is put into a graveyard from the battlefield)\b/i.test(text)) return ['etb', 'dies'];
   // 0.6.0 E11a — Kroxa and Kunoros: "enters or attacks" is one trigger on

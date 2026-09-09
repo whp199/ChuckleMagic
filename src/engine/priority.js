@@ -21,7 +21,7 @@ import { runStateBasedActions } from './sba';
 import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
 import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor } from './abilityCosts';
-import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
+import { effectiveCost, computeStatics } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
 import {zoneTargetCandidates} from './zoneTargets';
@@ -364,10 +364,10 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // 0.7.21 ZH — one map for the walk: the targets below read it, and a
   // permanent that lost all its abilities has nothing to activate.
   const respStatics = computeStatics(state);
-  const abilitySources = [...battlefield.map(card => ({ card, zone: 'battlefield', abilities: activatableAbilities(card) })),
+  const abilitySources = [...battlefield.map(card => ({ card, zone: 'battlefield', abilities: activatableAbilities(card, respStatics) })),
     ...(state[zoneKey(side, 'Graveyard')] || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
   for (const { card, zone, abilities } of abilitySources) {
-    if (zone === 'battlefield' && (card.activationLocked || hasLostAllAbilities(respStatics, card))) continue;
+    if (zone === 'battlefield' && (card.activationLocked)) continue;
     for (const ability of abilities) {
       if (!anySpeed && ability.timing === 'sorcery') continue;
       if (!validateCosts(ability, card, state, side, { manaSolvable: true }).ok) continue;

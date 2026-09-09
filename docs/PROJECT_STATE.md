@@ -2,6 +2,21 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Grell Philosopher now announces an opposing artifact target for its entry and
+upkeep trigger, then grants that artifact’s current activated abilities to the
+Horrors present when it resolves. Each recipient uses its own tap, sacrifice,
+counter and loyalty costs. The grant survives the donor leaving, follows
+ability-loss timestamps, and ends at cleanup or a zone change. Blue mana can
+pay colored symbols only for the granted abilities and only for the player
+who resolved the grant; production and surplus keep their actual colors.
+Human controls and AI use the same ability list and payment rules. The chooser
+shows the donor and duration. Exact captures and ordinary Resume match preserve
+both the announced target and paid activations. Sixty-four new tests and nine human browser scenarios
+cover those paths, including all five Staff of Domination abilities, Pyrite
+Spellbomb, Universal Solvent, Sol Ring and summoning sickness. Only Grell changes
+in the 2,216-row coverage comparison. The implementation follows the
+[official Grell rulings](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
+
 Choose a Background now works in two-seat and four-seat deck setup. A legal
 selected Background starts beside its commander, with both removed from the
 library. Each keeps its own cast count, command-zone presence and damage total;
@@ -250,13 +265,13 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,892 tests plus one expected failure across 433 files**,
-adding 1,190 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **7,956 tests plus one expected failure across 434 files**,
+adding 1,254 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 378 scenarios; 47 existing checks also pass for Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 96 seconds
+browser total is 387 scenarios; 61 existing checks also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 152 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 188 logged lines and observes both reply caps.
+The chat audit covers 16 turns with 248 logged lines and observes both reply caps.
 The application version remains 0.11.4 and this work has not been published.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
@@ -271,10 +286,10 @@ Rate-limited batches use local fallback without issuing per-card requests.
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, caching, retry/cooldown behavior, local fallback, and stalled responses.
 
-The current audit has 14 cards with classified precon gaps. Public coverage is
-525/553 cards and 951/1003 rows for the seven presets, and 776/1000 cards and
-1378/1778 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One,
-and exclusion of the Dusk/Bitter Triumph additional costs from effect rows;
+The current audit has 13 cards with classified precon gaps. Public coverage is
+526/553 cards and 952/1003 rows for the seven presets, and 776/1000 cards and
+1378/1778 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One and Grell Philosopher,
+plus exclusions for additional costs and Background deck-construction properties;
 there are no per-card or per-ability regressions. The complete corpus measures
 **276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
 tree, with no per-card or per-ability differences. The full comparison ran
@@ -335,16 +350,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,892 passed + 1 expected failure, 433 files**, adding 1,190 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **7,956 passed + 1 expected failure, 434 files**, adding 1,254 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
-| `coverage-report --presets` (seven included decks) | **525/553 cards · 951/1003 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
+| `coverage-report --presets` (seven included decks) | **526/553 cards · 952/1003 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
 | `coverage-report --top 1000` | **776/1000 cards · 1378/1778 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Additional-cost and Background deck-construction rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
-| Five official precon audit | **14 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 148/153, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **378 completed scenarios**, adding 160 since 0.11.4; eight new checks cover Background setup, casting, separate tax, recovery, capture and Resume match. |
-| Four-seat practice pod | **PASS in 96 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Five official precon audit | **13 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 149/153, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
+| Human browser checks | **387 completed scenarios**, adding 169 since 0.11.4; nine new checks cover Grell’s targets, borrowed abilities, blue payments, capture and Resume match. |
+| Four-seat practice pod | **PASS in 152 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

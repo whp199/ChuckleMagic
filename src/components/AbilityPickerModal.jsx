@@ -14,7 +14,7 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
       display: 'flex', alignItems: 'center', justifyContent: 'center',
       zIndex: 2400, color: '#f8fafc', fontFamily: 'Outfit, Inter, sans-serif'
     }}>
-      <div style={{
+      <div role="dialog" aria-modal="true" aria-label={`${card.name}: choose an ability`} style={{
         width: 'min(560px, 92vw)', maxHeight: '80vh', overflowY: 'auto',
         background: 'rgba(15, 12, 24, 0.96)', border: '1px solid rgba(167, 139, 250, 0.3)',
         borderRadius: '14px', padding: '22px 24px',
@@ -61,6 +61,10 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
                   {/* effectText omits the cost, which the line above already shows */}
                   {ability.effectText || ability.raw}
                 </span>
+                {ability.borrowedGrant && <span style={{display:'block',fontSize:'0.72rem',color:'#7dd3fc',marginTop:'5px'}}>
+                  From {ability.borrowedGrant.donorName} · until end of turn
+                  {ability.borrowedGrant.controller === 'player' && <><br />You may spend blue mana as any color for this ability.</>}
+                </span>}
                 {ability.timing === 'sorcery' && (
                   <span style={{ display: 'block', fontSize: '0.62rem', color: '#f59e0b', marginTop: '4px', fontWeight: 700 }}>
                     SORCERY SPEED
