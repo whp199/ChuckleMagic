@@ -4876,7 +4876,11 @@ const KICKER_LINE_RE = /^kicker\s*(?:\{[^}]+\}\s*)+$/i;
 const MULTIKICKER_LINE_RE = /^multikicker\s*(?:\{[^}]+\}\s*)+$/i;
 const ESCALATE_TAP_LINE_RE = /^escalate\s*[—–-]\s*tap an untapped creature you control\.?$/i;
 
-const isMana = (effects) => effects.length > 0 && effects.every(e => e.kind === 'mana');
+// Non-targeted damage to the controller does not stop a mana ability from
+// resolving immediately (CR 605.1a). Keep other effects on their own routes.
+const isMana = (effects) => effects.some(e => e.kind === 'mana') && effects.every(e =>
+  e.kind === 'mana' || (e.kind === 'damage' && /^you$/i.test(e.target || '') &&
+    Number.isFinite(e.amount) && e.amount >= 0));
 
 // A bare token count X needs an explicit producer. Keep the standalone token
 // parser conservative; bind only a complete single effect on a paid-X ability
@@ -8235,7 +8239,7 @@ export const preferredManaColor = (state, side) => {
 };
 
 const computeManaAbilityProduction = (ability, context = {}) => {
-  if (ability?.borrowedGrant && context.source && context.state) {
+  if ((ability?.borrowedGrant || ability?.effects?.some(e => e.kind === 'damage')) && context.source && context.state) {
     const {source,state,side} = context, staticsMap = new Map(computeStatics(state));
     const rec = staticsMap.get(source.instanceId) || {};
     const taps = ability.costs?.some(cost => cost.kind === 'tap');
@@ -8303,6 +8307,11 @@ export const manaAbilityChoices = (ability, context) => {
   return production.anyColor ? MANA_COLORS.filter(c => c !== 'C').map(c => ({ key: c, mana: { [c]: 1 }, ...(production.restriction?{restriction:production.restriction}:{}) }))
     : [{ key: Object.keys(production.mana).filter(c=>production.mana[c]>0).join(''), mana: production.mana, ...(production.restriction?{restriction:production.restriction}:{}) }];
 };
+
+/** The non-mana effects of an immediate mana activation, after its costs. */
+export const manaAbilityRiderMutations = (ability, sourceCard, controller, state) =>
+  ability?.kind === 'mana' ? toMutations({...ability,effects:ability.effects.filter(e => e.kind !== 'mana')},
+    {sourceCard,controller,state}) : [];
 
 /** The total mana component of a cost list, or null when it has none. */
 export const manaCostOf = (ability) => {

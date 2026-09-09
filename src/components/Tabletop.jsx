@@ -55,7 +55,7 @@ import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
 import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection } from '../engine/abilities';
 import { parseZoneKey } from '../engine/seats';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
@@ -6604,7 +6604,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // exactly as it did in Y1b.
       return applyMutations(
         updated,
-        [...paid.mutations, { type: 'ADD_MANA', controller: 'player', mana, ...(restriction?{restriction}:{}) }],
+        [...paid.mutations, { type: 'ADD_MANA', controller: 'player', mana, ...(restriction?{restriction}:{}) },
+          ...manaAbilityRiderMutations(ability,card,'player',updated)],
         'player',
         { tokensData }
       );

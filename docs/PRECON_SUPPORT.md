@@ -13,17 +13,26 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,956 tests plus one expected failure
-across 434 files**, adding 1,254 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,983 tests plus one expected failure
+across 435 files**, adding 1,281 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 169 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 387. The current slice also passes 61 existing browser checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
-four-seat Practice pod passes in 152 seconds with zero stalls and zero validator
+All 175 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 393. The current slice also passes 61 existing browser checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 105 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 16 turns with 248 logged lines and observes both reply caps.
+The chat audit covers 13 turns with 198 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
-- Grell Philosopher now announces an opposing artifact target for its entry and
+- Mana abilities with self-damage now resolve immediately, including Talisman
+colored mana, pain lands, and borrowed versions. The mana and damage use the
+same activation transaction, so there is no response window between them.
+Damage prevention, lifelink, source sacrifice, mana multipliers, and tap costs
+remain enforced. Twenty-seven new tests and six human browser scenarios cover
+all four seats, both color choices, normal and borrowed taps, exact capture,
+and ordinary Resume match. Coverage totals are unchanged; affected mana-source
+rows move to the mana classification.
+
+Grell Philosopher now announces an opposing artifact target for its entry and
   upkeep trigger, then grants that artifact’s current activated abilities to the
   Horrors present when it resolves. Each recipient uses its own tap, sacrifice,
   counter and loyalty costs. The grant survives the donor leaving, follows

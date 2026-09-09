@@ -49,7 +49,7 @@ import {
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
-import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, preferredManaColor } from './abilities';
+import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
 import {counterManaShape} from './counterMana';
 import {requestCounterMana,allocateMana} from './manaAllocation';
 import { replaceMutation } from './replacements';
@@ -878,7 +878,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // permanent onto the battlefield a SECOND time. 0.4.2 Y1b fixed the
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(producedRestriction?{restriction:producedRestriction}:{}) }] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
+          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(producedRestriction?{restriction:producedRestriction}:{}) },
+            ...manaAbilityRiderMutations(ability,source,'ai',updated)] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
             deferTriggerAnnouncement:!!updated.pendingTappedTriggers?.length });
         logs.push(...updated.logHistory);
         updated.logHistory = [];

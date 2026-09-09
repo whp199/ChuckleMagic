@@ -11,6 +11,15 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Mana abilities with self-damage now resolve immediately, including Talisman
+colored mana, pain lands, and borrowed versions. The mana and damage use the
+same activation transaction, so there is no response window between them.
+Damage prevention, lifelink, source sacrifice, mana multipliers, and tap costs
+remain enforced. Twenty-seven new tests and six human browser scenarios cover
+all four seats, both color choices, normal and borrowed taps, exact capture,
+and ordinary Resume match. Coverage totals are unchanged; affected mana-source
+rows move to the mana classification.
+
 Grell Philosopher now announces an opposing artifact target for its entry and
 upkeep trigger, then grants that artifact’s current activated abilities to the
 Horrors present when it resolves. Each recipient uses its own tap, sacrifice,
@@ -83,10 +92,7 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: fix the Talisman colored-mana ability using the stack, then implement
-Psionic Ritual’s Horror-tap replicate cost and graveyard spell copies.
-The final pod exposed the Talisman timing bug: a mana ability with self-damage
-was classified as a stack ability. Borrowed versions inherit that classification.
+Next: implement Psionic Ritual’s Horror-tap replicate cost and graveyard spell copies.
 Full arbitrary-deck support remains the active goal.
 
 The reusable Background pod starts the included Mind Flayarrrs list with Zellix
@@ -301,14 +307,14 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,956 tests plus one expected
-failure across 434 files, adding 1,254 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,983 tests plus one expected
+failure across 435 files, adding 1,281 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 387. The final four-seat Practice pod passes in 152 seconds
+cumulative total to 393. The final four-seat Practice pod passes in 105 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 16 turns with 248 logged lines and observes both reply
+The chat audit covers 13 turns with 198 logged lines and observes both reply
 caps. Sixty-one existing browser cases also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
