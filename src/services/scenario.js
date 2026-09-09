@@ -179,6 +179,7 @@ const mintCard = (data, owner, mods = {}) => {
   if(isClass(card))card.classLevel=classLevelOf(card);
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
+  if (isSeatId(mods.suspendHaste?.controller)) card.suspendHaste={controller:mods.suspendHaste.controller};
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
   if (mods.tempTriggeredAbilities) card.tempTriggeredAbilities=mods.tempTriggeredAbilities;
   if (mods.tempActivatedAbilities) card.tempActivatedAbilities=mods.tempActivatedAbilities;
@@ -708,6 +709,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
+    if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
     if (card.tempKeywordGrants) mods.tempKeywordGrants=card.tempKeywordGrants;
     if (card.tempGrants) mods.tempGrants=card.tempGrants;

@@ -1,0 +1,24 @@
+import {liveSeats,zoneKey} from './seats';
+import {hasSuspendGraveyardObserver,suspendTriggersFor} from './suspend';
+import {generateInstanceId} from '../services/gameEngine';
+import {orderSimultaneousTriggers} from './simultaneousTriggers';
+import {afterStackPush} from './priorityCore';
+
+// Observe each arrival after its destination is committed, including spells,
+// mill, discard, and death. An arrival stamp prevents an enclosing mutation
+// from announcing again when a nested mutation already delivered the event.
+export const observeGraveyardArrivals = (before,state) => {
+ if(!hasSuspendGraveyardObserver(state))return state;
+ let next=state;
+ for(const side of liveSeats(state)){
+  const key=zoneKey(side,'Graveyard'),previous=new Set((before[key]||[]).map(c=>c.instanceId));
+  const arrivals=(state[key]||[]).filter(c=>!previous.has(c.instanceId)&&!c.isToken&&!c.isCopy&&!c.isAbility&&!c.isTrigger&&!c.graveyardArrivalId);
+  for(const card of arrivals){
+   const subject={...card,graveyardArrivalId:generateInstanceId('graveyard_arrival')};
+   next={...next,[key]:next[key].map(c=>c.instanceId===subject.instanceId?subject:c)};
+   const collected=suspendTriggersFor(next,{type:'graveyardArrival',controller:side,subject},generateInstanceId);
+   next=collected.items.length?afterStackPush({...collected.state,stack:[...(collected.state.stack||[]),...collected.items]}):collected.state;
+  }
+ }
+ return orderSimultaneousTriggers(next,before.stack||[]);
+};

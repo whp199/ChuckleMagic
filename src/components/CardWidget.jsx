@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
-import { RotateCw, RefreshCw, Plus, Minus, Trash2, Play, Shield, CornerUpLeft, Swords, Recycle } from 'lucide-react';
+import { RotateCw, RefreshCw, Plus, Minus, Trash2, Play, Shield, CornerUpLeft, Swords, Recycle, Hourglass } from 'lucide-react';
+import {suspendCost} from '../engine/suspend';
 import { normalizeCounters, counterTypeMeta } from '../services/rules';
 import { activatableAbilities, orphanedManaAbilities, handActivatableAbilities, describeCost } from '../engine/abilities';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
@@ -17,6 +18,7 @@ export default function CardWidget({
   onMoveToZone, // callback: (cardId, from, to)
   onActivateAbility, // callback: (card)
   onCycle, // callback: (card) — hand-activated abilities (cycling, typecycling)
+  onSuspend,
   zone = 'battlefield'
 }) {
   const { name = 'Unknown Card', imageUrl = '', backImageUrl = '', rulesText = '', backRulesText = '', typeLine = 'Unknown', manaCost = '', power = null, toughness = null, tapped = false, instanceId } = card || {};
@@ -460,6 +462,13 @@ export default function CardWidget({
               )}
 
               {/* Discard Button */}
+              {onSuspend&&suspendCost(card)&&(
+                <button id={`btn-suspend-${instanceId}`} title={`Suspend ${suspendCost(card).count} — ${suspendCost(card).manaCost}`}
+                  onClick={e=>{e.stopPropagation();setShowMenu(false);onSuspend(card);}}
+                  style={{background:'none',border:'none',color:'#fbbf24',padding:'2px',cursor:'pointer',display:'flex',alignItems:'center'}}>
+                  <Hourglass size={14}/>
+                </button>
+              )}
               {onMoveToZone && (
                 <button 
                   onClick={(e) => {

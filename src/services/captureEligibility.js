@@ -1,4 +1,5 @@
 import {replicateTapCost} from '../engine/replicate';
+import {suspendedCard} from '../engine/suspend';
 import {compiledSpellEffects} from '../engine/abilities';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import {copyTargetSlots} from '../engine/copyTargets';
@@ -160,6 +161,15 @@ const knownRequest = (state, key, request) => {
       (request.continuations === undefined || Array.isArray(request.continuations) && request.continuations.every(mutationStep));
   }
 
+  if(key==='pendingResolutionCast'&&request.suspendHaste===true){
+    const item=stackItem(request.sourceItemId),record=item?.card?.suspend;
+    const candidate=record&&suspendedCard(state,record);
+    return human(request.controller)&&item?.controller===request.controller&&record?.controller===request.controller&&record.action==='cast'&&
+      request.cleanup==='remainExiled'&&request.multiple===false&&request.finishCard===undefined&&request.sourceZone===undefined&&
+      distinct(request.cardIds)&&request.cardIds.length===1&&distinct(request.exiledIds)&&request.exiledIds.length===1&&
+      request.cardIds[0]===request.exiledIds[0]&&candidate?.instanceId===request.cardIds[0]&&
+      candidate.castPermission?.by===request.controller&&candidate.castPermission?.free===true&&candidate.castPermission?.resolutionOnly===item.instanceId;
+  }
   if(key==='pendingResolutionCast'&&request.cleanup==='removeCopies'){
     const item=stackItem(request.sourceItemId),effects=item&&compiledSpellEffects(item.card).flatMap(a=>a.effects);
     const real=item&&!item.card.isCopy&&!item.card.isAbility&&!item.card.isTrigger;
@@ -176,6 +186,15 @@ const knownRequest = (state, key, request) => {
 
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
+    if(request.resumeKey==='suspendCounter'){
+      const item=data?.item,current=stackItem(item?.instanceId),record=current?.card?.suspend;
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
+        request.audience===request.controller&&request.min===1&&request.max===1&&strings(request.labels)&&request.labels.length===2&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
+        current?.controller===request.controller&&item?.controller===request.controller&&record?.action==='graveyard'&&record.controller===request.controller&&
+        item?.card?.suspend?.action==='graveyard'&&item.card.suspend.controller===request.controller&&
+        record.cardId===item?.card?.suspend?.cardId&&record.suspendId===item.card.suspend.suspendId&&!!suspendedCard(state,record);
+    }
     if(request.resumeKey==='stackCopyChoice'){
       const item=data?.item,current=stackItem(item?.instanceId),instruction=item?.card?.copyInstruction,original=data?.original;
       if(instruction?.kind==='replicate'){

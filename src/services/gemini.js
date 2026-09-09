@@ -1,4 +1,6 @@
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
+import {suspendCost} from '../engine/suspend';
+import {suspendActionError} from '../engine/suspendAction';
 import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/commandZone';
 // Gemini API Interaction Service
 
@@ -442,6 +444,11 @@ Use CYCLE_CARD with the card's ID. Cycling DISCARDS that card and pays its cycli
 It is instant-speed, and it is a good use of a card you cannot cast or do not need. Mana is still checked against your untapped sources.`;
 })()}
 ${(() => {
+ const rows=(aiHand||[]).filter(card=>!suspendActionError(gameState,card,'ai')).map(card=>{
+  const spec=suspendCost(card);return `[ID: ${card.instanceId}] "${card.name}": ${spec.manaCost}, ${spec.count} time counters.`;
+ });
+ return rows.length?'\n-- CARDS YOU CAN SUSPEND --\n'+rows.join('\n')+'\nUse SUSPEND_CARD with cardId. Pay the suspend cost and exile it with time counters immediately. This is a special action, not a spell or activated ability. Upkeep removes counters through triggers; removing the last counter triggers an optional free cast. Do not choose spell targets or pay its spell costs until that cast.':'';
+})()}${(() => {
   // 0.6.0 E12a — cards an impulse exile left castable from where they sit.
   // Listed separately because they are NOT in hand: the model must name
   // their ids to cast them, and the validator re-derives the permission.
@@ -941,7 +948,7 @@ export const KNOWN_ACTION_TYPES = new Set([
   'TAP_CARD', 'CAST_SPELL', 'PLAY_LAND', 'DECLARE_ATTACK',
   // 0.7.19 — CYCLE_CARD. Added here in the same commit as its executor case
   // and its validator case, which is exactly what the note above is about.
-  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'MOVE_ZONE', 'PASS_PHASE'
+  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'MOVE_ZONE', 'PASS_PHASE'
 ]);
 
 /**
@@ -953,7 +960,7 @@ export const KNOWN_ACTION_TYPES = new Set([
 export const RESPONSE_ACTION_TYPES = new Set([
   // 0.7.19 — cycling is an instant-speed activated ability (CR 702.29a), so it
   // belongs in a priority window on exactly the same terms as ACTIVATE_ABILITY.
-  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD'
+  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD'
 ]);
 
 /**

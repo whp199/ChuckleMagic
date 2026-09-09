@@ -1,4 +1,5 @@
 import {replicateTapCost} from './replicate';
+import {suspendFromHand} from './suspendAction';
 import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -229,6 +230,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
       break;
     }
 
+    case 'SUSPEND_CARD': {
+      const result=suspendFromHand({...updated,logHistory:[]},action.cardId,'ai',{tokensData});
+      if(result.ok){updated=result.state;logs.push(...updated.logHistory);}
+      else logs.push(`[Validator] Blocked AI suspend: ${result.reason}`);
+      break;
+    }
     case 'CAST_SPELL': {
       let pendingCostSacrifices = [];
       const pendingLifeCosts = [];
@@ -270,6 +277,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         }
         const zoneSpec=compiledSpellTargetSpec(card);
         if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
+        if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(updated,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))break;
         if (!fixedTargetSelection(updated, card, 'ai', action.targetCardIds)) {
           logs.push(`[Validator] Blocked "${card.name}": choose its required number of distinct legal targets.`);
           break;

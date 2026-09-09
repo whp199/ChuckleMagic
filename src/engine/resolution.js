@@ -63,6 +63,9 @@ import { fixedSpellTargetSpec } from './abilities';
 import { endBestow } from './bestow';
 import { resolveSacrificeGain } from './sacrificeGain';
 import { reboundsOnResolution, reboundCard } from './rebound';
+import {suspendedCard,suspended} from './suspend';
+import {resolveSuspendRemoval} from './suspendResolution';
+import {observeGraveyardArrivals} from './graveyardArrivals';
 import { soleCreatureTypePump } from './abilities';
 import { creatureTypePumpOptions, creatureTypeNames } from './creatureTypeEffects';
 import { grantsArtifactTypeWithCounters } from './statics';
@@ -1653,7 +1656,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return { [exKey]: [...(popped[exKey] || []), endBestow(card)] };
     }
     const graveKey = zoneKey(owner, 'Graveyard');
-    return { [graveKey]: [...(popped[graveKey] || []), endBestow(card)] };
+    return observeGraveyardArrivals(popped,{...popped,[graveKey]: [...(popped[graveKey] || []), endBestow(card)]},ctx);
   };
   const graveNote = card?.isCopy ? ' The copy ceases to exist.'
     : isRealCard ? (item.exileOnResolve ? ' Is exiled by its casting permission.' : ' Moves to Graveyard.') : '';
@@ -2008,6 +2011,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const candidate = reboundCard(state, card.rebound);
     const next = beginExiledResolutionCast(state, item, candidate ? [candidate] : []);
     return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
+  }
+  if(card.isTrigger&&card.suspend){
+    if(card.suspend.action==='graveyard')return resolveSuspendRemoval(state,item,ctx);
+    const candidate=suspendedCard(state,card.suspend);
+    if(card.suspend.action==='tick')return {handled:true,state:applyMutations(popStack(state),
+      candidate&&suspended(candidate)?[{type:'REMOVE_COUNTER',cardId:candidate.instanceId,counterType:'time',amount:1}]:[],controller,ctx)};
+    if(card.suspend.action==='cast'){
+      let next=beginExiledResolutionCast(state,item,candidate?[candidate]:[]);
+      if(next.pendingResolutionCast)next={...next,pendingResolutionCast:{...next.pendingResolutionCast,suspendHaste:true}};
+      return {handled:true,state:seatIsAi(next,controller)?resolveAutomaticCastChoice(next,ctx):next};
+    }
   }
   const pileSpell=soleRevealPiles(compiledSpellEffects(card));
   if (pileSpell) return resolveRevealPiles(state,item,pileSpell.amount,ctx);

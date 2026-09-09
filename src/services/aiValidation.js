@@ -2,6 +2,7 @@ import {commanderIdentity,commanderEntry} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
 import { zoneTargetLegal } from '../engine/zoneTargets';
 import { canCastAtInstantSpeed } from '../engine/castingTiming';
+import {suspendActionError} from '../engine/suspendAction';
 // Validation layer between LLM output and game state. The model can hallucinate
 // illegal moves; everything here re-checks them against the real rules before
 // the Tabletop appliers touch state.
@@ -287,6 +288,7 @@ export const validateAiAction = (state, action) => {
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal graveyard target.'};
+      if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(state,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal creature target.'};
       if (!fixedTargetSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};
       if (action.bestow) {
         if (!bestowCostOf(card) || (fromExile && card.castPermission?.free)) {
@@ -674,6 +676,11 @@ export const validateAiAction = (state, action) => {
     //
     // Mana affordability is deliberately NOT checked, mirroring CAST_SPELL and
     // ACTIVATE_ABILITY: the applier enforces it with the real solver.
+    case 'SUSPEND_CARD': {
+      const card=(state.aiHand||[]).find(c=>c.instanceId===action.cardId);
+      const reason=suspendActionError(state,card,'ai');
+      return reason?{ok:false,action,reason:`SUSPEND_CARD: ${reason}`}:{ok:true,action:{type:'SUSPEND_CARD',cardId:card.instanceId}};
+    }
     case 'CYCLE_CARD': {
       const card = (state.aiHand || []).find(c => c.instanceId === action.cardId);
       if (!card) {
@@ -867,6 +874,8 @@ export const validateEnactorMutations = (state, mutations) => {
       // that staged operation internal preserves the order of earlier modes;
       // the enactor can already use validated ADD_COUNTER for individual cards.
       // DELIBERATELY still withheld, with reasons, so the next reader does
+      // DESTROY_AND_LOSE_STATS — the compiled Phthisis effect owns the
+      //   target incarnation and last-known power/toughness sequence.
       // not "finish the list". CORRECTED by the 0.7.7 review, which enumerated
       // appliers-minus-validator and found this list two short of the truth —
       // a list whose whole purpose is completeness, incomplete.

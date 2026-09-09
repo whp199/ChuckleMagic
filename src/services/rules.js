@@ -123,6 +123,7 @@ export const hasKeyword = (card, keyword) => {
   if (!card) return false;
   const kw = keyword.toLowerCase();
   if (card.tempLostKeywords?.includes(kw)) return false;
+  if(kw==='haste'&&card.suspendHaste)return true;
   if (Array.isArray(card.keywords) && card.keywords.some(k => String(k).toLowerCase() === kw)) {
     return true;
   }

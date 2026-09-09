@@ -2,6 +2,21 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Suspend now pays a hand-only special action, exiles the card with its printed
+time counters, and creates separate counterable upkeep and final-counter
+triggers. The final trigger offers free casting with normal targets and costs;
+creatures gain haste until their controller loses control. Nihilith observes
+each card entering an opponent’s graveyard and offers an optional counter
+removal. Phthisis destroys its target and uses its current or last-known power
+plus toughness for the controller’s life loss, including failed destruction.
+Sixty-six new tests and ten human browser scenarios cover four seats, timing,
+restricted mana, counterspells, target identity, control changes, capture and
+Resume match. Named scenarios preserve Suspend haste. Only Nihilith and
+Phthisis change in the 2,216-row coverage comparison; Suspend costs are
+properties excluded from effect-row totals. Fixed numeric mana costs are
+supported; variable and nonmana Suspend costs remain outside this reader.
+The implementation follows [Suspend, rule 702.62](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+
 Mana abilities with self-damage now resolve immediately, including Talisman
 colored mana, pain lands, and borrowed versions. The mana and damage use the
 same activation transaction, so there is no response window between them.
@@ -286,13 +301,15 @@ scenarios cover payment, independent targets, responses, cancellation and
 saved choices. Only Psionic Ritual changes in the 2,216-row coverage comparison.
 The rules follow [replicate and card copies, 702.56 and 707.12](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
 
-The full suite passes **8,032 tests plus one expected failure across 436 files**,
-adding 1,330 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **8,098 tests plus one expected failure across 437 files**,
+adding 1,396 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 402 scenarios; 61 existing checks also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 111 seconds
+browser total is 412 scenarios; 61 existing checks also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 81 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 194 logged lines and observes both reply caps.
+The chat audit covers 12 turns with 170 logged lines and observes both reply caps.
+All nine Psionic Ritual browser regressions also pass against the shared
+graveyard-arrival and casting paths.
 The application version remains 0.11.4 and this work has not been published.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
@@ -307,10 +324,10 @@ Rate-limited batches use local fallback without issuing per-card requests.
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, caching, retry/cooldown behavior, local fallback, and stalled responses.
 
-The current audit has 12 cards with classified precon gaps. Public coverage is
-527/553 cards and 953/1002 rows for the seven presets, and 776/1000 cards and
-1378/1778 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Grell Philosopher and Psionic Ritual,
-plus exclusions for additional costs and Background deck-construction properties;
+The current audit has 10 cards with classified precon gaps. Public coverage is
+529/553 cards and 955/1000 rows for the seven presets, and 776/1000 cards and
+1378/1778 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Grell Philosopher, Psionic Ritual, Nihilith and Phthisis,
+plus exclusions for additional costs, Suspend costs and Background deck-construction properties;
 there are no per-card or per-ability regressions. The complete corpus measures
 **276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
 tree, with no per-card or per-ability differences. The full comparison ran
@@ -371,16 +388,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **8,032 passed + 1 expected failure, 436 files**, adding 1,330 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **8,098 passed + 1 expected failure, 437 files**, adding 1,396 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
-| `coverage-report --presets` (seven included decks) | **527/553 cards · 953/1002 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
+| `coverage-report --presets` (seven included decks) | **529/553 cards · 955/1000 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
 | `coverage-report --top 1000` | **776/1000 cards · 1378/1778 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Additional-cost and Background deck-construction rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
-| Five official precon audit | **12 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 150/152, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **402 completed scenarios**, adding 184 since 0.11.4; nine new checks cover replicate costs, graveyard spell copies, counters, capture and Resume match. |
-| Four-seat practice pod | **PASS in 111 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Five official precon audit | **10 cards with classified gaps** among 353 unique cards. Planar Portal 134/140 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 151/151, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
+| Human browser checks | **412 completed scenarios**, adding 194 since 0.11.4; ten new checks cover Suspend payments, counterable exile triggers, optional choices, haste, Phthisis targeting, capture and Resume match. |
+| Four-seat practice pod | **PASS in 81 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

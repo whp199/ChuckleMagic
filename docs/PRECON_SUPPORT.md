@@ -13,15 +13,32 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **8,032 tests plus one expected failure
-across 436 files**, adding 1,330 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **8,098 tests plus one expected failure
+across 437 files**, adding 1,396 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 184 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 402. The current slice also passes 61 existing browser checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
-four-seat Practice pod passes in 111 seconds with zero stalls and zero validator
+All 194 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 412. The current slice also passes 61 existing browser checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 81 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 194 logged lines and observes both reply caps.
+The chat audit covers 12 turns with 170 logged lines and observes both reply caps.
+All nine Psionic Ritual browser regressions also pass against the shared
+graveyard-arrival and casting paths.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+Suspend now pays a hand-only special action, exiles the card with its printed
+time counters, and creates separate counterable upkeep and final-counter
+triggers. The final trigger offers free casting with normal targets and costs;
+creatures gain haste until their controller loses control. Nihilith observes
+each card entering an opponent’s graveyard and offers an optional counter
+removal. Phthisis destroys its target and uses its current or last-known power
+plus toughness for the controller’s life loss, including failed destruction.
+Sixty-six new tests and ten human browser scenarios cover four seats, timing,
+restricted mana, counterspells, target identity, control changes, capture and
+Resume match. Named scenarios preserve Suspend haste. Only Nihilith and
+Phthisis change in the 2,216-row coverage comparison; Suspend costs are
+properties excluded from effect-row totals. Fixed numeric mana costs are
+supported; variable and nonmana Suspend costs remain outside this reader.
+The implementation follows [Suspend, rule 702.62](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
 
 - Psionic Ritual now pays its optional Horror taps as part of casting and puts
   replicate on the stack as a separate trigger. Each copy can keep or change its
@@ -1058,10 +1075,10 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 12 cards with classified gaps: Planar Portal
-133/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 150/152, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
-Aboleth Spawn, Haunted One, Zellix Grell Philosopher and Psionic Ritual are removed from the classified gap list. Dusk Mangler's
+The current working-tree audit reports 10 cards with classified gaps: Planar Portal
+134/140 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
+Mind Flayarrrs 151/151, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith and Phthisis are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -1076,13 +1093,13 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 12 remaining cards are:
+The 10 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
-| Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Share the Spoils |
+| Planar Portal | Lorcan, Warlock Collector; Bag of Devouring; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
-| Mind Flayarrrs | Nihilith |
+| Mind Flayarrrs | No classified gaps; legacy printed-behavior review remains necessary |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 

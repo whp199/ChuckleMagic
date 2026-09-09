@@ -26,6 +26,7 @@
 
 import { updateCityBlessing } from './ascend';
 import {settleLinkedControl} from './linkedControl';
+import {observeGraveyardArrivals} from './graveyardArrivals';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
@@ -256,6 +257,7 @@ const binLegendDuplicates = (state, side, group, keep, reason, ctx = {}) => {
       const graveKey = zoneKey(ownerOf(card, side), 'Graveyard');
       updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), card] };
     }
+    updated=observeGraveyardArrivals(state,updated,ctx);
     // The one departure funnel — `dies` (tokens touch the yard first) and
     // `leavesBattlefield` name the CONTROLLER, as for a toughness death.
     updated = emitPermanentLeft(updated, card, side, { ...ctx, beforeBattlefieldState: state }).state;
@@ -444,6 +446,7 @@ const sbaPass = (state,ctx={}) => {
     });
   });
 
+  updated=observeGraveyardArrivals(state,updated,ctx);
   for (const { card, side } of deaths) {
     updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state }).state;
   }
@@ -534,5 +537,5 @@ export const runStateBasedActions = (state,ctx={}) => {
     if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
         !attachmentsChanged && !control.changed && !departed.changed) break;
   }
-  return observeTargetEvents(stackPendingTappedTriggers(updated,ctx,state.stack));
+  return observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack));
 };

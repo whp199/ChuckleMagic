@@ -15,6 +15,7 @@ export const triggerStage = item => Number(!!item.triggeredByAbility&&!item.isCo
 export const stackCopy = (original,controller,id,targets={}) => {
  const card={...original.card,instanceId:`${id}_card`,owner:controller,isCopy:true};
  delete card.castPermission;
+ delete card.suspendHaste;
  const copy={...original,instanceId:id,card,controller,countered:false,isCopy:true,...targets};
  for(const key of ['exileOnResolve','castFrom','castBy','evoked','isCommander','copyNewTargetId','observedTargets','awaitingZoneTarget'])delete copy[key];
  return copy;

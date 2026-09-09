@@ -34,6 +34,10 @@ import {rememberTappedSource} from './tappedTriggers';
 import { generateInstanceId } from '../services/gameEngine';
 import { monarchTriggerFor, insertMonarchTrigger } from './monarch';
 import { reboundTriggersFor } from './rebound';
+import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
+import {findPermanent} from './seats';
+import {orderSimultaneousTriggers} from './simultaneousTriggers';
+export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import { departureTriggersFor } from './delayedDepartures';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
@@ -1364,6 +1368,7 @@ const matchesPatterns = (entry, card) =>
  * second copy of them in the report is exactly how the two would drift.
  */
 export const triggerReachable = (card, ability) => {
+  if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
   if(hasOpposingEntryCopy(ability?.raw))return true;
   if(equippedAbilityCopyCost(ability?.raw))return true;
   // The observer path resolves through compiledTriggerMutations, which matches
@@ -1589,7 +1594,8 @@ export const emitEvent = (state, event, ctx = {}) => {
   if(event.type==='dies'&&!leftGameEvent(event)&&/\bcreature\b/i.test(event.subject?.lastKnownTypeLine||event.subject?.typeLine||''))state={...state,creatureDiedThisTurn:true};
   const inherent = monarchTriggerFor(state, event);
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
-  const draws = upkeepDrawTriggersFor(rebound.state, event, generateInstanceId);
+  const suspend=suspendTriggersFor(rebound.state,event,generateInstanceId);
+  const draws = upkeepDrawTriggersFor(suspend.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
   const emblems = artifactEmblemTriggersFor(departures.state,event,generateInstanceId);
   const undying=undyingTriggersFor(emblems.state,event,ctx,generateInstanceId);
@@ -1604,7 +1610,7 @@ export const emitEvent = (state, event, ctx = {}) => {
       Array.from({length:1+extraTriggerTimes(ctx.beforeBattlefieldState||state,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,damageGrantAbility(g,i)))):[];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...entryCopies,...granted,...rebound.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...entryCopies,...granted,...rebound.items,...suspend.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
@@ -1620,16 +1626,6 @@ export const emitEvent = (state, event, ctx = {}) => {
 
 // Triggers from one simultaneous event form one APNAP group, even when the
 // event reports several casualties separately. Existing stack items stay put.
-export const orderSimultaneousTriggers = (state, previousStack = []) => {
-  const oldIds = new Set((previousStack || []).map(i => i.instanceId));
-  const added = (state.stack || []).filter(i => !oldIds.has(i.instanceId) && (i.isTrigger || i.card?.isTrigger));
-  if (added.length < 2) return state;
-  const ids = new Set(added.map(i => i.instanceId));
-  const order = apnapOrder(state);
-  added.sort((a, b) => triggerStage(a)-triggerStage(b)||order.indexOf(a.controller) - order.indexOf(b.controller));
-  return { ...state, stack: [...state.stack.filter(i => !ids.has(i.instanceId)), ...added] };
-};
-
 const emitCardEvent = (state, event, ctx = {}) => {
   const entry = EVENT_CATALOG[event.type];
   if (!entry) return { state, fired: [], stacked: [] };
@@ -2140,6 +2136,14 @@ export const emitActivatedAbility = (state,stackItem) => {
 export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   const isCast=!(stackItem.isTrigger||stackItem.card?.isTrigger||stackItem.card?.isAbility||stackItem.card?.isCopy&&!stackItem.castFrom);
   if(isCast)stackItem={...stackItem,castBy:stackItem.controller};
+  if(isCast&&compiledSpellTargetSpec(stackItem.card)?.battlefieldIdentity)stackItem={...stackItem,
+    spellTargetEnteredAt:findPermanent(state,stackItem.targetCardId)?.card.enteredAt??null};
+  if(isCast&&stackItem.card.graveyardArrivalId){const card={...stackItem.card};delete card.graveyardArrivalId;stackItem={...stackItem,card};}
+  if(isCast&&state.pendingResolutionCast?.suspendHaste&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId)&&
+    /\bcreature\b/i.test(stackItem.card.typeLine||''))stackItem={...stackItem,card:{...stackItem.card,suspendHaste:{controller:stackItem.controller}}};
+  if(isCast&&stackItem.castFrom==='exile'){
+    const card={...stackItem.card};delete card.suspendId;delete card.counters;stackItem={...stackItem,card};
+  }
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.graveyardIdentity){
     const remembered=rememberGraveyardTarget(state,stackItem.targetCardId,stackItem.instanceId);state=remembered.state;
     stackItem={...stackItem,targetGraveyardObjectId:remembered.objectId??null};

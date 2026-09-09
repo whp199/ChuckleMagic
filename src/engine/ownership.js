@@ -180,6 +180,7 @@ export const revertControlWhere = (state, shouldRevert) => {
       }
       // A permanent returning to its owner is newly under their control, so it
       // is summoning sick again and cannot be mid-combat.
+      delete clean.suspendHaste;
       returning[home].push({
         ...clean,
         summoningSickness: true,

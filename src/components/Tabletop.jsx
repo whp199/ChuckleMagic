@@ -14,6 +14,9 @@ import { graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTa
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
+import {suspendCost} from '../engine/suspend';
+import {observeGraveyardArrivals} from '../engine/graveyardArrivals';
+import {suspendFromHand,suspendActionError,suspendPayment,suspendPaymentContext} from '../engine/suspendAction';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
@@ -813,13 +816,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const count = Math.min(n, lib.length);
       if (count === 0) return { ...prev, logHistory: [...prev.logHistory, 'PLAYER has no cards left to mill.'] };
       const milled = lib.slice(0, count);
-      return {
+      return observeGraveyardArrivals(prev,{
         ...prev,
         playerLibrary: lib.slice(count),
         playerGraveyard: [...(prev.playerGraveyard || []), ...milled],
         logHistory: [...prev.logHistory,
           `PLAYER mills ${count} card${count === 1 ? '' : 's'}: ${milled.map(c => `"${c.name}"`).join(', ')}.`]
-      };
+      });
     });
   };
 
@@ -841,7 +844,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         next.playerLibrary = [top, ...lib];
         next.logHistory = [...prev.logHistory, 'PLAYER keeps a card on top of their library.'];
       }
-      return next;
+      return observeGraveyardArrivals(prev,next);
     });
     setManualLook(prev => {
       if (!prev) return null;
@@ -882,7 +885,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       next.pendingLookRequest = remaining > 0 && next.playerLibrary.length > 0
         ? { ...req, remaining }
         : null;
-      return next;
+      return observeGraveyardArrivals(prev,next);
     });
   };
 
@@ -4570,10 +4573,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the two checks this copy never had: a modal and `isBrainstorming`.
       resumeAiQueueIfIdle(updated);
 
-      return {
+      return observeGraveyardArrivals(prev,{
         ...updated,
         logHistory: logs
-      };
+      });
     });
 
     // Reset library search modal state
@@ -6195,6 +6198,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const handleManaPaymentConfirm = (paymentSolution, xValue) => {
     const { card, cost, isKicked, isCommander, explicitTargetId, ability, chosen } = manaPayment;
     setManaPayment(null);
+    if(manaPayment.suspend){handlePlayerSuspend(card,paymentSolution);return;}
     // The modal serves both casting and ability activation (0.3.0 R2); an
     // `ability` on the request means the mana is paying an activation cost.
     if (ability) {
@@ -6328,6 +6332,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
    * rules allow. `beginAbilityActivation` reads `ability.timing` for that, and
    * the compile arm sets it to 'instant'.
    */
+  const handlePlayerSuspend = (card,manualPayment=null) => {
+    const live=gameStateRef.current||gameState;
+    const reason=suspendActionError(live,card,'player');
+    if(reason){notifyRule(reason);return;}
+    const payment=manualPayment||suspendPayment(live,card,'player');
+    if(!payment?.ok){setManaPayment({card,cost:parseManaCost(suspendCost(card).manaCost),suspend:true,reasonHint:payment?.reason});return;}
+    recordHistory();
+    setGameState(prev=>{
+      const result=suspendFromHand(prev,card.instanceId,'player',{payment,tokensData});
+      return result.ok?result.state:{...prev,logHistory:[...prev.logHistory,`[Rules] ${result.reason}`]};
+    });
+  };
   const handlePlayerCycle = (card) => {
     const abilities = handActivatableAbilities(card);
     if (abilities.length === 0) return;
@@ -9429,6 +9445,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // hand card's Cycle button calls. The 0.7.2 R1 note above applies: a
       // harness that cannot reach a new surface cannot test it.
       cycle: (name) => handlePlayerCycle(find(name, 'playerHand')),
+      suspend: (name) => handlePlayerSuspend(find(name,'playerHand')),
       // — the board —
       activate: (name, zone = 'battlefield') => handlePlayerActivateAbility(find(name, zone === 'graveyard' ? 'playerGraveyard' : 'playerBattlefield')),
       openZone: (zone = 'graveyard', seat = 'player') => openZoneBrowser(seat, zone),
@@ -10948,6 +10965,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           // it cannot pay a discard-this-card cost. No handler,
                           // no button — the zone check that costs nothing.
                           onCycle={ghostZone ? undefined : handlePlayerCycle}
+                          onSuspend={ghostZone ? undefined : handlePlayerSuspend}
                           zone="hand"
                         />
                       </div>
@@ -12017,11 +12035,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {manaPayment && (
         <ManaPaymentModal
           card={manaPayment.card}
-          actionLabel={manaPayment.ability ? 'Activate' : 'Cast'}
+          actionLabel={manaPayment.suspend?'Suspend':manaPayment.ability ? 'Activate' : 'Cast'}
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
-          solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
+          solveCtx={manaPayment.suspend?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}

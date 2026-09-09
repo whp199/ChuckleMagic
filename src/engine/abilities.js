@@ -1,4 +1,5 @@
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
+import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
@@ -4515,6 +4516,8 @@ export const parseEffectAtoms = (right) => {
   }
   const destroyUnlessType=wholeText.match(/^destroy target (attacking creature|creature)\. If that creature is an? ([\w-]+), exile it instead\.?$/i);
   if(destroyUnlessType)return [{kind:'destroyOrExileType',target:destroyUnlessType[1].toLowerCase(),exileType:destroyUnlessType[2],raw:wholeText}];
+  if(/^destroy target creature\. Its controller loses life equal to its power plus its toughness\.?$/i.test(wholeText))
+    return [{kind:'destroyAndLoseStats',target:'creature',raw:wholeText}];
   if(/^gain control of all artifacts that player controls\.?$/i.test(wholeText))return [{kind:'gainDamagedPlayerArtifacts',raw:wholeText}];
   const groupedReturn = wholeText.match(/^return (up to one target (?:artifact|enchantment|instant|sorcery|planeswalker|creature|land) card(?:, (?:and )?up to one target (?:artifact|enchantment|instant|sorcery|planeswalker|creature|land) card)+) from your graveyard to your hand\.?$/i);
   if (groupedReturn) return [{kind:'groupedGraveyardReturn',types:[...groupedReturn[1].matchAll(/target (\w+) card/gi)].map(m=>m[1].toLowerCase()),raw:wholeText}];
@@ -5060,6 +5063,9 @@ const classifyClause = (clause, card, index) => {
     targetSpec: null, confidence: 'exact', bestowCost: parseManaCost(bestow[1].replace(/\s+/g, '')) };
 
   // 0.7.19 — "Spectacle {R}". Same class as overload and evoke above.
+  if(SUSPEND_LINE.test(clause)||/^suspend\.?$/i.test(clause))return {...base,kind:'property',keyword:'suspend',effects:[],confidence:'exact'};
+  if(SUSPEND_GRAVEYARD_LINE.test(clause))return {...base,kind:'triggered',suspendGraveyard:true,trigger:'a card is put into an opponent’s graveyard',
+    effects:[{kind:'suspendCounter'}],confidence:'exact'};
   if (SPECTACLE_RE.test(clause)) {
     return {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
@@ -6700,6 +6706,7 @@ const targetedSpecFor = (e) =>
 const TARGETING_KINDS = {
   equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics))}),
   destroyOrExileType: specFor,
+  destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
   millPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
   sacrificeGainToughness: () => ({ zone: 'players', hint: 'player', legal: () => false }),
@@ -7882,6 +7889,7 @@ export const stackedEffectRequired = ability => !!soleHostDeathImpulse(ability) 
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(ability?.suspendGraveyard)return true;
   if (borrowedArtifactSpec(ability)) return true;
   if(ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='opposingEntryCopy')return true;
   if (ability?.keyword==='exploit') return true;
@@ -9425,6 +9433,9 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({type:'MOVE_CARD',cardId:targetId,to:exile?'exile':'graveyard',...(!exile?{destroy:true}:{})});
         break;
       }
+      case 'destroyAndLoseStats':
+        if(targetId)out.push({type:'DESTROY_AND_LOSE_STATS',cardId:targetId});
+        break;
       case 'bounce':
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'hand' });
         break;

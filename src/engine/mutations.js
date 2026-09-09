@@ -22,6 +22,8 @@ import { matchesCounterFilter } from './counterTargets';
 import { spellManaValue } from './delayedMana';
 import { scheduleUpkeepDraw } from './delayedDraw';
 import { exileForRebound } from './rebound';
+import {hasSuspend,suspendTrigger} from './suspend';
+import {observeGraveyardArrivals} from './graveyardArrivals';
 import { escapeCostOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
@@ -512,7 +514,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'graveyardObjectId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName'
+    'wasCast', 'goads', 'permanentKeywords', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -1209,6 +1211,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // can leak through. "When The One Ring enters, if you cast it" reads it.
   const escapeCounters = ctx.castEntry && card.escaped ? escapeCostOf(card)?.counters || 0 : 0;
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry,
+    ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),
     ...('exileCostLink' in scrubbed ? {exileCostLink:ctx.castEntry ? scrubbed.exileCostLink : null} : {}),
     ...(/\{X\}/i.test(scrubbed.manaCost||'') ? {entryX:ctx.castEntry ? Math.max(0,Number(card.xValue)||0) : 0} : {}),
     ...(escapeCounters ? { counters: { '+1/+1': escapeCounters } } : {}) };
@@ -1594,6 +1597,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         ? replaceMutation(updated, withSource, controller, replacements)
         : { mutation: withSource, notes: [] };
       const mut = replaced.mutation;
+      const beforeGraveyard={...updated};
       const beforeUntap=['TAP_UNTAP_CARD','GAIN_CONTROL'].includes(mut.type)?{...updated}:null;
       const beforeTapped=['TAP_UNTAP_CARD','MOVE_CARD','DAMAGE_CREATURE','DESTROY_ALL'].includes(mut.type)?{...updated}:null;
       replaced.notes.forEach(n => logs.push(n));
@@ -1610,6 +1614,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? {...c,regenerationShields:(c.regenerationShields||0)+1}:c);
           logs.push(`"${source.name}" gains a regeneration shield until end of turn.`);
           break;
+        }
+        case 'DESTROY_AND_LOSE_STATS': {
+          const hit=findPermanent(updated,mut.cardId);
+          if(!hit)break;
+          const lastStats=effectiveStats(updated,hit.card);
+          const deferred={...ctx,resolvingCard:null,deferStateBasedActions:true,deferTriggerAnnouncement:true,forceStackTriggers:true};
+          let next=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'MOVE_CARD',cardId:mut.cardId,to:'graveyard',destroy:true}],controller,deferred);
+          const remaining=findPermanent(next,mut.cardId);
+          const same=remaining&&(remaining.card.enteredAt??null)===(hit.card.enteredAt??null);
+          const stats=same?effectiveStats(next,remaining.card):lastStats;
+          const loss=Math.max(0,stats.power+stats.toughness);
+          next=applyMutations(next,[{type:'CHANGE_LIFE',target:same?remaining.seat:hit.seat,amount:-loss}],controller,deferred);
+          logs.push(...next.logHistory);updated={...next,logHistory:[]};break;
         }
         case 'MOVE_CARD': {
           const { cardId, to, controller: destControllerOverride, tapped, summoningSickness, position } = mut;
@@ -1683,8 +1700,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
             foundCard={...foundCard};delete foundCard.milledTurn;
           }
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;}
-          if (foundZone?.endsWith('Graveyard')&&foundCard.graveyardObjectId) {foundCard={...foundCard};delete foundCard.graveyardObjectId;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Graveyard')) {foundCard={...foundCard};delete foundCard.graveyardObjectId;delete foundCard.graveyardArrivalId;}
           if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = endBestow(foundCard);
           if (foundZone?.endsWith('Exile') && foundCard.reboundId) {
             foundCard = { ...foundCard }; delete foundCard.reboundId;
@@ -1761,6 +1778,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             else if (to === 'graveyard') destKey = zoneKey(destController, 'Graveyard');
             else if (to === 'exile') {
               destKey = zoneKey(destController, 'Exile');
+              if(mut.suspend)foundCard={...foundCard,suspendId:mut.suspend.id,counters:{time:mut.suspend.count}};
               if(mut.castCostExile)foundCard={...foundCard,castCostExile:mut.castCostExile};
               // 0.7.6 V1 — Laelia watches cards put into exile FROM A LIBRARY
               // OR GRAVEYARD (Osgir's activation, graveyard hate). A permanent
@@ -1810,6 +1828,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // CONSUMERS gate on type — observesDies below, the registry's
           // creature-death entries, and subjectTypeOf for compiled triggers.
           {
+            updated=observeGraveyardArrivals(beforeGraveyard,updated,ctx);
             const fromBattlefield = fromZone?.zone === 'Battlefield';
             // 0.6.6 L2 — this is the ONE departure site whose destination is not
             // always a graveyard, so it is the one that made `leavesBattlefield`
@@ -2028,7 +2047,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const type = counterType || '+1/+1';
           const countAmt = amount !== undefined ? amount : 1;
           let hit = false;
-          for (const zone of battlefieldKeys(updated)) {
+          for (const zone of [...battlefieldKeys(updated),...liveSeats(updated).map(s=>zoneKey(s,'Exile'))]) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId === cardId) {
                 hit = true;
@@ -2049,12 +2068,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const type = counterType || '+1/+1';
           const countAmt = amount !== undefined ? amount : 1;
           let hit = false;
-          for (const zone of battlefieldKeys(updated)) {
+          const suspendCasts=[];
+          for (const zone of [...battlefieldKeys(updated),...liveSeats(updated).map(s=>zoneKey(s,'Exile'))]) {
             updated[zone] = (updated[zone] || []).map(c => {
               if (c.instanceId === cardId) {
                 hit = true;
                 const counters = { ...normalizeCounters(c) };
-                counters[type] = Math.max(0, (counters[type] || 0) - countAmt);
+                const before=counters[type]||0;
+                counters[type] = Math.max(0, before - countAmt);
+                if(type==='time'&&before>0&&counters[type]===0&&zone.endsWith('Exile')&&hasSuspend(c)){
+                  const ready={...c,suspendId:c.suspendId||generateInstanceId('suspend')};
+                  suspendCasts.push(suspendTrigger(ready,parseZoneKey(zone).seat,'cast',generateInstanceId));
+                  c=ready;
+                }
                 if (counters[type] === 0) delete counters[type];
                 return { ...c, counters };
               }
@@ -2062,6 +2088,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             });
           }
           if (hit) logs.push(`Removed ${countAmt} ${type} counter(s) from card ID "${cardId}".`);
+          if(suspendCasts.length)updated={...updated,stack:[...updated.stack,...suspendCasts]};
           break;
         }
 
@@ -3569,6 +3596,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const copyId = generateInstanceId('copy');
           const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier };
           delete copyCard.castPermission;
+          delete copyCard.suspendHaste;
           const everywhere = allOf(updated, 'Battlefield');
           const singleTarget = !src.chosenModes && !src.targetGroups &&
             (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
@@ -3961,6 +3989,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             delete next.controlUntilEndOfTurn;
             delete next.controlSourceId;
             delete next.attackingWalkerId;
+            delete next.suspendHaste;
             return next;
           };
           const keyA = zoneKey(a.seat, 'Battlefield');
@@ -4018,6 +4047,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             taken.summoningSickness=found.seat!==taker?(haste?false:true):card.summoningSickness;
           }
           // Combat flags do not survive a change of controller.
+          if(found.seat!==taker)delete taken.suspendHaste;
           taken.attacking = false;
           taken.blocking = null;
           taken.blockedBy = [];
@@ -4189,6 +4219,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
         }
       }
+      updated=observeGraveyardArrivals(beforeGraveyard,updated,ctx);
       if(beforeTapped)updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTapped,updated));
       if(hasDeferredEntry(updated)&&(updated.pendingAsEntersChoice!==state.pendingAsEntersChoice||
         updated.pendingCardPick!==state.pendingCardPick)){
@@ -4331,9 +4362,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // State-based: auras whose host left the battlefield follow it to the
   // grave; creatures at 0 toughness die (through MOVE_CARD → `dies` fires).
   // runStateBasedActions subsumes the aura sweep and loops to a fixed point.
+  const arrivals=observeGraveyardArrivals(state,{...updated,logHistory:logs},ctx);
   const completed = emitDamageEvents({
-    ...updated,
-    logHistory: logs
+    ...arrivals
   }, damageHits, ctx);
   const ordered = damageHits.length || mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
   const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered,{...ctx,deferTappedTriggers:true});

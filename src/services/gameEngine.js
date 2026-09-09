@@ -29,6 +29,7 @@ import {
 } from '../engine/seats';
 import { activeForPriority } from '../engine/priorityCore';
 import { triggerNextMainMana } from '../engine/delayedMana';
+import {observeGraveyardArrivals} from '../engine/graveyardArrivals';
 
 /**
  * Generates a unique instance ID for a card.
@@ -863,6 +864,9 @@ export const moveCardBetweenZones = (state, cardId, fromZoneName, toZoneName, co
 
   // Clean card properties when entering specific zones
   let preparedCard = { ...card };
+  if(fromZoneName==='graveyard'){delete preparedCard.graveyardObjectId;delete preparedCard.graveyardArrivalId;}
+  if(fromZoneName==='exile'){delete preparedCard.suspendId;delete preparedCard.counters;}
+  if(fromZoneName!==toZoneName)delete preparedCard.suspendHaste;
   if (toZoneName === 'graveyard' || toZoneName === 'hand' || toZoneName === 'library') {
     preparedCard.tapped = false;
     preparedCard.counters = 0;
@@ -871,9 +875,9 @@ export const moveCardBetweenZones = (state, cardId, fromZoneName, toZoneName, co
 
   const updatedToZone = [...(state[toKey] || []), preparedCard];
 
-  return {
+  return observeGraveyardArrivals(state,{
     ...state,
     [fromKey]: updatedFromZone,
     [toKey]: updatedToZone
-  };
+  });
 };

@@ -1,4 +1,5 @@
 import {commanderIdentity,commandersInZone} from './commandZone';
+import {suspendActionError,suspendPayment} from './suspendAction';
 // Priority — who may act, and what happens when nobody wants to.
 //
 // 0.4.0 W2. Until now `rules.js` said it outright: "We don't model full
@@ -331,6 +332,12 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // available mana — they are exactly the top-200 responses this release is
   // about, and their whole point is being castable with lands tapped out.
   const castable = [...(state[z.hand] || [])];
+  for(const card of castable){
+    if(!suspendActionError(state,card,side)&&suspendPayment(state,card,side)?.ok){
+      (found.specialActions||=[]).push({type:'SUSPEND_CARD',card});
+      if(firstOnly)return found;
+    }
+  }
 
   for (const card of castable) {
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
@@ -401,5 +408,5 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
 /** Does `side` have any legal instant-speed play right now? */
 export const canRespond = (state, side) => {
   const found = respondableOptions(state, side, { firstOnly: true });
-  return found.spells.length > 0 || found.abilities.length > 0;
+  return found.spells.length > 0 || found.abilities.length > 0 || (found.specialActions?.length||0) > 0;
 };

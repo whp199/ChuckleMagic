@@ -1,4 +1,5 @@
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
+import {suspendActionError,suspendPayment} from '../engine/suspendAction';
 import {commanderIdentity,commandersInZone} from '../engine/commandZone';
 import {protectiveRedirection} from '../engine/targetRedirection';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
@@ -752,6 +753,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       }
     }
 
+    if(!resolutionCardId&&!actions.some(a=>a.type==='CAST_SPELL')){
+      const card=aiHand.find(c=>!suspendActionError(gameState,c,'ai')&&suspendPayment(gameState,c,'ai')?.ok);
+      if(card)return {thoughtProcess:`Suspending ${card.name} for its printed cost.`,dialogue:'',actions:[...actions,{type:'SUSPEND_CARD',cardId:card.instanceId}]};
+    }
     // 3. Use an activated ability (0.3.0 R3). Only when nothing was cast —
     // both pause the queue on the stack, so one per decision cycle.
     if (!actions.some(a => a.type === 'CAST_SPELL')) {
@@ -887,6 +892,10 @@ export const generateDummyResponse = (gameState) => {
   if (!gameState) return pass('No state.');
 
   const options = respondableOptions(gameState, 'ai');
+  if(options.specialActions?.length){
+    const option=options.specialActions[0];
+    return {thoughtProcess:`Suspending ${option.card.name}.`,dialogue:'',actions:[{type:option.type,cardId:option.card.instanceId}]};
+  }
   if (options.spells.length === 0 && options.abilities.length === 0) {
     return pass('Nothing I can cast at instant speed.');
   }

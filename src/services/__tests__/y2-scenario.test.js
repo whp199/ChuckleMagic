@@ -66,6 +66,11 @@ const { fetchCardDetails } = await import('../scryfall');
 beforeEach(() => { store.clear(); vi.clearAllMocks(); });
 
 describe('Y2a — the loader builds a real gameState', () => {
+  it('preserves a creature’s Suspend haste through a named scenario round trip', async () => {
+    const {state}=await loadScenario({name:'suspend-haste',player:{battlefield:[{name:'Grizzly Bears',suspendHaste:{controller:'player'},summoningSickness:true}]}});
+    const restored=await loadScenario(toScenario(state));
+    expect(restored.state.playerBattlefield[0]).toMatchObject({suspendHaste:{controller:'player'},summoningSickness:true});
+  });
   it('places cards by name into the right zones', async () => {
     const { state } = await loadScenario({
       name: 't',
