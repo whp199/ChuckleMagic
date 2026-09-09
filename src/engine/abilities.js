@@ -1,5 +1,6 @@
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
+import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
@@ -5064,6 +5065,8 @@ const classifyClause = (clause, card, index) => {
 
   // 0.7.19 — "Spectacle {R}". Same class as overload and evoke above.
   if(SUSPEND_LINE.test(clause)||/^suspend\.?$/i.test(clause))return {...base,kind:'property',keyword:'suspend',effects:[],confidence:'exact'};
+  if(GRAVEYARD_COLLECT_LINE.test(clause))return {...base,kind:'triggered',graveyardCollector:true,trigger:"a creature card is put into an opponent's graveyard from anywhere",
+    effects:[{kind:'graveyardCollect',raw:clause}],confidence:'exact'};
   if(SUSPEND_GRAVEYARD_LINE.test(clause))return {...base,kind:'triggered',suspendGraveyard:true,trigger:'a card is put into an opponent’s graveyard',
     effects:[{kind:'suspendCounter'}],confidence:'exact'};
   if (SPECTACLE_RE.test(clause)) {
@@ -7890,6 +7893,7 @@ export const stackedEffectRequired = ability => !!soleHostDeathImpulse(ability) 
 
 export const decisionServedTrigger = (ability) => {
   if(ability?.suspendGraveyard)return true;
+  if(ability?.graveyardCollector)return true;
   if (borrowedArtifactSpec(ability)) return true;
   if(ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='opposingEntryCopy')return true;
   if (ability?.keyword==='exploit') return true;

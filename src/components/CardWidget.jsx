@@ -178,6 +178,12 @@ export default function CardWidget({
             <div style={{ fontSize: '0.58rem', color: '#94a3b8', fontStyle: 'italic', marginBottom: '4px' }}>
               {typeLine}
             </div>
+            {zone==='battlefield'&&card.permanentAddedTypes?.length>0&&(
+              <div data-added-types={card.permanentAddedTypes.join(' ')} title={`Granted creature types: ${card.permanentAddedTypes.join(', ')}`}
+                style={{padding:'2px 4px',marginBottom:3,borderRadius:3,background:'#291a3b',color:'#e9d5ff',fontSize:9}}>
+                + {card.permanentAddedTypes.join(', ')}
+              </div>
+            )}
             <div style={{ flex: 1, fontSize: '0.54rem', color: '#cbd5e1', overflow: 'hidden', lineHeight: '1.2' }}>
               {activeRules}
             </div>
@@ -218,6 +224,13 @@ export default function CardWidget({
               background: 'rgba(30,16,48,.96)', color: '#e9d5ff', fontSize: 9, fontWeight: 700,
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', zIndex: 4 }}>
             Named: {card.chosenCardName}
+          </div>
+        )}
+        {activeImage&&zone==='battlefield'&&card.permanentAddedTypes?.length>0&&(
+          <div data-added-types={card.permanentAddedTypes.join(' ')} title={`Granted creature types: ${card.permanentAddedTypes.join(', ')}`}
+            style={{position:'absolute',left:4,right:4,top:48,padding:'2px 5px',borderRadius:4,
+              background:'rgba(30,16,48,.96)',color:'#e9d5ff',fontSize:9,pointerEvents:'none',zIndex:4}}>
+            + {card.permanentAddedTypes.join(', ')}
           </div>
         )}
 

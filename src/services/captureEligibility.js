@@ -4,7 +4,8 @@ import {compiledSpellEffects} from '../engine/abilities';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import {copyTargetSlots} from '../engine/copyTargets';
 import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
-import { liveSeats, seatIsHuman } from '../engine/seats';
+import { liveSeats, seatIsHuman, isSeatId } from '../engine/seats';
+import {graveyardCollectorAbility} from '../engine/graveyardCollectorShape';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
 import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
@@ -95,6 +96,19 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingAsEntersChoice') {
+    if(request.deferredMutation?.mutation?.entryLifePayment!==undefined){
+      const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
+      const target=origin&&(state[origin.zoneKey]||[]).find(c=>c.instanceId===origin.cardId&&c.graveyardArrivalId===origin.graveyardArrivalId);
+      const choice=request.kind==='cardName'?request.nonland===true&&distinct(request.options)&&request.options.length>0:
+        request.kind==='player'&&distinct(request.playerOptions)&&request.playerOptions.length>0&&request.playerOptions.every(atTable);
+      return choice&&human(request.controller)&&text(request.cardId)&&text(request.cardName)&&request.chosen===null&&
+        deferred.controller===request.controller&&mutation.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===request.controller&&
+        count(mutation.entryLifePayment)&&JSON.stringify(mutation.entryAddedTypes)==='["Warlock"]'&&
+        text(deferred.answerKey)&&mutation.cardId===deferred.answerKey&&origin?.cardId===mutation.cardId&&text(origin.graveyardArrivalId)&&
+        seats.some(side=>side!==request.controller&&origin.zoneKey===side+'Graveyard')&&!!target&&
+        (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&
+        (request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
+    }
     if(request.deferredMutation?.mutation?.keywordReturn==='undying'){
       const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
       return request.kind==='cardName'&&request.nonland===true&&human(request.controller)&&text(request.cardId)&&
@@ -186,6 +200,15 @@ const knownRequest = (state, key, request) => {
 
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
+    if(request.resumeKey==='graveyardCollection'){
+      const item=data?.item,current=stackItem(item?.instanceId),collection=current?.card?.graveyardCollection;
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&request.audience===request.controller&&
+        request.min===1&&request.max===1&&strings(request.labels)&&request.labels.length===2&&Array.isArray(request.answers)&&request.answers.length===0&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&item?.controller===request.controller&&current?.controller===request.controller&&
+        collection&&isSeatId(collection.owner)&&collection.owner!==request.controller&&current.card.isTrigger===true&&
+        !!graveyardCollectorAbility(current.card.originalCard)&&text(collection.cardId)&&text(collection.arrivalId)&&text(collection.cardName)&&count(collection.manaValue)&&
+        JSON.stringify(collection)===JSON.stringify(item.card.graveyardCollection);
+    }
     if(request.resumeKey==='suspendCounter'){
       const item=data?.item,current=stackItem(item?.instanceId),record=current?.card?.suspend;
       return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&

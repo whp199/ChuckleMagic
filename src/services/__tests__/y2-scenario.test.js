@@ -66,6 +66,11 @@ const { fetchCardDetails } = await import('../scryfall');
 beforeEach(() => { store.clear(); vi.clearAllMocks(); });
 
 describe('Y2a — the loader builds a real gameState', () => {
+  it('preserves Lorcan’s granted Warlock type through a named scenario round trip', async () => {
+    const {state}=await loadScenario({name:'collected-warlock',player:{battlefield:[{name:'Grizzly Bears',permanentAddedTypes:['Warlock']}]}});
+    const restored=await loadScenario(toScenario(state));
+    expect(restored.state.playerBattlefield[0].permanentAddedTypes).toEqual(['Warlock']);
+  });
   it('preserves a creature’s Suspend haste through a named scenario round trip', async () => {
     const {state}=await loadScenario({name:'suspend-haste',player:{battlefield:[{name:'Grizzly Bears',suspendHaste:{controller:'player'},summoningSickness:true}]}});
     const restored=await loadScenario(toScenario(state));

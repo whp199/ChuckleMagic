@@ -14,6 +14,7 @@
 // so an Aura on a third seat's field orphans into that seat's graveyard.
 
 import { ownerOf } from './ownership';
+import {deathDestination} from './deathDestination';
 import { isPlayerProtected } from './playerProtection';
 import { hasProtectionFromSource } from './targeting';
 import { computeStatics } from './statics';
@@ -272,13 +273,14 @@ export const sweepOrphanedAuras = (state,ctx={}) => {
       // previewable and reanimatable. Same rule the SBA death sweep and the
       // vanishing sweep apply to their tokens.
       orphans.forEach(o => {
-        casualties.push({ card: o, side });
+        const destination=deathDestination(state,o,side);
+        casualties.push({ card: o, side, destination });
         if (o.isToken) return;
         const clean = { ...o };
         delete clean.attachedTo;
         delete clean.attachedToName;
         delete clean.attachRefused;
-        const gKey = zoneKey(ownerOf(o, side), 'Graveyard');
+        const gKey = zoneKey(ownerOf(o, side), destination);
         updated[gKey] = [...(updated[gKey] || []), clean];
       });
       updated.logHistory = [
@@ -293,8 +295,8 @@ export const sweepOrphanedAuras = (state,ctx={}) => {
     }
   });
 
-  for (const { card, side } of casualties) {
-    updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state }).state;
+  for (const { card, side, destination } of casualties) {
+    updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state },{toGraveyard:destination==='Graveyard'}).state;
   }
   return changed ? orderSimultaneousTriggers(updated, state.stack) : state;
 };

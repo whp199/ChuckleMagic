@@ -62,6 +62,7 @@ import {auraEntryPlan,auraEntryHostRefs,auraAttachmentFromFields,sameAuraAttachm
 import { canTarget } from './targeting';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
+import {deathDestination} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
@@ -514,7 +515,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -948,12 +949,14 @@ export const entryOriginOf = (state,card,zone=null) => {
     .find(key=>(state[key]||[]).some(candidate=>candidate.instanceId===card.instanceId));
   return zoneKey?{zoneKey,cardId:card.instanceId,
     ...(card.graveyardObjectId?{graveyardObjectId:card.graveyardObjectId}:{}),
+    ...(card.graveyardArrivalId?{graveyardArrivalId:card.graveyardArrivalId}:{}),
     ...(card.enteredAt!==undefined?{enteredAt:card.enteredAt}:{})}:null;
 };
 export const entryOriginStillPresent = (state,origin) => {
   if(!origin)return true;
   const card=(state[origin.zoneKey]||[]).find(candidate=>candidate.instanceId===origin.cardId);
   return !!card&&(!origin.graveyardObjectId||card.graveyardObjectId===origin.graveyardObjectId)&&
+    (!origin.graveyardArrivalId||card.graveyardArrivalId===origin.graveyardArrivalId)&&
     (origin.enteredAt===undefined||card.enteredAt===origin.enteredAt);
 };
 
@@ -1211,6 +1214,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // can leak through. "When The One Ring enters, if you cast it" reads it.
   const escapeCounters = ctx.castEntry && card.escaped ? escapeCostOf(card)?.counters || 0 : 0;
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry,
+    ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),
     ...('exileCostLink' in scrubbed ? {exileCostLink:ctx.castEntry ? scrubbed.exileCostLink : null} : {}),
     ...(/\{X\}/i.test(scrubbed.manaCost||'') ? {entryX:ctx.castEntry ? Math.max(0,Number(card.xValue)||0) : 0} : {}),
@@ -1629,7 +1633,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(...next.logHistory);updated={...next,logHistory:[]};break;
         }
         case 'MOVE_CARD': {
-          const { cardId, to, controller: destControllerOverride, tapped, summoningSickness, position } = mut;
+          const { cardId, controller: destControllerOverride, tapped, summoningSickness, position } = mut;
+          let to=mut.to;
           if (!cardId) break;
           const beforeMove = { ...updated };
 
@@ -1673,7 +1678,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const destController = to === 'battlefield'
             ? (override || ownerOf(foundCard, ownerHint))
             : ownerOf(foundCard, ownerHint);
-          let entryOverrides={tapped,summoningSickness,...(mut.entryCounters?{entryCounters:mut.entryCounters}:{})};
+          let entryOverrides={tapped,summoningSickness,...(mut.entryCounters?{entryCounters:mut.entryCounters}:{}),
+            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{})};
           if(to==='battlefield'){
             const resolving=foundZone==='stack'||foundZone==='resolving';
             const prep=preflightMutationEntries(updated,[{card:foundCard,controller:destController,
@@ -1695,6 +1701,17 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }
             entryOverrides={...entryOverrides,...prep.ready[0].overrides};
             foundCard=prep.ready[0].card;
+            // Preflight entry choices before committing this atomic payment
+            // and entry. A zero-life payer must not lose while an as-enters
+            // choice is still completing the same resolving ability.
+            if(mut.entryLifePayment!==undefined){
+              const cost=mut.entryLifePayment;
+              if(!Number.isInteger(cost)||cost<0||isEliminated(updated,destController)||
+                cost>0&&(isLifeLocked(updated,destController)||updated[zoneKey(destController,'Life')]<cost))break;
+              const paid=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'CHANGE_LIFE',target:destController,amount:-cost}],destController,
+                {...ctx,resolvingCard:null,deferStateBasedActions:true,deferTriggerAnnouncement:true,forceStackTriggers:true});
+              updated={...paid,logHistory:[]};logs.push(...paid.logHistory);
+            }
           }
           if (foundZone?.endsWith('Library') && to === 'graveyard') foundCard={...foundCard,milledTurn:turnOrdinal(updated)};
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
@@ -1730,6 +1747,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }
           }
 
+          if(foundZone?.endsWith('Battlefield')&&to==='graveyard'&&deathDestination(updated,foundCard,zoneSide)==='Exile'){
+            to='exile';logs.push(`[Replacement] "${foundCard.name}" is exiled instead of dying.`);
+          }
           if (foundZone && foundZone !== 'resolving') {
             if (foundZone === 'stack') {
               updated.stack = updated.stack.filter((_, idx) => idx !== foundIndex);
@@ -2888,19 +2908,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }
             const beforeDeath = { ...updated };
             const side = parseZoneKey(vKey).seat;
+            const destination=deathDestination(beforeDeath,victim,side);
             if (victim.isToken) {
               updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
               logs.push(`Token "${victim.name}" dies and ceases to exist.`);
             } else {
               const owner = ownerOf(victim, side);
               updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
-              const graveKey = zoneKey(owner, 'Graveyard');
+              const graveKey = zoneKey(owner, destination);
               updated[graveKey] = [...(updated[graveKey] || []), victim];
-              logs.push(`"${victim.name}" dies and moves to ${labelFor(owner)}'s Graveyard.`);
+              logs.push(destination==='Exile'?`[Replacement] "${victim.name}" is exiled instead of dying.`:`"${victim.name}" dies and moves to ${labelFor(owner)}'s Graveyard.`);
             }
             const currentLogs = logs.splice(0, logs.length);
             updated = emitPermanentLeft({ ...updated, logHistory: currentLogs },
-              victim, side, { ...ctx, beforeBattlefieldState: beforeDeath }).state;
+              victim, side, { ...ctx, beforeBattlefieldState: beforeDeath },{toGraveyard:destination==='Graveyard'}).state;
             logs.push(...updated.logHistory);
             updated = { ...updated, logHistory: [] };
           } else {
@@ -4165,6 +4186,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               if (!sacrificing && !mut.exile && canRegenerate(c,mut.noRegeneration)) {
                 keep.push(regenerateCard(c));logs.push(`"${c.name}" regenerates instead of being destroyed.`);return;
               }
+              const exiling=mut.exile===true||deathDestination(beforeWipe,c,side)==='Exile';
               if (c.isToken) {
                 logs.push(`Token "${c.name}" is ${sacrificing?'sacrificed':'destroyed'} and ceases to exist.`);
               } else {
@@ -4172,12 +4194,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 // OWNER's zone, so a Wrath does not launder stolen cards.
                 // 0.3.4 V4: `exile` sends it to exile instead — Farewell.
                 const owner = ownerOf(c, side);
-                const exiling = mut.exile === true;
                 const destKey = zoneKey(owner, exiling ? 'Exile' : 'Graveyard');
                 updated[destKey] = [...(updated[destKey] || []), c];
                 logs.push(`"${c.name}" is ${exiling ? 'exiled' : sacrificing?'sacrificed and moves':'destroyed and moves'} to ${labelFor(owner)}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
               }
-              casualties.push({ card: c, side });
+              casualties.push({ card: c, side, exiling });
             });
             updated[fKey] = keep;
           });
@@ -4198,10 +4219,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Report every departure after the simultaneous move. Death
           // observers use the battlefield immediately before the wipe;
           // exiled permanents left but did not die.
-          casualties.forEach(({ card: dead, side }) => {
+          updated=observeGraveyardArrivals(beforeWipe,updated,ctx);
+          casualties.forEach(({ card: dead, side, exiling }) => {
             const currentLogs = logs.splice(0, logs.length);
             updated = emitPermanentLeft({ ...updated, logHistory: currentLogs },
-              dead, side, { ...ctx, beforeBattlefieldState: beforeWipe }, { toGraveyard: mut.exile !== true }).state;
+              dead, side, { ...ctx, beforeBattlefieldState: beforeWipe }, { toGraveyard: !exiling }).state;
             logs.push(...updated.logHistory);
             updated = { ...updated, logHistory: [] };
           });

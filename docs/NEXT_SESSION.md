@@ -11,6 +11,19 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Lorcan now observes opposing creature cards entering graveyards from any
+zone, offers its optional life payment, and returns the same graveyard object
+under the payer's control with the Warlock type. Native and collected Warlocks
+are exiled instead of dying while their controller has Lorcan, including a
+simultaneous board wipe. Ability loss, phasing, ownership, control changes,
+trigger doublers and fresh entry choices use the shared engine. Card-menu
+battlefield moves now use the same departure rules as spells. Combat deaths
+also notify suspended Nihilith. Fifty-six new tests and eleven human browser
+scenarios cover these paths, exact captures and ordinary Resume match. Only
+Lorcan changes in the 2,216-row classification comparison. The implementation
+follows the [official Lorcan notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09)
+and [Teysa's from-anywhere trigger ruling](https://media.wizards.com/2023/downloads/MOM_Release_Notes/EN_MTGMOM_ReleaseNotes_20230412.pdf).
+
 Suspend now pays a hand-only special action, exiles the card with its printed
 time counters, and creates separate counterable upkeep and final-counter
 triggers. The final trigger offers free casting with normal targets and costs;
@@ -119,8 +132,8 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: implement Lorcan’s optional life payment, graveyard return as a Warlock,
-and replacement that exiles dying Warlocks.
+Next: implement Bag of Devouring’s sacrifice observation, linked exile and
+dice-based return choices, then Share the Spoils’ shared play permissions.
 Full arbitrary-deck support remains the active goal.
 
 The reusable Background pod starts the included Mind Flayarrrs list with Zellix
@@ -335,15 +348,15 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 8,098 tests plus one expected
-failure across 437 files, adding 1,396 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 8,154 tests plus one expected
+failure across 438 files, adding 1,452 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 412. The final four-seat Practice pod passes in 81 seconds
+cumulative total to 423. The final four-seat Practice pod passes in 93 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 12 turns with 170 logged lines and observes both reply
-caps. The nine shared-copy Aboleth browser regressions passed at the preceding checkpoint. Sixty-one earlier browser cases also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
+The chat audit covers 12 turns with 175 logged lines and observes both reply
+caps. All ten Suspend browser regressions pass against the current tree. The nine shared-copy Aboleth browser regressions passed at the preceding checkpoint. Sixty-one earlier browser cases also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -363,10 +376,10 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **10 cards with classified gaps**; Dusk
+The current five-precon audit reports **9 cards with classified gaps**; Dusk
 Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith and Phthisis are no longer on that list. Mind Flayarrrs has 151/151 effect rows, with
 additional costs and Background deck-construction permissions correctly excluded from the effect-row denominator. The
-seven presets measure **529/553 cards and 955/1000 ability rows**; the public top
+seven presets measure **530/553 cards and 957/1000 ability rows**; the public top
 1000 measures **776/1000 cards and 1378/1778 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
 Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One support, plus additional-cost
@@ -572,7 +585,7 @@ Remaining classified cards, grouped by deck:
 
 | Deck | Cards and needed behavior |
 |---|---|
-| Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Bag of Devouring: sacrifice observation, linked exile and dice returns; Share the Spoils: shared exile pool and play permissions |
+| Planar Portal | Bag of Devouring: sacrifice observation, linked exile and dice returns; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
 | Mind Flayarrrs | No classified gaps; legacy behavior review remains necessary |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |

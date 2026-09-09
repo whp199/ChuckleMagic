@@ -27,6 +27,7 @@
 import { updateCityBlessing } from './ascend';
 import {settleLinkedControl} from './linkedControl';
 import {observeGraveyardArrivals} from './graveyardArrivals';
+import {deathDestination} from './deathDestination';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
@@ -250,17 +251,18 @@ const binLegendDuplicates = (state, side, group, keep, reason, ctx = {}) => {
       `[Legend Rule] ${labelFor(side)} keeps "${group.name}" (${reason}) and puts ${gone.length} into the graveyard.`]
   };
   gone.forEach(card => {
+    const destination=deathDestination(state,card,side);
     if (card.isToken) {
       updated = { ...updated, logHistory: [...updated.logHistory, `Token "${card.name}" ceases to exist.`] };
     } else {
       // CR 400.3: the OWNER's graveyard, whoever controlled it.
-      const graveKey = zoneKey(ownerOf(card, side), 'Graveyard');
+      const graveKey = zoneKey(ownerOf(card, side), destination);
       updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), card] };
     }
     updated=observeGraveyardArrivals(state,updated,ctx);
     // The one departure funnel — `dies` (tokens touch the yard first) and
     // `leavesBattlefield` name the CONTROLLER, as for a toughness death.
-    updated = emitPermanentLeft(updated, card, side, { ...ctx, beforeBattlefieldState: state }).state;
+    updated = emitPermanentLeft(updated, card, side, { ...ctx, beforeBattlefieldState: state },{toGraveyard:destination==='Graveyard'}).state;
   });
   return updated;
 };
@@ -421,6 +423,7 @@ const sbaPass = (state,ctx={}) => {
     changed = true;
     updated = { ...updated, [fieldKey]: staying };
     dying.forEach(card => {
+      const destination=deathDestination(state,card,side);
       updated = {
         ...updated,
         logHistory: [...updated.logHistory, statsOf(card).toughness <= 0
@@ -435,20 +438,21 @@ const sbaPass = (state,ctx={}) => {
       } else {
         // 0.3.2 T2 / CR 400.3: to its OWNER's graveyard, not the graveyard of
         // whoever happened to control it when it died.
-        const graveKey = zoneKey(ownerOf(card, side), 'Graveyard');
+        const graveKey = zoneKey(ownerOf(card, side), destination);
         updated[graveKey] = [...(updated[graveKey] || []), card];
       }
       // The `dies` event still names the CONTROLLER — Blood Artist watches the
       // side that lost the creature, not the side that owns the cardboard.
       // 0.6.6 L2 — through the one departure funnel, so a creature swept by an
       // SBA announces its leaving as well as its death.
-      deaths.push({ card, side });
+      if(destination==='Exile')updated={...updated,logHistory:[...updated.logHistory,`[Replacement] "${card.name}" is exiled instead of dying.`]};
+      deaths.push({ card, side, destination });
     });
   });
 
   updated=observeGraveyardArrivals(state,updated,ctx);
-  for (const { card, side } of deaths) {
-    updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state }).state;
+  for (const { card, side, destination } of deaths) {
+    updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state },{toGraveyard:destination==='Graveyard'}).state;
   }
   updated = orderSimultaneousTriggers(updated, state.stack);
   updated = queueTappedTriggers(updated,collectTappedTriggers(state,updated));

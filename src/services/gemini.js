@@ -1,6 +1,7 @@
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
 import {suspendCost} from '../engine/suspend';
 import {suspendActionError} from '../engine/suspendAction';
+import {effectiveTypeLine} from '../engine/replacements';
 import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/commandZone';
 // Gemini API Interaction Service
 
@@ -247,7 +248,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
   const formatZone = (cards, hideOracle = false) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
-      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.permanentAddedTypes?effectiveTypeLine(c,boardStatics):c.typeLine}`;
       if (c.castPermission?.anyColor && castableFromExile(c, gameState, 'ai')) {
         desc += c.castPermission.anyType
           ? ' | Exile mana permission: any mana may pay colored requirements and printed {C} requirements.'
@@ -316,7 +317,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
       const pt = (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined)
         ? '' : ` — ${eff.power}/${eff.toughness}`;
       const host = c.attachedToName ? ` (attached to "${c.attachedToName}")` : '';
-      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${c.typeLine}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}${host}`;
+      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${c.permanentAddedTypes?effectiveTypeLine(c,boardStatics):c.typeLine}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}${host}`;
     }).join('\n');
   };
 

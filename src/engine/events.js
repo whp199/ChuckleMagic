@@ -36,6 +36,9 @@ import { monarchTriggerFor, insertMonarchTrigger } from './monarch';
 import { reboundTriggersFor } from './rebound';
 import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
 import {findPermanent} from './seats';
+import {graveyardCollectorAbility} from './graveyardCollectorShape';
+import {deathDestination} from './deathDestination';
+import {observeGraveyardArrivals} from './graveyardArrivals';
 import {orderSimultaneousTriggers} from './simultaneousTriggers';
 export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
@@ -321,12 +324,18 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       const clean = stripUntilEndOfTurn(c);
       delete clean.counters;
       delete clean.controlEffects;
+      delete clean.permanentAddedTypes;
       return clean;
     });
   }
   const fired = [];
   const stacked = [];
   if (toGraveyard && !leftGame) {
+    const owner=ownerOf(card,controller),key=zoneKey(owner,'Graveyard');
+    const before={...updated};
+    for(const side of seatsOf(updated))before[zoneKey(side,'Battlefield')]=ctx.beforeBattlefieldState?.[zoneKey(side,'Battlefield')]||state[zoneKey(side,'Battlefield')];
+    before[key]=(updated[key]||[]).filter(c=>c.instanceId!==card.instanceId);
+    updated=observeGraveyardArrivals(before,updated);
     const res = emitEvent(updated, { type: 'dies', controller, subject: card }, eventCtx);
     updated = res.state;
     fired.push(...(res.fired || []));
@@ -812,6 +821,7 @@ const removeVanishCounters = (state, controller) => {
     updated = { ...updated, [fieldKey]: kept };
   }
   sacrifices.forEach(({ card, counterType }) => {
+    const destination=deathDestination(beforeSacrifices,card,controller);
     updated = {
       ...updated,
       logHistory: [...updated.logHistory, `[Vanishing] "${card.name}" has no ${counterType} counters left and is sacrificed.`]
@@ -819,13 +829,13 @@ const removeVanishCounters = (state, controller) => {
     if (card.isToken) {
       updated.logHistory = [...updated.logHistory, `Token "${card.name}" ceases to exist.`];
     } else {
-      const graveKey = zoneKey(ownerOf(card, controller), 'Graveyard');
+      const graveKey = zoneKey(ownerOf(card, controller), destination);
       updated[graveKey] = [...(updated[graveKey] || []), card];
     }
     // 0.6.6 L2 — a vanishing permanent left the battlefield whatever its type;
     // only the `dies` half was ever creature-gated, and emitPermanentLeft keeps
     // that gate where it belongs rather than at the call site.
-    updated = emitPermanentLeft(updated, card, controller, { beforeBattlefieldState: beforeSacrifices }).state;
+    updated = emitPermanentLeft(updated, card, controller, { beforeBattlefieldState: beforeSacrifices },{toGraveyard:destination==='Graveyard'}).state;
   });
   return updated;
 };
@@ -1369,6 +1379,7 @@ const matchesPatterns = (entry, card) =>
  */
 export const triggerReachable = (card, ability) => {
   if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
+  if(ability.graveyardCollector&&graveyardCollectorAbility(card))return true;
   if(hasOpposingEntryCopy(ability?.raw))return true;
   if(equippedAbilityCopyCost(ability?.raw))return true;
   // The observer path resolves through compiledTriggerMutations, which matches

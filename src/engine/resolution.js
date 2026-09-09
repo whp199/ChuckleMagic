@@ -9,6 +9,7 @@ import {resolveUndying} from './undying';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
+import {resolveGraveyardCollection} from './graveyardCollection';
 import {resolveExploit} from './exploit';
 import {resolveOpponentSequence} from './opponentSequence';
 import {resolveRevealEntry} from './revealEntry';
@@ -2023,6 +2024,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return {handled:true,state:seatIsAi(next,controller)?resolveAutomaticCastChoice(next,ctx):next};
     }
   }
+  if(card.isTrigger&&card.graveyardCollection)return resolveGraveyardCollection(state,item,ctx);
   const pileSpell=soleRevealPiles(compiledSpellEffects(card));
   if (pileSpell) return resolveRevealPiles(state,item,pileSpell.amount,ctx);
   if (soleSacrificeGain(compiledSpellEffects(card))) {

@@ -7835,12 +7835,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const handleMoveToZone = (cardId, from, to, side) => {
     recordHistory();
     setGameState(prev => {
-      const fromZoneKey = from === 'battlefield' 
-        ? (side === 'player' ? 'playerBattlefield' : 'aiBattlefield')
-        : (side === 'player' ? 'playerHand' : 'aiHand');
+      const fromZoneKey = zoneKey(side,from === 'battlefield' ? 'Battlefield' : 'Hand');
         
       const card = prev[fromZoneKey]?.find(c => c.instanceId === cardId);
       if (!card) return prev;
+
+      // Player zone controls use the same departure rules as spells: owner
+      // destinations, death replacements, triggers, and new-object cleanup.
+      if(from==='battlefield'&&to!=='battlefield')return applyMutations(prev,
+        [{type:'MOVE_CARD',cardId,to,destroy:to==='graveyard'}],side,{forceStackTriggers:true});
 
       const updatedState = moveCardBetweenZones(prev, cardId, from, to, side);
       // A dissolving token already logged its own "ceases to exist" line; don't

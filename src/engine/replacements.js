@@ -1,4 +1,5 @@
 import { turnOrdinal } from './phases';
+import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
 import { protectionReplacements } from './playerProtection';
 import { protectionFrom, protectionBlocksSource } from './targeting';
 import { computeStatics } from './statics';
@@ -585,7 +586,8 @@ const throneExtraTimes = (state, listener, side) => {
  * printed and a re-read can never compound.
  */
 export const effectiveTypeLine = (card, staticsMap = null) => {
-  const base = String(card?.typeLine || '');
+  const base = (card?.permanentAddedTypes||[]).reduce((line,type)=>new RegExp(`\\b${type}\\b`,'i').test(line)?line:
+    `${line}${/[—–]/.test(line)?' ':' — '}${type}`,String(card?.typeLine || ''));
   // 0.7.21 ZH — a transform Aura SETS the whole line (CR 613 layer 4: "is a
   // colorless land", "is a green Elk creature"). Whole, so the add/remove
   // lists and the chosen type below — all of them ADDITIONS to a printed line
@@ -636,7 +638,7 @@ export const hasGameLossReplacement = card =>
 
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
-  return hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
+  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||

@@ -1,3 +1,4 @@
+import {deathDestination} from './deathDestination';
 // Sagas (CR 714). 0.6.5 K4.
 //
 // Written the way planeswalkers.js was, and for the same reason: almost none of
@@ -128,7 +129,7 @@ export const sweepFinishedSagas = (state) => {
     // always has here (this site's fallback bias, stated in the `asSeat` call).
     done.forEach(card => {
       const owner = asSeat(card.owner, 'player');
-      const grave = zoneKey(owner, 'Graveyard');
+      const grave = zoneKey(owner, deathDestination(state,card,side));
       if (card.isToken) return;
       updated = { ...updated, [grave]: [...(updated[grave] || []), card] };
     });

@@ -208,6 +208,7 @@ const mintCard = (data, owner, mods = {}) => {
   // scenario and therefore unverifiable in the running app.
   if (mods.isToken) card.isToken = true;
   if (mods.permanentKeywords?.length) card.permanentKeywords = [...mods.permanentKeywords];
+  if (mods.permanentAddedTypes?.length) card.permanentAddedTypes = [...mods.permanentAddedTypes];
   // 0.7.2 — an impulse window (E12a/G1) is board state the same way an
   // as-enters choice is: the stamp lives on the card, and a scenario about
   // "castable from exile" cannot exist without it. Copied, not referenced,
@@ -685,6 +686,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if(card.copyOriginal&&!card.temporaryCopy)mods.permanentCopy={...copyCharacteristics(card),
       copyOriginal:card.copyOriginal,cloneOf:card.cloneOf,printedName:card.printedName};
     if (card.permanentKeywords?.length) mods.permanentKeywords = [...card.permanentKeywords];
+    if (card.permanentAddedTypes?.length) mods.permanentAddedTypes = [...card.permanentAddedTypes];
     if (card.bestowed) mods.bestowed = true;
     if (card.attachedTo) {
       const host = findPermanent(state, card.attachedTo);

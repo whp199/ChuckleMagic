@@ -1,3 +1,4 @@
+import {deathDestination} from '../engine/deathDestination';
 // The combat-damage step as one pure function (four-seat series, step 2C;
 // plan §6.5, §0.4 M9, R8).
 //
@@ -114,9 +115,11 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
 
   const fields = {};
   const graves = {};
+  const exiles = {};
   seats.forEach(seat => {
     fields[seat] = (prev[fieldKey(seat)] || []).map(c => ({ ...c, blockedBy: c.blockedBy || [] }));
     graves[seat] = [...(prev[graveKey(seat)] || [])];
+    exiles[seat] = [...(prev[zoneKey(seat,'Exile')] || [])];
   });
 
   const logs = [...prev.logHistory,
@@ -266,13 +269,14 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   // home rather than into the borrower's yard.
   const casualties = [];
   const buryCasualty = (c, side) => {
-    casualties.push({ card: c, seat: side });
+    const exiling=deathDestination(prev,c,side)==='Exile';
+    casualties.push({ card: c, seat: side,...(exiling?{toGraveyard:false}:{}) });
     if (c.isToken) {
       logs.push(`System: token "${c.name}" dies and ceases to exist.`);
       return;
     }
     const owner = ownerOf(c, side);
-    const grave = graves[owner] || graves[side];
+    const grave = exiling?(exiles[owner]||exiles[side]):(graves[owner] || graves[side]);
     grave.push({
       ...c,
       tapped: false,
@@ -282,7 +286,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       blockedBy: [],
       summoningSickness: true
     });
-    logs.push(`System: "${c.name}" dies and is placed in ${possessive(graves[owner] ? owner : side)} Graveyard.`);
+    logs.push(exiling?`[Replacement] "${c.name}" is exiled instead of dying.`:`System: "${c.name}" dies and is placed in ${possessive(graves[owner] ? owner : side)} Graveyard.`);
   };
   // The legacy standalone service can clear declarations after damage.
   // The step engine preserves them until end of combat ends (CR 511.3).
@@ -329,6 +333,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     if (Number.isFinite(prev[lifeKey(seat)])) next[lifeKey(seat)] = updatedLife[seat];
     next[fieldKey(seat)] = finalFields[seat];
     next[graveKey(seat)] = graves[seat];
+    if(exiles[seat].length>(prev[zoneKey(seat,'Exile')]||[]).length)next[zoneKey(seat,'Exile')]=exiles[seat];
   });
 
   // Planeswalkers that were attacked lose that much loyalty (0.3.0 R5).
