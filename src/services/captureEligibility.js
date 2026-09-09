@@ -1,6 +1,7 @@
 import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
 import { liveSeats, seatIsHuman } from '../engine/seats';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
+import {graveyardReturnShape} from '../engine/graveyardReturns';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.length > 0;
@@ -145,6 +146,16 @@ const knownRequest = (state, key, request) => {
 
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
+    if(request.resumeKey==='graveyardReturn'){
+      const item=data?.item,current=stackItem(item?.instanceId);
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
+        request.audience===request.controller&&request.min===1&&request.max===1&&distinct(request.labels)&&request.labels.length===2&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
+        record(item)&&card(item.card)&&current?.controller===request.controller&&item.controller===request.controller&&
+        item.card.isTrigger===true&&!!graveyardReturnShape(item.card.ability)?.optional&&
+        text(item.targetCardId)&&text(item.targetGraveyardObjectId)&&item.targetCardId===current.targetCardId&&
+        item.targetGraveyardObjectId===current.targetGraveyardObjectId;
+    }
     if (request.type !== 'resolutionChoice' || request.kind !== 'cards' || !choiceCards(request) ||
         !human(request.who) || !atTable(request.controller) || !record(data) ||
         !Array.isArray(request.remainingSeats) || !request.remainingSeats.every(atTable) ||

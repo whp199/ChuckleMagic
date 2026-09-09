@@ -19,8 +19,10 @@ const progress=(condition,label)=>cdp.until(`const s=window.__chuckle.state,p=wi
 const finish=()=>progress('!s.stack.length&&!p&&!s.pendingAsEntersChoice&&!s.pendingCardPick&&!s.isSearchingLibrary','completed effect');
 const cast=async name=>{await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(name)});`);await cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.name===${JSON.stringify(name)});`,5000,'spell on stack');};
 const titan=async aura=>{
- await cast('Sun Titan');await progress(`p?.kind==='cardPick'&&p.action==='returnToBattlefield'`,'Sun Titan graveyard selection');
- await cdp.evaluate(`window.__chuckle.do.pickCards(${JSON.stringify(aura)});`);
+ await cast('Sun Titan');await progress(`p?.kind==='zoneTarget'`,'Sun Titan target announcement');
+ await cdp.evaluate(`window.__chuckle.do.zoneTarget(${JSON.stringify(aura)},'player');`);
+ await progress(`s.pendingResolutionChoice?.resumeKey==='graveyardReturn'`,'Sun Titan optional return');
+ await click('Return '+aura);await click('Resolve (1 / 1)');
 };
 const chooseHost=async(name=host,seat='ai3')=>{
  await progress(`p?.kind==='auraAttachment'`,'attachment choice');

@@ -11,6 +11,21 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Sun Titan and Celestine now announce their required graveyard target before
+players receive priority. Returning a card with Sun Titan remains optional;
+the human makes that decision only when its trigger resolves. Celestine's
+return is mandatory and checks life gained this turn when choosing a target
+and again on resolution. A trigger without an eligible target leaves the
+stack. A targeted card that leaves the graveyard and returns is a new object,
+so the old trigger cannot return it or choose another card. Copied triggers
+preserve the original target's identity, while choosing a new target records
+that card's identity. Removing the source does not remove its trigger.
+Exact captures and ordinary autosave preserve both target announcement and the
+verified optional return. The sequence follows [rules 603.3d, 603.5 and 608.2b](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+Thirty new regressions cover the shared behavior, response legality, copies,
+seat views and restored choices. Eight human browser scenarios verify the
+controls and production Resume match; the return dialog was visually inspected.
+
 Token creation now prepares every copy, name, type, color, mode, attachment
 and attacking-defender choice before any token in the event enters. Second
 Harvest preserves simultaneous entry for different token definitions. Esix
@@ -162,16 +177,16 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,573 tests plus one expected
-failure across 425 files, adding 871 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,603 tests plus one expected
+failure across 426 files, adding 901 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 315. The final four-seat Practice pod passes in 78 seconds
+cumulative total to 323. The final four-seat Practice pod passes in 88 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 164 logged lines and observes both reply
-caps. Fifty-seven existing browser cases also pass for Aura entry, captures, Revoker,
-reveal entry, dice returns, copy triggers and Rosette.
+The chat audit covers 13 turns with 194 logged lines and observes both reply
+caps. Forty-nine existing browser cases also pass for Aura entry, token entry, captures,
+copy triggers and Uchuulon.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -372,16 +387,16 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    before pushing explicit refs. Do not merge unrelated historical ancestry.
 2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. Noncast
    Aura attachment choices preserve source zones, and token entry now completes
-   all copy and as-enters choices before simultaneous arrival. The next timing
-   work is Sun Titan's graveyard target announcement; Spellskite's target
-   redirection also remains under review.
+   all copy and as-enters choices before simultaneous arrival. Sun Titan and
+   Celestine now announce their graveyard targets before priority. Spellskite's
+   target redirection and Phyrexian activated costs remain under review.
    Exact captures now preserve the stack, verified pending requests and identity
    links without changing legacy named scenarios. Chest and
    Collective Effort are verified; add behavior tests and real human-control
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

@@ -1,5 +1,6 @@
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
+import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveExploit} from './exploit';
@@ -1715,6 +1716,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:seatIsAi(state,controller)?allocateMana(next,automaticManaAllocation(next,controller,amount),rawCtx):next};
   }
   const zoneAbility = card.ability || compiledSpellEffects(card)[0];
+  if(card.isTrigger&&graveyardReturnShape(card.ability))return resolveGraveyardReturn(state,item,ctx);
   if(card.isTrigger&&dividedDamageShape(zoneAbility)){
     const shape=dividedDamageShape(zoneAbility),targets=item.damageTargets||[],answers=item.damageAssignments;
     if(!validDamageDivision(targets,shape.amount,answers))return {handled:false};
@@ -3654,8 +3656,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
-  // Mana-value-limited graveyard returns (Sun Titan, Celestine). The cap is
-  // read again at resolution; gaining and losing life never cancel each other.
+  // Legacy graveyard return shapes without an announced-target handler.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
     const abilities = card.ability ? [card.ability] : matchTriggeredAbilities(original, item.triggerContext.eventType, {

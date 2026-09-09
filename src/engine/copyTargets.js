@@ -41,6 +41,9 @@ export const copyTargetName = (state,id) => liveSeats(state).includes(id)?id.toU
  state.stack?.find(i=>i.instanceId===id)?.card.name || 'original target';
 export const copyTargetPatch = (original,ids,state = null) => ({
  targetCardId:ids[0]??null,
+ ...(copyTargetSlots(original)[0]?.spec?.graveyardIdentity?{targetGraveyardObjectId:ids[0]===original.targetCardId
+  ?original.targetGraveyardObjectId:(state?liveSeats(state).flatMap(side=>state[zoneKey(side,'Graveyard')]||[]):[])
+   .find(card=>card.instanceId===ids[0])?.graveyardObjectId??null}:{}),
  ...(original.card?.ability?.keyword==='equip'?{equipTargetEnteredAt:ids[0]===original.targetCardId
   ? original.equipTargetEnteredAt : (state&&findPermanent(state,ids[0])?.card.enteredAt)??null}:{}),
  ...(original.targetCardIds?{targetCardIds:ids}:{}),

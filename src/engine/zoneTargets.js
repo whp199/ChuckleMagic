@@ -9,6 +9,7 @@ import { triggerTargetSpec,soleAnyTargetDamage } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,lockDamageDivision,validDamageDivision} from './damageDivision';
+import {graveyardReturnTargetSpec} from './graveyardReturns';
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   ? { ...ability.effects[0], zone:'battlefield', hint:'artifacts and/or enchantments' } : null;
@@ -60,6 +61,7 @@ export const graveyardCopyShape = ability => {
 };
 
 export const graveyardTargetSpec = ability => {
+  const returning=graveyardReturnTargetSpec(ability);if(returning)return returning;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='exileGraveyardCopySelf')return {
     zone:'graveyard',opponentOnly:true,min:0,max:1,graveyardIdentity:true,
     hint:"creature card in an opponent's graveyard",legal:card=>/\bcreature\b/i.test(card?.typeLine||'')};
@@ -141,14 +143,14 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     .map(item => ({ ...item.card, instanceId:item.instanceId, owner:item.controller }));
   if (spec?.zone !== 'graveyard') return [];
   const sides=spec.ownSideOnly?[controller]:spec.opponentOnly?opponentsOf(state,controller):liveSeats(state);
-  return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(spec.legal));
+  return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(card=>spec.legal(card,null,state,controller)));
 };
 export const zoneTargetLegal = (state,spec,controller,id) =>
   zoneTargetCandidates(state,spec,controller).some(card=>card.instanceId===id);
 
 // Give a graveyard card an object identity when an effect needs to follow
 // that exact visit to the zone. Leaving the graveyard clears this stamp.
-const rememberGraveyardTarget=(state,id,stackItemId)=>{
+export const rememberGraveyardTarget=(state,id,stackItemId)=>{
   for(const side of liveSeats(state)){
     const key=zoneKey(side,'Graveyard'),target=state[key]?.find(c=>c.instanceId===id);
     if(!target)continue;

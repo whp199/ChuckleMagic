@@ -13,17 +13,31 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,573 tests plus one expected failure
-across 425 files**, adding 871 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,603 tests plus one expected failure
+across 426 files**, adding 901 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 97 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 315. The current slice also passes 57 existing browser checks for Aura entry, captures,
-Phyrexian Revoker, reveal entry, dice returns, copy triggers and Rosette. The final
-four-seat Practice pod passes in 78 seconds with zero stalls and zero validator
+All 105 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 323. The current slice also passes 49 existing browser checks for Aura entry, token entry, captures,
+copy triggers and Uchuulon. The final
+four-seat Practice pod passes in 88 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 164 logged lines and observes both reply caps.
+The chat audit covers 13 turns with 194 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
+- Sun Titan and Celestine now announce their required graveyard target before
+  players receive priority. Returning a card with Sun Titan remains optional;
+  the human makes that decision only when its trigger resolves. Celestine's
+  return is mandatory and checks life gained this turn when choosing a target
+  and again on resolution. A trigger without an eligible target leaves the
+  stack. A targeted card that leaves the graveyard and returns is a new object,
+  so the old trigger cannot return it or choose another card. Copied triggers
+  preserve the original target's identity, while choosing a new target records
+  that card's identity. Removing the source does not remove its trigger.
+  Exact captures and ordinary autosave preserve both target announcement and the
+  verified optional return. The sequence follows [rules 603.3d, 603.5 and 608.2b](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+  Thirty new regressions cover the shared behavior, response legality, copies,
+  seat views and restored choices. Eight human browser scenarios verify the
+  controls and production Resume match; the return dialog was visually inspected.
 - Token creation now prepares every copy, name, type, color, mode, attachment
   and attacking-defender choice before any token in the event enters. Second
   Harvest preserves simultaneous entry for different token definitions. Esix
@@ -231,10 +245,9 @@ The following additions were verified in 0.11.4 or earlier releases.
   Untargeted destruction still affects protected permanents.
 - Celestine uses life gained during the current turn, including combat and
   noncombat lifelink. Sun Titan returns eligible permanents on entering and
-  attacking. Human graveyard choices support declining these optional returns.
-  Sun Titan still chooses its graveyard target during resolution; announcing
-  that target before opponents receive priority remains a timing gap. Aura
-  entry verification does not certify the complete Sun Titan trigger sequence.
+  attacking. Both announce required targets before priority. Sun Titan offers
+  its optional return during resolution; Celestine returns its legal target
+  without an optional-return prompt. The verified sequence is described above.
 - Mindcrank uses stack triggers for actual opponent life loss from damage,
   effects, and payments. Simultaneous combat damage is counted together;
   first-strike and regular damage remain separate. The payment behavior follows

@@ -2,6 +2,21 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Sun Titan and Celestine now announce their required graveyard target before
+players receive priority. Returning a card with Sun Titan remains optional;
+the human makes that decision only when its trigger resolves. Celestine's
+return is mandatory and checks life gained this turn when choosing a target
+and again on resolution. A trigger without an eligible target leaves the
+stack. A targeted card that leaves the graveyard and returns is a new object,
+so the old trigger cannot return it or choose another card. Copied triggers
+preserve the original target's identity, while choosing a new target records
+that card's identity. Removing the source does not remove its trigger.
+Exact captures and ordinary autosave preserve both target announcement and the
+verified optional return. The sequence follows [rules 603.3d, 603.5 and 608.2b](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+Thirty new regressions cover the shared behavior, response legality, copies,
+seat views and restored choices. Eight human browser scenarios verify the
+controls and production Resume match; the return dialog was visually inspected.
+
 Token creation now prepares every copy, name, type, color, mode, attachment
 and attacking-defender choice before any token in the event enters. Second
 Harvest preserves simultaneous entry for different token definitions. Esix
@@ -140,14 +155,14 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,573 tests plus one expected failure across 425 files**,
-adding 871 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **7,603 tests plus one expected failure across 426 files**,
+adding 901 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 315 scenarios; 57 existing checks also pass for Aura entry, captures,
-Phyrexian Revoker, reveal entry, dice returns, copy triggers and Rosette. The final four-seat Practice pod passes in 78 seconds
+browser total is 323 scenarios; 49 existing checks also pass for Aura entry, token entry, captures,
+copy triggers and Uchuulon. The final four-seat Practice pod passes in 88 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 164 logged lines and observes both reply caps.
+The chat audit covers 13 turns with 194 logged lines and observes both reply caps.
 The application version remains 0.11.4 and this work has not been published.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
@@ -226,7 +241,7 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,573 passed + 1 expected failure, 425 files**, adding 871 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **7,603 passed + 1 expected failure, 426 files**, adding 901 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
@@ -234,8 +249,8 @@ provenance and goes.
 | `coverage-report --top 1000` | **775/1000 cards · 1377/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
 | Five official precon audit | **18 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 145/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **315 completed scenarios**, adding 97 since 0.11.4; ten new checks cover token copy/replacement and as-enters choices with save/resume. |
-| Four-seat practice pod | **PASS in 78 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Human browser checks | **323 completed scenarios**, adding 105 since 0.11.4; eight new checks cover graveyard target announcement, responses, optional returns and save/resume. |
+| Four-seat practice pod | **PASS in 88 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

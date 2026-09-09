@@ -10,6 +10,7 @@ import {copyTargetSlots,copyTargetCandidates,copyTargetName,copyTargetPatch} fro
 import {observeTargetEvents} from './targetEvents';
 import {compiledSpellEffects} from './abilities';
 import {aimedPolarity,POLARITY} from './polarity';
+import {rememberGraveyardTarget} from './zoneTargets';
 
 const paymentFor=(state,controller,cost)=>solveManaPayment(parseManaCost(cost),state[zoneKey(controller,'ManaPool')],
  state[zoneKey(controller,'Battlefield')]||[],0,{battlefield:state[zoneKey(controller,'Battlefield')]||[],staticsMap:computeStatics(state),allowTokenSelfSac:true,
@@ -20,8 +21,13 @@ const ask=(state,data,labels)=>({...state,pendingResolutionChoice:{type:'resolut
  labels,min:1,max:1,resumeKey:'stackCopyChoice',remainingSeats:[],answers:[],payload:data}});
 
 const putCopy=(state,data,ctx,keepOriginal=false)=>{
+ const copyId=generateInstanceId('copy');
+ if(!keepOriginal)for(const [index,slot] of copyTargetSlots(data.original).entries()){
+  const id=data.targetCardIds[index];
+  if(slot.spec?.graveyardIdentity&&id!==slot.id)state=rememberGraveyardTarget(state,id,copyId).state;
+ }
  const targets=keepOriginal?{}:copyTargetPatch(data.original,data.targetCardIds,state);
- const copy=stackCopy(data.original,data.controller,generateInstanceId('copy'),targets);
+ const copy=stackCopy(data.original,data.controller,copyId,targets);
  const next={...state,stack:[...state.stack,copy],logHistory:[...state.logHistory,
   `[Copy] ${labelFor(data.controller)} copies "${data.original.card.name}" with "${data.item.card.name}".`]};
  if(data.item.card.copyInstruction.kind==='demonstrate'&&!data.opponentCopy){
