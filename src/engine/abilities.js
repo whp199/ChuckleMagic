@@ -233,8 +233,8 @@ export const parseXDescriptor = (definition) => {
 export const cloneShapeOf = (card) => {
   const text = String(card?.rulesText || '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
   const short = String(card?.name || '').split(',')[0].trim();
-  const subject = `(?:this creature|this artifact|this permanent${short ? `|${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` : ''})`;
-  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature)';
+  const subject = `(?:this creature|this artifact|this enchantment|this permanent${short ? `|${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` : ''})`;
+  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature|enchantment)';
   const copyTrigger = text.match(new RegExp(`\\byou may have ${subject} enter(?: the battlefield)? tapped as a copy of any creature on the battlefield, except it has "(When this creature enters(?: the battlefield)?, destroy up to one other target creature with the same name as this creature\\.)"\\.?$`, 'i'));
   if(copyTrigger)return {tapped:true,another:false,filter:'creature',scope:'any',flyingOnly:false,
     addTypes:[],nonLegendary:false,extraCounter:null,untilEndOfTurn:false,keywords:[],addedAbilities:[copyTrigger[1]]};

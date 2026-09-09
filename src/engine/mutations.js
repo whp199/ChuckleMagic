@@ -1,4 +1,5 @@
 import {resolveEquipAttachment} from './equipment';
+import {resumeEntryTransaction} from './entryTransactions';
 import { updateCityBlessing } from './ascend';
 import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttackingDefender,withAttackingDefender} from './attackingTokens';
 import {collectUntapTriggers} from './untap';
@@ -51,6 +52,7 @@ import { registerResumer, resumerFor } from './resumers';
 // The pure two-seat helper, kept only as the fallback of the two "the one
 // opponent" rows below until wave 3 replaces them with a chooser.
 import { isAura, canEnchant } from './auras';
+import {auraEntryPlan,auraEntryHostRefs,auraAttachmentFromFields,sameAuraAttachment,defaultAuraAttachment} from './auraEntry';
 import { canTarget } from './targeting';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
@@ -525,6 +527,7 @@ export const cloneCandidates = (state, card, controller, shape) => {
     if (shape.filter.includes('artifact or creature')) return /\bartifact\b|\bcreature\b/.test(tl);
     if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b/.test(tl);
     if (/^artifact$/.test(shape.filter)) return /\bartifact\b/.test(tl);
+    if (shape.filter==='enchantment') return /\benchantment\b/.test(tl);
     if (shape.filter.includes('nontoken') && c.isToken) return false;
     if (/legendary/.test(shape.filter) && /\blegendary\b/.test(tl)) return false;
     return /\bcreature\b/.test(tl);
@@ -633,16 +636,6 @@ export const applyCloneOnto = (card, source, shape) => {
     });
   }
   return copied;
-};
-
-/** One counter of a kind on the card that just entered (Spark Double). */
-const addCounterToLast = (state, controller, instanceId, kind) => {
-  const key = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
-  return {
-    ...state,
-    [key]: (state[key] || []).map(c => c.instanceId === instanceId
-      ? { ...c, counters: { ...normalizeCounters(c), [kind]: (normalizeCounters(c)[kind] || 0) + 1 } } : c)
-  };
 };
 
 const bestCloneTarget = (candidates) => [...candidates].sort((a, b) =>
@@ -931,8 +924,8 @@ export const selfEntersTapped = (card) => {
     .test(String(card?.rulesText || ''));
 };
 
-const entryContext = ctx => Object.fromEntries(['castEntry','autoClone','exileOnResolve','rebound','deferStateBasedActions'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
-const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation);
+const entryContext = ctx => Object.fromEntries(['castEntry','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
+const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation||req?.deferredTransaction);
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
   {cardId:key,[kind==='cardName'?'chosenCardName':'chosenPlayer']:answer}];
@@ -943,8 +936,108 @@ const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => 
     ...(choice.kind==='cardName'?{options:[...new Set([...cardNameOptions(state,controller,choice),
       ...cardNameChoicesForCard(choiceCard,choice)])]}:{playerOptions:liveSeats(state)}),...payload};
 };
-const appendEntryContinuations = (state,continuations) => ({...state,pendingAsEntersChoice:{...state.pendingAsEntersChoice,
-  continuations:[...(state.pendingAsEntersChoice?.continuations||[]),...continuations]}});
+export const auraAttachmentAnswer = (answers,key) => answers?.find(answer=>answer.entryKey===key)?.attachment;
+const addAuraAttachmentAnswer = (answers,key,attachment) => [
+  ...(answers||[]).filter(answer=>answer.entryKey!==key),{entryKey:key,attachment}
+];
+
+/** A deferred move may claim only the same object in its original zone. */
+export const entryOriginOf = (state,card,zone=null) => {
+  const zoneKey=zone||['Hand','Battlefield','Graveyard','Exile','Library']
+    .flatMap(suffix=>seatsOf(state).map(side=>`${side}${suffix}`))
+    .find(key=>(state[key]||[]).some(candidate=>candidate.instanceId===card.instanceId));
+  return zoneKey?{zoneKey,cardId:card.instanceId,
+    ...(card.graveyardObjectId?{graveyardObjectId:card.graveyardObjectId}:{}),
+    ...(card.enteredAt!==undefined?{enteredAt:card.enteredAt}:{})}:null;
+};
+export const entryOriginStillPresent = (state,origin) => {
+  if(!origin)return true;
+  const card=(state[origin.zoneKey]||[]).find(candidate=>candidate.instanceId===origin.cardId);
+  return !!card&&(!origin.graveyardObjectId||card.graveyardObjectId===origin.graveyardObjectId)&&
+    (origin.enteredAt===undefined||card.enteredAt===origin.enteredAt);
+};
+
+export const deferAuraEntryMutation = (state,card,auraController,mutation,effectController,ctx,
+  {answerKey,options,eligibleHosts,origin}={}) => queueAsEntersChoices(state,[{
+    cardId:generateInstanceId('aura_entry_choice'),cardName:card.name,choiceCard:card,
+    controller:auraController,kind:'auraAttachment',chosen:null,options,
+    deferredMutation:{mutation,controller:effectController,context:entryContext(ctx),answerKey,eligibleHosts,origin}
+  }]);
+
+// Decide every required entry choice before any source in this mutation is
+// removed. The stored identities keep a resumed batch from acquiring new cards
+// or a creature that entered while its choices were parked.
+const preflightMutationEntries = (state,entries,mutation,effectController,ctx) => {
+  const origins=mutation.entrySources||entries.map(entry=>entry.origin||entryOriginOf(state,entry.card)).filter(Boolean);
+  const eligibleHosts=mutation.entryEligibleHosts||auraEntryHostRefs(ctx.entryReplacementState||state);
+  let preparedMutation={...mutation,entrySources:origins,entryEligibleHosts:eligibleHosts};
+  const ready=[],blocked=[];
+  for(const entry of entries){
+    const key=entry.key??entry.card.instanceId;
+    const origin=origins.find(source=>source.cardId===entry.card.instanceId);
+    if(mutation.entrySources?.length&&(!origin||!entryOriginStillPresent(state,origin)))continue;
+    const side=entry.controller;
+    let own=entry.overrides||{},arriving=entry.card;
+    const shape=!own.copyResolved&&cloneShapeOf(entry.card);
+    if(shape){
+      const candidates=cloneCandidates(state,entry.card,side,shape).filter(candidate=>eligibleHosts.some(ref=>
+        ref.kind==='permanent'&&ref.cardId===candidate.instanceId&&(ref.enteredAt??null)===(candidate.enteredAt??null)));
+      const chosen=preparedMutation.cloneChoices?.[key];
+      if(chosen===undefined&&candidates.length&&seatIsHuman(state,side))return {
+        state:{...state,pendingCardPick:{type:'cardPick',zone:zoneKey(side,'Battlefield'),zones:battlefieldKeys(state),
+          candidateIds:candidates.map(candidate=>candidate.instanceId),count:1,min:0,action:'enterAsCopy',
+          pickId:generateInstanceId('entry_clone'),sourceCardName:entry.card.name,
+          label:`choose what "${entry.card.name}" enters as (Cancel enters it as itself)`,
+          rider:{card:entry.card,controller:side,shape,batchReturn:preparedMutation,entryDeferred:true,entryContinuations:[]}}},
+        pending:true,ready,blocked
+      };
+      const source=chosen===undefined?bestCloneTarget(candidates):candidates.find(candidate=>candidate.instanceId===chosen);
+      const temp=!!(source&&shape.untilEndOfTurn);
+      if(source&&!temp)arriving=applyCloneOnto(entry.card,source,shape);
+      own={...own,copyResolved:true,tapped:!!(source&&shape.tapped)||own.tapped,
+        ...(source&&shape.extraCounter?{extraCopyCounter:shape.extraCounter}:{}),
+        ...(temp?{copyUntilEndOfTurn:{source,shape}}:{})};
+    }
+    const card=entry.preparedCard||(own.copyUntilEndOfTurn?
+      applyCloneOnto(freshOnEntry(arriving),own.copyUntilEndOfTurn.source,own.copyUntilEndOfTurn.shape):freshOnEntry(arriving));
+    if(mustChooseBeforeEntry(card)&&seatIsHuman(state,side)&&!entryAnswer(preparedMutation.asEntersAnswers,key)){
+      return {state:queueAsEntersChoices(state,[deferredEntryRequest(state,entry.card,side,{
+        deferredMutation:{mutation:preparedMutation,controller:effectController,context:entryContext(ctx),answerKey:key,origin}
+      },card)]),pending:true,ready,blocked};
+    }
+    if(!isAura(card)){ready.push({...entry,card:arriving,overrides:{...own,asEntersAnswer:entryAnswer(preparedMutation.asEntersAnswers,key)}});continue;}
+    const stored=auraAttachmentAnswer(preparedMutation.auraAttachments,key);
+    const explicit=Object.hasOwn(own,'auraAttachment')?own.auraAttachment:
+      Object.hasOwn(preparedMutation,'auraAttachment')?preparedMutation.auraAttachment:auraAttachmentFromFields(preparedMutation,state);
+    let plan=auraEntryPlan(state,card,side,{attachment:stored===undefined?explicit:stored,eligibleHosts,mode:entry.mode||'effect'});
+    if(plan.status==='choice'&&seatIsAi(state,side)){
+      const attachment=defaultAuraAttachment(state,card,side,plan.options);
+      preparedMutation={...preparedMutation,auraAttachments:addAuraAttachmentAnswer(preparedMutation.auraAttachments,key,attachment)};
+      plan=auraEntryPlan(state,card,side,{attachment,eligibleHosts});
+    }
+    if(plan.status==='choice')return {state:deferAuraEntryMutation(state,card,side,preparedMutation,effectController,ctx,
+      {answerKey:key,options:plan.options,eligibleHosts,origin}),pending:true,ready,blocked};
+    if(plan.status==='blocked'){blocked.push(entry);continue;}
+    ready.push({...entry,card:arriving,overrides:{...own,auraAttachment:plan.attachment,
+      asEntersAnswer:entryAnswer(preparedMutation.asEntersAnswers,key)}});
+  }
+  return {state,ready,blocked,mutation:preparedMutation,pending:false};
+};
+const hasDeferredClone = state => {const rider=state?.pendingCardPick?.rider;return !!(rider?.entryDeferred||rider?.entryTransaction||rider?.batchEntry);};
+const hasDeferredEntry = state => deferredEntryChoice(state?.pendingAsEntersChoice)||hasDeferredClone(state);
+const appendEntryContinuations = (state,continuations) => hasDeferredClone(state)?
+  {...state,pendingCardPick:{...state.pendingCardPick,rider:{...state.pendingCardPick.rider,
+    entryContinuations:[...(state.pendingCardPick.rider.entryContinuations||[]),...continuations]}}}:
+  ({...state,pendingAsEntersChoice:{...state.pendingAsEntersChoice,
+    continuations:[...(state.pendingAsEntersChoice?.continuations||[]),...continuations]}});
+const continueEntryInstructions = (state,continuations,ctx) => {
+  let next=state;
+  for(let i=0;i<continuations.length;i++){
+    if(hasDeferredEntry(next))return appendEntryContinuations(next,continuations.slice(i));
+    const step=continuations[i];next=applyMutations(next,step.mutations,step.controller,{...ctx,...step.context});
+  }
+  return next;
+};
 
 // Choices that determine an entering creature's size, name prohibition, or defender happen
 // before entry or its observers. Continuations retain the rest of the resolving
@@ -953,7 +1046,19 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
   const req=state.pendingAsEntersChoice;
   if(!deferredEntryChoice(req))return state;
   const defender=req.kind==='attackingDefender'?req.defenderOptions?.[answer]:null;
-  if(req.kind==='attackingDefender'){
+  let originMissing=false;
+  if(req.kind==='auraAttachment'){
+    const deferred=req.deferredMutation||req.deferredTransaction||req.deferredEntry||req.deferredBatch;
+    originMissing=!entryOriginStillPresent(state,deferred?.origin);
+    const plan=auraEntryPlan(state,req.choiceCard||req.preparedAura,req.controller,{attachment:undefined,
+      eligibleHosts:deferred?.eligibleHosts||deferred?.payload?.eligibleHosts||deferred?.overrides?.eligibleHosts});
+    if(!originMissing&&plan.status==='choice'){
+      const canonical=plan.options.find(option=>sameAuraAttachment(option,answer));
+      if(!canonical)return JSON.stringify(req.options)===JSON.stringify(plan.options)?state:
+        {...state,pendingAsEntersChoice:{...req,options:plan.options}};
+      answer=canonical;
+    }else answer=null;
+  }else if(req.kind==='attackingDefender'){
     if(!Number.isInteger(answer)||!validAttackingDefender(state,req.controller,defender))return state;
   }else if(req.kind==='cardName'){
     const names=[...(req.options||[]),...cardNameChoicesForCard(ctx.cardNameCard,{nonland:req.nonland})];
@@ -963,30 +1068,40 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
   }else if(!req.playerOptions.includes(answer)||!liveSeats(state).includes(answer))return state;
   let next={...state,pendingAsEntersChoice:nextAsEntersChoice(req),logHistory:[...state.logHistory,
     defender?`[Combat] "${req.cardName}" will enter attacking ${defender.cardId?`"${defender.name}"`:labelFor(defender.controller)}.`:
-      `[As enters] "${req.cardName}": ${req.kind==='cardName'?answer:labelFor(answer)}.`]};
+      req.kind==='auraAttachment'?`[Aura] "${req.cardName}": ${originMissing?'the original card is no longer in its source zone':answer?'attachment chosen':'no legal attachment remains'}.`:
+        `[As enters] "${req.cardName}": ${req.kind==='cardName'?answer:labelFor(answer)}.`]};
   if(req.deferredEntry){
     const {card,controller,context,overrides}=req.deferredEntry;
-    next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,asEntersAnswer:answer});
+    next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,
+      ...(req.kind==='auraAttachment'?{auraAttachment:answer}:{asEntersAnswer:answer})});
   }else if(req.deferredBatch){
     const {cards,controller,context,overrides,answerKey}=req.deferredBatch;
     next=enterBattlefieldBatch(next,cards,controller,{...ctx,...context},{...overrides,
-      asEntersAnswers:addEntryAnswer(overrides.asEntersAnswers,answerKey,answer,req.kind)});
-  }else{
+      ...(req.kind==='auraAttachment'?{auraAttachments:addAuraAttachmentAnswer(overrides.auraAttachments,answerKey,answer)}:
+        {asEntersAnswers:addEntryAnswer(overrides.asEntersAnswers,answerKey,answer,req.kind)})});
+  }else if(req.deferredMutation){
     const {mutation,controller,context,answerKey}=req.deferredMutation;
-    const answers=defender?{attackingAnswers:[...(mutation.attackingAnswers||[]).filter(a=>a.cardId!==answerKey),{cardId:answerKey,defender}]}:
+    const answers=req.kind==='auraAttachment'?{auraAttachments:addAuraAttachmentAnswer(mutation.auraAttachments,answerKey,answer)}:
+      defender?{attackingAnswers:[...(mutation.attackingAnswers||[]).filter(a=>a.cardId!==answerKey),{cardId:answerKey,defender}]}:
       {asEntersAnswers:addEntryAnswer(mutation.asEntersAnswers,answerKey,answer,req.kind)};
     next=applyMutations(next,[{...mutation,...answers}],controller,
       {...ctx,...context,resolvingCard:null,deferStateBasedActions:true});
+  }else{
+    const transaction=req.deferredTransaction;
+    const payload=transaction.payload||{};
+    const answers=req.kind==='auraAttachment'?{auraAttachments:addAuraAttachmentAnswer(payload.auraAttachments,transaction.answerKey,answer)}:
+      {asEntersAnswers:addEntryAnswer(payload.asEntersAnswers,transaction.answerKey,answer,req.kind)};
+    next=resumeEntryTransaction(next,{...transaction,payload:{...payload,...answers}},ctx);
   }
-  const continuations=req.continuations||[];
-  for(let i=0;i<continuations.length;i++){
-    if(deferredEntryChoice(next.pendingAsEntersChoice))return appendEntryContinuations(next,continuations.slice(i));
-    const step=continuations[i];next=applyMutations(next,step.mutations,step.controller,{...ctx,...step.context});
-  }
-  return deferredEntryChoice(next.pendingAsEntersChoice)?next:runStateBasedActions(next);
+  next=continueEntryInstructions(next,req.continuations||[],ctx);
+  return hasDeferredEntry(next)?next:runStateBasedActions(next);
 };
 
 export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
+  // Resolving a non-Aura spell as a copy of an Aura still chooses a host.
+  // Record the original spell shape before the clone branch changes it.
+  ctx={...ctx,auraSpellEntry:overrides.auraSpellEntry??ctx.auraSpellEntry??(!!ctx.castEntry&&isAura(card)),
+    ...(ctx.castEntry?{entryCastCard:overrides.entryCastCard||ctx.entryCastCard||card}:{})};
   // The seat whose zones this entry writes; the bias is the zone helper's.
   const seat = asSeat(controller, 'ai');
   const fieldKey = zoneKey(seat, 'Battlefield');
@@ -1017,8 +1132,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
             { ...state, logHistory: [...(state.logHistory || []), `"${card.name}" enters as a copy of "${best.name}"${untilNote}.`] },
             temp ? card : applyCloneOnto(card, best, shape), controller, ctx,
             { ...overrides, copyResolved: true, tapped: shape.tapped || overrides.tapped,
+              extraCopyCounter:shape.extraCounter,
               ...(temp ? { copyUntilEndOfTurn: { source: best, shape } } : {}) });
-          return shape.extraCounter ? addCounterToLast(entered, controller, card.instanceId, shape.extraCounter) : entered;
+          return entered;
         }
         return {
           ...state,
@@ -1030,12 +1146,34 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
               ? `choose what "${card.name}" becomes a copy of until end of turn (Cancel enters it as itself)`
               : `choose what "${card.name}" enters as a copy of (Cancel enters it as itself)`,
             sourceCardName: card.name,
-            rider: { card, controller, shape, overrides }
+            rider: { card, controller, shape, overrides,context:entryContext(ctx) }
           },
           logHistory: [...(state.logHistory || []), `"${card.name}": PLAYER may have it enter as a copy of a permanent${untilNote}.`]
         };
       }
     }
+  }
+  const prepared=overrides.copyUntilEndOfTurn
+    ?applyCloneOnto(freshOnEntry(card),overrides.copyUntilEndOfTurn.source,overrides.copyUntilEndOfTurn.shape)
+    :freshOnEntry(card);
+  let auraPlan=null;
+  // Cast Auras already passed their spell's targeting/fizzle path. Every
+  // effect entry makes a fresh attachment choice, independent of old stamps.
+  if(isAura(prepared)&&!ctx.auraSpellEntry){
+    const domain=overrides.eligibleHosts||overrides.entryEligibleHosts||auraEntryHostRefs(ctx.entryReplacementState||state);
+    auraPlan=auraEntryPlan(ctx.entryReplacementState||state,prepared,seat,{attachment:overrides.auraAttachment,eligibleHosts:domain});
+    if(auraPlan.status==='choice'&&seatIsAi(state,seat))auraPlan=auraEntryPlan(ctx.entryReplacementState||state,prepared,seat,
+      {attachment:defaultAuraAttachment(state,prepared,seat,auraPlan.options),eligibleHosts:domain});
+    if(auraPlan.status==='blocked'){
+      const refused={...state,logHistory:[...(state.logHistory||[]),`[Aura] "${prepared.name}" cannot enter: no legal attachment.`]};
+      return ctx.castEntry?applyMutations(refused,[{type:'MOVE_CARD',cardId:ctx.entryCastCard.instanceId,to:'graveyard'}],seat,
+        {...ctx,resolvingCard:ctx.entryCastCard}):refused;
+    }
+    if(auraPlan.status==='choice')return queueAsEntersChoices(state,[{
+      kind:'auraAttachment',cardId:generateInstanceId('aura_entry_choice'),cardName:prepared.name,choiceCard:prepared,
+      controller:seat,chosen:null,options:auraPlan.options,
+      deferredEntry:{card,controller,context:entryContext(ctx),overrides:{...overrides,eligibleHosts:domain}}
+    }]);
   }
   const choiceCard=overrides.copyUntilEndOfTurn?.source||card;
   if(mustChooseBeforeEntry(choiceCard)&&seatIsHuman(state,seat)&&!overrides.asEntersAnswer){
@@ -1062,9 +1200,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // SCRUBBED card, so its original* stamps are this entry's own and the
   // entering object is the copy from here down: its enters-with seeds and its
   // ETB are the copied creature's (CR 707.4).
-  const scrubbed = overrides.copyUntilEndOfTurn
-    ? applyCloneOnto(freshOnEntry(card), overrides.copyUntilEndOfTurn.source, overrides.copyUntilEndOfTurn.shape)
-    : freshOnEntry(card);
+  const scrubbed = auraPlan?.card||prepared;
   // 0.8.4 S18 — did this permanent enter by RESOLVING AS A SPELL? The three
   // stack-resolution entry sites pass `castEntry: true`; every other route
   // (reanimation, "put onto the battlefield", a search, a token mint) does
@@ -1086,7 +1222,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     ...arriving,
     // 0.7.19 — handed to the seeder for this entry only, then dropped inside.
     ...(timesKicked !== undefined ? { timesKicked } : {}),
-    counters: normalizeCounters(arriving),
+    counters: {...normalizeCounters(arriving),...(overrides.extraCopyCounter?
+      {[overrides.extraCopyCounter]:(normalizeCounters(arriving)[overrides.extraCopyCounter]||0)+1}:{})},
     tapped: overrides.tapped !== undefined ? overrides.tapped : false,
     summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
   }, controller, { asEntersAnswer: overrides.asEntersAnswer, ordinal: state.entryOrdinal });
@@ -1280,35 +1417,81 @@ const finishEntryEvents = (state, cardToInsert, controller, entryRolled, evoked,
   return updated;
 };
 
-/** Simultaneous entry: replacements see the old battlefield; triggers see all arrivals. */
-export const enterBattlefieldBatch = (state, cards, controller, ctx = {}, overrides = {}) => {
-  if(seatIsHuman(state,controller)){
-    const unanswered=cards.find(card=>{
-      const copy=overrides.cloneChoices?.[card.instanceId],source=copy?findPermanent(state,copy)?.card:null;
-      return mustChooseBeforeEntry(source||card)&&!entryAnswer(overrides.asEntersAnswers,card.instanceId);
-    });
-    if(unanswered){
-      const copy=overrides.cloneChoices?.[unanswered.instanceId],source=copy?findPermanent(state,copy)?.card:null;
-      return queueAsEntersChoices(state,[deferredEntryRequest(state,unanswered,controller,
-        {deferredBatch:{cards,controller,context:entryContext(ctx),overrides,answerKey:unanswered.instanceId}},source||unanswered)]);
+/** Prepare a simultaneous entry before callers remove any source cards. The
+ * result carries recipes, blocked source IDs, or a serializable human choice.
+ * No entry ordinals, token identities, zones or events change during planning. */
+export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides={}) => {
+  const eligibleHosts=overrides.eligibleHosts||overrides.entryEligibleHosts||auraEntryHostRefs(ctx.entryReplacementState||state);
+  const savedOverrides={...overrides,eligibleHosts};
+  delete savedOverrides.preparedEntries;
+  const entries=[],blockedIds=[];
+  for(const original of cards){
+    let card=original,own={...savedOverrides,asEntersAnswer:entryAnswer(overrides.asEntersAnswers,original.instanceId),
+      auraSpellEntry:ctx.auraSpellEntry??(!!ctx.castEntry&&isAura(original)),
+      ...(ctx.castEntry?{entryCastCard:ctx.entryCastCard||original}:{})};
+    const shape=!overrides.copyResolved&&cloneShapeOf(original);
+    if(shape){
+      let choice=overrides.cloneChoices?.[original.instanceId];
+      const candidates=cloneCandidates(ctx.entryReplacementState||state,original,controller,shape);
+      if(choice===undefined&&candidates.length){
+        if(seatIsAi(state,controller)||ctx.autoClone)choice=bestCloneTarget(candidates).instanceId;
+        else return {entries,blockedIds,choice:null,cloneChoice:{
+          type:'cardPick',zone:zoneKey(controller,'Battlefield'),zones:battlefieldKeys(state),
+          candidateIds:candidates.map(c=>c.instanceId),count:1,min:0,action:'enterAsCopy',
+          pickId:generateInstanceId('batch_clone'),label:`choose what "${original.name}" enters as a copy of`,
+          sourceCardName:original.name,rider:{card:original,controller,shape,
+            batchEntry:{cards,controller,context:entryContext(ctx),overrides:savedOverrides}}
+        }};
+      }
+      const source=choice?candidates.find(c=>c.instanceId===choice):null;
+      const temporary=!!(source&&shape.untilEndOfTurn);
+      if(source&&!temporary)card=applyCloneOnto(original,source,shape);
+      own={...own,copyResolved:true,tapped:source&&shape.tapped?true:own.tapped,
+        ...(source&&shape.extraCounter?{extraCopyCounter:shape.extraCounter}:{}),
+        ...(temporary?{copyUntilEndOfTurn:{source,shape}}:{})};
     }
+    const prepared=own.copyUntilEndOfTurn
+      ?applyCloneOnto(freshOnEntry(card),own.copyUntilEndOfTurn.source,own.copyUntilEndOfTurn.shape):freshOnEntry(card);
+    const deferredBatch={cards,controller,context:entryContext(ctx),overrides:savedOverrides,answerKey:original.instanceId};
+    if(mustChooseBeforeEntry(prepared)&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
+      entries,blockedIds,choice:deferredEntryRequest(state,original,controller,{deferredBatch},prepared)
+    };
+    if(isAura(prepared)&&!own.auraSpellEntry){
+      const stored=auraAttachmentAnswer(overrides.auraAttachments,original.instanceId);
+      let attachment=stored===undefined?overrides.auraAttachment:stored;
+      let plan=auraEntryPlan(ctx.entryReplacementState||state,prepared,controller,{attachment,eligibleHosts});
+      if(plan.status==='choice'&&seatIsAi(state,controller)){
+        attachment=defaultAuraAttachment(state,prepared,controller,plan.options);
+        plan=auraEntryPlan(ctx.entryReplacementState||state,prepared,controller,{attachment,eligibleHosts});
+      }
+      if(plan.status==='blocked'){
+        if(ctx.castEntry)entries.push({card,overrides:{...own,auraAttachment:null},sourceId:original.instanceId});
+        else blockedIds.push(original.instanceId);
+        continue;
+      }
+      if(plan.status==='choice')return {entries,blockedIds,choice:{
+        kind:'auraAttachment',cardId:generateInstanceId('aura_entry_choice'),cardName:prepared.name,choiceCard:prepared,
+        controller,chosen:null,options:plan.options,deferredBatch
+      }};
+      own={...own,auraAttachment:plan.attachment};
+    }
+    entries.push({card,overrides:own,sourceId:original.instanceId});
   }
-  const entries = [], previousStack = state.stack || [];
-  const batchCtx = { ...ctx, entryReplacementState: state, deferEntryEvents: e => entries.push(e) };
-  let updated = state;
-  for (const card of cards) {
-    const choice = overrides.cloneChoices?.[card.instanceId];
-    if (choice !== undefined) {
-      const shape = cloneShapeOf(card), source = choice ? findPermanent(state, choice)?.card : null;
-      const temp = !!(source && shape?.untilEndOfTurn);
-      const arriving = source && !temp ? applyCloneOnto(card, source, shape) : card;
-      updated = enterBattlefield(updated, arriving, controller, batchCtx, { copyResolved: true,
-        asEntersAnswer:entryAnswer(overrides.asEntersAnswers,card.instanceId),
-        ...(temp ? { copyUntilEndOfTurn: { source, shape } } : {}), tapped: !!(source && shape?.tapped) });
-    } else updated = enterBattlefield(updated, card, controller, batchCtx, {...overrides,asEntersAnswer:entryAnswer(overrides.asEntersAnswers,card.instanceId)});
-  }
-  for (const e of entries) updated = finishEntryEvents(updated, e.card, e.controller, e.entryRolled, e.evoked, ctx);
-  return orderSimultaneousTriggers(updated, previousStack);
+  return {entries,blockedIds,choice:null};
+};
+
+/** Simultaneous entry: replacements see the old battlefield; triggers see all arrivals. */
+export const enterBattlefieldBatch = (state,cards,controller,ctx={},overrides={}) => {
+  const planned=overrides.preparedEntries?{entries:overrides.preparedEntries,blockedIds:[],choice:null}:
+    prepareBattlefieldBatch(state,cards,controller,ctx,overrides);
+  if(planned.choice)return queueAsEntersChoices(state,[planned.choice]);
+  if(planned.cloneChoice)return {...state,pendingCardPick:planned.cloneChoice};
+  const events=[],previousStack=state.stack||[];
+  const batchCtx={...ctx,entryReplacementState:state,deferEntryEvents:e=>events.push(e)};
+  let updated=state;
+  for(const entry of planned.entries)updated=enterBattlefield(updated,entry.card,controller,batchCtx,entry.overrides);
+  for(const e of events)updated=finishEntryEvents(updated,e.card,e.controller,e.entryRolled,e.evoked,ctx);
+  return orderSimultaneousTriggers(updated,previousStack);
 };
 
 /**
@@ -1458,6 +1641,36 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             console.warn(`Mutations: MOVE_CARD target "${cardId}" not found in any zone.`);
             break;
           }
+          const fromZone = parseZoneKey(foundZone);
+          const zoneSide = fromZone ? fromZone.seat : null;
+          const ownerHint = destControllerOverride || zoneSide || controller;
+          const override = destControllerOverride ? asSeat(destControllerOverride, 'ai') : null;
+          const destController = to === 'battlefield'
+            ? (override || ownerOf(foundCard, ownerHint))
+            : ownerOf(foundCard, ownerHint);
+          let entryOverrides={tapped,summoningSickness};
+          if(to==='battlefield'){
+            const resolving=foundZone==='stack'||foundZone==='resolving';
+            const prep=preflightMutationEntries(updated,[{card:foundCard,controller:destController,
+              origin:resolving?null:entryOriginOf(updated,foundCard,foundZone),
+              ...(resolving?{mode:'spell',overrides:{auraAttachment:auraAttachmentFromFields(foundCard,updated)}}:{})
+            }],mut,controller,ctx);
+            if(prep.pending){updated=prep.state;break;}
+            if(!prep.ready.length){
+              logs.push(`[Aura] "${foundCard.name}" cannot enter — no legal attachment was chosen.`);
+              // Resolving Aura spells are disposed rather than offered a new
+              // host. Effect entries from real zones stay exactly where found.
+              if(resolving){
+                if(foundZone==='stack')updated.stack=updated.stack.filter((_,idx)=>idx!==foundIndex);
+                if(!foundCard.isCopy&&!foundCard.isToken){const key=zoneKey(ownerOf(foundCard,ownerHint),'Graveyard');
+                  updated[key]=[...(updated[key]||[]),foundCard];}
+                movedCardIds.add(cardId);
+              }
+              break;
+            }
+            entryOverrides={...entryOverrides,...prep.ready[0].overrides};
+            foundCard=prep.ready[0].card;
+          }
           if (foundZone?.endsWith('Library') && to === 'graveyard') foundCard={...foundCard,milledTurn:turnOrdinal(updated)};
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
             foundCard={...foundCard};delete foundCard.milledTurn;
@@ -1511,16 +1724,6 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // unknown (unprefixed test stubs, hand-built fixtures): ownerOf
           // reads `card.owner`, then the instanceId prefix, and only then
           // falls back to it. Real cards always answer before that.
-          const fromZone = parseZoneKey(foundZone);   // null for the stack / the resolving card
-          const zoneSide = fromZone ? fromZone.seat : null;
-          const ownerHint = destControllerOverride || zoneSide || controller;
-          // The override read with the zone helper's bias it always had: a
-          // token that is not a seat id lands the card on the AI's side.
-          const override = destControllerOverride ? asSeat(destControllerOverride, 'ai') : null;
-          const destController = to === 'battlefield'
-            ? (override || ownerOf(foundCard, ownerHint))
-            : ownerOf(foundCard, ownerHint);
-
           if (to === 'commandZone') {
             // 0.6.0 E9b review / CR 903.9b — a commander bound for the
             // library, hand, graveyard or exile may go to the command zone
@@ -1531,7 +1734,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`Commander "${foundCard.name}" returns to ${labelFor(destController)}'s Command Zone.`);
           } else if (to === 'battlefield') {
             const currentLogs = logs.splice(0, logs.length); // hand logs to enterBattlefield chain
-            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, foundCard, destController, ctx, { tapped, summoningSickness });
+            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, foundCard, destController, ctx, entryOverrides);
             logs.push(...updated.logHistory);
             updated.logHistory = [];
             logs.push(deferredEntryChoice(updated.pendingAsEntersChoice)?`"${foundCard.name}" awaits its entry choice.`:
@@ -1658,6 +1861,30 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             else if (lowerName.includes('cat')) baseToken = tokensData.cat;
           }
 
+          // Resolve every attachment before minting any token identity or
+          // scheduling observers. One mint is a simultaneous batch.
+          const tokenAura=baseToken||{...mut,typeLine:normalizedTypeLine,rulesText};
+          const tokenAttachments=new Map(),tokenIndexes=[];
+          const eligibleHosts=mut.entryEligibleHosts||auraEntryHostRefs(ctx.entryReplacementState||updated);
+          if(isAura(tokenAura)){
+            const explicit=Object.hasOwn(mut,'auraAttachment')?mut.auraAttachment:auraAttachmentFromFields(mut,updated);
+            for(let index=0;index<count;index++){
+              const stored=auraAttachmentAnswer(mut.auraAttachments,index);
+              let plan=auraEntryPlan(updated,tokenAura,destController,{attachment:stored===undefined?explicit:stored,
+                eligibleHosts,mode:mut.notCreated?'spell':'effect'});
+              if(plan.status==='choice'&&seatIsAi(updated,destController))plan=auraEntryPlan(updated,tokenAura,destController,
+                {attachment:defaultAuraAttachment(updated,tokenAura,destController,plan.options),eligibleHosts});
+              if(plan.status==='choice'){
+                updated=deferAuraEntryMutation(updated,tokenAura,destController,{...rawMut,entryEligibleHosts:eligibleHosts},controller,ctx,
+                  {answerKey:index,options:plan.options,eligibleHosts});
+                entryRest=mutations.slice(mutIndex+1);halted=true;break;
+              }
+              if(plan.status==='ready')tokenAttachments.set(index,plan.attachment);
+            }
+            if(halted)break;
+            if(!tokenAttachments.size){logs.push(`[Aura] No "${name||'Aura'}" token enters: no legal attachment.`);break;}
+          }
+
           const newTokens = [];
           const defenders=mut.attacking && /\bcreature\b/i.test(normalizedTypeLine||'') && !/\bbattle\b/i.test(normalizedTypeLine||'')
             ? attackingDefenders(updated,destController) : [];
@@ -1679,6 +1906,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }
           }
           for (let i = 0; i < count; i++) {
+            if(isAura(tokenAura)&&!tokenAttachments.has(i))continue;
+            tokenIndexes.push(i);
             const uniqueId = generateInstanceId(`token_${lowerName.replace(/[^a-z0-9]/g, '')}`);
             // 0.3.2 T1: a token's owner is its creator. It still ceases to
             // exist on leaving the battlefield — owner only decides which side
@@ -1731,33 +1960,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // the whole chain now runs below, through `stampEntering`, the same
           // function `enterBattlefield` calls. Seeded there rather than here
           // so nothing can be added to one path and not the other again.
-          // 0.8.4 S16 — a token AURA enters attached: a copy of an Aura spell
-          // resolving (CR 111.13, 303.4) names its host or its player on the
-          // mint. A supplied permanent host must be legal now; otherwise
-          // the Aura token does not enter. Choosing a host for an Aura entry
-          // that supplies none is a separate entry-choice requirement.
-          // Stamped before the enters events so the token's own ETB reads
-          // what it is attached to.
-          if (mut.attachedTo || mut.attachedToPlayer) {
-            const host = mut.attachedTo
-              ? allOf(updated, 'Battlefield').find(c => c.instanceId === mut.attachedTo) || null
-              : null;
-            const who = isSeatId(mut.attachedToPlayer) ? mut.attachedToPlayer : null;
-            if(isAura(newTokens[0])&&mut.attachedTo&&(!host||host.phasedOut||
-              !canEnchant(newTokens[0],host,computeStatics(updated),{state:updated,auraController:destController,
-                hostController:findPermanent(updated,host.instanceId)?.seat}))){
-              logs.push(`[Aura] "${newTokens[0].name}" cannot enter attached to that permanent.`);break;
-            }
-            // The display name is the seat's LOG TOKEN (`PLAYER`, `AI`,
-            // `AI2`) — the one spelling auras.js's `attachAuraOnResolve` has
-            // always stamped, aligned here in wave-3 3E (the persona-labelled
-            // badge is 5A's, read off `attachedToPlayer`).
-            const stamp = !isAura(newTokens[0]) ? null
-              : host ? { attachedTo: host.instanceId, attachedToName: host.name }
-                : who ? { attachedToPlayer: who, attachedToName: labelFor(who) }
-                  : null;
-            if (stamp) newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, ...stamp }; });
-          }
+          // Attachment stamps precede the entry replacement/observer chain.
+          if(isAura(tokenAura))newTokens.forEach((tok,index)=>{
+            const plan=auraEntryPlan(updated,tok,destController,{attachment:tokenAttachments.get(tokenIndexes[index]),eligibleHosts,
+              mode:mut.notCreated?'spell':'effect'});
+            if(plan.status==='ready')newTokens[index]=plan.card;
+          });
           // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step"
           // (The Fire Crystal): each token is stamped with the delayed
           // trigger and the end step it was minted in, if any — the sweep at
@@ -1805,10 +2013,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           {
             let ordinal = updated.entryOrdinal || 0;
             newTokens.forEach((tok, i) => {
-              const stamped = stampEntering(updated, tok, destController, { ordinal,asEntersAnswer:entryAnswer(mut.asEntersAnswers,i) });
+              const stamped = stampEntering(updated, tok, destController, { ordinal,asEntersAnswer:entryAnswer(mut.asEntersAnswers,tokenIndexes[i]) });
               newTokens[i] = stamped.card;
               if(mut.attacking)newTokens[i]=withAttackingDefender(updated,newTokens[i],destController,
-                attackingAnswer(mut.attackingAnswers,i)||defaultAttackingDefender(updated,destController));
+                attackingAnswer(mut.attackingAnswers,tokenIndexes[i])||defaultAttackingDefender(updated,destController));
               if (mut.permanentKeywords?.length) newTokens[i] = { ...newTokens[i], permanentKeywords: [...mut.permanentKeywords] };
               ordinal = stamped.entryOrdinal;
               entryRolledForTokens += stamped.rolled;
@@ -1834,7 +2042,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // "creates N token(s)" would misreport it; the fallback that stamps
           // it has already said what the copy became.
           if (!mut.notCreated) {
-            logs.push(`${labelFor(destController)} creates ${count} "${name || 'Token'}" token(s) on the Battlefield.${
+            logs.push(`${labelFor(destController)} creates ${newTokens.length} "${name || 'Token'}" token(s) on the Battlefield.${
               mut.atNextEndStep === 'sacrifice' ? ' Sacrificed at the beginning of the next end step.'
                 : mut.atNextEndStep === 'exile' ? ' Exiled at the beginning of the next end step.' : ''}`);
           }
@@ -2616,16 +2824,34 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
         // 0.8.3 S15 — the clone's answer (the player's pick, or Cancel).
         case 'ENTER_AS_COPY': {
+          if(mut.entryTransaction){
+            const transaction=mut.entryTransaction,payload=transaction.payload||{};
+            const currentLogs=logs.splice(0,logs.length);
+            updated=resumeEntryTransaction({...updated,logHistory:currentLogs},{...transaction,payload:{...payload,
+              overrides:{...payload.overrides,cloneChoices:{...payload.overrides?.cloneChoices,[transaction.answerKey]:mut.copyOfId||null}}}},ctx);
+            updated=continueEntryInstructions(updated,mut.entryContinuations||[],ctx);
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};break;
+          }
+          if(mut.batchEntry){
+            const {cards,controller:who,context,overrides}=mut.batchEntry;
+            const currentLogs=logs.splice(0,logs.length);
+            updated=enterBattlefieldBatch({...updated,logHistory:currentLogs},cards,who,{...ctx,...context},
+              {...overrides,cloneChoices:{...overrides.cloneChoices,[mut.card.instanceId]:mut.copyOfId||null}});
+            updated=continueEntryInstructions(updated,mut.entryContinuations||[],ctx);
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};break;
+          }
           if (mut.batchReturn) {
             const currentLogs = logs.splice(0, logs.length);
             updated = applyMutations({ ...updated, logHistory: currentLogs }, [{ ...mut.batchReturn,
               cloneChoices: { ...(mut.batchReturn.cloneChoices || {}), [mut.card.instanceId]: mut.copyOfId || null }
             }], mut.controller || controller, { ...ctx, resolvingCard: null });
+            updated=continueEntryInstructions(updated,mut.entryContinuations||[],ctx);
             logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
             break;
           }
           const { card: entering, controller: who, shape, overrides: entryOverrides } = mut;
           if (!entering) break;
+          const copyCtx={...ctx,...mut.context};
           const source = mut.copyOfId && shape
             ? cloneCandidates(updated,entering,who,shape).find(c => c.instanceId === mut.copyOfId)
             : null;
@@ -2633,14 +2859,24 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // inside entry, after the scrub; see the clone hook in enterBattlefield.
           const temp = !!(source && shape?.untilEndOfTurn);
           const arriving = source && !temp ? applyCloneOnto(entering, source, shape) : entering;
+          const origin=mut.entryOrigin||entryOverrides?.entryOrigin||entryOriginOf(updated,entering);
+          if(origin&&!entryOriginStillPresent(updated,origin))break;
+          const overrides={...(entryOverrides||{}),copyResolved:true,tapped:(source&&shape?.tapped)||entryOverrides?.tapped,
+            ...(source&&shape?.extraCounter?{extraCopyCounter:shape.extraCounter}:{}),
+            ...(temp?{copyUntilEndOfTurn:{source,shape}}:{})};
+          const prepared=temp?applyCloneOnto(freshOnEntry(entering),source,shape):freshOnEntry(arriving);
+          const prep=preflightMutationEntries(updated,[{card:entering,preparedCard:prepared,controller:who,origin,overrides}],
+            {...mut,...(origin?{entrySources:[origin]}:{})},controller,copyCtx);
+          if(prep.pending){updated=prep.state;break;}
+          if(!prep.ready.length&&!copyCtx.castEntry){logs.push(`[Aura] "${prepared.name}" cannot enter attached.`);break;}
+          if(origin&&prep.ready.length)updated[origin.zoneKey]=updated[origin.zoneKey].filter(c=>c.instanceId!==origin.cardId);
           logs.push(source
             ? `"${entering.name}" enters as a copy of "${source.name}"${temp ? ' until end of turn' : ''}.`
             : `"${entering.name}" enters as itself.`);
           const currentLogs = logs.splice(0, logs.length);
-          let entered = enterBattlefield({ ...updated, logHistory: currentLogs }, arriving, who, ctx,
-            { ...(entryOverrides || {}), copyResolved: true, tapped: (source && shape?.tapped) || entryOverrides?.tapped,
-              ...(temp ? { copyUntilEndOfTurn: { source, shape } } : {}) });
-          if (source && shape?.extraCounter) entered = addCounterToLast(entered, who, entering.instanceId, shape.extraCounter);
+          let entered = enterBattlefield({ ...updated, logHistory: currentLogs }, arriving, who, copyCtx,
+            prep.ready[0]?.overrides||{...overrides,auraAttachment:null});
+          entered=continueEntryInstructions(entered,mut.entryContinuations||[],ctx);
           logs.push(...(entered.logHistory || []));
           updated = { ...entered, logHistory: [] };
           break;
@@ -2654,15 +2890,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (!gyKey) break;
           const who = mut.controller || parseZoneKey(gyKey).seat;
           const found = updated[gyKey].find(c => c.instanceId === mut.cardId);
-          updated[gyKey] = updated[gyKey].filter(c => c.instanceId !== mut.cardId);
           const ENCHANTMENT_SUBTYPES = /^(aura|glimmer|saga|shrine|curse|cartouche|class|background|role|rune|shard|case)$/i;
           const [head, tail = ''] = String(found.typeLine || '').split(/\s*—\s*/);
           const keptHead = head.split(/\s+/).filter(w => !/^creature$/i.test(w)).join(' ');
           const keptTail = tail.split(/\s+/).filter(w => ENCHANTMENT_SUBTYPES.test(w)).join(' ');
           const asEnchantment = { ...found, typeLine: keptTail ? `${keptHead} — ${keptTail}` : keptHead, originalTypeLine: undefined };
+          const prep=preflightMutationEntries(updated,[{card:found,preparedCard:asEnchantment,controller:who,
+            origin:entryOriginOf(updated,found,gyKey)}],mut,controller,ctx);
+          if(prep.pending){updated=prep.state;break;}
+          if(!prep.ready.length){logs.push(`[Aura] "${found.name}" remains in the graveyard — it cannot enter attached.`);break;}
+          updated[gyKey] = updated[gyKey].filter(c => c.instanceId !== mut.cardId);
           logs.push(`"${found.name}" returns to the battlefield as an enchantment (no longer a creature).`);
           const currentLogs = logs.splice(0, logs.length);
-          const entered = enterBattlefield({ ...updated, logHistory: currentLogs }, asEnchantment, who, ctx, { copyResolved: true });
+          const entered = enterBattlefield({ ...updated, logHistory: currentLogs }, asEnchantment, who, ctx,
+            {...prep.ready[0].overrides,copyResolved: true});
           logs.push(...(entered.logHistory || []));
           updated = { ...entered, logHistory: [] };
           break;
@@ -3095,11 +3336,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`${labelFor(side)} has nothing matching to put onto the battlefield.`);
             break;
           }
-          const pick = [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+          const pick = mut.entrySources?legal.find(c=>c.instanceId===mut.entrySources[0]?.cardId):
+            [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+          if(!pick)break;
+          const prep=preflightMutationEntries(updated,[{card:pick,controller:side,origin:entryOriginOf(updated,pick,handKey)}],mut,controller,ctx);
+          if(prep.pending){updated=prep.state;break;}
+          if(!prep.ready.length){logs.push(`[Aura] "${pick.name}" stays in hand — it cannot enter attached.`);break;}
           updated[handKey] = hand.filter(c => c.instanceId !== pick.instanceId);
           const currentLogs = logs.splice(0, logs.length);
-          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, pick, side, ctx,
-            { ...(mut.tapped ? { tapped: true } : {}), summoningSickness: true });
+          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, prep.ready[0].card, side, ctx,
+            { ...prep.ready[0].overrides,...(mut.tapped ? { tapped: true } : {}), summoningSickness: true });
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           logs.push(`"${pick.name}" enters the Battlefield under ${labelFor(side)}'s control.`);
@@ -3125,20 +3371,26 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const isMatch = mut.match === 'permanent'
             ? ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle'].some(t => tl.includes(t))
             : tl.includes(mut.match || 'land');
-          logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
           if (isMatch && mut.matchTo === 'battlefield') {
+            const prep=preflightMutationEntries(updated,[{card:top,controller:side,origin:entryOriginOf(updated,top,libKey)}],mut,controller,ctx);
+            if(prep.pending){updated=prep.state;break;}
+            logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
+            if(!prep.ready.length){logs.push(`"${top.name}" stays on top of the library — it cannot enter attached.`);break;}
             updated[libKey] = lib.slice(1);
             const currentLogs = logs.splice(0, logs.length);
-            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, top, side, ctx, { summoningSickness: true });
+            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, prep.ready[0].card, side, ctx,
+              {...prep.ready[0].overrides,summoningSickness: true});
             logs.push(...updated.logHistory);
             updated.logHistory = [];
             logs.push(`"${top.name}" enters the Battlefield under ${labelFor(side)}'s control.`);
           } else if (!isMatch && mut.otherTo === 'hand') {
+            logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
             const handKey = zoneKey(side, 'Hand');
             updated[libKey] = lib.slice(1);
             updated[handKey] = [...(updated[handKey] || []), top];
             logs.push(`"${top.name}" goes to ${labelFor(side)}'s hand.`);
           } else {
+            logs.push(`${labelFor(side)} reveals "${top.name}" from the top of the library.`);
             logs.push(`"${top.name}" stays on top of the library.`);
           }
           break;
@@ -3164,18 +3416,36 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const amount = Math.max(0, mut.amount || 0);
           const found = [], revealed = [];
           for (const card of library) {
-            if (found.length >= amount) break;
-            revealed.push(card);
-            if (creatureCardHasType(card, mut.creatureTypes || [])) found.push(card);
+            if(mut.entryRevealedIds){
+              if(mut.entryRevealedIds.includes(card.instanceId))revealed.push(card);
+              if(mut.entrySelectedIds.includes(card.instanceId))found.push(card);
+            }else{
+              if (found.length >= amount) break;
+              revealed.push(card);
+              if (creatureCardHasType(card, mut.creatureTypes || [])) found.push(card);
+            }
           }
           const selected = new Set(found.map(c => c.instanceId));
           const rest = revealed.filter(c => !selected.has(c.instanceId));
-          const unseen = library.slice(revealed.length);
+          let entering=found,entryOverrides={summoningSickness:true};
+          if(mut.to==='battlefield'){
+            const prep=preflightMutationEntries(updated,found.map(card=>({card,controller:side,origin:entryOriginOf(updated,card,libKey)})),
+              {...mut,entryRevealedIds:mut.entryRevealedIds||revealed.map(c=>c.instanceId),
+                entrySelectedIds:mut.entrySelectedIds||found.map(c=>c.instanceId)},controller,ctx);
+            if(prep.pending){updated=prep.state;break;}
+            entering=prep.ready.map(entry=>entry.card);
+            entryOverrides={...entryOverrides,auraAttachments:prep.mutation.auraAttachments,
+              asEntersAnswers:prep.mutation.asEntersAnswers,eligibleHosts:prep.mutation.entryEligibleHosts,
+              preparedEntries:prep.ready.map(entry=>({...entry,overrides:{...entry.overrides,summoningSickness:true}}))};
+            for(const entry of prep.blocked)logs.push(`[Aura] "${entry.card.name}" stays in the library — it cannot enter attached.`);
+          }
+          const leaving = new Set(entering.map(c=>c.instanceId)),bottomIds=new Set(rest.map(c=>c.instanceId));
+          const remaining = library.filter(c=>!leaving.has(c.instanceId)&&!bottomIds.has(c.instanceId));
           logs.push(`${labelFor(side)} reveals ${revealed.length ? revealed.map(c => `"${c.name}"`).join(', ') : 'no cards'}.`);
-          updated[libKey] = [...unseen, ...rest];
+          updated[libKey] = [...remaining, ...rest];
           if (mut.to === 'battlefield') {
             const currentLogs = logs.splice(0, logs.length);
-            updated = enterBattlefieldBatch({...updated, logHistory:currentLogs}, found, side, ctx, {summoningSickness:true});
+            updated = enterBattlefieldBatch({...updated, logHistory:currentLogs}, entering, side, ctx, entryOverrides);
             logs.push(...updated.logHistory);
             updated = {...updated, logHistory:[]};
           } else {
@@ -3189,7 +3459,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             updated[libKey] = shuffle(updated[libKey]);
             logs.push(`${labelFor(side)} shuffles their library.`);
           } else {
-            updated[libKey] = [...unseen, ...shuffle(rest)];
+            const liveLibrary=updated[libKey]||[];
+            updated[libKey] = [...liveLibrary.filter(c=>!bottomIds.has(c.instanceId)),
+              ...shuffle(liveLibrary.filter(c=>bottomIds.has(c.instanceId)))];
             logs.push(`${rest.length} revealed card(s) go to the bottom in a random order.`);
           }
           break;
@@ -3205,30 +3477,38 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           const want = Math.max(0, parseInt(mut.cmc, 10) || 0);
           const type = String(mut.matchType || 'creature').toLowerCase();
-          const hitIndex = lib.findIndex(c =>
-            String(c.typeLine || '').toLowerCase().includes(type) &&
-            (Number(c.cmc) || 0) === want);
-          const revealed = hitIndex === -1 ? lib : lib.slice(0, hitIndex + 1);
-          logs.push(`${labelFor(side)} reveals ${revealed.map(c => `"${c.name}"`).join(', ')}.`);
+          const hitIndex = mut.entrySources?lib.findIndex(c=>c.instanceId===mut.entrySources[0]?.cardId):lib.findIndex(c =>
+            String(c.typeLine || '').toLowerCase().includes(type) && (Number(c.cmc) || 0) === want);
+          if(mut.entrySources&&hitIndex<0)break;
+          const revealed = mut.entryRevealedIds?lib.filter(c=>mut.entryRevealedIds.includes(c.instanceId)):
+            hitIndex === -1 ? lib : lib.slice(0, hitIndex + 1);
           if (hitIndex === -1) {
+            logs.push(`${labelFor(side)} reveals ${revealed.map(c => `"${c.name}"`).join(', ')}.`);
             updated[libKey] = shuffle(lib);
             logs.push(`No ${type} card with mana value ${want} — the whole library is revealed and shuffled back in a random order.`);
             break;
           }
           const hit = lib[hitIndex];
+          const prep=preflightMutationEntries(updated,[{card:hit,controller:side,origin:entryOriginOf(updated,hit,libKey)}],
+            {...mut,entryRevealedIds:mut.entryRevealedIds||revealed.map(c=>c.instanceId)},controller,ctx);
+          if(prep.pending){updated=prep.state;break;}
+          logs.push(`${labelFor(side)} reveals ${revealed.map(c => `"${c.name}"`).join(', ')}.`);
           // The rest is everything else revealed plus everything still unseen;
           // only the REVEALED leftovers are randomised (CR: the cards you never
           // looked at keep their order, and shuffling them would quietly
           // destroy a scry or an Oracle of Mul Daya set-up).
-          const bottomed = shuffle(lib.slice(0, hitIndex));
-          updated[libKey] = [...lib.slice(hitIndex + 1), ...bottomed];
-          {
+          const bottomed = shuffle(revealed.filter(c=>c.instanceId!==hit.instanceId));
+          const bottomIds=new Set(bottomed.map(c=>c.instanceId));
+          updated[libKey] = [...lib.filter(c=>!bottomIds.has(c.instanceId)&&(!prep.ready.length||c.instanceId!==hit.instanceId)), ...bottomed];
+          if(prep.ready.length){
             const currentLogs = logs.splice(0, logs.length);
-            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, hit, side, ctx, { summoningSickness: true });
+            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, prep.ready[0].card, side, ctx,
+              {...prep.ready[0].overrides,summoningSickness: true});
             logs.push(...updated.logHistory);
             updated.logHistory = [];
           }
-          logs.push(`"${hit.name}" enters the Battlefield under ${labelFor(side)}'s control.`);
+          logs.push(prep.ready.length?`"${hit.name}" enters the Battlefield under ${labelFor(side)}'s control.`:
+            `[Aura] "${hit.name}" stays in the library — it cannot enter attached.`);
           if (bottomed.length > 0) {
             logs.push(`${bottomed.length} revealed card(s) go to the bottom of ${labelFor(side)}'s library in a random order.`);
           }
@@ -3816,29 +4096,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'RETURN_ALL_GRAVEYARD': {
           const side = asSeat(mut.controller, controller), key = zoneKey(side, 'Graveyard');
           const cards = (updated[key] || []).filter(c => String(c.typeLine || '').toLowerCase().includes(mut.cardType || 'artifact'));
-          if (!seatIsAi(updated, side)) {
-            const unanswered = cards.find(c => mut.cloneChoices?.[c.instanceId] === undefined &&
-              cloneShapeOf(c) && cloneCandidates(updated, c, side, cloneShapeOf(c)).length);
-            if (unanswered) {
-              const shape = cloneShapeOf(unanswered), candidates = cloneCandidates(updated, unanswered, side, shape);
-              updated.pendingCardPick = { type: 'cardPick', zone: zoneKey(side, 'Battlefield'), zones: battlefieldKeys(updated),
-                candidateIds: candidates.map(c => c.instanceId), count: 1, min: 0, action: 'enterAsCopy',
-                pickId: generateInstanceId('batch_clone'), label: `choose what "${unanswered.name}" enters as (Cancel enters it as itself)`,
-                sourceCardName: unanswered.name, rider: { card: unanswered, controller: side, shape, batchReturn: mut } };
-              halted = true;
-              break;
-            }
-          }
-          const ids = new Set(cards.map(c => c.instanceId));
+          const prep=preflightMutationEntries(updated,cards.map(card=>({card,controller:side,origin:entryOriginOf(updated,card,key)})),mut,controller,ctx);
+          if(prep.pending){updated=prep.state;break;}
+          const entering=prep.ready.map(entry=>entry.card),ids = new Set(entering.map(c => c.instanceId));
           updated[key] = (updated[key] || []).filter(c => !ids.has(c.instanceId));
           const currentLogs = logs.splice(0, logs.length);
-          updated = enterBattlefieldBatch({ ...updated, logHistory: currentLogs }, cards, side, { ...ctx, resolvingCard: null }, { cloneChoices: mut.cloneChoices });
+          updated = enterBattlefieldBatch({ ...updated, logHistory: currentLogs }, entering, side,
+            { ...ctx, resolvingCard: null }, {preparedEntries:prep.ready});
           logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
-          if (mut.haste && cards.length) {
+          if (mut.haste && entering.length) {
             updated = applyMutations(updated, [{type:'GRANT_TEMP',cardIds:[...ids],flags:['haste']}], side, { ...ctx, resolvingCard: null });
             logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
           }
-          logs.push(`${labelFor(side)} returns ${cards.length} artifact card(s) from the graveyard${mut.haste ? ' with haste until end of turn' : ''}.`);
+          for(const entry of prep.blocked)logs.push(`[Aura] "${entry.card.name}" remains in the graveyard — it cannot enter attached.`);
+          logs.push(`${labelFor(side)} returns ${entering.length} ${mut.cardType||'artifact'} card(s) from the graveyard${mut.haste ? ' with haste until end of turn' : ''}.`);
           break;
         }
         case 'REMOVE_KEYWORDS_TEMP': {
@@ -4173,7 +4444,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
         }
       }
-      if(deferredEntryChoice(updated.pendingAsEntersChoice)&&updated.pendingAsEntersChoice!==state.pendingAsEntersChoice){
+      if(hasDeferredEntry(updated)&&(updated.pendingAsEntersChoice!==state.pendingAsEntersChoice||
+        updated.pendingCardPick!==state.pendingCardPick)){
         entryRest=mutations.slice(mutIndex+1);halted=true;
       }
       const blessed = updateCityBlessing(updated);

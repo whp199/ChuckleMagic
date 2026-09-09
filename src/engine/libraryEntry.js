@@ -1,0 +1,92 @@
+import {applyMutations, enterBattlefieldBatch, prepareBattlefieldBatch} from './mutations';
+import {auraEntryHostRefs} from './auraEntry';
+import {registerEntryTransaction, parkEntryTransaction, parkEntryCloneTransaction, entryTransactionContext} from './entryTransactions';
+import {asSeat, zoneKey, labelFor} from './seats';
+import {shuffle} from '../services/gameEngine';
+import {isAura} from './auras';
+import {cloneShapeOf} from './abilities';
+
+// A printed non-Aura may copy an Aura as it enters. Keep its library origin
+// and the searching effect intact until that copy and attachment are decided.
+export const shouldDeferLibraryEntry = card => isAura(card) || !!cloneShapeOf(card);
+
+const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 'sourceCardName',
+  'reveal', 'hideawayOf', 'grantPermission', 'declined'];
+
+/** Complete an already selected library search/look without lifting its cards
+ * out of the source library until every mandatory entry choice is answered.
+ * The picker supplies its already shuffled remainder; a parked request stores
+ * that order and the original IDs, so resume never repeats the search itself.
+ */
+export const completeLibraryEntry = (state, data, ctx = {}) => {
+  const controller = asSeat(data.controller, 'player');
+  const request = Object.fromEntries(requestFields.filter(key => data.request?.[key] !== undefined).map(key => [key, data.request[key]]));
+  request.libraryOwner = asSeat(data.request?.libraryOwner ?? data.request?.lookLibraryOwner, controller);
+  const libraryKey = zoneKey(request.libraryOwner, 'Library');
+  const library = state[libraryKey] || [];
+  // Read live source objects. An old request must not retrieve a selected ID
+  // from another zone or reinsert the stale object captured by the picker.
+  const assignments = Object.fromEntries(Object.entries(data.assignments || {}).map(([destination, cards]) => [destination,
+    cards.map(card => library.find(current => current.instanceId === card.instanceId)).filter(Boolean)]));
+  const candidates = assignments.battlefield || [];
+  const overrides = {...data.overrides, auraAttachments: data.auraAttachments || data.overrides?.auraAttachments,
+    asEntersAnswers: data.asEntersAnswers || data.overrides?.asEntersAnswers,
+    eligibleHosts: data.eligibleHosts || data.overrides?.eligibleHosts || auraEntryHostRefs(state)};
+  const battlefieldSlot = request.slotConfig?.find(slot => slot.id === 'battlefield');
+  if (overrides.tapped === undefined && battlefieldSlot?.tapped !== false) overrides.tapped = true;
+  const before = {...state, isSearchingLibrary: false};
+  const plan = prepareBattlefieldBatch(before, candidates, controller, ctx, overrides);
+  if (plan.choice || plan.cloneChoice) {
+    const payload = {...data, controller, request, assignments, overrides, eligibleHosts: overrides.eligibleHosts,
+      auraAttachments: overrides.auraAttachments, asEntersAnswers: overrides.asEntersAnswers};
+    const choice = plan.choice || plan.cloneChoice;
+    const cardId = choice.deferredBatch?.answerKey ?? choice.rider?.card?.instanceId ?? choice.answerKey;
+    return (plan.choice ? parkEntryTransaction : parkEntryCloneTransaction)(before, choice, {resumeKey: 'libraryEntry', payload, controller, context: entryTransactionContext(ctx),
+      answerKey: cardId, eligibleHosts: overrides.eligibleHosts, origin: {zoneKey: libraryKey, cardId}});
+  }
+  const entrants = candidates.filter(card => !plan.blockedIds.includes(card.instanceId));
+  const enteringIds = new Set(entrants.map(card => card.instanceId));
+  const blocked = candidates.filter(card => !enteringIds.has(card.instanceId));
+  const selectedIds = new Set(Object.values(assignments).flat().map(card => card.instanceId));
+  const movedIds = new Set([...selectedIds].filter(id => !blocked.some(card => card.instanceId === id)));
+  const liveById = new Map(library.map(card => [card.instanceId, card]));
+  const remaining = (data.newLibrary || []).map(card => liveById.get(card.instanceId)).filter(card => card && !movedIds.has(card.instanceId));
+  let finalLibrary;
+  if (request.mode === 'lookPick') {
+    const looked = new Set(request.lookedIds || []);
+    finalLibrary = [...library.filter(card => !looked.has(card.instanceId) || blocked.some(blockedCard => blockedCard.instanceId === card.instanceId)), ...remaining];
+  } else {
+    // A failed Aura entry still leaves that card in the library to be shuffled
+    // by the searching effect. With no refusal, keep the picker's exact order.
+    const missing = library.filter(card => !movedIds.has(card.instanceId) && !remaining.some(other => other.instanceId === card.instanceId));
+    finalLibrary = missing.length ? shuffle([...remaining, ...missing]) : remaining;
+  }
+  let next = {...before, [libraryKey]: [...(assignments.top || []), ...finalLibrary],
+    stack: request.newStack || state.stack, logHistory: [...state.logHistory]};
+  const label = labelFor(controller);
+  if (request.reveal) for (const card of Object.values(assignments).flat()) next.logHistory.push(`${label} reveals "${card.name}" from their library.`);
+  for (const card of blocked) next.logHistory.push(`[Aura] "${card.name}" remains in its library because it cannot legally enter attached.`);
+  next = enterBattlefieldBatch(next, entrants, controller, {...ctx, deferStateBasedActions: true}, {...overrides, preparedEntries: plan.entries});
+  for (const card of entrants) next.logHistory = [...next.logHistory, `${label} puts "${card.name}" onto the battlefield.`];
+  for (const destination of ['hand', 'graveyard']) {
+    const key = zoneKey(controller, destination === 'hand' ? 'Hand' : 'Graveyard');
+    next[key] = [...(next[key] || []), ...(assignments[destination] || [])];
+    for (const card of assignments[destination] || []) next.logHistory.push(`${label} puts "${card.name}" into their ${destination}.`);
+  }
+  for (const card of assignments.exile || []) {
+    const key = zoneKey(request.grantPermission ? request.libraryOwner : controller, 'Exile');
+    next[key] = [...(next[key] || []), request.grantPermission ? {...card, castPermission: request.grantPermission} : {...card, hideawayOf: request.hideawayOf || null}];
+  }
+  const revealed = assignments.reveal || [];
+  if (revealed.length === 2) {
+    const [low, high] = [...revealed].sort((a, b) => (a.cmc || 0) - (b.cmc || 0));
+    const hand = zoneKey(controller, 'Hand'), grave = zoneKey(controller, 'Graveyard');
+    next[hand] = [...(next[hand] || []), low];next[grave] = [...(next[grave] || []), high];
+  }
+  next.logHistory = [...next.logHistory, request.mode === 'lookPick'
+    ? `${labelFor(request.libraryOwner)} puts ${remaining.length} card(s) on the bottom of their library in a random order.`
+    : request.declined ? `${label} declines to search their library.` : `${label} shuffles their library.`];
+  return applyMutations(next, [], controller, {...ctx, resolvingCard: request.card});
+};
+
+registerEntryTransaction('libraryEntry', completeLibraryEntry);

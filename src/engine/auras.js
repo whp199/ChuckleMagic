@@ -20,43 +20,38 @@ import { computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { emitPermanentLeft, orderSimultaneousTriggers } from './events';
 import { endBestow } from './bestow';
-import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor, isEliminated } from './seats';
+import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor, isEliminated, liveSeats } from './seats';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
-export const isAura = (card) => type(card).includes('aura');
+export const isAura = (card) => /\baura\b/.test(type(card));
 
-/** What the aura enchants: 'player' | 'creature' | 'permanent' | 'land' |
- *  'artifact' | 'enchantment' | null (unknown aura — default creature). */
-export const enchantScope = (card) => {
+/** Read only supported enchant clauses. Graveyard Auras and richer printed
+ * restrictions need their own rules before they become battlefield choices. */
+export const enchantSpec = card => {
   if (!isAura(card)) return null;
-  const m = text(card).match(/enchant\s+(player|opponent|creature|permanent|land|artifact|enchantment)/);
-  if (!m) return 'creature';
-  return m[1] === 'opponent' ? 'player' : m[1];
+  const clauses=text(card).replace(/\([^)]*\)/g,'').split('\n').map(line=>line.trim().replace(/\.$/,''))
+    .filter(line=>/^enchant\b/.test(line));
+  if (clauses.length!==1) return null;
+  const clause=clauses[0];
+  const player=clause.match(/^enchant (player|opponent)$/);
+  if (player) return {zone:'players',audience:player[1]};
+  const permanent=clause.match(/^enchant (nonland permanent|(?:creature|permanent|land|artifact|enchantment)(?: or (?:creature|permanent|land|artifact|enchantment))?)(?: (you control|an opponent controls))?$/);
+  if (!permanent) return null;
+  return {zone:'battlefield',types:permanent[1].replace(/^nonland /,'').split(' or '),
+    nonland:permanent[1].startsWith('nonland '),
+    controller:permanent[2]==='you control'?'own':permanent[2]?'opponent':null};
 };
 
-/**
- * Wave-3 3E (§0.4 R17) — WHICH players a player-scoped Aura may enchant:
- * `'player'` for "Enchant player" (every seat, the caster included — CR: the
- * controller may choose itself), `'opponent'` for "Enchant opponent" (the
- * opponents only); null for an Aura that enchants a permanent. `enchantScope`
- * keeps folding both into `'player'` for every reader that only asks "a
- * player, or a permanent?".
- */
-export const enchantAudience = (card) => {
-  if (!isAura(card)) return null;
-  const m = text(card).match(/enchant\s+(player|opponent)\b/);
-  return m ? m[1] : null;
+/** Display category; unions use 'permanent', while canEnchant tests each type.
+ * Unknown clauses have no scope, rather than a guessed creature restriction. */
+export const enchantScope = card => {
+  const spec=enchantSpec(card);
+  return !spec?null:spec.zone==='players'?'player':spec.types.length>1?'permanent':spec.types[0];
 };
-
-/** Printed controller restrictions on the object an Aura may enchant. */
-export const enchantControllerRestriction = card => {
-  if(!isAura(card))return null;
-  const clause=text(card).split('\n').map(line=>line.trim()).find(line=>
-    /^enchant (?:creature|permanent|land|artifact|enchantment) (?:you control|an opponent controls)\.?$/.test(line));
-  return clause ? (/you control\.?$/.test(clause)?'own':'opponent') : null;
-};
+export const enchantAudience = card => enchantSpec(card)?.audience||null;
+export const enchantControllerRestriction = card => enchantSpec(card)?.controller||null;
 
 /** "an artifact" / "a creature" — the scope word with its article, for a log line. */
 const anOf = (scope) => `${/^[aeiou]/.test(String(scope)) ? 'an' : 'a'} ${scope}`;
@@ -92,11 +87,11 @@ const enchantsNobody = (card, why) => {
 /** Attachment legality uses the host's current type and controller. Casting
  *  also checks targetability and phasing; those do not break an attachment. */
 export const canEnchant = (aura, host, statics = null, {state=null,auraController=null,hostController=null} = {}) => {
-  if(!host)return false;
+  if(!host||aura?.instanceId&&aura.instanceId===host.instanceId||/\bcreature\b/i.test(effectiveTypeLine(aura,statics)))return false;
   if (hasProtectionFromSource(host, aura, statics)) return false;
-  const scope = enchantScope(aura);
-  if (!scope || scope === 'player') return false;
-  const restriction=enchantControllerRestriction(aura);
+  const spec = enchantSpec(aura);
+  if (!spec || spec.zone !== 'battlefield') return false;
+  const restriction=spec.controller;
   if(restriction){
     const auraSide=auraController??(state&&findPermanent(state,aura?.instanceId)?.seat);
     const hostSide=hostController??(state&&findPermanent(state,host.instanceId)?.seat);
@@ -105,8 +100,18 @@ export const canEnchant = (aura, host, statics = null, {state=null,auraControlle
     if(restriction==='own'&&auraSide!==hostSide)return false;
     if(restriction==='opponent'&&(state?!opponentsOf(state,auraSide).includes(hostSide):auraSide===hostSide))return false;
   }
-  if (scope === 'permanent') return true;
-  return String(effectiveTypeLine(host, statics)).toLowerCase().includes(scope);
+  const hostType=String(effectiveTypeLine(host,statics)).toLowerCase().split('—')[0];
+  if(spec.nonland&&/\bland\b/.test(hostType))return false;
+  return spec.types.some(t=>t==='permanent'||new RegExp(`\\b${t}\\b`).test(hostType));
+};
+
+/** Enchanting a player is not targeting: protection and the printed audience
+ * still apply, while shroud and hexproof do not. */
+export const canEnchantPlayer = (aura, player, state, auraController, statics=null) => {
+  const spec=enchantSpec(aura);
+  return spec?.zone==='players'&&!/\bcreature\b/i.test(effectiveTypeLine(aura,statics))&&
+    liveSeats(state).includes(player)&&!isPlayerProtected(state,player)&&
+    (spec.audience!=='opponent'||opponentsOf(state,auraController).includes(player));
 };
 
 /**

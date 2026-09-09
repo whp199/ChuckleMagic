@@ -50,6 +50,37 @@ const knownRequest = (state, key, request) => {
     (step.context === undefined || record(step.context));
 
   if (key === 'pendingAsEntersChoice') {
+    if (request.kind === 'auraAttachment') {
+      const attachment = value => record(value) && (value.kind === 'player' ? atTable(value.controller) :
+        value.kind === 'permanent' && text(value.cardId) && (value.enteredAt === null || Number.isFinite(value.enteredAt)));
+      const refs = value => Array.isArray(value) && value.every(attachment);
+      const deferred = request.deferredMutation || request.deferredTransaction;
+      const origin = value => record(value) && text(value.cardId) &&
+        seats.some(seat => ['Hand', 'Library', 'Graveyard', 'Exile', 'Battlefield'].some(zone => value.zoneKey === seat + zone)) &&
+        (value.enteredAt === undefined || Number.isFinite(value.enteredAt)) &&
+        (value.graveyardObjectId === undefined || text(value.graveyardObjectId));
+      if (!human(request.controller) || !text(request.cardId) || !text(request.cardName) ||
+          !card(request.choiceCard || request.preparedAura) || request.chosen !== null ||
+          !refs(request.options) || !request.options.length || !record(deferred) ||
+          !atTable(deferred.controller) || !text(deferred.answerKey) || !refs(deferred.eligibleHosts) ||
+          !origin(deferred.origin) || request.deferredEntry || request.deferredBatch ||
+          request.deferredMutation && request.deferredTransaction ||
+          request.rest !== undefined && (!Array.isArray(request.rest) || request.rest.length) ||
+          request.continuations !== undefined && (!Array.isArray(request.continuations) || !request.continuations.every(mutationStep))) return false;
+      if (request.deferredMutation) {
+        const mutation = deferred.mutation;
+        return record(mutation) && mutation.type === 'MOVE_CARD' && mutation.to === 'battlefield' &&
+          mutation.cardId === deferred.answerKey && deferred.origin.cardId === deferred.answerKey;
+      }
+      const data = deferred.payload;
+      if (deferred.resumeKey !== 'libraryEntry' || !record(data) || data.controller !== request.controller ||
+          !record(data.request) || !atTable(data.request.libraryOwner) || !record(data.assignments) ||
+          !Array.isArray(data.assignments.battlefield) || !data.assignments.battlefield.some(c => c.instanceId === deferred.answerKey) ||
+          !Array.isArray(data.newLibrary) || !data.newLibrary.every(card) || !record(data.overrides)) return false;
+      return Object.entries(data.assignments).every(([destination, cards]) =>
+        ['battlefield', 'hand', 'graveyard', 'top', 'exile', 'reveal'].includes(destination) && Array.isArray(cards) && cards.every(card)) &&
+        deferred.origin.zoneKey === data.request.libraryOwner + 'Library';
+    }
     const entry = request.deferredEntry;
     return request.kind === 'cardName' && request.nonland === true && human(request.controller) &&
       text(request.cardId) && text(request.cardName) && strings(request.options) && request.options.length > 0 &&

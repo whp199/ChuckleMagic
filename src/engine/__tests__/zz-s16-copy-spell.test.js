@@ -493,7 +493,7 @@ describe('S16 — a copied Aura becomes a token attached to its host', () => {
     const orphan = applyMutations(s, [{ ...spec, attachedTo: 'nope' }], 'player', ctx);
     expect(orphan.playerBattlefield.filter(c => c.isToken)).toEqual([]);
     expect(graveyardNames(orphan)).toEqual([]);
-    expect(orphan.logHistory.join('\n')).toMatch(/\[Aura\] "Test Pacifism" cannot enter attached to that permanent/);
+    expect(orphan.logHistory.join('\n')).toMatch(/\[Aura\] No "Test Pacifism" token enters: no legal attachment/);
     expect(orphan.logHistory.join('\n')).not.toMatch(/is put into the graveyard/);
     // a creature token never takes a stamp
     const creature = applyMutations(s, [{ type: 'CREATE_TOKEN', controller: 'player', name: 'Soldier', typeLine: 'Token Creature — Soldier',

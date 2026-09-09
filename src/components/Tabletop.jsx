@@ -118,6 +118,8 @@ import { record, summarizeState, isDebugCapture, setDebugCapture, initDebugCaptu
 import { saveMatch, clearMatch } from '../services/matchPersistence';
 import { loadScenario, toScenario } from '../services/scenario';
 import { canRestorePendingRequests } from '../services/captureEligibility';
+import { completeLibraryEntry, shouldDeferLibraryEntry } from '../engine/libraryEntry';
+import AuraAttachmentModal from './AuraAttachmentModal';
 import { reorderBattlefield, reorderStack } from '../services/reorderBattlefield';
 import {
   canActivateLoyalty, markLoyaltyActivated,
@@ -763,7 +765,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setGameState(prev => {
       const req = prev.pendingAsEntersChoice;
       if (!req) return prev;
-      if(['player','attackingDefender','cardName'].includes(req.kind))return completeAsEntersChoice(prev,answer,{tokensData,cardNameCard});
+      if(['player','attackingDefender','cardName','auraAttachment'].includes(req.kind))return resumeAiQueueIfIdle(completeAsEntersChoice(prev,answer,{tokensData,cardNameCard}));
       // 0.7.9 — a two-way ternary for a THREE-domain choice. `asEntersChoice`
       // has returned kind 'mode' since 0.6.5 K2 (Outpost Siege, Hollowmurk
       // Siege: "As this enchantment enters, choose Khans or Dragons"), and a
@@ -4353,6 +4355,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     recordHistory();
+    if ((assignments?.battlefield || []).some(shouldDeferLibraryEntry)) {
+      const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','slotConfig',
+        'sourceCardName','reveal','hideawayOf','grantPermission'].filter(key => librarySearch[key] !== undefined)
+        .map(key => [key, librarySearch[key]]));
+      setLibrarySearch(CLOSED_LIBRARY_SEARCH);
+      setGameState(prev => resumeAiQueueIfIdle(completeLibraryEntry(prev,
+        { assignments, newLibrary, request: { ...request, declined }, controller: 'player' }, { tokensData })));
+      return;
+    }
     // 0.7.9 — landfall toast computed BEFORE the updater, from the existing
     // battlefield, because `enterBattlefield` fires landfall internally rather
     // than through the toast-emitting `triggerLandfall` binding. Same idiom as
@@ -9371,6 +9382,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // — playing from hand, or a ghost castable from another zone —
       cast: (name) => handlePlayerCastSpell(findPlayable(name)),
       resolutionChoice: answer => setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData}))),
+      chooseAttachment: attachment => {
+        if (live()?.pendingAsEntersChoice?.kind !== 'auraAttachment') throw new Error('No Aura attachment choice is open.');
+        handleAsEntersChoice(attachment);
+      },
       playLand: (name) => handlePlayerPlayLand(findPlayable(name)),
       // 0.7.3 S8 — the drag-to-arrange write, by NAME, through the same
       // handler the pointer drop calls. beforeName null moves to the end.
@@ -9621,6 +9636,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Which prompt is currently blocking, if any — the harness's version of
       // "look at the screen".
       prompt: () => {
+        if (live()?.pendingAsEntersChoice?.kind === 'auraAttachment') return {
+          kind: 'auraAttachment', source: live().pendingAsEntersChoice.cardName,
+          options: live().pendingAsEntersChoice.options
+        };
         if(live()?.pendingResolutionChoice)return {...live().pendingResolutionChoice,kind:'resolutionChoice',choiceKind:live().pendingResolutionChoice.kind};
         if (evokeChoice) return { kind: evokeChoice.keyword === 'bestow' ? 'bestowChoice' : 'evokeChoice', source: evokeChoice.card.name };
         if (castCostChoice) return { kind: 'castCost', mode: castCostChoice.mode,
@@ -11617,17 +11636,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
-      {/* 0.5.0 B2 — an as-enters choice (CR 614.12). The permanent is already
-          on the battlefield carrying the default, so this is a correction, not
-          a blocking decision — which is why it reuses the modal rather than
-          gating the game behind a bespoke one. */}
+      {/* Entry choices share the engine request slot. Names and Aura
+          attachments are answered before the permanent enters; the older
+          color/type choices retain their existing default-and-correct flow. */}
       {gameState?.pendingAsEntersChoice?.kind === 'cardName' && (
         <CardNameChoiceModal key={`${tableGenRef.current}:${gameState.pendingAsEntersChoice.cardId}`}
           sourceName={gameState.pendingAsEntersChoice.cardName}
           options={gameState.pendingAsEntersChoice.options} nonland={gameState.pendingAsEntersChoice.nonland}
           onChoose={handleAsEntersChoice} />
       )}
-      {gameState?.pendingAsEntersChoice && gameState.pendingAsEntersChoice.kind !== 'cardName' && (
+      {gameState?.pendingAsEntersChoice?.kind === 'auraAttachment' && (
+        <AuraAttachmentModal key={`${tableGenRef.current}:${gameState.pendingAsEntersChoice.cardId}`}
+          request={gameState.pendingAsEntersChoice} state={gameState}
+          seatLabel={seat => seatShortIn(gameState, seat)} onChoose={handleAsEntersChoice} />
+      )}
+      {gameState?.pendingAsEntersChoice && !['cardName','auraAttachment'].includes(gameState.pendingAsEntersChoice.kind) && (
         <ModalChoiceModal
           /* 0.9.2 — keyed on the permanent being asked about, so a BATCH (two
              token copies of one mint) remounts the modal for the second: the

@@ -5,6 +5,8 @@ import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveExploit} from './exploit';
 import {resolveOpponentSequence} from './opponentSequence';
 import {resolveRevealEntry} from './revealEntry';
+import {completeLibraryEntry, shouldDeferLibraryEntry} from './libraryEntry';
+import {auraEntryPlan} from './auraEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
 import {loyaltyChoiceShape,resolveLoyaltyChoice} from './loyaltyChoices';
@@ -200,7 +202,8 @@ const resolveLookPick = (state, shape, side, sourceName) => {
     `${Z.label} looks at the top ${looked.length} card(s) of ${owner === side ? 'their' : `${L.label}'s`} library ("${sourceName}").`];
 
   const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
-  const legal = looked.filter(c => matchesSearchFilter(c, shape.filter));
+  const legal = looked.filter(c => matchesSearchFilter(c, shape.filter) &&
+    (shape.to !== 'battlefield' || !isAura(c) || auraEntryPlan(state, c, side).status !== 'blocked'));
   let pick = null;
   if (legal.length > 0) {
     if (legal.every(isLand)) {
@@ -212,6 +215,13 @@ const resolveLookPick = (state, shape, side, sourceName) => {
   }
 
   const leftovers = shuffle(looked.filter(c => c.instanceId !== pick?.instanceId));
+  if (pick && shape.to === 'battlefield' && shouldDeferLibraryEntry(pick)) {
+    return completeLibraryEntry({...state, logHistory: logs}, {
+      controller: side, assignments: {battlefield: [pick]}, newLibrary: leftovers,
+      request: {mode: 'lookPick', libraryOwner: owner, lookedIds: looked.map(card => card.instanceId),
+        sourceCardName: sourceName, slotConfig: [{id: 'battlefield', tapped: !!shape.tapped}]}
+    });
+  }
   // The leftovers go back to the bottom of the library they came from, which is
   // not always the controller's — reading `Z` here would have moved the
   // opponent's cards into the caster's deck.
@@ -1147,7 +1157,8 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   };
   let popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
   const library = popped[Z.library] || [];
-  const legal = library.filter(c => matchesSearchFilter(c, spec.filter));
+  const legal = library.filter(c => matchesSearchFilter(c, spec.filter) &&
+    (spec.destination !== 'battlefield' || !isAura(c) || auraEntryPlan(state, c, searcher).status !== 'blocked'));
   const logs = [...popped.logHistory];
 
   // The life-loss instruction still happens when no card can be found.
@@ -1188,6 +1199,14 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   }
 
   const pickedIds = new Set(picks.map(c => c.instanceId));
+  if (spec.destination === 'battlefield' && picks.some(shouldDeferLibraryEntry)) {
+    return completeLibraryEntry({...popped, logHistory: logs}, {
+      controller: searcher, assignments: {battlefield: picks},
+      newLibrary: shuffle(library.filter(card => !pickedIds.has(card.instanceId))),
+      request: {card, newStack: popped.stack, reveal: spec.reveal,
+        slotConfig: [{id: 'battlefield', tapped: !!spec.tapped}]}
+    }, ctx);
+  }
   let updated = { ...popped, [Z.library]: shuffle(library.filter(c => !pickedIds.has(c.instanceId))) };
 
   for (const pick of picks) {

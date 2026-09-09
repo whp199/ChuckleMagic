@@ -145,7 +145,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
       }}>
         {candidates.length === 0 ? (
           <div style={{ color: '#475569', fontSize: '0.85rem', fontStyle: 'italic' }}>
-            {need.atom.kind==='target'?'No legal targets remain.':'Nothing available to pay this cost.'}
+            {need.emptyText || (need.atom.kind==='target'?'No legal targets remain.':'Nothing available to pay this cost.')}
           </div>
         ) : candidates.map(card => {
           const isPicked = picked.includes(card.instanceId);

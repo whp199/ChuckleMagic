@@ -13,16 +13,39 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,400 tests plus one expected failure
-across 420 files**, adding 698 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,544 tests plus one expected failure
+across 424 files**, adding 842 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 73 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 291. The current slice also passes 42 existing browser checks for Dead Man's Chest,
-Phyrexian Revoker and Dusk Mangler. The final
-four-seat Practice pod passes in 69 seconds with zero stalls and zero validator
+All 87 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 305. The current slice also passes 57 existing browser checks for captures, Dead Man's Chest,
+Phyrexian Revoker, reveal entry, dice returns and copy triggers. The final
+four-seat Practice pod passes in 70 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
+The chat audit covers 11 turns with 156 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
+- Noncast Aura entry now asks for a legal attachment before moving the source
+  card. Reanimation, blink, library entry, simultaneous returns and Aura tokens
+  share the same legality checks. Failed entry preserves the source zone;
+  a failed resolving spell goes to its owner's graveyard and a token is not
+  created. Supplied illegal hosts are refused. Shroud and hexproof do not
+  prevent these non-targeted choices, while protection, current types, control
+  restrictions and phasing still apply. Confirming rechecks object identity.
+  Batch choices finish before any arrival, excluding co-arriving hosts and copy
+  candidates. Copy Enchantment preserves its original source through the copy
+  and attachment choices, including failed entry.
+  Exact captures and autosave admit verified Aura MOVE_CARD and library
+  continuations; token, batch and reveal requests remain excluded.
+  The implementation follows [rules 303.4f/g/i](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt)
+  and [Copy Enchantment's rulings](https://scryfall.com/card/rvr/39/copy-enchantment).
+  Richer enchant predicates, graveyard attachments and entry-copy choices for
+  newly created non-Aura tokens remain separate gaps. New reveal grammars must
+  explicitly route every card that was not put onto the battlefield according
+  to the printed effect, rather than assume every selected card entered.
+  The slice adds 144 regressions and 14 human browser scenarios covering all
+  six included Auras, Copy Enchantment, library entry and failures, missing
+  hosts, exact restores and ordinary Resume match. The picker was inspected
+  visually at desktop size.
 - Versioned exact game captures now preserve the full engine state: every library
   card, object identity, stack item, death snapshot, mode, paid cost, attachment,
   linked exile permission and supported pending continuation. Loading an exact
@@ -51,7 +74,7 @@ Historical release counts later in this document remain the 0.11.4 evidence.
   The implementation follows the [official card rulings](https://scryfall.com/card/afc/97/dead-mans-chest).
   Shared Aura checks now revalidate current control at casting, resolution,
   attachment cleanup and copy retargeting. Illegal supplied token hosts prevent
-  entry. Choosing a host for a noncast Aura entry remains a shared engine gap.
+  entry. The shared noncast attachment chooser is described above.
   The permission payment fix preserves each Phyrexian symbol's mana-or-life
   alternative instead of charging both. Human spell and ability payments offer
   per-symbol choices, show the exact life payment and support Escape cancellation.
@@ -196,6 +219,9 @@ The following additions were verified in 0.11.4 or earlier releases.
 - Celestine uses life gained during the current turn, including combat and
   noncombat lifelink. Sun Titan returns eligible permanents on entering and
   attacking. Human graveyard choices support declining these optional returns.
+  Sun Titan still chooses its graveyard target during resolution; announcing
+  that target before opponents receive priority remains a timing gap. Aura
+  entry verification does not certify the complete Sun Titan trigger sequence.
 - Mindcrank uses stack triggers for actual opponent life loss from damage,
   effects, and payments. Simultaneous combat damage is counted together;
   first-strike and regular damage remain separate. The payment behavior follows
@@ -904,9 +930,9 @@ The 18 remaining cards are:
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 
-The next shared slice is an origin-preserving attachment chooser for noncast
-Aura entry, following the [current rules, 303.4f/g/i](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt). The detailed
-behavior gaps and Lorehold review list remain in
+The shared noncast attachment chooser is implemented for the verified paths
+above. Entry-copy choices for newly created non-Aura tokens remain a separate
+gap. The detailed behavior gaps and Lorehold review list remain in
 [NEXT_SESSION.md](NEXT_SESSION.md).
 
 Known engine-wide timing approximations, including inline triggered effects

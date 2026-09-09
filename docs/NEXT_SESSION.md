@@ -11,6 +11,31 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Auras put onto the battlefield now choose a legal attachment before leaving
+their source zone. The shared flow covers reanimation, blink, library entry,
+simultaneous returns and Aura token creation. With no legal attachment, the Aura
+stays in its source zone; a resolving spell goes to its owner's graveyard and
+a token is not created. An explicitly supplied illegal host is refused.
+These choices do not target, so shroud and hexproof do not exclude a host;
+protection, current types, controller restrictions and phasing still matter.
+The chooser rechecks the same object incarnation when the human confirms.
+All choices in a simultaneous batch finish before any card arrives, so a
+co-arriving permanent cannot become an attachment or copy candidate.
+Copy Enchantment uses the shared copy-then-attachment sequence, preserving
+the original card if entry fails. Simple supported enchant predicates are
+recognized explicitly; richer predicates and graveyard attachments remain gaps.
+The behavior follows [rules 303.4f/g/i](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt)
+and [Copy Enchantment's rulings](https://scryfall.com/card/rvr/39/copy-enchantment).
+Exact captures and ordinary autosave admit verified Aura MOVE_CARD and library
+continuations; unverified token, batch and reveal requests remain excluded.
+Later instructions still follow each supported effect's printed remainder
+handling. Future reveal grammars must explicitly distinguish a chosen card
+from every card that was not put onto the battlefield.
+This slice adds 144 engine and continuation tests. Fourteen human browser
+scenarios cover all six included Auras, shroud/hexproof, Copy Enchantment,
+library failure and success, missing hosts, exact capture and ordinary Resume
+match. The attachment picker was visually inspected at desktop size.
+
 Versioned exact game captures now preserve the full engine state: every library
 card, object identity, stack item, death snapshot, mode, paid cost, attachment,
 linked exile permission and supported pending continuation. Loading an exact
@@ -40,7 +65,7 @@ permission. Human and Practice paths use the same legality and payment rules.
 The implementation follows the [official card rulings](https://scryfall.com/card/afc/97/dead-mans-chest).
 Shared Aura checks now revalidate current control at casting, resolution,
 attachment cleanup and copy retargeting. Illegal supplied token hosts prevent
-entry. Choosing a host for a noncast Aura entry remains a shared engine gap.
+entry. The shared noncast attachment chooser is described above.
 The permission payment fix preserves each Phyrexian symbol's mana-or-life
 alternative instead of charging both. Human spell and ability payments offer
 per-symbol choices, show the exact life payment and support Escape cancellation.
@@ -122,13 +147,16 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,400 tests plus one expected
-failure across 420 files, adding 698 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,544 tests plus one expected
+failure across 424 files, adding 842 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 291. The final four-seat Practice pod passes in 69 seconds
+cumulative total to 305. The final four-seat Practice pod passes in 70 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
+The chat audit covers 11 turns with 156 logged lines and observes both reply
+caps. Fifty-seven existing browser cases also pass for captures, Chest, Revoker,
+reveal entry, dice returns and copy triggers.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -327,15 +355,17 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    the working source tree with the public `v0.11.4` tag. Publication uses a separate
    branch with cherry-picked commits; preserve its ancestry and compare trees
    before pushing explicit refs. Do not merge unrelated historical ancestry.
-2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. The next shared
-   slice is an origin-preserving attachment chooser for noncast Aura entry.
+2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. Noncast
+   Aura attachment choices now preserve source zones. The next shared entry gap
+   is a newly created non-Aura token's optional copy choice, including simultaneous
+   token groups from Second Harvest; Spellskite's target redirection is also under review.
    Exact captures now preserve the stack, verified pending requests and identity
    links without changing legacy named scenarios. Chest and
    Collective Effort are verified; add behavior tests and real human-control
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

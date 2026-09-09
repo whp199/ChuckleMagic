@@ -99,7 +99,7 @@ describe('P4 sweepOrphanedAuras', () => {
 
   it('an aura with a living host stays', () => {
     const bear = card('Bear', { typeLine: 'Creature — Bear' });
-    const rancor = { ...card('Rancor', { typeLine: 'Enchantment — Aura' }), attachedTo: bear.instanceId };
+    const rancor = { ...card('Rancor', { typeLine: 'Enchantment — Aura', rulesText: 'Enchant creature' }), attachedTo: bear.instanceId };
     const s = baseState({ playerBattlefield: [bear, rancor] });
     const next = sweepOrphanedAuras(s);
     expect(next.playerBattlefield).toHaveLength(2);
