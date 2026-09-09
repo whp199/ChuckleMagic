@@ -1,4 +1,4 @@
-import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
+import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
 import {namedActivationProhibitionServed} from './namedActivations';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
@@ -2015,6 +2015,10 @@ const EFFECT_TEMPLATES = [
 
   // Counters
   {
+    re: /^put a \+1\/\+1 counter on each creature target player controls\.?$/i,
+    build: () => ({kind:'playerCreatureCounters',targetPlayer:true,counterType:'+1/+1',amount:1})
+  },
+  {
     // 0.7.15 ZJ — the target capture used to be a greedy `(.+)$`, so it ate the
     // NEXT clause: "put an influence counter on Palantír of Orthanc AND SCRY 2"
     // came back with target "Palantír of Orthanc and scry 2". The 0.6.2 G8
@@ -2025,7 +2029,8 @@ const EFFECT_TEMPLATES = [
     // suffix" invariant holds and the existing suffix walk parses "scry 2" as
     // its own atom. G8 stays exactly as it is; it simply stops firing here.
     re: new RegExp(`^put ${COUNT_RE} ([\\w+/-]+) counters? on (.+?)(?=${SWALLOWED_RE.source}|$)`, 'i'),
-    build: (m) => ({ kind: 'counter', amount: toCount(m[1]) ?? 1, counterType: m[2], target: m[3].trim() })
+    build: (m) => /\btarget player\b/i.test(m[3]) ? {kind:'unparsed'}
+      : ({ kind: 'counter', amount: toCount(m[1]) ?? 1, counterType: m[2], target: m[3].trim() })
   },
 
   // 0.4.3 Z5 — "create a Treasure token OR a Food token" (Tireless
@@ -3377,7 +3382,7 @@ const modeTargetSpecs = (modal) => modal.modes.map(mode => {
     hint:'up to X artifacts and/or enchantments',
     legal:(card, statics) => multiple.types.some(type => effectiveTypeLine(card, statics).toLowerCase().includes(type)) };
   if (opponentImpulseChoice(mode)) return {zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false};
-  const player=playerBoardPumpSpec(mode);if(player)return player;
+  const player=playerBoardPumpSpec(mode)||playerCreatureCounterSpec(mode);if(player)return player;
   const counter = counterTargetSpec(mode); if (counter) return counter;
   const atom = (mode.effects || []).find(e => TARGETING_KINDS[e.kind] && e.target);
   return atom ? TARGETING_KINDS[atom.kind](atom) : null;
@@ -4837,6 +4842,7 @@ const KICKER_LINE_RE = /^kicker\s*(?:\{[^}]+\}\s*)+$/i;
 // the two keywords are charged by DIFFERENT functions and sharing a pattern is
 // how "Multikicker" came to be read as "Kicker" in the first place.
 const MULTIKICKER_LINE_RE = /^multikicker\s*(?:\{[^}]+\}\s*)+$/i;
+const ESCALATE_TAP_LINE_RE = /^escalate\s*[—–-]\s*tap an untapped creature you control\.?$/i;
 
 const isMana = (effects) => effects.length > 0 && effects.every(e => e.kind === 'mana');
 
@@ -5359,6 +5365,10 @@ const classifyClause = (clause, card, index) => {
   // whole card for it. Carries NO cost atoms — the cast flow charges it from
   // `getMultikickerCost` — so it charges nothing here and drops out of the
   // ability denominator.
+  if (ESCALATE_TAP_LINE_RE.test(clause)) {
+    return {...base,kind:'additionalCost',keyword:'escalate',
+      costs:[{kind:'tapOther',count:1,filter:'creature'}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
+  }
   if (KICKER_LINE_RE.test(clause) || MULTIKICKER_LINE_RE.test(clause)) {
     return {
       ...base, kind: 'additionalCost', costs: [], effects: [], timing: null,
@@ -6145,10 +6155,16 @@ export const spellHasNoResolutionEffects = card => {
  * Returns [] when the card has none, or when the printed cost is one this
  * engine cannot charge (parseCostAtoms is all-or-nothing).
  */
-export const additionalCastCosts = (card, state, controller, choices = null) => {
+export const escalateTapCost = card => compileAbilities(card)
+  .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'escalate')?.costs[0] || null;
+
+export const additionalCastCosts = (card, state, controller, choices = null, selection = {}) => {
+  const modes = selection.chosenModes ?? card?.chosenModes;
   const printed = compileAbilities(card)
     .filter(a => a.kind === 'additionalCost')
-    .flatMap(a => a.costs || []);
+    .flatMap(a => a.keyword === 'escalate'
+      ? (Array.isArray(modes) && modes.length > 1 ? a.costs.map(atom => ({...atom,count:atom.count*(modes.length-1)})) : [])
+      : a.costs || []);
   const buried = state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')]
     ?.some(c => c.instanceId === card.instanceId);
   let choiceIndex = 0;
@@ -6157,6 +6173,25 @@ export const additionalCastCosts = (card, state, controller, choices = null) => 
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
   });
+};
+
+const tapCostCandidates = (card,state,controller,costs) => {
+  const atoms=costs.filter(atom=>atom.kind==='tapOther');
+  if(!atoms.length)return [];
+  return (state?.[zoneKey(controller,'Battlefield')]||[]).filter(candidate=>candidate.instanceId!==card.instanceId &&
+    atoms.every(atom=>costCandidatesFor(state,controller,atom,card).some(c=>c.instanceId===candidate.instanceId)));
+};
+
+/** Tapping another creature as a spell cost never uses that creature's {T} ability. */
+export const castTapCandidates = (card,state,controller,choices=null,selection={}) =>
+  tapCostCandidates(card,state,controller,additionalCastCosts(card,state,controller,choices,selection));
+
+export const castTapSelection = (card,state,controller,selectedIds=null,choices=null,selection={}) => {
+  const costs=additionalCastCosts(card,state,controller,choices,selection),candidates=tapCostCandidates(card,state,controller,costs);
+  const count=costs.filter(atom=>atom.kind==='tapOther').reduce((n,atom)=>n+atom.count,0);
+  const ids=selectedIds??candidates.slice(0,count).map(c=>c.instanceId);
+  return {count,candidates,ids,ok:Array.isArray(ids)&&ids.length===count&&new Set(ids).size===count&&
+    ids.every(id=>candidates.some(c=>c.instanceId===id))};
 };
 
 /** Shared eligibility for the cast-cost picker and the AI's chosen discards. */
@@ -6196,7 +6231,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null, 
 
 /** Validate non-mana casting costs before any resource is spent. */
 const validateCastCostAtoms = (card, state, controller, costs, selection = {}, payment = null) => {
-  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], lifeCost: 0 });
+  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], tapIds: [], lifeCost: 0 });
   if (costs.some(atom => atom.kind === 'choice')) return fail('Choose one additional cost before casting.');
   let lifeCost = 0;
   for (const atom of costs.filter(atom => atom.kind === 'life')) {
@@ -6250,7 +6285,14 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
   if (!sacrificeIds) return fail('Choose eligible permanents you control to sacrifice as the additional cost.');
   if ((payment?.tapPlan || []).some(tap => tap.sacrifice && sacrificeIds.includes(tap.instanceId)))
     return fail('A permanent cannot be sacrificed both for mana and for the additional cost.');
-  return { ok: true, reason: null, costs, discardIds, sacrificeIds, lifeCost,
+  const tapAtoms=costs.filter(atom=>atom.kind==='tapOther');
+  const tapCount=tapAtoms.reduce((sum,atom)=>sum+atom.count,0),tapCandidates=tapCostCandidates(card,state,controller,costs);
+  const tapIds=selection.tapIds??(tapCount===0?[]:null);
+  if(!Array.isArray(tapIds)||tapIds.length!==tapCount||new Set(tapIds).size!==tapCount||
+    tapIds.some(id=>!tapCandidates.some(c=>c.instanceId===id)))return fail(`Choose ${tapCount} distinct untapped creature(s) you control for the additional cost.`);
+  if((payment?.tapPlan||[]).some(tap=>tapIds.includes(tap.instanceId)&&(!tap.preFloated||tap.sacrifice)))
+    return fail('A creature cannot be tapped both for mana and for the additional cost.');
+  return { ok: true, reason: null, costs, discardIds, sacrificeIds, tapIds, lifeCost,
     remainingLife: (Number(state?.[zoneKey(controller, 'Life')]) || 0) - lifeCost - manaLife - manaPain };
 };
 
@@ -6272,15 +6314,22 @@ export const additionalCastCostOptions = (card, state, controller) => {
 };
 
 export const validateAdditionalCastPayment = (card, state, controller, selection = {}, { payment = null, checkTarget = false } = {}) => {
+  if(escalateTapCost(card)){
+    const modal=soleModalClause(card),modes=selection.chosenModes??card?.chosenModes;
+    const range=modalChoiceRange(modal,state,controller);
+    if(!modal||!Array.isArray(modes)||modes.length<range.min||modes.length>range.max||new Set(modes).size!==modes.length||
+      modes.some(index=>!Number.isInteger(index)||index<0||index>=modal.modes.length))
+      return {ok:false,reason:'Choose valid distinct modes before paying the escalate cost.',costs:[],discardIds:[],sacrificeIds:[],tapIds:[],lifeCost:0};
+  }
   const choices = selection.additionalCostChoices;
   const groups = additionalCastCosts(card, state, controller).filter(atom => atom.kind === 'choice');
   if ((groups.length || choices != null) && (!Array.isArray(choices) || choices.length !== groups.length ||
       choices.some((option, index) => !Number.isInteger(option) || !groups[index]?.options[option])))
-    return { ok: false, reason: 'Choose one valid option for each additional cost.', costs: [], discardIds: [], sacrificeIds: [], lifeCost: 0 };
+    return { ok: false, reason: 'Choose one valid option for each additional cost.', costs: [], discardIds: [], sacrificeIds: [], tapIds: [], lifeCost: 0 };
   const targetSpec = checkTarget && additionalCostSpellTargetSpec(card);
   if (targetSpec && !zoneTargetLegal(state, targetSpec, controller, selection.targetCardId))
-    return { ok: false, reason: `Choose a legal ${targetSpec.hint} target before paying costs.`, costs: [], discardIds: [], sacrificeIds: [], lifeCost: 0 };
-  return validateCastCostAtoms(card, state, controller, additionalCastCosts(card, state, controller, choices), selection, payment);
+    return { ok: false, reason: `Choose a legal ${targetSpec.hint} target before paying costs.`, costs: [], discardIds: [], sacrificeIds: [], tapIds: [], lifeCost: 0 };
+  return validateCastCostAtoms(card, state, controller, additionalCastCosts(card, state, controller, choices, selection), selection, payment);
 };
 
 /**
@@ -7880,7 +7929,7 @@ export const decisionServedTrigger = (ability) => {
  * anything, so such an ability must go to the STACK, where the targeting
  * flow and the resolution rung exist.
  */
-export const hasTargetedEffect = (ability) => !!entryDamageTargetSpec(ability) || !!graveyardTargetSpec(ability) || !!counterTargetSpec(ability) ||
+export const hasTargetedEffect = (ability) => !!playerCreatureCounterSpec(ability) || !!entryDamageTargetSpec(ability) || !!graveyardTargetSpec(ability) || !!counterTargetSpec(ability) ||
   (ability?.effects || []).some(e => {
     const build = TARGETING_KINDS[e.kind];
     // 0.6.3 H7 — ask the BUILDER, not just the table. `damage` is in the table
@@ -7899,7 +7948,7 @@ export const hasTargetedEffect = (ability) => !!entryDamageTargetSpec(ability) |
  */
 export const triggerTargetSpec = (ability, source = null) => {
   const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
-  const playerPump=playerBoardPumpSpec(ability);if(playerPump)return playerPump;
+  const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
   const entryDamage=entryDamageTargetSpec(ability,source);if(entryDamage)return entryDamage;
   const sacrificeDamage=sacrificeOrDamageTargetSpec(ability);if(sacrificeDamage)return sacrificeDamage;
   const player=playerMillTargetSpec(ability);if(player)return player;
@@ -7951,7 +8000,7 @@ export const sequencedTargetSpecs = (ability) => {
  */
 export const compiledSpellTargetSpec = (card) => {
   for (const ability of compiledSpellEffects(card)) {
-    const playerPump=playerBoardPumpSpec(ability);if(playerPump)return playerPump;
+    const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
     for (const e of ability.effects || []) {
       const build = TARGETING_KINDS[e.kind];
@@ -9129,6 +9178,10 @@ export const toMutations = (ability, ctx = {}) => {
           out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: e.amount, sourceName: sourceCard?.name,
             sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
         }
+        break;
+      case 'playerCreatureCounters':
+        if(state&&liveSeats(state).includes(targetId))out.push({type:'ADD_COUNTER_TO_PLAYER_CREATURES',
+          controller:targetId,counterType:e.counterType,amount:e.amount});
         break;
       case 'counter':
         // 0.6.3 H6 — an atom whose subject phrase says TARGET, with no target

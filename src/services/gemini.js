@@ -6,7 +6,7 @@ import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEM
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
-  additionalCastCostOptions, castableFromExile, graveyardCastOption } from '../engine/abilities';
+  additionalCastCostOptions, castableFromExile, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause } from '../engine/abilities';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
@@ -147,10 +147,17 @@ const additionalCastPrompt = state => {
     ...seatsOf(state).flatMap(side => ['Exile', 'Graveyard'].flatMap(zone =>
       (state[zoneKey(side, zone)] || []).filter(card => castableFromExile(card, state, 'ai') ||
         resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card)))))];
-  const seen = new Set(), rows = [];
+  const seen = new Set(), rows = [], escalateRows = [];
   for (const card of cards) {
     if (seen.has(card.instanceId)) continue;
     seen.add(card.instanceId);
+    const escalate = escalateTapCost(card);
+    if (escalate) {
+      const candidates = castTapCandidates(card, state, 'ai', null, { chosenModes: [0, 1] });
+      escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": tap ${escalate.count} creature(s) per mode beyond the first. Eligible tapIds: ${JSON.stringify(candidates.map(c => c.instanceId))}.`);
+      const counterMode = soleModalClause(card)?.modes.findIndex(mode => mode.effects.some(e => e.kind === 'playerCreatureCounters'));
+      if (counterMode >= 0) escalateRows.push(`  Mode ${counterMode} targets a player seat, not a creature. Its targetCardIds entry should be "ai" when improving your creatures is useful and you are a legal target. Legal player seats: ${legalPlayerTargets(state).join(', ')}.`);
+    }
     const groups = additionalCastCostOptions(card, state, 'ai');
     if (!groups.length) continue;
     rows.push(`[ID: ${card.instanceId}] "${card.name}"`);
@@ -163,11 +170,14 @@ const additionalCastPrompt = state => {
       }
     }
   }
-  if (!rows.length) return '';
-  return `\n\n-- ADDITIONAL CAST COST CHOICES (AI) --
+  const alternatives = rows.length ? `\n\n-- ADDITIONAL CAST COST CHOICES (AI) --
 For these cards, CAST_SPELL must include additionalCostChoices as an array of option indexes, one per additional cost in printed order. Choose only available options. Also provide sacrificeIds or discardIds when the chosen option lists them; these are cost payments, not targets. For example, additionalCostChoices: [2] selects option 2 of the first additional cost.
 These costs are paid even when the spell's mana cost is waived. Do not discard the spell itself or a land you already plan to play, and do not sacrifice one permanent twice to pay both mana and an additional cost. Preserve enough life after all mana and life payments.
-${rows.join('\n')}`;
+${rows.join('\n')}` : '';
+  const escalation = escalateRows.length ? `\n\n-- ESCALATE CAST COSTS (AI) --
+Choose useful legal modes first, then include chosenModes, their targetCardIds in printed mode order, and tapIds on CAST_SPELL. For one, two, or three modes with a one-creature escalate cost, provide exactly zero, one, or two distinct tapIds. These creatures must be untapped and under your control; summoning-sick creatures can pay this cost. Do not use the same creature to tap for mana and to pay escalate. Mana already floated remains available. If mana and taps cannot be paid together, choose fewer modes. Escalate is still paid when the spell is cast without paying its mana cost.
+${escalateRows.join('\n')}` : '';
+  return alternatives + escalation;
 };
 
 

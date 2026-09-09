@@ -21,7 +21,7 @@ import { validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilit
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics } from '../engine/statics';
 import { effectiveStats } from '../engine/statics';
-import { additionalCastCostOptions, validateAdditionalCastPayment } from '../engine/abilities';
+import { additionalCastCostOptions, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep } from '../engine/phases';
 import { respondableOptions } from '../engine/priority';
@@ -49,6 +49,15 @@ const largestAffordableX = canPay => {
   while(high-low>1){const mid=low+Math.floor((high-low)/2);if(canPay(mid))low=mid;else high=mid;}
   return low;
 };
+
+// Lazy combinations let a modal cast try fewer modes, or a different set of
+// creatures, when its preferred choices compete for the same mana sources.
+function* combinations(items, count, start = 0, picked = []) {
+  if (!count) { yield picked; return; }
+  for (let i = start; i <= items.length - count; i++) {
+    yield* combinations(items, count - 1, i + 1, [...picked, items[i]]);
+  }
+}
 
 // Rank the printed alternatives by what this board can afford to give up.
 // Keep several possible sacrifices: the cheapest creature may be needed as a
@@ -471,38 +480,42 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
 
     for (const { card, cost } of candidates) {
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
-      let xValue = 0, payment = null, castChoices = {};
-      for (const plan of additionalCastPlans(card, castState)) {
-        const selection = plan.selection;
-        if (!castDiscardSelection(card, castState, 'ai', selection.discardIds, selection.additionalCostChoices).ok) continue;
-        if (!castExileSelection(card, castState, 'ai', selection.exileIds, selection.additionalCostChoices).ok) continue;
-        const additional = validateAdditionalCastPayment(card, castState, 'ai', selection);
-        if (!additional.ok) continue;
-        const solveCtx = {
-          battlefield: virtualBattlefield,
-          commanderIdentity: aiCommandZone?.commander?.colorIdentity,
-          staticsMap: computeStatics(castState),
-          allowTokenSelfSac: true, spell: card,
-          life: (castState.aiLife || 0) - (additional.lifeCost || 0),
-          lifeLocked: isLifeLocked(castState, 'ai'),
-          reservedSacrificeIds: additional.sacrificeIds || []
-        };
-        let proposedX = 0;
-        if (cost.x > 0) {
-          if (!compileAbilities(card).some(a => a.effects?.some(e => e.kind === 'token' && e.xFrom?.kind === 'entryX')) &&
-              !modalTargetSpecs(card)?.some(spec => spec?.max === 'X')) continue;
-          proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
-          if (!proposedX) continue;
+      const escalating = escalateTapCost(card);
+      const planPayment = (modeSelection = {}) => {
+        for (const plan of additionalCastPlans(card, castState)) {
+          const selection = { ...plan.selection, ...modeSelection };
+          if (!castDiscardSelection(card, castState, 'ai', selection.discardIds, selection.additionalCostChoices).ok) continue;
+          if (!castExileSelection(card, castState, 'ai', selection.exileIds, selection.additionalCostChoices).ok) continue;
+          const additional = validateAdditionalCastPayment(card, castState, 'ai', selection);
+          if (!additional.ok) continue;
+          const solveCtx = {
+            battlefield: virtualBattlefield,
+            commanderIdentity: aiCommandZone?.commander?.colorIdentity,
+            staticsMap: computeStatics(castState),
+            allowTokenSelfSac: true, spell: card,
+            life: (castState.aiLife || 0) - (additional.lifeCost || 0),
+            lifeLocked: isLifeLocked(castState, 'ai'),
+            reservedSacrificeIds: additional.sacrificeIds || [],
+            reservedTapIds: additional.tapIds || []
+          };
+          let proposedX = 0;
+          if (cost.x > 0) {
+            if (!compileAbilities(card).some(a => a.effects?.some(e => e.kind === 'token' && e.xFrom?.kind === 'entryX')) &&
+                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X')) continue;
+            proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
+            if (!proposedX) continue;
+          }
+          const proposedPayment = solveManaPayment(cost, aiManaPool, availableSources, proposedX, solveCtx);
+          if (!proposedPayment.ok) continue;
+          const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
+          if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
+          return { payment: proposedPayment, xValue: proposedX, castChoices: selection };
         }
-        const proposedPayment = solveManaPayment(cost, aiManaPool, availableSources, proposedX, solveCtx);
-        if (!proposedPayment.ok) continue;
-        const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
-        if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
-        payment = proposedPayment;
-        xValue = proposedX;
-        castChoices = selection;
-        break;
-      }
+        return { payment: null, xValue: 0, castChoices: {} };
+      };
+      // One mode pays no escalate cost. This is only an initial mana check;
+      // the actual subset and every tap are planned jointly below.
+      let { payment, xValue, castChoices } = planPayment(escalating ? { chosenModes: [0] } : {});
       if (payment?.ok) {
         if (groupedSpellTargets(card)) {
           const targetGroups=chooseGroupedTargets(gameState,card,'ai');
@@ -578,7 +591,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // 3C — `aimSeats` answers in SEAT IDS: every live opponent's board
           // where `aimFieldKeys` said "the player's", so a pod's removal reaches
           // all three tables and `canTarget` is asked about the real seat.
-          const aimAt = (spec, i) => (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
+          const aimAt = (spec, i) => spec.zone === 'players' && modal.modes[i].effects.some(e => e.kind === 'playerCreatureCounters')
+            ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.instanceId === 'ai').map(c => ({card:c,side:'ai'}))[0]
+            : (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
               .filter(c => !opponentImpulseChoice(modal.modes[i]) || (gameState[zoneKey(c.instanceId,'Library')] || []).length)
               .map(c => ({card:c,side:c.owner}))[0]
@@ -632,7 +647,30 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // continuation is useful when the selected library has a card.
           const decisionChoices = viable.filter(v => opponentImpulseChoice(modal.modes[v.index]) &&
             (gameState[zoneKey(v.targetId,'Library')] || []).length > 0);
-          const picked = [...allowed, ...decisionChoices].sort((a,b)=>a.index-b.index).slice(0, max);
+          let picked = [...allowed, ...decisionChoices].sort((a,b)=>a.index-b.index).slice(0, max);
+          if (escalating) {
+            const useful = picked;
+            picked = [];
+            const manaTaps = new Set(payment.tapPlan.filter(t => !t.preFloated).map(t => t.instanceId));
+            modes: for (let count = useful.length; count >= Math.max(1, min); count--) {
+              for (const subset of combinations(useful, count)) {
+                const chosenModes = subset.map(p => p.index);
+                const taps = castTapSelection(card, castState, 'ai', null, null, { chosenModes });
+                if (!taps.ok) continue;
+                const ranked = [...taps.candidates].sort((a,b) =>
+                  Number(manaTaps.has(a.instanceId)) - Number(manaTaps.has(b.instanceId)) ||
+                  Number(!a.summoningSickness) - Number(!b.summoningSickness) ||
+                  effectiveStats(castState,a).power - effectiveStats(castState,b).power);
+                for (const creatures of combinations(ranked, taps.count)) {
+                  const planned = planPayment({ chosenModes, tapIds: creatures.map(c => c.instanceId) });
+                  if (!planned.payment?.ok) continue;
+                  ({ xValue, castChoices } = planned);
+                  picked = subset;
+                  break modes;
+                }
+              }
+            }
+          }
           const chosenModes = picked.map(p => p.index);
           const targetCardIds = picked.flatMap(p => p.targetIds || (p.targetId ? [p.targetId] : []));
           if (chosenModes.length < Math.max(1, min)) {

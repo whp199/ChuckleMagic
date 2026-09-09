@@ -93,7 +93,8 @@ import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
-import { emitEvent, EVENT_CATALOG } from './events';
+import { emitEvent, EVENT_CATALOG, orderSimultaneousTriggers } from './events';
+import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
 // 0.7.19 — EVERY roll site in this file goes through performRoll, the table
 // path included: that is where the dice replacements live (Barbarian Class
@@ -5064,11 +5065,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         const popped = popStack(state);
         const dropLogs = droppedTexts.map(t =>
           `[Fizzle] "${card.name}" mode “${t}” loses its target and is skipped.`);
+        // Death triggers caused by an earlier mode wait until the entire
+        // spell finishes. Their newly created creatures cannot receive the
+        // final counter mode as though the trigger had already resolved.
+        const orderedCounters=modal.modes.some(mode=>mode.effects.some(e=>e.kind==='playerCreatureCounters'));
         const next = applyMutations(
           { ...popped, logHistory: [...popped.logHistory, ...dropLogs] },
           mutations, controller, { ...ctx, resolvingCard: card,
+            ...(orderedCounters?{forceStackTriggers:true,deferTriggerAnnouncement:true}:{}),
             simultaneousDamage: live.some(i => modal.modes[i].effects.some(e => e.kind === 'massDamage')) });
-        return { handled: true, state: next };
+        return { handled: true, state: orderedCounters?
+          orderNewControllerTriggers(orderSimultaneousTriggers(next,popped.stack),popped.stack):next };
       }
       const { min, max } = modalChoiceRange(modal, state, controller);
       if (max > 0) {

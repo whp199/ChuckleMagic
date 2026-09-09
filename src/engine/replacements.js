@@ -226,9 +226,9 @@ const sideOfCard = (state, cardId) => seatOfPermanent(state, cardId);
 
 const cardById = (state, cardId) => findPermanent(state, cardId)?.card || null;
 
-const matchesFilter = (card, filter) => {
+const matchesFilter = (card, filter, statics = null) => {
   if (!filter || filter === 'permanent') return true;
-  return String(card?.typeLine || '').toLowerCase().includes(filter);
+  return effectiveTypeLine(card,statics).toLowerCase().includes(filter);
 };
 
 const sameCounterType = (want, actual) => {
@@ -259,12 +259,13 @@ export const replaceCounterAmount = (state, affected, targetCard, counterType, b
   if (!(before > 0) || !affected) return { amount: before, notes: [] };
   const all = replacements || collectReplacements(state);
   if (all.length === 0) return { amount: before, notes: [] };
+  const statics=computeStatics(state);
 
   const applicable = all.filter(r => {
     if (r.side !== affected) return false;                 // "you control"
     if (r.event !== 'counter') return false;
     if (!sameCounterType(r.counterType, counterType)) return false;
-    return matchesFilter(targetCard, r.filter);
+    return matchesFilter(targetCard, r.filter,statics);
   });
   if (applicable.length === 0) return { amount: before, notes: [] };
 

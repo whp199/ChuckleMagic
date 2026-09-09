@@ -725,7 +725,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
 
   const cardSources = sourcesInput.flatMap(card => {
     const preFloat = preFloatByCard.get(card.instanceId);
-    if (preFloat && (card.activationLocked || namedActivationLockError(card, ctx.staticsMap))) {
+    const reservedTap=(ctx.reservedTapIds||[]).includes(card.instanceId);
+    if (preFloat && (reservedTap || card.activationLocked || namedActivationLockError(card, ctx.staticsMap))) {
       // A prohibition stops new activations, not mana already in the pool.
       // Preserve this paid bundle exactly: it cannot be recolored, multiplied,
       // or charged another activation cost after its source becomes locked.
@@ -741,6 +742,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       }));
       return [{kind:'card',card,preFloatedOnly:true,options}];
     }
+    if(reservedTap)return [];
     if (!isUsableManaSource(card, { ...ctx, allowTapped: true })) return [];
     return [{
       kind: 'card', card,

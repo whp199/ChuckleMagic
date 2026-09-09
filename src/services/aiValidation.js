@@ -861,6 +861,10 @@ export const validateEnactorMutations = (state, mutations) => {
       // never told about. Each is bounded the way its neighbours are: a real
       // target, a sane count, a whitelisted side.
       //
+      // ADD_COUNTER_TO_PLAYER_CREATURES is emitted only by the compiled
+      // player-target counter effect after modal target validation. Keeping
+      // that staged operation internal preserves the order of earlier modes;
+      // the enactor can already use validated ADD_COUNTER for individual cards.
       // DELIBERATELY still withheld, with reasons, so the next reader does
       // not "finish the list". CORRECTED by the 0.7.7 review, which enumerated
       // appliers-minus-validator and found this list two short of the truth —

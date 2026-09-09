@@ -2056,6 +2056,23 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           exileResolvingSpell = true;
           break;
 
+        case 'ADD_COUNTER_TO_PLAYER_CREATURES': {
+          // The affected set is read when this instruction executes. Earlier
+          // modes may have removed an animation effect or returned a creature.
+          // Those changes must precede the third mode of Collective Effort.
+          if(!liveSeats(updated).includes(mut.controller))break;
+          const statics=computeStatics(updated);
+          const recipients=(updated[zoneKey(mut.controller,'Battlefield')]||[])
+            .filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics)));
+          const placements=recipients.map(c=>({type:'ADD_COUNTER',cardId:c.instanceId,
+            counterType:mut.counterType,amount:mut.amount}));
+          // The nested batch collects replacements from the current board and
+          // keeps state actions deferred until the whole spell finishes.
+          const placed=applyMutations({...updated,logHistory:logs.splice(0)},placements,controller,
+            {...ctx,resolvingCard:null,deferStateBasedActions:true});
+          logs.push(...placed.logHistory);updated={...placed,logHistory:[]};
+          break;
+        }
         case 'ADD_COUNTER': {
           const { cardId, counterType, amount } = mut;
           if (!cardId) break;

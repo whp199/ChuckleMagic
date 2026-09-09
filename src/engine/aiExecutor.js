@@ -352,6 +352,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             // with the last of it.
             life: updated.aiLife - castPayment.lifeCost,
             reservedSacrificeIds: castPayment.sacrificeIds,
+            reservedTapIds: castPayment.tapIds,
             // 0.8.4 S18 — and never while the AI's life total can't change.
             lifeLocked: isLifeLocked(updated, 'ai'),
             commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
@@ -422,7 +423,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             break;
           }
           const finalCosts = validateAdditionalCastPayment(card, updated, 'ai', {
-            ...action, discardIds: castPayment.discardIds, sacrificeIds: castPayment.sacrificeIds
+            ...action, discardIds: castPayment.discardIds, sacrificeIds: castPayment.sacrificeIds, tapIds: castPayment.tapIds
           }, { payment, checkTarget: true });
           if (!finalCosts.ok) {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
@@ -479,6 +480,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // printed additional costs entirely. An alternative cost waives
         // the MANA, never the rest of the card.
         if (addlCosts.length > 0) {
+          pendingDiscards.push(...castPayment.tapIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true})));
           if (castPayment.lifeCost > 0) {
             pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -castPayment.lifeCost });
             logs.push(`[Cost] AI pays ${castPayment.lifeCost} life as an additional cost.`);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Check } from 'lucide-react';
 import CardWidget from './CardWidget';
 
@@ -18,6 +18,12 @@ const VERB = {
 // atom that needs a choice; Tabletop walks the list in order.
 export default function CostChoiceModal({ need, candidates = [], sourceName, onConfirm, onCancel, powerOf: powerOfProp = null }) {
   const [picked, setPicked] = useState([]);
+  const dialog = useRef(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    (dialog.current?.querySelector('[role="button"]') || dialog.current?.querySelector('button:not(:disabled)'))?.focus();
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, []);
   if (!need) return null;
 
   // 0.7.0 P7 — THRESHOLD mode. Crew is the first cost whose requirement is
@@ -70,7 +76,15 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
         : picked.length === required;
 
   return (
-    <div style={{
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label={`${sourceName} — ${verb}`} onKeyDown={event => {
+      event.stopPropagation();
+      if (event.key === 'Escape' && onCancel) { event.preventDefault(); onCancel(); }
+      if (event.key !== 'Tab') return;
+      const controls = [...dialog.current.querySelectorAll('[role="button"],button:not(:disabled)')];
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }} style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.94)', backdropFilter: 'blur(14px)',
       display: 'flex', flexDirection: 'column', zIndex: 2400,
@@ -123,6 +137,8 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
         </div>
       </div>
 
+      {need.description && <p style={{ color: '#cbd5e1', lineHeight: 1.5, margin: '0 0 16px' }}>{need.description}</p>}
+
       <div style={{
         flex: 1, overflowY: 'auto', display: 'flex', flexWrap: 'wrap', gap: '16px',
         alignContent: 'flex-start'
@@ -136,7 +152,11 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
           return (
             <div
               key={card.instanceId}
+              role="button" tabIndex={0} aria-pressed={isPicked} aria-label={card.name}
               onClick={() => toggle(card.instanceId)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(card.instanceId); }
+              }}
               id={`cost-pick-${card.instanceId}`}
               style={{
                 width: '150px', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer',

@@ -62,7 +62,7 @@ import CostChoiceModal from './CostChoiceModal';
 import AdditionalCastCostModal from './AdditionalCastCostModal';
 import CardNameChoiceModal from './CardNameChoiceModal';
 import { namedActivationLockError } from '../engine/namedActivations';
-import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec } from '../engine/abilities';
+import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec, castTapSelection, escalateTapCost } from '../engine/abilities';
 import { pushPaidSpellToStack } from '../engine/castPayment';
 import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
@@ -4568,7 +4568,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!choice) return;
     const picked = selectedInstanceIds || [];
     executeCastSpell(choice.card, choice.isKicked, choice.explicitTargetId,
-      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : { discardIds: picked }) });
+      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : choice.mode === 'tap' ? { tapIds: picked } : { discardIds: picked }) });
   };
 
   const handleChooseAdditionalCost = (optionIndex) => {
@@ -5483,7 +5483,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
 
       const additionalPayment = validateAdditionalCastPayment(card, prev, 'player',
-        { ...addlChoice, targetCardId: stackItem.targetCardId }, { payment, checkTarget: true });
+        { ...addlChoice, chosenModes, targetCardId: stackItem.targetCardId }, { payment, checkTarget: true });
       if (!additionalPayment.ok) return { ...prev, logHistory: [...prev.logHistory,
         `[Rules] ${card.name}: ${additionalPayment.reason}`] };
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
@@ -5612,7 +5612,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // reads bug reports out of. Found by driving the 0.4.3 Z1 scenario.
         // 3A — over every seat's field (a pod's target may sit on ai2's).
         const nameOf = (id) =>
-          findPermanent(prev, id)?.card?.name
+          (liveSeats(prev).includes(id) ? seatShortIn(prev, id) : null)
+          || findPermanent(prev, id)?.card?.name
           || currentStack.find(s => s.instanceId === id || s.card?.instanceId === id)?.card?.name
           || 'Unknown';
         // A modal cast names EVERY target — the singular line hid the fact
@@ -5628,6 +5629,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // to their OWNER's graveyard via the normal applier, which means a
       // discarded creature still fires anything watching the graveyard.
       if (additionalPayment.costs.length > 0) {
+        sacrificeMutations.push(...(additionalPayment.tapIds || []).map(cardId => ({ type: 'TAP_UNTAP_CARD', cardId, tapped: true })));
         additionalPayment.costs.forEach(atom => {
           if (atom.kind === 'life') {
             // A variable amount ("pay X life") arrives as the STRING "X" and
@@ -5903,9 +5905,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         choiceIndex: unresolvedGroup.choiceIndex, options: unresolvedGroup.options });
       return;
     }
-    const addlCosts = additionalCastCosts(card, castState, 'player', addlChoice?.additionalCostChoices);
+    const addlCosts = additionalCastCosts(card, castState, 'player', addlChoice?.additionalCostChoices, { chosenModes: card.chosenModes });
     if (addlCosts.length > 0) {
       const live = gameStateRef.current || gameState;
+      const tap = castTapSelection(card, live, 'player', addlChoice?.tapIds ?? null,
+        addlChoice?.additionalCostChoices, { chosenModes: card.chosenModes });
+      if (tap.count > 0 && !addlChoice?.tapIds) {
+        if (!tap.ok) { notifyRule(`${card.name}: tap ${tap.count} untapped creature(s) you control to pay Escalate.`); return; }
+        setCastCostChoice({ mode: 'tap', card, isKicked, explicitTargetId, addlChoice,
+          need: { atom: { kind: 'tapOther' }, count: tap.count,
+            prompt: `Tap ${tap.count} creature${tap.count === 1 ? '' : 's'} for Escalate`,
+            description: 'Tap one untapped creature you control for each mode beyond the first. Creatures that entered this turn can pay this cost.' },
+          candidates: tap.candidates });
+        return;
+      }
       const exile = castExileSelection(card, live, 'player', null, addlChoice?.additionalCostChoices);
       if (!addlChoice?.exileIds && exile.count > 0 && (!exile.optional || castExileCandidates(card,live,'player').length>0)) {
         if (!exile.ok) {
@@ -5967,7 +5980,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
 
-      const checked = validateAdditionalCastPayment(card, live, 'player', addlChoice || {});
+      const checked = validateAdditionalCastPayment(card, live, 'player', { ...addlChoice, chosenModes: card.chosenModes });
       if (!checked.ok) { notifyRule(`${card.name}: ${checked.reason}`); return; }
     }
 
@@ -6085,9 +6098,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     battlefield: state?.playerBattlefield || [],
     opponentBattlefield: state?.aiBattlefield || [],
     // 0.8.2 S14 — Phyrexian mana may be paid with life, never the last of it.
-    life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices)
+    life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices, { chosenModes: spell.chosenModes })
       .filter(atom => atom.kind === 'life').reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(additionalChoice?.xLife) || 0), 0) : 0),
     reservedSacrificeIds: additionalChoice?.sacrificeIds || [],
+    reservedTapIds: additionalChoice?.tapIds || [],
     // 0.8.4 S18 — and never while the life total can't change.
     lifeLocked: isLifeLocked(state, 'player'),
     commanderIdentity: state?.playerCommandZone?.commander?.colorIdentity,
@@ -9512,7 +9526,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const live = gameStateRef.current || gameState;
         const attempt = solveManaPayment(req.cost, live.playerManaPool,
           live.playerBattlefield || [], req.cost.x > 0 ? x : 0,
-          playerSolveCtx(live, req.ability?null:req.card,req.ability?req.card:null));
+          playerSolveCtx(live, req.ability?null:req.card,req.ability?req.card:null,req.addlChoice));
         if (!attempt.ok) throw new Error(`Cannot pay ${req.card?.name} with X=${x}.`);
         handleManaPaymentConfirm(attempt, x);
       },
@@ -11377,6 +11391,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           min={castModalChoice.min}
           max={castModalChoice.max}
           onComplete={handleCompleteCastModal}
+          onCancel={() => setCastModalChoice(null)}
+          confirmLabel="Continue"
+          choiceNote={escalateTapCost(castModalChoice.card) ? 'Escalate: Tap one untapped creature you control for each mode beyond the first.' : null}
         />
       )}
 
@@ -11863,7 +11880,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <AdditionalCastCostModal sourceName={castCostChoice.card.name} options={castCostChoice.options}
           onChoose={handleChooseAdditionalCost} onCancel={() => setCastCostChoice(null)} />
       )}
-      {castCostChoice && castCostChoice.mode === 'sacrifice' && (
+      {castCostChoice && ['sacrifice', 'tap'].includes(castCostChoice.mode) && (
         <CostChoiceModal
           need={castCostChoice.need}
           candidates={castCostChoice.candidates}

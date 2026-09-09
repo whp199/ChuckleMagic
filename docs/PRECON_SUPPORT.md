@@ -13,16 +13,36 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **6,994 tests plus one expected failure
-across 410 files**, adding 292 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,104 tests plus one expected failure
+across 413 files**, adding 402 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 25 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 243. Five existing Sewer Nemesis and four Redemptor Dreadnought
-browser checks also pass again. The final
-four-seat Practice pod passes in 81 seconds with zero stalls and zero validator
+All 39 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 257. The current slice also re-passes fourteen Dusk Mangler and
+five Klauth's Will browser checks. The final
+four-seat Practice pod passes in 103 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
+- Collective Effort now announces unique modes and their targets before paying
+  one additional creature tap for each mode beyond the first. The cost accepts
+  summoning-sick creatures, reserves them against mana activation, and rejects
+  stale, duplicate, tapped, phased-out, or opposing selections before payment.
+  Free casts still pay Escalate; spell copies retain modes without paying again.
+  Practice chooses useful affordable mode combinations and jointly plans creature
+  taps with mana. Paid-AI prompts describe those costs and player targets.
+  The final mode puts counters on the targeted player's current creatures after
+  the earlier destruction modes. Counter replacements read current creature types.
+  State actions wait until the whole spell finishes, and death triggers stack so
+  their later tokens cannot receive premature counters. Tests cover changed targets,
+  partial fizzles, protection, copies, JSON, all seats, and disappearing type effects.
+  General exile-until-source-leaves behavior remains an engine prerequisite; its
+  specific interaction with this spell is not claimed as implemented.
+  The implementation follows the [official Escalate rules and rulings](https://magic.wizards.com/en/news/feature/eldritch-moon-release-notes-2016-07-08).
+  Fifty mode/resolution tests, 42 casting/payment tests, and 18 Practice/prompt
+  tests cover this slice. Fourteen human browser scenarios cover every mode subset,
+  player targets, free casting, mana conflicts and cancellation. Mode and cost
+  pickers now support keyboard selection, focus containment and Escape cancellation;
+  cast-time mode selection says Continue and offers Cancel cast.
 - Phyrexian Revoker now asks for a verified nonland card name before it enters.
   The human picker accepts cards outside the game, rejects land names, and uses
   printed face metadata for split and double-faced card names. Choices survive
@@ -817,9 +837,9 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 20 cards with classified gaps: Planar Portal
+The current working-tree audit reports 19 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 145/154, and Forces of the Imperium 148/159. Dusk Mangler and Phyrexian Revoker are
+Mind Flayarrrs 145/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker and Collective Effort are
 removed from the classified gap list. Its parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -834,18 +854,18 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 20 remaining cards are:
+The 19 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Dead Man's Chest; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
 | Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Aboleth Spawn; Grell Philosopher; Spellskite; Psionic Ritual; Haunted One |
-| Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Collective Effort; Hour of Reckoning; Launch the Fleet |
+| Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 
-The next slice is Collective Effort's paid mode choices, followed by linked
-exile/casting permissions. Both extend shared infrastructure. The detailed
+The next slice is Dead Man's Chest: controller-aware Aura legality and
+durable exile/casting permissions. The detailed
 behavior gaps and Lorehold review list remain in
 [NEXT_SESSION.md](NEXT_SESSION.md).
 

@@ -23,8 +23,12 @@ export const playerBoardPumpSpec = ability => ability?.effects?.length === 1 &&
   ability.effects[0].kind === 'massPump' && ability.effects[0].targetPlayer
   ? {zone:'players',hint:'player',legal:()=>false} : null;
 
+export const playerCreatureCounterSpec = ability => ability?.effects?.length === 1 &&
+  ability.effects[0].kind === 'playerCreatureCounters'
+  ? {zone:'players',hint:'player',legal:()=>false} : null;
+
 const modalTargetSpec = (ability, sourceCard) => {
-  const player=playerBoardPumpSpec(ability);if(player)return player;
+  const player=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(player)return player;
   const spec = triggerTargetSpec(ability);
   return spec ? {...spec,zone:'battlefield',sourceCard} : null;
 };
@@ -92,7 +96,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   playerTokenTarget(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
-  graveyardTargetSpec(ability) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
+  graveyardTargetSpec(ability) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
 
 // Mode choices belong to trigger announcement, before any player responds.
 // They use the same pending announcement channel without recording a target.

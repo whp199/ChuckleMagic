@@ -1,6 +1,6 @@
 # Next session — Commander support remains in progress
 
-**Working tree after 0.11.4 — Commander costs and named abilities (2026-09-08).**
+**Working tree after 0.11.4 — Commander modes, costs and named abilities (2026-09-09).**
 This work is not released; the application version remains 0.11.4. The user
 has resumed implementation toward an Arena-quality experience with arbitrary
 Commander decks. Full printed behavior for the five included official precons
@@ -10,6 +10,27 @@ milestones. Standing authorization also permits Scryfall API lookups whenever
 needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
+
+Collective Effort now announces unique modes and their targets before paying
+one additional creature tap for each mode beyond the first. The cost accepts
+summoning-sick creatures, reserves them against mana activation, and rejects
+stale, duplicate, tapped, phased-out, or opposing selections before payment.
+Free casts still pay Escalate; spell copies retain modes without paying again.
+Practice chooses useful affordable mode combinations and jointly plans creature
+taps with mana. Paid-AI prompts describe those costs and player targets.
+The final mode puts counters on the targeted player's current creatures after
+the earlier destruction modes. Counter replacements read current creature types.
+State actions wait until the whole spell finishes, and death triggers stack so
+their later tokens cannot receive premature counters. Tests cover changed targets,
+partial fizzles, protection, copies, JSON, all seats, and disappearing type effects.
+General exile-until-source-leaves behavior remains an engine prerequisite; its
+specific interaction with this spell is not claimed as implemented.
+The implementation follows the [official Escalate rules and rulings](https://magic.wizards.com/en/news/feature/eldritch-moon-release-notes-2016-07-08).
+Fifty mode/resolution tests, 42 casting/payment tests, and 18 Practice/prompt
+tests cover this slice. Fourteen human browser scenarios cover every mode subset,
+player targets, free casting, mana conflicts and cancellation. Mode and cost
+pickers now support keyboard selection, focus containment and Escape cancellation;
+cast-time mode selection says Continue and offers Cancel cast.
 
 Phyrexian Revoker now asks for a verified nonland card name before it enters.
 The human picker accepts cards outside the game, rejects land names, and uses
@@ -59,11 +80,11 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 6,994 tests plus one expected
-failure across 410 files, adding 292 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,104 tests plus one expected
+failure across 413 files, adding 402 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 243. The final four-seat Practice pod passes in 81 seconds
+cumulative total to 257. The final four-seat Practice pod passes in 103 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
 The first game exposed two blocked casts caused by treating a just-played land
@@ -85,13 +106,13 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **20 cards with classified gaps**; Dusk
-Mangler and Phyrexian Revoker are no longer on that list. Mind Flayarrrs has 145/154 effect rows, with
+The current five-precon audit reports **19 cards with classified gaps**; Dusk
+Mangler, Phyrexian Revoker and Collective Effort are no longer on that list. Mind Flayarrrs has 145/154 effect rows, with
 its additional cost correctly excluded from the effect-row denominator. The
-seven presets measure **520/553 cards and 946/1005 ability rows**; the public top
+seven presets measure **521/553 cards and 947/1004 ability rows**; the public top
 1000 measures **775/1000 cards and 1377/1779 ability rows**. Baseline comparisons
-show no per-card or per-ability regressions; the differences are Dusk and Revoker support
-and the additional-cost row exclusions for Dusk Mangler and Bitter Triumph.
+show no per-card or per-ability regressions; the differences are Dusk, Revoker and Collective Effort support
+and the additional-cost row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort.
 The complete 310-card corpus comparison remains **276/310 cards and 481/576
 ability rows** in both the 0.11.4 baseline and current tree, with no per-card or
 per-ability differences. The two missing records were fetched and cached before
@@ -236,7 +257,7 @@ with development hooks absent. Windows runtime behavior was not tested.
 At the 0.11.4 release, the classifier reported **22 cards with gaps**. Mind Flayarrrs had
 142/155 classified rows, and Draconic Rage has 152/156. Planar Portal has
 132/141 classified rows. Forces of the Imperium
-has 148/159 classified rows; Redemptor's casting cost is now excluded from
+has 149/158 classified rows; Redemptor's casting cost is now excluded from
 effect rows and tested as a cost. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
 The next implementation work includes linked exile/casting permissions,
@@ -264,9 +285,9 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    branch with cherry-picked commits; preserve its ancestry and compare trees
    before pushing explicit refs. Do not merge unrelated historical ancestry.
 2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. A useful
-   next complete slice is Collective Effort's escalate payment and modal effects,
-   followed by linked exile permissions. Revoker's named-activation restriction
-   and eleven human scenarios are now verified. Add behavior tests and real
+   next complete slice is Dead Man's Chest: controller-aware Aura legality,
+   last-known enchanted-creature power, and durable exile/casting permissions.
+   Collective Effort's modes/costs and fourteen human scenarios are verified. Add behavior tests and real
    human-control browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
@@ -286,7 +307,7 @@ Remaining classified cards, grouped by deck:
 | Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Dead Man's Chest: death-trigger exile permission; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
 | Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Spellskite: Phyrexian payment and target changes; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
-| Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Collective Effort: escalate and modes; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
+| Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 
 Lorehold's legacy review should cover Laelia's one-or-more exile trigger,
