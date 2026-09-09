@@ -46,7 +46,8 @@ import {
   canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment
 } from '../services/rules';
 import { applyTapPlanSacrifices } from './mutations';
-import { emitEvent } from './events';
+import { emitEvent,stackPendingTappedTriggers } from './events';
+import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { isPlaneswalker } from './planeswalkers';
 import { turnOrdinal } from './phases';
 import { chooseOpponent } from './threat';
@@ -462,7 +463,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       // sacrifice, or the tax is free every combat.
       working = applyTapPlanSacrifices(
         { ...working, [fieldKey]: field, [poolKey]: pool, logHistory: [] },
-        payment.tapPlan, side, { tokensData });
+        payment.tapPlan, side, { tokensData, deferTappedTriggers:true });
       logs.push(...(working.logHistory || []));
       field = working[fieldKey];
       pool = working[poolKey];
@@ -471,6 +472,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     // Vigilance through statics: the creature an Equipment just granted it
     // to stays untapped too.
     const vigilance = hasKeywordWithStatics(card, 'vigilance', statics);
+    const beforeAttackTap={...working,[fieldKey]:field};
     field = field.map(c => c.instanceId === cardId
       ? {
         ...c,
@@ -485,6 +487,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         proposedDefender: undefined
       }
       : c);
+    working=queueTappedTriggers(working,collectTappedTriggers(beforeAttackTap,{...beforeAttackTap,[fieldKey]:field}));
     declared.push({ card: field.find(c => c.instanceId === cardId), walker, defender });
   });
 
@@ -517,6 +520,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
 
   // CR 508.2 — the triggers, after the whole declaration and in its order.
   const fired = [];
+  const triggerCtx={tokensData,...(next.pendingTappedTriggers?.length?{deferTriggerAnnouncement:true,forceStackTriggers:true}:{})};
   declared.forEach(({ card, defender }, i) => {
     const attacker = (next[fieldKey] || []).find(c => c.instanceId === card.instanceId);
     if (!attacker) return;
@@ -527,14 +531,14 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         payload: { wasGoaded: goadersOf(next, attacker, statics).length > 0 },
         batchIndex: i, batchSize: declared.length
       },
-      { tokensData });
+      triggerCtx);
     next = res.state;
     fired.push(...res.fired);
   });
 
   for (const defender of new Set(declared.filter(d => !d.walker).map(d => d.defender))) {
-    const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender } }, { tokensData });
+    const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender } }, triggerCtx);
     next = res.state; fired.push(...res.fired);
   }
-  return { state: next, declared: declared.map(d => d.card), refused, fired };
+  return { state: stackPendingTappedTriggers(next,{},state.stack), declared: declared.map(d => d.card), refused, fired };
 };

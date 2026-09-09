@@ -19,6 +19,7 @@ import { isLifeLocked } from './playerProtection';
 import { zoneKey, asSeat, labelFor } from './seats';
 import { normalizeStep, labelOf,turnOrdinal } from './phases';
 import { activationRestrictionError } from './namedActivations';
+import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -571,6 +572,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
   };
 
   (ability.costs || []).forEach(atom => {
+    const beforeTap=['tap','crew','tapOther'].includes(atom.kind)?{...next}:null;
     switch (atom.kind) {
       case 'tap':
         next[fKey] = (next[fKey] || []).map(c =>
@@ -720,6 +722,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       default:
         break; // mana is spent by the caller; crew/energy are R3+
     }
+    if(beforeTap)next=queueTappedTriggers(next,collectTappedTriggers(beforeTap,next));
   });
 
   if(ability.activationLimit)next[fKey]=(next[fKey]||[]).map(c=>c.instanceId===source.instanceId?{

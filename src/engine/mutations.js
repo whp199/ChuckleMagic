@@ -5,7 +5,8 @@ import { updateCityBlessing } from './ascend';
 import {validAttackingDefender} from './attackingTokens';
 import {collectUntapTriggers} from './untap';
 import {addControlEffect,withPostControlGrants} from './linkedControl';
-import {stackPendingUntapTriggers} from './events';
+import {stackPendingUntapTriggers,stackPendingTappedTriggers} from './events';
+import {collectTappedTriggers,tappedTriggerRecords,queueTappedTriggers,rememberTappedSource} from './tappedTriggers';
 import {rememberCopiedStackItem} from './stackCopies';
 import {classLevelOf,isClass,migrateClassLevels} from './classLevels';
 // Pure mutation engine: the ONE place game state changes in response to
@@ -1593,6 +1594,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         : { mutation: withSource, notes: [] };
       const mut = replaced.mutation;
       const beforeUntap=['TAP_UNTAP_CARD','GAIN_CONTROL'].includes(mut.type)?{...updated}:null;
+      const beforeTapped=['TAP_UNTAP_CARD','MOVE_CARD','DAMAGE_CREATURE','DESTROY_ALL'].includes(mut.type)?{...updated}:null;
       replaced.notes.forEach(n => logs.push(n));
 
       switch (mut.type) {
@@ -1983,6 +1985,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? phaseOutAllOf(withLogs, asSeat(mut.all, 'player'))
             : phaseOutPermanents(withLogs, mut.cardIds || (mut.cardId ? [mut.cardId] : []));
           updated = res.state;
+          const map=computeStatics(withLogs);
+          for(const source of allOf(withLogs,'Battlefield').filter(c=>!findPermanent(updated,c.instanceId))){
+            updated=rememberTappedSource(updated,{...source,lastKnownTypeLine:effectiveTypeLine(source,map),
+              lastKnownChangeling:hasKeywordWithStatics(source,'changeling',map)},{left:false});
+          }
           logs.push(...(updated.logHistory || []));
           updated = { ...updated, logHistory: [] };
           if (res.phased.length === 0) {
@@ -3914,7 +3921,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (!found) break;
           const key = zoneKey(found.seat, 'Battlefield');
           const shape = { color: mut.color, subtype: mut.subtype, power: mut.power, toughness: mut.toughness };
-          updated[key] = updated[key].map(c => (c.instanceId === mut.cardId ? applyVanillaCreature(c, shape) : c));
+          const timestamp=nextEffectTimestamp(updated);updated.entryOrdinal=timestamp;
+          updated[key] = updated[key].map(c => {
+            if(c.instanceId!==mut.cardId)return c;
+            const next=applyVanillaCreature(c,shape);
+            return {...next,vanillaOf:{...next.vanillaOf,abilityLossAt:timestamp}};
+          });
           logs.push(`"${found.card.name}" loses all abilities and becomes a ${mut.color} ${mut.subtype} creature with base power and toughness ${mut.power}/${mut.toughness}.`);
           break;
         }
@@ -3992,10 +4004,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (sourceId) taken.controlSourceId = sourceId;
           if(card.controlEffects||mut.whileSourcePresent){
             const source=findPermanent(updated,sourceId)?.card;
+            const timestamp=mut.lockAbilitiesAndCombat?nextEffectTimestamp(updated):null;
+            if(timestamp!==null)updated.entryOrdinal=timestamp;
             taken=addControlEffect(updated,card,found.seat,ownerOf(card,found.seat),{controller:taker,
               ...(duration==='endOfTurn'?{endOfTurn:true}:{}),
               ...(sourceId?{sourceId,sourceEnteredAt:mut.sourceEnteredAt??source?.enteredAt,requiresSourceControl:!mut.whileSourcePresent}:{}),
-              ...(mut.lockAbilitiesAndCombat?{lockAbilitiesAndCombat:true,id:generateInstanceId('control')}:{})});
+              ...(mut.lockAbilitiesAndCombat?{lockAbilitiesAndCombat:true,id:generateInstanceId('control'),timestamp}:{})});
             if(untap)taken.tapped=false;if(haste)taken.haste=true;
             if(haste)taken=withPostControlGrants(taken,['haste']);
             taken.summoningSickness=found.seat!==taker?(haste?false:true):card.summoningSickness;
@@ -4172,6 +4186,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
         }
       }
+      if(beforeTapped)updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTapped,updated));
       if(hasDeferredEntry(updated)&&(updated.pendingAsEntersChoice!==state.pendingAsEntersChoice||
         updated.pendingCardPick!==state.pendingCardPick)){
         entryRest=mutations.slice(mutIndex+1);halted=true;
@@ -4318,8 +4333,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     logHistory: logs
   }, damageHits, ctx);
   const ordered = damageHits.length || mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
-  const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered,ctx);
-  return ctx.simultaneousDamage?orderSimultaneousTriggers(settled,state.stack):settled;
+  const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered,{...ctx,deferTappedTriggers:true});
+  const tapped=stackPendingTappedTriggers(settled,ctx,state.stack);
+  return ctx.simultaneousDamage?orderSimultaneousTriggers(tapped,state.stack):tapped;
 };
 
 /**
@@ -4331,6 +4347,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
  * call this unconditionally after its tap-marking.
  */
 export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
+  state=queueTappedTriggers(state,tappedTriggerRecords(state,(tapPlan||[]).filter(t=>!t.preFloated).map(t=>t.instanceId)));
   const sacs = (tapPlan || []).filter(t => t.sacrifice);
   // 0.8.1 — and the PAIN riders (Talismans, pain lands): one damage per
   // tapped source whose chosen option carries it, through CHANGE_LIFE so the
@@ -4361,7 +4378,7 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   // 0.8.2 S14 — life paid for Phyrexian mana rides the payment, not the tap
   // plan; the caller hands it over on the context. Life PAID, not damage.
   const lifePaid = Number(ctx.lifePaid) || 0;
-  if (sacs.length === 0 && pains.length === 0 && riderMuts.length === 0 && lifePaid === 0) return state;
+  if (sacs.length === 0 && pains.length === 0 && riderMuts.length === 0 && lifePaid === 0) return stackPendingTappedTriggers(state,ctx);
   const logs = [...(state.logHistory || [])];
   if (lifePaid > 0) logs.push(`[Mana] ${labelFor(side)} pays ${lifePaid} life for Phyrexian mana.`);
   if (sacs.length > 0) logs.push(`[Mana] ${labelFor(side)} sacrifices ${sacs.map(t => `"${t.name}"`).join(', ')} for mana.`);

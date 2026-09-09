@@ -4,6 +4,7 @@ import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilitie
 import {resolveMillReanimate} from './millReanimate';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
 import {resolveUndying} from './undying';
+import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveExploit} from './exploit';
@@ -1686,6 +1687,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(opponentSequence)return resolveOpponentSequence(state,item,opponentSequence,ctx);
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
+  if(card.isTrigger&&card.grantedTap?.kind==='hauntedOne')return {handled:true,
+    state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
+      logHistory:[...state.logHistory,`[Trigger] "${card.name}" grants +2/+0 and undying until end of turn.`]},hauntedOneMutations(state,item),item.controller,ctx)};
   if (targetRedirectionShape(card.ability)) return resolveTargetRedirection(state,item,ctx);
   const lookChoose=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='lookChooseGraveyard')?.effects[0];
   if(lookChoose)return resolveLookChooseGraveyard(state,item,lookChoose,ctx);

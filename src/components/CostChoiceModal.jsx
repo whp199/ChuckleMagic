@@ -16,7 +16,7 @@ const VERB = {
 // Pick the cards that pay a cost atom (0.3.0 R2) — "Sacrifice a creature",
 // "Discard three cards", "Tap ten untapped Elves you control". One modal per
 // atom that needs a choice; Tabletop walks the list in order.
-export default function CostChoiceModal({ need, candidates = [], sourceName, onConfirm, onCancel, powerOf: powerOfProp = null }) {
+export default function CostChoiceModal({ need, candidates = [], sourceName, onConfirm, onCancel, powerOf: powerOfProp = null, showAbilityText = false }) {
   const [picked, setPicked] = useState([]);
   const dialog = useRef(null);
   useEffect(() => {
@@ -159,14 +159,18 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
               }}
               id={`cost-pick-${card.instanceId}`}
               style={{
-                width: '150px', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer',
+                width: showAbilityText ? '320px' : '150px', maxWidth: '100%', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer',
+                ...(showAbilityText ? {padding:'18px',backgroundColor:'#171321',boxSizing:'border-box'} : {}),
                 border: isPicked ? '2px solid #fb7185' : '1px solid rgba(255,255,255,0.08)',
                 boxShadow: isPicked ? '0 0 18px rgba(251,113,133,0.45)' : '0 4px 14px rgba(0,0,0,0.5)',
                 transform: isPicked ? 'translateY(-4px)' : 'none',
                 transition: 'transform 0.15s ease, box-shadow 0.15s ease'
               }}
             >
-              {card.isPlayerTarget ? <div style={{padding:'24px 8px',textAlign:'center',fontWeight:700}}>{card.name}</div> : <CardWidget card={card} canInteract={false} showActionsMenu={false} />}
+              {showAbilityText ? <>
+                <div style={{fontSize:'1rem',fontWeight:700,lineHeight:1.4,marginBottom:12}}>{card.name}</div>
+                <div style={{fontSize:'0.9rem',lineHeight:1.6,color:'#e2e8f0',whiteSpace:'pre-line'}}>{card.rulesText}</div>
+              </> : card.isPlayerTarget ? <div style={{padding:'24px 8px',textAlign:'center',fontWeight:700}}>{card.name}</div> : <CardWidget card={card} canInteract={false} showActionsMenu={false} />}
               {card.targetZoneLabel && <div style={{padding:'6px',fontSize:'0.75rem',textAlign:'center'}}>{card.targetZoneLabel}</div>}
             </div>
           );

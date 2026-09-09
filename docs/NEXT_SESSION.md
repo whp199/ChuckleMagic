@@ -11,6 +11,20 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Haunted One now grants its commander tap ability through attacks, activations,
+manual mana, automatic mana payment, crew, other tap costs and regeneration.
+The trigger waits until costs and state-based actions finish, offers a response
+window, and joins simultaneous triggers in APNAP order. Its resolution uses the
+commander's current creature types or its last known types after departure.
+Other creatures must still share a type when the ability resolves. Control
+changes, ability loss, phasing, copies, repeated grants and new object identities
+are covered. The bonus and undying expire at end of turn. Spending already
+floated mana does not tap its source again or change the amount when its power
+changes. Fifty-two new regressions and nine human browser scenarios cover
+these paths, including exact captures and ordinary Resume match. The trigger
+order picker shows full names and readable ability text. Only Haunted One
+changes in the 2,216-row comparison; the other card records are unchanged.
+
 Undying now creates a counterable death trigger from the departing creature's
 abilities and counters. It returns only the same graveyard object under its
 owner's control, with the +1/+1 counter included in entry replacements. Tokens,
@@ -20,8 +34,7 @@ zone before the trigger resolves. Returned permanents make fresh entry choices;
 exact captures and ordinary Resume match preserve the verified naming choice.
 Thirty-three new regressions and seven human browser scenarios cover these
 paths, including Undying Evil, Young Wolf, Doubling Season and Phyrexian Revoker.
-This completes the keyword foundation; Haunted One's tap-trigger delivery remains
-in progress. All 2,216 compared per-card coverage records remain unchanged.
+All 2,216 compared per-card coverage records remained unchanged at the undying checkpoint.
 
 Aboleth Spawn now observes each opposing entering creature's own triggered
 abilities and stacks its optional copy trigger above them in the second APNAP
@@ -38,9 +51,9 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: Haunted One's commander tap-trigger delivery, including attack, activation,
-mana payment, regeneration and other tap costs. Undying's shared return is now
-verified; the Background's grant and tap-trigger timing remain to implement. Full arbitrary-deck support remains the active goal.
+Next: choose a Background as a second commander, with separate command-zone
+casting and tax, combined deck color identity, recovery, captures and Resume
+match. Full arbitrary-deck support remains the active goal.
 
 Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
 cannot create the Dragons departure trigger, and inactive named modes or
@@ -248,15 +261,15 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,803 tests plus one expected
-failure across 431 files, adding 1,101 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,855 tests plus one expected
+failure across 432 files, adding 1,153 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 361. The final four-seat Practice pod passes in 76 seconds
+cumulative total to 370. The final four-seat Practice pod passes in 93 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 9 turns with 148 logged lines and observes both reply
-caps. Thirty existing browser cases also pass for graveyard returns, Revoker naming and exact captures.
+The chat audit covers 13 turns with 185 logged lines and observes both reply
+caps. Forty-six existing browser cases also pass for undying, graveyard returns, Revoker naming, Phyrexian payments and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -276,13 +289,13 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **16 cards with classified gaps**; Dusk
-Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite and Aboleth Spawn are no longer on that list. Mind Flayarrrs has 147/154 effect rows, with
+The current five-precon audit reports **15 cards with classified gaps**; Dusk
+Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One are no longer on that list. Mind Flayarrrs has 148/154 effect rows, with
 its additional cost correctly excluded from the effect-row denominator. The
-seven presets measure **524/553 cards and 950/1004 ability rows**; the public top
+seven presets measure **525/553 cards and 951/1004 ability rows**; the public top
 1000 measures **776/1000 cards and 1378/1779 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
-Revoker, Collective Effort, Dead Man's Chest, Spellskite and Aboleth Spawn support, plus additional-cost
+Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One support, plus additional-cost
 row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort.
 The complete 310-card corpus comparison remains **276/310 cards and 481/576
 ability rows** in both the 0.11.4 baseline and current tree, with no per-card or
@@ -487,7 +500,7 @@ Remaining classified cards, grouped by deck:
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
-| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
+| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Grell Philosopher: borrowed artifact abilities; Psionic Ritual: Horror-tap replicate and graveyard spell copies |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 

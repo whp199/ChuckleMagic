@@ -32,7 +32,8 @@ import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers } from './events';
+import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
@@ -447,6 +448,7 @@ const sbaPass = (state,ctx={}) => {
     updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state }).state;
   }
   updated = orderSimultaneousTriggers(updated, state.stack);
+  updated = queueTappedTriggers(updated,collectTappedTriggers(state,updated));
   return { state: updated, changed };
 };
 
@@ -532,5 +534,5 @@ export const runStateBasedActions = (state,ctx={}) => {
     if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
         !attachmentsChanged && !control.changed && !departed.changed) break;
   }
-  return observeTargetEvents(updated);
+  return observeTargetEvents(stackPendingTappedTriggers(updated,ctx,state.stack));
 };

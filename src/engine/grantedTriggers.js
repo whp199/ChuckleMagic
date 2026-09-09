@@ -1,5 +1,8 @@
 // Granted abilities belong to the affected battlefield object, not to the
 // spell that granted them. Damage snapshots capture them before casualties.
+export const hasHauntedOneGrant = text => String(text||'').split('\n').some(line =>
+ /^Commander creatures you own have ["“]Whenever this creature becomes tapped, it and other creatures you control that share a creature type with it each get \+2\/\+0 and gain undying until end of turn\.["”](?:\s*\([^)]*\))?$/i.test(line.trim()));
+
 export const abilityLossKey = card => `${card.instanceId}:${card.enteredAt ?? ''}`;
 export const activeDamageGrants = (card, statics) => {
   if (!card || card.phasedOut) return [];

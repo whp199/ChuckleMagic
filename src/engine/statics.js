@@ -12,7 +12,7 @@ import { effectiveTypeLine } from './replacements';
 import { creatureTypeNames } from './creatureTypeEffects';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
-import {abilityLossKey} from './grantedTriggers';
+import {abilityLossKey,hasHauntedOneGrant} from './grantedTriggers';
 import {effectTimestamp} from './effectTimestamps';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
@@ -2256,6 +2256,7 @@ export const attackTaxSources = (state, defendingSide) =>
  */
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
+  if(hasHauntedOneGrant(card.rulesText))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
   if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;

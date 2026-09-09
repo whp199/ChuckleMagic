@@ -36,7 +36,9 @@ import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
-import { emitEvent, emitActivatedAbility } from '../engine/events';
+import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from '../engine/events';
+import {orderNewControllerTriggers} from '../engine/triggerOrder';
+import {collectTappedTriggers,queueTappedTriggers} from '../engine/tappedTriggers';
 import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
@@ -5492,7 +5494,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     };
 
     setGameState(prev => {
-      const updated = { ...prev };
+      let updated = { ...prev };
       const logs = [...prev.logHistory];
       let sacrificeMutations = [];
 
@@ -5527,6 +5529,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       if (payment) {
         updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
+        updated=queueTappedTriggers(updated,collectTappedTriggers(prev,updated));
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         if (payment.tapPlan.length > 0) {
@@ -6578,7 +6581,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if ((payment.tapPlan || []).length > 0) {
           logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData, lifePaid: payment.lifePaid });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData, lifePaid: payment.lifePaid, deferTappedTriggers:true });
         logs.push(...updated.logHistory);
         updated.logHistory = prev.logHistory;
       }
@@ -6674,7 +6677,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if ((payment.tapPlan || []).length > 0) {
           logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}${cost?.x && xValue !== null ? ` (X=${xValue})` : ''}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData, lifePaid: payment.lifePaid });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, payment.tapPlan, 'player', { tokensData, lifePaid: payment.lifePaid, deferTappedTriggers:true });
         logs.push(...updated.logHistory);
         updated.logHistory = prev.logHistory;
       }
@@ -6750,9 +6753,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // These two — the non-mana path here and the AI path in aiExecutor — were
       // left behind, so the rule bound one of three call sites.
       if (paid.mutations.length > 0 || ability.kind==='loyalty') {
-        updated = applyMutations(updated, paid.mutations, 'player', { tokensData, deferStateBasedActions:true });
+        updated = applyMutations(updated, paid.mutations, 'player', { tokensData, deferStateBasedActions:true, deferTappedTriggers:true,
+          deferTriggerAnnouncement:!!updated.pendingTappedTriggers?.length });
       }
-      updated=applyMutations(emitActivatedAbility(updated,abilityStackItem),[],'player',{tokensData});
+      const tapping=!!updated.pendingTappedTriggers?.length;
+      updated=applyMutations(emitActivatedAbility(updated,abilityStackItem),[],'player',{tokensData,deferTriggerAnnouncement:tapping});
+      if(tapping)updated=orderNewControllerTriggers(orderSimultaneousTriggers(updated,prev.stack),prev.stack);
 
       // 0.7.19 — the CYCLE event. Emitted here, after the discard-self cost has
       // been applied through the one applier, so the cycled card is already in
@@ -7596,12 +7602,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         c.instanceId === cardId ? { ...c, tapped: isNowTapped, floatingFrom: newFloatingFrom || undefined } : c
       );
 
-      const next = {
+      let next = {
         ...prev,
         [fieldKey]: updatedField,
         [`${side}ManaPool`]: newManaPool,
         logHistory: [...prev.logHistory, `${side.toUpperCase()} ${isNowTapped ? 'taps' : 'untaps'} "${card.name}"${manaNote}`]
       };
+      next=queueTappedTriggers(next,collectTappedTriggers(prev,next));
       // 0.8.1 — a floated colour only a painful option produces (a Talisman's
       // {G}, Yavimaya Coast's {U}) costs the damage at the tap.
       const floated = newFloatingFrom && isNowTapped
@@ -7614,7 +7621,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             sourceCard: { name: card.name, typeLine: card.typeLine || '', instanceId: card.instanceId }, sourceSide: side }],
           side, { tokensData });
       }
-      return next;
+      return stackPendingTappedTriggers(next);
     });
   };
 

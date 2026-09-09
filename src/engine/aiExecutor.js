@@ -52,7 +52,9 @@ import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, preferredManaCo
 import {counterManaShape} from './counterMana';
 import {requestCounterMana,allocateMana} from './manaAllocation';
 import { replaceMutation } from './replacements';
-import { emitEvent, emitActivatedAbility } from './events';
+import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from './events';
+import {orderNewControllerTriggers} from './triggerOrder';
+import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
@@ -185,6 +187,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           return amounts.length > 0 ? Math.max(...amounts) : 1;
         };
         const added = action.addMana ? amountOf(action.addMana) : 0;
+        const beforeTap={...updated};
         updated.aiBattlefield = updated.aiBattlefield.map(c =>
           c.instanceId === cardId
             ? {
@@ -196,6 +199,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             }
             : c
         );
+        updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTap,updated));
 
         if (action.addMana) {
           updated.aiManaPool = {
@@ -216,6 +220,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
         } else {
           logs.push(`AI taps "${land.name}".`);
         }
+        updated=stackPendingTappedTriggers({...updated,logHistory:logs.splice(0,logs.length)});
+        logs.push(...updated.logHistory);updated.logHistory=[];
       }
       break;
     }
@@ -452,7 +458,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // the spell (CR 601.2h) — the exact ordering the player's
           // castWithPayment already keeps.
           // 0.8.1 — and the pain riders; the applier handles both.
-          pendingCostSacrifices = payment.tapPlan.filter(t => t.sacrifice || t.pain);
+          pendingCostSacrifices = payment.tapPlan;
         }
 
         if (fromZone === 'aiHand') {
@@ -810,7 +816,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (abilityPayment.tapPlan.length > 0) {
           logs.push(`[Mana] AI taps ${abilityPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(abilityCost)}${abilityCost.x ? ` (X=${abilityX})` : ''}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, abilityPayment.tapPlan, 'ai', { tokensData, lifePaid: abilityPayment.lifePaid });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, abilityPayment.tapPlan, 'ai', { tokensData, lifePaid: abilityPayment.lifePaid, deferTappedTriggers:true });
         logs.push(...updated.logHistory);
         updated.logHistory = state.logHistory;
       }
@@ -872,13 +878,16 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // permanent onto the battlefield a SECOND time. 0.4.2 Y1b fixed the
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana }] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana });
+          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana }] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
+            deferTriggerAnnouncement:!!updated.pendingTappedTriggers?.length });
         logs.push(...updated.logHistory);
         updated.logHistory = [];
       }
       if(!producedMana){
         const item=updated.stack.findLast(i=>i.card?.originalCard?.instanceId===source.instanceId&&i.card.ability?.id===ability.id&&!i.isCopy);
-        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData});
+        const tapping=!!updated.pendingTappedTriggers?.length;
+        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData,deferTriggerAnnouncement:tapping});
+        if(tapping)updated=orderNewControllerTriggers(orderSimultaneousTriggers(updated,state.stack),state.stack);
         logs.push(...updated.logHistory);updated.logHistory=[];
       }
       break;
@@ -923,7 +932,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (cyclePayment.tapPlan.length > 0) {
           logs.push(`[Mana] AI taps ${cyclePayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cycleCost)}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, cyclePayment.tapPlan, 'ai', { tokensData, lifePaid: cyclePayment.lifePaid });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, cyclePayment.tapPlan, 'ai', { tokensData, lifePaid: cyclePayment.lifePaid, deferTappedTriggers:true });
         logs.push(...updated.logHistory);
         updated.logHistory = state.logHistory;
       }

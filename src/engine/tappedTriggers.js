@@ -1,0 +1,69 @@
+import {allOf,findPermanent,isEliminated,seatsOf,zoneKey} from './seats';
+import {computeStatics,hasLostAllAbilities} from './statics';
+import {effectiveTypeLine,extraTriggerTimes} from './replacements';
+import {creatureTypeNames} from './creatureTypeEffects';
+import {effectTimestamp} from './effectTimestamps';
+import {hasHauntedOneGrant} from './grantedTriggers';
+
+export {hasHauntedOneGrant} from './grantedTriggers';
+
+const sameObject = (a,b) => a?.instanceId===b?.instanceId&&(a?.enteredAt??null)===(b?.enteredAt??null);
+
+// Record the ability when the tap happens. Costs can remove its source or
+// its Background before the ability is put on the stack (CR 603.3).
+export const tappedTriggerRecords = (state,ids) => {
+ const wanted=new Set(ids),statics=computeStatics(state);
+ return seatsOf(state).flatMap(controller => (state[zoneKey(controller,'Battlefield')]||[]).flatMap(subject => {
+  if(!wanted.has(subject.instanceId)||subject.phasedOut||!subject.isCommander||isEliminated(state,controller)||
+   !/\bcreature\b/i.test(effectiveTypeLine(subject,statics)))return [];
+  const loss=statics.get(subject.instanceId),owner=subject.owner||controller;
+  const lossAt=Math.max(loss?.abilityLossAt??-1,...(subject.controlEffects||[])
+   .filter(e=>e.lockAbilitiesAndCombat).map(e=>e.timestamp??Infinity));
+  const backgrounds=(state[zoneKey(owner,'Battlefield')]||[]).filter(c=>!c.phasedOut&&!hasLostAllAbilities(statics,c)&&hasHauntedOneGrant(c.rulesText)&&
+   (!loss?.losesAbilities||effectTimestamp(c)>(lossAt<0?Infinity:lossAt))&&
+   (!subject.vanillaOf||effectTimestamp(c)>(subject.vanillaOf.abilityLossAt??Infinity)));
+  const copies=1+extraTriggerTimes(state,subject,controller,{type:'tapped',controller,subject});
+  return backgrounds.flatMap(background=>Array.from({length:copies},()=>({controller,subject:{...subject},
+   grantedTap:{kind:'hauntedOne',sourceId:subject.instanceId,sourceEnteredAt:subject.enteredAt??null,
+    sourceName:background.name,creatureTypes:creatureTypeNames(subject,statics)}})));
+ }));
+};
+
+export const collectTappedTriggers = (before,after) => {
+ const ids=allOf(before,'Battlefield').filter(c=>!c.tapped&&!c.phasedOut).filter(c=>{
+  const next=findPermanent(after,c.instanceId)?.card;
+  return next?.tapped&&!next.phasedOut&&sameObject(c,next);
+ }).map(c=>c.instanceId);
+ return ids.length?tappedTriggerRecords(after,ids):[];
+};
+
+export const queueTappedTriggers = (state,records) => records.length?
+ {...state,pendingTappedTriggers:[...(state.pendingTappedTriggers||[]),...records]}:state;
+
+// Source information is read on resolution. If it leaves first, retain its
+// actual departure types, including changes made after the tap (CR 608.2h).
+export const rememberTappedSource = (state,card,{left=true}={}) => {
+ const remember=record=>record?.kind==='hauntedOne'&&record.sourceId===card.instanceId&&
+  record.sourceEnteredAt===(card.enteredAt??null)?{...record,creatureTypes:creatureTypeNames(card),sourceLeft:left}:record;
+ const update=item=>{
+  const grantedTap=remember(item.card?.grantedTap);
+  const original=item.card?.copyInstruction?.original;
+  const rememberedOriginal=original?update(original):null;
+  if(grantedTap===item.card?.grantedTap&&(!original||rememberedOriginal===original))return item;
+  return {...item,card:{...item.card,...(grantedTap?{grantedTap}:{}),...(original?
+   {copyInstruction:{...item.card.copyInstruction,original:rememberedOriginal}}:{})}};
+ };
+ return {...state,stack:(state.stack||[]).map(update),...(state.pendingTappedTriggers?.length?
+  {pendingTappedTriggers:state.pendingTappedTriggers.map(r=>({...r,grantedTap:remember(r.grantedTap)}))}:{})};
+};
+
+export const hauntedOneMutations = (state,item) => {
+ const data=item.card.grantedTap,found=findPermanent(state,data.sourceId);
+ const source=!data.sourceLeft&&found&&(found.card.enteredAt??null)===data.sourceEnteredAt?found.card:null;
+ const statics=computeStatics(state),types=source?creatureTypeNames(source,statics):data.creatureTypes;
+ const ids=(state[zoneKey(item.controller,'Battlefield')]||[]).filter(c=>!c.phasedOut&&c!==source&&
+  /\bcreature\b/i.test(effectiveTypeLine(c,statics))&&creatureTypeNames(c,statics).some(t=>types.includes(t))).map(c=>c.instanceId);
+ // "It" still refers to the same permanent after a control or type change.
+ if(source&&!source.phasedOut)ids.push(source.instanceId);
+ return ids.length?[{type:'GRANT_TEMP',cardIds:ids,tempPower:2,flags:['undying']}]:[];
+};

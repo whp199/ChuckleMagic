@@ -750,15 +750,23 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     }
     if(reservedTap)return [];
     if (!isUsableManaSource(card, { ...ctx, allowTapped: true })) return [];
+    const production=getManaProduction(card,ctx);
+    const floatedAmount=preFloat?MANA_COLORS.reduce((n,color)=>n+(preFloat[color]||0),0):0;
     return [{
       kind: 'card', card,
+      ...(preFloat?{preFloatedOnly:true}:{}),
       // 0.5.0 B3 — "Spend this mana only to …". An option whose restriction
       // the spell does not satisfy is not available, and with NO spell to
       // check against it is not available either: refusing restricted mana
       // can only make a payment fail, while allowing it lets a spell be cast
       // that could not legally be paid for. Cavern of Souls was offering all
       // five colours unrestricted before this.
-      options: getManaProduction(card, ctx).options
+      // The source's power or a mana multiplier may have changed since it
+      // floated this bundle. Spending old mana neither produces a new amount
+      // nor pays another activation cost. Keep the existing equal-size color
+      // conversion UI, but never resize mana already in the pool.
+      options: production.options.map(option=>preFloat?{...option,cost:0,
+        bundle:MANA_COLORS.reduce((n,color)=>n+(option.bundle[color]||0),0)===floatedAmount?option.bundle:preFloat}:option)
     }];
   }).map(src => ({...src,options:src.options.filter(o => manaRestrictionAllows(o.restriction,ctx.spell,src.card,ctx))}))
     .filter(src => src.options.length > 0);

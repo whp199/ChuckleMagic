@@ -3,6 +3,7 @@ import {damageGrantAbility} from './grantedTriggers';
 import {orderLifeLossTriggers,orderCopyEntryTriggers,orderNewControllerTriggers} from './triggerOrder';
 import {opposingEntryCopyListeners,opposingEntryCopyTriggers} from './opposingEntryCopies';
 import {undyingTriggersFor} from './undying';
+import {rememberTappedSource} from './tappedTriggers';
 // Unified trigger event bus (0.2.1 P1). Every game event runs the same
 // three-tier ladder that the five original bespoke pipelines converged on:
 //
@@ -261,7 +262,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       lastKnownDamageKeywords: {lifelink:hasKeywordWithStatics(card,'lifelink',map),deathtouch:hasKeywordWithStatics(card,'deathtouch',map)},
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
-  state = rememberAttachmentDeparture(state, card, controller);
+  state = rememberTappedSource(rememberAttachmentDeparture(state, card, controller),card);
   if(card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length){
     state={...state};
     for(const side of seatsOf(state))for(const zone of ['Hand','Graveyard','Exile','Library','CommandZone']){
@@ -1468,6 +1469,22 @@ export const stackPendingUntapTriggers = state => {
   const next={...state,pendingUntapTriggers:[],stack:[...(state.stack||[]),...items],
     logHistory:[...(state.logHistory||[]),...records.map(r=>`[Trigger] "${r.subject.name}" became untapped — its ability goes on the stack.`)]};
   return items.length?afterStackPush(orderSimultaneousTriggers(next,state.stack)):next;
+};
+
+export const stackPendingTappedTriggers = (state,ctx={},previousStack=state.stack) => {
+  if(!state.pendingTappedTriggers?.length||ctx.deferTappedTriggers)return state;
+  const items=state.pendingTappedTriggers.filter(r=>!isEliminated(state,r.controller)).map(r=>({
+    instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,
+    card:{instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — ${r.grantedTap.sourceName}`,
+      typeLine:'Triggered Ability',isTrigger:true,originalCard:r.subject,grantedTap:r.grantedTap,
+      rulesText:'This creature and other creatures you control that share a creature type with it each get +2/+0 and gain undying until end of turn.'}
+  }));
+  const next={...state,stack:[...(state.stack||[]),...items],logHistory:[...(state.logHistory||[]),
+    ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" became tapped — "${i.card.grantedTap.sourceName}" grants its ability.`)]};
+  delete next.pendingTappedTriggers;
+  if(!items.length)return next;
+  const ordered=orderSimultaneousTriggers(afterStackPush(next,state.priorityPlayer),previousStack);
+  return ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,previousStack);
 };
 
 /**

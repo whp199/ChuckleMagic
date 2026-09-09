@@ -13,15 +13,29 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,803 tests plus one expected failure
-across 431 files**, adding 1,101 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,855 tests plus one expected failure
+across 432 files**, adding 1,153 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 143 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 361. The current slice also passes 30 existing browser checks for graveyard returns, Revoker naming and exact captures. The final
-four-seat Practice pod passes in 76 seconds with zero stalls and zero validator
+All 152 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 370. The current slice also passes 46 existing browser checks for undying, graveyard returns, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 93 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 9 turns with 148 logged lines and observes both reply caps.
+The chat audit covers 13 turns with 185 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Haunted One now grants its commander tap ability through attacks, activations,
+  manual mana, automatic mana payment, crew, other tap costs and regeneration.
+  The trigger waits until costs and state-based actions finish, offers a response
+  window, and joins simultaneous triggers in APNAP order. Its resolution uses the
+  commander's current creature types or its last known types after departure.
+  Other creatures must still share a type when the ability resolves. Control
+  changes, ability loss, phasing, copies, repeated grants and new object identities
+  are covered. The bonus and undying expire at end of turn. Spending already
+  floated mana does not tap its source again or change the amount when its power
+  changes. Fifty-two new regressions and nine human browser scenarios cover
+  these paths, including exact captures and ordinary Resume match. The trigger
+  order picker shows full names and readable ability text. Only Haunted One
+  changes in the 2,216-row comparison; the other card records are unchanged.
 
 - Undying now creates a counterable death trigger from the departing creature's
   abilities and counters. It returns only the same graveyard object under its
@@ -32,8 +46,7 @@ Historical release counts later in this document remain the 0.11.4 evidence.
   exact captures and ordinary Resume match preserve the verified naming choice.
   Thirty-three new regressions and seven human browser scenarios cover these
   paths, including Undying Evil, Young Wolf, Doubling Season and Phyrexian Revoker.
-  This completes the keyword foundation; Haunted One's tap-trigger delivery remains
-  in progress. All 2,216 compared per-card coverage records remain unchanged.
+  All 2,216 compared per-card coverage records remained unchanged at the undying checkpoint.
 
 - Aboleth Spawn now observes each opposing entering creature's own triggered
   abilities and stacks its optional copy trigger above them in the second APNAP
@@ -992,10 +1005,10 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 16 cards with classified gaps: Planar Portal
+The current working-tree audit reports 15 cards with classified gaps: Planar Portal
 133/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 147/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
-and Aboleth Spawn are removed from the classified gap list. Dusk Mangler's
+Mind Flayarrrs 148/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+Aboleth Spawn and Haunted One are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -1010,13 +1023,13 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 16 remaining cards are:
+The 15 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
-| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Grell Philosopher; Psionic Ritual; Haunted One |
+| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Grell Philosopher; Psionic Ritual |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 

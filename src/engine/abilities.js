@@ -1,6 +1,7 @@
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
 import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
 import {namedActivationProhibitionServed} from './namedActivations';
+import {hasHauntedOneGrant} from './grantedTriggers';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
@@ -5036,6 +5037,7 @@ const classifyClause = (clause, card, index) => {
 
   if (extortProperty({rulesText:clause}).own) return {...base,...extortAbility(base.id)};
   if (extortProperty({rulesText:clause}).grants) return {...base,kind:'static',grantsExtort:true,costs:[],effects:[],confidence:'exact'};
+  if(hasHauntedOneGrant(clause))return {...base,kind:'static',costs:[],effects:[],confidence:'exact'};
   if (/^undaunted\.?$/i.test(clause)) return {...base,kind:'property',property:'undaunted',costs:[],effects:[],confidence:'exact'};
   const bestow = clause.match(/^bestow\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i);
   if (bestow) return { ...base, kind: 'altCast', costs: [], effects: [], timing: null,
