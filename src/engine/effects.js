@@ -1065,7 +1065,7 @@ export const EFFECT_REGISTRY = [
         return {
           mutations: [
             { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(victim)}${policyNote} sacrifices "${pick.name}" (toughness ${x}) — ${x} Soldier token(s) for the caster.` },
-            { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: victim },
+            { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'graveyard', controller: victim, sacrifice:true },
             ...(x > 0 ? [soldierMint(x, controller)] : [])
           ]
         };
@@ -1132,7 +1132,7 @@ export const EFFECT_REGISTRY = [
       return {
         mutations: [
           { type: 'LOG_MESSAGE', message: `"${item.card.name}": ${labelFor(controller)} sacrifices "${sac.name}" and returns ${back.map(c => `"${c.name}"`).join(', ')} tapped.` },
-          { type: 'MOVE_CARD', cardId: sac.instanceId, to: 'graveyard' },
+          { type: 'MOVE_CARD', cardId: sac.instanceId, to: 'graveyard', sacrifice:true },
           ...back.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller, tapped: true }))
         ]
       };

@@ -165,7 +165,7 @@ describe('R2 — paying costs', () => {
     const state = baseState({ playerBattlefield: [fetch] });
     const { state: after, mutations } = payNonManaCosts(state, abilityOf(fetch), fetch, 'player');
     expect(mutations).toEqual([{ type: 'CHANGE_LIFE', target: 'player', amount: -1 },
-      { type: 'MOVE_CARD', cardId: 'f1', to: 'graveyard', controller: 'player' }]);
+      { type: 'MOVE_CARD', cardId: 'f1', to: 'graveyard', controller: 'player', sacrifice:true }]);
     // The pure pass does not move it itself — applyMutations does
     expect(after.playerGraveyard).toHaveLength(0);
   });
@@ -175,7 +175,7 @@ describe('R2 — paying costs', () => {
     const bear = card('Bear', { instanceId: 'b1', typeLine: 'Creature — Bear' });
     const state = baseState({ playerBattlefield: [outlet, bear] });
     const { mutations } = payNonManaCosts(state, abilityOf(outlet), outlet, 'player', { 0: ['b1'] });
-    expect(mutations).toEqual([{ type: 'MOVE_CARD', cardId: 'b1', to: 'graveyard', controller: 'player' }]);
+    expect(mutations).toEqual([{ type: 'MOVE_CARD', cardId: 'b1', to: 'graveyard', controller: 'player', sacrifice:true }]);
   });
 
   it('removes counters and adjusts loyalty in place', () => {

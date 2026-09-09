@@ -4847,7 +4847,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const doomed = Number.isFinite(req.sacrifice)
         ? pool.filter(c => picked.has(c.instanceId))
         : pool.filter(c => !picked.has(c.instanceId));
-      const muts = doomed.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player' }));
+      const muts = doomed.length?[{type:'SACRIFICE_ALL',filter:{side:'player',cardIds:doomed.map(c=>c.instanceId)}}]:[];
       return applyMutations(
         { ...prev, pendingKeepSacrifice: null,
           logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER sacrifices ${doomed.length} ${req.filter || 'creature'}(s).`] },
@@ -4977,7 +4977,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // No mutations yet — the ids already rode onto the follow-up above.
         notes.push('chosen (they return after the sacrifice)');
       } else if (req.action === 'sacrificeThenReturn') {
-        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player' }));
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player', sacrifice:true }));
         notes.push('sacrificed');
         const backIds = req.rider?.stashIds || [];
         backIds.forEach(id => muts.push({
@@ -4991,7 +4991,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // precomputed by the registry entry at resolution (the board cannot
         // change while the funnel holds this pick), so this leaf reads it off
         // the rider instead of re-deriving stats.
-        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player' }));
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player', sacrifice:true }));
         const tough = Math.max(0, Number(req.rider?.toughnessOf?.[picked[0]?.instanceId]) || 0);
         if (tough > 0) {
           muts.push({
@@ -5554,7 +5554,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (consumed.length > 0) {
           logs.push(`[Mana] PLAYER sacrifices ${consumed.map(t => `"${t.name}"`).join(', ')} for mana.`);
           sacrificeMutations.push(...consumed.map(t =>
-            ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: 'player' })));
+            ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: 'player', sacrifice:true })));
         }
         // 0.8.1 — the pain riders (a Talisman tapped for a colour, a pain
         // land): dealt through the same applier as any damage.
@@ -6789,11 +6789,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // left behind, so the rule bound one of three call sites.
       if (paid.mutations.length > 0 || ability.kind==='loyalty') {
         updated = applyMutations(updated, paid.mutations, 'player', { tokensData, deferStateBasedActions:true, deferTappedTriggers:true,
-          deferTriggerAnnouncement:!!updated.pendingTappedTriggers?.length });
+          deferTriggerAnnouncement:true });
       }
-      const tapping=!!updated.pendingTappedTriggers?.length;
-      updated=applyMutations(emitActivatedAbility(updated,abilityStackItem),[],'player',{tokensData,deferTriggerAnnouncement:tapping});
-      if(tapping)updated=orderNewControllerTriggers(orderSimultaneousTriggers(updated,prev.stack),prev.stack);
+      updated=applyMutations(emitActivatedAbility(updated,abilityStackItem),[],'player',{tokensData,deferTriggerAnnouncement:true});
+      updated=orderNewControllerTriggers(orderSimultaneousTriggers(updated,prev.stack),prev.stack);
 
       // 0.7.19 — the CYCLE event. Emitted here, after the discard-self cost has
       // been applied through the one applier, so the cycled card is already in

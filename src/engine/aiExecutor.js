@@ -890,15 +890,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
           [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(producedRestriction?{restriction:producedRestriction}:{}) },
             ...manaAbilityRiderMutations(ability,source,'ai',updated)] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
-            deferTriggerAnnouncement:!!updated.pendingTappedTriggers?.length });
+            deferTriggerAnnouncement:!producedMana||!!updated.pendingTappedTriggers?.length });
         logs.push(...updated.logHistory);
         updated.logHistory = [];
       }
       if(!producedMana){
         const item=updated.stack.findLast(i=>i.card?.originalCard?.instanceId===source.instanceId&&i.card.ability?.id===ability.id&&!i.isCopy);
-        const tapping=!!updated.pendingTappedTriggers?.length;
-        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData,deferTriggerAnnouncement:tapping});
-        if(tapping)updated=orderNewControllerTriggers(orderSimultaneousTriggers(updated,state.stack),state.stack);
+        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData,deferTriggerAnnouncement:true});
+        updated=orderNewControllerTriggers(orderSimultaneousTriggers(updated,state.stack),state.stack);
         logs.push(...updated.logHistory);updated.logHistory=[];
       }
       break;

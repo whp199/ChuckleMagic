@@ -13,17 +13,34 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **8,154 tests plus one expected failure
-across 438 files**, adding 1,452 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **8,212 tests plus one expected failure
+across 439 files**, adding 1,510 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 205 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 423. The current slice also passes 61 existing browser checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
-four-seat Practice pod passes in 93 seconds with zero stalls and zero validator
+All 217 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 435. Eleven Lorcan and nine Haunted One browser regressions also pass at this checkpoint. Earlier checkpoints verified 61 checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 81 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 12 turns with 175 logged lines and observes both reply caps.
+The chat audit covers 10 turns with 152 logged lines and observes both reply caps.
 All ten Suspend browser regressions pass against the current shared graveyard
 and casting paths. The nine Psionic Ritual browser cases passed at the preceding checkpoint.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+Bag of Devouring now observes actual sacrifices separately from destruction,
+tracks each exiled card to the Bag that exiled it, and rolls a d10 for its
+optional return. Both activated abilities pay their mana, tap and sacrifice
+costs before priority. The human chooses returned cards and their owners get
+them back. Exact captures and Resume match preserve the already-rolled result;
+named scenarios preserve live links and keep expired ones disconnected.
+Simultaneous sacrifice costs use one departure event, and activation now offers
+human ordering for sacrifice and death triggers together. Fifty-eight new tests
+and twelve human browser scenarios cover these paths, counterspells, ownership,
+all die results and interactions with Lorcan. Only Bag changes in the 2,216-row
+classification comparison. The implementation follows the
+[Bag release notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09)
+and [Teysa's sacrifice-trigger ruling](https://magic.wizards.com/en/news/feature/commander-masters-release-notes).
+The exile-replacement edge currently follows the published graveyard requirement;
+a reported later clarification about following a sacrificed card into another
+public zone could not be verified and remains on the rules-review list.
 
 Lorcan now observes opposing creature cards entering graveyards from any
 zone, offers its optional life payment, and returns the same graveyard object
@@ -1088,10 +1105,10 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 9 cards with classified gaps: Planar Portal
-136/140 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
+The current working-tree audit reports 8 cards with classified gaps: Planar Portal
+138/140 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
 Mind Flayarrrs 151/151, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
-Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith, Phthisis and Lorcan are removed from the classified gap list. Dusk Mangler's
+Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith, Phthisis, Lorcan and Bag of Devouring are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -1110,7 +1127,7 @@ The 9 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
-| Planar Portal | Bag of Devouring; Share the Spoils |
+| Planar Portal | Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
 | Mind Flayarrrs | No classified gaps; legacy printed-behavior review remains necessary |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |

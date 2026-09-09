@@ -15,7 +15,7 @@ const finish = (state, item, ids, ctx) => {
   const creature = ids.length === 1 ? pool.find(c => c.instanceId === ids[0]) : null;
   if (pool.length && !creature) return resolveSacrificeGain(state, item, ctx);
   const toughness = creature ? Math.max(0, effectiveStats(state, creature).toughness) : 0;
-  const muts = creature ? [{ type: 'MOVE_CARD', cardId: creature.instanceId, to: 'graveyard' },
+  const muts = creature ? [{ type: 'MOVE_CARD', cardId: creature.instanceId, to: 'graveyard', sacrifice:true },
     { type: 'CHANGE_LIFE', target: item.controller, amount: toughness }] : [];
   return applyMutations({ ...state, stack: (state.stack || []).filter(i => i.instanceId !== item.instanceId) },
     muts, item.controller, { ...ctx, resolvingCard: item.card,

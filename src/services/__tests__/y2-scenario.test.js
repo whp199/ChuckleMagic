@@ -11,6 +11,8 @@
 //     debugging session
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import precons from '../../engine/__tests__/fixtures/included-precons.json';
+import {archiveKey} from '../../engine/sacrificeArchiveShape';
 
 const store = new Map();
 globalThis.localStorage = {
@@ -25,6 +27,7 @@ globalThis.localStorage = {
 // Real Scryfall-shaped data, keyed by name. The loader must go through this
 // path rather than accepting text from the spec.
 const CARDS = {
+  'Bag of Devouring': precons.cards.find(c=>c.name==='Bag of Devouring'),
   'Grizzly Bears': {
     name: 'Grizzly Bears', typeLine: 'Creature — Bear', manaCost: '{1}{G}',
     power: 2, toughness: 2, rulesText: '', cmc: 2
@@ -66,6 +69,15 @@ const { fetchCardDetails } = await import('../scryfall');
 beforeEach(() => { store.clear(); vi.clearAllMocks(); });
 
 describe('Y2a — the loader builds a real gameState', () => {
+  it.each([false,true])('preserves a Bag archive without reconnecting an expired link: expired=%s',async expired=>{
+    const {state}=await loadScenario({name:'bag-link',player:{battlefield:['Bag of Devouring'],exile:['Grizzly Bears']}});
+    const source=state.playerBattlefield[0];state.playerExile[0].sacrificeArchive={key:archiveKey(source),sourceName:source.name,exileId:'first-exile'};
+    if(expired)state.playerBattlefield=[];
+    const named=toScenario(state);if(expired)named.player.battlefield=['Bag of Devouring'];
+    const restored=(await loadScenario(named)).state;
+    expect(restored.playerExile[0].sacrificeArchive.sourceName).toBe('Bag of Devouring');
+    expect(restored.playerExile[0].sacrificeArchive.key===archiveKey(restored.playerBattlefield[0])).toBe(!expired);
+  });
   it('preserves Lorcan’s granted Warlock type through a named scenario round trip', async () => {
     const {state}=await loadScenario({name:'collected-warlock',player:{battlefield:[{name:'Grizzly Bears',permanentAddedTypes:['Warlock']}]}});
     const restored=await loadScenario(toScenario(state));

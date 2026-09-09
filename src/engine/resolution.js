@@ -9,6 +9,7 @@ import {resolveUndying} from './undying';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
+import {resolveArchivedSacrifice,resolveArchiveReturn} from './archiveResolution';
 import {resolveGraveyardCollection} from './graveyardCollection';
 import {resolveExploit} from './exploit';
 import {resolveOpponentSequence} from './opponentSequence';
@@ -925,7 +926,7 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   const line = clauses.length ? clauses.join(' ') : NO_SACRIFICER_LINE;
   return applyMutations(
     { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${line}`] },
-    muts, controller, ctx);
+    muts.length?[{type:'SACRIFICE_ALL',filter:{cardIds:muts.map(m=>m.cardId)}}]:[], controller, ctx);
 };
 
 // The item is ALREADY off the stack by the time a resumer runs: a walk only
@@ -1688,6 +1689,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   if (item.ward) return resolveWard(state,item,ctx);
+  if(card.isTrigger&&card.archivedSacrifice)return resolveArchivedSacrifice(state,item,ctx);
+  if(card.ability?.effects?.length===1&&card.ability.effects[0].kind==='rollArchiveReturn')return resolveArchiveReturn(state,item,ctx);
   if (card.isTrigger&&card.ability?.keyword==='exploit') return resolveExploit(state,item,ctx);
   const opponentSequence=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='opponentSequence')?.effects[0];
   if(opponentSequence)return resolveOpponentSequence(state,item,opponentSequence,ctx);

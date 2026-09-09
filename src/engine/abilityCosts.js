@@ -620,8 +620,9 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       case 'sacrifice': {
         const ids = atom.self ? new Set([source.instanceId]) : takeChoice(atom).picked;
         const going = (next[fKey] || []).filter(c => ids.has(c.instanceId));
-        going.forEach(c => mutations.push({
-          type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side
+        if(going.length>1)mutations.push({type:'SACRIFICE_ALL',filter:{side,cardIds:going.map(c=>c.instanceId)}});
+        else going.forEach(c => mutations.push({
+          type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side, sacrifice:true
         }));
         // 0.6.4 J3b — an effect may need to know WHAT was paid, not just that
         // payment happened. Bosh, Iron Golem deals damage equal to the

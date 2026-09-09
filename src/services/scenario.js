@@ -147,6 +147,7 @@ const namesIn = (spec, sides) => {
  */
 import { bestowCard } from '../engine/bestow';
 import { imprintKey } from '../engine/imprint';
+import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 import {abilityLossKey} from '../engine/grantedTriggers';
 
@@ -498,6 +499,13 @@ export const loadScenario = async (spec) => {
   for (const side of sides) {
     const key = zoneKey(side, 'Exile');
     for (const [index, entry] of (spec[side]?.exile || []).entries()) {
+      const archive=entryMods(entry).archiveSource;
+      if(archive&&state[key][index]){
+        const source=sides.includes(archive.seat)&&state[zoneKey(archive.seat,'Battlefield')]?.[archive.index];
+        const live=source&&source.name===archive.name&&!archive.expired;
+        state[key][index]={...state[key][index],sacrificeArchive:{key:live?archiveKey(source):generateInstanceId('expired_archive'),
+          sourceName:archive.name,exileId:generateInstanceId('archive_exile')}};
+      }
       const costLink=entryMods(entry).castCostSource;
       if(costLink && sides.includes(costLink.seat)){
         const fieldKey=zoneKey(costLink.seat,'Battlefield'),source=state[fieldKey]?.[costLink.index];
@@ -726,6 +734,13 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
         }
         return id;
       })}));
+    if(card.sacrificeArchive){
+      mods.archiveSource={name:card.sacrificeArchive.sourceName,expired:true};
+      for(const seat of seatsOf(state)){
+        const field=state[zoneKey(seat,'Battlefield')]||[],index=field.findIndex(source=>archiveKey(source)===card.sacrificeArchive.key);
+        if(index>=0)mods.archiveSource={seat,index,name:field[index].name};
+      }
+    }
     if (card.imprintedBy) for (const seat of seatsOf(state)) {
       const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
       if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal };

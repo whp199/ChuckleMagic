@@ -36,6 +36,7 @@ import {linkedCastCard} from './linkedCastExile';
 import {printedCommanderPermission,chooseBackground} from './commanderPermission';
 import {equippedAbilityCopyCost,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
+import {sacrificeArchiveAbility,archiveReturnEffect} from './sacrificeArchiveShape';
 import {classLevelOf} from './classLevels';
 import { parseManaCost, formatManaCost, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
@@ -4487,6 +4488,7 @@ export const parseEffectAtoms = (right) => {
     return [{kind:'exileGraveyardCopySelf',raw:wholeText}];
   if(/^destroy up to one other target creature with the same name as this creature\.?$/i.test(wholeText))
     return [{kind:'destroySameName',raw:wholeText}];
+  const archiveReturn=archiveReturnEffect(wholeText);if(archiveReturn)return [archiveReturn];
   const lookChoose=wholeText.match(/^look at the top (one|two|three|four|five|\d+) cards? of your library\. Put one of them into your hand and the rest into your graveyard\.?$/i);
   if(lookChoose)return [{kind:'lookChooseGraveyard',amount:toCount(lookChoose[1]),raw:wholeText}];
   const millReanimate=wholeText.match(/^each player mills (one|two|three|four|five|\d+) cards?\. Then you put a creature card from a graveyard onto the battlefield under your control\.?$/i);
@@ -4965,6 +4967,7 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
   if (/^exploit\.?$/i.test(clause)) return {...base,kind:'triggered',keyword:'exploit',
     trigger:'When this creature enters',costs:[],effects:[{kind:'exploit'}],confidence:'exact'};
   if(equippedAbilityCopyCost(clause))return {...base,kind:'triggered',trigger:'Whenever an ability of equipped creature is activated',costs:[],effects:[{kind:'equippedAbilityCopy',cost:equippedAbilityCopyCost(clause)}],confidence:'exact'};
@@ -6409,6 +6412,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'destroySameName',
   'lookChooseGraveyard',
   'sacrificeRollReanimate',
+  'rollArchiveReturn',
   'millThenReanimate',
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
   'chooseTypePump',
@@ -7894,6 +7898,7 @@ export const stackedEffectRequired = ability => !!soleHostDeathImpulse(ability) 
 export const decisionServedTrigger = (ability) => {
   if(ability?.suspendGraveyard)return true;
   if(ability?.graveyardCollector)return true;
+  if(ability?.sacrificeArchive||ability?.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return true;
   if (borrowedArtifactSpec(ability)) return true;
   if(ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='opposingEntryCopy')return true;
   if (ability?.keyword==='exploit') return true;
@@ -9362,7 +9367,7 @@ export const toMutations = (ability, ctx = {}) => {
       case 'sacrificeSameObject': {
         const live=state?.[zoneKey(controller,'Battlefield')]?.find(c=>!c.phasedOut&&c.instanceId===sourceCard?.instanceId&&
           (c.enteredAt??null)===(sourceCard.enteredAt??null));
-        if(live)out.push({type:'MOVE_CARD',cardId:live.instanceId,to:'graveyard'});
+        if(live)out.push({type:'MOVE_CARD',cardId:live.instanceId,to:'graveyard',sacrifice:true});
         break;
       }
       case 'token': {
@@ -9414,7 +9419,7 @@ export const toMutations = (ability, ctx = {}) => {
       }
       case 'sacrificeSelf': {
         const id = sourceCard?.instanceId;
-        if (id && state && seatOfPermanent(state, id) === controller) out.push({ type: 'MOVE_CARD', cardId: id, to: 'graveyard' });
+        if (id && state && seatOfPermanent(state, id) === controller) out.push({ type: 'MOVE_CARD', cardId: id, to: 'graveyard', sacrifice:true });
         else out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name}: the permanent is no longer controlled by ${labelFor(controller)}.` });
         break;
       }

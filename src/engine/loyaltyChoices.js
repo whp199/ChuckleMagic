@@ -9,7 +9,7 @@ const finish=(state,item,shape,ids,ctx)=>{
  const side=item.controller,pop={...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId)};
  if(shape.kind==='rummageUpTo')return applyMutations(pop,[{type:'DISCARD',controller:side,cardIds:ids,amount:ids.length},
   {type:'DRAW_CARDS',controller:side,amount:ids.length}],side,ctx);
- return applyMutations(pop,ids.length?[{type:'MOVE_CARD',cardId:ids[0],to:'graveyard'},
+ return applyMutations(pop,ids.length?[{type:'MOVE_CARD',cardId:ids[0],to:'graveyard',sacrifice:true},
   {type:'MOVE_CARD',cardId:item.targetCardId,to:'battlefield',controller:side}]:[],side,ctx);
 };
 registerResumer('loyaltyCardChoice',(request,ctx)=>({decide:()=>null,

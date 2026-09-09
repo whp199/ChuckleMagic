@@ -1,3 +1,5 @@
+import {archivedCards} from '../engine/sacrificeArchive';
+import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
 import {suspendActionError,suspendPayment} from '../engine/suspendAction';
 import {commanderIdentity,commandersInZone} from '../engine/commandZone';
@@ -241,7 +243,8 @@ const heldForResponse = (card) => {
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);
 
-const abilityValue = (ability) => {
+const abilityValue = (ability,state,source) => {
+  if(ability.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return state&&archivedCards(state,archiveKey(source)).some(c=>c.owner==='ai')?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='artifactReturnEmblem')return 15;
   if(ability.effects?.length===1&&ability.effects[0].kind==='sacrificeReanimate')return 8;
   if(ability.effects?.length===1&&ability.effects[0].kind==='rummageUpTo')return 5;
@@ -275,7 +278,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
     ...(gameState.aiGraveyard || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
   sources.forEach(({ card, abilities }) => {
     abilities.forEach(ability => {
-      const value = abilityValue(ability);
+      const value = abilityValue(ability,gameState,card);
       if (value === 0) return;
       if (ability.kind === 'loyalty' && !canActivateLoyalty(card).ok) return;
       // 0.8.5 S19 — the loyalty floor. A minus ability that would leave the
@@ -367,7 +370,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
 const counterManaPreparation = (state,candidates) => {
   const battlefield=state.aiBattlefield||[],staticsMap=computeStatics(state);
   const intents=[...candidates.filter(({card})=>/\bcreature\b/i.test(card.typeLine||'')),
-    ...battlefield.flatMap(card=>activatableAbilities(card,staticsMap).filter(ability=>abilityValue(ability)>0&&validateCosts(ability,card,state,'ai').ok)
+    ...battlefield.flatMap(card=>activatableAbilities(card,staticsMap).filter(ability=>abilityValue(ability,state,card)>0&&validateCosts(ability,card,state,'ai').ok)
       .map(ability=>({card,ability,cost:manaCostOf(ability)})))];
   for(const source of battlefield)for(const ability of compileAbilities(source,staticsMap)){
     const shape=counterManaShape(ability),have=shape?normalizeCounters(source)[shape.counterType]||0:0;

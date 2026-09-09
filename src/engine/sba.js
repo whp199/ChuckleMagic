@@ -523,7 +523,7 @@ export const runStateBasedActions = (state,ctx={}) => {
     // only once that chapter has left the stack. `sweepFinishedSagas` takes the
     // stack for exactly that reason — sacrificing it while chapter III is still
     // waiting is how a Saga's last chapter silently does nothing.
-    const sagas = sweepFinishedSagas(updated);
+    const sagas = sweepFinishedSagas(updated,ctx);
     updated = sagas.state;
     const aurasSwept = sweepOrphanedAuras(updated,ctx);
     const equipSwept = sweepOrphanedEquipment(aurasSwept);

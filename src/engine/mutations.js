@@ -272,7 +272,7 @@ export const sweepAtNextEndStep = (state, ctx = {}) => {
     const verb = action === 'exile' ? 'exiled' : 'sacrificed';
     updated = applyMutations(
       { ...updated, logHistory: [...(updated.logHistory || []), `[Delayed] "${card.name}" is ${verb} at the beginning of the end step.`] },
-      [{ type: 'MOVE_CARD', cardId: card.instanceId, to: action === 'exile' ? 'exile' : 'graveyard', controller: side }],
+      [{ type: 'MOVE_CARD', cardId: card.instanceId, to: action === 'exile' ? 'exile' : 'graveyard', controller: side, sacrifice:action!=='exile' }],
       side, ctx);
   });
   return { state: updated, names: due.map(d => d.card.name) };
@@ -515,7 +515,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -1419,7 +1419,7 @@ export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, 
   // Artist must see.
   if (evoked) {
     updated = applyMutations(updated, [{
-      type: 'MOVE_CARD', cardId: cardToInsert.instanceId, to: 'graveyard', controller
+      type: 'MOVE_CARD', cardId: cardToInsert.instanceId, to: 'graveyard', controller, sacrifice:true
     }], controller, ctx);
     updated.logHistory = [...updated.logHistory,
       `[Evoke] "${cardToInsert.name}" is sacrificed as it enters.`];
@@ -1717,7 +1717,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
             foundCard={...foundCard};delete foundCard.milledTurn;
           }
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) {foundCard={...foundCard};delete foundCard.graveyardObjectId;delete foundCard.graveyardArrivalId;}
           if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = endBestow(foundCard);
           if (foundZone?.endsWith('Exile') && foundCard.reboundId) {
@@ -1800,6 +1800,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               destKey = zoneKey(destController, 'Exile');
               if(mut.suspend)foundCard={...foundCard,suspendId:mut.suspend.id,counters:{time:mut.suspend.count}};
               if(mut.castCostExile)foundCard={...foundCard,castCostExile:mut.castCostExile};
+              if(mut.archiveLink)foundCard={...foundCard,sacrificeArchive:{...mut.archiveLink,exileId:generateInstanceId('archive_exile')}};
               // 0.7.6 V1 — Laelia watches cards put into exile FROM A LIBRARY
               // OR GRAVEYARD (Osgir's activation, graveyard hate). A permanent
               // exiled off the battlefield is not that event, so the source
@@ -1859,7 +1860,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               const currentLogs = logs.splice(0, logs.length);
               updated = emitPermanentLeft(
                 { ...updated, logHistory: currentLogs },
-                foundCard, diedController, { ...ctx, beforeBattlefieldState: beforeMove }, { toGraveyard: to === 'graveyard' }).state;
+                foundCard, diedController, { ...ctx, beforeBattlefieldState: beforeMove }, { toGraveyard: to === 'graveyard', sacrificed:mut.sacrifice===true }).state;
               logs.push(...updated.logHistory);
               updated = { ...updated, logHistory: [] };
             }
@@ -4223,7 +4224,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           casualties.forEach(({ card: dead, side, exiling }) => {
             const currentLogs = logs.splice(0, logs.length);
             updated = emitPermanentLeft({ ...updated, logHistory: currentLogs },
-              dead, side, { ...ctx, beforeBattlefieldState: beforeWipe }, { toGraveyard: !exiling }).state;
+              dead, side, { ...ctx, beforeBattlefieldState: beforeWipe }, { toGraveyard: !exiling, sacrificed:sacrificing }).state;
             logs.push(...updated.logHistory);
             updated = { ...updated, logHistory: [] };
           });
@@ -4391,7 +4392,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   const ordered = damageHits.length || mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
   const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered,{...ctx,deferTappedTriggers:true});
   const tapped=stackPendingTappedTriggers(settled,ctx,state.stack);
-  return ctx.simultaneousDamage?orderSimultaneousTriggers(tapped,state.stack):tapped;
+  const sacrificed=mutations.some(m=>m.sacrifice===true||m.type==='SACRIFICE_ALL');
+  const final=ctx.simultaneousDamage||sacrificed?orderSimultaneousTriggers(tapped,state.stack):tapped;
+  return sacrificed&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
 };
 
 /**
@@ -4463,7 +4466,7 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
     }
   }
   const applied = applyMutations({ ...state, logHistory: logs }, [
-    ...sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side })),
+    ...sacs.map(t => ({ type: 'MOVE_CARD', cardId: t.instanceId, to: 'graveyard', controller: side, sacrifice:true })),
     ...pains.map(t => ({ type: 'CHANGE_LIFE', target: side, amount: -t.pain, isDamage: true,
       sourceCard: { name: t.name, typeLine: '', instanceId: t.instanceId }, sourceSide: side })),
     ...riderMuts,

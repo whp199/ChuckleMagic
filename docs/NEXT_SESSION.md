@@ -11,6 +11,23 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Bag of Devouring now observes actual sacrifices separately from destruction,
+tracks each exiled card to the Bag that exiled it, and rolls a d10 for its
+optional return. Both activated abilities pay their mana, tap and sacrifice
+costs before priority. The human chooses returned cards and their owners get
+them back. Exact captures and Resume match preserve the already-rolled result;
+named scenarios preserve live links and keep expired ones disconnected.
+Simultaneous sacrifice costs use one departure event, and activation now offers
+human ordering for sacrifice and death triggers together. Fifty-eight new tests
+and twelve human browser scenarios cover these paths, counterspells, ownership,
+all die results and interactions with Lorcan. Only Bag changes in the 2,216-row
+classification comparison. The implementation follows the
+[Bag release notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09)
+and [Teysa's sacrifice-trigger ruling](https://magic.wizards.com/en/news/feature/commander-masters-release-notes).
+The exile-replacement edge currently follows the published graveyard requirement;
+a reported later clarification about following a sacrificed card into another
+public zone could not be verified and remains on the rules-review list.
+
 Lorcan now observes opposing creature cards entering graveyards from any
 zone, offers its optional life payment, and returns the same graveyard object
 under the payer's control with the Warlock type. Native and collected Warlocks
@@ -132,8 +149,8 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: implement Bag of Devouring’s sacrifice observation, linked exile and
-dice-based return choices, then Share the Spoils’ shared play permissions.
+Next: implement Share the Spoils’ shared play permissions, one-card-per-turn
+allowance and exiling the next library card after a play, including player-loss triggers.
 Full arbitrary-deck support remains the active goal.
 
 The reusable Background pod starts the included Mind Flayarrrs list with Zellix
@@ -348,11 +365,11 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 8,154 tests plus one expected
-failure across 438 files, adding 1,452 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 8,212 tests plus one expected
+failure across 439 files, adding 1,510 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 423. The final four-seat Practice pod passes in 93 seconds
+cumulative total to 435. The final four-seat Practice pod passes in 93 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
 The chat audit covers 12 turns with 175 logged lines and observes both reply
@@ -376,10 +393,10 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **9 cards with classified gaps**; Dusk
+The current five-precon audit reports **8 cards with classified gaps**; Dusk
 Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith and Phthisis are no longer on that list. Mind Flayarrrs has 151/151 effect rows, with
 additional costs and Background deck-construction permissions correctly excluded from the effect-row denominator. The
-seven presets measure **530/553 cards and 957/1000 ability rows**; the public top
+seven presets measure **530/553 cards and 959/1000 ability rows**; the public top
 1000 measures **776/1000 cards and 1378/1778 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
 Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One support, plus additional-cost

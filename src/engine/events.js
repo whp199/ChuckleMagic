@@ -39,6 +39,8 @@ import {findPermanent} from './seats';
 import {graveyardCollectorAbility} from './graveyardCollectorShape';
 import {deathDestination} from './deathDestination';
 import {observeGraveyardArrivals} from './graveyardArrivals';
+import {observeSacrifice} from './sacrificeArchive';
+import {sacrificeArchiveAbility} from './sacrificeArchiveShape';
 import {orderSimultaneousTriggers} from './simultaneousTriggers';
 export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
@@ -262,7 +264,7 @@ const observesEtb = (listener, listenerController, event, state) => {
  * the transient event as `departed`; the stored payload stays `{ leftGame:
  * true }` — nothing seat-valued is added to state (no mirror registration).
  */
-export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveyard = true } = {}) => {
+export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveyard = true, sacrificed = false } = {}) => {
   const previous = ctx?.beforeBattlefieldState;
   if (previous) {
     const map = computeStatics(previous);
@@ -330,6 +332,8 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   }
   const fired = [];
   const stacked = [];
+  const previousStack=updated.stack||[];
+  if(sacrificed&&!leftGame)updated=observeSacrifice(updated,card,controller,ctx,generateInstanceId);
   if (toGraveyard && !leftGame) {
     const owner=ownerOf(card,controller),key=zoneKey(owner,'Graveyard');
     const before={...updated};
@@ -347,7 +351,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   }, eventCtx);
   // Returns emitEvent's own shape so a caller that toasts what fired keeps
   // working — dropping `fired` here silently loses every death-trigger toast.
-  return { state: res.state, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
+  return { state: sacrificed?orderSimultaneousTriggers(res.state,previousStack):res.state, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
 };
 
 const observesLeavesBattlefield = (listener, listenerController, event) => {
@@ -835,7 +839,7 @@ const removeVanishCounters = (state, controller) => {
     // 0.6.6 L2 — a vanishing permanent left the battlefield whatever its type;
     // only the `dies` half was ever creature-gated, and emitPermanentLeft keeps
     // that gate where it belongs rather than at the call site.
-    updated = emitPermanentLeft(updated, card, controller, { beforeBattlefieldState: beforeSacrifices },{toGraveyard:destination==='Graveyard'}).state;
+    updated = emitPermanentLeft(updated, card, controller, { beforeBattlefieldState: beforeSacrifices },{toGraveyard:destination==='Graveyard',sacrificed:true}).state;
   });
   return updated;
 };
@@ -1380,6 +1384,7 @@ const matchesPatterns = (entry, card) =>
 export const triggerReachable = (card, ability) => {
   if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
   if(ability.graveyardCollector&&graveyardCollectorAbility(card))return true;
+  if(ability.sacrificeArchive&&sacrificeArchiveAbility(card))return true;
   if(hasOpposingEntryCopy(ability?.raw))return true;
   if(equippedAbilityCopyCost(ability?.raw))return true;
   // The observer path resolves through compiledTriggerMutations, which matches
@@ -2153,7 +2158,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if(isCast&&state.pendingResolutionCast?.suspendHaste&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId)&&
     /\bcreature\b/i.test(stackItem.card.typeLine||''))stackItem={...stackItem,card:{...stackItem.card,suspendHaste:{controller:stackItem.controller}}};
   if(isCast&&stackItem.castFrom==='exile'){
-    const card={...stackItem.card};delete card.suspendId;delete card.counters;stackItem={...stackItem,card};
+    const card={...stackItem.card};delete card.suspendId;delete card.counters;delete card.sacrificeArchive;stackItem={...stackItem,card};
   }
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.graveyardIdentity){
     const remembered=rememberGraveyardTarget(state,stackItem.targetCardId,stackItem.instanceId);state=remembered.state;

@@ -1,3 +1,4 @@
+import {sacrificeArchiveAbility} from '../engine/sacrificeArchiveShape';
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
 import {suspendCost} from '../engine/suspend';
 import {suspendActionError} from '../engine/suspendAction';
@@ -63,6 +64,7 @@ import { legalPlayerTargets } from '../engine/playerProtection';
  * prompt whatever its length (the byte-identity pin).
  */
 export const PROMPT_BUDGET_CHARS = 60_000;
+const archiveNote=c=>c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:'';
 
 /** The first pass over the actor prompt: nothing summarised. */
 const NO_BRIEF = new Set();
@@ -263,6 +265,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
       }
       const groups=groupedSpellTargets(c);
       if(groups)desc+=` | Cast targets: pass targetGroups: [{group: zero-based category, targetId: your graveyard card ID}]. Categories: ${groups.types.map((type,i)=>`${i}=${type}`).join(', ')}. Each category is optional and occurs at most once; [] chooses none. A multitype card can fill several categories.`;
+      if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
       desc += counterNote(c);
@@ -516,8 +519,8 @@ Your Graveyard (AI): ${aiGraveyard.map(c => c.name).join(', ') || 'Empty'}
 ${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Graveyard: ${zoneOf(s, 'Graveyard').map(c => c.name).join(', ') || 'Empty'}`).join('\n')}
 
 -- EXILE ZONE --
-Your Exile: ${aiExile.map(c => c.name).join(', ') || 'Empty'}
-${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exile').map(c => c.name).join(', ') || 'Empty'}`).join('\n')}
+Your Exile: ${aiExile.map(c => c.name+archiveNote(c)).join(', ') || 'Empty'}
+${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exile').map(c => c.name+archiveNote(c)).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
 ${logHistory.slice(-5).join('\n') || 'No actions recorded yet.'}
@@ -1113,6 +1116,7 @@ export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       let desc = `"${c.name}" (ID: ${c.instanceId}) | Type: ${c.typeLine}`;
+      if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
       desc += counterNote(c);
@@ -1276,6 +1280,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
       desc += counterNote(c);
@@ -1410,7 +1415,7 @@ ${shown.map(s => `-- ${labelFor(s)} HAND --\n${formatZoneShort(zone(s, 'Hand'))}
 ${shown.map(s => `${seatLabel(s)} Graveyard: ${zone(s, 'Graveyard').map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}`).join('\n')}
 
 -- EXILE ZONE --
-${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}`).join('\n')}
+${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.instanceId}] "${c.name}"${archiveNote(c)}`).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
 ${logHistory.slice(-5).join('\n') || 'None'}
@@ -1433,7 +1438,7 @@ INSTRUCTIONS FOR RESOLUTION
    - You MUST also generate a "SHUFFLE_LIBRARY" mutation for the searching player immediately following the search.
 
 SUPPORTED MUTATION ACTIONS:
-- MOVE_CARD: Move a card between zones.
+${ids.some(side=>(gameState[zoneKey(side,'Battlefield')]||[]).some(sacrificeArchiveAbility))?'Sacrifice observers are present. When a chosen battlefield permanent is sacrificed, use MOVE_CARD to graveyard with sacrifice: true. Destruction uses destroy: true instead. Ordinary zone moves are neither action.\n':''}- MOVE_CARD: Move a card between zones.
   Schema: {"type": "MOVE_CARD", "cardId": "card_id", "from": "hand|battlefield|graveyard|exile|library|stack", "to": "hand|battlefield|graveyard|exile|library", "controller": "${idList}", "tapped": false, "summoningSickness": true, "position": "top|bottom"}
   *Note: "controller" ONLY applies to "to": "battlefield" — it is who gains control. Cards moving to a hand, library, graveyard or exile ALWAYS go to their owner's zone (CR 400.3) and "controller" is ignored there. "position" is optional for "to": "library" and defaults to "top".*
 - GAIN_CONTROL: Change who controls a permanent already on the battlefield (Mind Control, Act of Treason).

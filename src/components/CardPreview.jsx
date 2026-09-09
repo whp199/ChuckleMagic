@@ -100,6 +100,11 @@ export default function CardPreview({ card }) {
         </div>
       )}
 
+      {card.sacrificeArchive&&(
+        <div style={{background:'#20102f',border:'1px solid #8c60ac',borderRadius:8,padding:'8px 12px',color:'#e9d5ff',fontSize:'.85rem'}}>
+          Exiled with: {card.sacrificeArchive.sourceName}
+        </div>
+      )}
       {card.permanentAddedTypes?.length>0&&(
         <div style={{background:'#20102f',border:'1px solid #8c60ac',borderRadius:8,padding:'8px 12px',color:'#e9d5ff',fontSize:'.85rem'}}>
           Granted creature types: {card.permanentAddedTypes.join(', ')}

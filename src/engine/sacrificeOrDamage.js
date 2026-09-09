@@ -16,7 +16,7 @@ const finish=(state,item,ability,cardId,ctx)=>{
   const snapshot=item.triggerContext?.sourceLastKnown||item.card.originalCard;
   const source=findPermanent(state,snapshot?.instanceId);
   const amount=ability.effects[0].amount;
-  const muts=victim?[{type:'MOVE_CARD',cardId:victim.instanceId,to:'graveyard'}]:[
+  const muts=victim?[{type:'MOVE_CARD',cardId:victim.instanceId,to:'graveyard',sacrifice:true}]:[
     {type:'CHANGE_LIFE',target:item.targetCardId,amount:-amount,isDamage:true,
       sourceCard:source?.card||snapshot,sourceSide:source?.seat||snapshot?.controller||item.controller}
   ];

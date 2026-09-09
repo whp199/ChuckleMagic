@@ -6,6 +6,8 @@ import {copyTargetSlots} from '../engine/copyTargets';
 import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
 import { liveSeats, seatIsHuman, isSeatId } from '../engine/seats';
 import {graveyardCollectorAbility} from '../engine/graveyardCollectorShape';
+import {archiveKey} from '../engine/sacrificeArchiveShape';
+import {archivedCards} from '../engine/sacrificeArchive';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
 import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
@@ -200,6 +202,19 @@ const knownRequest = (state, key, request) => {
 
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
+    if(request.resumeKey==='archiveReturn'){
+      const item=data?.item,current=stackItem(item?.instanceId),roll=current?.archiveRoll;
+      const available=current?archivedCards(state,archiveKey(current.card.originalCard)):[];
+      const die=n=>Number.isInteger(n)&&n>=1&&n<=10;
+      return request.type==='resolutionChoice'&&request.kind==='cards'&&human(request.who)&&request.who===request.controller&&request.audience===request.controller&&
+        current?.controller===request.controller&&item?.controller===request.controller&&current?.card?.ability?.effects?.length===1&&current.card.ability.effects[0].kind==='rollArchiveReturn'&&
+        roll&&die(roll.result)&&count(roll.extra)&&Array.isArray(roll.results)&&roll.results.length===roll.extra+1&&roll.results.every(die)&&
+        Array.isArray(roll.kept)&&roll.kept.length===1&&roll.kept[0]===roll.result&&Array.isArray(roll.dropped)&&roll.dropped.length===roll.extra&&roll.dropped.every(die)&&
+        JSON.stringify(roll)===JSON.stringify(item.archiveRoll)&&request.min===0&&Array.isArray(request.cards)&&request.cards.length>0&&
+        distinct(request.cards.map(c=>c.instanceId))&&request.max===Math.min(request.cards.length,roll.result)&&
+        request.cards.every(c=>available.some(live=>live.instanceId===c.instanceId&&live.sacrificeArchive.exileId===c.sacrificeArchive?.exileId))&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0;
+    }
     if(request.resumeKey==='graveyardCollection'){
       const item=data?.item,current=stackItem(item?.instanceId),collection=current?.card?.graveyardCollection;
       return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&request.audience===request.controller&&
