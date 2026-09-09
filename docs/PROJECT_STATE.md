@@ -2,6 +2,23 @@
 
 **As of 2026-09-08 · working tree after 0.11.4; not released**
 
+Phyrexian Revoker now asks for a verified nonland card name before it enters.
+The human picker accepts cards outside the game, rejects land names, and uses
+printed face metadata for split and double-faced card names. Choices survive
+completed-board scenario reloads; copies choose afresh and re-entry clears the
+old name. The shared prohibition applies to every seat and all zones, including
+mana abilities, Equip, cycling and graveyard abilities. It does not stop casting,
+triggered/static abilities, abilities already on the stack, or ordinary tapping
+that produces no mana. Phasing, ability loss and departure release the lock.
+Mana floated before the prohibition remains spendable with its exact colors,
+amount and printed restrictions. Spending it neither reactivates nor retaps its
+source; human and AI payments share that behavior. Eleven human browser scenarios
+verify the controls, and the five existing Sewer Nemesis scenarios pass again.
+The name picker was visually inspected in the browser. Six mocked-network tests
+cover printed face metadata, warm-cache reuse and legacy combined-name refresh.
+General transformation and interchangeable Oracle-name aliases remain separate
+engine gaps; the current double-faced object represents its front face.
+
 The current work adds shared additional-cost choices and Dusk Mangler's complete
 printed casting/entry sequence. Casting requires one legal sacrifice, discard,
 or life payment. Its separate entry trigger collects simultaneous opponent
@@ -20,11 +37,11 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **6,884 tests plus one expected failure across 406 files**,
-adding 182 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **6,994 tests plus one expected failure across 410 files**,
+adding 292 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 232 scenarios; the four existing Redemptor Dreadnought browser
-checks also pass again. The final four-seat Practice pod passes in 103 seconds
+browser total is 243 scenarios; the four existing Redemptor Dreadnought browser
+checks also pass again. The final four-seat Practice pod passes in 81 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
 The application version remains 0.11.4 and this work has not been published.
@@ -41,9 +58,9 @@ Rate-limited batches use local fallback without issuing per-card requests.
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, caching, retry/cooldown behavior, local fallback, and stalled responses.
 
-The current audit has 21 cards with classified precon gaps. Public coverage is
-519/553 cards and 944/1005 rows for the seven presets, and 775/1000 cards and
-1377/1779 rows for the top 1000. The baseline differences concern Dusk Mangler
+The current audit has 20 cards with classified precon gaps. Public coverage is
+520/553 cards and 946/1005 rows for the seven presets, and 775/1000 cards and
+1377/1779 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker,
 and exclusion of the Dusk/Bitter Triumph additional costs from effect rows;
 there are no per-card or per-ability regressions. The complete corpus measures
 **276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
@@ -105,16 +122,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **6,884 passed + 1 expected failure, 406 files**, adding 182 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **6,994 passed + 1 expected failure, 410 files**, adding 292 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
-| `coverage-report --presets` (seven included decks) | **519/553 cards · 944/1005 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
+| `coverage-report --presets` (seven included decks) | **520/553 cards · 946/1005 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
 | `coverage-report --top 1000` | **775/1000 cards · 1377/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
-| Five official precon audit | **21 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 143/154, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
-| Human browser checks | **232 completed scenarios**, adding 14 for Dusk Mangler, Bitter Triumph, shared sacrifice costs, and keyboard/cancel controls; four existing Redemptor Dreadnought checks also pass again. |
-| Four-seat practice pod | **PASS in 103 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Five official precon audit | **20 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 145/154, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
+| Human browser checks | **243 completed scenarios**, adding 25 since 0.11.4 for Revoker, Dusk Mangler, Bitter Triumph, shared sacrifice costs, and keyboard/cancel controls; five Sewer Nemesis and four Redemptor Dreadnought regressions also pass again. |
+| Four-seat practice pod | **PASS in 81 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

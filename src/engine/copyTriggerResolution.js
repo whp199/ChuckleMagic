@@ -2,7 +2,7 @@ import {parseManaCost,solveManaPayment} from '../services/rules';
 import {generateInstanceId} from '../services/gameEngine';
 import {computeStatics} from './statics';
 import {zoneKey,seatIsHuman,opponentsOf,isEliminated,labelFor,findPermanent} from './seats';
-import {payManaPool} from './manaPool';
+import {payManaPool,applyManaTapPlan} from './manaPool';
 import {applyMutations,applyTapPlanSacrifices} from './mutations';
 import {registerResumer} from './resumers';
 import {stackCopy} from './stackCopies';
@@ -67,9 +67,9 @@ const acceptCopy=(state,data,ctx)=>{
  if(cost){
   const payment=paymentFor(state,data.controller,cost);
   if(!payment.ok)return finish(state,data.item,ctx);
-  const field=zoneKey(data.controller,'Battlefield'),pool=zoneKey(data.controller,'ManaPool'),tapped=new Set(payment.tapPlan.map(t=>t.instanceId));
+  const field=zoneKey(data.controller,'Battlefield'),pool=zoneKey(data.controller,'ManaPool');
   next=applyTapPlanSacrifices({...state,[pool]:payManaPool(state[pool],payment),
-   [field]:(state[field]||[]).map(c=>tapped.has(c.instanceId)?{...c,tapped:true,floatingFrom:undefined}:c)},payment.tapPlan,data.controller,{...ctx,deferStateBasedActions:true});
+   [field]:applyManaTapPlan(state[field],payment.tapPlan)},payment.tapPlan,data.controller,{...ctx,deferStateBasedActions:true});
   next={...next,logHistory:[...next.logHistory,`[Copy] ${labelFor(data.controller)} pays ${cost}.`]};
  }
  return chooseTargets(next,{...data,index:0,targetCardIds:[]},ctx);

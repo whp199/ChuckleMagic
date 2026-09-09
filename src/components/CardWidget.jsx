@@ -210,6 +210,15 @@ export default function CardWidget({
           </div>
         )}
 
+        {zone === 'battlefield' && card.chosenCardName && (
+          <div data-chosen-card-name={card.chosenCardName} title={`Named: ${card.chosenCardName}`}
+            style={{ position: 'absolute', left: 4, right: 4, top: 28, padding: '3px 5px', borderRadius: 4,
+              background: 'rgba(30,16,48,.96)', color: '#e9d5ff', fontSize: 9, fontWeight: 700,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', zIndex: 4 }}>
+            Named: {card.chosenCardName}
+          </div>
+        )}
+
         {/* Loyalty badge (0.3.0 R5) — a planeswalker's life total, bottom-right
             like the printed card, so it reads at a glance during combat. */}
         {isPlaneswalker(card) && zone === 'battlefield' && (

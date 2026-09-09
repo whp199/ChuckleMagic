@@ -1,6 +1,6 @@
 # Next session — Commander support remains in progress
 
-**Working tree after 0.11.4 — Commander costs and ordered choices (2026-09-08).**
+**Working tree after 0.11.4 — Commander costs and named abilities (2026-09-08).**
 This work is not released; the application version remains 0.11.4. The user
 has resumed implementation toward an Arena-quality experience with arbitrary
 Commander decks. Full printed behavior for the five included official precons
@@ -10,6 +10,23 @@ milestones. Standing authorization also permits Scryfall API lookups whenever
 needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
+
+Phyrexian Revoker now asks for a verified nonland card name before it enters.
+The human picker accepts cards outside the game, rejects land names, and uses
+printed face metadata for split and double-faced card names. Choices survive
+completed-board scenario reloads; copies choose afresh and re-entry clears the
+old name. The shared prohibition applies to every seat and all zones, including
+mana abilities, Equip, cycling and graveyard abilities. It does not stop casting,
+triggered/static abilities, abilities already on the stack, or ordinary tapping
+that produces no mana. Phasing, ability loss and departure release the lock.
+Mana floated before the prohibition remains spendable with its exact colors,
+amount and printed restrictions. Spending it neither reactivates nor retaps its
+source; human and AI payments share that behavior. Eleven human browser scenarios
+verify the controls, and the five existing Sewer Nemesis scenarios pass again.
+The name picker was visually inspected in the browser. Six mocked-network tests
+cover printed face metadata, warm-cache reuse and legacy combined-name refresh.
+General transformation and interchangeable Oracle-name aliases remain separate
+engine gaps; the current double-faced object represents its front face.
 
 The current changes add shared alternative additional-cost choices. Dusk Mangler
 requires exactly one of sacrificing a creature, discarding another card, or
@@ -42,11 +59,11 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 6,884 tests plus one expected
-failure across 406 files, adding 182 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 6,994 tests plus one expected
+failure across 410 files, adding 292 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 232. The final four-seat Practice pod passes in 103 seconds
+cumulative total to 243. The final four-seat Practice pod passes in 81 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
 The first game exposed two blocked casts caused by treating a just-played land
@@ -68,12 +85,12 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **21 cards with classified gaps**; Dusk
-Mangler is no longer on that list. Mind Flayarrrs has 143/154 effect rows, with
+The current five-precon audit reports **20 cards with classified gaps**; Dusk
+Mangler and Phyrexian Revoker are no longer on that list. Mind Flayarrrs has 145/154 effect rows, with
 its additional cost correctly excluded from the effect-row denominator. The
-seven presets measure **519/553 cards and 944/1005 ability rows**; the public top
+seven presets measure **520/553 cards and 946/1005 ability rows**; the public top
 1000 measures **775/1000 cards and 1377/1779 ability rows**. Baseline comparisons
-show no per-card or per-ability regressions; the differences are Dusk's support
+show no per-card or per-ability regressions; the differences are Dusk and Revoker support
 and the additional-cost row exclusions for Dusk Mangler and Bitter Triumph.
 The complete 310-card corpus comparison remains **276/310 cards and 481/576
 ability rows** in both the 0.11.4 baseline and current tree, with no per-card or
@@ -247,14 +264,13 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    branch with cherry-picked commits; preserve its ancestry and compare trees
    before pushing explicit refs. Do not merge unrelated historical ancestry.
 2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. A useful
-   next complete slice is Phyrexian Revoker's named-card activation restriction,
-   including mana abilities, source changes, re-entry, and human/AI choices.
-   Linked exile permissions or Collective Effort's additional-cost/mode choices
-   are subsequent shared-infrastructure slices. Add behavior tests and real
+   next complete slice is Collective Effort's escalate payment and modal effects,
+   followed by linked exile permissions. Revoker's named-activation restriction
+   and eleven human scenarios are now verified. Add behavior tests and real
    human-control browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-precon-dusk-mangler.mjs`,
+   Durable behavior drivers include `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and
    `scripts/drive-land-fan.mjs`.
 4. Run focused tests during implementation, then the full suite, lint, build,
@@ -269,7 +285,7 @@ Remaining classified cards, grouped by deck:
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Dead Man's Chest: death-trigger exile permission; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
-| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Phyrexian Revoker: named-card activation lock; Spellskite: Phyrexian payment and target changes; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
+| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Spellskite: Phyrexian payment and target changes; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Collective Effort: escalate and modes; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 

@@ -18,6 +18,7 @@ import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
 import { zoneKey, asSeat, labelFor } from './seats';
 import { normalizeStep, labelOf,turnOrdinal } from './phases';
+import { activationRestrictionError } from './namedActivations';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -340,7 +341,8 @@ export const activationConditionHolds = (condition, state, side) => {
 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
-  if (source?.phasedOut) return {ok:false,reason:'A phased-out permanent cannot activate abilities.'};
+  const restriction = activationRestrictionError(source, computeStatics(state));
+  if (restriction) return {ok:false,reason:restriction};
   if (ability.activationTurn==='own' && state.activePlayer!==side)
     return {ok:false,reason:'Activate only during your turn.'};
   if(ability.activationLimit && source?.activationLimits?.[ability.id.split('#').at(-1)]===turnOrdinal(state))
@@ -539,6 +541,8 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
  * sacrifice cost must be able to trigger Blood Artist.
  */
 export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
+  const restriction = activationRestrictionError(source, computeStatics(state));
+  if (restriction) return { state, logs: [`[Cost] ${restriction}`], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
   if (!validExileCostChoices(state, ability, source, side, chosen)) {
     return { state, logs: ['[Cost] The chosen graveyard card is no longer available.'], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
   }

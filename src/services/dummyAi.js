@@ -432,7 +432,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // `heldForResponse` is defined FROM the response rung's own two patterns,
     // so the two policies cannot drift into disagreement: whatever that rung
     // learns to spend, this one starts holding.
-    const availableSources = virtualBattlefield.filter(c => !c.tapped);
+    // Floated mana remains bound to its source for restrictions and paid
+    // colors; omitting a tapped source would turn it into anonymous pool mana.
+    const availableSources = virtualBattlefield.filter(c => !c.tapped || Object.values(c.floatingFrom || {}).some(n => n > 0));
     const candidates = aiHand
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !heldForResponse(c))

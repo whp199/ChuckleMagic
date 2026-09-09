@@ -1,6 +1,6 @@
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
-import { payManaPool } from './manaPool';
+import { payManaPool, applyManaTapPlan } from './manaPool';
 import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import {sequencedTargetSpecs} from './abilities';
 import {sequencedTargetLegal} from './sequencedTargets';
@@ -69,6 +69,7 @@ import { fixedSpellTargetSpec } from './abilities';
 import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
 import { payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
+import {activationRestrictionError} from './namedActivations';
 import { markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
@@ -158,6 +159,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const land = updated.aiBattlefield.find(c => c.instanceId === cardId);
 
       if (land) {
+        if (action.addMana && activationRestrictionError(land, computeStatics(updated))) break;
         // 0.7.15 ZM — how much this source actually MAKES. Both the float and
         // the pool bump were hardcoded to 1, so every AI tap of Sol Ring
         // produced {C} and the log said so: measured across four taps in one
@@ -426,10 +428,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
             break;
           }
-          const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
-          updated.aiBattlefield = updated.aiBattlefield.map(c =>
-            tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c
-          );
+          updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,payment.tapPlan);
           const newPool = payManaPool(updated.aiManaPool, payment);
           updated.aiManaPool = newPool;
           if (payment.tapPlan.length > 0) {
@@ -707,6 +706,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const found = activationSource(updated, 'ai', action.cardId);
       const source = found?.card;
       if (!source) break;
+      if (activationRestrictionError(source, computeStatics(updated))) break;
       const abilities = manuallyActivatedAbilities(source, found.zone);
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
@@ -794,9 +794,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked AI activating "${source.name}": ${abilityPayment.reason}`);
           break;
         }
-        const tappedIds = new Set(abilityPayment.tapPlan.map(t => t.instanceId));
-        updated.aiBattlefield = updated.aiBattlefield.map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,abilityPayment.tapPlan);
         const newPool = payManaPool(updated.aiManaPool, abilityPayment);
         updated.aiManaPool = newPool;
         if (abilityPayment.tapPlan.length > 0) {
@@ -891,6 +889,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 ? abilities[0] : null);
       if (!ability) break;
+      if (!validateCosts(ability, source, updated, 'ai').ok) break;
 
       // Mana, solved for real against untapped sources, exactly as
       // ACTIVATE_ABILITY does. The model's claim is ignored.
@@ -908,9 +907,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked AI cycling "${source.name}": ${cyclePayment.reason}`);
           break;
         }
-        const tappedIds = new Set(cyclePayment.tapPlan.map(t => t.instanceId));
-        updated.aiBattlefield = updated.aiBattlefield.map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,cyclePayment.tapPlan);
         const newPool = payManaPool(updated.aiManaPool, cyclePayment);
         updated.aiManaPool = newPool;
         if (cyclePayment.tapPlan.length > 0) {

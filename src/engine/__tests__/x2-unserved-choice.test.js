@@ -36,8 +36,7 @@ const state = () => ({
 describe('X2 — the engine says when it cannot make an as-enters choice', () => {
   // Remaining corpus choices whose payoffs fall outside the supported set.
   [
-    ['serra\'s emissary', 'a card type'],
-    ['phyrexian revoker', 'a nonland card name']
+    ['serra\'s emissary', 'a card type']
   ].forEach(([key, domain]) => {
     it(`names the unserved choice on entry — ${key} (${domain})`, () => {
       const card = mk(key, 'x_' + key.replace(/\W/g, ''));
@@ -53,7 +52,7 @@ describe('X2 — the engine says when it cannot make an as-enters choice', () =>
   it('stays quiet for the choices it DOES serve', () => {
     // Cavern of Souls (creature type) and Outpost Siege (mode) both get a real
     // prompt; neither should pick up the refusal line.
-    ['cavern of souls', 'outpost siege', 'sewer nemesis'].forEach(key => {
+    ['cavern of souls', 'outpost siege', 'sewer nemesis', 'phyrexian revoker'].forEach(key => {
       const s = enterBattlefield(state(), mk(key, 'ok_' + key.replace(/\W/g, '')), 'player', {});
       expect(s.logHistory.join('\n')).not.toMatch(/asks you to choose as it enters/);
       expect(s.pendingAsEntersChoice).toBeTruthy();

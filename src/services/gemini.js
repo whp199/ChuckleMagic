@@ -332,7 +332,7 @@ ${(() => {
       commanderIdentity: aiCommandZone?.commander?.colorIdentity,
       // 0.6.3 — granted haste, so the prompt does not tell the model a dork
       // wearing Lightning Greaves is unusable.
-      staticsMap: computeStatics({ aiBattlefield: aiBattlefield || [], playerBattlefield: [] })
+      staticsMap: computeStatics(gameState)
     };
     const sources = (aiBattlefield || [])
       .filter(c => isUsableManaSource(c, ctx))
@@ -407,6 +407,7 @@ ${(() => {
   const rows = [];
   (aiHand || []).forEach(card => {
     handActivatableAbilities(card).forEach(ability => {
+      if (!validateCosts(ability, card, gameState, 'ai').ok) return;
       rows.push(`[ID: ${card.instanceId}] "${card.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
     });
   });

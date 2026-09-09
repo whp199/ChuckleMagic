@@ -9,6 +9,7 @@ import { canCastAtInstantSpeed } from '../engine/castingTiming';
 // answer to "what types does this permanent actually have" (0.7.0 P6's added
 // types, 0.7.12 Z7's removed ones).
 import { effectiveTypeLine } from '../engine/replacements';
+import { activationRestrictionError, namedActivationLockError } from '../engine/namedActivations';
 
 /**
  * Parses a possibly-string numeric value. Scryfall returns power/toughness as
@@ -394,7 +395,7 @@ export const getManaProduction = (card, ctx = {}) => {
   if (!card) return null;
   // 0.8.1 — "its activated abilities can't be activated this turn" (Koma's
   // first mode) covers mana abilities too (CR 605.1a).
-  if (card.activationLocked) return null;
+  if (activationRestrictionError(card, ctx.staticsMap)) return null;
   // 0.7.21 ZH — a transformed permanent produces exactly what its Aura grants:
   // Imprisoned in the Moon's "{T}: Add {C}", Song of the Dryads' Forest tap —
   // and nothing it used to print. Read off the statics map every solver
@@ -722,9 +723,26 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     if (total > 0) preFloatByCard.set(card.instanceId, bundle);
   });
 
-  const cardSources = sourcesInput
-    .filter(card => isUsableManaSource(card, { ...ctx, allowTapped: true }))
-    .map(card => ({
+  const cardSources = sourcesInput.flatMap(card => {
+    const preFloat = preFloatByCard.get(card.instanceId);
+    if (preFloat && (card.activationLocked || namedActivationLockError(card, ctx.staticsMap))) {
+      // A prohibition stops new activations, not mana already in the pool.
+      // Preserve this paid bundle exactly: it cannot be recolored, multiplied,
+      // or charged another activation cost after its source becomes locked.
+      // The original mana ability still supplies its spending restrictions.
+      const unlockedStatics = ctx.staticsMap ? new Map(ctx.staticsMap) : undefined;
+      if (unlockedStatics?.has(card.instanceId)) unlockedStatics.set(card.instanceId, {
+        ...unlockedStatics.get(card.instanceId), namedActivationLockedBy: undefined
+      });
+      const printed = getManaProduction({...card,activationLocked:false}, {...ctx,staticsMap:unlockedStatics});
+      const options = (printed?.options || []).filter(o => MANA_COLORS.every(color =>
+        !(preFloat[color] > 0) || o.bundle[color] > 0)).map(o => ({
+        bundle:preFloat,cost:0,...(o.restriction ? {restriction:o.restriction} : {})
+      }));
+      return [{kind:'card',card,preFloatedOnly:true,options}];
+    }
+    if (!isUsableManaSource(card, { ...ctx, allowTapped: true })) return [];
+    return [{
       kind: 'card', card,
       // 0.5.0 B3 — "Spend this mana only to …". An option whose restriction
       // the spell does not satisfy is not available, and with NO spell to
@@ -733,8 +751,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       // that could not legally be paid for. Cavern of Souls was offering all
       // five colours unrestricted before this.
       options: getManaProduction(card, ctx).options
-        .filter(o => manaRestrictionAllows(o.restriction, ctx.spell, card,ctx))
-    }))
+    }];
+  }).map(src => ({...src,options:src.options.filter(o => manaRestrictionAllows(o.restriction,ctx.spell,src.card,ctx))}))
     .filter(src => src.options.length > 0);
 
   // Restricted/retained lots are separate single-mana sources. All lots
@@ -1037,6 +1055,9 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           name: source.card.name,
           produces: option.bundle,
           activationCost: option.cost,
+          // Bookkeeping only: consumers clear floatingFrom on these already
+          // tapped cards; this entry never announces another mana ability.
+          ...(source.preFloatedOnly ? {preFloated:true} : {}),
           // 0.8.1 — the pain rider, unless this mana was already floated (the
           // float paid the damage when the source was tapped).
           ...(option.pain && !preFloat ? { pain: option.pain } : {}),

@@ -242,6 +242,10 @@ export const extractCardProperties = (scryfallData) => {
   return {
     id: scryfallData.id,
     name,
+    ...(scryfallData.layout ? { layout: scryfallData.layout } : {}),
+    ...(scryfallData.card_faces?.length ? { cardFaces: scryfallData.card_faces.map(face => ({
+      name: face.name, typeLine: face.type_line || ''
+    })) } : {}),
     imageUrl,
     backImageUrl,
     rulesText,
@@ -295,6 +299,19 @@ const offlineCardDetails = (cardName) => {
 export const fetchCardDetails = async (cardName) => {
   const cached = getCachedCard(cardName);
   if (cached) return cached;
+  const key = normalizeName(cardName);
+  if (pendingCards.has(key)) return pendingCards.get(key);
+  const pending = fetchUncachedCard(cardName).finally(() => pendingCards.delete(key));
+  pendingCards.set(key, pending);
+  return pending;
+};
+
+// Naming a card can choose either face, independently of which face the game
+// currently represents. Refresh legacy combined-name records that predate the
+// face-name/type metadata; ordinary cached names still require no request.
+export const fetchCardNameDetails = async (cardName) => {
+  const cached = getCachedCard(cardName);
+  if (!cached?.name.includes(' // ') || cached.cardFaces?.length) return fetchCardDetails(cardName);
   const key = normalizeName(cardName);
   if (pendingCards.has(key)) return pendingCards.get(key);
   const pending = fetchUncachedCard(cardName).finally(() => pendingCards.delete(key));

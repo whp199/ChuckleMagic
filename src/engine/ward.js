@@ -1,7 +1,7 @@
 import { parseManaCost, solveManaPayment } from '../services/rules';
 import { computeStatics } from './statics';
 import { zoneKey, seatIsHuman, isEliminated, labelFor } from './seats';
-import { payManaPool } from './manaPool';
+import { payManaPool, applyManaTapPlan } from './manaPool';
 import { applyMutations, applyTapPlanSacrifices } from './mutations';
 import { registerResumer } from './resumers';
 
@@ -18,9 +18,8 @@ const finish = (state, item, pay, ctx) => {
   const payment=pay && paymentFor(state,ward);
   if (payment?.ok) {
     const field=zoneKey(ward.who,'Battlefield'),pool=zoneKey(ward.who,'ManaPool');
-    const tapped=new Set(payment.tapPlan.map(t=>t.instanceId));
     next=applyTapPlanSacrifices({...next,[pool]:payManaPool(next[pool],payment),
-      [field]:(next[field] || []).map(c=>tapped.has(c.instanceId)?{...c,tapped:true,floatingFrom:undefined}:c),
+      [field]:applyManaTapPlan(next[field],payment.tapPlan),
       logHistory:[...next.logHistory,`[Ward] ${labelFor(ward.who)} pays {${ward.cost}} for "${target.card.name}".`]},
     payment.tapPlan,ward.who,{...ctx,deferStateBasedActions:true});
     return applyMutations(next,[],ward.who,ctx);

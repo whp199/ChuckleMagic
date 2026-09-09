@@ -2,6 +2,18 @@
 // spending restrictions or a different expiration, including after its source leaves.
 const COLORS=['W','U','B','R','G','C'];
 
+/** Apply new mana taps and consume previously floated source markers. */
+export const applyManaTapPlan = (cards,tapPlan) => {
+  const entries=new Map((tapPlan||[]).map(entry=>[entry.instanceId,entry]));
+  return (cards||[]).map(card=>{
+    const entry=entries.get(card.instanceId);
+    if(!entry)return card;
+    // Mana already paid for remains in the pool even if an effect untapped
+    // its source afterward. Spending it does not activate or tap that source.
+    return {...card,...(entry.preFloated?{}:{tapped:true}),floatingFrom:undefined};
+  });
+};
+
 export const payManaPool = (pool,payment) => {
   const next={...pool};
   for(const color of COLORS) next[color]=Math.max(0,(pool?.[color]||0)-(payment.poolSpend?.[color]||0))+(payment.leftover?.[color]||0);

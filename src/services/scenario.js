@@ -145,7 +145,7 @@ import { imprintKey } from '../engine/imprint';
 import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 import {abilityLossKey} from '../engine/grantedTriggers';
 
-const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities'];
+const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities', 'cardFaces', 'layout'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
 const mintCard = (data, owner, mods = {}) => {
   const card = {
@@ -190,6 +190,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.chosenType) card.chosenType = mods.chosenType;
   if (mods.chosenColor) card.chosenColor = mods.chosenColor;
   if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
+  if (mods.chosenCardName) card.chosenCardName = mods.chosenCardName;
   if (mods.chosenMode) card.chosenMode = mods.chosenMode;   // 0.6.5 K2
   if (mods.isCommander) card.isCommander = true;
   // 0.7.13 — token-ness is board state the same way the as-enters choice above
@@ -724,6 +725,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     // unstamped board state without any author error.
     if (card.chosenType) mods.chosenType = card.chosenType;
     if (card.chosenPlayer) mods.chosenPlayer = card.chosenPlayer;
+    if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;
     if (card.chosenMode) mods.chosenMode = card.chosenMode;
     if (card.chosenColor) mods.chosenColor = card.chosenColor;
     // 0.7.2 R3 — same reasoning, for the impulse stamp: capture a live

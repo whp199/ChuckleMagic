@@ -1,4 +1,5 @@
 import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
+import {namedActivationProhibitionServed} from './namedActivations';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
@@ -5574,7 +5575,7 @@ const classifyClause = (clause, card, index) => {
   // the compiler may only file a clause as `static` when the statics scan can
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
-  if ((STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause) || activationHasteServed(clause)) &&
+  if ((STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause) || activationHasteServed(clause) || namedActivationProhibitionServed(clause)) &&
       !/until end of turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }

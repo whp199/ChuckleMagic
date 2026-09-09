@@ -93,6 +93,13 @@ export default function CardPreview({ card }) {
         </div>
       )}
 
+      {card.chosenCardName && (
+        <div style={{ background: '#20102f', border: '1px solid #8c60ac', borderRadius: 8, padding: '8px 12px',
+          color: '#e9d5ff', fontSize: '.85rem', lineHeight: 1.4 }}>
+          Named: <strong>{card.chosenCardName}</strong>
+        </div>
+      )}
+
       {/* The facts the image cannot show: counters and the CURRENT stats, which
           are the whole reason to look twice at a creature mid-combat. */}
       {(buffed || (card.power !== null && card.power !== undefined)) && (

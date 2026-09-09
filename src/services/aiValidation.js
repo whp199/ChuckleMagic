@@ -7,6 +7,7 @@ import { canCastAtInstantSpeed } from '../engine/castingTiming';
 
 import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canActivateSorcerySpeed } from './rules';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
+import {activationRestrictionError} from '../engine/namedActivations';
 import { attackOptionsFor } from '../engine/attackers';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
 import { modalSelectionLegal } from '../engine/modalTargets';
@@ -246,6 +247,8 @@ export const validateAiAction = (state, action) => {
         staticsMap: computeStatics(state)
       };
       const production = getManaProduction(found.card, manaCtx);
+      const restriction = action.addMana && activationRestrictionError(found.card, manaCtx.staticsMap);
+      if (restriction) return {ok:false,action,reason:`TAP_CARD: ${restriction}`};
       let addMana = action.addMana;
       if (addMana && (!production || !isUsableManaSource(found.card, manaCtx))) {
         addMana = undefined;

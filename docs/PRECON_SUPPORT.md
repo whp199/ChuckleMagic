@@ -13,15 +13,32 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **6,884 tests plus one expected failure
-across 406 files**, adding 182 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **6,994 tests plus one expected failure
+across 410 files**, adding 292 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 14 new human browser scenarios pass, bringing the cumulative total to 232;
-the four existing Redemptor Dreadnought browser checks also pass again. The final
-four-seat Practice pod passes in 103 seconds with zero stalls and zero validator
+All 25 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 243. Five existing Sewer Nemesis and four Redemptor Dreadnought
+browser checks also pass again. The final
+four-seat Practice pod passes in 81 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
+- Phyrexian Revoker now asks for a verified nonland card name before it enters.
+  The human picker accepts cards outside the game, rejects land names, and uses
+  printed face metadata for split and double-faced card names. Choices survive
+  completed-board scenario reloads; copies choose afresh and re-entry clears the
+  old name. The shared prohibition applies to every seat and all zones, including
+  mana abilities, Equip, cycling and graveyard abilities. It does not stop casting,
+  triggered/static abilities, abilities already on the stack, or ordinary tapping
+  that produces no mana. Phasing, ability loss and departure release the lock.
+  Mana floated before the prohibition remains spendable with its exact colors,
+  amount and printed restrictions. Spending it neither reactivates nor retaps its
+  source; human and AI payments share that behavior. Eleven human browser scenarios
+  verify the controls, and the five existing Sewer Nemesis scenarios pass again.
+  The name picker was visually inspected in the browser. Six mocked-network tests
+  cover printed face metadata, warm-cache reuse and legacy combined-name refresh.
+  General transformation and interchangeable Oracle-name aliases remain separate
+  engine gaps; the current double-faced object represents its front face.
 - Dusk Mangler's shared additional-cost choice requires a creature sacrifice,
   another card discarded, or four life paid, as well as its mana cost. Human
   and Practice casting use the same legal alternatives. Casting without paying
@@ -800,9 +817,9 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 21 cards with classified gaps: Planar Portal
+The current working-tree audit reports 20 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 143/154, and Forces of the Imperium 148/159. Dusk Mangler is
+Mind Flayarrrs 145/154, and Forces of the Imperium 148/159. Dusk Mangler and Phyrexian Revoker are
 removed from the classified gap list. Its parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -817,20 +834,19 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 21 remaining cards are:
+The 20 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Dead Man's Chest; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
-| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Aboleth Spawn; Grell Philosopher; Phyrexian Revoker; Spellskite; Psionic Ritual; Haunted One |
+| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Aboleth Spawn; Grell Philosopher; Spellskite; Psionic Ritual; Haunted One |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Collective Effort; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 
-After the current Dusk/Bitter Triumph gates, Phyrexian Revoker's named-card
-activation restriction is a useful complete slice. Collective Effort's paid
-mode choices and the linked exile/casting-permission group also extend shared
-infrastructure. The detailed behavior gaps and Lorehold review list remain in
+The next slice is Collective Effort's paid mode choices, followed by linked
+exile/casting permissions. Both extend shared infrastructure. The detailed
+behavior gaps and Lorehold review list remain in
 [NEXT_SESSION.md](NEXT_SESSION.md).
 
 Known engine-wide timing approximations, including inline triggered effects

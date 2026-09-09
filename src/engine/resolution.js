@@ -24,7 +24,7 @@ import { resolveTectonicGiant } from './tectonicGiant';
 import { resolveWard } from './ward';
 import { resolveDelayedDraw } from './delayedDraw';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
-import { payManaPool } from './manaPool';
+import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { resolveHandRenewal } from './handRenewal';
@@ -2398,12 +2398,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             allowTokenSelfSac: true });   // 0.7.3 S5 — second pass only
         if (payment.ok) {
           paid = true;
-          const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
           const newPool = payManaPool(popped[poolKey], payment);
           updated = applyTapPlanSacrifices({
             ...popped,
-            [fieldKey]: (popped[fieldKey] || []).map(c =>
-              tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c),
+            [fieldKey]: applyManaTapPlan(popped[fieldKey],payment.tapPlan),
             [poolKey]: newPool,
             logHistory: [...popped.logHistory, `${labelFor(controller)} pays ${formatManaCost(gateCost)} for "${sourceCard.name}".`]
           }, payment.tapPlan, controller, ctx);

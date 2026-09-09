@@ -1,4 +1,4 @@
-import { payManaPool } from './manaPool';
+import { payManaPool, applyManaTapPlan } from './manaPool';
 // Declaring attackers — one turn-based action, not a click per creature.
 //
 // 0.7.20 ZC / CR 508.1. Until now the Swords button on a creature tapped it,
@@ -451,8 +451,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       }
       // Mana is conserved (rule 6a): sources tapped, pool debited by
       // poolSpend, leftover returned — both halves of the solver's answer.
-      const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
-      field = field.map(c => tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+      field = applyManaTapPlan(field,payment.tapPlan);
       const nextPool = payManaPool(pool, payment);
       pool = nextPool;
       logs.push((payment.tapPlan || []).length > 0

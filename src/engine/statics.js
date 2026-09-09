@@ -18,6 +18,8 @@ import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRev
 import { cloneShapeOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import {combatAssignmentShape} from './combatAssignmentShape';
+import {namedActivationProhibitionServed} from './namedActivations';
+import {cardHasName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1346,6 +1348,22 @@ const computeStaticsUncached = (state) => {
 
   // These records are derived again after counter, control, or zone changes.
   const liveSources = allPermanents.filter(c => !c.phasedOut && !out.get(c.instanceId)?.losesAbilities);
+  // Revoker names a source, regardless of controller or activation zone.
+  // Derive the prohibition after ability removal, so disabling the Revoker
+  // releases every matching card immediately. Never stamp the cards themselves:
+  // removing, blinking, renaming, or phasing the source must rebuild the answer.
+  const namedLocks = liveSources.filter(c => c.chosenCardName && staticClauses(c).some(namedActivationProhibitionServed));
+  if (namedLocks.length) {
+    const cards = ['Battlefield', 'Hand', 'Graveyard', 'Exile', 'Library'].flatMap(zone => allOf(state, zone));
+    cards.push(...seatsOf(state).map(side => state[zoneKey(side, 'CommandZone')]?.commander).filter(Boolean));
+    for (const card of cards) {
+      if (!card?.instanceId) continue;
+      const locks = namedLocks.filter(source => cardHasName(card, source.chosenCardName));
+      if (locks.length) ensure(card.instanceId).namedActivationLockedBy = locks.map(source => ({
+        instanceId: source.instanceId, name: source.name, chosenCardName: source.chosenCardName
+      }));
+    }
+  }
   for(const source of liveSources)for(const line of String(source.rulesText||'').split('\n')){
     const shape=combatAssignmentShape(line);if(!shape)continue;
     const host=shape==='self'?source:allPermanents.find(c=>c.instanceId===source.attachedTo);
@@ -2238,6 +2256,7 @@ export const attackTaxSources = (state, defendingSide) =>
  */
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
+  if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
   if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;

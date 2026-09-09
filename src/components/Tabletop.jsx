@@ -6,7 +6,7 @@ import { modalSelectionLegal, stampModalTargets } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation, requestCounterMana } from '../engine/manaAllocation';
 import {counterManaShape} from '../engine/counterMana';
-import { payManaPool } from '../engine/manaPool';
+import { payManaPool, applyManaTapPlan } from '../engine/manaPool';
 import { graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
@@ -60,6 +60,8 @@ import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFo
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
 import AdditionalCastCostModal from './AdditionalCastCostModal';
+import CardNameChoiceModal from './CardNameChoiceModal';
+import { namedActivationLockError } from '../engine/namedActivations';
 import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec } from '../engine/abilities';
 import { pushPaidSpellToStack } from '../engine/castPayment';
 import { tokenCopySpec } from '../engine/tokens';
@@ -755,11 +757,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
    * default when this opens, so the board is never in a state where the
    * choice is missing — this changes it rather than supplying it.
    */
-  const handleAsEntersChoice = (answer) => {
+  const handleAsEntersChoice = (answer, cardNameCard = null) => {
     setGameState(prev => {
       const req = prev.pendingAsEntersChoice;
       if (!req) return prev;
-      if(req.kind==='player'||req.kind==='attackingDefender')return completeAsEntersChoice(prev,answer,{tokensData});
+      if(['player','attackingDefender','cardName'].includes(req.kind))return completeAsEntersChoice(prev,answer,{tokensData,cardNameCard});
       // 0.7.9 — a two-way ternary for a THREE-domain choice. `asEntersChoice`
       // has returned kind 'mode' since 0.6.5 K2 (Outpost Siege, Hollowmurk
       // Siege: "As this enchantment enters, choose Khans or Dragons"), and a
@@ -4756,12 +4758,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (!payment.ok) {
           return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay — declined.`] };
         }
-        const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
         const newPool = payManaPool(prev.playerManaPool, payment);
         const updated = applyTapPlanSacrifices({
           ...prev,
-          playerBattlefield: prev.playerBattlefield.map(c =>
-            tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c),
+          playerBattlefield: applyManaTapPlan(prev.playerBattlefield, payment.tapPlan),
           playerManaPool: newPool,
           logHistory: [...prev.logHistory, `[Pay-gate] PLAYER pays ${req.manaCost} for "${req.sourceCardName}".`]
         }, payment.tapPlan, 'player', { tokensData });
@@ -5499,20 +5499,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
 
       if (payment) {
-        const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
-        updated.playerBattlefield = prev.playerBattlefield.map(c => {
-          if (tappedIds.has(c.instanceId)) {
-            return { ...c, tapped: true, floatingFrom: undefined };
-          }
-          // 0.5.1 review — an unused pre-floated source KEEPS its tag. The
-          // old heuristic stripped it whenever the payment touched the pool
-          // at all, while leaving its mana IN the pool — laundering
-          // restricted floated mana (Cavern of Souls) into anonymous
-          // unrestricted mana for the rest of the phase. Every solve sees
-          // pre-floated sources, so one that was actually USED is in the
-          // tapPlan and cleared above; one that was not is still reserved.
-          return c;
-        });
+        updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         if (payment.tapPlan.length > 0) {
@@ -6236,6 +6223,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const found = activationSource(gameStateRef.current || gameState, 'player', card?.instanceId);
     if (!found) { notifyRule('That card is no longer in a zone where you can activate it.'); return; }
     card = found.card;
+    const namedLock = namedActivationLockError(card, computeStatics(gameStateRef.current || gameState));
+    if (namedLock) { notifyRule(namedLock); return; }
     // 0.7.21 ZH — a permanent under a transform Aura (Imprisoned in the Moon,
     // Darksteel Mutation) has no abilities to activate; its granted tap, if
     // any, goes through the mana path like any land's.
@@ -6296,6 +6285,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const beginAbilityActivation = (card, ability, chosen = {}, needIndex = 0, manualPayment = null, targetCardId = null) => {
     setAbilityPicker(null);
     const state = gameStateRef.current || gameState;
+    const namedLock = namedActivationLockError(card, computeStatics(state));
+    if (namedLock) { notifyRule(namedLock); return; }
     if(counterManaShape(ability)){
       setGameState(prev=>requestCounterMana(prev,card,ability,'player'));return;
     }
@@ -6522,15 +6513,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const finalizeManaAbility = (card, ability, { payment = null, cost = null, chosen = {}, mana }) => {
     recordHistory();
     setGameState(prev => {
+      const namedLock = namedActivationLockError(card, computeStatics(prev));
+      if (namedLock) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${namedLock}`] };
       let updated = { ...prev };
       const logs = [...prev.logHistory];
 
       // A mana component in the cost (e.g. "{2}, Sacrifice…") spends exactly
       // as it does for any other ability.
       if (payment?.ok) {
-        const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
-        updated.playerBattlefield = (prev.playerBattlefield || []).map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         if ((payment.tapPlan || []).length > 0) {
@@ -6561,6 +6552,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null } = {}) => {
+    const namedLock = namedActivationLockError(card, computeStatics(gameStateRef.current || gameState));
+    if (namedLock) { notifyRule(namedLock); return; }
     if(ability.keyword==='equip'){
       const reason=equipActivationError(gameStateRef.current,card,'player',targetCardId,{ignoreTiming:sandboxMode});
       if(reason){notifyRule(reason);return;}
@@ -6617,14 +6610,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistory();
 
     setGameState(prev => {
+      const namedLock = namedActivationLockError(card, computeStatics(prev));
+      if (namedLock) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${namedLock}`] };
       let updated = { ...prev };
       const logs = [...prev.logHistory];
 
       // Mana, mirroring castWithPayment's spend
       if (payment?.ok) {
-        const tappedIds = new Set((payment.tapPlan || []).map(t => t.instanceId));
-        updated.playerBattlefield = (prev.playerBattlefield || []).map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         if ((payment.tapPlan || []).length > 0) {
@@ -7423,12 +7416,30 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }));
   };
 
+  const namedManaTapLock = (state, card, side) => {
+    const staticsMap = computeStatics(state);
+    const error = namedActivationLockError(card, staticsMap);
+    if (!error) return null;
+    const unlocked = new Map(staticsMap);
+    unlocked.set(card.instanceId, { ...staticsMap.get(card.instanceId), namedActivationLockedBy: [] });
+    const production = getManaProduction(card, { battlefield: state[`${side}Battlefield`],
+      commanderIdentity: state[`${side}CommandZone`]?.commander?.colorIdentity,
+      staticsMap: unlocked });
+    const sick = production && !production.usableWhileSick && card.summoningSickness &&
+      !hasKeywordWithStatics(card, 'haste', unlocked);
+    return production && !sick && production.options.some(option => option.cost === 0) ? error : null;
+  };
+
   const handleCardTapToggle = (cardId, side) => {
     const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
     const current = gameStateRef.current || gameState;
     const currentCard = current?.[fieldKey]?.find(c => c.instanceId === cardId);
     if (!currentCard) return;
     const willTap = !currentCard.tapped;
+    if (willTap && side === 'player') {
+      const namedLock = namedManaTapLock(current, currentCard, side);
+      if (namedLock) { notifyRule(namedLock); return; }
+    }
 
     // Resolve the multi-color choice BEFORE the state updater. window.prompt is
     // a side effect, and React can invoke an updater more than once (StrictMode
@@ -7466,6 +7477,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const card = prev[fieldKey].find(c => c.instanceId === cardId);
       if (!card) return prev;
       const isNowTapped = !card.tapped;
+      const namedLock = isNowTapped && side === 'player' && namedManaTapLock(prev, card, side);
+      if (namedLock) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${namedLock}`] };
 
       // Tapping a mana source floats its mana, tagged to the source
       // (card.floatingFrom) so the payment solver can re-assign it later.
@@ -7780,9 +7793,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       recordHistory();
       setGameState(prev => {
         let updated = { ...prev, pendingTaxRequests: (prev.pendingTaxRequests || []).slice(1) };
-        const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
-        updated.playerBattlefield = prev.playerBattlefield.map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         updated.logHistory = [...updated.logHistory, `PLAYER pays {${iv.cost.generic}} for "${activeTaxRequest.cardName}".`];
@@ -7825,9 +7836,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       recordHistory();
       setGameState(prev => {
         let updated = clearRequest(prev);
-        const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
-        updated.playerBattlefield = prev.playerBattlefield.map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         updated.logHistory = [...updated.logHistory, `PLAYER pays Ward {${cost.generic}} — ${sourceName} may target "${activeWardRequest.cardName}".`];
@@ -11534,7 +11543,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           on the battlefield carrying the default, so this is a correction, not
           a blocking decision — which is why it reuses the modal rather than
           gating the game behind a bespoke one. */}
-      {gameState?.pendingAsEntersChoice && (
+      {gameState?.pendingAsEntersChoice?.kind === 'cardName' && (
+        <CardNameChoiceModal key={gameState.pendingAsEntersChoice.cardId}
+          sourceName={gameState.pendingAsEntersChoice.cardName}
+          options={gameState.pendingAsEntersChoice.options} nonland={gameState.pendingAsEntersChoice.nonland}
+          onChoose={handleAsEntersChoice} />
+      )}
+      {gameState?.pendingAsEntersChoice && gameState.pendingAsEntersChoice.kind !== 'cardName' && (
         <ModalChoiceModal
           /* 0.9.2 — keyed on the permanent being asked about, so a BATCH (two
              token copies of one mint) remounts the modal for the second: the
