@@ -5,7 +5,7 @@ import {activeBorrowedAbilities} from '../engine/borrowedAbilities';
 import { isMainPhase } from '../engine/phases';
 import {grantedAfterControlLock} from '../engine/linkedControl';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
-import { canCastAtInstantSpeed } from '../engine/castingTiming';
+import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castingTiming';
 // engine/replacements.js imports nothing, so this cannot cycle. It owns the one
 // answer to "what types does this permanent actually have" (0.7.0 P6's added
 // types, 0.7.12 Z7's removed ones).
@@ -1251,6 +1251,7 @@ export const addCosts = (a, b) => {
  * We don't model full priority — instants/flash are allowed any time.
  */
 export const canCastNow = (card, state, side) => {
+  const printedTiming=printedCastTimingProblem(card,state);if(printedTiming)return {ok:false,reason:printedTiming};
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
   if (state.mulliganPhase) return { ok: false, reason: 'Finish opening-hand decisions before casting spells.' };
   if (state.pendingResolutionCast) {

@@ -13,17 +13,42 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **8,248 tests plus one expected failure
-across 440 files**, adding 1,546 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **8,337 tests plus one expected failure
+across 442 files**, adding 1,635 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 230 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 448. All twelve Bag browser regressions also pass at this checkpoint; the preceding checkpoint verified eleven Lorcan and nine Haunted One cases. Earlier checkpoints verified 61 checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
-four-seat Practice pod passes in 90 seconds with zero stalls and zero validator
+All 250 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 468. All four combat-damage distribution regressions also pass at this checkpoint; the preceding checkpoint verified twelve Bag, eleven Lorcan and nine Haunted One cases. Earlier checkpoints verified 61 checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 120 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 12 turns with 180 logged lines and observes both reply caps.
+The chat audit covers 13 turns with 209 logged lines and observes both reply caps.
 All ten Suspend browser regressions pass against the current shared graveyard
 and casting paths. The nine Psionic Ritual browser cases passed at the preceding checkpoint.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+Berserker's Frenzy now enforces its casting window, rolls two d20 while
+ignoring the lower result, and implements both outcomes. Low rolls let the
+caster choose any number of creatures that must block if able. High rolls
+let that player choose each defender's blockers and assignments for the turn.
+The chooser respects flying, menace, other blocking restrictions, mandatory
+blocks and the defenders' APNAP declaration order. Human drafts show their
+assignments and explain rejected confirmations; exact captures and ordinary
+Resume preserve every pending choice.
+
+War Cadence supplies the shared blocking-cost path. Its chosen X is paid on
+activation, each resolved tax lasts for the turn, and multiple taxes add.
+The defending player pays for proposed blocks, including when Frenzy gives
+the proposal to another player. Declining or being unable to pay returns a
+fresh proposal. Blocking requirements do not force payment. Mana taps,
+pre-floated mana, Treasure sacrifices, damage riders and a blocker tapping
+for its own mana ability use the shared payment accounting. Eighty-nine new
+tests and twenty human browser scenarios cover these paths. Only Frenzy
+changes in the 2,216-row coverage comparison; Draconic Rage now has 155/155
+classified effect rows, with its timing restriction excluded from that count.
+This follows the [official Frenzy notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09),
+[War Cadence's Oracle text](https://scryfall.com/card/c13/128/war-cadence), and
+[blocking rules 509.1 and departed choices 800.4h](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+Other forms of blocking costs, such as per-creature Aura costs or life payments,
+remain outside this reader. Full printed-behavior review remains necessary.
 
 Share the Spoils now exiles each player's top card into a linked pool and
 allows the active player one land or spell from that pool per turn. Normal
@@ -1120,8 +1145,8 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 7 cards with classified gaps: Planar Portal
-140/140 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
+The current working-tree audit reports 6 cards with classified gaps: Planar Portal
+140/140 ability rows, Draconic Rage 155/155, Lorehold Legacies 150/150,
 Mind Flayarrrs 151/151, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
 Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith, Phthisis, Lorcan, Bag of Devouring and Share the Spoils are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
@@ -1138,12 +1163,12 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 7 remaining cards with classified gaps are:
+The 6 remaining cards with classified gaps are:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | No classified gaps; legacy printed-behavior review remains necessary |
-| Draconic Rage | Berserker's Frenzy |
+| Draconic Rage | No classified gaps; legacy printed-behavior review remains necessary |
 | Mind Flayarrrs | No classified gaps; legacy printed-behavior review remains necessary |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |

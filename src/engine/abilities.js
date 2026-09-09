@@ -1,4 +1,5 @@
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
+import {FRENZY_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
@@ -4466,6 +4467,8 @@ const parseSentence = (sentence, depth = 0) => {
  * handed the original wording.
  */
 export const parseEffectAtoms = (right) => {
+  const blockTax=String(right||'').trim().match(/^this turn, creatures can't block unless their controller pays \{(X|\d+)\} for each blocking creature they control\.?$/i);
+  if(blockTax)return [{kind:'blockTax',amount:blockTax[1].toUpperCase()==='X'?'X':Number(blockTax[1]),...(blockTax[1].toUpperCase()==='X'?{xFrom:{kind:'activationX'}}:{})}];
   const restrictedMana = String(right || '').match(/^(.+?\.)\s+(Spend this mana only[^.]+\.?)$/i);
   if (restrictedMana) {
     const production = parseEffectAtoms(restrictedMana[1]);
@@ -4970,6 +4973,8 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if(FRENZY_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
+  if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
   const shared=sharedExileAbility({rulesText:clause})||sharedPlayAbility({rulesText:clause});if(shared)return {...base,...shared};
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
   if (/^exploit\.?$/i.test(clause)) return {...base,kind:'triggered',keyword:'exploit',
@@ -6409,6 +6414,7 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'frenzyPart',
   'sharedExileTop', 'sharedExilePlay',
   'opposingEntryCopy',
   'redirectTargetToSource',
@@ -6543,6 +6549,7 @@ export const compiledSpellEffects = (card) => {
   const typeLine = (card?.typeLine || '').toLowerCase();
   if (!/instant|sorcery/.test(typeLine)) return [];
   if (card?.isToken || card?.isAbility || card?.isTrigger) return [];
+  if(frenzyShape(card))return compileAbilities(card).filter(a=>a.frenzy);
 
   const all = compileAbilities(card);
   if (all.length === 0) return [];
@@ -7901,6 +7908,7 @@ export const stackedEffectRequired = ability => !!ability?.sharedExileTop || !!s
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(ability?.frenzy)return true;
   if(ability?.sharedExileTop||ability?.sharedExilePlay)return true;
   if(ability?.suspendGraveyard)return true;
   if(ability?.graveyardCollector)return true;
@@ -9750,6 +9758,11 @@ export const toMutations = (ability, ctx = {}) => {
         const sides = [...new Set([ctx.subjectController, controller].filter(Boolean))];
         out.push(...sides.map(side => ({ type: 'DRAW_CARDS', controller: side, amount: 1 })),
           ...sides.map(side => ({ type: 'CHANGE_LIFE', target: side, amount: -1 })));
+        break;
+      }
+      case 'blockTax': {
+        const amount=e.amount==='X'?resolveXAmount(e.xFrom,xctxFor(e)):e.amount;
+        if(Number.isSafeInteger(amount)&&amount>=0)out.push({type:'BLOCK_TAX',amount,controller,sourceName:sourceCard?.name});
         break;
       }
       case 'goad': {

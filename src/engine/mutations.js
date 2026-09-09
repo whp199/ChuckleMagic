@@ -3471,6 +3471,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(...changed.logHistory); updated = { ...changed, logHistory: updated.logHistory };
           break;
         }
+        case 'BLOCK_TAX': {
+          if(Number.isSafeInteger(mut.amount)&&mut.amount>=0)updated={...updated,
+            blockTaxes:[...(updated.blockTaxes||[]).filter(t=>t.untilTurn===turnOrdinal(updated)),
+              {amount:mut.amount,controller:mut.controller||controller,sourceName:mut.sourceName||'Blocking cost',untilTurn:turnOrdinal(updated)}]};
+          break;
+        }
         case 'GOAD': {
           const ids = new Set(mut.cardIds || []);
           const goader = mut.controller || controller;

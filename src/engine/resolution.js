@@ -1,4 +1,6 @@
 import {resolveSharedExile} from './sharedExileResolution';
+import {frenzyShape} from './frenzyShape';
+import {resolveFrenzy} from './frenzyResolution';
 import {borrowedArtifactSpec} from './borrowedAbilities';
 import {resolveBorrowedAbilities} from './borrowedAbilityResolution';
 import {targetRedirectionShape} from './targetRedirectionSpec';
@@ -1690,6 +1692,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   if (item.ward) return resolveWard(state,item,ctx);
+  if(isRealCard&&frenzyShape(card))return resolveFrenzy(state,item,ctx);
   if(card.isTrigger&&(card.sharedExileTop||card.ability?.sharedExileTop))return resolveSharedExile(state,item,ctx);
   if(card.isTrigger&&card.archivedSacrifice)return resolveArchivedSacrifice(state,item,ctx);
   if(card.ability?.effects?.length===1&&card.ability.effects[0].kind==='rollArchiveReturn')return resolveArchiveReturn(state,item,ctx);

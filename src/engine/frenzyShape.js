@@ -1,0 +1,9 @@
+export const FRENZY_TIMING=/^Cast this spell only before combat or during combat before blockers are declared\.?$/i;
+const LINES=[/^Roll two d20 and ignore the lower roll\.?$/i,
+ /^1[—–-]14\s*\|\s*Choose any number of creatures\. They block this turn if able\.?$/i,
+ /^15[—–-]20\s*\|\s*You choose which creatures block this turn and how those creatures block\.?$/i];
+export const frenzyClause=line=>LINES.some(pattern=>pattern.test(String(line||'').trim()));
+export const frenzyShape=card=>{
+ const lines=String(card?.rulesText||'').split('\n').map(s=>s.trim()).filter(Boolean);
+ return lines.length===4&&FRENZY_TIMING.test(lines[0])&&LINES.every((pattern,index)=>pattern.test(lines[index+1]));
+};

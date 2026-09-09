@@ -73,6 +73,15 @@ const { fetchCardDetails } = await import('../scryfall');
 beforeEach(() => { store.clear(); vi.clearAllMocks(); });
 
 describe('Y2a — the loader builds a real gameState', () => {
+  it.each([false,true])('preserves blocking requirements and only a live replacement chooser: expired=%s',async expired=>{
+    const {state}=await loadScenario({name:'frenzy',player:{battlefield:[{name:'Grizzly Bears',mustBlockThisTurn:2}]}});
+    state.blockChooser={controller:'ai',sourceName:"Berserker's Frenzy",untilTurn:turnOrdinal(state)-(expired?1:0)};
+    state.blockTaxes=[{controller:'ai',sourceName:'War Cadence',amount:3,untilTurn:turnOrdinal(state)-(expired?1:0)}];
+    const restored=(await loadScenario(toScenario(state))).state;
+    expect(restored.playerBattlefield[0].mustBlockThisTurn).toBe(2);
+    expect(restored.blockChooser?.controller).toBe(expired?undefined:'ai');
+    expect(restored.blockTaxes?.[0]?.amount).toBe(expired?undefined:3);
+  });
   it.each(['live','used','expired'])('preserves a shared exile pool and its allowance: %s',async kind=>{
     const {state}=await loadScenario({name:'shared-pool',player:{battlefield:['Share the Spoils'],exile:['Grizzly Bears']}});
     const source=state.playerBattlefield[0];state.playerExile[0].castPermission={sharedSource:sharedExileKey(source),sourceName:source.name,exileId:'visit',anyColor:true,includeLands:true};

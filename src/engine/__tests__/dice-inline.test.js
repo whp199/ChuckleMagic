@@ -282,7 +282,7 @@ describe('0.7.19 dice — what must STAY refused', () => {
     const c = refuses("Berserker's Frenzy", 'Instant', BERSERKERS_FRENZY);
     // The roll template deliberately does NOT read "and ignore the lower roll".
     expect(parseEffectAtoms('Roll two d20 and ignore the lower roll.')[0].kind).toBe('unparsed');
-    expect(compiledSpellEffects(c)).toEqual([]);
+    expect(compiledSpellEffects(c).every(a=>a.frenzy)).toBe(true);
     expect(diceTable(c)).toBeNull();
   });
 

@@ -20,6 +20,7 @@ import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zo
 import { swapSeats, swapLogLine } from '../engine/mirror';
 import { attackersAimedAt } from '../engine/attackers';
 import { normalizeStep } from '../engine/phases';
+import {blockChooserFor} from '../engine/blockingControl';
 import { isBudgetedSpellStop, spellStopSpentOn } from '../engine/stops';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
 
@@ -223,7 +224,7 @@ export const blockWindowOf = (state) => {
   const attacked = attackedSeatsOf(state);
   const declaredBy = state?.blocksDeclaredBy || {};
   const pendingSeat = state?.blocksDeclared ? null : (attacked.find(s => !declaredBy[s]) || null);
-  const humanInvolved = [attackerSeat, ...attacked]
+  const humanInvolved = [attackerSeat, ...attacked, ...attacked.map(s=>blockChooserFor(state,s))]
     .some(s => !!s && seatIsHuman(state, s) && !isEliminated(state, s));
   return { attackerSeat, attacked, pendingSeat, humanInvolved };
 };

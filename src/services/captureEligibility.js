@@ -1,4 +1,10 @@
+import {blockCostForPlan} from '../engine/blockCosts';
 import {replicateTapCost} from '../engine/replicate';
+import {frenzyShape} from '../engine/frenzyShape';
+import {frenzyCandidates} from '../engine/frenzyResolution';
+import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
+import {blockChooserFor} from '../engine/blockingControl';
+import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
 import {compiledSpellEffects} from '../engine/abilities';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
@@ -202,6 +208,36 @@ const knownRequest = (state, key, request) => {
 
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
+    if(request.resumeKey==='frenzyRequired'){
+      const item=stackItem(data?.item?.instanceId),roll=item?.frenzyRoll,die=n=>Number.isInteger(n)&&n>=1&&n<=20;
+      const available=frenzyCandidates(state);
+      return human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&item?.controller===request.controller&&
+        frenzyShape(item.card)&&request.type==='resolutionChoice'&&request.kind==='cards'&&choiceCards(request)&&request.min===0&&
+        request.cards.length>0&&request.cards.length===available.length&&request.max===request.cards.length&&request.cards.every(c=>available.some(live=>live.instanceId===c.instanceId&&live.enteredAt===c.enteredAt))&&
+        roll&&die(roll.result)&&roll.result<15&&count(roll.extra)&&Array.isArray(roll.results)&&roll.results.length===roll.extra+2&&roll.results.every(die)&&
+        JSON.stringify(roll.kept)===JSON.stringify([roll.result])&&Array.isArray(roll.dropped)&&roll.dropped.length===roll.extra+1&&roll.dropped.every(die)&&
+        Math.max(...roll.results)===roll.result&&JSON.stringify([...roll.dropped,...roll.kept].sort((a,b)=>a-b))===JSON.stringify([...roll.results].sort((a,b)=>a-b))&&JSON.stringify(roll)===JSON.stringify(data.item.frenzyRoll);
+    }
+    if(request.resumeKey==='chosenBlocksTax'){
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(data?.defender)&&request.controller===data.defender&&
+        request.who===data.defender&&request.audience===data.defender&&blockWindowOf(state).pendingSeat===data.defender&&
+        blockChooserFor(state,data.defender)===data.controller&&Array.isArray(data.plan)&&data.plan.length>0&&
+        !blockPlanProblem(state,data.defender,data.plan)&&blockCostForPlan(state,data.plan)>0&&
+        JSON.stringify(request.labels)===JSON.stringify([`Pay {${blockCostForPlan(state,data.plan)}} and block`,'Decline and choose new blocks']);
+    }
+    if(request.resumeKey==='chosenBlocks'){
+      if(!human(request.controller)||request.who!==request.controller||request.audience!==request.controller||data?.controller!==request.controller||
+        blockWindowOf(state).pendingSeat!==data?.defender||blockChooserFor(state,data.defender)!==request.controller||
+        !['actions','blocker','attacker'].includes(data.stage)||!Array.isArray(data.plan)||!distinct(data.plan.map(p=>p.blockerId)))return false;
+      const {blockers,attackers,legal}=blockingContext(state,data.defender);
+      if(data.plan.some(p=>!blockers.some(c=>c.instanceId===p.blockerId)||!attackers.some(c=>c.instanceId===p.attackerId)||
+        !legal(blockers.find(c=>c.instanceId===p.blockerId),attackers.find(c=>c.instanceId===p.attackerId))))return false;
+      if(data.stage==='actions')return request.kind==='options'&&JSON.stringify(request.labels)===JSON.stringify(['Assign a blocker','Clear blocks','Confirm blocks']);
+      const blocker=blockers.find(c=>c.instanceId===data.blockerId);
+      const available=data.stage==='blocker'?blockers.filter(c=>attackers.some(a=>legal(c,a))):blocker?attackers.filter(a=>legal(blocker,a)):[];
+      return request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&request.cards.length===available.length&&
+        request.cards.every(c=>available.some(a=>a.instanceId===c.instanceId));
+    }
     if(request.resumeKey==='archiveReturn'){
       const item=data?.item,current=stackItem(item?.instanceId),roll=current?.archiveRoll;
       const available=current?archivedCards(state,archiveKey(current.card.originalCard)):[];

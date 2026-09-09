@@ -110,6 +110,11 @@ export default function CardPreview({ card }) {
           Granted creature types: {card.permanentAddedTypes.join(', ')}
         </div>
       )}
+      {card.mustBlockThisTurn>0&&(
+        <div style={{background:'#2f1d10',border:'1px solid #ac8060',borderRadius:8,padding:'8px 12px',color:'#ffe3c5',fontSize:'.85rem'}}>
+          Must block this turn if able.
+        </div>
+      )}
       {/* The facts the image cannot show: counters and the CURRENT stats, which
           are the whole reason to look twice at a creature mid-combat. */}
       {(buffed || (card.power !== null && card.power !== undefined)) && (

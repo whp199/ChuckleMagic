@@ -1,7 +1,7 @@
 import {commanderIdentity,commanderEntry} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
 import { zoneTargetLegal } from '../engine/zoneTargets';
-import { canCastAtInstantSpeed } from '../engine/castingTiming';
+import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castingTiming';
 import {suspendActionError} from '../engine/suspendAction';
 // Validation layer between LLM output and game state. The model can hallucinate
 // illegal moves; everything here re-checks them against the real rules before
@@ -166,6 +166,7 @@ const resolveAttackTarget = (state, attacker, target) => {
  * what it can prove illegal.
  */
 const castTimingProblem = (state, card) => {
+  const printedTiming=printedCastTimingProblem(card,state);if(printedTiming)return printedTiming;
   if (state?.pendingResolutionChoice) return 'finish the current resolution choice first.';
   if (state?.mulliganPhase) return 'finish opening-hand decisions before casting spells.';
   if (state?.pendingResolutionCast) return resolutionCastAllowed(state, card, 'ai')
@@ -989,6 +990,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      is permission the RULES grant; a model minting
       //                      one for itself would be the cheapest cheat on the
       //                      list, and the compiled rung serves every printing.
+      //   BLOCK_TAX          only a compiled blocking-cost effect may impose the tax;
       //   GOAD               only compiled goad effects may impose the status;
       //                      the engine derives its controller and duration.
       //   BECOME_MONARCH     the designation changes through printed effects

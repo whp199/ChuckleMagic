@@ -58,6 +58,7 @@ import { replaceMutation } from './replacements';
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
 import {enterPlayedLand} from './landPlay';
+import {printedCastTimingProblem} from './castingTiming';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
@@ -267,6 +268,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
       }
 
       if (card) {
+        const timing=printedCastTimingProblem(card,updated);
+        if(timing&&!sandboxMode){logs.push(`[Validator] Blocked "${card.name}": ${timing}`);break;}
         if (!groupedTargetSelection(updated,card,'ai',action.targetGroups)) {
           logs.push(`[Validator] Blocked "${card.name}": choose up to one legal graveyard target for each printed category.`); break;
         }

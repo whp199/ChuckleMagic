@@ -11,6 +11,31 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Berserker's Frenzy now enforces its casting window, rolls two d20 while
+ignoring the lower result, and implements both outcomes. Low rolls let the
+caster choose any number of creatures that must block if able. High rolls
+let that player choose each defender's blockers and assignments for the turn.
+The chooser respects flying, menace, other blocking restrictions, mandatory
+blocks and the defenders' APNAP declaration order. Human drafts show their
+assignments and explain rejected confirmations; exact captures and ordinary
+Resume preserve every pending choice.
+
+War Cadence supplies the shared blocking-cost path. Its chosen X is paid on
+activation, each resolved tax lasts for the turn, and multiple taxes add.
+The defending player pays for proposed blocks, including when Frenzy gives
+the proposal to another player. Declining or being unable to pay returns a
+fresh proposal. Blocking requirements do not force payment. Mana taps,
+pre-floated mana, Treasure sacrifices, damage riders and a blocker tapping
+for its own mana ability use the shared payment accounting. Eighty-nine new
+tests and twenty human browser scenarios cover these paths. Only Frenzy
+changes in the 2,216-row coverage comparison; Draconic Rage now has 155/155
+classified effect rows, with its timing restriction excluded from that count.
+This follows the [official Frenzy notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09),
+[War Cadence's Oracle text](https://scryfall.com/card/c13/128/war-cadence), and
+[blocking rules 509.1 and departed choices 800.4h](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+Other forms of blocking costs, such as per-creature Aura costs or life payments,
+remain outside this reader. Full printed-behavior review remains necessary.
+
 Share the Spoils now exiles each player's top card into a linked pool and
 allows the active player one land or spell from that pool per turn. Normal
 casting and land-play rules apply, with any color of mana allowed for colored
@@ -164,8 +189,8 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: implement Berserker’s Frenzy’s casting window, ignored-low-roll behavior,
-mandatory blocking choices and the replacement blocker chooser.
+Next: implement Hour of Reckoning with actual convoke payment and its
+nontoken-creature wipe, then continue the remaining Forces of the Imperium cards.
 Full arbitrary-deck support remains the active goal.
 
 The reusable Background pod starts the included Mind Flayarrrs list with Zellix
@@ -380,15 +405,15 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 8,248 tests plus one expected
-failure across 440 files, adding 1,546 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 8,337 tests plus one expected
+failure across 442 files, adding 1,635 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 448. The final four-seat Practice pod passes in 90 seconds
+cumulative total to 468. The final four-seat Practice pod passes in 120 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 12 turns with 180 logged lines and observes both reply
-caps. All ten Suspend browser regressions pass against the current tree. The nine shared-copy Aboleth browser regressions passed at the preceding checkpoint. Sixty-one earlier browser cases also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
+The chat audit covers 13 turns with 209 logged lines and observes both reply
+caps. All four combat-damage distribution browser regressions pass at this checkpoint. All ten Suspend browser regressions passed at the preceding checkpoint. The nine shared-copy Aboleth browser regressions passed at the preceding checkpoint. Sixty-one earlier browser cases also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -408,10 +433,10 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **7 cards with classified gaps**; Dusk
+The current five-precon audit reports **6 cards with classified gaps**; Dusk
 Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith and Phthisis are no longer on that list. Mind Flayarrrs has 151/151 effect rows, with
 additional costs and Background deck-construction permissions correctly excluded from the effect-row denominator. The
-seven presets measure **531/553 cards and 961/1000 ability rows**; the public top
+seven presets measure **532/553 cards and 964/999 ability rows**; the public top
 1000 measures **776/1000 cards and 1378/1778 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
 Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One support, plus additional-cost
@@ -618,7 +643,7 @@ Remaining classified cards, grouped by deck:
 | Deck | Cards and needed behavior |
 |---|---|
 | Planar Portal | No classified gaps; legacy behavior review remains necessary, including the documented Bag exile-replacement ruling |
-| Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
+| Draconic Rage | No classified gaps; legacy printed-behavior review remains necessary |
 | Mind Flayarrrs | No classified gaps; legacy behavior review remains necessary |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
@@ -641,10 +666,10 @@ characteristic definitions need review. Multiple new targeted counter triggers
 can currently see all newly formed stack items while announcing targets; general
 announcement ordering needs review beyond the tested exploit cases.
 
-Berserker's Frenzy research found that an ignored die is treated as never rolled,
-including for triggers; equal results still ignore one. Block requirements must
-respect legal blocks and optional block-cost payment. This needs shared combat
-infrastructure, not just a new classifier entry. No code has been started.
+Frenzy's ignored-die, blocking-requirement and replacement-chooser paths are
+implemented and tested above. The shared blocking-cost path currently reads
+War Cadence's turn-wide generic cost. Convoke still needs actual payment
+support; its legacy keyword classification does not establish that behavior.
 
 Implementation notes:
 

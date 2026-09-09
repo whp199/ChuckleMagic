@@ -45,6 +45,11 @@ import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeep
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from '../engine/events';
 import {orderNewControllerTriggers} from '../engine/triggerOrder';
 import {enterPlayedLand} from '../engine/landPlay';
+import {blockChooserFor} from '../engine/blockingControl';
+import {printedCastTimingProblem} from '../engine/castingTiming';
+import {beginChosenBlocks,confirmBlockPlan} from '../engine/blockChoices';
+import {blockTaxFor} from '../engine/blockCosts';
+import {blockPlanProblem,currentBlockPlan,requiredBlockPlan} from '../engine/blockRequirements';
 import {collectTappedTriggers,queueTappedTriggers} from '../engine/tappedTriggers';
 import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
@@ -2117,7 +2122,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // only when no live human is the attacker or an attacked seat; otherwise
     // it is the human's "Resolve Damage & Clash".
     const { pendingSeat, humanInvolved } = blockWindowOf(gameState);
-    if (pendingSeat && seatIsHuman(gameState, pendingSeat)) return;
+    if (pendingSeat && seatIsHuman(gameState, pendingSeat) && blockChooserFor(gameState,pendingSeat)===pendingSeat) return;
     if (!pendingSeat && humanInvolved) return;
     const timer = setTimeout(() => {
       if (isAiThinkingRef.current || isAiExecutingRef.current) return;
@@ -5520,6 +5525,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         { ...addlChoice, chosenModes, targetCardId: stackItem.targetCardId }, { payment, checkTarget: true });
       if (!additionalPayment.ok) return { ...prev, logHistory: [...prev.logHistory,
         `[Rules] ${card.name}: ${additionalPayment.reason}`] };
+      if(!sandboxMode&&printedCastTimingProblem(card,prev))return prev;
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
       const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices);
       const exileCostLink=exileChoice.linked && exileChoice.ids.length ? stackItem.instanceId : null;
@@ -8264,6 +8270,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
         const blocker = blockerAt.card;
         const attacker = attackerAt.card;
+        if(blockChooserFor(prev,blockerAt.seat)!==blockerAt.seat){
+          refusal=`${labelFor(blockChooserFor(prev,blockerAt.seat))} chooses these blockers with Berserker's Frenzy.`;return prev;
+        }
 
         // CR 509.1a — ONLY THE ATTACKED PLAYER'S CREATURES MAY BLOCK. At two
         // seats this cannot fire: the sole opponent is the defender of every
@@ -8367,13 +8376,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
    * which is what the scenarios and the drivers have always done.
    */
   const handleConfirmBlocks = (seat) => {
+    const live=gameStateRef.current||gameState;
+    if(blockChooserFor(live,seat)!==seat){setGameState(prev=>beginChosenBlocks(prev,seat,{tokensData}));return;}
+    const problem=blockPlanProblem(live,seat,currentBlockPlan(live,seat));
+    if(problem){notifyRule(problem);return;}
     setGameState(prev => {
       if (blockWindowOf(prev).pendingSeat !== seat) return prev;
-      return {
-        ...prev,
-        ...recordBlocksDeclared(prev, seat),
-        logHistory: [...prev.logHistory, `Combat: ${labelFor(seat)} has declared blockers.`]
-      };
+      if(blockPlanProblem(prev,seat,currentBlockPlan(prev,seat)))return prev;
+      return confirmBlockPlan(prev,seat,currentBlockPlan(prev,seat),seat,{tokensData});
     });
   };
 
@@ -8476,6 +8486,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const handleAiDeclareBlockers = ({ seat = 'ai' } = {}) => {
+    const live=gameStateRef.current||gameState;
+    if(blockTaxFor(live)>0||blockChooserFor(live,seat)!==seat){setGameState(prev=>beginChosenBlocks(prev,seat,{tokensData}));return;}
     recordHistory();
     // 0.8.0 S2 — on the mirror when the defending AI sits in the player's
     // seat; the assignment below then reads its creatures as the "ai" side.
@@ -8532,7 +8544,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // which 0.6.3 H1 turned into a hard stall: under Eldrazi Monument the AI
       // blocked two fliers with ground Bears and the damage step then refused
       // blocks the PLAYER never made.
-      const { assignments: attackerBlockers, logs: blockLogs } = assignAiBlocks({
+      let { assignments: attackerBlockers, logs: blockLogs } = assignAiBlocks({
         attackers: playerAttackers,
         blockers: potentialBlockers,
         aiLife: prev.aiLife,
@@ -8544,6 +8556,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         defendingField: prev.aiBattlefield
       });
       logs.push(...blockLogs);
+      if(prev.aiBattlefield.some(c=>c.mustBlockThisTurn)){
+        const plan=Object.entries(attackerBlockers).flatMap(([attackerId,ids])=>ids.map(blockerId=>({blockerId,attackerId})));
+        if(blockPlanProblem(prev,'ai',plan)){
+          attackerBlockers={};for(const pair of requiredBlockPlan(prev,'ai').assignments)(attackerBlockers[pair.attackerId]||=[]).push(pair.blockerId);
+          logs.push('[Combat] AI obeys its creatures’ blocking requirements.');
+        }
+      }
 
       // Update AI battlefield blockers list
       updatedAiBattlefield = updatedAiBattlefield.map(c => {
@@ -8596,6 +8615,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Legacy callers may supply an order preference. The engine now asks for
   // explicit damage amounts; React click events are never option objects.
   const handleResolveCombatDamage = (maybeOrder = null) => {
+    const live=gameStateRef.current||gameState;
+    for(const seat of blockWindowOf(live).attacked){
+      if(!(live[zoneKey(seat,'Battlefield')]||[]).some(c=>c.mustBlockThisTurn))continue;
+      const problem=blockPlanProblem(live,seat,currentBlockPlan(live,seat));
+      if(problem&&!live.blocksDeclared){notifyRule(problem);return;}
+    }
+    const unpaid=blockWindowOf(live).pendingSeat;
+    if(unpaid&&blockTaxFor(live)>0){handleConfirmBlocks(unpaid);return;}
     const damageOrder = (maybeOrder && typeof maybeOrder === 'object' && !maybeOrder.nativeEvent && !maybeOrder.target)
       ? maybeOrder
       : null;

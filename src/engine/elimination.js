@@ -518,6 +518,8 @@ const announceDepartures = (state, left, ctx) => left.reduce((s, { card, fieldSe
 const settleDepartedSeat = (state, seat, ctx) => {
   const label = labelFor(seat);
   let updated = state;
+  if(['chosenBlocks','chosenBlocksTax'].includes(updated.pendingResolutionChoice?.resumeKey)&&
+    [updated.pendingResolutionChoice.controller,updated.pendingResolutionChoice.payload.controller,updated.pendingResolutionChoice.payload.defender].includes(seat))updated={...updated,pendingResolutionChoice:null};
   if (updated.monarch === seat) {
     const monarch = liveSeats(updated).includes(updated.activePlayer) ? updated.activePlayer : nextSeatAfter(updated, updated.activePlayer);
     updated = withLog({ ...updated, monarch }, monarch ? `[Monarch] ${labelFor(monarch)} becomes the monarch as ${label} leaves the game.` : null);

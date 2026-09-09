@@ -77,10 +77,10 @@ export default function ModalChoiceModal({
           </h2>
         </div>
         <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '0 0 16px 0' }}>
-          Choose <strong style={{ color: '#c084fc' }}>{lo === hi ? lo : `${lo}–${hi}`}</strong>
+          Choose{' '}<strong style={{ color: '#c084fc' }}>{lo === hi ? lo : `${lo}–${hi}`}</strong>
           {` ${choiceLabel}${hi === 1 ? '' : 's'}`}
         </p>
-        {choiceNote && <p style={{ color: '#c4b5fd', fontSize: '.85rem', lineHeight: 1.5 }}>{choiceNote}</p>}
+        {choiceNote && <p style={{ color: '#c4b5fd', fontSize: '.85rem', lineHeight: 1.5, whiteSpace:'pre-line' }}>{choiceNote}</p>}
 
         {searchable && <input
           type="search" aria-label={`Search ${choiceLabel}s`} placeholder={`Search ${choiceLabel}s`}

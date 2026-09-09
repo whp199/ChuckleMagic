@@ -23,6 +23,7 @@ import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTarget
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { castableFromExile, castCostUnderPermission } from '../engine/abilities';
+import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
@@ -489,6 +490,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     candidates.sort((a, b) => totalManaCost(a.cost) - totalManaCost(b.cost));
 
     for (const { card, cost } of candidates) {
+      if(printedCastTimingProblem(card,castState))continue;
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
       const escalating = escalateTapCost(card);
       const replicateIds=replicateTapCandidates(card,castState,'ai').sort((a,b)=>

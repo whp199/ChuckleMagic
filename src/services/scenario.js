@@ -180,6 +180,7 @@ const mintCard = (data, owner, mods = {}) => {
     ...(mods.classLevel!==undefined?{classLevel:mods.classLevel}:{})}));
   if(isClass(card))card.classLevel=classLevelOf(card);
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
+  if(Number.isSafeInteger(mods.mustBlockThisTurn)&&mods.mustBlockThisTurn>0)card.mustBlockThisTurn=mods.mustBlockThisTurn;
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
   if (isSeatId(mods.suspendHaste?.controller)) card.suspendHaste={controller:mods.suspendHaste.controller};
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
@@ -662,6 +663,10 @@ export const loadScenario = async (spec) => {
     });
   });
 
+  if(Array.isArray(spec.blockTaxes))state.blockTaxes=spec.blockTaxes.filter(t=>Number.isSafeInteger(t.amount)&&t.amount>=0&&sides.includes(t.controller))
+    .map(t=>({amount:t.amount,controller:t.controller,sourceName:t.sourceName||'War Cadence',untilTurn:turnOrdinal(state)}));
+  if(spec.blockChooser&&sides.includes(spec.blockChooser.controller))state.blockChooser={controller:spec.blockChooser.controller,
+    sourceName:spec.blockChooser.sourceName||"Berserker's Frenzy",untilTurn:turnOrdinal(state)};
   const damageRecords=allOf(state,'Battlefield').flatMap(card=>(card.scenarioCombatDamage||[]).map(hit=>({
     sourceId:card.instanceId,enteredAt:card.enteredAt,defender:hit.defender,amount:hit.amount
   })));
@@ -730,6 +735,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
     if(card.sharedExilePlayedTurn===turnOrdinal(state))mods.sharedPlayUsed=true;
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
+    if(card.mustBlockThisTurn)mods.mustBlockThisTurn=card.mustBlockThisTurn;
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
     if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
@@ -818,6 +824,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     name,
     note,
     turn: state.turnNumber,
+    ...((state.blockTaxes||[]).some(t=>t.untilTurn===turnOrdinal(state))?{blockTaxes:state.blockTaxes.filter(t=>t.untilTurn===turnOrdinal(state)).map(({amount,controller,sourceName})=>({amount,controller,sourceName}))}:{}),
+    ...(state.blockChooser?.untilTurn===turnOrdinal(state)?{blockChooser:{controller:state.blockChooser.controller,sourceName:state.blockChooser.sourceName}}:{}),
     ...(state.entryOrdinal!==undefined?{entryOrdinal:state.entryOrdinal}:{}),
     phase: state.currentPhase,
     ...(state.blocksDeclared!==undefined?{blocksDeclared:!!state.blocksDeclared}:{}),
