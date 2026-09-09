@@ -1,0 +1,34 @@
+{
+  "cards": [
+    {
+      "name": "Negate",
+      "typeLine": "Instant",
+      "rulesText": "Counter target noncreature spell.",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "3407fe41-fdd3-4119-8f70-4bc4590a379f"
+    },
+    {
+      "name": "Stifle",
+      "typeLine": "Instant",
+      "rulesText": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "b3b00911-ece7-4484-bc36-f211ce72b6cc"
+    }
+  ]
+}

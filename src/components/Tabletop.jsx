@@ -1,3 +1,4 @@
+import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
 import {activationAbilityExists} from '../engine/borrowedAbilities';
 import {commanderIdentity,commanderEntries,commanderEntry,commandersInZone,updateCommander} from '../engine/commandZone';
 import ResolutionChoiceModal from './ResolutionChoiceModal';
@@ -5478,6 +5479,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // resolution reads the mode off the stack item rather than guessing.
       card: isCommander ? card : { ...castCard, isKicked, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
       controller: 'player',
+      ...(replicateTapCost(card)?{replicateCount:addlChoice?.tapIds?.length||0}:{}),
       targetCardId: chosenModes ? (modeTargets[0]?.targetId ?? null) : (multiTargets ? (multiTargets[0] ?? null) : targetCardId),
       ...(chosenModes ? {
         chosenModes,
@@ -5939,11 +5941,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         choiceIndex: unresolvedGroup.choiceIndex, options: unresolvedGroup.options });
       return;
     }
-    const addlCosts = additionalCastCosts(card, castState, 'player', addlChoice?.additionalCostChoices, { chosenModes: card.chosenModes });
+    if(replicateTapCost(card)&&addlChoice?.tapIds==null){
+      const candidates=replicateTapCandidates(card,castState,'player');
+      setCastCostChoice({mode:'tap',card,isKicked,explicitTargetId,addlChoice,candidates,
+        need:{atom:{kind:'tapOther'},variable:true,min:0,count:candidates.length,prompt:'Tap Horrors to replicate',
+          description:'Choose any number of untapped Horrors you control. Each one pays for a copy of this spell. You may choose new targets for each copy. Horrors that entered this turn can pay this cost. Choose none to cast without replicating.'}});
+      return;
+    }
+    const addlCosts = additionalCastCosts(card, castState, 'player', addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes });
     if (addlCosts.length > 0) {
       const live = gameStateRef.current || gameState;
       const tap = castTapSelection(card, live, 'player', addlChoice?.tapIds ?? null,
-        addlChoice?.additionalCostChoices, { chosenModes: card.chosenModes });
+        addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes });
       if (tap.count > 0 && !addlChoice?.tapIds) {
         if (!tap.ok) { notifyRule(`${card.name}: tap ${tap.count} untapped creature(s) you control to pay Escalate.`); return; }
         setCastCostChoice({ mode: 'tap', card, isKicked, explicitTargetId, addlChoice,

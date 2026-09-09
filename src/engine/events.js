@@ -1,3 +1,5 @@
+import {rememberGraveyardTarget} from './zoneTargets';
+import {replicateTapCost} from './replicate';
 import { payManaPool } from './manaPool';
 import {damageGrantAbility} from './grantedTriggers';
 import {orderLifeLossTriggers,orderCopyEntryTriggers,orderNewControllerTriggers} from './triggerOrder';
@@ -42,7 +44,7 @@ import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
-import { stripReminder, compileAbilities, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive } from './abilities';
+import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine } from './replacements';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
@@ -2138,6 +2140,10 @@ export const emitActivatedAbility = (state,stackItem) => {
 export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   const isCast=!(stackItem.isTrigger||stackItem.card?.isTrigger||stackItem.card?.isAbility||stackItem.card?.isCopy&&!stackItem.castFrom);
   if(isCast)stackItem={...stackItem,castBy:stackItem.controller};
+  if(isCast&&compiledSpellTargetSpec(stackItem.card)?.graveyardIdentity){
+    const remembered=rememberGraveyardTarget(state,stackItem.targetCardId,stackItem.instanceId);state=remembered.state;
+    stackItem={...stackItem,targetGraveyardObjectId:remembered.objectId??null};
+  }
   let withSpell = { ...state, stack: [...(state.stack || []), stackItem] };
   if (stackItem.isTrigger || stackItem.card?.isTrigger || stackItem.card?.isAbility || (stackItem.card?.isCopy && !stackItem.castFrom)) {
     // Triggers reach the stack DURING a resolution, and CR 117.3b already
@@ -2156,6 +2162,12 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     /(?:^|\n)the first spell you cast from exile each turn has cascade\./i.test(c.rulesText || '')).length : 0;
   const cascades = cascadeTriggersFor(stackItem, granted);
   if (cascades.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...cascades] };
+  if(replicateTapCost(stackItem.card)&&Number.isSafeInteger(stackItem.replicateCount)&&stackItem.replicateCount>0)withSpell={...withSpell,stack:[...withSpell.stack,{
+    instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
+    card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} Replicate`,typeLine:'Triggered Ability',isTrigger:true,
+      originalCard:stackItem.card,copyInstruction:{kind:'replicate',count:stackItem.replicateCount,original:stackItem},
+      rulesText:`Copy this spell ${stackItem.replicateCount} time(s). You may choose new targets for each copy.`}
+  }]};
   if(hasDemonstrate(stackItem.card))withSpell={...withSpell,stack:[...withSpell.stack,{
     instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
     card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} Demonstrate`,typeLine:'Triggered Ability',isTrigger:true,

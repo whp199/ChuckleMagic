@@ -569,6 +569,9 @@ const buildRemovalSpec = (card) => {
   const text = (card?.rulesText || '').replace(/\n/g, ' ');
   const m = text.match(REMOVAL_VERBS);
   if (!m) return null;
+  // Graveyard-copy casting uses its compiled zone picker. Keep older
+  // graveyard-exile wrappers on their existing routing path.
+  if (/^instant or sorcery card from a graveyard and copy it\.?$/i.test(m[2].trim())) return null;
   const verb = m[1].toLowerCase();            // destroy | exile
   const clause = m[2].toLowerCase();          // e.g. "creature with power 3 or greater", "nonblack creature", "attacking creature"
 

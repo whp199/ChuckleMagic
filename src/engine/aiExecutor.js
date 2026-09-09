@@ -1,3 +1,4 @@
+import {replicateTapCost} from './replicate';
 import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -537,6 +538,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           instanceId: generateInstanceId('stack'),
           card: castCard,
           controller: 'ai',
+          ...(replicateTapCost(card)?{replicateCount:castPayment.tapIds.length}:{}),
           // A modal cast's target comes ONLY from its mode targets — falling
           // back to the model's stray scalar would give an untargeted-mode
           // cast (Farewell) a target it does not have, and one sacrifice in

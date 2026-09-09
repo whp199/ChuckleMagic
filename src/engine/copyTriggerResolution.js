@@ -24,7 +24,7 @@ const ask=(state,data,labels)=>{
  const assigned=original.damageAssignments?.find(a=>a.targetId===copyTargetSlots(original)[data.index]?.id)?.amount;
  return {...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'options',
  controller:data.item.controller,who:data.controller,audience:data.controller,sourceCardName:data.item.card.name,
- choiceNote:`${original.card.originalCard?.name||original.card.name}: ${effect||'Copy the original ability.'}${assigned!=null?` This target keeps ${assigned} damage.`:''}`,
+ choiceNote:`${data.remainingCopies?`Replicate: ${data.remainingCopies} cop${data.remainingCopies===1?'y':'ies'} remaining. `:''}${original.card.originalCard?.name||original.card.name}: ${effect||'Copy the original ability.'}${assigned!=null?` This target keeps ${assigned} damage.`:''}`,
  labels,min:1,max:1,resumeKey:'stackCopyChoice',remainingSeats:[],answers:[],payload:data}};
 };
 
@@ -39,6 +39,7 @@ const putCopy=(state,data,ctx,keepOriginal=false)=>{
  if(copy.unannouncedTargetCount){delete copy.unannouncedTargetCount;copy.zoneTargetAnnounced=true;}
  const next={...state,stack:[...state.stack,copy],logHistory:[...state.logHistory,
   `[Copy] ${labelFor(data.controller)} copies "${data.original.card.name}" with "${data.item.card.name}".`]};
+ if(data.remainingCopies>1)return chooseTargets(next,{...data,remainingCopies:data.remainingCopies-1,index:0,targetCardIds:[]},ctx);
  if(data.item.card.copyInstruction.kind==='demonstrate'&&!data.opponentCopy){
   const opponents=opponentsOf(next,data.item.controller);
   if(!opponents.length)return finish(next,data.item,ctx);
@@ -103,6 +104,8 @@ export const resolveCopyInstruction=(state,item,ctx={})=>{
  const original=state.stack.find(i=>i.instanceId===instruction.original.instanceId)||instruction.original;
  const data={item,original,controller:item.controller,stage:'accept',canCopy:!instruction.cost||paymentFor(state,item.controller,instruction.cost).ok};
  if(isEliminated(state,item.controller))return {handled:true,state:finish(state,item,ctx)};
+ if(instruction.kind==='replicate')return {handled:true,state:Number.isSafeInteger(instruction.count)&&instruction.count>0
+  ?chooseTargets(state,{...data,remainingCopies:instruction.count,index:0,targetCardIds:[]},ctx):finish(state,item,ctx)};
  if(!seatIsHuman(state,item.controller))return {handled:true,state:data.canCopy?acceptCopy(state,data,ctx):finish(state,item,ctx)};
  return {handled:true,state:ask(state,data,data.canCopy?[instruction.cost?`Pay ${instruction.cost} and copy the ability`:
   original.card.isTrigger||original.card.isAbility?'Copy this ability':'Copy this spell','Do not copy']:[`Do not copy (${instruction.cost} unavailable)`])};

@@ -274,13 +274,25 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,983 tests plus one expected failure across 435 files**,
-adding 1,281 tests since 0.11.4. Lint has no errors and two standing warnings;
+Psionic Ritual now pays its optional Horror taps as part of casting and puts
+replicate on the stack as a separate trigger. Each copy can keep or change its
+graveyard target. Resolution checks the target’s graveyard identity, exiles
+that card, and offers its spell copy for free casting with normal targets and
+additional costs. Countered or illegal-target Rituals go to the graveyard;
+successfully resolved Rituals exile themselves. Unused card copies disappear.
+Human controls, Practice, model prompts, exact captures and ordinary Resume
+match share the implementation. Forty-nine new tests and nine human browser
+scenarios cover payment, independent targets, responses, cancellation and
+saved choices. Only Psionic Ritual changes in the 2,216-row coverage comparison.
+The rules follow [replicate and card copies, 702.56 and 707.12](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+
+The full suite passes **8,032 tests plus one expected failure across 436 files**,
+adding 1,330 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 393 scenarios; 61 existing checks also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 105 seconds
+browser total is 402 scenarios; 61 existing checks also pass for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 111 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 198 logged lines and observes both reply caps.
+The chat audit covers 11 turns with 194 logged lines and observes both reply caps.
 The application version remains 0.11.4 and this work has not been published.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
@@ -295,9 +307,9 @@ Rate-limited batches use local fallback without issuing per-card requests.
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, caching, retry/cooldown behavior, local fallback, and stalled responses.
 
-The current audit has 13 cards with classified precon gaps. Public coverage is
-526/553 cards and 952/1003 rows for the seven presets, and 776/1000 cards and
-1378/1778 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One and Grell Philosopher,
+The current audit has 12 cards with classified precon gaps. Public coverage is
+527/553 cards and 953/1002 rows for the seven presets, and 776/1000 cards and
+1378/1778 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Grell Philosopher and Psionic Ritual,
 plus exclusions for additional costs and Background deck-construction properties;
 there are no per-card or per-ability regressions. The complete corpus measures
 **276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
@@ -359,16 +371,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,983 passed + 1 expected failure, 435 files**, adding 1,281 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **8,032 passed + 1 expected failure, 436 files**, adding 1,330 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
-| `coverage-report --presets` (seven included decks) | **526/553 cards · 952/1003 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
+| `coverage-report --presets` (seven included decks) | **527/553 cards · 953/1002 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
 | `coverage-report --top 1000` | **776/1000 cards · 1378/1778 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Additional-cost and Background deck-construction rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
-| Five official precon audit | **13 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 149/153, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **393 completed scenarios**, adding 175 since 0.11.4; six new checks cover immediate mana, self-damage, prevention, capture and Resume match. |
-| Four-seat practice pod | **PASS in 105 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Five official precon audit | **12 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 150/152, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
+| Human browser checks | **402 completed scenarios**, adding 184 since 0.11.4; nine new checks cover replicate costs, graveyard spell copies, counters, capture and Resume match. |
+| Four-seat practice pod | **PASS in 111 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

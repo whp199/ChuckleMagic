@@ -79,7 +79,7 @@ export const graveyardTargetSpec = ability => {
   const shape = graveyardSpellShape(ability) || graveyardCopyShape(ability);
   if (!shape) return null;
   const creature = shape.kind === 'graveyardTokenCopy';
-  return { zone:'graveyard', ownSideOnly:shape.audience==='own', opponentOnly:shape.audience==='opponent',
+  return { zone:'graveyard', ...(shape.action==='copyCast'?{graveyardIdentity:true}:{}), ownSideOnly:shape.audience==='own', opponentOnly:shape.audience==='opponent',
     hint:`${creature?'creature':'instant or sorcery'} card in ${shape.audience==='own'?'your':shape.audience==='opponent'?"an opponent's":'a'} graveyard`,
     legal:card=>(creature?/\bcreature\b/i:/\b(?:instant|sorcery)\b/i).test(card?.typeLine||'') };
 };

@@ -1,3 +1,4 @@
+import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
 import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/commandZone';
 // Gemini API Interaction Service
 
@@ -148,10 +149,11 @@ const additionalCastPrompt = state => {
     ...seatsOf(state).flatMap(side => ['Exile', 'Graveyard'].flatMap(zone =>
       (state[zoneKey(side, zone)] || []).filter(card => castableFromExile(card, state, 'ai') ||
         resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card)))))];
-  const seen = new Set(), rows = [], escalateRows = [];
+  const seen = new Set(), rows = [], escalateRows = [], replicateRows = [];
   for (const card of cards) {
     if (seen.has(card.instanceId)) continue;
     seen.add(card.instanceId);
+    if(replicateTapCost(card))replicateRows.push(`[ID: ${card.instanceId}] "${card.name}": optional replicate. Include any number of distinct tapIds from ${JSON.stringify(replicateTapCandidates(card,state,'ai').map(c=>c.instanceId))}. Each pays for one copy, with new targets chosen when the replicate trigger resolves. Summoning-sick Horrors may pay; reserve these permanents from mana payment. An empty tapIds array casts without replicating. Additional costs still apply when the spell is free.`);
     const escalate = escalateTapCost(card);
     if (escalate) {
       const candidates = castTapCandidates(card, state, 'ai', null, { chosenModes: [0, 1] });
@@ -178,7 +180,7 @@ ${rows.join('\n')}` : '';
   const escalation = escalateRows.length ? `\n\n-- ESCALATE CAST COSTS (AI) --
 Choose useful legal modes first, then include chosenModes, their targetCardIds in printed mode order, and tapIds on CAST_SPELL. For one, two, or three modes with a one-creature escalate cost, provide exactly zero, one, or two distinct tapIds. These creatures must be untapped and under your control; summoning-sick creatures can pay this cost. Do not use the same creature to tap for mana and to pay escalate. Mana already floated remains available. If mana and taps cannot be paid together, choose fewer modes. Escalate is still paid when the spell is cast without paying its mana cost.
 ${escalateRows.join('\n')}` : '';
-  return alternatives + escalation;
+  return alternatives + escalation + (replicateRows.length?`\n\n-- REPLICATE CAST COSTS (AI) --\n${replicateRows.join('\n')}`:'');
 };
 
 

@@ -13,15 +13,27 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,983 tests plus one expected failure
-across 435 files**, adding 1,281 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **8,032 tests plus one expected failure
+across 436 files**, adding 1,330 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 175 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 393. The current slice also passes 61 existing browser checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
-four-seat Practice pod passes in 105 seconds with zero stalls and zero validator
+All 184 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 402. The current slice also passes 61 existing browser checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 111 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 198 logged lines and observes both reply caps.
+The chat audit covers 11 turns with 194 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Psionic Ritual now pays its optional Horror taps as part of casting and puts
+  replicate on the stack as a separate trigger. Each copy can keep or change its
+  graveyard target. Resolution checks the target’s graveyard identity, exiles
+  that card, and offers its spell copy for free casting with normal targets and
+  additional costs. Countered or illegal-target Rituals go to the graveyard;
+  successfully resolved Rituals exile themselves. Unused card copies disappear.
+  Human controls, Practice, model prompts, exact captures and ordinary Resume
+  match share the implementation. Forty-nine new tests and nine human browser
+  scenarios cover payment, independent targets, responses, cancellation and
+  saved choices. Only Psionic Ritual changes in the 2,216-row coverage comparison.
+  The rules follow [replicate and card copies, 702.56 and 707.12](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
 
 - Mana abilities with self-damage now resolve immediately, including Talisman
 colored mana, pain lands, and borrowed versions. The mana and damage use the
@@ -32,7 +44,7 @@ all four seats, both color choices, normal and borrowed taps, exact capture,
 and ordinary Resume match. Coverage totals are unchanged; affected mana-source
 rows move to the mana classification.
 
-Grell Philosopher now announces an opposing artifact target for its entry and
+- Grell Philosopher now announces an opposing artifact target for its entry and
   upkeep trigger, then grants that artifact’s current activated abilities to the
   Horrors present when it resolves. Each recipient uses its own tap, sacrifice,
   counter and loyalty costs. The grant survives the donor leaving, follows
@@ -1046,10 +1058,10 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 13 cards with classified gaps: Planar Portal
+The current working-tree audit reports 12 cards with classified gaps: Planar Portal
 133/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 149/153, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
-Aboleth Spawn, Haunted One, Zellix and Grell Philosopher are removed from the classified gap list. Dusk Mangler's
+Mind Flayarrrs 150/152, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+Aboleth Spawn, Haunted One, Zellix Grell Philosopher and Psionic Ritual are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -1064,13 +1076,13 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 14 remaining cards are:
+The 12 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
-| Mind Flayarrrs | Nihilith; Psionic Ritual |
+| Mind Flayarrrs | Nihilith |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 

@@ -1,3 +1,4 @@
+import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
 import {commanderIdentity,commandersInZone} from '../engine/commandZone';
 import {protectiveRedirection} from '../engine/targetRedirection';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
@@ -10,7 +11,7 @@ import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // Zero network, deterministic enough for E2E tests, legal by construction
 // (its output passes the same validator as LLM output).
 
-import { parseManaCost, solveManaPayment, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows } from './rules';
+import { parseManaCost, solveManaPayment, getManaProduction, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows } from './rules';
 import {counterManaShape,bindCounterManaCosts} from '../engine/counterMana';
 import { compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetCandidates } from '../engine/fixedTargets';
@@ -31,7 +32,7 @@ import { respondableOptions } from '../engine/priority';
 import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
-import { compiledSpellTargetSpec } from '../engine/abilities';
+import { compiledSpellTargetSpec, compiledSpellEffects } from '../engine/abilities';
 import { legalPlayerTargets } from '../engine/playerProtection';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
@@ -111,7 +112,7 @@ const additionalCastPlans = (card, state) => {
 // coded against an interim shim of the same contract; the shared fixture
 // (engine/__tests__/aim-seats.fixture.js) pins both ends, so the wave-3
 // integrator swapped the shim for the real export, as 3C's note said it would.
-import { aimSeats } from '../engine/polarity';
+import { aimSeats, aimedPolarity, POLARITY } from '../engine/polarity';
 // 3C (the four-seat series, plan §8.1) — whom to attack, whose exile to read,
 // whose attackers to remove. The module keeps thinking as `ai` on its VIEW;
 // only its opponent reads changed, from "the one other side" to every live
@@ -486,9 +487,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     for (const { card, cost } of candidates) {
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
       const escalating = escalateTapCost(card);
+      const replicateIds=replicateTapCandidates(card,castState,'ai').sort((a,b)=>
+        Number(!!getManaProduction(a))-Number(!!getManaProduction(b))||effectiveStats(castState,a).power-effectiveStats(castState,b).power).map(c=>c.instanceId);
+      const replicateSpec=replicateTapCost(card)&&compiledSpellTargetSpec(card);
+      const replicateMax=replicateTapCost(card)?Math.min(replicateIds.length,Math.max(0,
+        replicateSpec?.zone==='graveyard'?zoneTargetCandidates(castState,replicateSpec,'ai').length-1:replicateIds.length)):0;
+      const replicatePlans=replicateTapCost(card)?Array.from({length:replicateMax+1},(_,i)=>({tapIds:replicateIds.slice(0,replicateMax-i)})):[{}];
       const planPayment = (modeSelection = {}) => {
-        for (const plan of additionalCastPlans(card, castState)) {
-          const selection = { ...plan.selection, ...modeSelection };
+        for (const repeat of replicatePlans) for (const plan of additionalCastPlans(card, castState)) {
+          const selection = { ...plan.selection, ...repeat, ...modeSelection };
           if (!castDiscardSelection(card, castState, 'ai', selection.discardIds, selection.additionalCostChoices).ok) continue;
           if (!castExileSelection(card, castState, 'ai', selection.exileIds, selection.additionalCostChoices).ok) continue;
           const additional = validateAdditionalCastPayment(card, castState, 'ai', selection);
@@ -713,6 +720,18 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           }
           actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: host.instanceId, ...castChoices });
           thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana) on ${host.name}.`);
+          break;
+        }
+        const singleSpec=compiledSpellTargetSpec(card);
+        if(singleSpec&&(!singleSpec.zone||singleSpec.zone==='battlefield')){
+          const polarity=aimedPolarity(compiledSpellEffects(card).flatMap(a=>a.effects));
+          const target=zoneTargetCandidates(gameState,{...singleSpec,zone:'battlefield',sourceCard:card},'ai')
+            .filter(c=>(!singleSpec.ownSideOnly||c.owner==='ai')&&
+              (polarity===POLARITY.HARM?c.owner!=='ai':polarity===POLARITY.GIFT?c.owner==='ai':true))
+            .sort((a,b)=>effectiveStats(gameState,b).power-effectiveStats(gameState,a).power||(b.cmc||0)-(a.cmc||0))[0];
+          if(!target)continue;
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
+          thoughts.push(`Casting ${card.name} targeting ${target.name}.`);
           break;
         }
         if (compiledSpellTargetSpec(card)?.zone==='graveyard') {

@@ -1,3 +1,4 @@
+import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
@@ -4545,6 +4546,7 @@ export const parseEffectAtoms = (right) => {
   const combinedMana=wholeText.match(/^add (one|two|three|four|five|six|\d+) mana in any combination of colors\.?$/i);
   if(combinedMana)return [{kind:'mana',anyCombination:toCount(combinedMana[1]),raw:wholeText}];
   if (/^exile target artifact or enchantment\. If you cast this spell during your main phase, you may exile up to one other target artifact or enchantment\.?$/i.test(wholeText)) return [{kind:'fixedTargets',action:'exile',types:['artifact','enchantment'],min:1,max:2,ownMainBonus:true,raw:wholeText}];
+  if (/^exile target instant or sorcery card from a graveyard and copy it\. You may cast the copy without paying its mana cost\.?$/i.test(wholeText)) return [{kind:'graveyardSpell',action:'copyCast',audience:'any',raw:wholeText}];
   if (/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i.test(wholeText)) return [{kind:'graveyardSpell',action:'borrowExile',audience:'opponent',raw:wholeText}];
   if (/^return all artifact cards from your graveyard to the battlefield\. They gain haste until end of turn\.?$/i.test(wholeText)) return [{kind:'returnAllArtifacts',haste:true,raw:wholeText}];
   if (/^nonland permanents your opponents control lose indestructible until end of turn\.?$/i.test(wholeText)) return [{kind:'opponentIndestructibleLoss',raw:wholeText}];
@@ -5405,6 +5407,10 @@ const classifyClause = (clause, card, index) => {
   // whole card for it. Carries NO cost atoms — the cast flow charges it from
   // `getMultikickerCost` — so it charges nothing here and drops out of the
   // ability denominator.
+  if (REPLICATE_HORROR_LINE.test(clause) && replicateTapCost(card)) {
+    return {...base,kind:'additionalCost',keyword:'replicate',costs:[replicateTapCost(card)],
+      effects:[],timing:null,targetSpec:null,confidence:'exact'};
+  }
   if (ESCALATE_TAP_LINE_RE.test(clause)) {
     return {...base,kind:'additionalCost',keyword:'escalate',
       costs:[{kind:'tapOther',count:1,filter:'creature'}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
@@ -6209,6 +6215,7 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
     .filter(a => a.kind === 'additionalCost')
     .flatMap(a => a.keyword === 'escalate'
       ? (Array.isArray(modes) && modes.length > 1 ? a.costs.map(atom => ({...atom,count:atom.count*(modes.length-1)})) : [])
+      : a.keyword === 'replicate' ? a.costs.map(atom=>({...atom,count:Array.isArray(selection.tapIds)?selection.tapIds.length:0}))
       : a.costs || []);
   const buried = state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')]
     ?.some(c => c.instanceId === card.instanceId);
@@ -6224,7 +6231,7 @@ const tapCostCandidates = (card,state,controller,costs) => {
   const atoms=costs.filter(atom=>atom.kind==='tapOther');
   if(!atoms.length)return [];
   return (state?.[zoneKey(controller,'Battlefield')]||[]).filter(candidate=>candidate.instanceId!==card.instanceId &&
-    atoms.every(atom=>costCandidatesFor(state,controller,atom,card).some(c=>c.instanceId===candidate.instanceId)));
+    atoms.every(atom=>(atom.replicate?replicateTapCandidates(card,state,controller):costCandidatesFor(state,controller,atom,card)).some(c=>c.instanceId===candidate.instanceId)));
 };
 
 /** Tapping another creature as a spell cost never uses that creature's {T} ability. */

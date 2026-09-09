@@ -1,3 +1,5 @@
+import {replicateTapCost} from '../engine/replicate';
+import {compiledSpellEffects} from '../engine/abilities';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import {copyTargetSlots} from '../engine/copyTargets';
 import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
@@ -158,10 +160,39 @@ const knownRequest = (state, key, request) => {
       (request.continuations === undefined || Array.isArray(request.continuations) && request.continuations.every(mutationStep));
   }
 
+  if(key==='pendingResolutionCast'&&request.cleanup==='removeCopies'){
+    const item=stackItem(request.sourceItemId),effects=item&&compiledSpellEffects(item.card).flatMap(a=>a.effects);
+    const real=item&&!item.card.isCopy&&!item.card.isAbility&&!item.card.isTrigger;
+    return human(request.controller)&&item?.controller===request.controller&&
+      effects?.some(e=>e.kind==='graveyardSpell'&&e.action==='copyCast')&&
+      request.sourceZone===undefined&&request.multiple===false&&text(request.sourceCardName)&&
+      distinct(request.cardIds)&&request.cardIds.length===1&&distinct(request.exiledIds)&&request.exiledIds.length===1&&
+      request.cardIds[0]===request.exiledIds[0]&&
+      (state[request.controller+'Exile']||[]).some(c=>c.instanceId===request.cardIds[0]&&c.isCopy===true&&
+        c.castPermission?.by===request.controller&&c.castPermission?.free===true&&c.castPermission?.resolutionOnly===item.instanceId)&&
+      (real?card(request.finishCard)&&request.finishCard.instanceId===item.card.instanceId&&
+        request.finishZone===(item.exileOnResolve||effects.some(e=>e.kind==='exileSelfSpell')?'Exile':'Graveyard'):request.finishCard===undefined);
+  }
+
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
     if(request.resumeKey==='stackCopyChoice'){
       const item=data?.item,current=stackItem(item?.instanceId),instruction=item?.card?.copyInstruction,original=data?.original;
+      if(instruction?.kind==='replicate'){
+        const slots=original&&copyTargetSlots(original);
+        return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
+          request.audience===request.controller&&request.min===1&&request.max===1&&strings(request.labels)&&
+          Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
+          current?.controller===request.controller&&item.controller===request.controller&&data.controller===request.controller&&
+          current.card.copyInstruction?.kind==='replicate'&&count(instruction.count)&&instruction.count>0&&
+          instruction.count===current.card.copyInstruction.count&&count(data.remainingCopies)&&data.remainingCopies>0&&data.remainingCopies<=instruction.count&&
+          record(original)&&card(original.card)&&!!replicateTapCost(original.card)&&
+          original.instanceId===instruction.original?.instanceId&&original.instanceId===current.card.copyInstruction.original?.instanceId&&
+          data.canCopy===true&&!data.opponentCopy&&!instruction.cost&&data.stage==='target'&&count(data.index)&&data.index<slots.length&&
+          strings(data.targetCardIds)&&data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&
+          data.choices.length===request.labels.length&&data.choices.length>0&&
+          data.choices.every(choice=>record(choice)&&(choice.allOriginal===true||text(choice.targetId)));
+      }
       if(request.type!=='resolutionChoice'||request.kind!=='options'||!human(request.who)||request.who!==request.controller||
         request.audience!==request.controller||request.min!==1||request.max!==1||!strings(request.labels)||
         !Array.isArray(request.remainingSeats)||request.remainingSeats.length||!Array.isArray(request.answers)||request.answers.length||

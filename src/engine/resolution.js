@@ -1839,6 +1839,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const spec=graveyardTargetSpec(zoneAbility);
     if (!zoneTargetLegal(state,spec,controller,item.targetCardId)) return declineWith(`"${card.name}" has no legal graveyard target and does not resolve.`);
     const target=zoneTargetCandidates(state,spec,controller).find(c=>c.instanceId===item.targetCardId);
+    if(spec.graveyardIdentity&&target.graveyardObjectId!==item.targetGraveyardObjectId)return declineWith(`[Fizzle] "${card.name}" cannot find the same card in the graveyard.`);
+    if (graveyardShape.action==='copyCast') {
+      let next=applyMutations(state,[{type:'MOVE_CARD',cardId:target.instanceId,to:'exile'}],controller,
+        {...ctx,deferStateBasedActions:true,deferTriggerAnnouncement:true});
+      const copy={...target,instanceId:generateInstanceId('card_copy'),owner:controller,isCopy:true};
+      delete copy.graveyardObjectId;delete copy.castPermission;
+      next={...next,[zoneKey(controller,'Exile')]:[...(next[zoneKey(controller,'Exile')]||[]),copy]};
+      const exileSelf=compiledSpellEffects(card).some(a=>a.effects?.some(e=>e.kind==='exileSelfSpell'));
+      next=beginExiledResolutionCast(next,{...item,exileOnResolve:item.exileOnResolve||exileSelf},[copy],{cleanup:'removeCopies'});
+      return {handled:true,state:seatIsAi(next,controller)?resolveAutomaticCastChoice(next,ctx):next};
+    }
     if (graveyardShape.action==='cast') return {handled:true,state:(seatIsAi(state,controller)?resolveAutomaticCastChoice(beginGraveyardResolutionCast(state,item,[target]),ctx):beginGraveyardResolutionCast(state,item,[target]))};
     let next=applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'exile'}],controller,{...ctx,resolvingCard:card});
     for(const side of seatsOf(next)) next[zoneKey(side,'Exile')]=(next[zoneKey(side,'Exile')]||[]).map(c=>c.instanceId!==target.instanceId?c:
