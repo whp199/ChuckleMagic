@@ -11,6 +11,19 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
+cannot create the Dragons departure trigger, and inactive named modes or
+chapters cannot fall through to a broad text matcher. Mandatory fixed-amount
+"any target" damage triggers announce their target before priority and follow
+that object's battlefield incarnation. They cannot repick when the target
+leaves, gains protection or becomes phased out. Their source may leave without
+canceling an already triggered ability. Twenty-four new regressions and six
+human browser scenarios cover mode selection, departures, responses, source
+removal, exact capture and ordinary Resume match. All 2,216 compared card rows
+remain unchanged. Aboleth Spawn's opposing entry-trigger copies are next.
+The latest pod also reached Plaxcaster Frogling's existing unsupported trigger;
+it remains classified ability-cost-only in the seven-preset report.
+
 Spellskite now announces its target spell or ability before priority, then
 changes one legal target to its original battlefield object on resolution.
 The original controller's targeting rules apply, including protection,
@@ -22,9 +35,7 @@ still use manual resolution. Practice responds to supported harmful effects
 aimed at another permanent it controls and avoids redundant activations.
 Fifty-three new regressions and seven human browser scenarios verify these
 paths. The shared copy-target patch also preserves divided damage and target
-incarnation stamps. The final pod exposed a legacy Outpost Siege departure
-trigger falling through to standard resolution. Fix that live-play gap next,
-then implement Aboleth Spawn's copying of opposing entry triggers.
+incarnation stamps.
 
 Activated Phyrexian costs now use the controller's available life and life
 lock in AI execution, Practice planning and priority checks. Life reserved for
@@ -206,16 +217,15 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,691 tests plus one expected
-failure across 428 files, adding 989 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,715 tests plus one expected
+failure across 429 files, adding 1,013 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 339. The final four-seat Practice pod passes in 81 seconds
+cumulative total to 345. The final four-seat Practice pod passes in 78 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 12 turns with 167 logged lines and observes both reply
-caps. Forty-two existing browser cases also pass for equip, copy triggers, Revoker,
-damage division, Phyrexian payments and graveyard return controls.
+The chat audit covers 11 turns with 164 logged lines and observes both reply
+caps. Thirty-two existing browser cases also pass for Spellskite target changes, token entry, damage division and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -418,17 +428,18 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    Aura attachment choices preserve source zones, and token entry now completes
    all copy and as-enters choices before simultaneous arrival. Sun Titan and
    Celestine now announce their graveyard targets before priority. Spellskite's
-   single-target redirection and Phyrexian payment are verified. Fix the Outpost
-   Siege departure-trigger fallback observed in the final pod, then implement
+   single-target redirection and Phyrexian payment are verified. Outpost Siege
+   now respects its mode and announces fixed damage targets. Implement
    Aboleth Spawn's opposing entry-trigger copies. Those use the second APNAP
-   pass in CR 603.3b and must always sit above the entering creature's trigger.
+   pass in CR 603.3b and must always sit above the entering creature's trigger,
+   as confirmed in the [official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
    Exact captures now preserve the stack, verified pending requests and identity
    links without changing legacy named scenarios. Chest and
    Collective Effort are verified; add behavior tests and real human-control
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

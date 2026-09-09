@@ -39,7 +39,7 @@ import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
-import { stripReminder, compileAbilities, isGraveyardReturnAbility, stackedEffectRequired } from './abilities';
+import { stripReminder, compileAbilities, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine } from './replacements';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
@@ -1618,7 +1618,13 @@ const emitCardEvent = (state, event, ctx = {}) => {
   const lookback = ctx.eventBattlefieldState || (['dies', 'leavesBattlefield'].includes(event.type) && ctx.beforeBattlefieldState
     ? ctx.beforeBattlefieldState : state);
   const silencedMap = computeStatics(lookback);
-  const silenced = (c) => !!c.phasedOut || hasLostAllAbilities(silencedMap, c);
+  const silenced = (c) => {
+    if(c.phasedOut||hasLostAllAbilities(silencedMap,c))return true;
+    const relevant=compileAbilities(c).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type));
+    // A readable inactive mode/chapter is a definite no. Letting the broad
+    // text fallback see it creates phantom triggers from unchosen modes.
+    return relevant.length>0&&relevant.every(a=>a.stage&&!abilityIsLive(c,a));
+  };
 
   const controller = event.controller;
   const field = state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];

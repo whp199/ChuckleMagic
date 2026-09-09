@@ -13,16 +13,26 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,691 tests plus one expected failure
-across 428 files**, adding 989 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,715 tests plus one expected failure
+across 429 files**, adding 1,013 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 121 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 339. The current slice also passes 42 existing browser checks for equip, copy triggers, Revoker,
-damage division, Phyrexian payments and graveyard return controls. The final
-four-seat Practice pod passes in 81 seconds with zero stalls and zero validator
+All 127 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 345. The current slice also passes 32 existing browser checks for Spellskite target changes, token entry, damage division and exact captures. The final
+four-seat Practice pod passes in 78 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 12 turns with 167 logged lines and observes both reply caps.
+The chat audit covers 11 turns with 164 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
+  cannot create the Dragons departure trigger, and inactive named modes or
+  chapters cannot fall through to a broad text matcher. Mandatory fixed-amount
+  "any target" damage triggers announce their target before priority and follow
+  that object's battlefield incarnation. They cannot repick when the target
+  leaves, gains protection or becomes phased out. Their source may leave without
+  canceling an already triggered ability. Twenty-four new regressions and six
+  human browser scenarios cover mode selection, departures, responses, source
+  removal, exact capture and ordinary Resume match. All 2,216 compared card rows
+  remain unchanged. Aboleth Spawn's opposing entry-trigger copies are next.
 
 - Spellskite now announces its target spell or ability before priority, then
   changes one legal target to its original battlefield object on resolution.
@@ -35,9 +45,7 @@ Historical release counts later in this document remain the 0.11.4 evidence.
   aimed at another permanent it controls and avoids redundant activations.
   Fifty-three new regressions and seven human browser scenarios verify these
   paths. The shared copy-target patch also preserves divided damage and target
-  incarnation stamps. The final pod exposed a legacy Outpost Siege departure
-  trigger falling through to standard resolution. Fix that live-play gap next,
-  then implement Aboleth Spawn's copying of opposing entry triggers.
+  incarnation stamps.
 
 - Activated Phyrexian costs now use the controller's available life and life
   lock in AI execution, Practice planning and priority checks. Life reserved for

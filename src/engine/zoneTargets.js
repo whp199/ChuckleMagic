@@ -51,6 +51,12 @@ export const activatedDamageTargetSpec = (ability,sourceCard=null) =>
   ['activated','loyalty'].includes(ability?.kind)&&soleAnyTargetDamage(ability)
     ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false}:null;
 
+export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
+  const atom=ability?.kind==='triggered'&&!ability.entrySelfOrType&&soleAnyTargetDamage(ability);
+  return atom&&!ability.effects[0].optional&&Number.isFinite(atom.amount)
+    ? {zone:'damageTargets',hint:'any target',sourceCard,entryIdentity:true,legal:()=>false}:null;
+};
+
 export const graveyardSpellShape = ability => {
   const effects = ability?.effects || [];
   return effects.length === 1 && effects[0].kind === 'graveyardSpell' ? effects[0] : null;
@@ -92,6 +98,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   (ability?.optionalOtherCounter?{zone:'battlefield',min:0,max:1,sourceCard,entryIdentity:true,hint:'up to one other creature',
     legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))}:null) ||
   sameNameTargetSpec(ability,sourceCard) ||
+  triggeredFlatDamageTargetSpec(ability,sourceCard) ||
   activatedDamageTargetSpec(ability,sourceCard) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||

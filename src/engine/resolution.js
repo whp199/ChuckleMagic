@@ -17,7 +17,7 @@ import {addArtifactReturnEmblem} from './artifactEmblem';
 import {resolveCopyInstruction} from './copyTriggerResolution';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
-import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec} from './zoneTargets';
+import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
 import {dividedDamageShape,validDamageDivision} from './damageDivision';
 import { resolvePurification } from './purification';
@@ -1734,12 +1734,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if(answers.length&&!mutations.length)return declineWith(`"${card.name}" has no legal damage targets and does not resolve.`);
     return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card,simultaneousDamage:true})};
   }
-  if(card.isAbility&&item.announcedDamageTarget){
+  if(card.isAbility&&item.announcedDamageTarget||card.isTrigger&&item.zoneTargetAnnounced&&triggeredFlatDamageTargetSpec(zoneAbility)){
     const live=findPermanent(state,card.originalCard?.instanceId);
     const sameObject=live&&live.card.enteredAt===card.originalCard?.enteredAt;
     const source=sameObject?live.card:card.originalCard,sourceSide=sameObject?live.seat:controller;
-    const spec=triggerTargetSpec(zoneAbility,source);
-    if(!zoneTargetLegal(state,spec,controller,item.targetCardId))return declineWith(`"${card.name}" has no legal damage target and does not resolve.`);
+    const spec={zone:'damageTargets',sourceCard:source};
+    const target=findPermanent(state,item.targetCardId);
+    if(!zoneTargetLegal(state,spec,controller,item.targetCardId)||target&&Object.hasOwn(item,'targetEnteredAt')&&
+      (target.card.enteredAt??null)!==item.targetEnteredAt)return declineWith(`"${card.name}" has no legal damage target and does not resolve.`);
     const amount=anyTargetDamageAmount(soleAnyTargetDamage(zoneAbility),state,controller,item);
     if(amount===null)return {handled:false};
     const hit=findPermanent(state,item.targetCardId);
