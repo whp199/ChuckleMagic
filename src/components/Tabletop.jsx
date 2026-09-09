@@ -48,6 +48,7 @@ import {enterPlayedLand} from '../engine/landPlay';
 import {blockChooserFor} from '../engine/blockingControl';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import {beginChosenBlocks,confirmBlockPlan} from '../engine/blockChoices';
+import {hasConvoke,convokePaymentProblem} from '../engine/convoke';
 import {blockTaxFor} from '../engine/blockCosts';
 import {blockPlanProblem,currentBlockPlan,requiredBlockPlan} from '../engine/blockRequirements';
 import {collectTappedTriggers,queueTappedTriggers} from '../engine/tappedTriggers';
@@ -5521,6 +5522,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: prev, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics)) return prev;
       }
 
+      const convokeProblem=convokePaymentProblem(card,prev.playerBattlefield,payment,playerSolveCtx(prev,card,null,addlChoice));
+      if(convokeProblem)return {...prev,logHistory:[...prev.logHistory,`[Rules] ${card.name}: ${convokeProblem}`]};
+      stackItem.card={...stackItem.card};delete stackItem.card.convokedBy;
+      if(payment?.convoke?.length)stackItem.card={...stackItem.card,convokedBy:payment.convoke};
       const additionalPayment = validateAdditionalCastPayment(card, prev, 'player',
         { ...addlChoice, chosenModes, targetCardId: stackItem.targetCardId }, { payment, checkTarget: true });
       if (!additionalPayment.ok) return { ...prev, logHistory: [...prev.logHistory,
@@ -6109,7 +6114,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     cost = castCostUnderPermission(card, state, 'player', cost);
 
     // X and Phyrexian symbols require the player's payment choice.
-    if (cost.x > 0 || cost.phyrexian?.length) {
+    if (cost.x > 0 || cost.phyrexian?.length || hasConvoke(card)) {
       setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId,
         addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
@@ -6188,7 +6193,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const cost = effectiveCost(cmd, getCommanderCost(cmd, entry.taxCount), state, 'player');
     const untapped = state.playerBattlefield || [];
     const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
-    if (!payment.ok || cost.phyrexian?.length) {
+    if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd)) {
       setManaPayment({ card: cmd, cost, isKicked: false, isCommander: true, reasonHint: payment.reason });
       return;
     }

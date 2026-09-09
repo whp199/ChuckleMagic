@@ -4146,6 +4146,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const matchesFilter = (c) => {
             if (c.phasedOut) return false;
             if (filter.cardIds && !filter.cardIds.includes(c.instanceId)) return false;
+            if (filter.nontoken && c.isToken) return false;
             if (filter.types && filter.types.length > 0) {
               const tl = effectiveTypeLine(c, wipeStatics).toLowerCase();
               // 'permanent' matches anything on a battlefield — no type line

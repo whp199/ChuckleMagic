@@ -1,3 +1,4 @@
+import {hasConvoke,convokeCandidates,convokeColors} from '../engine/convoke';
 import { useEffect, useRef, useState } from 'react';
 import { X, Check, Zap } from 'lucide-react';
 import { formatManaCost, solveManaPayment, getManaProduction, isUsableManaSource, MANA_COLORS } from '../services/rules';
@@ -42,7 +43,9 @@ export default function ManaPaymentModal({
   onConfirm,          // (paymentSolution, xValue) => void
   onCancel
 }) {
-  const [selectedIds, setSelectedIds] = useState(() => baseCost.phyrexian?.length
+  const convoking=actionLabel==='Cast'&&hasConvoke(card);
+  const [convokeIds,setConvokeIds]=useState([]);
+  const [selectedIds, setSelectedIds] = useState(() => (baseCost.phyrexian?.length||convoking)
     ? (sources || []).filter(s => isUsableManaSource(s, { ...solveCtx, allowTapped: true })).map(s => s.instanceId) : []);
   const [xValue, setXValue] = useState(1);
   const [phyrexianChoices, setPhyrexianChoices] = useState(() => (baseCost.phyrexian || []).map(() => 'auto'));
@@ -55,6 +58,7 @@ export default function ManaPaymentModal({
   }, []);
 
   const manaSources = (sources || []).filter(s => isUsableManaSource(s, { ...solveCtx, allowTapped: true }));
+  const creatures=convoking?convokeCandidates(sources,solveCtx):[];
   const selectedSources = manaSources.filter(s => selectedIds.includes(s.instanceId));
   // 0.5.1 review — every PRE-FLOATED source rides along whether selected or
   // not: the solver reserves a floated source's mana out of the anonymous
@@ -66,13 +70,14 @@ export default function ManaPaymentModal({
     !selectedIds.includes(s.instanceId) &&
     Object.values(s.floatingFrom || {}).some(v => v > 0));
   const attempt = solveManaPayment(baseCost, pool,
-    [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices });
+    [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices,...(convoking?{convokeIds}:{}) });
 
   const costText = baseCost.x > 0
     ? `${formatManaCost(baseCost)} (X = ${xValue})`
     : formatManaCost(baseCost);
 
   const toggleSource = (id) => {
+    setConvokeIds(old=>old.filter(c=>c!==id));
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
@@ -216,6 +221,24 @@ export default function ManaPaymentModal({
             })}
           </div>
         )}
+
+        {convoking&&<fieldset style={{border:'1px solid #64748b',borderRadius:'8px',padding:'12px',margin:'0 0 18px',color:'#e2e8f0'}}>
+          <legend>Convoke</legend>
+          <p style={{fontSize:'.8rem',margin:'0 0 10px'}}>Tap creatures to pay one mana of their color or one generic mana each. Creatures that entered this turn can convoke.</p>
+          <button type="button" onClick={()=>{
+            const suggestion=solveManaPayment(baseCost,pool,sources,baseCost.x>0?xValue:0,{...solveCtx,phyrexianChoices});
+            if(suggestion.ok){setConvokeIds((suggestion.convoke||[]).map(c=>c.instanceId));setSelectedIds(suggestion.tapPlan.filter(c=>!c.convoke).map(c=>c.instanceId));}
+          }} style={{padding:'6px 10px',marginBottom:'10px',borderRadius:'6px',border:'1px solid #a78bfa',background:'#312e81',color:'white',cursor:'pointer'}}>Suggest payment</button>
+          <div style={{display:'flex',flexWrap:'wrap',gap:'8px'}}>{creatures.map(c=>{
+            const selected=convokeIds.includes(c.instanceId);
+            return <button key={c.instanceId} type="button" data-convoke-card={c.instanceId} aria-pressed={selected}
+              onClick={()=>{setSelectedIds(old=>old.filter(id=>id!==c.instanceId));setConvokeIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId]);}}
+              style={{padding:'8px 12px',borderRadius:'8px',border:selected?'2px solid #a78bfa':'1px solid #64748b',background:selected?'#312e81':'#1e293b',color:'white',cursor:'pointer'}}>{c.name}{' '}<span aria-label={convokeColors(c).join(' ')||'colorless'}>{convokeColors(c).map(color=><ManaPip key={color} symbol={color}/>)}{!convokeColors(c).length&&<small>colorless</small>}</span></button>;
+          })}</div>
+          {!creatures.length&&<p style={{fontSize:'.8rem'}}>No untapped creatures are available.</p>}
+          {attempt.ok&&attempt.convoke?.length>0&&<p style={{fontSize:'.8rem',marginBottom:0}}>{attempt.convoke.map(c=>`${c.name}: ${c.color==='generic'?'1 generic':`{${c.color}}`}`).join(' · ')}</p>}
+          {!attempt.ok&&<p role="status" style={{fontSize:'.8rem',color:'#fda4af'}}>{attempt.reason}</p>}
+        </fieldset>}
 
         <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', alignItems: 'center' }}>
           {!attempt.ok && !baseCost.phyrexian?.length && selectedSources.length > 0 && (

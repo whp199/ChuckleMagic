@@ -1,3 +1,4 @@
+import {hasConvoke} from './convoke';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
 import {FRENZY_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
@@ -3040,6 +3041,8 @@ function parseWipeFilter(raw) {
   }
 
   const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'permanent', 'battle'];
+  const nonToken=text.match(/^nontoken (creatures|artifacts|enchantments|planeswalkers|lands|permanents|battles)$/);
+  if(nonToken)return {kind:'wipe',filter:nonToken[1].replace(/s$/,''),side,nontoken:true};
 
   // 0.7.13 — a COMPOUND type filter: "Destroy all artifacts and enchantments"
   // (Cleansing Nova mode 2).
@@ -3255,6 +3258,14 @@ function parseSearchSpec(filterPhrase, sentence) {
   const s = String(sentence || '').toLowerCase();
   const filter = parseSearchFilter(filterPhrase);
   if (!filter) return null;
+  // Restrictions after “card” belong to the search filter too. In
+  // particular, Chord's chosen X cannot disappear at the template boundary.
+  const valueRestriction = s.match(/\bcards? with (?:mana value|converted mana cost) ([^,;.]+)/);
+  if (valueRestriction) {
+    const maximum = valueRestriction[1].trim().match(/^(x|\d+) or less$/);
+    if (!maximum) return null;
+    filter.mvMax = maximum[1] === 'x' ? 'X' : Number(maximum[1]);
+  }
 
   // 0.6.0 E4 — "up to N" cards to ONE destination is expressible (Buried
   // Alive: the modal's slot already takes a count, and taking fewer is the
@@ -3441,6 +3452,8 @@ export const searchSelectionLegal = (cards, filter) => {
 };
 
 export const matchesSearchFilter = (card, filter) => {
+  if (filter?.mvMax != null && (!Number.isFinite(filter.mvMax) ||
+      Number(card?.cmc ?? card?.manaValue ?? 0) > filter.mvMax)) return false;
   if (!filter || filter.any) return true;
   const typeLine = String(card?.typeLine || '').toLowerCase();
   const name = String(card?.name || '').toLowerCase();
@@ -3792,6 +3805,7 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
   if (!cost) return cost;
   if (!card?.castPermission?.anyColor && !card?.castPermission?.anyType) return cost;
   if (!castableFromExile(card, state, controller)) return cost;
+  if(hasConvoke(card))return {...cost,convokeManaPermission:{anyColor:!!card.castPermission.anyColor,anyType:!!card.castPermission.anyType}};
   const pips = cost.pips || {};
   const payableColors = MANA_COLORS.filter(c => c !== 'C' || card.castPermission.anyType);
   const colored = payableColors.reduce((n, c) => n + (pips[c] || 0), 0);
@@ -4973,6 +4987,7 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(FRENZY_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
   const shared=sharedExileAbility({rulesText:clause})||sharedPlayAbility({rulesText:clause});if(shared)return {...base,...shared};
@@ -9907,6 +9922,7 @@ export const toMutations = (ability, ctx = {}) => {
             // applier has always read this disjunctively.
             types: Array.isArray(e.filter) ? e.filter : [e.filter], side,
             ...(e.notTypes ? { notTypes: e.notTypes } : {}),
+            ...(e.nontoken ? {nontoken:true} : {}),
             ...thresholdFields
           },
           exile: !!e.exile

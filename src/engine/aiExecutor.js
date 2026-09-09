@@ -392,7 +392,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             // 0.5.0 B3 — so a "spend this mana only to cast …" source can pay
             // for a spell it is allowed to pay for. Omitting it would make the
             // AI think it cannot afford its own Cavern-cast creatures.
-            spell: card
+            spell: card,
+            ...(action.convokeIds!==undefined?{convokeIds:action.convokeIds}:{})
           };
           // 0.6.2 G5 — Squad. Not a decision the model makes: more bodies for
           // mana it would otherwise not spend is strictly better, so the AI
@@ -458,6 +459,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
             break;
           }
+          card={...card};delete card.convokedBy;
+          if(payment.convoke?.length)card={...card,convokedBy:payment.convoke};
           updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,payment.tapPlan);
           const newPool = payManaPool(updated.aiManaPool, payment);
           updated.aiManaPool = newPool;

@@ -12,18 +12,40 @@ contains 353 unique cards and does not depend on a private deck or live API.
 
 ## Verified additions
 
-The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **8,337 tests plus one expected failure
-across 442 files**, adding 1,635 tests. Lint passes with no errors and two standing
+The additions below ship in **0.12.0 — Commander Choices and Convoke**. See
+[the release milestone](milestones/commander-choices-convoke-0120.md). The full suite passes **8,401 tests plus one expected failure
+across 443 files**, adding 1,699 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 250 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 468. All four combat-damage distribution regressions also pass at this checkpoint; the preceding checkpoint verified twelve Bag, eleven Lorcan and nine Haunted One cases. Earlier checkpoints verified 61 checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
-four-seat Practice pod passes in 120 seconds with zero stalls and zero validator
+All 265 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 483. Earlier checkpoints also verified four combat-damage distribution regressions, twelve Bag, eleven Lorcan and nine Haunted One cases. Earlier checkpoints verified 61 checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 88 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 209 logged lines and observes both reply caps.
+The chat audit covers 11 turns with 170 logged lines and observes both reply caps.
 All ten Suspend browser regressions pass against the current shared graveyard
 and casting paths. The nine Psionic Ritual browser cases passed at the preceding checkpoint.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+Printed Convoke now has a shared cost-payment path for humans and every AI
+seat. The picker combines creatures, floating mana and mana sources, shows
+creature colors, and suggests a legal payment. Summoning sickness does not
+prevent convoking; a creature cannot also tap for its mana ability. Commander
+tax, X, reductions, additional costs, hybrid and Phyrexian choices use the
+normal payment accounting. Exile's mana-spending permissions do not change
+which colors a creature can convoke.
+
+Hour of Reckoning destroys nontoken creatures across all seats while preserving
+actual tokens. Chord of Calling retains its chosen X in both AI searches and
+the human picker; the previous tutor reader silently discarded that bound.
+Sixty-four new tests and fifteen human browser scenarios cover payment,
+cancellation, countering, commander casting, X-bounded searches, captures and
+Resume. Convoke is a cost property, so it is excluded from effect-row counts.
+That removes old keyword rows from Hour, Chord, Clever Concealment and City on
+Fire; Clever Concealment's phase-out effect remains unsupported. These are
+classification changes, not lost effects. The implementation follows
+[convoke and casting rules 702.51 and 601.2](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+Only printed convoke is implemented. Kasla's command-zone payments are verified;
+this does not certify its entire printed text. Granted convoke and the existing
+snow/monocolored-hybrid cost limitations still need broader engine work.
 
 Berserker's Frenzy now enforces its casting window, rolls two d20 while
 ignoring the lower result, and implements both outcomes. Low rolls let the
@@ -1145,9 +1167,9 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 6 cards with classified gaps: Planar Portal
+The current working-tree audit reports 5 cards with classified gaps: Planar Portal
 140/140 ability rows, Draconic Rage 155/155, Lorehold Legacies 150/150,
-Mind Flayarrrs 151/151, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+Mind Flayarrrs 151/151, and Forces of the Imperium 149/157. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
 Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith, Phthisis, Lorcan, Bag of Devouring and Share the Spoils are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
@@ -1156,21 +1178,21 @@ independently of this classification.
 ## Remaining work
 
 The generated audit is the complete current list of classified gaps. It still
-contains substantial work across all five decks. The main outstanding groups
-are linked exile/casting permissions, alternate and additional costs,
-graveyard choices and recursion, copying/control effects, targeted multi-part
-effects, dice outcome choices, type and characteristic effects, and multiplayer
+contains five gap cards in Forces of the Imperium. Miracle, Inquisitor
+Eisenhorn and Launch the Fleet are the next implementation targets. Full
+printed-behavior review remains necessary across all five decks, including
+legacy timing, choices, copy effects, characteristic changes and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 6 remaining cards with classified gaps are:
+The 5 remaining cards with classified gaps are:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | No classified gaps; legacy printed-behavior review remains necessary |
 | Draconic Rage | No classified gaps; legacy printed-behavior review remains necessary |
 | Mind Flayarrrs | No classified gaps; legacy printed-behavior review remains necessary |
-| Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
+| Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 
 The shared noncast attachment chooser is implemented for the verified paths

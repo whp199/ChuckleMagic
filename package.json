@@ -1,7 +1,7 @@
 {
   "name": "chucklemagic",
   "private": true,
-  "version": "0.11.4",
+  "version": "0.12.0",
   "description": "AI-Powered Playtest Harness \u2014 test your decks against an AI opponent",
   "license": "AGPL-3.0-or-later",
   "homepage": "https://gitgud.io/PunishedChuckle/ChuckleMagic",

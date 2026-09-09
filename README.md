@@ -27,10 +27,10 @@ by a fourth AI, and one conversation with four voices.
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.11.2 adds announced damage division, player choices before entry,
-counter-based ability removal, linked exile costs, temporary damage triggers,
-and independent X values for casting and activation. It includes the earlier
-Mana Drain counter fix and Commander mechanics updates.
+Version 0.12.0 adds Convoke payments, Background commander pairs, more complete
+card choices and costs, linked exile play, Suspend, copied abilities, and saved
+pending choices. Hour of Reckoning and Chord of Calling now use the shared
+Convoke picker. See the [release notes](docs/milestones/commander-choices-convoke-0120.md).
 Support for the five official included decks is still being completed; see
 the [current support notes](docs/PRECON_SUPPORT.md) for verified behavior and gaps.
 
@@ -229,25 +229,18 @@ npm run dist:win   # build Windows NSIS installer (run on Windows / CI)
 
 ### Releasing
 
-Tagging `v*` runs the `package:linux` job in `.gitlab-ci.yml`, which builds the
-AppImage and .deb and attaches them to the GitLab Release for that tag.
-It needs a **`GITLAB_TOKEN`** CI/CD variable (a project access token with the
-`api` scope, set masked and protected).
-
-`npm run build` is Vite, **not** electron-builder, so anything electron-builder
-reads (`author`, `build.*`, `productName`) has no local gate — and the tag
-pipeline is the first thing that would find out. Run the packager yourself
-before tagging:
+Releases are built locally because the project has no working shared CI runner.
+Run the full test, browser, coverage and packaging gates before tagging:
 
 ```bash
-npx electron-builder --linux deb --publish never
-npm version 0.2.0
-git push && git push --tags
+npm run build
+npx electron-builder --linux AppImage deb --win nsis --publish never
 ```
 
-Windows is not built in CI: GitLab's shared runners are Linux containers, so a
-`.exe` needs a self-hosted Windows runner or a wine cross-build. Until then
-`npm run dist:win` on a Windows machine is the route.
+Windows cross-builds require Wine. Upload the installers and update manifests
+to the GitGud package registry, then create the release with its asset links.
+Push only explicitly named public branch and tag refs. The complete process,
+including artifact and metadata checks, is in [NEXT_SESSION.md](docs/NEXT_SESSION.md#1-the-release-process).
 
 ### Architecture map
 

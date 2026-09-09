@@ -1,3 +1,4 @@
+import {hasConvoke,solveConvokePayment} from '../engine/convoke';
 import {activeBorrowedAbilities} from '../engine/borrowedAbilities';
 // Pure MTG rules helpers shared by the tabletop UI, combat, and AI validation.
 // Everything here is a pure function of (card/state, args) so it can be unit tested.
@@ -710,6 +711,7 @@ export const isUsableManaSource = (card, ctx = {}) => {
  * ({B:1,G:1}); `leftover` is overproduction returned to the floating pool.
  */
 export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0, ctx = {}) => {
+  if(!ctx.skipConvoke&&hasConvoke(ctx.spell))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   const fail = (reason) => ({ ok: false, reason, tapPlan: [], poolSpend: null, leftover: null });
 
   // 0.7.3 S5 — TWO passes, not one pass with ordering. The DFS takes the

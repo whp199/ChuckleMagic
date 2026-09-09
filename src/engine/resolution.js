@@ -5250,7 +5250,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           subject: item.triggerContext.subject || card.originalCard
         })
         : (!card.isAbility && !card.isTrigger ? compiledSpellEffects(card) : []);
-    const spec = soleSearchSpec(searchAbilities);
+    let spec = soleSearchSpec(searchAbilities);
+    if (spec?.filter?.mvMax === 'X') spec = {...spec, filter:{...spec.filter,
+      mvMax:Math.max(0, Number(card.xValue) || 0)}};
     if (spec) {
       const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
 

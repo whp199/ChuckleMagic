@@ -1,6 +1,30 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-09 · working tree after 0.11.4; not released**
+**As of 2026-09-09 · release checkpoint 0.12.0 — Commander Choices and Convoke**
+
+See [the release milestone](milestones/commander-choices-convoke-0120.md) for the combined scope and validation.
+
+Printed Convoke now has a shared cost-payment path for humans and every AI
+seat. The picker combines creatures, floating mana and mana sources, shows
+creature colors, and suggests a legal payment. Summoning sickness does not
+prevent convoking; a creature cannot also tap for its mana ability. Commander
+tax, X, reductions, additional costs, hybrid and Phyrexian choices use the
+normal payment accounting. Exile's mana-spending permissions do not change
+which colors a creature can convoke.
+
+Hour of Reckoning destroys nontoken creatures across all seats while preserving
+actual tokens. Chord of Calling retains its chosen X in both AI searches and
+the human picker; the previous tutor reader silently discarded that bound.
+Sixty-four new tests and fifteen human browser scenarios cover payment,
+cancellation, countering, commander casting, X-bounded searches, captures and
+Resume. Convoke is a cost property, so it is excluded from effect-row counts.
+That removes old keyword rows from Hour, Chord, Clever Concealment and City on
+Fire; Clever Concealment's phase-out effect remains unsupported. These are
+classification changes, not lost effects. The implementation follows
+[convoke and casting rules 702.51 and 601.2](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+Only printed convoke is implemented. Kasla's command-zone payments are verified;
+this does not certify its entire printed text. Granted convoke and the existing
+snow/monocolored-hybrid cost limitations still need broader engine work.
 
 Berserker's Frenzy now enforces its casting window, rolls two d20 while
 ignoring the lower result, and implements both outcomes. Low rolls let the
@@ -371,16 +395,16 @@ scenarios cover payment, independent targets, responses, cancellation and
 saved choices. Only Psionic Ritual changes in the 2,216-row coverage comparison.
 The rules follow [replicate and card copies, 702.56 and 707.12](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
 
-The full suite passes **8,337 tests plus one expected failure across 442 files**,
-adding 1,635 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **8,401 tests plus one expected failure across 443 files**,
+adding 1,699 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 468 scenarios; All four combat-damage distribution regressions also pass at this checkpoint; the preceding checkpoint verified twelve Bag, eleven Lorcan and nine Haunted One cases. Earlier checkpoints verified 61 checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 120 seconds
+browser total is 483 scenarios. Earlier checkpoints also verified four combat-damage distribution regressions, twelve Bag, eleven Lorcan and nine Haunted One cases. Earlier checkpoints verified 61 checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 88 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 209 logged lines and observes both reply caps.
+The chat audit covers 11 turns with 170 logged lines and observes both reply caps.
 All ten Suspend browser regressions pass against the current shared graveyard
 and casting paths. The nine Psionic Ritual browser cases passed at the preceding checkpoint.
-The application version remains 0.11.4 and this work has not been published.
+The application version is 0.12.0. Publication evidence is recorded in the release milestone.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
 that incorrectly spent mana from a newly tapped or returned land. Seventeen
@@ -394,18 +418,18 @@ Rate-limited batches use local fallback without issuing per-card requests.
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, caching, retry/cooldown behavior, local fallback, and stalled responses.
 
-The current audit has 6 cards with classified precon gaps. Public coverage is
-532/553 cards and 964/999 rows for the seven presets, and 776/1000 cards and
-1378/1778 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Grell Philosopher, Psionic Ritual, Nihilith, Phthisis, Lorcan, Bag of Devouring, Share the Spoils and Berserker's Frenzy,
+The current audit has 5 cards with classified precon gaps. Public coverage is
+533/553 cards and 964/998 rows for the seven presets, and 777/1000 cards and
+1376/1775 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Grell Philosopher, Psionic Ritual, Nihilith, Phthisis, Lorcan, Bag of Devouring, Share the Spoils and Berserker's Frenzy,
 plus exclusions for additional costs, Suspend costs, Frenzy timing and Background deck-construction properties;
-there are no per-card or per-ability regressions. The complete corpus measures
+there are no card regressions; Convoke effect-row exclusions are described above. The complete corpus measures
 **276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
 tree, with no per-card or per-ability differences. The full comparison ran
 offline after fetching and caching the two missing records.
 The user permits Scryfall API lookups as needed, with coordinated request pacing,
 cache reuse, batching where practical, and `Retry-After`/rate-limit backoff.
 
-## Last released checkpoint: 0.11.4 "Commander Stack and Exploit"
+## Previous released checkpoint: 0.11.4 "Commander Stack and Exploit"
 
 All seven included Equipment now use the ordinary activation stack, with
 announced targets, paid costs, response windows and identity checks. Attachments
@@ -458,16 +482,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **8,337 passed + 1 expected failure, 442 files**, adding 1,635 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **8,401 passed + 1 expected failure, 443 files**, adding 1,699 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
-| `coverage-report --presets` (seven included decks) | **532/553 cards · 964/999 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
-| `coverage-report --top 1000` | **776/1000 cards · 1378/1778 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Additional-cost and Background deck-construction rows are excluded from effect totals. |
+| `coverage-report --presets` (seven included decks) | **533/553 cards · 964/998 ability rows** in the working tree; no card regressions against 0.11.4; cost-property exclusions are documented above. |
+| `coverage-report --top 1000` | **777/1000 cards · 1376/1775 ability rows** in the working tree; no card regressions against 0.11.4; cost-property exclusions are documented above. Additional-cost and Background deck-construction rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
-| Five official precon audit | **6 cards with classified gaps** among 353 unique cards. Planar Portal 140/140 rows, Draconic Rage 155/155, Lorehold Legacies 150/150, Mind Flayarrrs 151/151, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **468 completed scenarios**, adding 250 since 0.11.4; twenty new checks cover Frenzy’s casting window, both roll outcomes, required/chosen blocks, War Cadence, blocking payment, decline, capture and Resume match. |
-| Four-seat practice pod | **PASS in 120 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Five official precon audit | **5 cards with classified gaps** among 353 unique cards. Planar Portal 140/140 rows, Draconic Rage 155/155, Lorehold Legacies 150/150, Mind Flayarrrs 151/151, Forces of the Imperium 149/157. Classification does not certify full printed behavior. |
+| Human browser checks | **483 completed scenarios**, adding 265 since 0.11.4; fifteen new checks cover Convoke payments, commander tax, Chord searches, countering, capture and Resume match. |
+| Four-seat practice pod | **PASS in 88 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
