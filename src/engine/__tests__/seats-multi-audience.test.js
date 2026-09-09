@@ -283,9 +283,9 @@ describe('4B — "each opponent sacrifices a creature of their choice" walks', (
     const lines = settled.logHistory;
     const at = lines.findIndex(l => l.startsWith('[Trigger] "Birth of the Imperium"'));
     expect(lines.slice(at + 1, at + 4)).toEqual([
-      '"AI Beast 1" moves to AI\'s graveyard.',
-      '"AI2 Beast 1" moves to AI2\'s graveyard.',
-      '"PLAYER Beast 1" moves to PLAYER\'s graveyard.'
+      '"PLAYER Beast 1" is sacrificed and moves to PLAYER\'s Graveyard.',
+      '"AI Beast 1" is sacrificed and moves to AI\'s Graveyard.',
+      '"AI2 Beast 1" is sacrificed and moves to AI2\'s Graveyard.'
     ]);
   });
 

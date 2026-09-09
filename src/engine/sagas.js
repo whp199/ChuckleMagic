@@ -1,3 +1,5 @@
+import {deathDestination} from './deathDestination';
+import {emitPermanentLeft,orderSimultaneousTriggers} from './events';
 // Sagas (CR 714). 0.6.5 K4.
 //
 // Written the way planeswalkers.js was, and for the same reason: almost none of
@@ -108,7 +110,8 @@ export const sagaIsFinished = (card, stack = []) => {
  * sacrificing while it is still waiting is how a Saga's last chapter silently
  * does nothing at all.
  */
-export const sweepFinishedSagas = (state) => {
+export const sweepFinishedSagas = (state,ctx={}) => {
+  const departures=[];
   let updated = state;
   let changed = false;
   for (const side of seatsOf(state)) {
@@ -128,10 +131,14 @@ export const sweepFinishedSagas = (state) => {
     // always has here (this site's fallback bias, stated in the `asSeat` call).
     done.forEach(card => {
       const owner = asSeat(card.owner, 'player');
-      const grave = zoneKey(owner, 'Graveyard');
+      const destination=deathDestination(state,card,side);
+      departures.push({card,side,destination});
+      const grave = zoneKey(owner,destination);
       if (card.isToken) return;
       updated = { ...updated, [grave]: [...(updated[grave] || []), card] };
     });
   }
-  return { state: updated, changed };
+  for(const {card,side,destination} of departures)updated=emitPermanentLeft(updated,card,side,{...ctx,beforeBattlefieldState:state,deferStateBasedActions:true,forceStackTriggers:true},
+    {toGraveyard:destination==='Graveyard',sacrificed:true}).state;
+  return { state: orderSimultaneousTriggers(updated,state.stack), changed };
 };

@@ -47,6 +47,7 @@ export const settleLinkedControl=(state,{endOfTurn=false,departedSeat=null}={})=
    const next={...card,controlEffects:effects};
    if(effects.length===1)delete next.controlEffects;
    if(controller!==current&&seats.includes(controller)&&!isEliminated(state,controller)){
+    delete next.suspendHaste;
     Object.assign(next,{summoningSickness:true,attacking:false,blocking:null,blockedBy:[]});
     delete next.attackingWalkerId;delete next.attackingPlayer;
     if(zone==='PhasedOut')next.phasedOutFrom=controller;

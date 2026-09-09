@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
-import { RotateCw, RefreshCw, Plus, Minus, Trash2, Play, Shield, CornerUpLeft, Swords, Recycle } from 'lucide-react';
+import { RotateCw, RefreshCw, Plus, Minus, Trash2, Play, Shield, CornerUpLeft, Swords, Recycle, Hourglass } from 'lucide-react';
+import {suspendCost} from '../engine/suspend';
 import { normalizeCounters, counterTypeMeta } from '../services/rules';
 import { activatableAbilities, orphanedManaAbilities, handActivatableAbilities, describeCost } from '../engine/abilities';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
@@ -17,6 +18,7 @@ export default function CardWidget({
   onMoveToZone, // callback: (cardId, from, to)
   onActivateAbility, // callback: (card)
   onCycle, // callback: (card) — hand-activated abilities (cycling, typecycling)
+  onSuspend,
   zone = 'battlefield'
 }) {
   const { name = 'Unknown Card', imageUrl = '', backImageUrl = '', rulesText = '', backRulesText = '', typeLine = 'Unknown', manaCost = '', power = null, toughness = null, tapped = false, instanceId } = card || {};
@@ -176,6 +178,12 @@ export default function CardWidget({
             <div style={{ fontSize: '0.58rem', color: '#94a3b8', fontStyle: 'italic', marginBottom: '4px' }}>
               {typeLine}
             </div>
+            {zone==='battlefield'&&card.permanentAddedTypes?.length>0&&(
+              <div data-added-types={card.permanentAddedTypes.join(' ')} title={`Granted creature types: ${card.permanentAddedTypes.join(', ')}`}
+                style={{padding:'2px 4px',marginBottom:3,borderRadius:3,background:'#291a3b',color:'#e9d5ff',fontSize:9}}>
+                + {card.permanentAddedTypes.join(', ')}
+              </div>
+            )}
             <div style={{ flex: 1, fontSize: '0.54rem', color: '#cbd5e1', overflow: 'hidden', lineHeight: '1.2' }}>
               {activeRules}
             </div>
@@ -207,6 +215,22 @@ export default function CardWidget({
             style={{position:'absolute',bottom:'4px',right:'4px',background:'#0f172a',
               color:'#f8fafc',border:'1px solid #cbd5e1',borderRadius:'5px',padding:'2px 5px',fontWeight:800,fontSize:'0.64rem'}}>
             Level {classLevelOf(card)}
+          </div>
+        )}
+
+        {zone === 'battlefield' && card.chosenCardName && (
+          <div data-chosen-card-name={card.chosenCardName} title={`Named: ${card.chosenCardName}`}
+            style={{ position: 'absolute', left: 4, right: 4, top: 28, padding: '3px 5px', borderRadius: 4,
+              background: 'rgba(30,16,48,.96)', color: '#e9d5ff', fontSize: 9, fontWeight: 700,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', zIndex: 4 }}>
+            Named: {card.chosenCardName}
+          </div>
+        )}
+        {activeImage&&zone==='battlefield'&&card.permanentAddedTypes?.length>0&&(
+          <div data-added-types={card.permanentAddedTypes.join(' ')} title={`Granted creature types: ${card.permanentAddedTypes.join(', ')}`}
+            style={{position:'absolute',left:4,right:4,top:48,padding:'2px 5px',borderRadius:4,
+              background:'rgba(30,16,48,.96)',color:'#e9d5ff',fontSize:9,pointerEvents:'none',zIndex:4}}>
+            + {card.permanentAddedTypes.join(', ')}
           </div>
         )}
 
@@ -451,6 +475,13 @@ export default function CardWidget({
               )}
 
               {/* Discard Button */}
+              {onSuspend&&suspendCost(card)&&(
+                <button id={`btn-suspend-${instanceId}`} title={`Suspend ${suspendCost(card).count} — ${suspendCost(card).manaCost}`}
+                  onClick={e=>{e.stopPropagation();setShowMenu(false);onSuspend(card);}}
+                  style={{background:'none',border:'none',color:'#fbbf24',padding:'2px',cursor:'pointer',display:'flex',alignItems:'center'}}>
+                  <Hourglass size={14}/>
+                </button>
+              )}
               {onMoveToZone && (
                 <button 
                   onClick={(e) => {

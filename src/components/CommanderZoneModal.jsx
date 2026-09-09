@@ -1,14 +1,14 @@
 import { Crown, Layers } from 'lucide-react';
 
 /**
- * Replacement-effect choice when the player's commander hits the graveyard or
+ * State-based choice when the player's commander hits the graveyard or
  * exile: return it to the command zone, or leave it where it went.
  */
 export default function CommanderZoneModal({ card, fromZone, onReturn, onLeave }) {
   if (!card) return null;
 
   return (
-    <div style={{
+    <div role="dialog" aria-modal="true" aria-label={`${card.name} commander recovery`} style={{
       position: 'fixed', inset: 0, zIndex: 350,
       backgroundColor: 'rgba(7, 5, 12, 0.88)', backdropFilter: 'blur(10px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -29,8 +29,8 @@ export default function CommanderZoneModal({ card, fromZone, onReturn, onLeave }
           Commander in the {fromZone === 'exile' ? 'Exile Zone' : 'Graveyard'}
         </h2>
         <p style={{ color: '#cbd5e1', fontSize: '0.88rem', lineHeight: 1.55, margin: '0 0 24px 0' }}>
-          <strong>{card.name}</strong> {fromZone === 'exile' ? 'was exiled' : 'died'}. You may move it
-          to the command zone instead (commander tax will apply to future casts).
+          <strong>{card.name}</strong> {fromZone === 'exile' ? 'was exiled' : 'was put into your graveyard'}. You may return it
+          to the command zone. Its commander tax applies when you cast it from there again.
         </p>
 
         <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>

@@ -5,9 +5,17 @@ export const equippedAbilityCopyCost = text => {
 };
 export const hasDemonstrate = card => String(card?.rulesText||'').replace(/\([^)]*\)/g,'').split('\n').some(line=>/^demonstrate\.?$/i.test(line.trim()));
 
+export const hasOpposingEntryCopy = text => String(text||'').split('\n').some(line=>
+ /^(?:[^—.]+ — )?Whenever a creature entering (?:the battlefield )?under an opponent's control causes a triggered ability of that creature to trigger, you may copy that ability\. You may choose new targets for the copy\.?$/i.test(line.trim()));
+
+// CR 603.3b: triggers caused by another ability triggering use a second
+// APNAP pass. Copies were not triggered and do not enter either new group.
+export const triggerStage = item => Number(!!item.triggeredByAbility&&!item.isCopy&&!item.card?.isCopy);
+
 export const stackCopy = (original,controller,id,targets={}) => {
  const card={...original.card,instanceId:`${id}_card`,owner:controller,isCopy:true};
  delete card.castPermission;
+ delete card.suspendHaste;
  const copy={...original,instanceId:id,card,controller,countered:false,isCopy:true,...targets};
  for(const key of ['exileOnResolve','castFrom','castBy','evoked','isCommander','copyNewTargetId','observedTargets','awaitingZoneTarget'])delete copy[key];
  return copy;

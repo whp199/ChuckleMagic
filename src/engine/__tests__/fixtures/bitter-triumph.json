@@ -1,0 +1,25 @@
+{
+  "id": "c5333556-eea2-41ae-833e-007b9d540700",
+  "name": "Bitter Triumph",
+  "imageUrl": "https://cards.scryfall.io/normal/front/c/5/c5333556-eea2-41ae-833e-007b9d540700.jpg?1783907094",
+  "backImageUrl": "",
+  "rulesText": "As an additional cost to cast this spell, discard a card or pay 3 life.\nDestroy target creature or planeswalker.",
+  "backRulesText": "",
+  "typeLine": "Instant",
+  "manaCost": "{1}{B}",
+  "power": null,
+  "toughness": null,
+  "loyalty": null,
+  "cmc": 2,
+  "colors": [
+    "B"
+  ],
+  "colorIdentity": [
+    "B"
+  ],
+  "keywords": [],
+  "rarity": "uncommon",
+  "isLegendary": false,
+  "scryfallUri": "https://scryfall.com/card/tdc/173/bitter-triumph?utm_source=api",
+  "oracleId": "776341cb-d2ec-423f-9250-92dc8bd8d503"
+}

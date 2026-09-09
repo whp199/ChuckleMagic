@@ -26,13 +26,16 @@
 
 import { updateCityBlessing } from './ascend';
 import {settleLinkedControl} from './linkedControl';
+import {observeGraveyardArrivals} from './graveyardArrivals';
+import {deathDestination} from './deathDestination';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers } from './events';
+import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
@@ -248,16 +251,18 @@ const binLegendDuplicates = (state, side, group, keep, reason, ctx = {}) => {
       `[Legend Rule] ${labelFor(side)} keeps "${group.name}" (${reason}) and puts ${gone.length} into the graveyard.`]
   };
   gone.forEach(card => {
+    const destination=deathDestination(state,card,side);
     if (card.isToken) {
       updated = { ...updated, logHistory: [...updated.logHistory, `Token "${card.name}" ceases to exist.`] };
     } else {
       // CR 400.3: the OWNER's graveyard, whoever controlled it.
-      const graveKey = zoneKey(ownerOf(card, side), 'Graveyard');
+      const graveKey = zoneKey(ownerOf(card, side), destination);
       updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), card] };
     }
+    updated=observeGraveyardArrivals(state,updated,ctx);
     // The one departure funnel — `dies` (tokens touch the yard first) and
     // `leavesBattlefield` name the CONTROLLER, as for a toughness death.
-    updated = emitPermanentLeft(updated, card, side, ctx).state;
+    updated = emitPermanentLeft(updated, card, side, { ...ctx, beforeBattlefieldState: state },{toGraveyard:destination==='Graveyard'}).state;
   });
   return updated;
 };
@@ -376,7 +381,7 @@ registerResumer(LEGEND_RESUME_KEY, (request, ctx) => ({
 /**
  * One SBA pass. Returns { state, changed }.
  */
-const sbaPass = (state) => {
+const sbaPass = (state,ctx={}) => {
   let updated = state;
   let changed = false;
 
@@ -418,6 +423,7 @@ const sbaPass = (state) => {
     changed = true;
     updated = { ...updated, [fieldKey]: staying };
     dying.forEach(card => {
+      const destination=deathDestination(state,card,side);
       updated = {
         ...updated,
         logHistory: [...updated.logHistory, statsOf(card).toughness <= 0
@@ -432,21 +438,24 @@ const sbaPass = (state) => {
       } else {
         // 0.3.2 T2 / CR 400.3: to its OWNER's graveyard, not the graveyard of
         // whoever happened to control it when it died.
-        const graveKey = zoneKey(ownerOf(card, side), 'Graveyard');
+        const graveKey = zoneKey(ownerOf(card, side), destination);
         updated[graveKey] = [...(updated[graveKey] || []), card];
       }
       // The `dies` event still names the CONTROLLER — Blood Artist watches the
       // side that lost the creature, not the side that owns the cardboard.
       // 0.6.6 L2 — through the one departure funnel, so a creature swept by an
       // SBA announces its leaving as well as its death.
-      deaths.push({ card, side });
+      if(destination==='Exile')updated={...updated,logHistory:[...updated.logHistory,`[Replacement] "${card.name}" is exiled instead of dying.`]};
+      deaths.push({ card, side, destination });
     });
   });
 
-  for (const { card, side } of deaths) {
-    updated = emitPermanentLeft(updated, card, side, { beforeBattlefieldState: state }).state;
+  updated=observeGraveyardArrivals(state,updated,ctx);
+  for (const { card, side, destination } of deaths) {
+    updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state },{toGraveyard:destination==='Graveyard'}).state;
   }
   updated = orderSimultaneousTriggers(updated, state.stack);
+  updated = queueTappedTriggers(updated,collectTappedTriggers(state,updated));
   return { state: updated, changed };
 };
 
@@ -455,14 +464,14 @@ const sbaPass = (state) => {
  * change stats or attachments: applyMutations, combat damage, counter
  * changes, statics sources entering/leaving.
  */
-export const runStateBasedActions = (state) => {
+export const runStateBasedActions = (state,ctx={}) => {
   let updated = state;
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.
   for (let i = 0; i < 8; i++) {
     updated = settleLinkedControl(updated);
     updated = updateCityBlessing(updated);
-    const pass = sbaPass(updated);
+    const pass = sbaPass(updated,ctx);
     updated = pass.state;
     // 0.3.2 T3: control granted by a permanent ends when that permanent leaves
     // the battlefield — Mind Control's aura being destroyed hands the creature
@@ -508,15 +517,15 @@ export const runStateBasedActions = (state) => {
     updated = walkers.state;
     // 0.8.5 S19 / CR 704.5j — the legend rule, before the attachment sweeps
     // so an Aura on a binned legend is orphaned in the same iteration.
-    const legends = sweepLegendRule(updated);
+    const legends = sweepLegendRule(updated,ctx);
     updated = legends.state;
     // 0.6.5 K4 — CR 714.4: a Saga past its final chapter is sacrificed, but
     // only once that chapter has left the stack. `sweepFinishedSagas` takes the
     // stack for exactly that reason — sacrificing it while chapter III is still
     // waiting is how a Saga's last chapter silently does nothing.
-    const sagas = sweepFinishedSagas(updated);
+    const sagas = sweepFinishedSagas(updated,ctx);
     updated = sagas.state;
-    const aurasSwept = sweepOrphanedAuras(updated);
+    const aurasSwept = sweepOrphanedAuras(updated,ctx);
     const equipSwept = sweepOrphanedEquipment(aurasSwept);
     const attachmentsChanged = aurasSwept !== updated || equipSwept !== aurasSwept;
     updated = equipSwept;
@@ -525,12 +534,12 @@ export const runStateBasedActions = (state) => {
     // together; leaving follows losing). A departure empties fields and
     // orphans attachments, so it keeps the fixed point running. A no-op at
     // two players: the game then ends through `checkGameEnd`, not here.
-    const departed = sweepEliminatedSeats(updated);
+    const departed = sweepEliminatedSeats(updated,ctx);
     updated = departed.state;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
     if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
         !attachmentsChanged && !control.changed && !departed.changed) break;
   }
-  return observeTargetEvents(updated);
+  return observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack));
 };

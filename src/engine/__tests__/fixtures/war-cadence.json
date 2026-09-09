@@ -1,0 +1,19 @@
+{
+  "cards": [
+    {
+      "name": "War Cadence",
+      "typeLine": "Enchantment",
+      "rulesText": "{X}{R}: This turn, creatures can't block unless their controller pays {X} for each blocking creature they control.",
+      "manaCost": "{2}{R}",
+      "cmc": 3.0,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "49d0fdd6-cc8f-4fe1-a6bd-4321dac18404"
+    }
+  ]
+}

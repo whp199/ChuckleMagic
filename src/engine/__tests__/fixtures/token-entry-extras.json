@@ -1,0 +1,91 @@
+{
+  "note": "Public Scryfall card records for token entry regression tests.",
+  "cards": [
+    {
+      "name": "Coldsteel Heart",
+      "cmc": 2.0,
+      "keywords": [],
+      "colors": [],
+      "typeLine": "Snow Artifact",
+      "rulesText": "This artifact enters tapped.\nAs this artifact enters, choose a color.\n{T}: Add one mana of the chosen color.",
+      "manaCost": "{2}",
+      "colorIdentity": []
+    },
+    {
+      "name": "Doubling Season",
+      "cmc": 5,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "typeLine": "Enchantment",
+      "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+      "manaCost": "{4}{G}",
+      "colorIdentity": [
+        "G"
+      ]
+    },
+    {
+      "name": "Esix, Fractal Bloom",
+      "cmc": 6,
+      "power": "4",
+      "toughness": "4",
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "G",
+        "U"
+      ],
+      "typeLine": "Legendary Creature \u2014 Fractal",
+      "rulesText": "Flying\nThe first time you would create one or more tokens during each of your turns, you may instead choose a creature other than Esix and create that many tokens that are copies of that creature.",
+      "manaCost": "{4}{G}{U}",
+      "colorIdentity": [
+        "G",
+        "U"
+      ]
+    },
+    {
+      "name": "Parallel Lives",
+      "cmc": 4,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "typeLine": "Enchantment",
+      "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
+      "manaCost": "{3}{G}",
+      "colorIdentity": [
+        "G"
+      ]
+    },
+    {
+      "name": "Roaming Throne",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "4",
+      "keywords": [
+        "Ward"
+      ],
+      "colors": [],
+      "typeLine": "Artifact Creature \u2014 Golem",
+      "rulesText": "Ward {2}\nAs this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nIf a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time.",
+      "manaCost": "{4}",
+      "colorIdentity": []
+    },
+    {
+      "name": "Second Harvest",
+      "cmc": 4,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "typeLine": "Instant",
+      "rulesText": "For each token you control, create a token that's a copy of that permanent.",
+      "manaCost": "{2}{G}{G}",
+      "colorIdentity": [
+        "G"
+      ]
+    }
+  ]
+}

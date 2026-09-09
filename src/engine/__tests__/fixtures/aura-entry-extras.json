@@ -1,0 +1,21 @@
+{
+  "note": "Public Oracle metadata used to verify Aura entry behavior. Retrieved from Scryfall on 2026-09-09.",
+  "cards": [
+    {
+      "name": "Copy Enchantment",
+      "typeLine": "Enchantment",
+      "rulesText": "You may have this enchantment enter as a copy of any enchantment on the battlefield.",
+      "manaCost": "{2}{U}",
+      "cmc": 3.0,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "imageUrl": null,
+      "sourceUrl": "https://scryfall.com/card/rvr/39/copy-enchantment"
+    }
+  ]
+}

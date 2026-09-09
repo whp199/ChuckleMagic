@@ -1,20 +1,37 @@
-import {applyMutations,enterBattlefieldBatch,cloneCandidates} from './mutations';
+import {applyMutations,enterBattlefieldBatch,prepareBattlefieldBatch,cloneCandidates} from './mutations';
+import {auraEntryHostRefs} from './auraEntry';
+import {registerEntryTransaction,parkEntryTransaction,entryTransactionContext} from './entryTransactions';
 import {cloneShapeOf} from './abilities';
 import {zoneKey,seatIsHuman,findPermanent,labelFor} from './seats';
 import {shuffle} from '../services/gameEngine';
 import {registerResumer} from './resumers';
 
-const finish=(state,item,revealed,hit,cloneId,ctx)=>{
+const finish=(state,item,revealed,hit,cloneId,ctx,answers={})=>{
   const controller=item.controller,key=zoneKey(controller,'Library'),ids=new Set(revealed.map(c=>c.instanceId));
+  const currentHit=(state[key]||[]).find(card=>card.instanceId===hit?.instanceId);
+  const overrides={cloneChoices:cloneId!==undefined?{[hit.instanceId]:cloneId}:undefined,
+    eligibleHosts:answers.eligibleHosts||auraEntryHostRefs(state),
+    auraAttachments:answers.auraAttachments,asEntersAnswers:answers.asEntersAnswers};
+  const plan=prepareBattlefieldBatch(state,currentHit?[currentHit]:[],controller,ctx,overrides);
+  if(plan.choice){
+    const answerKey=plan.choice.deferredBatch?.answerKey??plan.choice.answerKey;
+    return parkEntryTransaction(state,plan.choice,{resumeKey:'revealEntry',controller,context:entryTransactionContext(ctx),
+      answerKey,eligibleHosts:overrides.eligibleHosts,origin:{zoneKey:key,cardId:answerKey},
+      payload:{...answers,item,revealed,hit,cloneId,eligibleHosts:overrides.eligibleHosts}});
+  }
+  const entering=currentHit&&!plan.blockedIds.includes(currentHit.instanceId)?currentHit:null;
   const source=findPermanent(state,item.card.originalCard.instanceId)?.card || item.card.originalCard;
   let next={...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
-    [key]:[...(state[key]||[]).filter(c=>!ids.has(c.instanceId)),...shuffle(revealed.filter(c=>c.instanceId!==hit?.instanceId))]};
-  if(hit)next=enterBattlefieldBatch(next,[hit],controller,{...ctx,deferStateBasedActions:true},
-    {cloneChoices:cloneId!==undefined?{[hit.instanceId]:cloneId}:undefined});
+    [key]:[...(state[key]||[]).filter(c=>!ids.has(c.instanceId)||!entering&&c.instanceId===hit?.instanceId),
+      ...shuffle(revealed.filter(c=>c.instanceId!==hit?.instanceId).map(c=>(state[key]||[]).find(current=>current.instanceId===c.instanceId)).filter(Boolean))]};
+  if(entering)next=enterBattlefieldBatch(next,[entering],controller,{...ctx,deferStateBasedActions:true},
+    {...overrides,preparedEntries:plan.entries});
   next={...next,logHistory:[...next.logHistory,`${revealed.length-(hit?1:0)} revealed card(s) go to the bottom of ${labelFor(controller)}'s library in a random order.`]};
   return applyMutations(next,[{type:'CHANGE_LIFE',target:controller,amount:-revealed.length,isDamage:true,
     sourceCard:source,sourceSide:controller,sourceName:source.name}],controller,{...ctx,resolvingCard:item.card});
 };
+
+registerEntryTransaction('revealEntry',(state,data,ctx)=>finish(state,data.item,data.revealed,data.hit,data.cloneId,ctx,data));
 
 registerResumer('revealEntry',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>{
   const {item,revealed,hit}=request.payload,ids=answers.at(-1)?.answer;

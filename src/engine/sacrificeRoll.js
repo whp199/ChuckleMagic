@@ -1,4 +1,6 @@
-import {applyMutations,enterBattlefieldBatch,cloneCandidates} from './mutations';
+import {applyMutations,enterBattlefieldBatch,prepareBattlefieldBatch,cloneCandidates,entryOriginOf,entryOriginStillPresent} from './mutations';
+import {auraEntryHostRefs} from './auraEntry';
+import {registerEntryTransaction,parkEntryTransaction,entryTransactionContext} from './entryTransactions';
 import {cloneShapeOf} from './abilities';
 import {liveSeats,zoneKey,seatIsHuman,labelFor,isEliminated} from './seats';
 import {computeStatics,effectiveStats} from './statics';
@@ -13,19 +15,32 @@ const candidates=(state,controller)=>{
 };
 const finish=(state,data,ids,ctx)=>{
  const cards=liveSeats(state).flatMap(side=>state[zoneKey(side,'Graveyard')]||[])
-  .filter(c=>ids.includes(c.instanceId)&&data.selected.some(p=>p.cardId===c.instanceId)&&/\bcreature\b/i.test(c.typeLine||''));
+  .filter(c=>ids.includes(c.instanceId)&&data.selected.some(p=>p.cardId===c.instanceId)&&/\bcreature\b/i.test(c.typeLine||'')&&
+    (!data.entryOrigins||data.entryOrigins.some(origin=>origin.cardId===c.instanceId&&entryOriginStillPresent(state,origin))));
  // Entry choices see the battlefield before either creature returns.
  if(seatIsHuman(state,data.item.controller))for(const card of cards){
   const shape=cloneShapeOf(card),pool=shape?cloneCandidates(state,card,data.item.controller,shape):[];
   if(pool.length&&data.cloneChoices?.[card.instanceId]===undefined)return ask(state,
    {...data,stage:'clone',targetCardIds:ids,cloneCardId:card.instanceId},data.item.controller,pool,0,1,`choose what ${card.name} copies as it returns (choose none to enter as itself)`);
  }
+ const overrides={cloneChoices:data.cloneChoices,eligibleHosts:data.eligibleHosts||auraEntryHostRefs(state),
+   auraAttachments:data.auraAttachments,asEntersAnswers:data.asEntersAnswers};
+ const plan=prepareBattlefieldBatch(state,cards,data.item.controller,ctx,overrides);
+ if(plan.choice){
+  const answerKey=plan.choice.deferredBatch?.answerKey??plan.choice.answerKey;
+  const entryOrigins=data.entryOrigins||cards.map(card=>entryOriginOf(state,card)).filter(Boolean);
+  return parkEntryTransaction(state,plan.choice,{resumeKey:'sacrificeRoll',controller:data.item.controller,context:entryTransactionContext(ctx),
+   answerKey,eligibleHosts:overrides.eligibleHosts,origin:entryOrigins.find(origin=>origin.cardId===answerKey),
+   payload:{...data,targetCardIds:ids,eligibleHosts:overrides.eligibleHosts,entryOrigins}});
+ }
+ const entrants=cards.filter(card=>!plan.blockedIds.includes(card.instanceId));
  let next={...state,stack:state.stack.filter(i=>i.instanceId!==data.item.instanceId)};
- const returned=new Set(cards.map(c=>c.instanceId));
+ const returned=new Set(entrants.map(c=>c.instanceId));
  for(const side of liveSeats(next))next[zoneKey(side,'Graveyard')]=(next[zoneKey(side,'Graveyard')]||[]).filter(c=>!returned.has(c.instanceId));
- next=enterBattlefieldBatch(next,cards,data.item.controller,{...ctx,deferStateBasedActions:true},{cloneChoices:data.cloneChoices});
+ next=enterBattlefieldBatch(next,entrants,data.item.controller,{...ctx,deferStateBasedActions:true},{...overrides,preparedEntries:plan.entries});
  return applyMutations(next,[],data.item.controller,{...ctx,resolvingCard:data.item.card});
 };
+registerEntryTransaction('sacrificeRoll',(state,data,ctx)=>finish(state,data,data.targetCardIds,ctx));
 const ask=(state,data,controller,cards,min,max,label)=>({...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'cards',cards,min,max,
  controller:data.item.controller,who:controller,audience:controller,sourceCardName:data.item.card.name,choiceLabel:label,
  resumeKey:'sacrificeRoll',remainingSeats:[],answers:[],payload:data}});

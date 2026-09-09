@@ -1,8 +1,12 @@
+import {sharedExileKey} from '../engine/sharedExileShape';
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
 //
-// A scenario is a small JSON document describing a game state by CARD NAME.
+// A named scenario is a small JSON document describing a game state by CARD NAME.
 // `loadScenario` turns it into a real `gameState`, which the same code path
 // 0.4.1 uses for resume then hands straight to `Tabletop`.
+// Exact captures instead store the complete versioned engine state, including
+// pending decisions and stack snapshots. Their separate loader preserves IDs
+// and data without fetching names, rebuilding cards, or running game events.
 //
 // Why it exists: reaching the board state a bug lives in used to take 6–10
 // steps of clicking and synthetic-state injection, and the injected state was
@@ -87,11 +91,12 @@
 
 import { fetchCardDetails } from './scryfall';
 import { generateInstanceId, createEmptyManaPool } from './gameEngine';
-import { STEPS, normalizeStep } from '../engine/phases';
+import { STEPS, normalizeStep, turnOrdinal } from '../engine/phases';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf } from '../engine/asEnters';
 import { withStartingLoyalty } from '../engine/planeswalkers';
 import { compileAbilities } from '../engine/abilities';
 import { triggerEventsOf } from '../engine/abilityTriggers';
+import {captureState,isStateCapture,loadStateCapture} from './stateCapture';
 import {
   DEFAULT_ORDER, DEFAULT_SEATS, isSeatId, seatsOf, seatOf, isEliminated, opponentsOf,
   zoneKey, allOf, findPermanent, labelFor
@@ -129,6 +134,7 @@ const namesIn = (spec, sides) => {
     ['hand', 'battlefield', 'graveyard', 'exile', 'library'].forEach(zone =>
       (s[zone] || []).forEach(e => add(entryName(e))));
     add(s.commander);
+    add(s.background);
   });
   (spec.stack || []).forEach(item => add(item?.card));
   return [...names];
@@ -142,10 +148,11 @@ const namesIn = (spec, sides) => {
  */
 import { bestowCard } from '../engine/bestow';
 import { imprintKey } from '../engine/imprint';
+import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 import {abilityLossKey} from '../engine/grantedTriggers';
 
-const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities'];
+const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities', 'cardFaces', 'layout'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
 const mintCard = (data, owner, mods = {}) => {
   const card = {
@@ -173,9 +180,12 @@ const mintCard = (data, owner, mods = {}) => {
     ...(mods.classLevel!==undefined?{classLevel:mods.classLevel}:{})}));
   if(isClass(card))card.classLevel=classLevelOf(card);
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
+  if(Number.isSafeInteger(mods.mustBlockThisTurn)&&mods.mustBlockThisTurn>0)card.mustBlockThisTurn=mods.mustBlockThisTurn;
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
+  if (isSeatId(mods.suspendHaste?.controller)) card.suspendHaste={controller:mods.suspendHaste.controller};
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
   if (mods.tempTriggeredAbilities) card.tempTriggeredAbilities=mods.tempTriggeredAbilities;
+  if (mods.tempActivatedAbilities) card.tempActivatedAbilities=mods.tempActivatedAbilities;
   if (mods.tempKeywordGrants) card.tempKeywordGrants=mods.tempKeywordGrants;
   if (mods.tempGrants) {card.tempGrants=mods.tempGrants;for(const flag of mods.tempGrants)card[flag]=true;}
   if (mods.tempProtection) card.tempProtection=mods.tempProtection;
@@ -190,6 +200,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.chosenType) card.chosenType = mods.chosenType;
   if (mods.chosenColor) card.chosenColor = mods.chosenColor;
   if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
+  if (mods.chosenCardName) card.chosenCardName = mods.chosenCardName;
   if (mods.chosenMode) card.chosenMode = mods.chosenMode;   // 0.6.5 K2
   if (mods.isCommander) card.isCommander = true;
   // 0.7.13 — token-ness is board state the same way the as-enters choice above
@@ -200,6 +211,7 @@ const mintCard = (data, owner, mods = {}) => {
   // scenario and therefore unverifiable in the running app.
   if (mods.isToken) card.isToken = true;
   if (mods.permanentKeywords?.length) card.permanentKeywords = [...mods.permanentKeywords];
+  if (mods.permanentAddedTypes?.length) card.permanentAddedTypes = [...mods.permanentAddedTypes];
   // 0.7.2 — an impulse window (E12a/G1) is board state the same way an
   // as-enters choice is: the stamp lives on the card, and a scenario about
   // "castable from exile" cannot exist without it. Copied, not referenced,
@@ -290,6 +302,7 @@ const seatEntryLife = (spec, side) =>
  * makes the test look broken.
  */
 export const loadScenario = async (spec) => {
+  if(isStateCapture(spec))return {...loadStateCapture(spec),exactCapture:true};
   if (!spec || typeof spec !== 'object') {
     throw new Error('Scenario must be an object.');
   }
@@ -378,7 +391,11 @@ export const loadScenario = async (spec) => {
         ? mintCard(resolved[s.commander], side, { isCommander: true, summoningSickness: true })
         : null,
       taxCount: s.commanderTax ?? 0,
-      inZone: s.commanderInZone ?? true
+      inZone: s.commanderInZone ?? true,
+      ...(s.background ? {additional:[{
+        commander: mintCard(resolved[s.background], side, {isCommander:true,summoningSickness:true}),
+        taxCount:s.backgroundTax ?? 0,inZone:s.backgroundInZone ?? true
+      }]} : {})
     };
     state[zoneKey(side, 'DeckedOut')] = false;
     state[zoneKey(side, 'MulliganCount')] = spec.mulligans ? (s.mulliganCount || 0) : 0;
@@ -462,7 +479,7 @@ export const loadScenario = async (spec) => {
 
   // Linked exile follows the source's battlefield slot across reminted ids.
   for(const side of sides)for(const card of state[zoneKey(side,'Battlefield')]||[]){
-    if(card.tempTriggeredAbilities)card.tempTriggeredAbilities=card.tempTriggeredAbilities.map(grant=>({...grant,
+    for(const field of ['tempTriggeredAbilities','tempActivatedAbilities'])if(card[field])card[field]=card[field].map(grant=>({...grant,
       afterAbilityLossIds:(grant.afterAbilityLossIds||[]).flatMap(ref=>{
         if(typeof ref==='string')return [ref];
         const source=sides.includes(ref.seat)&&state[zoneKey(ref.seat,'Battlefield')]?.[ref.index];
@@ -481,9 +498,26 @@ export const loadScenario = async (spec) => {
       return next;
     });
   }
+  for(const side of sides)for(const [index,entry] of (spec[side]?.battlefield||[]).entries()){
+    if(entryMods(entry).sharedPlayUsed&&state[zoneKey(side,'Battlefield')][index])state[zoneKey(side,'Battlefield')][index].sharedExilePlayedTurn=turnOrdinal(state);
+  }
   for (const side of sides) {
     const key = zoneKey(side, 'Exile');
     for (const [index, entry] of (spec[side]?.exile || []).entries()) {
+      const shared=entryMods(entry).sharedExileSource;
+      if(shared&&state[key][index]){
+        const source=sides.includes(shared.seat)&&state[zoneKey(shared.seat,'Battlefield')]?.[shared.index];
+        const live=source&&source.name===shared.name&&!shared.expired;
+        state[key][index]={...state[key][index],castPermission:{sharedSource:live?sharedExileKey(source):generateInstanceId('expired_shared_exile'),
+          sourceName:shared.name,includeLands:true,anyColor:true,exileId:generateInstanceId('shared_exile')}};
+      }
+      const archive=entryMods(entry).archiveSource;
+      if(archive&&state[key][index]){
+        const source=sides.includes(archive.seat)&&state[zoneKey(archive.seat,'Battlefield')]?.[archive.index];
+        const live=source&&source.name===archive.name&&!archive.expired;
+        state[key][index]={...state[key][index],sacrificeArchive:{key:live?archiveKey(source):generateInstanceId('expired_archive'),
+          sourceName:archive.name,exileId:generateInstanceId('archive_exile')}};
+      }
       const costLink=entryMods(entry).castCostSource;
       if(costLink && sides.includes(costLink.seat)){
         const fieldKey=zoneKey(costLink.seat,'Battlefield'),source=state[fieldKey]?.[costLink.index];
@@ -629,6 +663,10 @@ export const loadScenario = async (spec) => {
     });
   });
 
+  if(Array.isArray(spec.blockTaxes))state.blockTaxes=spec.blockTaxes.filter(t=>Number.isSafeInteger(t.amount)&&t.amount>=0&&sides.includes(t.controller))
+    .map(t=>({amount:t.amount,controller:t.controller,sourceName:t.sourceName||'War Cadence',untilTurn:turnOrdinal(state)}));
+  if(spec.blockChooser&&sides.includes(spec.blockChooser.controller))state.blockChooser={controller:spec.blockChooser.controller,
+    sourceName:spec.blockChooser.sourceName||"Berserker's Frenzy",untilTurn:turnOrdinal(state)};
   const damageRecords=allOf(state,'Battlefield').flatMap(card=>(card.scenarioCombatDamage||[]).map(hit=>({
     sourceId:card.instanceId,enteredAt:card.enteredAt,defender:hit.defender,amount:hit.amount
   })));
@@ -640,8 +678,8 @@ export const loadScenario = async (spec) => {
 };
 
 /**
- * gameState → spec. The inverse, for "save the board I'm looking at as a
- * scenario" — deliberately lossy: it records names and the handful of
+ * gameState → spec. mode:'capture' stores exact engine data via stateCapture;
+ * the default named format is deliberately lossy: it records names and the handful of
  * modifiers the loader understands, not the whole card object. A scenario
  * that round-trips through Scryfall is the point.
  *
@@ -650,7 +688,8 @@ export const loadScenario = async (spec) => {
  * seats captures its seating (`seats`, `turnOrder`) and one section per seat,
  * and a stamped attacker writes `attacking: '<seat>'`.
  */
-export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
+export const toScenario = (state, { name = 'captured', note = '', mode = 'named' } = {}) => {
+  if(mode==='capture')return captureState(state,{name,note});
   if (!state) return null;
   const describe = (card, zoneSeat) => {
     const mods = {};
@@ -671,6 +710,7 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if(card.copyOriginal&&!card.temporaryCopy)mods.permanentCopy={...copyCharacteristics(card),
       copyOriginal:card.copyOriginal,cloneOf:card.cloneOf,printedName:card.printedName};
     if (card.permanentKeywords?.length) mods.permanentKeywords = [...card.permanentKeywords];
+    if (card.permanentAddedTypes?.length) mods.permanentAddedTypes = [...card.permanentAddedTypes];
     if (card.bestowed) mods.bestowed = true;
     if (card.attachedTo) {
       const host = findPermanent(state, card.attachedTo);
@@ -693,15 +733,18 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     if (card.summoningSickness) mods.summoningSickness = true;
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
+    if(card.sharedExilePlayedTurn===turnOrdinal(state))mods.sharedPlayUsed=true;
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
+    if(card.mustBlockThisTurn)mods.mustBlockThisTurn=card.mustBlockThisTurn;
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
+    if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
     if (card.tempKeywordGrants) mods.tempKeywordGrants=card.tempKeywordGrants;
     if (card.tempGrants) mods.tempGrants=card.tempGrants;
     if (card.tempProtection) mods.tempProtection=card.tempProtection;
     if (card.enteredAt!==undefined) mods.enteredAt=card.enteredAt;
     if (card.attachedAt!==undefined) mods.attachedAt=card.attachedAt;
-    if(card.tempTriggeredAbilities)mods.tempTriggeredAbilities=card.tempTriggeredAbilities.map(grant=>({...grant,
+    for(const field of ['tempTriggeredAbilities','tempActivatedAbilities'])if(card[field])mods[field]=card[field].map(grant=>({...grant,
       afterAbilityLossIds:(grant.afterAbilityLossIds||[]).map(id=>{
         for(const seat of seatsOf(state)){
           const field=state[zoneKey(seat,'Battlefield')]||[],index=field.findIndex(source=>abilityLossKey(source)===id);
@@ -709,6 +752,13 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
         }
         return id;
       })}));
+    if(card.sacrificeArchive){
+      mods.archiveSource={name:card.sacrificeArchive.sourceName,expired:true};
+      for(const seat of seatsOf(state)){
+        const field=state[zoneKey(seat,'Battlefield')]||[],index=field.findIndex(source=>archiveKey(source)===card.sacrificeArchive.key);
+        if(index>=0)mods.archiveSource={seat,index,name:field[index].name};
+      }
+    }
     if (card.imprintedBy) for (const seat of seatsOf(state)) {
       const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
       if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal };
@@ -724,11 +774,18 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     // unstamped board state without any author error.
     if (card.chosenType) mods.chosenType = card.chosenType;
     if (card.chosenPlayer) mods.chosenPlayer = card.chosenPlayer;
+    if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;
     if (card.chosenMode) mods.chosenMode = card.chosenMode;
     if (card.chosenColor) mods.chosenColor = card.chosenColor;
     // 0.7.2 R3 — same reasoning, for the impulse stamp: capture a live
     // impulse-window board and the reload must still show its ghosts.
-    if (card.castPermission) mods.castPermission = { ...card.castPermission };
+    if(card.castPermission?.sharedSource){
+      mods.sharedExileSource={name:card.castPermission.sourceName,expired:true};
+      for(const seat of seatsOf(state)){
+        const field=state[zoneKey(seat,'Battlefield')]||[],index=field.findIndex(source=>sharedExileKey(source)===card.castPermission.sharedSource);
+        if(index>=0)mods.sharedExileSource={seat,index,name:field[index].name};
+      }
+    }else if (card.castPermission) mods.castPermission = { ...card.castPermission };
     if (card.goads?.length) mods.goads = card.goads.map(g => ({ ...g }));
     if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
     return Object.keys(mods).length > 0 ? { name: card.name, ...mods } : card.name;
@@ -737,6 +794,12 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     life: state[zoneKey(key, 'Life')],
     commander: state[zoneKey(key, 'CommandZone')]?.commander?.name || undefined,
     commanderTax: state[zoneKey(key, 'CommandZone')]?.taxCount || undefined,
+    ...(state[zoneKey(key,'CommandZone')]?.additional?.length ? {
+      commanderInZone:state[zoneKey(key,'CommandZone')].inZone,
+      background:state[zoneKey(key,'CommandZone')].additional[0].commander.name,
+      backgroundTax:state[zoneKey(key,'CommandZone')].additional[0].taxCount,
+      backgroundInZone:state[zoneKey(key,'CommandZone')].additional[0].inZone
+    } : {}),
     mana: Object.fromEntries(Object.entries(state[zoneKey(key, 'ManaPool')] || {}).filter(([k, v]) => k==='lots'||v > 0)),
     hand: (state[zoneKey(key, 'Hand')] || []).map(card=>describe(card,key)),
     battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(card=>describe(card,key)),
@@ -761,6 +824,8 @@ export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
     name,
     note,
     turn: state.turnNumber,
+    ...((state.blockTaxes||[]).some(t=>t.untilTurn===turnOrdinal(state))?{blockTaxes:state.blockTaxes.filter(t=>t.untilTurn===turnOrdinal(state)).map(({amount,controller,sourceName})=>({amount,controller,sourceName}))}:{}),
+    ...(state.blockChooser?.untilTurn===turnOrdinal(state)?{blockChooser:{controller:state.blockChooser.controller,sourceName:state.blockChooser.sourceName}}:{}),
     ...(state.entryOrdinal!==undefined?{entryOrdinal:state.entryOrdinal}:{}),
     phase: state.currentPhase,
     ...(state.blocksDeclared!==undefined?{blocksDeclared:!!state.blocksDeclared}:{}),

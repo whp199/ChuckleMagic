@@ -282,7 +282,7 @@ describe('0.7.19 dice — what must STAY refused', () => {
     const c = refuses("Berserker's Frenzy", 'Instant', BERSERKERS_FRENZY);
     // The roll template deliberately does NOT read "and ignore the lower roll".
     expect(parseEffectAtoms('Roll two d20 and ignore the lower roll.')[0].kind).toBe('unparsed');
-    expect(compiledSpellEffects(c)).toEqual([]);
+    expect(compiledSpellEffects(c).every(a=>a.frenzy)).toBe(true);
     expect(diceTable(c)).toBeNull();
   });
 
@@ -292,10 +292,11 @@ describe('0.7.19 dice — what must STAY refused', () => {
     expect(diceTable(c)).toBeNull();
   });
 
-  it('Bag of Devouring — nothing tracks what was exiled WITH a permanent', () => {
+  it('Bag of Devouring uses the linked sacrifice archive resolver', () => {
     const c = refuses('Bag of Devouring', 'Artifact', BAG_OF_DEVOURING);
     const ability = compileAbilities(c).find(a => /Roll a d10/.test(a.raw || ''));
-    expect(ability.effects.map(e => e.kind)).toEqual(['rollDice', 'unparsed']);
+    expect(ability.effects.map(e => e.kind)).toEqual(['rollArchiveReturn']);
+    expect(decisionServedTrigger(ability)).toBe(true);
   });
 
   it("Sword of Hours — its d12 trigger uses the combat damage outcome resolver", () => {

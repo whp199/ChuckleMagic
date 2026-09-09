@@ -1,4 +1,5 @@
 import { turnOrdinal } from './phases';
+import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
 import { protectionReplacements } from './playerProtection';
 import { protectionFrom, protectionBlocksSource } from './targeting';
 import { computeStatics } from './statics';
@@ -226,9 +227,9 @@ const sideOfCard = (state, cardId) => seatOfPermanent(state, cardId);
 
 const cardById = (state, cardId) => findPermanent(state, cardId)?.card || null;
 
-const matchesFilter = (card, filter) => {
+const matchesFilter = (card, filter, statics = null) => {
   if (!filter || filter === 'permanent') return true;
-  return String(card?.typeLine || '').toLowerCase().includes(filter);
+  return effectiveTypeLine(card,statics).toLowerCase().includes(filter);
 };
 
 const sameCounterType = (want, actual) => {
@@ -259,12 +260,13 @@ export const replaceCounterAmount = (state, affected, targetCard, counterType, b
   if (!(before > 0) || !affected) return { amount: before, notes: [] };
   const all = replacements || collectReplacements(state);
   if (all.length === 0) return { amount: before, notes: [] };
+  const statics=computeStatics(state);
 
   const applicable = all.filter(r => {
     if (r.side !== affected) return false;                 // "you control"
     if (r.event !== 'counter') return false;
     if (!sameCounterType(r.counterType, counterType)) return false;
-    return matchesFilter(targetCard, r.filter);
+    return matchesFilter(targetCard, r.filter,statics);
   });
   if (applicable.length === 0) return { amount: before, notes: [] };
 
@@ -584,7 +586,8 @@ const throneExtraTimes = (state, listener, side) => {
  * printed and a re-read can never compound.
  */
 export const effectiveTypeLine = (card, staticsMap = null) => {
-  const base = String(card?.typeLine || '');
+  const base = (card?.permanentAddedTypes||[]).reduce((line,type)=>new RegExp(`\\b${type}\\b`,'i').test(line)?line:
+    `${line}${/[—–]/.test(line)?' ':' — '}${type}`,String(card?.typeLine || ''));
   // 0.7.21 ZH — a transform Aura SETS the whole line (CR 613 layer 4: "is a
   // colorless land", "is a green Elk creature"). Whole, so the add/remove
   // lists and the chosen type below — all of them ADDITIONS to a printed line
@@ -635,7 +638,7 @@ export const hasGameLossReplacement = card =>
 
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
-  return hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
+  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||

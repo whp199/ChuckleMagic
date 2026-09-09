@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { generateDummyActions } from '../dummyAi';
 import { validateAiAction } from '../aiValidation';
+import { applyAiAction } from '../../engine/aiExecutor';
 
 // aiConfig touches localStorage: give the node test env a simple stub
 const store = new Map();
@@ -41,9 +42,13 @@ const practiceState = () => ({
 
 describe('practice dummy AI', () => {
   it('plays a land and casts what it can afford in main phase', () => {
-    const result = generateDummyActions(practiceState());
+    const state = { ...practiceState(), logHistory: [] };
+    const landPlan = generateDummyActions(state);
+    expect(landPlan.actions).toEqual([{ type: 'PLAY_LAND', cardId: 'h_land' }]);
+    const afterLand = applyAiAction(state, landPlan.actions[0]).state;
+    const result = generateDummyActions(afterLand);
     const types = result.actions.map(a => a.type);
-    expect(types).toContain('PLAY_LAND');
+    expect(types).not.toContain('PLAY_LAND');
     expect(types).toContain('CAST_SPELL');
     expect(types[types.length - 1]).toBe('PASS_PHASE');
     // It should pick the affordable elf, not the 8-drop

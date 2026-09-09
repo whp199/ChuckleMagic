@@ -1,4 +1,5 @@
 import { emptyManaAtBoundary } from './manaPool';
+import {observeGraveyardArrivals} from './graveyardArrivals';
 import { turnOrdinal } from './phases';
 // Damage, triggers and state-based actions for one combat damage step.
 // Keeping this outside React lets the same path resume after first strike.
@@ -70,7 +71,7 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
   const { tokensData } = ctx;
   const recorded={...batch.state,combatPlayerDamageThisTurn:[...(batch.state.combatPlayerDamageThisTurn||[]),
     ...batch.playerDamageByAttacker.filter(hit=>hit.amount>0).map(({attacker,defenderSeat,amount})=>({sourceId:attacker.instanceId,enteredAt:attacker.enteredAt,defender:defenderSeat,amount}))]};
-  let next = emitDamageEvents(recorded, batch.damageHits, { tokensData, beforeBattlefieldState:batch.beforeBattlefieldState });
+  let next = emitDamageEvents(observeGraveyardArrivals(batch.beforeBattlefieldState||batch.state,recorded), batch.damageHits, { tokensData, beforeBattlefieldState:batch.beforeBattlefieldState });
   // All damage in this step happens together, causing one life-loss event
   // for each player. Separate first-strike and regular steps stay separate.
   const losses = new Map();
@@ -147,10 +148,10 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     seatsOf(st).forEach(seat => { out[zoneKey(seat, 'Battlefield')] = patch(st[zoneKey(seat, 'Battlefield')]); });
     return out;
   };
-  batch.casualties.forEach(({ card: dead, seat }) => {
+  batch.casualties.forEach(({ card: dead, seat, toGraveyard=true }) => {
     // 0.6.6 L2 — through the one departure funnel: a combat casualty left the
     // battlefield as well as died, and both halves have the same six sites.
-    const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { tokensData, beforeBattlefieldState: batch.beforeBattlefieldState || batch.state });
+    const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { tokensData, beforeBattlefieldState: batch.beforeBattlefieldState || batch.state },{toGraveyard});
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Death trigger: "${n}" resolves.`));
   });

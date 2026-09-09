@@ -1,3 +1,11 @@
+import {blockTaxFor} from '../engine/blockCosts';
+import {blockChooserFor} from '../engine/blockingControl';
+import {sacrificeArchiveAbility} from '../engine/sacrificeArchiveShape';
+import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
+import {suspendCost} from '../engine/suspend';
+import {suspendActionError} from '../engine/suspendAction';
+import {effectiveTypeLine} from '../engine/replacements';
+import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/commandZone';
 // Gemini API Interaction Service
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
@@ -5,7 +13,9 @@ import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, norma
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
-import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs } from '../engine/abilities';
+import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
+  additionalCastCostOptions, castableFromExile, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause } from '../engine/abilities';
+import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics } from '../engine/statics';
@@ -56,6 +66,7 @@ import { legalPlayerTargets } from '../engine/playerProtection';
  * prompt whatever its length (the byte-identity pin).
  */
 export const PROMPT_BUDGET_CHARS = 60_000;
+const archiveNote=c=>c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:c.castPermission?.sharedSource?` (Shared exile: ${c.castPermission.sourceName}; link ${c.castPermission.sharedSource})`:'';
 
 /** The first pass over the actor prompt: nothing summarised. */
 const NO_BRIEF = new Set();
@@ -139,6 +150,46 @@ export const seatShortOf = (state, seat) => {
   return persona && persona.id === personaId ? persona.short : labelFor(seat);
 };
 
+const additionalCastPrompt = state => {
+  const cards = [...(state.aiHand || []),
+    ...commandersInZone(state.aiCommandZone).map(entry=>entry.commander),
+    ...seatsOf(state).flatMap(side => ['Exile', 'Graveyard'].flatMap(zone =>
+      (state[zoneKey(side, zone)] || []).filter(card => castableFromExile(card, state, 'ai') ||
+        resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card)))))];
+  const seen = new Set(), rows = [], escalateRows = [], replicateRows = [];
+  for (const card of cards) {
+    if (seen.has(card.instanceId)) continue;
+    seen.add(card.instanceId);
+    if(replicateTapCost(card))replicateRows.push(`[ID: ${card.instanceId}] "${card.name}": optional replicate. Include any number of distinct tapIds from ${JSON.stringify(replicateTapCandidates(card,state,'ai').map(c=>c.instanceId))}. Each pays for one copy, with new targets chosen when the replicate trigger resolves. Summoning-sick Horrors may pay; reserve these permanents from mana payment. An empty tapIds array casts without replicating. Additional costs still apply when the spell is free.`);
+    const escalate = escalateTapCost(card);
+    if (escalate) {
+      const candidates = castTapCandidates(card, state, 'ai', null, { chosenModes: [0, 1] });
+      escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": tap ${escalate.count} creature(s) per mode beyond the first. Eligible tapIds: ${JSON.stringify(candidates.map(c => c.instanceId))}.`);
+      const counterMode = soleModalClause(card)?.modes.findIndex(mode => mode.effects.some(e => e.kind === 'playerCreatureCounters'));
+      if (counterMode >= 0) escalateRows.push(`  Mode ${counterMode} targets a player seat, not a creature. Its targetCardIds entry should be "ai" when improving your creatures is useful and you are a legal target. Legal player seats: ${legalPlayerTargets(state).join(', ')}.`);
+    }
+    const groups = additionalCastCostOptions(card, state, 'ai');
+    if (!groups.length) continue;
+    rows.push(`[ID: ${card.instanceId}] "${card.name}"`);
+    for (const group of groups) {
+      rows.push(`  Additional cost ${group.choiceIndex}:`);
+      for (const option of group.options) {
+        const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard');
+        const selection = atom ? `; ${atom.kind === 'sacrifice' ? 'sacrificeIds' : 'discardIds'}: choose ${atom.count ?? atom.amount ?? 1} from ${JSON.stringify(option.candidates.map(c => c.instanceId))}` : '';
+        rows.push(`    Option ${option.optionIndex}: ${option.label} — ${option.available ? 'available' : `unavailable: ${option.reason}`}${selection}`);
+      }
+    }
+  }
+  const alternatives = rows.length ? `\n\n-- ADDITIONAL CAST COST CHOICES (AI) --
+For these cards, CAST_SPELL must include additionalCostChoices as an array of option indexes, one per additional cost in printed order. Choose only available options. Also provide sacrificeIds or discardIds when the chosen option lists them; these are cost payments, not targets. For example, additionalCostChoices: [2] selects option 2 of the first additional cost.
+These costs are paid even when the spell's mana cost is waived. Do not discard the spell itself or a land you already plan to play, and do not sacrifice one permanent twice to pay both mana and an additional cost. Preserve enough life after all mana and life payments.
+${rows.join('\n')}` : '';
+  const escalation = escalateRows.length ? `\n\n-- ESCALATE CAST COSTS (AI) --
+Choose useful legal modes first, then include chosenModes, their targetCardIds in printed mode order, and tapIds on CAST_SPELL. For one, two, or three modes with a one-creature escalate cost, provide exactly zero, one, or two distinct tapIds. These creatures must be untapped and under your control; summoning-sick creatures can pay this cost. Do not use the same creature to tap for mana and to pay escalate. Mana already floated remains available. If mana and taps cannot be paid together, choose fewer modes. Escalate is still paid when the spell is cast without paying its mana cost.
+${escalateRows.join('\n')}` : '';
+  return alternatives + escalation + (replicateRows.length?`\n\n-- REPLICATE CAST COSTS (AI) --\n${replicateRows.join('\n')}`:'');
+};
+
 
 /**
  * Builds the comprehensive prompt detailing the current game state and instructions
@@ -201,14 +252,26 @@ export const compileGameStatePrompt = (gameState, personality) => {
   const formatZone = (cards, hideOracle = false) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
-      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.permanentAddedTypes?effectiveTypeLine(c,boardStatics):c.typeLine}`;
+      if (c.castPermission?.anyColor && castableFromExile(c, gameState, 'ai')) {
+        desc += c.castPermission.anyType
+          ? ' | Exile mana permission: any mana may pay colored requirements and printed {C} requirements.'
+          : ' | Exile mana permission: any mana may pay colored requirements; printed {C} still requires colorless mana.';
+        desc += c.castPermission.free
+          ? ' Its mana cost is waived; pay any additional costs.'
+          : ' Pay the total mana cost and any additional costs.';
+        if(c.castPermission.sharedSource)desc += ' Playing this card uses your one land-or-spell allowance from this shared pool for this turn. Lands use PLAY_LAND, not CAST_SPELL.';
+        desc += c.castPermission.resolutionOnly ? ' Use its current resolution casting window.' : ' Normal spell timing still applies.';
+      }
       if (compiledSpellTargetSpec(c)?.zone === 'players') {
         desc += ` | Cast target: pass targetCardId as one of these player seats: ${legalPlayerTargets(gameState).join(', ')}.`;
       }
       const groups=groupedSpellTargets(c);
       if(groups)desc+=` | Cast targets: pass targetGroups: [{group: zero-based category, targetId: your graveyard card ID}]. Categories: ${groups.types.map((type,i)=>`${i}=${type}`).join(', ')}. Each category is optional and occurs at most once; [] chooses none. A multitype card can fill several categories.`;
+      if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
+      if(c.mustBlockThisTurn)desc+=' (MUST BLOCK THIS TURN IF ABLE)';
       desc += counterNote(c);
       // 0.7.3 S3 — a host-referencing clause ("enchanted/equipped creature")
       // resolves by guesswork when the LLM cannot see the attachment; that is
@@ -261,7 +324,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
       const pt = (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined)
         ? '' : ` — ${eff.power}/${eff.toughness}`;
       const host = c.attachedToName ? ` (attached to "${c.attachedToName}")` : '';
-      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${c.typeLine}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}${host}`;
+      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${c.permanentAddedTypes?effectiveTypeLine(c,boardStatics):c.typeLine}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}${host}`;
     }).join('\n');
   };
 
@@ -277,7 +340,7 @@ Your objective is to play your cards strategically, manage your mana correctly, 
 CURRENT GAME STATE
 =========================
 Active Player: ${activeLabel}
-Current Phase: ${currentPhase.toUpperCase()}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}
+Current Phase: ${currentPhase.toUpperCase()}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
 
 -- THE ACTIVE STACK (FILO) --
@@ -298,10 +361,10 @@ White: ${aiManaPool.W} | Blue: ${aiManaPool.U} | Black: ${aiManaPool.B} | Red: $
 ${(() => {
     const ctx = {
       battlefield: aiBattlefield || [],
-      commanderIdentity: aiCommandZone?.commander?.colorIdentity,
+      commanderIdentity: commanderIdentity(aiCommandZone),
       // 0.6.3 — granted haste, so the prompt does not tell the model a dork
       // wearing Lightning Greaves is unusable.
-      staticsMap: computeStatics({ aiBattlefield: aiBattlefield || [], playerBattlefield: [] })
+      staticsMap: computeStatics(gameState)
     };
     const sources = (aiBattlefield || [])
       .filter(c => isUsableManaSource(c, ctx))
@@ -321,7 +384,7 @@ ${(() => {
     const rows = [];
     [...(aiBattlefield || []).map(card => ({ card, zone: 'battlefield' })),
       ...(aiGraveyard || []).map(card => ({ card, zone: 'graveyard' }))].forEach(({ card, zone }) => {
-      manuallyActivatedAbilities(card, zone).forEach(ability => {
+      manuallyActivatedAbilities(card, zone, computeStatics(gameState)).forEach(ability => {
         const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
         if (!check.ok) return; // don't offer what the rules already forbid
         // 0.8.5 S19 — say what an aimed ability targets and how to name it:
@@ -332,9 +395,12 @@ ${(() => {
         const aimHint = seq
           ? ` (targets ${seq.map(s => s.label).join(', then ')} — pass targetCardIds: [first, second] in that order)`
           : (single ? ` (targets ${single.label || single.hint} — pass targetCardId)` : '');
+        let spendingHint = '';
+        if (ability.borrowedGrant?.controller === 'ai') spendingHint = ' (you may spend blue mana as mana of any color for this ability)';
         rows.push(
           `[abilityId: ${ability.id}] on [ID: ${card.instanceId}] "${card.name}" — Cost: ${describeCost(ability) || 'none'} → ${ability.effectText || ability.raw}` +
-          (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint
+          (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint +
+          spendingHint
         );
       });
     });
@@ -359,14 +425,14 @@ Prefer leaving enough untapped sources to cast the cheapest of them, unless a so
 })()}
 
 -- YOUR COMMAND ZONE (AI) --
-${aiCommandZone.commander ? (aiCommandZone.inZone
+${commanderEntries(aiCommandZone).length ? commanderEntries(aiCommandZone).map(({commander,taxCount,inZone}) => (inZone
   ? `You MAY cast your commander from the Command Zone this turn (it works exactly like casting a card from your hand — use its ID below in a CAST_SPELL action). Its cost is its printed cost PLUS the commander tax.
-[ID: ${aiCommandZone.commander.instanceId}] "${aiCommandZone.commander.name}" - Printed Cost: ${aiCommandZone.commander.manaCost || '0'} + Commander Tax: {${aiCommandZone.taxCount * 2}} generic (cast ${aiCommandZone.taxCount} time(s) already) | Type: ${aiCommandZone.commander.typeLine}${aiCommandZone.commander.rulesText ? `\n   Rules: ${aiCommandZone.commander.rulesText.replace(/\n/g, ' ')}` : ''}
-Casting your commander is often a strong play — do it when you can afford the printed cost plus the +${aiCommandZone.taxCount * 2} generic tax.`
-  : `Commander "${aiCommandZone.commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`) : 'Commander: None'}
+[ID: ${commander.instanceId}] "${commander.name}" - Printed Cost: ${commander.manaCost || '0'} + Commander Tax: {${taxCount * 2}} generic (cast ${taxCount} time(s) already) | Type: ${commander.typeLine}${commander.rulesText ? `\n   Rules: ${commander.rulesText.replace(/\n/g, ' ')}` : ''}
+Casting your commander is often a strong play — do it when you can afford the printed cost plus the +${taxCount * 2} generic tax.`
+  : `Commander "${commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`)).join('\n\n') : 'Commander: None'}
 
 -- YOUR PRIVATE HAND (AI) --
-${formatZone(aiHand, false)}
+${formatZone(aiHand, false)}${additionalCastPrompt(gameState)}
 ${(() => {
   // 0.7.19 — cycling and typecycling. The ability list above walks the
   // BATTLEFIELD, so a hand-activated ability had no listing rung at all and the
@@ -376,6 +442,7 @@ ${(() => {
   const rows = [];
   (aiHand || []).forEach(card => {
     handActivatableAbilities(card).forEach(ability => {
+      if (!validateCosts(ability, card, gameState, 'ai').ok) return;
       rows.push(`[ID: ${card.instanceId}] "${card.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
     });
   });
@@ -385,17 +452,22 @@ Use CYCLE_CARD with the card's ID. Cycling DISCARDS that card and pays its cycli
 It is instant-speed, and it is a good use of a card you cannot cast or do not need. Mana is still checked against your untapped sources.`;
 })()}
 ${(() => {
+ const rows=(aiHand||[]).filter(card=>!suspendActionError(gameState,card,'ai')).map(card=>{
+  const spec=suspendCost(card);return `[ID: ${card.instanceId}] "${card.name}": ${spec.manaCost}, ${spec.count} time counters.`;
+ });
+ return rows.length?'\n-- CARDS YOU CAN SUSPEND --\n'+rows.join('\n')+'\nUse SUSPEND_CARD with cardId. Pay the suspend cost and exile it with time counters immediately. This is a special action, not a spell or activated ability. Upkeep removes counters through triggers; removing the last counter triggers an optional free cast. Do not choose spell targets or pay its spell costs until that cast.':'';
+})()}${(() => {
   // 0.6.0 E12a — cards an impulse exile left castable from where they sit.
   // Listed separately because they are NOT in hand: the model must name
   // their ids to cast them, and the validator re-derives the permission.
   // 0.7.21 ZJ — and the AI's own graveyard, for a card Emry's window stamped.
   // 3C — and every live opponent's exile, not only the one across the table.
   const castable = [...(gameState.aiExile || []), ...opponents.flatMap(s => zoneOf(s, 'Exile')), ...(gameState.aiGraveyard || [])]
-    .filter(c => c.castPermission?.by === 'ai');
+    .filter(c => castableFromExile(c, gameState, 'ai'));
   if (castable.length === 0) return '';
   return `
 -- CASTABLE FROM EXILE OR YOUR GRAVEYARD (AI) --
-These are NOT in your hand. Each may be cast with CAST_SPELL using its id${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
+These are NOT in your hand. ${castable.some(c=>/\bland\b/i.test(c.typeLine||''))?'Spells use CAST_SPELL and lands use PLAY_LAND, using the card id':'Each may be cast with CAST_SPELL using its id'}${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
 ${formatZone(castable, false)}`;
 })()}
 ${(() => {
@@ -441,9 +513,9 @@ ${(() => {
   })()}
 
 ${legacy
-    ? `-- COMMAND ZONE (Player) --\nCommander: "${playerCommandZone.commander?.name || 'None'}"\nTimes Cast: ${playerCommandZone.taxCount}`
+    ? `-- COMMAND ZONE (Player) --\n${commanderEntries(playerCommandZone).map(e=>`Commander: "${e.commander.name}"\nTimes Cast: ${e.taxCount}`).join('\n') || `Commander: "None"\nTimes Cast: ${playerCommandZone.taxCount}`}`
     : opponents.map(s =>
-      `-- COMMAND ZONE (${seatTag(s)}) --\nCommander: "${gameState[zoneKey(s, 'CommandZone')]?.commander?.name || 'None'}"\nTimes Cast: ${gameState[zoneKey(s, 'CommandZone')]?.taxCount ?? 0}`
+      `-- COMMAND ZONE (${seatTag(s)}) --\n${commanderEntries(gameState[zoneKey(s,'CommandZone')]).map(e=>`Commander: "${e.commander.name}"\nTimes Cast: ${e.taxCount}`).join('\n') || 'Commander: "None"\nTimes Cast: 0'}`
     ).join('\n\n')}
 
 -- GRAVEYARDS --
@@ -451,8 +523,8 @@ Your Graveyard (AI): ${aiGraveyard.map(c => c.name).join(', ') || 'Empty'}
 ${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Graveyard: ${zoneOf(s, 'Graveyard').map(c => c.name).join(', ') || 'Empty'}`).join('\n')}
 
 -- EXILE ZONE --
-Your Exile: ${aiExile.map(c => c.name).join(', ') || 'Empty'}
-${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exile').map(c => c.name).join(', ') || 'Empty'}`).join('\n')}
+Your Exile: ${aiExile.map(c => c.name+archiveNote(c)).join(', ') || 'Empty'}
+${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exile').map(c => c.name+archiveNote(c)).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
 ${logHistory.slice(-5).join('\n') || 'No actions recorded yet.'}
@@ -884,7 +956,7 @@ export const KNOWN_ACTION_TYPES = new Set([
   'TAP_CARD', 'CAST_SPELL', 'PLAY_LAND', 'DECLARE_ATTACK',
   // 0.7.19 — CYCLE_CARD. Added here in the same commit as its executor case
   // and its validator case, which is exactly what the note above is about.
-  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'MOVE_ZONE', 'PASS_PHASE'
+  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'MOVE_ZONE', 'PASS_PHASE'
 ]);
 
 /**
@@ -896,7 +968,7 @@ export const KNOWN_ACTION_TYPES = new Set([
 export const RESPONSE_ACTION_TYPES = new Set([
   // 0.7.19 — cycling is an instant-speed activated ability (CR 702.29a), so it
   // belongs in a priority window on exactly the same terms as ACTIVATE_ABILITY.
-  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD'
+  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD'
 ]);
 
 /**
@@ -1048,6 +1120,7 @@ export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       let desc = `"${c.name}" (ID: ${c.instanceId}) | Type: ${c.typeLine}`;
+      if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
       desc += counterNote(c);
@@ -1082,7 +1155,7 @@ Your job is to:
 CURRENT BATTLEFIELD STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}
+Current Phase: ${currentPhase.toUpperCase()}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 Stack (top resolving first):
 ${formatStack(stack)}
 
@@ -1211,6 +1284,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
       desc += counterNote(c);
@@ -1328,7 +1402,7 @@ ${targetDetails}
 CURRENT GAME STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${stack?.length ? `
+Current Phase: ${currentPhase.toUpperCase()}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
 
 -- THE ACTIVE STACK (bottom to top; these objects have NOT resolved) --
 ${stack.map(s => `[Stack ID: ${s.instanceId}] [Card ID: ${s.card?.instanceId}] "${s.card?.name}" | Controller: ${s.controller} | Type: ${s.card?.typeLine} | ${s.countered ? 'Countered' : 'Pending'}`).join('\n')}
@@ -1345,7 +1419,7 @@ ${shown.map(s => `-- ${labelFor(s)} HAND --\n${formatZoneShort(zone(s, 'Hand'))}
 ${shown.map(s => `${seatLabel(s)} Graveyard: ${zone(s, 'Graveyard').map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}`).join('\n')}
 
 -- EXILE ZONE --
-${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}`).join('\n')}
+${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.instanceId}] "${c.name}"${archiveNote(c)}`).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
 ${logHistory.slice(-5).join('\n') || 'None'}
@@ -1368,7 +1442,7 @@ INSTRUCTIONS FOR RESOLUTION
    - You MUST also generate a "SHUFFLE_LIBRARY" mutation for the searching player immediately following the search.
 
 SUPPORTED MUTATION ACTIONS:
-- MOVE_CARD: Move a card between zones.
+${ids.some(side=>(gameState[zoneKey(side,'Battlefield')]||[]).some(sacrificeArchiveAbility))?'Sacrifice observers are present. When a chosen battlefield permanent is sacrificed, use MOVE_CARD to graveyard with sacrifice: true. Destruction uses destroy: true instead. Ordinary zone moves are neither action.\n':''}- MOVE_CARD: Move a card between zones.
   Schema: {"type": "MOVE_CARD", "cardId": "card_id", "from": "hand|battlefield|graveyard|exile|library|stack", "to": "hand|battlefield|graveyard|exile|library", "controller": "${idList}", "tapped": false, "summoningSickness": true, "position": "top|bottom"}
   *Note: "controller" ONLY applies to "to": "battlefield" — it is who gains control. Cards moving to a hand, library, graveyard or exile ALWAYS go to their owner's zone (CR 400.3) and "controller" is ignored there. "position" is optional for "to": "library" and defaults to "top".*
 - GAIN_CONTROL: Change who controls a permanent already on the battlefield (Mind Control, Act of Treason).

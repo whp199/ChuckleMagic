@@ -19,10 +19,10 @@ export const allocateMana = (state,mana,ctx={}) => {
     if(!validManaAllocation(amount,mana)||amount>req.amount)return state;
     const source=state[zoneKey(req.controller,'Battlefield')]?.find(c=>c.instanceId===req.cardId);
     if(!source||(source.enteredAt??null)!==req.sourceEnteredAt)return state;
-    const ability=manuallyActivatedAbilities(source).find(a=>a.id===req.abilityId),shape=counterManaShape(ability);
+    const ability=manuallyActivatedAbilities(source,'battlefield',computeStatics(state)).find(a=>a.id===req.abilityId),shape=counterManaShape(ability);
     if(!shape)return state;
     const rec=computeStatics(state).get(source.instanceId);
-    if(source.activationLocked||rec?.losesAbilities)return state;
+    if(source.activationLocked)return state;
     const bound=bindCounterManaCosts(ability,amount);
     if(!validateCosts(bound,source,state,req.controller).ok)return state;
     const paid=payNonManaCosts({...state,pendingManaAllocation:null},bound,source,req.controller);
@@ -47,9 +47,9 @@ export const allocateMana = (state,mana,ctx={}) => {
 
 export const requestCounterMana = (state,source,ability,controller) => {
   const live=state[zoneKey(controller,'Battlefield')]?.find(c=>c.instanceId===source?.instanceId);
-  if(!live||(live.enteredAt??null)!==(source.enteredAt??null)||state.pendingZoneTarget||live.activationLocked||computeStatics(state).get(live.instanceId)?.losesAbilities)return state;
+  if(!live||(live.enteredAt??null)!==(source.enteredAt??null)||state.pendingZoneTarget||live.activationLocked)return state;
   source=live;
-  ability=manuallyActivatedAbilities(source).find(a=>a.id===ability?.id);
+  ability=manuallyActivatedAbilities(source,'battlefield',computeStatics(state)).find(a=>a.id===ability?.id);
   const shape=counterManaShape(ability);
   if(!shape||state.pendingManaAllocation||!validateCosts(bindCounterManaCosts(ability,0),source,state,controller).ok)return state;
   return {...state,pendingManaAllocation:{kind:'counterMana',controller,cardId:source.instanceId,

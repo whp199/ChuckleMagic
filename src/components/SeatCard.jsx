@@ -1,3 +1,4 @@
+import {backgroundChoices,chooseBackground} from '../engine/commanderPermission';
 import { useState } from 'react';
 import {
   Library, Crown, AlertTriangle, RefreshCw, Bot, FlaskConical, Sparkles,
@@ -31,8 +32,9 @@ const DECK_LABEL = { player: 'Your deck' };
 // Hoisted out of HomeScreen: a component declared inside render is a NEW type
 // every render, so React remounts it — which blanks the commander <select>
 // mid-interaction and restarts the progress bar's transition on every tick.
-export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderChange }) {
+export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderChange, onBackgroundChange }) {
   const commander = s.deck.find(c => c.name === s.commanderName);
+  const backgrounds = backgroundChoices(s.deck,commander);
   const colors = s.status === 'ready' ? deckColorIdentity(s.deck) : [];
 
   return (
@@ -118,6 +120,7 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
             <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Crown size={11} style={{ color: accent, flexShrink: 0 }} />
               <select
+                aria-label={`${side} commander`}
                 value={s.commanderName}
                 onChange={e => onCommanderChange(e.target.value)}
                 disabled={s.commanders.length === 0}
@@ -133,6 +136,15 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
                   : s.commanders.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
               </select>
             </label>
+            {chooseBackground(commander) && <label style={{display:'flex',flexDirection:'column',gap:5,marginTop:10,fontSize:'0.72rem',color:'#cbd5e1'}}>
+              Background
+              <select aria-label={`${side} Background`} value={s.backgroundName || ''} onChange={e=>onBackgroundChange(e.target.value)}
+                style={{minWidth:0,width:'100%',background:'#0c0814',color:'#e2e8f0',border:`1px solid ${accent}3d`,borderRadius:7,padding:'6px 8px',font:'inherit'}}>
+                <option value="">No second commander</option>
+                {backgrounds.map(card=><option key={card.name} value={card.name}>{card.name}</option>)}
+              </select>
+              <span style={{fontSize:'0.66rem',color:'#94a3b8'}}>Starts in the command zone with its own commander tax.</span>
+            </label>}
           </div>
         </div>
       )}
@@ -286,7 +298,7 @@ const ORDINAL = ['1st', '2nd', '3rd', '4th'];
  */
 export default function SeatCard({
   seatId, variant, index, first, rolling,
-  s, accent, onOpenDeckBox, onRetry, onCommanderChange,
+  s, accent, onOpenDeckBox, onRetry, onCommanderChange, onBackgroundChange,
   life, onLifeChange,
   persona, roster, seatedElsewhere, onPersonaChange, onEditPersona, onNewPersona, onRemove,
   seatAi, onToggleSeatAi, seatPersona, seatPersonaId, onSeatPersonaChange,
@@ -471,6 +483,7 @@ export default function SeatCard({
         onOpenDeckBox={onOpenDeckBox}
         onRetry={onRetry}
         onCommanderChange={onCommanderChange}
+        onBackgroundChange={onBackgroundChange}
       />
 
       {you && (

@@ -105,6 +105,8 @@ export const tokenCopySpec = (source, { controller, amount = 1, copyingSpell = f
     type: 'CREATE_TOKEN',
     controller,
     name: source.name,
+    ...(source.cardFaces ? {cardFaces:source.cardFaces} : {}),
+    ...(source.layout ? {layout:source.layout} : {}),
     ...(copyingSpell && source.bestowed ? { bestowed: true, bestowOriginal: { ...source.bestowOriginal } } : {}),
     // A copy of a token is still a token, and must not become "Token Token …".
     typeLine: /^token\b/i.test(printedType) ? printedType : `Token ${printedType}`.trim(),

@@ -1,6 +1,14 @@
 import { hasKeyword } from '../services/rules';
 import { computeStatics, hasLostAllAbilities } from './statics';
 import { zoneKey } from './seats';
+import {FRENZY_TIMING} from './frenzyShape';
+import {normalizeStep} from './phases';
+
+export const printedCastTimingProblem=(card,state)=>{
+ if(!String(card?.rulesText||'').split('\n').some(line=>FRENZY_TIMING.test(line.trim())))return null;
+ return ['upkeep','draw','main1','beginCombat','declareAttackers'].includes(normalizeStep(state.currentPhase))?null:
+  'Cast this spell before combat or during combat before the declare blockers step begins.';
+};
 
 // Standing permissions only. A triggered/activated permission has a duration
 // and must be granted by its resolving ability instead of by this reader.

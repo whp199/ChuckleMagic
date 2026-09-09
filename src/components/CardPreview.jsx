@@ -93,6 +93,28 @@ export default function CardPreview({ card }) {
         </div>
       )}
 
+      {card.chosenCardName && (
+        <div style={{ background: '#20102f', border: '1px solid #8c60ac', borderRadius: 8, padding: '8px 12px',
+          color: '#e9d5ff', fontSize: '.85rem', lineHeight: 1.4 }}>
+          Named: <strong>{card.chosenCardName}</strong>
+        </div>
+      )}
+
+      {(card.sacrificeArchive||card.castPermission?.sharedSource)&&(
+        <div style={{background:'#20102f',border:'1px solid #8c60ac',borderRadius:8,padding:'8px 12px',color:'#e9d5ff',fontSize:'.85rem'}}>
+          Exiled with: {card.sacrificeArchive?.sourceName||card.castPermission.sourceName}
+        </div>
+      )}
+      {card.permanentAddedTypes?.length>0&&(
+        <div style={{background:'#20102f',border:'1px solid #8c60ac',borderRadius:8,padding:'8px 12px',color:'#e9d5ff',fontSize:'.85rem'}}>
+          Granted creature types: {card.permanentAddedTypes.join(', ')}
+        </div>
+      )}
+      {card.mustBlockThisTurn>0&&(
+        <div style={{background:'#2f1d10',border:'1px solid #ac8060',borderRadius:8,padding:'8px 12px',color:'#ffe3c5',fontSize:'.85rem'}}>
+          Must block this turn if able.
+        </div>
+      )}
       {/* The facts the image cannot show: counters and the CURRENT stats, which
           are the whole reason to look twice at a creature mid-combat. */}
       {(buffed || (card.power !== null && card.power !== undefined)) && (

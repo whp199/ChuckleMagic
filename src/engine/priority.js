@@ -1,3 +1,5 @@
+import {commanderIdentity,commandersInZone} from './commandZone';
+import {suspendActionError,suspendPayment} from './suspendAction';
 // Priority — who may act, and what happens when nobody wants to.
 //
 // 0.4.0 W2. Until now `rules.js` said it outright: "We don't model full
@@ -19,12 +21,12 @@ import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './
 import { runStateBasedActions } from './sba';
 import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
 import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
-import { validateCosts, manaSourcesFor } from './abilityCosts';
-import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
+import { activationLifePaymentContext, validateCosts, manaSourcesFor } from './abilityCosts';
+import { effectiveCost, computeStatics } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
 import {zoneTargetCandidates} from './zoneTargets';
-import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated } from './seats';
+import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated, seatIsHuman } from './seats';
 
 /**
  * What `passPriority` decided the caller should do next.
@@ -255,11 +257,16 @@ const fieldsOf = (state) => Object.fromEntries(
 // 0.5.0 B3 — `spell` lets a "spend this mana only to cast …" restriction be
 // checked. Without it the solver treats restricted mana as unusable, which is
 // the safe direction but would make the AI wrongly believe it cannot respond.
-const canPay = (state, side, cost, sources, spell = null) => {
+const canPay = (state, side, cost, sources, spell = null, ability = null, source = null) => {
   const z = zonesFor(side);
   const payment = solveManaPayment(cost, state[z.pool], sources, 0, {
     battlefield: state[z.field] || [],
-    commanderIdentity: state[z.cmd]?.commander?.colorIdentity,
+    ...activationLifePaymentContext(state,side,ability),
+    // Availability includes an explicit human payment of the last life.
+    // Automatic payment paths still decline it by default.
+    allowLethalLifePayment: seatIsHuman(state,side),
+    abilitySource: source,
+    commanderIdentity: commanderIdentity(state[z.cmd]),
     staticsMap: computeStatics(state),
     // 0.7.3 review — the same answer the cast path gives: a Counterspell
     // payable only by eating a Treasure IS payable, and auto-pass skipping
@@ -325,7 +332,12 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // available mana — they are exactly the top-200 responses this release is
   // about, and their whole point is being castable with lands tapped out.
   const castable = [...(state[z.hand] || [])];
-  const commander = state[z.cmd]?.inZone ? state[z.cmd]?.commander : null;
+  for(const card of castable){
+    if(!suspendActionError(state,card,side)&&suspendPayment(state,card,side)?.ok){
+      (found.specialActions||=[]).push({type:'SUSPEND_CARD',card});
+      if(firstOnly)return found;
+    }
+  }
 
   for (const card of castable) {
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
@@ -342,9 +354,10 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     }
   }
 
-  if (commander && (anySpeed || canCastAtInstantSpeed(commander, state, side)) && !ruledOutByTargeting(commander, state, side)) {
+  for (const {commander,taxCount} of commandersInZone(state[z.cmd])) {
+    if ((!anySpeed && !canCastAtInstantSpeed(commander, state, side)) || ruledOutByTargeting(commander, state, side)) continue;
     const cost = effectiveCost(commander,
-      getCommanderCost(commander, state[z.cmd]?.taxCount), state, side);
+      getCommanderCost(commander, taxCount), state, side);
     if (canPay(state, side, cost, untapped, commander)) {
       found.spells.push({ card: commander, free: false });
       if (firstOnly) return found;
@@ -358,10 +371,10 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // 0.7.21 ZH — one map for the walk: the targets below read it, and a
   // permanent that lost all its abilities has nothing to activate.
   const respStatics = computeStatics(state);
-  const abilitySources = [...battlefield.map(card => ({ card, zone: 'battlefield', abilities: activatableAbilities(card) })),
+  const abilitySources = [...battlefield.map(card => ({ card, zone: 'battlefield', abilities: activatableAbilities(card, respStatics) })),
     ...(state[zoneKey(side, 'Graveyard')] || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
   for (const { card, zone, abilities } of abilitySources) {
-    if (zone === 'battlefield' && (card.activationLocked || hasLostAllAbilities(respStatics, card))) continue;
+    if (zone === 'battlefield' && (card.activationLocked)) continue;
     for (const ability of abilities) {
       if (!anySpeed && ability.timing === 'sorcery') continue;
       if (!validateCosts(ability, card, state, side, { manaSolvable: true }).ok) continue;
@@ -372,7 +385,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       // dead-ended on H6's refusal. An UNREADABLE spec is not evidence of "no
       // target" — only a spec we can read may narrow.
       const abilitySpec = triggerTargetSpec(ability);
-      const zoneTarget=['damageTargets','players','graveyard'].includes(abilitySpec?.zone);
+      const zoneTarget=['damageTargets','players','graveyard','stack'].includes(abilitySpec?.zone);
       if(zoneTarget && abilitySpec.min!==0 && !zoneTargetCandidates(state,{...abilitySpec,sourceCard:card},side).length)continue;
       if (abilitySpec && !zoneTarget && abilitySpec.zone !== 'stack') {
         const { legalIds } = legalTargets({
@@ -383,7 +396,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
         if (legalIds.size === 0) continue;
       }
       const cost = manaCostOf(ability);
-      if (cost && !canPay(state, side, cost, manaSourcesFor(untapped, ability, card))) continue;
+      if (cost && !canPay(state, side, cost, manaSourcesFor(untapped, ability, card),null,ability,card)) continue;
       found.abilities.push({ card, ability });
       if (firstOnly) return found;
     }
@@ -395,5 +408,5 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
 /** Does `side` have any legal instant-speed play right now? */
 export const canRespond = (state, side) => {
   const found = respondableOptions(state, side, { firstOnly: true });
-  return found.spells.length > 0 || found.abilities.length > 0;
+  return found.spells.length > 0 || found.abilities.length > 0 || (found.specialActions?.length||0) > 0;
 };

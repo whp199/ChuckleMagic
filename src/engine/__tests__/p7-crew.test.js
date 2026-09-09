@@ -117,7 +117,7 @@ describe('P7 — the cost half, which refused nothing before', () => {
       { 0: ['crewer'], 1: ['victim'] });
     expect(paid.state.playerBattlefield.find(c => c.instanceId === 'crewer').tapped).toBe(true);
     expect(paid.mutations).toContainEqual(
-      { type: 'MOVE_CARD', cardId: 'victim', to: 'graveyard', controller: 'player' });
+      { type: 'MOVE_CARD', cardId: 'victim', to: 'graveyard', controller: 'player', sacrifice:true });
   });
 });
 

@@ -33,7 +33,7 @@ describe('answering an as-enters choice promotes the rest of the batch', () => {
   it('remounts the modal per question, so the previous answer is not preselected', () => {
     // ModalChoiceModal keeps its selection in local state and the slot swaps
     // underneath it when the batch advances.
-    expect(CODE).toMatch(/key=\{gameState\.pendingAsEntersChoice\.cardId\}/);
+    expect(CODE).toContain('key={`${tableGenRef.current}:${gameState.pendingAsEntersChoice.cardId}`}');
   });
 
   it('writes the answer to the seat the request names, defaulting to the human chair', () => {

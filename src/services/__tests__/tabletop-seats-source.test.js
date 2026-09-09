@@ -27,7 +27,7 @@ const between = (from, to) => {
 };
 
 describe('3A — Tabletop.jsx reads the one list of request slots (§0.4 M15)', () => {
-  it('pendingDecisionOf and isSafeToSave both go through hasPendingSlot; no slot is spelled out beside it', () => {
+  it('priority and autosave use shared request helpers; no slot is spelled out beside them', () => {
     // 4A — the closing anchor moved. The two GATE prompts this predicate
     // also waits on used to be named here (`|| !!payGatePrompt ||
     // !!mayGatePrompt`); they are now the `gates: true` entries of
@@ -39,7 +39,7 @@ describe('3A — Tabletop.jsx reads the one list of request slots (§0.4 M15)', 
     expect(gate).toContain('hasPendingSlot(s)');
     expect(gate).not.toMatch(/pending(Discard|Look|KeepSacrifice|CardPick|Land|Tax|Ward|AsEnters|Player)/);
     const save = between('const isSafeToSave = Boolean(gameState)', '&& !activeBlockingCreatureId');
-    expect(save).toContain('!hasPendingSlot(gameState)');
+    expect(save).toContain('canRestorePendingRequests(gameState)');
     expect(save).not.toMatch(/gameState\.pending/);
     expect(SRC).not.toMatch(/import \{[^}]*\bPENDING_REQUEST_SLOTS\b/);   // the list is read in services/tableSeats.js, not here
   });
@@ -99,7 +99,14 @@ describe('3A — the transposition serves every seat; the rule-11 guards are wir
     expect((pass.match(/dropped\(prev\)/g) || []).length).toBe(3);            // RESOLVE, ADVANCE_STEP, HAND_OVER
     expect((pass.match(/dropped\(prev\) \? prev :/g) || []).length).toBe(2);  // ADVANCE_STEP, HAND_OVER
     expect(pass).toContain('if (dropped(prev)) { passApplied = false; return prev; }');
-    expect(pass).toContain('setTimeout(() => { if (passApplied) resolveTopStackItemRef.current?.(); }, 0);');
+    expect(pass).toContain('scheduleStackResolution(undefined, 0, () => passApplied);');
+    // A committed pass authorizes only this table's delayed resolution.
+    // Restoring a capture keeps engine IDs, so the scheduler also checks the
+    // table generation before invoking the latest resolver.
+    const scheduler = between('const scheduleStackResolution = ', '  // 0.8.0 S4 — one transcript');
+    expect(scheduler).toContain('const generation = tableGenRef.current;');
+    expect(scheduler).toContain('setTimeout(() => {');
+    expect(scheduler).toMatch(/if \(tableGenRef\.current === generation && shouldResolve\(\)\) resolveTopStackItemRef\.current\?\.\(options\)/);
     expect(pass).not.toMatch(/\n\s*setTimeout\(\(\) => resolveTopStackItemRef\.current\?\.\(\), 0\);/);
     expect(pass).toContain('passIsStale(prev, live, side)');
     expect((SRC.match(/stepStillArmed\(prev, armed\) \? advanceStepFrom\(prev\) : prev/g) || []).length).toBe(3);   // passive step, end step, empty combat step

@@ -229,10 +229,12 @@ export const fetchCards = async (names) => {
     for (const c of (json.data || [])) {
       const key = c.name.toLowerCase();
       found.set(key, c);
-      // Cache under every requested spelling that resolved to this card —
-      // a deck line reads "Palantir of Orthanc" and Scryfall answers
-      // "Palantír of Orthanc", and the next run asks with the deck's spelling.
-      for (const asked of batch.filter(n => normName(n) === normName(c.name))) {
+      // Scryfall returns a double-faced card's full name even when the
+      // request names one face. Cache each explicitly matching requested
+      // spelling while retaining one canonical key in the result Map.
+      const returnedNames = new Set([c.name, ...(c.card_faces || []).map(face => face.name)]
+        .filter(Boolean).map(normName));
+      for (const asked of batch.filter(n => returnedNames.has(normName(n)))) {
         keyOf.set(normName(asked), key);
         await cacheWrite(`card:${normName(asked)}`, { key, card: c });
       }

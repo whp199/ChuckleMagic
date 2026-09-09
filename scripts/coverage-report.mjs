@@ -400,6 +400,9 @@ const classify = (card, engine) => {
     return { bucket: 'abilityExecutes', executable: true };
   }
 
+  // Frenzy's complete spell owns the ignored roll and both blocking outcomes.
+  if (compileAbilities(card).some(a => a.frenzy)) return { bucket: 'spellExecutes', executable: true };
+
   // --- dice (0.6.2 G3) -----------------------------------------------------
   // A roll and its outcome table. `diceTable` is the shared answer the rung
   // uses, so a table this reports as runnable is exactly a table that rung
@@ -919,6 +922,7 @@ export const classifyPerAbility = (card, engine) => {
     const staticOwned = engine.statics.staticClauseServed
       ? engine.statics.staticClauseServed(card, rawOf(a))
       : (a.kind === 'static');
+    if(a.kind==='static'&&A.decisionServedTrigger?.(a))return {text,served:true,by:'decision'};
     if (a.kind === 'static' || staticOwned) {
       // Still a CARD-level question, deliberately. A sibling restriction the
       // vocabulary drops taints the claim on this card; P5 and P6 retire its

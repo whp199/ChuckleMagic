@@ -1,3 +1,4 @@
+import {commanderEntries} from './commandZone';
 // "As ~ enters, choose …" — CR 614.12. 0.5.0 B2.
 //
 // This is a REPLACEMENT effect, not a triggered ability, and the distinction
@@ -33,13 +34,16 @@
 // nothing. A default that can be corrected is a very different thing from the
 // engine quietly deciding, which is what 0.4.3 existed to stop.
 //
-// The player-choice domain cannot use that legacy default: its value sets
-// Sewer Nemesis's size. mutations.js defers its entry (including token and
+// Player and card-name choices cannot use that legacy default: their values
+// set Sewer Nemesis's size or Phyrexian Revoker's prohibition. mutations.js
+// defers their entry (including token and
 // reanimation batches) and the remainder of the resolving effect until the
 // human answers. No creature or entry observer sees a provisional choice.
 
 import { zoneKey, asSeat, liveSeats } from './seats';
 import creatureCatalog from './creatureTypes.json';
+import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
+import { namedActivationProhibitionServed } from './namedActivations';
 
 // Which of a seat's piles a "what does this deck have" scan reads. Any seat
 // (four-seat series, step 1D); an unknown side reads the AI's, as before.
@@ -66,6 +70,7 @@ const CARD_TYPE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose 
 const CARD_TYPE_READERS = [/\bwhenever you cast a spell of the chosen type\b/i];
 const PLAYER = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a player\b/i;
 const PLAYER_READERS = [/\bcards in the chosen player's graveyard\b/i,/\bwhenever the chosen player casts a spell\b/i];
+const CARD_NAME = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a nonland card name\b/i;
 
 export const COLORS = ['White', 'Blue', 'Black', 'Red', 'Green'];
 // CR 205.2a, castable types first: a copy trigger wants what the deck casts.
@@ -74,6 +79,7 @@ export const CARD_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchan
 /** What this card asks as it enters, or null. */
 export const asEntersChoice = (card, fullCard = card) => {
   const text = String(card?.rulesText || '');
+  if(CARD_NAME.test(text)&&String(fullCard?.rulesText||'').split(/[.\n]+/).some(namedActivationProhibitionServed))return {kind:'cardName',nonland:true};
   if(PLAYER.test(text)&&PLAYER_READERS.some(re=>re.test(fullCard?.rulesText||'')))return {kind:'player'};
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
   if (COLOR.test(text)) return { kind: 'color' };
@@ -114,6 +120,28 @@ export const creatureTypeOptions = (state, side, { complete = false } = {}) => {
   return ranked.length > 0 ? ranked.slice(0, 8) : ['Human', 'Elf', 'Goblin', 'Zombie'];
 };
 
+// Enemy hands and libraries are deliberately absent. Naming a card is not a
+// search/reveal effect, and the automatic policy must not inspect hidden cards.
+export const cardNameOptions = (state, side, choice = {nonland:true}) => {
+  const controller=asSeat(side,'ai'), scored=[];
+  for(const seat of liveSeats(state)){
+    const own=seat===controller;
+    for(const zone of ['Battlefield','Graveyard','Exile',...(own?['Hand','Library']:[])]){
+      for(const card of state?.[zoneKey(seat,zone)]||[]){
+        if(card.faceDown||card.isFaceDown)continue;
+        const activated=/(?:^|\n)[^\n]*:/.test(card.rulesText||'')||/\b(?:equip|cycling|crew)\b/i.test(card.rulesText||'');
+        const score=(!own&&zone==='Battlefield'&&!card.phasedOut?100:!own?40:0)+(activated?20:0);
+        for(const name of cardNameChoicesForCard(card,choice))scored.push({name,score});
+      }
+    }
+    const command=state?.[zoneKey(seat,'CommandZone')];
+    const cards=Array.isArray(command)?command:command?.commander?commanderEntries(command).map(e=>e.commander):[command].filter(Boolean);
+    for(const card of cards)for(const name of cardNameChoicesForCard(card,choice))scored.push({name,score:seat===controller?0:30});
+  }
+  scored.push({name:'Sol Ring',score:-1}); // A genuine nonland fallback, even on an empty board.
+  return [...new Map(scored.sort((a,b)=>b.score-a.score).map(({name})=>[normalizeCardName(name),name])).values()];
+};
+
 /**
  * The default, and the AI's answer — the same function, deliberately.
  *
@@ -128,6 +156,7 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   // string still works, so the older call sites are unchanged.
   const choice = typeof kindOrChoice === 'string' ? { kind: kindOrChoice } : (kindOrChoice || {});
   const kind = choice.kind;
+  if(kind==='cardName')return cardNameOptions(state,side,choice)[0];
   if(kind==='player')return liveSeats(state).slice().sort((a,b)=>(state[zoneKey(b,'Graveyard')]||[]).length-(state[zoneKey(a,'Graveyard')]||[]).length)[0]||null;
   // A mode has no "most common" to reason from — the two options are equal
   // rules objects and the card gives no basis to prefer either. First printed
@@ -163,6 +192,7 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
 export const withAsEntersChoice = (card, kind, answer) => {
   if (!kind || !answer) return card;
   if (kind === 'player') return {...card,chosenPlayer:answer};
+  if (kind === 'cardName') return {...card,chosenCardName:answer};
   if (kind === 'creatureType') return { ...card, chosenType: answer };
   // 0.8.4 S16 — the same field: "the chosen type" is one phrase on the card
   // whichever domain it was chosen from, and every reader lowercases it.
@@ -173,7 +203,7 @@ export const withAsEntersChoice = (card, kind, answer) => {
 
 /** What a permanent chose as it entered, if anything. */
 export const chosenValueOf = (card) =>
-  card?.chosenType || card?.chosenColor || card?.chosenMode || card?.chosenPlayer || null;
+  card?.chosenType || card?.chosenColor || card?.chosenMode || card?.chosenPlayer || card?.chosenCardName || null;
 
 // ---------------------------------------------------------------------------
 // A BATCH of choices through ONE slot (0.9.2)

@@ -5,6 +5,7 @@ import { resolveScriptedItem } from '../resolution';
 import { applyMutations } from '../mutations';
 import { viewFor } from '../mirror';
 import { resolveCombatDamageStep } from '../combatDamage';
+import {chooseZoneTriggerTarget,announcedTriggerSpec,zoneTargetCandidates} from '../zoneTargets';
 
 describe('mana-value-limited graveyard returns in the precons', () => {
   it.each(seats)('Celestine reads life gained by %s and returns only that seat’s creature', side => {
@@ -45,14 +46,16 @@ describe('mana-value-limited graveyard returns in the precons', () => {
     expect(result.state.ai2Graveyard).toHaveLength(2);
   });
 
-  it('Sun Titan’s human pick is optional, includes lands, and excludes expensive cards and instants', () => {
+  it('Sun Titan’s announced target includes lands and offers the optional return during resolution', () => {
     const s = podState(); const titan = card('Sun Titan', 'player'); s.playerBattlefield = [titan];
     s.seats.player.kind = 'human';
     s.playerGraveyard = [card('Sol Ring', 'player'), card('Mountain', 'player'), card('Solemn Simulacrum', 'player'), card('Chaos Warp', 'player')];
     const triggered = emitEvent(s, { type: 'attack', controller: 'player', subject: titan }).state;
-    const req = resolveScriptedItem(triggered, triggered.stack[0], {}).requests[0];
-    expect(req.min).toBe(0);
-    expect(req.candidateIds).toEqual(s.playerGraveyard.slice(0, 2).map(c => c.instanceId));
+    expect(triggered.pendingZoneTarget?.controller).toBe('player');
+    expect(zoneTargetCandidates(triggered,announcedTriggerSpec(triggered.stack[0]),'player').map(c=>c.instanceId)).toEqual(s.playerGraveyard.slice(0,2).map(c=>c.instanceId));
+    const chosen=chooseZoneTriggerTarget(triggered,'player_Sol Ring');
+    const req=resolveScriptedItem(chosen,chosen.stack[0],{}).state.pendingResolutionChoice;
+    expect(req.labels).toEqual(['Return Sol Ring','Do not return']);
   });
 
   it('an announced target exiled in response is not replaced with another card', () => {

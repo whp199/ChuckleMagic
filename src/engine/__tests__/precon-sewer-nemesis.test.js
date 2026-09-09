@@ -145,7 +145,7 @@ describe('Sewer Nemesis',()=>{
  it('an answered token choice follows its chosen player when a later choice is mirrored',()=>{
   const s=answer(humanEntry(),'player');const waiting=applyMutations(s,[tokenCopySpec(body(s),{controller:'player',amount:2})],'player');
   const second=answer(waiting,'ai3'),view=viewFor(second,'ai3');
-  expect(view.pendingAsEntersChoice.deferredMutation.mutation.asEntersAnswers[0].chosenPlayer).toBe('ai');
+  expect(view.pendingAsEntersChoice.deferredTransaction.payload.asEntersAnswers[0].chosenPlayer).toBe('ai');
   const done=fromView(answer(view,'ai2'),'ai3');expect(done.playerBattlefield.map(c=>c.chosenPlayer)).toEqual(['player','ai3','ai2']);
  });
  it('a token-creation instruction keeps later mutations and source disposal pending until all choices finish',()=>{

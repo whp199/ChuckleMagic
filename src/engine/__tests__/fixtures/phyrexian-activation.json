@@ -1,0 +1,49 @@
+{
+  "note": "Public Scryfall records for activated-cost regression tests.",
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Moltensteel Dragon",
+      "typeLine": "Artifact Creature — Phyrexian Dragon",
+      "rulesText": "({R/P} can be paid with either {R} or 2 life.)\nFlying\n{R/P}: This creature gets +1/+0 until end of turn.",
+      "manaCost": "{4}{R/P}{R/P}",
+      "cmc": 6,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ]
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Immolating Souleater",
+      "typeLine": "Artifact Creature — Phyrexian Dog",
+      "rulesText": "{R/P}: This creature gets +1/+0 until end of turn. ({R/P} can be paid with either {R} or 2 life.)",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": []
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Lashwrithe",
+      "typeLine": "Artifact — Equipment",
+      "rulesText": "Living weapon (When this Equipment enters, create a 0/0 black Phyrexian Germ creature token, then attach this to it.)\nEquipped creature gets +1/+1 for each Swamp you control.\nEquip {B/P}{B/P} ({B/P} can be paid with either {B} or 2 life.)",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Equip",
+        "Living weapon"
+      ]
+    }
+  ]
+}

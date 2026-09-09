@@ -1,6 +1,9 @@
+import {replicateTapCost} from './replicate';
+import {suspendFromHand} from './suspendAction';
+import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
-import { payManaPool } from './manaPool';
+import { payManaPool, applyManaTapPlan } from './manaPool';
 import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import {sequencedTargetSpecs} from './abilities';
 import {sequencedTargetLegal} from './sequencedTargets';
@@ -47,12 +50,17 @@ import {
   getManaProduction, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, enterBattlefield } from './mutations';
-import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, preferredManaColor } from './abilities';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor } from './mutations';
+import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
 import {counterManaShape} from './counterMana';
 import {requestCounterMana,allocateMana} from './manaAllocation';
 import { replaceMutation } from './replacements';
-import { emitEvent, pushSpellToStack, emitActivatedAbility } from './events';
+import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from './events';
+import {orderNewControllerTriggers} from './triggerOrder';
+import {enterPlayedLand} from './landPlay';
+import {printedCastTimingProblem} from './castingTiming';
+import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
+import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
 import { effectiveCost, computeStatics } from './statics';
@@ -60,14 +68,15 @@ import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec } from './abilities';
 import { legalPlayerTargets } from './playerProtection';
-import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
 import {triggerTargetSpec} from './abilities';
 import { fixedSpellTargetSpec } from './abilities';
 import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
-import { payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
+import { activationLifePaymentContext, payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
+import {activationRestrictionError} from './namedActivations';
 import { markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
@@ -157,6 +166,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const land = updated.aiBattlefield.find(c => c.instanceId === cardId);
 
       if (land) {
+        if (action.addMana && activationRestrictionError(land, computeStatics(updated))) break;
         // 0.7.15 ZM — how much this source actually MAKES. Both the float and
         // the pool bump were hardcoded to 1, so every AI tap of Sol Ring
         // produced {C} and the log said so: measured across four taps in one
@@ -170,6 +180,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // actually paid for, and 1 stays the answer when we cannot tell.
         const production = getManaProduction(land, {
           battlefield: updated.aiBattlefield,
+          commanderIdentity: commanderIdentity(updated.aiCommandZone),
           opponentBattlefields: opponentBoards(updated),
           // 0.8.5 S19 — so a tap under the AI's own Nyxbloom Ancient floats
           // the tripled amount the solver will later count on.
@@ -182,6 +193,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           return amounts.length > 0 ? Math.max(...amounts) : 1;
         };
         const added = action.addMana ? amountOf(action.addMana) : 0;
+        const beforeTap={...updated};
         updated.aiBattlefield = updated.aiBattlefield.map(c =>
           c.instanceId === cardId
             ? {
@@ -193,6 +205,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             }
             : c
         );
+        updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTap,updated));
 
         if (action.addMana) {
           updated.aiManaPool = {
@@ -213,10 +226,18 @@ export const applyAiAction = (state, action, ctx = {}) => {
         } else {
           logs.push(`AI taps "${land.name}".`);
         }
+        updated=stackPendingTappedTriggers({...updated,logHistory:logs.splice(0,logs.length)});
+        logs.push(...updated.logHistory);updated.logHistory=[];
       }
       break;
     }
 
+    case 'SUSPEND_CARD': {
+      const result=suspendFromHand({...updated,logHistory:[]},action.cardId,'ai',{tokensData});
+      if(result.ok){updated=result.state;logs.push(...updated.logHistory);}
+      else logs.push(`[Validator] Blocked AI suspend: ${result.reason}`);
+      break;
+    }
     case 'CAST_SPELL': {
       let pendingCostSacrifices = [];
       const pendingLifeCosts = [];
@@ -225,8 +246,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       let card = updated.aiHand.find(c => c.instanceId === cardId);
       let fromZone = 'aiHand';
 
-      if (!card && updated.aiCommandZone?.commander?.instanceId === cardId) {
-        card = updated.aiCommandZone.commander;
+      const commandEntry = commanderEntry(updated.aiCommandZone, cardId);
+      if (!card && commandEntry?.inZone) {
+        card = commandEntry.commander;
         fromZone = 'aiCommandZone';
       }
 
@@ -246,6 +268,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
       }
 
       if (card) {
+        const timing=printedCastTimingProblem(card,updated);
+        if(timing&&!sandboxMode){logs.push(`[Validator] Blocked "${card.name}": ${timing}`);break;}
         if (!groupedTargetSelection(updated,card,'ai',action.targetGroups)) {
           logs.push(`[Validator] Blocked "${card.name}": choose up to one legal graveyard target for each printed category.`); break;
         }
@@ -257,6 +281,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         }
         const zoneSpec=compiledSpellTargetSpec(card);
         if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
+        if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(updated,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))break;
         if (!fixedTargetSelection(updated, card, 'ai', action.targetCardIds)) {
           logs.push(`[Validator] Blocked "${card.name}": choose its required number of distinct legal targets.`);
           break;
@@ -265,24 +290,33 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const host = findPermanent(updated, action.targetCardId);
           const aura = bestowCard(card), statics = computeStatics(updated);
           if (!bestowCostOf(card) || (fromZone.endsWith('Exile') && card.castPermission?.free) ||
-              !host || !canEnchant(aura, host.card, statics) || !canTarget(aura, 'ai', host.card, host.seat, statics)) {
+              !host || host.card.phasedOut || !canEnchant(aura, host.card, statics,{state:updated,auraController:'ai',hostController:host.seat}) || !canTarget(aura, 'ai', host.card, host.seat, statics)) {
             logs.push(`[Validator] Blocked bestow for "${card.name}": its cost or target is unavailable.`);
             break;
           }
           card = aura;
         }
+        if(isAura(card)&&enchantScope(card)!=='player'){
+          const host=findPermanent(updated,action.targetCardId),statics=computeStatics(updated);
+          if(!host||host.card.phasedOut||!canEnchant(card,host.card,statics,{state:updated,auraController:'ai',hostController:host.seat})||
+            !canTarget(card,'ai',host.card,host.seat,statics)){
+            logs.push(`[Validator] Blocked AI casting "${card.name}": choose a legal creature or permanent to enchant.`);break;
+          }
+        }
         if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(updated).includes(action.targetCardId)) {
           toasts.push({ type: 'warning', message: `${card.name} requires a legal player target.` });
           break;
         }
-        // Additional cast costs (0.3.3 U2b). Charged before the mana, and
-        // before the sandbox shortcut — sandbox forgives mana, not the card's
-        // own printed cost. The AI has no picker, so a discard cost is paid by
-        // the same DISCARD mutation the player's resolution path uses, which
-        // means the same heuristic chooses.
-        const addlCosts = additionalCastCosts(card, updated, 'ai');
-        const discardChoice = castDiscardSelection(card, updated, 'ai', action.discardIds);
-        const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds);
+        // Validate every selected cost before mana payment or the sandbox
+        // shortcut. Sandbox forgives mana, never the printed additional cost.
+        const castPayment = validateAdditionalCastPayment(card, updated, 'ai', action, { checkTarget: true });
+        if (!castPayment.ok) {
+          logs.push(`[Validator] Blocked AI casting "${card.name}": ${castPayment.reason}`);
+          break;
+        }
+        const addlCosts = castPayment.costs;
+        const discardChoice = castDiscardSelection(card, updated, 'ai', castPayment.discardIds, action.additionalCostChoices);
+        const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds, action.additionalCostChoices);
         const exileCostLink=exileChoice.linked && exileChoice.ids.length ? generateInstanceId('cast_exile') : null;
         if (!exileChoice.ok) {
           logs.push(`[Validator] Blocked AI casting "${card.name}": exile ${exileChoice.count} other cards from its graveyard as a cost.`);
@@ -293,17 +327,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           break;
         }
         const graveOption = fromZone === 'aiGraveyard' ? graveyardCastOption(card) : null;
-        if (addlCosts.length > 0) {
-          const discardNeed = addlCosts
-            .filter(c => c.kind === 'discard')
-            .reduce((n, c) => n + (c.amount === 'hand' ? 0 : c.amount), 0);
-          // The spell itself cannot pay for its own cast.
-          const payable = (updated.aiHand || []).filter(c => c.instanceId !== cardId).length;
-          if (discardNeed > payable) {
-            logs.push(`[Validator] Blocked AI casting "${card.name}": additional cost is to discard ${discardNeed}, only ${payable} other card(s) in hand.`);
-            break;
-          }
-        }
+
 
         // 0.3.4 V2 — free cast. The AI gets the same discount the player does,
         // on the same reasoning: free is strictly better than paying, so it is
@@ -348,17 +372,19 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // so both sides charge the same number. Inert for every card without
           // the stamp (it asks `castableFromExile` itself).
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, castsFree ? parseManaCost('') : isCmd
-            ? getCommanderCost(card, updated.aiCommandZone.taxCount)
+            ? getCommanderCost(card, commandEntry.taxCount)
             : (card.bestowed ? bestowCostOf(card) : graveOption?.cost) || parseManaCost(card.manaCost), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             opponentBattlefields: opponentBoards(updated),
             // 0.8.2 S14 — so a Phyrexian pip may be paid with life, and never
             // with the last of it.
-            life: updated.aiLife,
+            life: updated.aiLife - castPayment.lifeCost,
+            reservedSacrificeIds: castPayment.sacrificeIds,
+            reservedTapIds: castPayment.tapIds,
             // 0.8.4 S18 — and never while the AI's life total can't change.
             lifeLocked: isLifeLocked(updated, 'ai'),
-            commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
+            commanderIdentity: commanderIdentity(updated.aiCommandZone),
             staticsMap: computeStatics(updated),
             // 0.7.3 S5 — the AI eats a Treasure exactly when the player's
             // solver would: second pass only, when otherwise unpayable.
@@ -366,7 +392,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             // 0.5.0 B3 — so a "spend this mana only to cast …" source can pay
             // for a spell it is allowed to pay for. Omitting it would make the
             // AI think it cannot afford its own Cavern-cast creatures.
-            spell: card
+            spell: card,
+            ...(action.convokeIds!==undefined?{convokeIds:action.convokeIds}:{})
           };
           // 0.6.2 G5 — Squad. Not a decision the model makes: more bodies for
           // mana it would otherwise not spend is strictly better, so the AI
@@ -376,13 +403,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const squad = getSquadCost(card);
           if (squad && cost.x === 0) {
             while (squadCount < 12) {
-              const probe = solveManaPayment(addCosts(cost, repeatCost(squad, squadCount + 1)),
+              const probe = solveManaPayment(castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(squad, squadCount + 1))),
                 updated.aiManaPool, updated.aiBattlefield, 0, solveCtx);
               if (!probe.ok) break;
               squadCount += 1;
             }
             if (squadCount > 0) {
-              cost = addCosts(cost, repeatCost(squad, squadCount));
+              cost = castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(squad, squadCount)));
               logs.push(`[Squad] AI pays ${formatManaCost(squad)} ${squadCount} extra time(s) for "${card.name}".`);
             }
           }
@@ -396,13 +423,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const multikicker = getMultikickerCost(card);
           if (multikicker && cost.x === 0) {
             while (timesKicked < 12) {
-              const probe = solveManaPayment(addCosts(cost, repeatCost(multikicker, timesKicked + 1)),
+              const probe = solveManaPayment(castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(multikicker, timesKicked + 1))),
                 updated.aiManaPool, updated.aiBattlefield, 0, solveCtx);
               if (!probe.ok) break;
               timesKicked += 1;
             }
             if (timesKicked > 0) {
-              cost = addCosts(cost, repeatCost(multikicker, timesKicked));
+              cost = castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(multikicker, timesKicked)));
               logs.push(`[Multikicker] AI pays ${formatManaCost(multikicker)} ${timesKicked} extra time(s) for "${card.name}".`);
             }
           }
@@ -425,10 +452,16 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": chosen targets exceed the payable X.`);
             break;
           }
-          const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
-          updated.aiBattlefield = updated.aiBattlefield.map(c =>
-            tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c
-          );
+          const finalCosts = validateAdditionalCastPayment(card, updated, 'ai', {
+            ...action, discardIds: castPayment.discardIds, sacrificeIds: castPayment.sacrificeIds, tapIds: castPayment.tapIds
+          }, { payment, checkTarget: true });
+          if (!finalCosts.ok) {
+            logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
+            break;
+          }
+          card={...card};delete card.convokedBy;
+          if(payment.convoke?.length)card={...card,convokedBy:payment.convoke};
+          updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,payment.tapPlan);
           const newPool = payManaPool(updated.aiManaPool, payment);
           updated.aiManaPool = newPool;
           if (payment.tapPlan.length > 0) {
@@ -444,17 +477,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // the spell (CR 601.2h) — the exact ordering the player's
           // castWithPayment already keeps.
           // 0.8.1 — and the pain riders; the applier handles both.
-          pendingCostSacrifices = payment.tapPlan.filter(t => t.sacrifice || t.pain);
+          pendingCostSacrifices = payment.tapPlan;
         }
 
         if (fromZone === 'aiHand') {
           updated.aiHand = updated.aiHand.filter(c => c.instanceId !== cardId);
         } else if (fromZone === 'aiCommandZone') {
-          updated.aiCommandZone = {
-            ...updated.aiCommandZone,
-            inZone: false,
-            taxCount: updated.aiCommandZone.taxCount + 1
-          };
+          updated.aiCommandZone = updateCommander(updated.aiCommandZone, card, entry => ({inZone:false,taxCount:entry.taxCount+1}));
         } else {
           // 0.6.0 E12a — an exile origin. Stated explicitly because this
           // branch used to be an unconditional command-zone bump: a third
@@ -479,11 +508,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // printed additional costs entirely. An alternative cost waives
         // the MANA, never the rest of the card.
         if (addlCosts.length > 0) {
-          addlCosts.forEach(atom => {
-            if (atom.kind === 'life') {
-              pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -atom.amount });
-              logs.push(`[Cost] AI pays ${atom.amount} life as an additional cost.`);
-            }
+          pendingDiscards.push(...castPayment.tapIds.map(cardId=>({type:'TAP_UNTAP_CARD',cardId,tapped:true})));
+          if (castPayment.lifeCost > 0) {
+            pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -castPayment.lifeCost });
+            logs.push(`[Cost] AI pays ${castPayment.lifeCost} life as an additional cost.`);
+          }
+          if (castPayment.sacrificeIds.length) pendingDiscards.push({
+            type: 'SACRIFICE_ALL', filter: { side: 'ai', cardIds: castPayment.sacrificeIds }
           });
           if (discardChoice.count > 0) {
             pendingDiscards.push({ type: 'DISCARD', controller: 'ai', amount: discardChoice.count, cardIds: discardChoice.ids });
@@ -522,6 +553,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           instanceId: generateInstanceId('stack'),
           card: castCard,
           controller: 'ai',
+          ...(replicateTapCost(card)?{replicateCount:castPayment.tapIds.length}:{}),
           // A modal cast's target comes ONLY from its mode targets — falling
           // back to the model's stray scalar would give an untargeted-mode
           // cast (Farewell) a target it does not have, and one sacrifice in
@@ -556,21 +588,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // PLAYER's Rhystic-class permanents trigger on AI casts too
         {
           const currentLogs = logs.splice(0, logs.length);
-          const castRes = pushSpellToStack({ ...updated, logHistory: currentLogs }, stackItem, { tokensData });
+          const castRes = pushPaidSpellToStack({ ...updated, logHistory: currentLogs }, stackItem, {
+            tokensData, costMutations: [...pendingLifeCosts, ...pendingDiscards], manaTapPlan: pendingCostSacrifices
+          });
           updated = castRes.state;
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           castRes.fired.forEach(n => toasts.push({ kind: 'trigger', message: `Cast trigger: "${n}" resolves.` }));
-          if (pendingLifeCosts.length > 0 || pendingDiscards.length > 0) {
-            updated = applyMutations({ ...updated, logHistory: [] }, [...pendingLifeCosts, ...pendingDiscards], 'ai', { tokensData });
-            logs.push(...updated.logHistory);
-            updated.logHistory = [];
-          }
-          if (pendingCostSacrifices.length > 0) {
-            updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, pendingCostSacrifices, 'ai', { tokensData });
-            logs.push(...updated.logHistory);
-            updated.logHistory = [];
-          }
         }
         // The cast line names what the ITEM actually targets — reading the
         // raw action here let a stray model field print while the real modal
@@ -627,9 +651,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // surveil, karoo bounce, tapped) + landfall/ETB. Splice logs in
           // and back out so nothing is lost when logHistory is reassigned.
           const currentLogs = logs.splice(0, logs.length);
-          const entering={...land}; delete entering.castPermission;
-          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, entering, 'ai', { tokensData });
-          if (fromExile) updated = emitEvent(updated,{type:'playFromExile',controller:'ai',subject:land},{tokensData}).state;
+          updated = enterPlayedLand({ ...updated, logHistory: currentLogs }, land, 'ai', fromExile, { tokensData });
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           updated.landsPlayedThisTurn = (updated.landsPlayedThisTurn || 0) + 1;
@@ -713,7 +735,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const found = activationSource(updated, 'ai', action.cardId);
       const source = found?.card;
       if (!source) break;
-      const abilities = manuallyActivatedAbilities(source, found.zone);
+      if (activationRestrictionError(source, computeStatics(updated))) break;
+      const abilities = manuallyActivatedAbilities(source, found.zone, computeStatics(updated));
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
           (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')) ? abilities[0] : null);
@@ -740,20 +763,21 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if(reason){logs.push(`[Validator] Blocked AI equip: ${reason}`);break;}
       }
       const optionalSpec=triggerTargetSpec(ability);
-      if(optionalSpec?.zone==='damageTargets'&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
+      if(['damageTargets','stack'].includes(optionalSpec?.zone)&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
       if (optionalSpec?.min===0 && action.targetCardId &&
           !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;
       if (!sandboxMode && !validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
-      let producedMana = null;
+      let producedMana = null, producedRestriction = null;
       if (ability.kind === 'mana') {
         if (!validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
-        const choices = manaAbilityChoices(ability);
+        const choices = manaAbilityChoices(ability,{source,state:updated,side:'ai'});
         const requested = Array.isArray(action.manaColors) ? action.manaColors.join('') : action.manaColors;
         const key = requested ? String(requested).toUpperCase().split('').sort((a, b) => MANA_COLORS.indexOf(a) - MANA_COLORS.indexOf(b)).join('') : null;
         const preferred = preferredManaColor(updated, 'ai');
         const choice = key ? choices.find(c => c.key === key) : choices.find(c => c.mana[preferred]) || choices[0];
         if (!choice) break;
         producedMana = choice.mana;
+        producedRestriction = choice.restriction;
       }
 
       // Mana, solved for real against untapped sources (the model's
@@ -791,8 +815,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           manaSourcesFor(updated.aiBattlefield, ability, source), abilityX, {
           battlefield: updated.aiBattlefield,
           abilitySource: source,
+          ...activationLifePaymentContext(updated,'ai',ability),
           opponentBattlefields: opponentBoards(updated),
-          commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
+          commanderIdentity: commanderIdentity(updated.aiCommandZone),
           staticsMap: computeStatics(updated),
           allowTokenSelfSac: true   // 0.7.3 S5 — second pass only, like the player
         });
@@ -800,15 +825,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked AI activating "${source.name}": ${abilityPayment.reason}`);
           break;
         }
-        const tappedIds = new Set(abilityPayment.tapPlan.map(t => t.instanceId));
-        updated.aiBattlefield = updated.aiBattlefield.map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,abilityPayment.tapPlan);
         const newPool = payManaPool(updated.aiManaPool, abilityPayment);
         updated.aiManaPool = newPool;
         if (abilityPayment.tapPlan.length > 0) {
           logs.push(`[Mana] AI taps ${abilityPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(abilityCost)}${abilityCost.x ? ` (X=${abilityX})` : ''}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, abilityPayment.tapPlan, 'ai', { tokensData, lifePaid: abilityPayment.lifePaid });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, abilityPayment.tapPlan, 'ai', { tokensData, lifePaid: abilityPayment.lifePaid, deferTappedTriggers:true });
         logs.push(...updated.logHistory);
         updated.logHistory = state.logHistory;
       }
@@ -870,13 +893,16 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // permanent onto the battlefield a SECOND time. 0.4.2 Y1b fixed the
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana }] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana });
+          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(producedRestriction?{restriction:producedRestriction}:{}) },
+            ...manaAbilityRiderMutations(ability,source,'ai',updated)] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
+            deferTriggerAnnouncement:!producedMana||!!updated.pendingTappedTriggers?.length });
         logs.push(...updated.logHistory);
         updated.logHistory = [];
       }
       if(!producedMana){
         const item=updated.stack.findLast(i=>i.card?.originalCard?.instanceId===source.instanceId&&i.card.ability?.id===ability.id&&!i.isCopy);
-        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData});
+        updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData,deferTriggerAnnouncement:true});
+        updated=orderNewControllerTriggers(orderSimultaneousTriggers(updated,state.stack),state.stack);
         logs.push(...updated.logHistory);updated.logHistory=[];
       }
       break;
@@ -897,6 +923,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 ? abilities[0] : null);
       if (!ability) break;
+      if (!validateCosts(ability, source, updated, 'ai').ok) break;
 
       // Mana, solved for real against untapped sources, exactly as
       // ACTIVATE_ABILITY does. The model's claim is ignored.
@@ -906,7 +933,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           manaSourcesFor(updated.aiBattlefield, ability, source), 0, {
             battlefield: updated.aiBattlefield,
             opponentBattlefields: opponentBoards(updated),
-            commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
+            commanderIdentity: commanderIdentity(updated.aiCommandZone),
             staticsMap: computeStatics(updated),
             allowTokenSelfSac: true
           });
@@ -914,15 +941,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked AI cycling "${source.name}": ${cyclePayment.reason}`);
           break;
         }
-        const tappedIds = new Set(cyclePayment.tapPlan.map(t => t.instanceId));
-        updated.aiBattlefield = updated.aiBattlefield.map(c =>
-          tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c);
+        updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,cyclePayment.tapPlan);
         const newPool = payManaPool(updated.aiManaPool, cyclePayment);
         updated.aiManaPool = newPool;
         if (cyclePayment.tapPlan.length > 0) {
           logs.push(`[Mana] AI taps ${cyclePayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cycleCost)}.`);
         }
-        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, cyclePayment.tapPlan, 'ai', { tokensData, lifePaid: cyclePayment.lifePaid });
+        updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, cyclePayment.tapPlan, 'ai', { tokensData, lifePaid: cyclePayment.lifePaid, deferTappedTriggers:true });
         logs.push(...updated.logHistory);
         updated.logHistory = state.logHistory;
       }

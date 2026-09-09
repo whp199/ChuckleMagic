@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { FlaskConical, X, Download, Play } from 'lucide-react';
 
 // Scenario panel (0.4.2 Y2c). DEV ONLY — the caller guards on
@@ -23,6 +23,7 @@ export default function ScenarioPanel({ onLoad, onCapture }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [status, setStatus] = useState(null);
+  const operationRef = useRef(0);
 
   // `\`` toggles it — out of the way of every gameplay key.
   useEffect(() => {
@@ -54,11 +55,14 @@ export default function ScenarioPanel({ onLoad, onCapture }) {
   }
 
   const run = async (fn, okMsg) => {
+    const operation = ++operationRef.current;
+    const current = () => operationRef.current === operation;
     try {
-      const res = await fn();
+      const res = await fn(current);
+      if (!current() || res?.superseded) return;
       setStatus({ ok: true, msg: res?.warnings?.length ? `${okMsg} — ${res.warnings.join(' ')}` : okMsg });
     } catch (e) {
-      setStatus({ ok: false, msg: e.message });
+      if (current()) setStatus({ ok: false, msg: e.message });
     }
   };
 
@@ -67,17 +71,17 @@ export default function ScenarioPanel({ onLoad, onCapture }) {
     return onLoad(spec);
   }, 'Loaded.');
 
-  const loadBundled = (name) => run(async () => {
+  const loadBundled = (name) => run(async (current) => {
     const spec = await (await fetch(`/scenarios/${name}.json`)).json();
+    if (!current()) return { superseded: true };
     setText(JSON.stringify(spec, null, 2));
     return onLoad(spec);
   }, 'Loaded.');
 
-  const capture = () => {
+  const capture = () => run(() => {
     const spec = onCapture();
     setText(JSON.stringify(spec, null, 2));
-    setStatus({ ok: true, msg: 'Captured the current board — copy it into scenarios/.' });
-  };
+  }, 'Captured the full game, including its stack and choices. Copy the JSON to keep it.');
 
   return (
     <div style={{
@@ -114,6 +118,7 @@ export default function ScenarioPanel({ onLoad, onCapture }) {
 
       <textarea
         value={text}
+        aria-label="Scenario or game capture JSON"
         onChange={e => setText(e.target.value)}
         spellCheck={false}
         placeholder='{ "name": "my-test", "phase": "main1", "player": { "battlefield": ["Grizzly Bears"] } }'
@@ -138,12 +143,12 @@ export default function ScenarioPanel({ onLoad, onCapture }) {
           className="btn-secondary"
           style={{ flex: 1, fontSize: '0.62rem', padding: '5px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '4px' }}
         >
-          <Download size={11} /> Capture board
+          <Download size={11} /> Capture game
         </button>
       </div>
 
       {status && (
-        <div style={{
+        <div role="status" style={{
           marginTop: '6px', fontSize: '0.58rem', lineHeight: 1.4,
           color: status.ok ? '#34d399' : '#fb7185'
         }}>

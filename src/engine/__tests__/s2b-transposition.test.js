@@ -118,7 +118,7 @@ const fourSeatState = () => ({
     mutations: [{ type: 'CHANGE_LIFE', target: 'ai3', amount: -2 }, { type: 'DESTROY_ALL', filter: { side: 'ai3' } }],
     tokensFor: 'ai2', thenController: 'ai', affected: ['ai', 'ai3'], duringTurnOf: 'ai2', sourceSide: 'ai2',
     castBy: 'ai2', defender: 'ai3', attacker: 'player', attackerSeat: 'player', defenderSeat: 'ai3', targetSeat: 'ai3', monarch: 'ai2', who: 'ai2',
-    chosenPlayer:'ai3',playerOptions:['player','ai3'],
+    chosenPlayer:'ai3',playerOptions:['player','ai3'],replacedControllers:['player','ai2'],
     facing: 'ai3', from: 'ai2Graveyard', by: 'ai2', loser: 'ai3',
     // wave-3 3E — the split search's deciding opponent (a `search` request field).
     decidingSeat: 'ai', startingSeat: 'ai2'

@@ -1,0 +1,28 @@
+{
+  "cards": [
+    {
+      "name": "Pyrite Spellbomb",
+      "type_line": "Artifact",
+      "oracle_text": "{R}, Sacrifice this artifact: It deals 2 damage to any target.\n{1}, Sacrifice this artifact: Draw a card.",
+      "mana_cost": "{1}",
+      "keywords": [],
+      "cmc": 1
+    },
+    {
+      "name": "Universal Solvent",
+      "type_line": "Artifact",
+      "oracle_text": "{7}, {T}, Sacrifice this artifact: Destroy target permanent.",
+      "mana_cost": "{1}",
+      "keywords": [],
+      "cmc": 1
+    },
+    {
+      "name": "Staff of Domination",
+      "type_line": "Artifact",
+      "oracle_text": "{1}: Untap this artifact.\n{2}, {T}: You gain 1 life.\n{3}, {T}: Untap target creature.\n{4}, {T}: Tap target creature.\n{5}, {T}: Draw a card.",
+      "mana_cost": "{3}",
+      "keywords": [],
+      "cmc": 3
+    }
+  ]
+}

@@ -21,6 +21,7 @@ import { hasProtectionFromSource, canTarget } from './targeting';
 import { computeStatics } from './statics';
 import {nextEffectTimestamp} from './effectTimestamps';
 import {effectiveTypeLine} from './replacements';
+import {activationRestrictionError} from './namedActivations';
 
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
@@ -55,12 +56,15 @@ export const equipActivationError = (state, source, controller, targetId, {ignor
   const found = findPermanent(state, source?.instanceId);
   if (!found || found.seat !== controller || found.card.phasedOut ||
       (found.card.enteredAt ?? null) !== (source.enteredAt ?? null)) return 'The Equipment is no longer available.';
+  const statics = computeStatics(state);
+  const restriction = activationRestrictionError(found.card, statics);
+  if (restriction) return restriction;
   if (!ignoreTiming) {
     if ('priorityPlayer' in state && state.priorityPlayer !== controller) return 'You need priority to activate Equip.';
     const timing = canActivateSorcerySpeed(state, controller);
     if (!timing.ok) return timing.reason;
   }
-  const target = findPermanent(state, targetId), statics = computeStatics(state);
+  const target = findPermanent(state, targetId);
   if (!target || target.seat !== controller || target.card.phasedOut ||
       !/\bcreature\b/i.test(effectiveTypeLine(target.card, statics)) ||
       !canTarget(found.card, controller, target.card, target.seat, statics)) return 'Choose a legal creature you control.';

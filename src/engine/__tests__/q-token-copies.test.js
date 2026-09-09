@@ -98,8 +98,10 @@ describe('Q2 — Second Harvest copies every token and nothing else', () => {
     const real = card('Llanowar Elves', 'Creature — Elf Druid', '{T}: Add {G}.',
       { instanceId: 'real', power: '1', toughness: '1' });
     const muts = run([tok('t1'), tok('t2'), real]);
-    expect(muts).toHaveLength(2);
-    expect(muts.every(m => m.name === 'Elf Warrior')).toBe(true);
+    expect(muts).toHaveLength(1);
+    expect(muts[0].type).toBe('CREATE_TOKEN_BATCH');
+    expect(muts[0].tokens).toHaveLength(2);
+    expect(muts[0].tokens.every(m => m.name === 'Elf Warrior')).toBe(true);
   });
 
   it('emits nothing on a board with no tokens, which is what the card does', () => {

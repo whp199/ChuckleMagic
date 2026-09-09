@@ -1,3 +1,4 @@
+import {commanderIdentity} from './commandZone';
 // Holding up mana. 0.4.0 W5.
 //
 // W4 gave the AI a reason to keep its instants — it no longer fires them at
@@ -78,7 +79,7 @@ export const stillAffordsAfter = (state, side, payment, held, sources) => {
 
   return solveManaPayment(held.cost, payment.leftover, remaining, 0, {
     battlefield: state[fieldKey] || [],
-    commanderIdentity: state[cmdKey]?.commander?.colorIdentity,
+    commanderIdentity: commanderIdentity(state[cmdKey]),
     staticsMap: computeStatics(state)
   }).ok;
 };

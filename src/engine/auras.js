@@ -14,41 +14,45 @@
 // so an Aura on a third seat's field orphans into that seat's graveyard.
 
 import { ownerOf } from './ownership';
+import {deathDestination} from './deathDestination';
 import { isPlayerProtected } from './playerProtection';
 import { hasProtectionFromSource } from './targeting';
 import { computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { emitPermanentLeft, orderSimultaneousTriggers } from './events';
 import { endBestow } from './bestow';
-import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor, isEliminated } from './seats';
+import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor, isEliminated, liveSeats } from './seats';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
-export const isAura = (card) => type(card).includes('aura');
+export const isAura = (card) => /\baura\b/.test(type(card));
 
-/** What the aura enchants: 'player' | 'creature' | 'permanent' | 'land' |
- *  'artifact' | 'enchantment' | null (unknown aura — default creature). */
-export const enchantScope = (card) => {
+/** Read only supported enchant clauses. Graveyard Auras and richer printed
+ * restrictions need their own rules before they become battlefield choices. */
+export const enchantSpec = card => {
   if (!isAura(card)) return null;
-  const m = text(card).match(/enchant\s+(player|opponent|creature|permanent|land|artifact|enchantment)/);
-  if (!m) return 'creature';
-  return m[1] === 'opponent' ? 'player' : m[1];
+  const clauses=text(card).replace(/\([^)]*\)/g,'').split('\n').map(line=>line.trim().replace(/\.$/,''))
+    .filter(line=>/^enchant\b/.test(line));
+  if (clauses.length!==1) return null;
+  const clause=clauses[0];
+  const player=clause.match(/^enchant (player|opponent)$/);
+  if (player) return {zone:'players',audience:player[1]};
+  const permanent=clause.match(/^enchant (nonland permanent|(?:creature|permanent|land|artifact|enchantment)(?: or (?:creature|permanent|land|artifact|enchantment))?)(?: (you control|an opponent controls))?$/);
+  if (!permanent) return null;
+  return {zone:'battlefield',types:permanent[1].replace(/^nonland /,'').split(' or '),
+    nonland:permanent[1].startsWith('nonland '),
+    controller:permanent[2]==='you control'?'own':permanent[2]?'opponent':null};
 };
 
-/**
- * Wave-3 3E (§0.4 R17) — WHICH players a player-scoped Aura may enchant:
- * `'player'` for "Enchant player" (every seat, the caster included — CR: the
- * controller may choose itself), `'opponent'` for "Enchant opponent" (the
- * opponents only); null for an Aura that enchants a permanent. `enchantScope`
- * keeps folding both into `'player'` for every reader that only asks "a
- * player, or a permanent?".
- */
-export const enchantAudience = (card) => {
-  if (!isAura(card)) return null;
-  const m = text(card).match(/enchant\s+(player|opponent)\b/);
-  return m ? m[1] : null;
+/** Display category; unions use 'permanent', while canEnchant tests each type.
+ * Unknown clauses have no scope, rather than a guessed creature restriction. */
+export const enchantScope = card => {
+  const spec=enchantSpec(card);
+  return !spec?null:spec.zone==='players'?'player':spec.types.length>1?'permanent':spec.types[0];
 };
+export const enchantAudience = card => enchantSpec(card)?.audience||null;
+export const enchantControllerRestriction = card => enchantSpec(card)?.controller||null;
 
 /** "an artifact" / "a creature" — the scope word with its article, for a log line. */
 const anOf = (scope) => `${/^[aeiou]/.test(String(scope)) ? 'an' : 'a'} ${scope}`;
@@ -81,14 +85,34 @@ const enchantsNobody = (card, why) => {
   return out;
 };
 
-/** Legality of a host permanent for this aura's scope, read off the host's
- *  OWN type line (see `sweepOrphanedAuras` for why not a derived one). */
-export const canEnchant = (aura, host, statics = null) => {
+/** Attachment legality uses the host's current type and controller. Casting
+ *  also checks targetability and phasing; those do not break an attachment. */
+export const canEnchant = (aura, host, statics = null, {state=null,auraController=null,hostController=null} = {}) => {
+  if(!host||aura?.instanceId&&aura.instanceId===host.instanceId||/\bcreature\b/i.test(effectiveTypeLine(aura,statics)))return false;
   if (hasProtectionFromSource(host, aura, statics)) return false;
-  const scope = enchantScope(aura);
-  if (!scope || scope === 'player') return false;
-  if (scope === 'permanent') return true;
-  return String(effectiveTypeLine(host, statics)).toLowerCase().includes(scope);
+  const spec = enchantSpec(aura);
+  if (!spec || spec.zone !== 'battlefield') return false;
+  const restriction=spec.controller;
+  if(restriction){
+    const auraSide=auraController??(state&&findPermanent(state,aura?.instanceId)?.seat);
+    const hostSide=hostController??(state&&findPermanent(state,host.instanceId)?.seat);
+    // Ownership cannot establish who currently controls either permanent.
+    if(!auraSide||!hostSide)return false;
+    if(restriction==='own'&&auraSide!==hostSide)return false;
+    if(restriction==='opponent'&&(state?!opponentsOf(state,auraSide).includes(hostSide):auraSide===hostSide))return false;
+  }
+  const hostType=String(effectiveTypeLine(host,statics)).toLowerCase().split('—')[0];
+  if(spec.nonland&&/\bland\b/.test(hostType))return false;
+  return spec.types.some(t=>t==='permanent'||new RegExp(`\\b${t}\\b`).test(hostType));
+};
+
+/** Enchanting a player is not targeting: protection and the printed audience
+ * still apply, while shroud and hexproof do not. */
+export const canEnchantPlayer = (aura, player, state, auraController, statics=null) => {
+  const spec=enchantSpec(aura);
+  return spec?.zone==='players'&&!/\bcreature\b/i.test(effectiveTypeLine(aura,statics))&&
+    liveSeats(state).includes(player)&&!isPlayerProtected(state,player)&&
+    (spec.audience!=='opponent'||opponentsOf(state,auraController).includes(player));
 };
 
 /**
@@ -140,12 +164,15 @@ export const attachAuraOnResolve = (card, item, state) => {
     return { ...card, attachedToPlayer: enchanted, attachedToName: labelFor(enchanted) };
   }
   if (item.targetCardId) {
-    const host = findPermanent(state, item.targetCardId)?.card;
-    if (host && canEnchant(card, host, computeStatics(state))) {
-      return { ...card, attachedTo: host.instanceId, attachedToName: host.name };
+    const host = findPermanent(state, item.targetCardId);
+    if (host && !host.card.phasedOut && canEnchant(card, host.card, computeStatics(state),
+      {state,auraController:item.controller,hostController:host.seat})) {
+      const attached={...card,attachedTo:host.card.instanceId,attachedToName:host.card.name};
+      delete attached.attachedToPlayer;delete attached.attachRefused;
+      return attached;
     }
   }
-  return card; // no/vanished target: enters unattached (enactor or judge cleans up)
+  return enchantsNobody(card,'illegal host');
 };
 
 /**
@@ -159,17 +186,11 @@ export const attachAuraOnResolve = (card, item, state) => {
  * enchanted Sol Ring into a Creature — Elk that is no longer an artifact, and
  * the Relic Bind on it ("Enchant artifact") stayed attached: this sweep asked
  * only whether the host was still on a battlefield, never `canEnchant`. It
- * asks now, through the ONE predicate the cast-time pick, the AI's aim and
- * the validator already ask, so what was legal to attach stays attached until
- * the host's own type line changes. That line is the card's OWN (`typeLine`),
- * which is where a stamp — the Elk, a crewed Vehicle, an animated land — is
- * written and where the attach-time check reads; a line a static DERIVES
- * (`typeLineOverride`: a transform Aura's "is a colorless land") is not
- * consulted, so a transform Aura is not binned by its own effect and an Aura
- * on a host a static animates is judged exactly as it was when it attached.
- * `enchantScope` reads the type word only ("Enchant artifact an opponent
- * controls" is `artifact`): a controller clause is not re-checked here, as it
- * is not at attach time.
+ * asks now through the same predicate as cast-time targeting. Current types
+ * include changes derived from static effects, such as an animated land or
+ * a creature made into a land by Song of the Dryads.
+ * Controller restrictions are rechecked against the battlefields that hold
+ * the Aura and host now, independently of either card's owner.
  *
  * 0.7.0 P3 — "attached to nothing" is new here, and the omission was load-
  * bearing in the wrong direction. The filter required `c.attachedTo` to be SET,
@@ -183,12 +204,12 @@ export const attachAuraOnResolve = (card, item, state) => {
  * It also catches an aura that reaches the battlefield by a route with no
  * attachment step at all: reanimation, a scenario load, an enactor mutation.
  */
-export const sweepOrphanedAuras = (state) => {
+export const sweepOrphanedAuras = (state,ctx={}) => {
   const hosts = new Map(allOf(state, 'Battlefield').map(c => [c.instanceId, c]));
   const statics = computeStatics(state);
   // Why an Aura goes, or null while it is legally attached — the one question
   // the filter and the log line below both ask.
-  const orphanReason = (c) => {
+  const orphanReason = (c,auraController) => {
     if (c.phasedOut) return null;
     if (!isAura(c)) return null;
     // 0.8.4 S18 — a Curse whose player had protection from everything
@@ -213,7 +234,8 @@ export const sweepOrphanedAuras = (state) => {
     if (!host) return 'the permanent it enchanted left the battlefield';
     // CR 704.5m, the illegal-object arm (header): the host is on a
     // battlefield but is no longer what this Aura can enchant.
-    if (!canEnchant(c, host, statics)) return `"${host.name}" is no longer ${anOf(enchantScope(c))} it can enchant (CR 704.5m)`;
+    if (!canEnchant(c, host, statics,{state,auraController,hostController:findPermanent(state,host.instanceId)?.seat}))
+      return `"${host.name}" is no longer ${anOf(enchantScope(c))} it can enchant (CR 704.5m)`;
     return null;
   };
   let changed = false;
@@ -223,7 +245,7 @@ export const sweepOrphanedAuras = (state) => {
   for (const side of seatsOf(state)) {
     const key = zoneKey(side, 'Battlefield');
     updated[key] = (updated[key] || []).map(c => {
-      if (!c.bestowed || !orphanReason(c)) return c;
+      if (!c.bestowed || !orphanReason(c,side)) return c;
       changed = true;
       const creature = endBestow(c); hosts.set(c.instanceId, creature);
       updated.logHistory = [...(updated.logHistory || []), `[Bestow] "${c.name}" is no longer attached and becomes a creature.`];
@@ -235,7 +257,7 @@ export const sweepOrphanedAuras = (state) => {
     const fKey = zoneKey(side, 'Battlefield');
     const whys = new Map();
     const orphans = (updated[fKey] || []).filter(c => {
-      const why = orphanReason(c);
+      const why = orphanReason(c,side);
       if (why) whys.set(c, why);
       return !!why;
     });
@@ -251,13 +273,14 @@ export const sweepOrphanedAuras = (state) => {
       // previewable and reanimatable. Same rule the SBA death sweep and the
       // vanishing sweep apply to their tokens.
       orphans.forEach(o => {
-        casualties.push({ card: o, side });
+        const destination=deathDestination(state,o,side);
+        casualties.push({ card: o, side, destination });
         if (o.isToken) return;
         const clean = { ...o };
         delete clean.attachedTo;
         delete clean.attachedToName;
         delete clean.attachRefused;
-        const gKey = zoneKey(ownerOf(o, side), 'Graveyard');
+        const gKey = zoneKey(ownerOf(o, side), destination);
         updated[gKey] = [...(updated[gKey] || []), clean];
       });
       updated.logHistory = [
@@ -272,8 +295,8 @@ export const sweepOrphanedAuras = (state) => {
     }
   });
 
-  for (const { card, side } of casualties) {
-    updated = emitPermanentLeft(updated, card, side, { beforeBattlefieldState: state }).state;
+  for (const { card, side, destination } of casualties) {
+    updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state },{toGraveyard:destination==='Graveyard'}).state;
   }
   return changed ? orderSimultaneousTriggers(updated, state.stack) : state;
 };

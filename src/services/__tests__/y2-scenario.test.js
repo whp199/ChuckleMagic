@@ -1,3 +1,6 @@
+import {sharedExileKey} from '../../engine/sharedExileShape';
+import {castableFromExile} from '../../engine/abilities';
+import {turnOrdinal} from '../../engine/phases';
 // 0.4.2 Y2a — scenarios: author a board state instead of playing to it.
 //
 // The two properties that matter most here are the ones that came from real
@@ -11,6 +14,8 @@
 //     debugging session
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import precons from '../../engine/__tests__/fixtures/included-precons.json';
+import {archiveKey} from '../../engine/sacrificeArchiveShape';
 
 const store = new Map();
 globalThis.localStorage = {
@@ -25,6 +30,8 @@ globalThis.localStorage = {
 // Real Scryfall-shaped data, keyed by name. The loader must go through this
 // path rather than accepting text from the spec.
 const CARDS = {
+  'Share the Spoils': precons.cards.find(c=>c.name==='Share the Spoils'),
+  'Bag of Devouring': precons.cards.find(c=>c.name==='Bag of Devouring'),
   'Grizzly Bears': {
     name: 'Grizzly Bears', typeLine: 'Creature — Bear', manaCost: '{1}{G}',
     power: 2, toughness: 2, rulesText: '', cmc: 2
@@ -66,6 +73,45 @@ const { fetchCardDetails } = await import('../scryfall');
 beforeEach(() => { store.clear(); vi.clearAllMocks(); });
 
 describe('Y2a — the loader builds a real gameState', () => {
+  it.each([false,true])('preserves blocking requirements and only a live replacement chooser: expired=%s',async expired=>{
+    const {state}=await loadScenario({name:'frenzy',player:{battlefield:[{name:'Grizzly Bears',mustBlockThisTurn:2}]}});
+    state.blockChooser={controller:'ai',sourceName:"Berserker's Frenzy",untilTurn:turnOrdinal(state)-(expired?1:0)};
+    state.blockTaxes=[{controller:'ai',sourceName:'War Cadence',amount:3,untilTurn:turnOrdinal(state)-(expired?1:0)}];
+    const restored=(await loadScenario(toScenario(state))).state;
+    expect(restored.playerBattlefield[0].mustBlockThisTurn).toBe(2);
+    expect(restored.blockChooser?.controller).toBe(expired?undefined:'ai');
+    expect(restored.blockTaxes?.[0]?.amount).toBe(expired?undefined:3);
+  });
+  it.each(['live','used','expired'])('preserves a shared exile pool and its allowance: %s',async kind=>{
+    const {state}=await loadScenario({name:'shared-pool',player:{battlefield:['Share the Spoils'],exile:['Grizzly Bears']}});
+    const source=state.playerBattlefield[0];state.playerExile[0].castPermission={sharedSource:sharedExileKey(source),sourceName:source.name,exileId:'visit',anyColor:true,includeLands:true};
+    if(kind==='used')source.sharedExilePlayedTurn=turnOrdinal(state);
+    if(kind==='expired')state.playerBattlefield=[];
+    const named=toScenario(state);if(kind==='expired')named.player.battlefield=['Share the Spoils'];
+    const restored=(await loadScenario(named)).state;
+    expect(castableFromExile(restored.playerExile[0],restored,'player')).toBe(kind==='live');
+    if(kind==='used')expect(castableFromExile(restored.playerExile[0],{...restored,turnNumber:restored.turnNumber+1},'player')).toBe(true);
+  });
+
+  it.each([false,true])('preserves a Bag archive without reconnecting an expired link: expired=%s',async expired=>{
+    const {state}=await loadScenario({name:'bag-link',player:{battlefield:['Bag of Devouring'],exile:['Grizzly Bears']}});
+    const source=state.playerBattlefield[0];state.playerExile[0].sacrificeArchive={key:archiveKey(source),sourceName:source.name,exileId:'first-exile'};
+    if(expired)state.playerBattlefield=[];
+    const named=toScenario(state);if(expired)named.player.battlefield=['Bag of Devouring'];
+    const restored=(await loadScenario(named)).state;
+    expect(restored.playerExile[0].sacrificeArchive.sourceName).toBe('Bag of Devouring');
+    expect(restored.playerExile[0].sacrificeArchive.key===archiveKey(restored.playerBattlefield[0])).toBe(!expired);
+  });
+  it('preserves Lorcan’s granted Warlock type through a named scenario round trip', async () => {
+    const {state}=await loadScenario({name:'collected-warlock',player:{battlefield:[{name:'Grizzly Bears',permanentAddedTypes:['Warlock']}]}});
+    const restored=await loadScenario(toScenario(state));
+    expect(restored.state.playerBattlefield[0].permanentAddedTypes).toEqual(['Warlock']);
+  });
+  it('preserves a creature’s Suspend haste through a named scenario round trip', async () => {
+    const {state}=await loadScenario({name:'suspend-haste',player:{battlefield:[{name:'Grizzly Bears',suspendHaste:{controller:'player'},summoningSickness:true}]}});
+    const restored=await loadScenario(toScenario(state));
+    expect(restored.state.playerBattlefield[0]).toMatchObject({suspendHaste:{controller:'player'},summoningSickness:true});
+  });
   it('places cards by name into the right zones', async () => {
     const { state } = await loadScenario({
       name: 't',

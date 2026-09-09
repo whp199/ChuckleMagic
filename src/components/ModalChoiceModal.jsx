@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Layers, Check } from 'lucide-react';
 
 /**
@@ -15,10 +15,17 @@ import { Layers, Check } from 'lucide-react';
  */
 export default function ModalChoiceModal({
   isOpen, sourceCardName = '', modes = [], min = 1, max = 1, onComplete,
-  searchable = false, choiceLabel = 'mode'
+  searchable = false, choiceLabel = 'mode', onCancel = null, confirmLabel = 'Resolve', choiceNote = null
 }) {
   const [selected, setSelected] = useState([]);
   const [query, setQuery] = useState('');
+  const dialog = useRef(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement;
+    dialog.current?.querySelector('input,button')?.focus();
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, [isOpen]);
   if (!isOpen) return null;
 
   const hi = Math.min(max, modes.length);
@@ -41,7 +48,15 @@ export default function ModalChoiceModal({
       display: 'flex', alignItems: 'center', justifyContent: 'center',
       zIndex: 2450, color: '#f8fafc', fontFamily: 'Outfit, Inter, sans-serif'
     }}>
-      <div style={{
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={sourceCardName} onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === 'Escape' && onCancel) { event.preventDefault(); onCancel(); }
+        if (event.key !== 'Tab') return;
+        const controls = [...dialog.current.querySelectorAll('input,button:not(:disabled)')];
+        const first = controls[0], last = controls.at(-1);
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }} style={{
         width: 'min(620px, 94vw)', maxHeight: '82vh', overflowY: 'auto',
         background: 'rgba(15, 12, 24, 0.97)', border: '1px solid rgba(167, 139, 250, 0.32)',
         borderRadius: '14px', padding: '22px 24px', boxShadow: '0 24px 60px rgba(0,0,0,0.6)'
@@ -62,9 +77,10 @@ export default function ModalChoiceModal({
           </h2>
         </div>
         <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '0 0 16px 0' }}>
-          Choose <strong style={{ color: '#c084fc' }}>{lo === hi ? lo : `${lo}–${hi}`}</strong>
+          Choose{' '}<strong style={{ color: '#c084fc' }}>{lo === hi ? lo : `${lo}–${hi}`}</strong>
           {` ${choiceLabel}${hi === 1 ? '' : 's'}`}
         </p>
+        {choiceNote && <p style={{ color: '#c4b5fd', fontSize: '.85rem', lineHeight: 1.5, whiteSpace:'pre-line' }}>{choiceNote}</p>}
 
         {searchable && <input
           type="search" aria-label={`Search ${choiceLabel}s`} placeholder={`Search ${choiceLabel}s`}
@@ -80,6 +96,7 @@ export default function ModalChoiceModal({
             return (
               <button
                 key={i}
+                aria-pressed={on}
                 onClick={() => toggle(i)}
                 style={{
                   textAlign: 'left', padding: '12px 14px', borderRadius: '10px',
@@ -117,8 +134,10 @@ export default function ModalChoiceModal({
             cursor: ready ? 'pointer' : 'not-allowed'
           }}
         >
-          Resolve ({selected.length} / {lo === hi ? lo : hi})
+          {confirmLabel} ({selected.length} / {lo === hi ? lo : hi})
         </button>
+        {onCancel && <button type="button" onClick={onCancel} className="btn-secondary"
+          style={{ marginTop: 10, width: '100%', padding: 10 }}>Cancel cast</button>}
       </div>
     </div>
   );

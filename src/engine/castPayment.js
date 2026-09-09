@@ -1,0 +1,38 @@
+// Casting costs finish before the cast event is observed. Triggers produced
+// while paying wait until casting finishes, then sit above the new spell.
+import { applyMutations, applyTapPlanSacrifices } from './mutations';
+import { pushSpellToStack, orderSimultaneousTriggers } from './events';
+import { orderNewControllerTriggers } from './triggerOrder';
+import { additionalCostSpellTargetSpec } from './abilities';
+import { findPermanent } from './seats';
+
+export const pushPaidSpellToStack = (state, stackItem, {
+  costMutations = [], manaTapPlan = [], lifePaid = 0, ...ctx
+} = {}) => {
+  if (additionalCostSpellTargetSpec(stackItem.card)) stackItem = { ...stackItem,
+    spellTargetEnteredAt: findPermanent(state, stackItem.targetCardId)?.card.enteredAt ?? null };
+  if (!costMutations.length && !manaTapPlan.length && !lifePaid && !state.pendingTappedTriggers?.length && !state.pendingSharedExilePlays?.length) return pushSpellToStack(state, stackItem, ctx);
+  const previousStack = state.stack || [];
+  const previousIds = new Set(previousStack.map(item => item.instanceId));
+  const deferred = { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true };
+  let next = { ...state, stack: [...previousStack, stackItem] };
+  next = applyTapPlanSacrifices(next, manaTapPlan, stackItem.controller, { ...deferred, lifePaid });
+  next = applyMutations(next, costMutations, stackItem.controller, deferred);
+  // pushSpellToStack owns counting the cast and free casts during resolution.
+  // Its event observes the paid battlefield and hand, never a sacrificed or
+  // discarded card that has already left as a cost.
+  next = { ...next, stack: next.stack.filter(item => item.instanceId !== stackItem.instanceId) };
+  const result = pushSpellToStack(next, stackItem, deferred);
+  const spell = result.state.stack.find(item => item.instanceId === stackItem.instanceId);
+  next = { ...result.state, stack: [
+    ...result.state.stack.filter(item => previousIds.has(item.instanceId)),
+    ...(spell ? [spell] : []),
+    ...result.state.stack.filter(item => !previousIds.has(item.instanceId) && item.instanceId !== stackItem.instanceId)
+  ] };
+  // A player may legally pay all remaining life. State actions happen only
+  // after the cast is complete and remove that player's spell on elimination.
+  next = applyMutations(next, [], stackItem.controller, { ...ctx, resolvingCard: null, deferTriggerAnnouncement: true, forceStackTriggers: true });
+  const baseline = [...previousStack, stackItem];
+  next = orderNewControllerTriggers(orderSimultaneousTriggers(next, baseline), baseline);
+  return { ...result, state: next };
+};

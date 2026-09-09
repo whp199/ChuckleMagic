@@ -11,5 +11,6 @@ export const answerResolutionChoice = (state,answer,ctx={}) => {
     answer.every(id=>req.cards.some(c=>c.instanceId===id))
     : Number.isInteger(answer) && answer>=0 && answer<req.labels.length;
   if (!valid) return state;
-  return resumeRequest(state,req,answer,ctx).state;
+  const resumed=resumeRequest(state,req,answer,ctx);
+  return resumed.request?{...resumed.state,pendingResolutionChoice:resumed.request}:resumed.state;
 };

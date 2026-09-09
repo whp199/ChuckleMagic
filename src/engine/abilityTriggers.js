@@ -153,6 +153,7 @@ export const triggerEventOf = (condition) => {
  */
 export const triggerEventsOf = (condition) => {
   const text = String(condition || '');
+  if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
   if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(text)) return ['attack', 'becameTarget'];
   if (/\benters(?: the battlefield)? or (?:dies|is put into a graveyard from the battlefield)\b/i.test(text)) return ['etb', 'dies'];
   // 0.6.0 E11a — Kroxa and Kunoros: "enters or attacks" is one trigger on
@@ -352,6 +353,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // listener is attached to. An unattached listener has no host and matches
   // nothing.
   if (scope === 'host') {
+    if (eventType === 'dies' && /\bcreature\b/i.test(ability.trigger || '') && (subject?.phasedOut ||
+      !/\bcreature\b/i.test(subject?.lastKnownTypeLine ?? effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state))))) return false;
     return !!subject && !!card.attachedTo && subject.instanceId === card.attachedTo;
   }
   // 0.7.19 — its PLAYER sibling. The event's actor is the enchanted player or
@@ -535,6 +538,7 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       e.kind === 'gyExileGate' || e.kind === 'whenYouDo' || e.kind === 'gyToTop' ||
       e.kind === 'gyToHandLesser' ||
       e.kind === 'exileTopTargetX' || e.kind === 'exileTopDamageX' ||
+      e.kind === 'exileTopSubjectPower' || e.kind === 'castExiledUnboundedAnyType' ||
       e.kind === 'castExiledFreeX' ||
       // 0.8.4 S16 — copying a spell (Reflections of Littjara's "copy that
       // spell"): the spell is read off the cast event's stack id and "you may

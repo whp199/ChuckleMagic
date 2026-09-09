@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import SetupWizard from './components/SetupWizard';
 import HomeScreen from './components/HomeScreen';
 import { loadPersonaLibrary } from './services/personas';
@@ -7,6 +7,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { getAiConfig } from './services/aiConfig';
 import { loadMatch, clearMatch } from './services/matchPersistence';
 import { loadScenario } from './services/scenario';
+import { canRestorePendingRequests } from './services/captureEligibility';
 import { ToastHost } from './components/Toast';
 
 export default function App() {
@@ -29,6 +30,7 @@ export default function App() {
   const [resumedGameState, setResumedGameState] = useState(null);
   const [inGame, setInGame] = useState(false);
   const [sandboxMode, setSandboxMode] = useState(localStorage.getItem('sandbox_mode') === 'true');
+  const bootLoadRequestRef = useRef(0);
 
   const apiKey = aiConfig?.apiKey || '';
 
@@ -48,13 +50,24 @@ export default function App() {
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     window.__chuckleBoot = async (spec) => {
+      const loadRequest = ++bootLoadRequestRef.current;
       // If a game is ALREADY running, delegate to the in-game loader. It
       // clears every open prompt; this path does not, and a stale `targeting`
       // left over from a previous cast silently wedges the priority loop —
       // the trace just repeats "flag" forever and the board looks frozen.
       if (window.__chuckle?.do?.load) return window.__chuckle.do.load(spec);
 
-      const { state, warnings } = await loadScenario(spec);
+      let result;
+      try { result = await loadScenario(spec); }
+      catch (error) {
+        if (bootLoadRequestRef.current !== loadRequest) return { ok: false, superseded: true };
+        throw error;
+      }
+      if (bootLoadRequestRef.current !== loadRequest) return { ok: false, superseded: true };
+      const { state, warnings, exactCapture } = result;
+      if (exactCapture && !canRestorePendingRequests(state)) {
+        throw new Error('This capture contains an unfinished choice that cannot be restored yet.');
+      }
       setResumedGameState(state);
       setInGame(true);
       // Resolve only once Tabletop has mounted and published its state mirror,

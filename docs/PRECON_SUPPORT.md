@@ -12,6 +12,427 @@ contains 353 unique cards and does not depend on a private deck or live API.
 
 ## Verified additions
 
+The additions below ship in **0.12.0 — Commander Choices and Convoke**. See
+[the release milestone](milestones/commander-choices-convoke-0120.md). The full suite passes **8,401 tests plus one expected failure
+across 443 files**, adding 1,699 tests. Lint passes with no errors and two standing
+warnings; the production build and all three coverage snapshot gates pass.
+All 265 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 483. Earlier checkpoints also verified four combat-damage distribution regressions, twelve Bag, eleven Lorcan and nine Haunted One cases. Earlier checkpoints verified 61 checks for Background commanders, Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 88 seconds with zero stalls and zero validator
+refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
+The chat audit covers 11 turns with 170 logged lines and observes both reply caps.
+All ten Suspend browser regressions pass against the current shared graveyard
+and casting paths. The nine Psionic Ritual browser cases passed at the preceding checkpoint.
+Historical release counts later in this document remain the 0.11.4 evidence.
+
+Printed Convoke now has a shared cost-payment path for humans and every AI
+seat. The picker combines creatures, floating mana and mana sources, shows
+creature colors, and suggests a legal payment. Summoning sickness does not
+prevent convoking; a creature cannot also tap for its mana ability. Commander
+tax, X, reductions, additional costs, hybrid and Phyrexian choices use the
+normal payment accounting. Exile's mana-spending permissions do not change
+which colors a creature can convoke.
+
+Hour of Reckoning destroys nontoken creatures across all seats while preserving
+actual tokens. Chord of Calling retains its chosen X in both AI searches and
+the human picker; the previous tutor reader silently discarded that bound.
+Sixty-four new tests and fifteen human browser scenarios cover payment,
+cancellation, countering, commander casting, X-bounded searches, captures and
+Resume. Convoke is a cost property, so it is excluded from effect-row counts.
+That removes old keyword rows from Hour, Chord, Clever Concealment and City on
+Fire; Clever Concealment's phase-out effect remains unsupported. These are
+classification changes, not lost effects. The implementation follows
+[convoke and casting rules 702.51 and 601.2](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+Only printed convoke is implemented. Kasla's command-zone payments are verified;
+this does not certify its entire printed text. Granted convoke and the existing
+snow/monocolored-hybrid cost limitations still need broader engine work.
+
+Berserker's Frenzy now enforces its casting window, rolls two d20 while
+ignoring the lower result, and implements both outcomes. Low rolls let the
+caster choose any number of creatures that must block if able. High rolls
+let that player choose each defender's blockers and assignments for the turn.
+The chooser respects flying, menace, other blocking restrictions, mandatory
+blocks and the defenders' APNAP declaration order. Human drafts show their
+assignments and explain rejected confirmations; exact captures and ordinary
+Resume preserve every pending choice.
+
+War Cadence supplies the shared blocking-cost path. Its chosen X is paid on
+activation, each resolved tax lasts for the turn, and multiple taxes add.
+The defending player pays for proposed blocks, including when Frenzy gives
+the proposal to another player. Declining or being unable to pay returns a
+fresh proposal. Blocking requirements do not force payment. Mana taps,
+pre-floated mana, Treasure sacrifices, damage riders and a blocker tapping
+for its own mana ability use the shared payment accounting. Eighty-nine new
+tests and twenty human browser scenarios cover these paths. Only Frenzy
+changes in the 2,216-row coverage comparison; Draconic Rage now has 155/155
+classified effect rows, with its timing restriction excluded from that count.
+This follows the [official Frenzy notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09),
+[War Cadence's Oracle text](https://scryfall.com/card/c13/128/war-cadence), and
+[blocking rules 509.1 and departed choices 800.4h](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+Other forms of blocking costs, such as per-creature Aura costs or life payments,
+remain outside this reader. Full printed-behavior review remains necessary.
+
+Share the Spoils now exiles each player's top card into a linked pool and
+allows the active player one land or spell from that pool per turn. Normal
+casting and land-play rules apply, with any color of mana allowed for colored
+costs. Playing a card creates a separate counterable refill trigger; its
+allowance remains spent even if the spell or refill is countered. Source
+removal, new battlefield visits, control changes and opponent elimination
+preserve the correct pool identity. Shared plays order their triggers with
+Prosper and landfall after the action finishes. Thirty-six new tests and
+thirteen human browser scenarios cover all four seats, costs, separate pools,
+trigger ordering, exact capture, named scenarios and ordinary Resume match.
+Only Share the Spoils changes in the 2,216-row coverage comparison. Planar
+Portal now has 140/140 classified effect rows; printed-behavior review remains
+necessary. The implementation follows the
+[official Share the Spoils notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09).
+
+Bag of Devouring now observes actual sacrifices separately from destruction,
+tracks each exiled card to the Bag that exiled it, and rolls a d10 for its
+optional return. Both activated abilities pay their mana, tap and sacrifice
+costs before priority. The human chooses returned cards and their owners get
+them back. Exact captures and Resume match preserve the already-rolled result;
+named scenarios preserve live links and keep expired ones disconnected.
+Simultaneous sacrifice costs use one departure event, and activation now offers
+human ordering for sacrifice and death triggers together. Fifty-eight new tests
+and twelve human browser scenarios cover these paths, counterspells, ownership,
+all die results and interactions with Lorcan. Only Bag changes in the 2,216-row
+classification comparison. The implementation follows the
+[Bag release notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09)
+and [Teysa's sacrifice-trigger ruling](https://magic.wizards.com/en/news/feature/commander-masters-release-notes).
+The exile-replacement edge currently follows the published graveyard requirement;
+a reported later clarification about following a sacrificed card into another
+public zone could not be verified and remains on the rules-review list.
+
+Lorcan now observes opposing creature cards entering graveyards from any
+zone, offers its optional life payment, and returns the same graveyard object
+under the payer's control with the Warlock type. Native and collected Warlocks
+are exiled instead of dying while their controller has Lorcan, including a
+simultaneous board wipe. Ability loss, phasing, ownership, control changes,
+trigger doublers and fresh entry choices use the shared engine. Card-menu
+battlefield moves now use the same departure rules as spells. Combat deaths
+also notify suspended Nihilith. Fifty-six new tests and eleven human browser
+scenarios cover these paths, exact captures and ordinary Resume match. Only
+Lorcan changes in the 2,216-row classification comparison. The implementation
+follows the [official Lorcan notes](https://magic.wizards.com/en/news/feature/adventures-forgotten-realms-release-notes-2021-07-09)
+and [Teysa's from-anywhere trigger ruling](https://media.wizards.com/2023/downloads/MOM_Release_Notes/EN_MTGMOM_ReleaseNotes_20230412.pdf).
+
+Suspend now pays a hand-only special action, exiles the card with its printed
+time counters, and creates separate counterable upkeep and final-counter
+triggers. The final trigger offers free casting with normal targets and costs;
+creatures gain haste until their controller loses control. Nihilith observes
+each card entering an opponent’s graveyard and offers an optional counter
+removal. Phthisis destroys its target and uses its current or last-known power
+plus toughness for the controller’s life loss, including failed destruction.
+Sixty-six new tests and ten human browser scenarios cover four seats, timing,
+restricted mana, counterspells, target identity, control changes, capture and
+Resume match. Named scenarios preserve Suspend haste. Only Nihilith and
+Phthisis change in the 2,216-row coverage comparison; Suspend costs are
+properties excluded from effect-row totals. Fixed numeric mana costs are
+supported; variable and nonmana Suspend costs remain outside this reader.
+The implementation follows [Suspend, rule 702.62](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+
+- Psionic Ritual now pays its optional Horror taps as part of casting and puts
+  replicate on the stack as a separate trigger. Each copy can keep or change its
+  graveyard target. Resolution checks the target’s graveyard identity, exiles
+  that card, and offers its spell copy for free casting with normal targets and
+  additional costs. Countered or illegal-target Rituals go to the graveyard;
+  successfully resolved Rituals exile themselves. Unused card copies disappear.
+  Human controls, Practice, model prompts, exact captures and ordinary Resume
+  match share the implementation. Forty-nine new tests and nine human browser
+  scenarios cover payment, independent targets, responses, cancellation and
+  saved choices. Only Psionic Ritual changes in the 2,216-row coverage comparison.
+  The rules follow [replicate and card copies, 702.56 and 707.12](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+
+- Mana abilities with self-damage now resolve immediately, including Talisman
+colored mana, pain lands, and borrowed versions. The mana and damage use the
+same activation transaction, so there is no response window between them.
+Damage prevention, lifelink, source sacrifice, mana multipliers, and tap costs
+remain enforced. Twenty-seven new tests and six human browser scenarios cover
+all four seats, both color choices, normal and borrowed taps, exact capture,
+and ordinary Resume match. Coverage totals are unchanged; affected mana-source
+rows move to the mana classification.
+
+- Grell Philosopher now announces an opposing artifact target for its entry and
+  upkeep trigger, then grants that artifact’s current activated abilities to the
+  Horrors present when it resolves. Each recipient uses its own tap, sacrifice,
+  counter and loyalty costs. The grant survives the donor leaving, follows
+  ability-loss timestamps, and ends at cleanup or a zone change. Blue mana can
+  pay colored symbols only for the granted abilities and only for the player
+  who resolved the grant; production and surplus keep their actual colors.
+  Human controls and AI use the same ability list and payment rules. The chooser
+  shows the donor and duration. Exact captures and ordinary Resume match preserve
+  both the announced target and paid activations. Sixty-four new tests and nine human browser scenarios
+  cover those paths, including all five Staff of Domination abilities, Pyrite
+  Spellbomb, Universal Solvent, Sol Ring and summoning sickness. Only Grell changes
+  in the 2,216-row coverage comparison. The implementation follows the
+  [official Grell rulings](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
+
+- Choose a Background now works in two-seat and four-seat deck setup. A legal
+  selected Background starts beside its commander, with both removed from the
+  library. Each keeps its own cast count, command-zone presence and damage total;
+  color-identity mana uses their combined colors. Human controls, Practice,
+  model prompts, elimination, exact captures and ordinary Resume match read both
+  entries. The original single-commander save format remains compatible.
+  Unanswered commander recovery choices now survive capture and autosave by
+  rebuilding the dialog from the saved graveyard or exile. Declining the return
+  cannot be reversed later in normal play; manual recovery remains a Sandbox tool.
+  Thirty-seven new regressions and eight human browser scenarios cover these
+  paths, including Haunted One's granted ability after command-zone casting.
+  The setup and command-zone layouts were inspected visually. The 2,216-row
+  comparison changes only Zellix and Jaheira: their Background permissions are
+  now deck-construction properties, excluded from effect-row totals. Card-level
+  coverage is unchanged. Other partner variants remain on the arbitrary-deck roadmap.
+  The implementation follows [rules 702.124b–k, 903.3 and 903.8–9](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+
+- Haunted One now grants its commander tap ability through attacks, activations,
+  manual mana, automatic mana payment, crew, other tap costs and regeneration.
+  The trigger waits until costs and state-based actions finish, offers a response
+  window, and joins simultaneous triggers in APNAP order. Its resolution uses the
+  commander's current creature types or its last known types after departure.
+  Other creatures must still share a type when the ability resolves. Control
+  changes, ability loss, phasing, copies, repeated grants and new object identities
+  are covered. The bonus and undying expire at end of turn. Spending already
+  floated mana does not tap its source again or change the amount when its power
+  changes. Fifty-two new regressions and nine human browser scenarios cover
+  these paths, including exact captures and ordinary Resume match. The trigger
+  order picker shows full names and readable ability text. Only Haunted One
+  changes in the 2,216-row comparison; the other card records are unchanged.
+
+- Undying now creates a counterable death trigger from the departing creature's
+  abilities and counters. It returns only the same graveyard object under its
+  owner's control, with the +1/+1 counter included in entry replacements. Tokens,
+  exile responses, ability loss, repeated grants and simultaneous deaths use the
+  shared engine. A commander can stay in the graveyard or move to the command
+  zone before the trigger resolves. Returned permanents make fresh entry choices;
+  exact captures and ordinary Resume match preserve the verified naming choice.
+  Thirty-three new regressions and seven human browser scenarios cover these
+  paths, including Undying Evil, Young Wolf, Doubling Season and Phyrexian Revoker.
+  All 2,216 compared per-card coverage records remained unchanged at the undying checkpoint.
+
+- Aboleth Spawn now observes each opposing entering creature's own triggered
+  abilities and stacks its optional copy trigger above them in the second APNAP
+  pass. Copies retain the original mode and damage allocation, use their new
+  controller, and can choose new legal targets or keep unchanged illegal ones.
+  The original ability's last targets survive countering; an entry trigger
+  removed for lack of legal targets still supplies its required target slots to
+  the copy. Simultaneous entry collects the full group before human ordering.
+  Fifty-five new regressions cover seats, observers, doublers, ability loss,
+  control changes, target identities, modes, divided damage and exact captures.
+  Nine human browser scenarios verify flash responses, accept/decline, retargeting,
+  no original target, optional returns, capture and ordinary Resume match. The
+  copy dialog displays the original ability and its selected mode. Only Aboleth
+  changes in the 2,216-row comparison; the other card records are unchanged.
+  The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
+
+- Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
+  cannot create the Dragons departure trigger, and inactive named modes or
+  chapters cannot fall through to a broad text matcher. Mandatory fixed-amount
+  "any target" damage triggers announce their target before priority and follow
+  that object's battlefield incarnation. They cannot repick when the target
+  leaves, gains protection or becomes phased out. Their source may leave without
+  canceling an already triggered ability. Twenty-four new regressions and six
+  human browser scenarios cover mode selection, departures, responses, source
+  removal, exact capture and ordinary Resume match. All 2,216 compared card rows
+  remain unchanged for that checkpoint.
+
+- Spellskite now announces its target spell or ability before priority, then
+  changes one legal target to its original battlefield object on resolution.
+  The original controller's targeting rules apply, including protection,
+  hexproof, Aura restrictions and ward. Other targets, modes, X and damage
+  allocations remain unchanged. Multiple legal occurrences give the human an
+  explicit choice with assigned damage shown; captures and ordinary Resume
+  match preserve that choice and its paid cost. Unreadable target structures
+  still use manual resolution. Practice responds to supported harmful effects
+  aimed at another permanent it controls and avoids redundant activations.
+  Fifty-three new regressions and seven human browser scenarios verify these
+  paths. The shared copy-target patch also preserves divided damage and target
+  incarnation stamps.
+
+- Activated Phyrexian costs now use the controller's available life and life
+  lock in AI execution, Practice planning and priority checks. Life reserved for
+  a separate activated cost cannot also pay a Phyrexian symbol. Automatic
+  payments avoid spending the last life; an explicit human choice may still do
+  so, and priority preserves that legal option. A life lock prevents paying life
+  while allowing the colored-mana alternative. Ability labels use the shared
+  mana formatter and retain hybrid and Phyrexian symbols.
+  Thirty-five new regressions cover these shared payment paths. Nine human
+  browser scenarios verify Souleater and Moltensteel activations, Lashwrithe's
+  mixed payment, target-before-payment order, cancellation, low life, life locks
+  and a separate fixed life cost. The payment chooser was inspected visually.
+  These checks verify costs; they do not claim complete card behavior or teach
+  Practice to spend life on an otherwise unhelpful self-pump.
+- Sun Titan and Celestine now announce their required graveyard target before
+  players receive priority. Returning a card with Sun Titan remains optional;
+  the human makes that decision only when its trigger resolves. Celestine's
+  return is mandatory and checks life gained this turn when choosing a target
+  and again on resolution. A trigger without an eligible target leaves the
+  stack. A targeted card that leaves the graveyard and returns is a new object,
+  so the old trigger cannot return it or choose another card. Copied triggers
+  preserve the original target's identity, while choosing a new target records
+  that card's identity. Removing the source does not remove its trigger.
+  Exact captures and ordinary autosave preserve both target announcement and the
+  verified optional return. The sequence follows [rules 603.3d, 603.5 and 608.2b](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+  Thirty new regressions cover the shared behavior, response legality, copies,
+  seat views and restored choices. Eight human browser scenarios verify the
+  controls and production Resume match; the return dialog was visually inspected.
+- Token creation now prepares every copy, name, type, color, mode, attachment
+  and attacking-defender choice before any token in the event enters. Second
+  Harvest preserves simultaneous entry for different token definitions. Esix
+  makes one replacement choice for the creation event; token multipliers apply
+  once, and their counts survive an interrupted choice. Each copied Clone or
+  Copy Enchantment can choose its own form. Co-arriving objects cannot be copy
+  or attachment candidates. Once the choices finish, all tokens enter before
+  token-creation and individual entry triggers are delivered.
+  Exact captures and ordinary Resume match preserve these verified token choices,
+  including Esix and multiple Roaming Throne type choices. Restoring clears an
+  unconfirmed selection while preserving confirmed answers. Twenty-nine new
+  engine and continuation tests and ten human browser cases verify the flow;
+  the type picker was visually inspected at desktop size.
+- Noncast Aura entry now asks for a legal attachment before moving the source
+  card. Reanimation, blink, library entry, simultaneous returns and Aura tokens
+  share the same legality checks. Failed entry preserves the source zone;
+  a failed resolving spell goes to its owner's graveyard and a token is not
+  created. Supplied illegal hosts are refused. Shroud and hexproof do not
+  prevent these non-targeted choices, while protection, current types, control
+  restrictions and phasing still apply. Confirming rechecks object identity.
+  Batch choices finish before any arrival, excluding co-arriving hosts and copy
+  candidates. Copy Enchantment preserves its original source through the copy
+  and attachment choices, including failed entry.
+  Exact captures and autosave admit verified Aura MOVE_CARD and library
+  continuations, alongside the verified token choices above. Other unverified
+  batch and reveal requests remain excluded.
+  The implementation follows [rules 303.4f/g/i](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt)
+  and [Copy Enchantment's rulings](https://scryfall.com/card/rvr/39/copy-enchantment).
+  Richer enchant predicates and graveyard attachments remain separate gaps. New reveal grammars must
+  explicitly route every card that was not put onto the battlefield according
+  to the printed effect, rather than assume every selected card entered.
+  The slice adds 144 regressions and 14 human browser scenarios covering all
+  six included Auras, Copy Enchantment, library entry and failures, missing
+  hosts, exact restores and ordinary Resume match. The picker was inspected
+  visually at desktop size.
+- Versioned exact game captures now preserve the full engine state: every library
+  card, object identity, stack item, death snapshot, mode, paid cost, attachment,
+  linked exile permission and supported pending continuation. Loading an exact
+  capture does not hydrate cards, remint IDs, deliver events or run state actions.
+  The older name-authored scenario format remains available. The capture boundary
+  rejects unsafe/non-JSON data and unknown versions, while omitting the one known
+  reconstructible removal-target callback that live card matching caches.
+  The dev Scenario panel uses exact captures and reports unfinished local choices.
+  Production autosave can now preserve verified engine-owned requests: single-card
+  Revoker naming, Dusk Mangler opponent sequences, trigger ordering, announced
+  zone targets and resolved mana allocation. Other unfinished request shapes keep
+  the earlier safe save until they finish. Loading clears local choices and undo
+  state, and generation checks prevent old timers, AI replies or delayed loads
+  from changing the restored board. Same-ID dialogs start without stale selections.
+  The slice adds 126 capture, continuation and resolution regressions. Seventeen
+  human browser scenarios verify exact restores, ordinary Resume match, stale
+  replies, concurrent loads, local selections, Judge reset and fresh Undo history.
+- Dead Man's Chest now restricts its host by current controller and creates a
+  separate counterable death trigger. It records the creature's effective power
+  before departure and exiles from that creature's owner's library, including
+  borrowed creatures, tokens, simultaneous deaths, legend choices and vanishing.
+  The paid, nonland casting permission survives the Aura leaving play and later
+  turns. Any mana can pay colored or explicit colorless requirements; ordinary
+  spell timing and additional costs remain in force, and casting consumes the
+  permission. Human and Practice paths use the same legality and payment rules.
+  The implementation follows the [official card rulings](https://scryfall.com/card/afc/97/dead-mans-chest).
+  Shared Aura checks now revalidate current control at casting, resolution,
+  attachment cleanup and copy retargeting. Illegal supplied token hosts prevent
+  entry. The shared noncast attachment chooser is described above.
+  The permission payment fix preserves each Phyrexian symbol's mana-or-life
+  alternative instead of charging both. Human spell and ability payments offer
+  per-symbol choices, show the exact life payment and support Escape cancellation.
+  Automatic payments avoid lethal life payments; deliberate legal choices may
+  spend the last life. Colored squad and multikicker costs also honor permissions.
+  This slice adds 56 death/permission tests, 54 Aura legality tests, 26 Practice
+  checks and 34 shared mana tests. Seventeen human browser scenarios pass,
+  including explicit colorless costs, mixed Phyrexian choices, additional costs,
+  foreign ownership, saved permissions and gaining control of an enchanted host.
+  The exile permission labels and payment dialog were visually inspected.
+  Exact captures now preserve the pending stack and its trigger snapshots.
+- Collective Effort now announces unique modes and their targets before paying
+  one additional creature tap for each mode beyond the first. The cost accepts
+  summoning-sick creatures, reserves them against mana activation, and rejects
+  stale, duplicate, tapped, phased-out, or opposing selections before payment.
+  Free casts still pay Escalate; spell copies retain modes without paying again.
+  Practice chooses useful affordable mode combinations and jointly plans creature
+  taps with mana. Paid-AI prompts describe those costs and player targets.
+  The final mode puts counters on the targeted player's current creatures after
+  the earlier destruction modes. Counter replacements read current creature types.
+  State actions wait until the whole spell finishes, and death triggers stack so
+  their later tokens cannot receive premature counters. Tests cover changed targets,
+  partial fizzles, protection, copies, JSON, all seats, and disappearing type effects.
+  General exile-until-source-leaves behavior remains an engine prerequisite; its
+  specific interaction with this spell is not claimed as implemented.
+  The implementation follows the [official Escalate rules and rulings](https://magic.wizards.com/en/news/feature/eldritch-moon-release-notes-2016-07-08).
+  Fifty mode/resolution tests, 42 casting/payment tests, and 18 Practice/prompt
+  tests cover this slice. Fourteen human browser scenarios cover every mode subset,
+  player targets, free casting, mana conflicts and cancellation. Mode and cost
+  pickers now support keyboard selection, focus containment and Escape cancellation;
+  cast-time mode selection says Continue and offers Cancel cast.
+- Phyrexian Revoker now asks for a verified nonland card name before it enters.
+  The human picker accepts cards outside the game, rejects land names, and uses
+  printed face metadata for split and double-faced card names. Choices survive
+  completed-board scenario reloads; copies choose afresh and re-entry clears the
+  old name. The shared prohibition applies to every seat and all zones, including
+  mana abilities, Equip, cycling and graveyard abilities. It does not stop casting,
+  triggered/static abilities, abilities already on the stack, or ordinary tapping
+  that produces no mana. Phasing, ability loss and departure release the lock.
+  Mana floated before the prohibition remains spendable with its exact colors,
+  amount and printed restrictions. Spending it neither reactivates nor retaps its
+  source; human and AI payments share that behavior. Eleven human browser scenarios
+  verify the controls, and the five existing Sewer Nemesis scenarios pass again.
+  The name picker was visually inspected in the browser. Six mocked-network tests
+  cover printed face metadata, warm-cache reuse and legacy combined-name refresh.
+  General transformation and interchangeable Oracle-name aliases remain separate
+  engine gaps; the current double-faced object represents its front face.
+- Dusk Mangler's shared additional-cost choice requires a creature sacrifice,
+  another card discarded, or four life paid, as well as its mana cost. Human
+  and Practice casting use the same legal alternatives. Casting without paying
+  mana still pays the additional cost, while noncast entry pays none. Countering
+  a completed cast does not refund costs. Cost and cast triggers are collected
+  above the spell before priority resumes, including state-based deaths caused
+  by losing a sacrificed creature's toughness bonus. Fixed-count alternatives
+  can sacrifice multiple creatures together, preserving simultaneous death
+  observations, ownership, and commander recovery. Its independent entry
+  trigger collects each opponent's creature choice in APNAP order, sacrifices
+  all chosen creatures simultaneously, collects hidden discard choices,
+  discards those cards simultaneously, then applies four life loss to each
+  opponent. Missing creatures/cards and locked life totals do not cancel other
+  instructions. Source departure or changed control does not erase the stacked
+  trigger; countered triggers do nothing and copies resolve independently.
+  Death/discard observers and final state-based death triggers stay on the stack
+  until the sequence finishes, and every human controller can order their new
+  triggers. Choices persist through JSON, seat transposition and a departing
+  opponent. Engine checks cover the shared pattern with other sacrifice types
+  and discard/life amounts. The sequence follows the
+  [official release notes](https://media.wizards.com/2022/downloads/SNC_Release_Notes/EN_MTGSNC_ReleaseNotes_20220331.pdf).
+- Bitter Triumph uses the shared additional-cost choice to discard another card
+  or pay three life, and announces a creature or planeswalker target before
+  payment. Eighteen behavior tests cover both costs and target types, response
+  windows, invalid or changed targets, countering, indestructible, and persisted
+  target identity. Six additional parser admission tests refuse unsupported
+  cost alternatives. The human browser caught a legacy picker rejecting legal
+  planeswalkers; the picker now reads the shared additional-cost target
+  specification. Both human target/payment scenarios pass.
+- Practice plays a land before planning its next action from the actual entry
+  state. It no longer assumes conditional or bounce lands supply immediate
+  mana, or tries to discard a land it has just played to Key to the City.
+  Seventeen regressions cover these interactions. The pod driver's rejection
+  gate now includes blocked validator actions.
+- Diagnostic Scryfall caching reuses records requested by an explicit front or
+  back face name, retaining one canonical card record. Eight mocked-network
+  tests verify matching and repeated lookups without live API calls.
+- Scryfall import, token, autocomplete, and named-card requests share a paced
+  queue and rate-limit cooldowns. Cached and pending named lookups are reused;
+  rate-limited batches use local fallback without a burst of per-card requests.
+  Request timeouts include stalled response bodies. Twenty-two mocked-network
+  tests verify concurrent and large cold lookups, caching, cooldowns, retries,
+  local fallback, and stalled requests without live API calls.
+
+The following additions were verified in 0.11.4 or earlier releases.
+
 - Mana Drain counters the selected spell across pod seats and schedules the
   mana for its controller's next main phase, including uncounterable targets.
 - Osgir exiles a chosen artifact as a cost, binds and pays X from its mana
@@ -62,7 +483,9 @@ contains 353 unique cards and does not depend on a private deck or live API.
   Untargeted destruction still affects protected permanents.
 - Celestine uses life gained during the current turn, including combat and
   noncombat lifelink. Sun Titan returns eligible permanents on entering and
-  attacking. Human graveyard choices support declining these optional returns.
+  attacking. Both announce required targets before priority. Sun Titan offers
+  its optional return during resolution; Celestine returns its legal target
+  without an optional-return prompt. The verified sequence is described above.
 - Mindcrank uses stack triggers for actual opponent life loss from damage,
   effects, and payments. Simultaneous combat damage is counted together;
   first-strike and regular damage remain separate. The payment behavior follows
@@ -669,10 +1092,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 218 completed browser scenarios, including extort, regeneration,
+The 0.11.4 release has 218 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,702
+The 0.11.4 release's completed full suite passed 6,702
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -744,20 +1167,38 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current audit reports 22 cards with classified gaps: Planar Portal
-132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 142/155, and Forces of the Imperium 148/159. Redemptor's parsed
-casting cost no longer counts as an effect row; its payment has behavior tests.
+The current working-tree audit reports 5 cards with classified gaps: Planar Portal
+140/140 ability rows, Draconic Rage 155/155, Lorehold Legacies 150/150,
+Mind Flayarrrs 151/151, and Forces of the Imperium 149/157. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith, Phthisis, Lorcan, Bag of Devouring and Share the Spoils are removed from the classified gap list. Dusk Mangler's
+parsed additional cost, like
+Redemptor's, no longer counts as an effect row; payment needs behavior tests
+independently of this classification.
 
 ## Remaining work
 
 The generated audit is the complete current list of classified gaps. It still
-contains substantial work across all five decks. The main outstanding groups
-are linked exile/casting permissions, alternate and additional costs,
-graveyard choices and recursion, copying/control effects, targeted multi-part
-effects, dice outcome choices, type and characteristic effects, and multiplayer
+contains five gap cards in Forces of the Imperium. Miracle, Inquisitor
+Eisenhorn and Launch the Fleet are the next implementation targets. Full
+printed-behavior review remains necessary across all five decks, including
+legacy timing, choices, copy effects, characteristic changes and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
+
+The 5 remaining cards with classified gaps are:
+
+| Deck | Cards with classified gaps |
+|---|---|
+| Planar Portal | No classified gaps; legacy printed-behavior review remains necessary |
+| Draconic Rage | No classified gaps; legacy printed-behavior review remains necessary |
+| Mind Flayarrrs | No classified gaps; legacy printed-behavior review remains necessary |
+| Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Launch the Fleet |
+| Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
+
+The shared noncast attachment chooser is implemented for the verified paths
+above, including entry-copy choices for newly created tokens. The detailed
+behavior gaps and Lorehold review list remain in
+[NEXT_SESSION.md](NEXT_SESSION.md).
 
 Known engine-wide timing approximations, including inline triggered effects
 and some resolution-only casting windows, must be checked before calling any

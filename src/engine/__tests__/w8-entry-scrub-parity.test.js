@@ -255,7 +255,8 @@ describe('W8 — until-end-of-turn residue does not ride a zone change', () => {
     };
     const s1 = enterBattlefield(st(), cavern, 'player', {});
     expect(on(s1, 'playerBattlefield', 'w8_cavern').chosenType).toBe('Elf');
-    const s2 = enterBattlefield(st(), aura, 'player', {});
+    const s2 = enterBattlefield(st({aiBattlefield:[BEARS]}), aura, 'player', {},
+      {auraAttachment:{kind:'permanent',cardId:'w8_bears',enteredAt:null}});
     const back = on(s2, 'playerBattlefield', 'w8_aura');
     expect(back.attachedTo).toBe('w8_bears');
     expect(back.attachedToName).toBe('Grizzly Bears');

@@ -1,0 +1,27 @@
+{
+  "cards": [
+    {
+      "name": "Marwyn, the Nurturer",
+      "type_line": "Legendary Creature — Elf Druid",
+      "oracle_text": "Whenever another Elf you control enters, put a +1/+1 counter on Marwyn.\n{T}: Add an amount of {G} equal to Marwyn's power.",
+      "mana_cost": "{2}{G}",
+      "keywords": [],
+      "cmc": 3,
+      "power": "1",
+      "toughness": "1"
+    },
+    {
+      "name": "Sivriss, Nightmare Speaker",
+      "type_line": "Legendary Creature — Snake Cleric Warlock",
+      "oracle_text": "{T}, Sacrifice another creature or an artifact: For each opponent, you mill a card, then return that card from your graveyard to your hand unless that player pays 3 life. (To mill a card, put the top card of your library into your graveyard.)\nChoose a Background (You can have a Background as a second commander.)",
+      "mana_cost": "{3}{B}",
+      "keywords": [
+        "Choose a background",
+        "Mill"
+      ],
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3"
+    }
+  ]
+}

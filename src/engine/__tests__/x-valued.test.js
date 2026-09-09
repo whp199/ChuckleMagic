@@ -459,7 +459,7 @@ describe('Grim Hireling', () => {
     const state = baseState({ playerBattlefield: [hireling, treasure(1), treasure(2), treasure(3)] });
     const paid = payNonManaCosts(state, a, hireling, 'player', { 0: ['xv_tr1', 'xv_tr2', 'xv_tr3'] });
     expect(paid.paid.sacrificed).toHaveLength(3);
-    expect(paid.mutations.filter(m => m.type === 'MOVE_CARD')).toHaveLength(3);
+    expect(paid.mutations).toContainEqual({type:'SACRIFICE_ALL',filter:{side:'player',cardIds:['xv_tr1','xv_tr2','xv_tr3']}});
   });
 
   it("autoCostChoices: the model's claimed picks set X; no claim pays with everything", () => {

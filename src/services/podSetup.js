@@ -1,3 +1,4 @@
+import {backgroundPair} from '../engine/commanderPermission';
 // The pod's seat config and the payloads a match starts with — the pure half
 // of the home screen (four-seat series, step 3F; plan §10.5, §0.4 M3/M4/M5).
 //
@@ -22,6 +23,16 @@ const DEFAULT_KIND = { player: 'human' };
 
 /** The chosen commander of a resolved deck record `{ deck, commanderName }`, else its first card. */
 export const commanderOf = (s) => s.deck.find(c => c.name === s.commanderName) || s.deck[0];
+
+export const commandersOf = s => {
+  const commander = commanderOf(s);
+  if (!s.backgroundName) return commander ? [commander] : [];
+  const background = s.deck.find(card => card.name === s.backgroundName);
+  if (!background || !backgroundPair(commander, background)) throw new Error('Select a legendary Background from this deck for a commander with Choose a Background.');
+  return [commander, background];
+};
+const extraCommanderFields = s => s.backgroundName ? {commanders: commandersOf(s)} : {};
+
 
 /**
  * The argument of `window.__chuckleSeatPod`, checked and filled in:
@@ -70,7 +81,7 @@ export const normalizePodConfig = (config) => {
       if (personas.has(personaId)) fail(`seat ${e.id}: persona "${personaId}" is already seated`);
       personas.add(personaId);
     }
-    return { id: e.id, kind, personaId, decklist, name, startingLife: Math.max(1, parseInt(e.startingLife, 10) || 40) };
+    return { id: e.id, kind, personaId, decklist, name, ...(e.commanderName ? {commanderName:e.commanderName} : {}), ...(e.backgroundName ? {backgroundName:e.backgroundName} : {}), startingLife: Math.max(1, parseInt(e.startingLife, 10) || 40) };
   });
   const firstSeat = config.firstSeat == null ? 'player' : config.firstSeat;
   if (!ids.includes(firstSeat)) fail(`firstSeat "${firstSeat}" is not a seated id`);
@@ -89,6 +100,8 @@ export const startPayload = ({ sides, life, opponentId, seatAi, seatPersonaId })
   aiDeck: sides.ai.deck,
   playerCommander: commanderOf(sides.player),
   aiCommander: commanderOf(sides.ai),
+  ...(sides.player.backgroundName ? {playerCommanders:commandersOf(sides.player)} : {}),
+  ...(sides.ai.backgroundName ? {aiCommanders:commandersOf(sides.ai)} : {}),
   startingLife: life,
   opponentId,
   seats: {
@@ -121,7 +134,7 @@ export const podStartPayload = (pod, resolved) => {
     pod: {
       seats: pod.seats.map(s => ({
         id: s.id, kind: s.kind, personaId: s.personaId,
-        deck: resolved[s.id].deck, commander: commanderOf(resolved[s.id]), startingLife: s.startingLife
+        deck: resolved[s.id].deck, commander: commanderOf(resolved[s.id]), ...extraCommanderFields(resolved[s.id]), startingLife: s.startingLife
       })),
       firstSeat: pod.firstSeat
     }

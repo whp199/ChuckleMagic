@@ -1,3 +1,5 @@
+import {borrowedArtifactSpec} from './borrowedAbilities';
+import {targetRedirectionSpec} from './targetRedirectionSpec';
 import { liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
 import { counterTargetSpec } from './counterTargets';
 import { legalPlayerTargets } from './playerProtection';
@@ -9,6 +11,7 @@ import { triggerTargetSpec,soleAnyTargetDamage } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,lockDamageDivision,validDamageDivision} from './damageDivision';
+import {graveyardReturnTargetSpec} from './graveyardReturns';
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   ? { ...ability.effects[0], zone:'battlefield', hint:'artifacts and/or enchantments' } : null;
@@ -23,8 +26,12 @@ export const playerBoardPumpSpec = ability => ability?.effects?.length === 1 &&
   ability.effects[0].kind === 'massPump' && ability.effects[0].targetPlayer
   ? {zone:'players',hint:'player',legal:()=>false} : null;
 
+export const playerCreatureCounterSpec = ability => ability?.effects?.length === 1 &&
+  ability.effects[0].kind === 'playerCreatureCounters'
+  ? {zone:'players',hint:'player',legal:()=>false} : null;
+
 const modalTargetSpec = (ability, sourceCard) => {
-  const player=playerBoardPumpSpec(ability);if(player)return player;
+  const player=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(player)return player;
   const spec = triggerTargetSpec(ability);
   return spec ? {...spec,zone:'battlefield',sourceCard} : null;
 };
@@ -45,6 +52,12 @@ export const activatedDamageTargetSpec = (ability,sourceCard=null) =>
   ['activated','loyalty'].includes(ability?.kind)&&soleAnyTargetDamage(ability)
     ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false}:null;
 
+export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
+  const atom=ability?.kind==='triggered'&&!ability.entrySelfOrType&&soleAnyTargetDamage(ability);
+  return atom&&!ability.effects[0].optional&&Number.isFinite(atom.amount)
+    ? {zone:'damageTargets',hint:'any target',sourceCard,entryIdentity:true,legal:()=>false}:null;
+};
+
 export const graveyardSpellShape = ability => {
   const effects = ability?.effects || [];
   return effects.length === 1 && effects[0].kind === 'graveyardSpell' ? effects[0] : null;
@@ -56,6 +69,7 @@ export const graveyardCopyShape = ability => {
 };
 
 export const graveyardTargetSpec = ability => {
+  const returning=graveyardReturnTargetSpec(ability);if(returning)return returning;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='exileGraveyardCopySelf')return {
     zone:'graveyard',opponentOnly:true,min:0,max:1,graveyardIdentity:true,
     hint:"creature card in an opponent's graveyard",legal:card=>/\bcreature\b/i.test(card?.typeLine||'')};
@@ -65,7 +79,7 @@ export const graveyardTargetSpec = ability => {
   const shape = graveyardSpellShape(ability) || graveyardCopyShape(ability);
   if (!shape) return null;
   const creature = shape.kind === 'graveyardTokenCopy';
-  return { zone:'graveyard', ownSideOnly:shape.audience==='own', opponentOnly:shape.audience==='opponent',
+  return { zone:'graveyard', ...(shape.action==='copyCast'?{graveyardIdentity:true}:{}), ownSideOnly:shape.audience==='own', opponentOnly:shape.audience==='opponent',
     hint:`${creature?'creature':'instant or sorcery'} card in ${shape.audience==='own'?'your':shape.audience==='opponent'?"an opponent's":'a'} graveyard`,
     legal:card=>(creature?/\bcreature\b/i:/\b(?:instant|sorcery)\b/i).test(card?.typeLine||'') };
 };
@@ -79,11 +93,14 @@ export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.leng
   }} : null;
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  targetRedirectionSpec(ability,stackItemId) ||
   (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
     dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
   (ability?.optionalOtherCounter?{zone:'battlefield',min:0,max:1,sourceCard,entryIdentity:true,hint:'up to one other creature',
     legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))}:null) ||
+  borrowedArtifactSpec(ability,sourceCard) ||
   sameNameTargetSpec(ability,sourceCard) ||
+  triggeredFlatDamageTargetSpec(ability,sourceCard) ||
   activatedDamageTargetSpec(ability,sourceCard) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
@@ -92,7 +109,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   playerTokenTarget(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
-  graveyardTargetSpec(ability) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
+  graveyardTargetSpec(ability) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
 
 // Mode choices belong to trigger announcement, before any player responds.
 // They use the same pending announcement channel without recording a target.
@@ -137,14 +154,14 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     .map(item => ({ ...item.card, instanceId:item.instanceId, owner:item.controller }));
   if (spec?.zone !== 'graveyard') return [];
   const sides=spec.ownSideOnly?[controller]:spec.opponentOnly?opponentsOf(state,controller):liveSeats(state);
-  return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(spec.legal));
+  return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(card=>spec.legal(card,null,state,controller)));
 };
 export const zoneTargetLegal = (state,spec,controller,id) =>
   zoneTargetCandidates(state,spec,controller).some(card=>card.instanceId===id);
 
 // Give a graveyard card an object identity when an effect needs to follow
 // that exact visit to the zone. Leaving the graveyard clears this stamp.
-const rememberGraveyardTarget=(state,id,stackItemId)=>{
+export const rememberGraveyardTarget=(state,id,stackItemId)=>{
   for(const side of liveSeats(state)){
     const key=zoneKey(side,'Graveyard'),target=state[key]?.find(c=>c.instanceId===id);
     if(!target)continue;
@@ -158,7 +175,7 @@ const rememberGraveyardTarget=(state,id,stackItemId)=>{
 // priority. A required target with no candidates removes the trigger (603.3d).
 export const announceZoneTargets = state => {
   if (!state.pendingZoneTarget && !(state.stack||[]).some(i=>i.card?.isTrigger&&announcedTriggerSpec(i)&&!i.zoneTargetAnnounced)) return observeTargetEvents(state);
-  const stack=[];
+  const stack=[],unannounced=new Map();
   for (let item of state.stack||[]) {
     let spec=item.card?.isTrigger && announcedTriggerSpec(item);
     if(spec?.zone==='damageDivision'){stack.push({...item,awaitingZoneTarget:true});continue;}
@@ -177,6 +194,7 @@ export const announceZoneTargets = state => {
     if (!candidates.length) {
       if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,[],spec.dividedDamage));continue;}
       if (spec.min===0) stack.push({...item,targetCardIds:[],zoneTargetAnnounced:true,awaitingZoneTarget:false});
+      else unannounced.set(item.instanceId,{...item,unannouncedTargetCount:spec.min??1});
       continue;
     }
     if (seatIsHuman(state,item.controller)) stack.push({...item,awaitingZoneTarget:true});
@@ -193,7 +211,13 @@ export const announceZoneTargets = state => {
     }
   }
   const pending=stack.find(item=>item.awaitingZoneTarget);
-  return observeTargetEvents({...state,stack,pendingZoneTarget:pending?{
+  // CR 603.3d removes an ability lacking required targets, but abilities
+  // caused by it triggering still use its last known information (608.2h).
+  const remembered=stack.map(item=>{
+    const instruction=item.card?.copyInstruction,original=unannounced.get(instruction?.original.instanceId);
+    return original?{...item,card:{...item.card,copyInstruction:{...instruction,original}}}:item;
+  });
+  return observeTargetEvents({...state,stack:remembered,pendingZoneTarget:pending?{
     controller:pending.controller,stackItemId:pending.instanceId,
     sourceCardName:pending.card.originalCard?.name||pending.card.name
   }:null});

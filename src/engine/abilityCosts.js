@@ -1,3 +1,4 @@
+import {activationAbilityExists} from './borrowedAbilities';
 import { hasCityBlessing } from './ascend';
 // Activated-ability cost checking and payment (0.3.0 R2).
 //
@@ -18,6 +19,8 @@ import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
 import { zoneKey, asSeat, labelFor } from './seats';
 import { normalizeStep, labelOf,turnOrdinal } from './phases';
+import { activationRestrictionError } from './namedActivations';
+import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -56,6 +59,14 @@ const fieldKey = (side) => zoneKey(asSeat(side, 'ai'), 'Battlefield');
 const handKey = (side) => zoneKey(asSeat(side, 'ai'), 'Hand');
 const lifeKey = (side) => zoneKey(asSeat(side, 'ai'), 'Life');
 const label = (side) => labelFor(asSeat(side, 'ai'));
+
+// Life committed to another activated cost cannot also pay a Phyrexian pip.
+export const activationLifePaymentContext = (state, side, ability) => ({
+  life: Math.max(0, (Number(state?.[lifeKey(side)]) || 0) - (ability?.costs || [])
+    .filter(cost => cost.kind === 'life').reduce((total,cost) => total + Math.max(0,Number(cost.amount) || 0),0)),
+  lifeLocked: isLifeLocked(state,side),
+  ...(ability?.borrowedGrant?.controller === side ? {blueAsAnyColor:true} : {})
+});
 
 /**
  * Does a permanent match a cost filter like "a creature", "two Elves",
@@ -340,7 +351,9 @@ export const activationConditionHolds = (condition, state, side) => {
 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
-  if (source?.phasedOut) return {ok:false,reason:'A phased-out permanent cannot activate abilities.'};
+  const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
+    ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state));
+  if (restriction) return {ok:false,reason:restriction};
   if (ability.activationTurn==='own' && state.activePlayer!==side)
     return {ok:false,reason:'Activate only during your turn.'};
   if(ability.activationLimit && source?.activationLimits?.[ability.id.split('#').at(-1)]===turnOrdinal(state))
@@ -539,6 +552,9 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
  * sacrifice cost must be able to trigger Blood Artist.
  */
 export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
+  const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
+    ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state));
+  if (restriction) return { state, logs: [`[Cost] ${restriction}`], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
   if (!validExileCostChoices(state, ability, source, side, chosen)) {
     return { state, logs: ['[Cost] The chosen graveyard card is no longer available.'], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
   }
@@ -560,6 +576,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
   };
 
   (ability.costs || []).forEach(atom => {
+    const beforeTap=['tap','crew','tapOther'].includes(atom.kind)?{...next}:null;
     switch (atom.kind) {
       case 'tap':
         next[fKey] = (next[fKey] || []).map(c =>
@@ -603,8 +620,9 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       case 'sacrifice': {
         const ids = atom.self ? new Set([source.instanceId]) : takeChoice(atom).picked;
         const going = (next[fKey] || []).filter(c => ids.has(c.instanceId));
-        going.forEach(c => mutations.push({
-          type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side
+        if(going.length>1)mutations.push({type:'SACRIFICE_ALL',filter:{side,cardIds:going.map(c=>c.instanceId)}});
+        else going.forEach(c => mutations.push({
+          type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side, sacrifice:true
         }));
         // 0.6.4 J3b — an effect may need to know WHAT was paid, not just that
         // payment happened. Bosh, Iron Golem deals damage equal to the
@@ -709,6 +727,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       default:
         break; // mana is spent by the caller; crew/energy are R3+
     }
+    if(beforeTap)next=queueTappedTriggers(next,collectTappedTriggers(beforeTap,next));
   });
 
   if(ability.activationLimit)next[fKey]=(next[fKey]||[]).map(c=>c.instanceId===source.instanceId?{

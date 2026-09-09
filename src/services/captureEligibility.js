@@ -1,0 +1,390 @@
+import {blockCostForPlan} from '../engine/blockCosts';
+import {replicateTapCost} from '../engine/replicate';
+import {frenzyShape} from '../engine/frenzyShape';
+import {frenzyCandidates} from '../engine/frenzyResolution';
+import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
+import {blockChooserFor} from '../engine/blockingControl';
+import {blockWindowOf} from './tableSeats';
+import {suspendedCard} from '../engine/suspend';
+import {compiledSpellEffects} from '../engine/abilities';
+import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
+import {copyTargetSlots} from '../engine/copyTargets';
+import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
+import { liveSeats, seatIsHuman, isSeatId } from '../engine/seats';
+import {graveyardCollectorAbility} from '../engine/graveyardCollectorShape';
+import {archiveKey} from '../engine/sacrificeArchiveShape';
+import {archivedCards} from '../engine/sacrificeArchive';
+import { announcedTriggerSpec } from '../engine/zoneTargets';
+import {graveyardReturnShape} from '../engine/graveyardReturns';
+import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
+
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const text = value => typeof value === 'string' && value.length > 0;
+const strings = value => Array.isArray(value) && value.every(text);
+const distinct = value => strings(value) && new Set(value).size === value.length;
+const card = value => record(value) && text(value.instanceId) && text(value.name);
+const count = value => Number.isSafeInteger(value) && value >= 0;
+
+// A parked continuation must be data. JSON.stringify alone silently drops
+// callbacks and invokes getters/toJSON, so inspect values without running them.
+const dataOnly = root => {
+  const ancestors = new Set();
+  let nodes = 0;
+  const visit = (value, depth = 0) => {
+    if (++nodes > 250000 || depth > 100) return false;
+    if (value == null || ['string', 'boolean', 'undefined'].includes(typeof value)) return true;
+    if (typeof value === 'number') return Number.isFinite(value);
+    if (typeof value !== 'object' || ancestors.has(value)) return false;
+    const array = Array.isArray(value), proto = Object.getPrototypeOf(value);
+    if (!array && proto !== Object.prototype && proto !== null || Object.getOwnPropertySymbols(value).length) return false;
+    ancestors.add(value);
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    if (array && Object.keys(descriptors).length !== value.length + 1) return false;
+    const ok = Object.entries(descriptors).every(([key, descriptor]) => {
+      if (array && key === 'length') return true;
+      if (['__proto__', 'prototype', 'constructor'].includes(key) || !Object.hasOwn(descriptor, 'value')) return false;
+      if (array && (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length)) return false;
+      if (array && descriptor.value === undefined) return false;
+      return visit(descriptor.value, depth + 1);
+    });
+    ancestors.delete(value);
+    return ok;
+  };
+  return visit(root);
+};
+
+const choiceCards = request => Array.isArray(request.cards) && request.cards.every(card) &&
+  distinct(request.cards.map(c => c.instanceId)) && count(request.min) && count(request.max) &&
+  request.min <= request.max && request.max <= request.cards.length;
+
+const knownRequest = (state, key, request) => {
+  const seats = liveSeats(state), atTable = seat => seats.includes(seat);
+  const human = seat => atTable(seat) && seatIsHuman(state, seat);
+  const stackItem = id => (state.stack || []).find(item => item.instanceId === id);
+  const mutationStep = step => record(step) && atTable(step.controller) && Array.isArray(step.mutations) &&
+    step.mutations.every(mutation => record(mutation) && text(mutation.type)) &&
+    (step.context === undefined || record(step.context));
+  const attachmentRef = value => record(value) && (value.kind === 'player' ? atTable(value.controller) :
+    value.kind === 'permanent' && text(value.cardId) && (value.enteredAt === null || Number.isFinite(value.enteredAt)));
+  const refs = value => Array.isArray(value) && value.every(attachmentRef);
+  const tokenRecipe = value => record(value) && value.type === 'CREATE_TOKEN' && atTable(value.controller) &&
+    (value.amount === undefined || count(value.amount));
+  const tokenTransaction = transaction => {
+    const data = transaction?.payload;
+    return record(transaction) && transaction.resumeKey === 'tokenEntry' && human(transaction.controller) &&
+      text(transaction.answerKey) && refs(transaction.eligibleHosts) && record(data) && atTable(data.controller) &&
+      refs(data.eligibleHosts) && Array.isArray(data.recipes) && data.recipes.length > 0 && data.recipes.every(tokenRecipe) &&
+      (transaction.context === undefined || record(transaction.context));
+  };
+  const plannedToken = transaction => tokenTransaction(transaction) && transaction.payload.normalized === true &&
+    Array.isArray(transaction.payload.groups) && transaction.payload.groups.length === transaction.payload.recipes.length &&
+    transaction.payload.groups.every(group => record(group) && tokenRecipe(group.recipe) && Array.isArray(group.tokens) &&
+      group.tokens.length === (group.recipe.amount ?? 1) && group.tokens.every(card)) &&
+    distinct(transaction.payload.groups.flatMap(group => group.tokens.map(card => card.instanceId))) &&
+    transaction.payload.groups.some(group => group.recipe.controller === transaction.controller &&
+      group.tokens.some(card => card.instanceId === transaction.answerKey));
+
+  if (key === 'pendingCardPick' && request.rider?.entryTransaction?.resumeKey === 'tokenEntry') {
+    const transaction = request.rider.entryTransaction, data = transaction.payload;
+    if (!tokenTransaction(transaction) || request.count !== 1 || request.min !== 0 || !text(request.pickId) ||
+        !distinct(request.candidateIds) || request.then || request.rest ||
+        request.rider.entryContinuations !== undefined && (!Array.isArray(request.rider.entryContinuations) ||
+          !request.rider.entryContinuations.every(mutationStep))) return false;
+    if (request.action === 'enterAsCopy') return plannedToken(transaction) && !request.resumeKey &&
+      card(request.rider.card) && request.rider.card.instanceId === transaction.answerKey &&
+      request.rider.controller === transaction.controller && record(request.rider.shape);
+    const replacement = data.replacement;
+    return request.action === 'esixCopy' && request.resumeKey === 'tokenCreationReplacement' &&
+      request.controller === transaction.controller && request.audience === transaction.controller && !data.normalized &&
+      record(replacement) && replacement.controller === transaction.controller &&
+      Array.isArray(data.replacedControllers) && data.replacedControllers.every(atTable) &&
+      data.replacedControllers.includes(transaction.controller) && Array.isArray(replacement.recipeIndexes) &&
+      replacement.recipeIndexes.length > 0 && new Set(replacement.recipeIndexes).size === replacement.recipeIndexes.length &&
+      replacement.recipeIndexes.every(index => count(index) && data.recipes[index]?.controller === transaction.controller);
+  }
+
+  if (key === 'pendingAsEntersChoice') {
+    if(request.deferredMutation?.mutation?.entryLifePayment!==undefined){
+      const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
+      const target=origin&&(state[origin.zoneKey]||[]).find(c=>c.instanceId===origin.cardId&&c.graveyardArrivalId===origin.graveyardArrivalId);
+      const choice=request.kind==='cardName'?request.nonland===true&&distinct(request.options)&&request.options.length>0:
+        request.kind==='player'&&distinct(request.playerOptions)&&request.playerOptions.length>0&&request.playerOptions.every(atTable);
+      return choice&&human(request.controller)&&text(request.cardId)&&text(request.cardName)&&request.chosen===null&&
+        deferred.controller===request.controller&&mutation.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===request.controller&&
+        count(mutation.entryLifePayment)&&JSON.stringify(mutation.entryAddedTypes)==='["Warlock"]'&&
+        text(deferred.answerKey)&&mutation.cardId===deferred.answerKey&&origin?.cardId===mutation.cardId&&text(origin.graveyardArrivalId)&&
+        seats.some(side=>side!==request.controller&&origin.zoneKey===side+'Graveyard')&&!!target&&
+        (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&
+        (request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
+    }
+    if(request.deferredMutation?.mutation?.keywordReturn==='undying'){
+      const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
+      return request.kind==='cardName'&&request.nonland===true&&human(request.controller)&&text(request.cardId)&&
+        text(request.cardName)&&strings(request.options)&&request.options.length>0&&request.chosen===null&&
+        atTable(deferred.controller)&&mutation.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===request.controller&&
+        mutation.entryCounters?.['+1/+1']===1&&Object.keys(mutation.entryCounters).length===1&&
+        text(deferred.answerKey)&&mutation.cardId===deferred.answerKey&&record(origin)&&origin.cardId===mutation.cardId&&
+        origin.zoneKey===request.controller+'Graveyard'&&text(origin.graveyardObjectId)&&
+        (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&
+        (request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
+    }
+    if (request.deferredTransaction?.resumeKey === 'tokenEntry') {
+      const transaction = request.deferredTransaction;
+      if (!plannedToken(transaction) || request.controller !== transaction.controller || !text(request.cardId) ||
+          !text(request.cardName) || request.deferredEntry || request.deferredMutation || request.deferredBatch || request.rest ||
+          request.continuations !== undefined && (!Array.isArray(request.continuations) || !request.continuations.every(mutationStep))) return false;
+      if (request.kind === 'auraAttachment') return request.chosen === null && card(request.choiceCard) &&
+        request.choiceCard.instanceId === transaction.answerKey && refs(request.options) && request.options.length > 0;
+      if (request.kind === 'attackingDefender') return Array.isArray(request.defenderOptions) && request.defenderOptions.length > 0 &&
+        request.defenderOptions.every(value => record(value) && atTable(value.controller) &&
+          (value.cardId === undefined || value.cardId === null || text(value.cardId)));
+      if (request.chosen !== null) return false;
+      if (request.kind === 'player') return distinct(request.playerOptions) && request.playerOptions.every(atTable);
+      return ['cardName','creatureType','cardType','color','mode'].includes(request.kind) && distinct(request.options) && request.options.length > 0;
+    }
+    if (request.kind === 'auraAttachment') {
+      const attachment = value => record(value) && (value.kind === 'player' ? atTable(value.controller) :
+        value.kind === 'permanent' && text(value.cardId) && (value.enteredAt === null || Number.isFinite(value.enteredAt)));
+      const refs = value => Array.isArray(value) && value.every(attachment);
+      const deferred = request.deferredMutation || request.deferredTransaction;
+      const origin = value => record(value) && text(value.cardId) &&
+        seats.some(seat => ['Hand', 'Library', 'Graveyard', 'Exile', 'Battlefield'].some(zone => value.zoneKey === seat + zone)) &&
+        (value.enteredAt === undefined || Number.isFinite(value.enteredAt)) &&
+        (value.graveyardObjectId === undefined || text(value.graveyardObjectId));
+      if (!human(request.controller) || !text(request.cardId) || !text(request.cardName) ||
+          !card(request.choiceCard || request.preparedAura) || request.chosen !== null ||
+          !refs(request.options) || !request.options.length || !record(deferred) ||
+          !atTable(deferred.controller) || !text(deferred.answerKey) || !refs(deferred.eligibleHosts) ||
+          !origin(deferred.origin) || request.deferredEntry || request.deferredBatch ||
+          request.deferredMutation && request.deferredTransaction ||
+          request.rest !== undefined && (!Array.isArray(request.rest) || request.rest.length) ||
+          request.continuations !== undefined && (!Array.isArray(request.continuations) || !request.continuations.every(mutationStep))) return false;
+      if (request.deferredMutation) {
+        const mutation = deferred.mutation;
+        return record(mutation) && mutation.type === 'MOVE_CARD' && mutation.to === 'battlefield' &&
+          mutation.cardId === deferred.answerKey && deferred.origin.cardId === deferred.answerKey;
+      }
+      const data = deferred.payload;
+      if (deferred.resumeKey !== 'libraryEntry' || !record(data) || data.controller !== request.controller ||
+          !record(data.request) || !atTable(data.request.libraryOwner) || !record(data.assignments) ||
+          !Array.isArray(data.assignments.battlefield) || !data.assignments.battlefield.some(c => c.instanceId === deferred.answerKey) ||
+          !Array.isArray(data.newLibrary) || !data.newLibrary.every(card) || !record(data.overrides)) return false;
+      return Object.entries(data.assignments).every(([destination, cards]) =>
+        ['battlefield', 'hand', 'graveyard', 'top', 'exile', 'reveal'].includes(destination) && Array.isArray(cards) && cards.every(card)) &&
+        deferred.origin.zoneKey === data.request.libraryOwner + 'Library';
+    }
+    const entry = request.deferredEntry;
+    return request.kind === 'cardName' && request.nonland === true && human(request.controller) &&
+      text(request.cardId) && text(request.cardName) && strings(request.options) && request.options.length > 0 &&
+      request.chosen === null && record(entry) && card(entry.card) && entry.controller === request.controller &&
+      record(entry.overrides) && (entry.context === undefined || record(entry.context)) &&
+      !request.deferredBatch && !request.deferredMutation &&
+      (request.rest === undefined || Array.isArray(request.rest) && request.rest.length === 0) &&
+      (request.continuations === undefined || Array.isArray(request.continuations) && request.continuations.every(mutationStep));
+  }
+
+  if(key==='pendingResolutionCast'&&request.suspendHaste===true){
+    const item=stackItem(request.sourceItemId),record=item?.card?.suspend;
+    const candidate=record&&suspendedCard(state,record);
+    return human(request.controller)&&item?.controller===request.controller&&record?.controller===request.controller&&record.action==='cast'&&
+      request.cleanup==='remainExiled'&&request.multiple===false&&request.finishCard===undefined&&request.sourceZone===undefined&&
+      distinct(request.cardIds)&&request.cardIds.length===1&&distinct(request.exiledIds)&&request.exiledIds.length===1&&
+      request.cardIds[0]===request.exiledIds[0]&&candidate?.instanceId===request.cardIds[0]&&
+      candidate.castPermission?.by===request.controller&&candidate.castPermission?.free===true&&candidate.castPermission?.resolutionOnly===item.instanceId;
+  }
+  if(key==='pendingResolutionCast'&&request.cleanup==='removeCopies'){
+    const item=stackItem(request.sourceItemId),effects=item&&compiledSpellEffects(item.card).flatMap(a=>a.effects);
+    const real=item&&!item.card.isCopy&&!item.card.isAbility&&!item.card.isTrigger;
+    return human(request.controller)&&item?.controller===request.controller&&
+      effects?.some(e=>e.kind==='graveyardSpell'&&e.action==='copyCast')&&
+      request.sourceZone===undefined&&request.multiple===false&&text(request.sourceCardName)&&
+      distinct(request.cardIds)&&request.cardIds.length===1&&distinct(request.exiledIds)&&request.exiledIds.length===1&&
+      request.cardIds[0]===request.exiledIds[0]&&
+      (state[request.controller+'Exile']||[]).some(c=>c.instanceId===request.cardIds[0]&&c.isCopy===true&&
+        c.castPermission?.by===request.controller&&c.castPermission?.free===true&&c.castPermission?.resolutionOnly===item.instanceId)&&
+      (real?card(request.finishCard)&&request.finishCard.instanceId===item.card.instanceId&&
+        request.finishZone===(item.exileOnResolve||effects.some(e=>e.kind==='exileSelfSpell')?'Exile':'Graveyard'):request.finishCard===undefined);
+  }
+
+  if (key === 'pendingResolutionChoice') {
+    const data = request.payload;
+    if(request.resumeKey==='frenzyRequired'){
+      const item=stackItem(data?.item?.instanceId),roll=item?.frenzyRoll,die=n=>Number.isInteger(n)&&n>=1&&n<=20;
+      const available=frenzyCandidates(state);
+      return human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&item?.controller===request.controller&&
+        frenzyShape(item.card)&&request.type==='resolutionChoice'&&request.kind==='cards'&&choiceCards(request)&&request.min===0&&
+        request.cards.length>0&&request.cards.length===available.length&&request.max===request.cards.length&&request.cards.every(c=>available.some(live=>live.instanceId===c.instanceId&&live.enteredAt===c.enteredAt))&&
+        roll&&die(roll.result)&&roll.result<15&&count(roll.extra)&&Array.isArray(roll.results)&&roll.results.length===roll.extra+2&&roll.results.every(die)&&
+        JSON.stringify(roll.kept)===JSON.stringify([roll.result])&&Array.isArray(roll.dropped)&&roll.dropped.length===roll.extra+1&&roll.dropped.every(die)&&
+        Math.max(...roll.results)===roll.result&&JSON.stringify([...roll.dropped,...roll.kept].sort((a,b)=>a-b))===JSON.stringify([...roll.results].sort((a,b)=>a-b))&&JSON.stringify(roll)===JSON.stringify(data.item.frenzyRoll);
+    }
+    if(request.resumeKey==='chosenBlocksTax'){
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(data?.defender)&&request.controller===data.defender&&
+        request.who===data.defender&&request.audience===data.defender&&blockWindowOf(state).pendingSeat===data.defender&&
+        blockChooserFor(state,data.defender)===data.controller&&Array.isArray(data.plan)&&data.plan.length>0&&
+        !blockPlanProblem(state,data.defender,data.plan)&&blockCostForPlan(state,data.plan)>0&&
+        JSON.stringify(request.labels)===JSON.stringify([`Pay {${blockCostForPlan(state,data.plan)}} and block`,'Decline and choose new blocks']);
+    }
+    if(request.resumeKey==='chosenBlocks'){
+      if(!human(request.controller)||request.who!==request.controller||request.audience!==request.controller||data?.controller!==request.controller||
+        blockWindowOf(state).pendingSeat!==data?.defender||blockChooserFor(state,data.defender)!==request.controller||
+        !['actions','blocker','attacker'].includes(data.stage)||!Array.isArray(data.plan)||!distinct(data.plan.map(p=>p.blockerId)))return false;
+      const {blockers,attackers,legal}=blockingContext(state,data.defender);
+      if(data.plan.some(p=>!blockers.some(c=>c.instanceId===p.blockerId)||!attackers.some(c=>c.instanceId===p.attackerId)||
+        !legal(blockers.find(c=>c.instanceId===p.blockerId),attackers.find(c=>c.instanceId===p.attackerId))))return false;
+      if(data.stage==='actions')return request.kind==='options'&&JSON.stringify(request.labels)===JSON.stringify(['Assign a blocker','Clear blocks','Confirm blocks']);
+      const blocker=blockers.find(c=>c.instanceId===data.blockerId);
+      const available=data.stage==='blocker'?blockers.filter(c=>attackers.some(a=>legal(c,a))):blocker?attackers.filter(a=>legal(blocker,a)):[];
+      return request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&request.cards.length===available.length&&
+        request.cards.every(c=>available.some(a=>a.instanceId===c.instanceId));
+    }
+    if(request.resumeKey==='archiveReturn'){
+      const item=data?.item,current=stackItem(item?.instanceId),roll=current?.archiveRoll;
+      const available=current?archivedCards(state,archiveKey(current.card.originalCard)):[];
+      const die=n=>Number.isInteger(n)&&n>=1&&n<=10;
+      return request.type==='resolutionChoice'&&request.kind==='cards'&&human(request.who)&&request.who===request.controller&&request.audience===request.controller&&
+        current?.controller===request.controller&&item?.controller===request.controller&&current?.card?.ability?.effects?.length===1&&current.card.ability.effects[0].kind==='rollArchiveReturn'&&
+        roll&&die(roll.result)&&count(roll.extra)&&Array.isArray(roll.results)&&roll.results.length===roll.extra+1&&roll.results.every(die)&&
+        Array.isArray(roll.kept)&&roll.kept.length===1&&roll.kept[0]===roll.result&&Array.isArray(roll.dropped)&&roll.dropped.length===roll.extra&&roll.dropped.every(die)&&
+        JSON.stringify(roll)===JSON.stringify(item.archiveRoll)&&request.min===0&&Array.isArray(request.cards)&&request.cards.length>0&&
+        distinct(request.cards.map(c=>c.instanceId))&&request.max===Math.min(request.cards.length,roll.result)&&
+        request.cards.every(c=>available.some(live=>live.instanceId===c.instanceId&&live.sacrificeArchive.exileId===c.sacrificeArchive?.exileId))&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0;
+    }
+    if(request.resumeKey==='graveyardCollection'){
+      const item=data?.item,current=stackItem(item?.instanceId),collection=current?.card?.graveyardCollection;
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&request.audience===request.controller&&
+        request.min===1&&request.max===1&&strings(request.labels)&&request.labels.length===2&&Array.isArray(request.answers)&&request.answers.length===0&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&item?.controller===request.controller&&current?.controller===request.controller&&
+        collection&&isSeatId(collection.owner)&&collection.owner!==request.controller&&current.card.isTrigger===true&&
+        !!graveyardCollectorAbility(current.card.originalCard)&&text(collection.cardId)&&text(collection.arrivalId)&&text(collection.cardName)&&count(collection.manaValue)&&
+        JSON.stringify(collection)===JSON.stringify(item.card.graveyardCollection);
+    }
+    if(request.resumeKey==='suspendCounter'){
+      const item=data?.item,current=stackItem(item?.instanceId),record=current?.card?.suspend;
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
+        request.audience===request.controller&&request.min===1&&request.max===1&&strings(request.labels)&&request.labels.length===2&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
+        current?.controller===request.controller&&item?.controller===request.controller&&record?.action==='graveyard'&&record.controller===request.controller&&
+        item?.card?.suspend?.action==='graveyard'&&item.card.suspend.controller===request.controller&&
+        record.cardId===item?.card?.suspend?.cardId&&record.suspendId===item.card.suspend.suspendId&&!!suspendedCard(state,record);
+    }
+    if(request.resumeKey==='stackCopyChoice'){
+      const item=data?.item,current=stackItem(item?.instanceId),instruction=item?.card?.copyInstruction,original=data?.original;
+      if(instruction?.kind==='replicate'){
+        const slots=original&&copyTargetSlots(original);
+        return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
+          request.audience===request.controller&&request.min===1&&request.max===1&&strings(request.labels)&&
+          Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
+          current?.controller===request.controller&&item.controller===request.controller&&data.controller===request.controller&&
+          current.card.copyInstruction?.kind==='replicate'&&count(instruction.count)&&instruction.count>0&&
+          instruction.count===current.card.copyInstruction.count&&count(data.remainingCopies)&&data.remainingCopies>0&&data.remainingCopies<=instruction.count&&
+          record(original)&&card(original.card)&&!!replicateTapCost(original.card)&&
+          original.instanceId===instruction.original?.instanceId&&original.instanceId===current.card.copyInstruction.original?.instanceId&&
+          data.canCopy===true&&!data.opponentCopy&&!instruction.cost&&data.stage==='target'&&count(data.index)&&data.index<slots.length&&
+          strings(data.targetCardIds)&&data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&
+          data.choices.length===request.labels.length&&data.choices.length>0&&
+          data.choices.every(choice=>record(choice)&&(choice.allOriginal===true||text(choice.targetId)));
+      }
+      if(request.type!=='resolutionChoice'||request.kind!=='options'||!human(request.who)||request.who!==request.controller||
+        request.audience!==request.controller||request.min!==1||request.max!==1||!strings(request.labels)||
+        !Array.isArray(request.remainingSeats)||request.remainingSeats.length||!Array.isArray(request.answers)||request.answers.length||
+        current?.controller!==request.controller||item?.controller!==request.controller||data.controller!==request.controller||
+        instruction?.kind!=='opposingEntry'||current.card?.copyInstruction?.kind!=='opposingEntry'||
+        !card(item.card.originalCard)||!hasOpposingEntryCopy(item.card.originalCard.rulesText)||
+        !record(original)||!card(original.card)||original.card.isTrigger!==true||
+        original.instanceId!==instruction.original?.instanceId||original.instanceId!==current.card.copyInstruction.original?.instanceId||
+        !card(original.card.originalCard)||original.card.originalCard.instanceId!==instruction.original.card?.originalCard?.instanceId||
+        data.canCopy!==true||data.opponentCopy||instruction.cost)return false;
+      if(data.stage==='accept')return request.labels.length===2;
+      const slots=copyTargetSlots(original);
+      return data.stage==='target'&&count(data.index)&&data.index<slots.length&&strings(data.targetCardIds)&&
+        data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&data.choices.length===request.labels.length&&
+        data.choices.length>0&&data.choices.every(choice=>record(choice)&&(choice.allOriginal===true||text(choice.targetId)));
+    }
+    if(request.resumeKey==='targetRedirection'){
+      const item=stackItem(data?.itemId),original=stackItem(item?.targetCardId),slots=original&&copyTargetSlots(original);
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
+        request.audience===request.controller&&request.min===1&&request.max===1&&distinct(request.labels)&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
+        item?.controller===request.controller&&!!targetRedirectionShape(item.card?.ability)&&card(item.card.originalCard)&&
+        Array.isArray(data.indices)&&data.indices.length>1&&data.indices.length===request.labels.length&&
+        new Set(data.indices).size===data.indices.length&&data.indices.every(index=>count(index)&&!!slots?.[index]?.spec);
+    }
+    if(request.resumeKey==='graveyardReturn'){
+      const item=data?.item,current=stackItem(item?.instanceId);
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
+        request.audience===request.controller&&request.min===1&&request.max===1&&distinct(request.labels)&&request.labels.length===2&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
+        record(item)&&card(item.card)&&current?.controller===request.controller&&item.controller===request.controller&&
+        item.card.isTrigger===true&&!!graveyardReturnShape(item.card.ability)?.optional&&
+        text(item.targetCardId)&&text(item.targetGraveyardObjectId)&&item.targetCardId===current.targetCardId&&
+        item.targetGraveyardObjectId===current.targetGraveyardObjectId;
+    }
+    if (request.type !== 'resolutionChoice' || request.kind !== 'cards' || !choiceCards(request) ||
+        !human(request.who) || !atTable(request.controller) || !record(data) ||
+        !Array.isArray(request.remainingSeats) || !request.remainingSeats.every(atTable) ||
+        !Array.isArray(request.answers) || !request.answers.every(answer => record(answer) && atTable(answer.seat) && strings(answer.answer))) return false;
+    if (request.resumeKey === 'opponentSequence') {
+      const item = data.item, shape = data.shape;
+      return record(item) && card(item.card) && stackItem(item.instanceId)?.controller === request.controller &&
+        item.controller === request.controller && ['sacrifice', 'discard'].includes(data.stage) &&
+        record(shape) && ['creature', 'permanent'].includes(shape.sacrificeType) && count(shape.discard) && count(shape.lifeLoss) &&
+        Array.isArray(data.previousStack) && Array.isArray(data.snapshots) && data.snapshots.every(snapshot =>
+          record(snapshot) && atTable(snapshot.controller) && text(snapshot.cardId) &&
+          (snapshot.enteredAt === null || Number.isFinite(snapshot.enteredAt)));
+    }
+    if (request.resumeKey === 'triggerOrder') {
+      const group = value => record(value) && human(value.controller) && distinct(value.targetCardIds) &&
+        value.targetCardIds.every(id => stackItem(id)?.controller === value.controller)&&
+        new Set(value.targetCardIds.map(id=>triggerStage(stackItem(id)))).size<=1;
+      return data.stage === 'triggerOrder' && data.controller === request.controller && request.who === request.controller &&
+        group(data) && distinct(data.ordered) && data.ordered.every(id => data.targetCardIds.includes(id)) &&
+        request.cards.every(c => data.targetCardIds.includes(c.instanceId) && !data.ordered.includes(c.instanceId)) &&
+        (data.remainingGroups === undefined || Array.isArray(data.remainingGroups) && data.remainingGroups.every(group));
+    }
+    return false;
+  }
+
+  if (key === 'pendingZoneTarget') {
+    const item = stackItem(request.stackItemId);
+    // This Tabletop surface addresses the player's chair and reconstructs
+    // its candidates from the linked trigger; no React-local spec is needed.
+    return request.controller === 'player' && human(request.controller) && text(request.sourceCardName) &&
+      item?.controller === request.controller && item.awaitingZoneTarget === true &&
+      !!announcedTriggerSpec(item);
+  }
+
+  if (key === 'pendingManaAllocation') {
+    // Klauth's resolved amount/restriction is fully parked in gameState.
+    // Counter-removal activations have a separate unpaid-cost continuation.
+    return !request.kind && request.controller === 'player' && human(request.controller) && count(request.amount) &&
+      text(request.sourceCardName) && (request.restriction === undefined || record(request.restriction)) &&
+      (request.retainThroughTurn === undefined || count(request.retainThroughTurn)) &&
+      (request.allowedColors === undefined || distinct(request.allowedColors) && request.allowedColors.length > 0 &&
+        request.allowedColors.every(color => ['W', 'U', 'B', 'R', 'G'].includes(color)));
+  }
+  return false;
+};
+
+/** UI restore eligibility, independent of the broader exact snapshot format.
+ * Callers must retain their component-choice, busy-work and AI-queue gates.
+ * New request registry entries remain blocked until their restore path is verified.
+ */
+export const canRestorePendingRequests = state => {
+  try {
+    if (!record(state) || state.isSearchingLibrary || state.isBrainstorming) return false;
+    // openRequestsOf deliberately ignores malformed/empty slots. A malformed
+    // occupied value must not slip past this stricter persistence gate.
+    for (const spec of PENDING_REQUEST_SLOTS) {
+      const value = state[spec.key];
+      if (value == null) continue;
+      if (spec.list ? !Array.isArray(value) : !record(value)) return false;
+    }
+    return openRequestsOf(state).every(({ key, request }) => dataOnly(request) && knownRequest(state, key, request));
+  } catch {
+    // Unknown imported ability/request shapes must disable capture, not
+    // crash rendering while their target specification is reconstructed.
+    return false;
+  }
+};

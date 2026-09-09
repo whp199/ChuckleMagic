@@ -91,7 +91,8 @@ describe('free casting from hand during resolution', () => {
     const pending = resolve(s);
     const checked = fromView(applyAiAction(viewFor(pending, 'player'), swapAction({ type: 'CAST_SPELL', cardId: 'player_Tormenting Voice', discardIds: ['player_Magmaquake'] }, 'player', 'ai')).state, 'player');
     expect(checked.playerHand).toEqual([]);
-    expect(checked.playerGraveyard.map(c => c.name)).toEqual(["Rishkar's Expertise", 'Magmaquake']);
+    // The discard pays the new spell's cost before the parent spell finishes resolving.
+    expect(checked.playerGraveyard.map(c => c.name)).toEqual(['Magmaquake', "Rishkar's Expertise"]);
     expect(checked.stack[0].card.name).toBe('Tormenting Voice');
     const xState = { ...pending, playerHand: [card('Magmaquake', 'player')] };
     const xCast = fromView(applyAiAction(viewFor(xState, 'player'), swapAction({ type: 'CAST_SPELL', cardId: 'player_Magmaquake', xValue: 5 }, 'player', 'ai')).state, 'player');

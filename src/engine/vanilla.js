@@ -110,6 +110,7 @@ export const applyVanillaCreature = (card, { color, subtype, power, toughness })
     vanillaOf: record
   };
   SUPERSEDED_STAMPS.forEach(k => { delete next[k]; });
+  delete next.permanentAddedTypes;
   // The granted abilities go with the printed ones (the header says why).
   // GAIN_CONTROL's haste arm also wrote `summoningSickness: false` for the
   // creature it took (CR 302.6 read at the take): with the haste gone the
@@ -120,6 +121,7 @@ export const applyVanillaCreature = (card, { color, subtype, power, toughness })
   delete next.tempProtection;
   delete next.tempGrants;
   delete next.tempTriggeredAbilities;
+  delete next.tempActivatedAbilities;
   delete next.tempKeywordGrants;
   if (stolenWithHaste) next.summoningSickness = true;
   return next;

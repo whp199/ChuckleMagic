@@ -37,7 +37,7 @@
 // Every oracle string below is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
-import { applyMutations, enterBattlefield, stampEntering } from '../mutations';
+import { applyMutations, enterBattlefield, stampEntering, completeAsEntersChoice } from '../mutations';
 import { tokenCopySpec } from '../tokens';
 import { queueAsEntersChoices, nextAsEntersChoice } from '../asEnters';
 import { extraTriggerTimes, effectiveTypeLine } from '../replacements';
@@ -147,12 +147,10 @@ describe('the reported bug: a token copy of Roaming Throne is asked', () => {
     // Drawn from what THIS side actually has (asEnters.js's rule), not a fixed list.
     expect(s.pendingAsEntersChoice.options).toContain('Elf');
     expect(s.pendingAsEntersChoice.options).toContain('Wurm');
-    // The permanent is NEVER on the battlefield without a chosen value — the
-    // modal corrects a default, it does not supply one from nothing.
-    const token = s.playerBattlefield.find(c => c.isToken);
-    expect(token.chosenType).toBe(s.pendingAsEntersChoice.chosen);
-    expect(typeof token.chosenType).toBe('string');
-    expect(s.pendingAsEntersChoice.cardId).toBe(token.instanceId);
+    // The choice now precedes creation; observers never read a guessed type.
+    expect(s.playerBattlefield.some(c=>c.isToken)).toBe(false);
+    const done=completeAsEntersChoice(s,'Wurm');
+    expect(done.playerBattlefield.find(c=>c.isToken).chosenType).toBe('Wurm');
   });
 
   it('was NOT asked before the funnel: the token block never ran the chain', () => {
@@ -216,21 +214,13 @@ describe('a BATCH of choices through one slot (the 0.6.0 E8c shape)', () => {
     });
     const s = apply(state, [tokenCopySpec(state.playerBattlefield[0], { controller: 'player', amount: 2 })], 'player');
 
-    const tokens = s.playerBattlefield.filter(c => c.isToken);
-    expect(tokens).toHaveLength(2);
-    // The head keeps the shape the slot has always held; the remainder rides
-    // on `rest`, which only exists when there IS a remainder.
-    const first = s.pendingAsEntersChoice;
-    expect(first.cardId).toBe(tokens[0].instanceId);
-    expect(first.rest).toHaveLength(1);
-    expect(first.rest[0].cardId).toBe(tokens[1].instanceId);
-    expect(first.rest[0].rest).toBeUndefined();
-
-    // Answering the head promotes the second — this is what the component does.
-    const second = nextAsEntersChoice(first);
-    expect(second.cardId).toBe(tokens[1].instanceId);
-    expect(second.rest).toBeUndefined();
-    expect(nextAsEntersChoice(second)).toBeNull();
+    expect(s.playerBattlefield.filter(c=>c.isToken)).toEqual([]);
+    const second=completeAsEntersChoice(s,'Elf');
+    expect(second.pendingAsEntersChoice.cardId).not.toBe(s.pendingAsEntersChoice.cardId);
+    expect(second.playerBattlefield.filter(c=>c.isToken)).toEqual([]);
+    const done=completeAsEntersChoice(second,'Wurm');
+    expect(done.pendingAsEntersChoice).toBeNull();
+    expect(done.playerBattlefield.filter(c=>c.isToken).map(c=>c.chosenType)).toEqual(['Elf','Wurm']);
   });
 
   it('TWO SEPARATE mints in one turn queue behind each other rather than overwriting', () => {
@@ -242,20 +232,23 @@ describe('a BATCH of choices through one slot (the 0.6.0 E8c shape)', () => {
     const twice = apply(once, [spec()], 'player');
 
     expect(twice.pendingAsEntersChoice.cardId).toBe(once.pendingAsEntersChoice.cardId);
-    expect(twice.pendingAsEntersChoice.rest).toHaveLength(1);
-    const later = nextAsEntersChoice(twice.pendingAsEntersChoice);
-    expect(later.cardId).not.toBe(once.pendingAsEntersChoice.cardId);
-    expect(twice.playerBattlefield.filter(c => c.isToken)).toHaveLength(2);
+    const later=completeAsEntersChoice(twice,'Elf');
+    expect(later.pendingAsEntersChoice.cardId).not.toBe(once.pendingAsEntersChoice.cardId);
+    expect(later.playerBattlefield.filter(c=>c.isToken)).toHaveLength(1);
+    const done=completeAsEntersChoice(later,'Wurm');
+    expect(done.playerBattlefield.filter(c=>c.isToken).map(c=>c.chosenType)).toEqual(['Elf','Wurm']);
   });
 
-  it('ONE choice keeps the slot byte-identical — no `rest` field at all', () => {
+  it('one pending token choice has a serializable continuation and no premature entry', () => {
     const s = apply(twoSeats({ playerLibrary: [elf('l1')] }),
       [{ type: 'CREATE_TOKEN', controller: 'player', name: 'Roaming Throne',
         typeLine: 'Token Artifact Creature — Golem', power: 4, toughness: 4,
         rulesText: THRONE, custom: true, amount: 1 }], 'player');
     expect(Object.prototype.hasOwnProperty.call(s.pendingAsEntersChoice, 'rest')).toBe(false);
-    expect(Object.keys(s.pendingAsEntersChoice).sort())
-      .toEqual(['cardId', 'cardName', 'chosen', 'controller', 'kind', 'options']);
+    expect(s.pendingAsEntersChoice.deferredTransaction.resumeKey).toBe('tokenEntry');
+    expect(s.playerBattlefield).toEqual([]);
+    const done=completeAsEntersChoice(JSON.parse(JSON.stringify(s)),'Elf');
+    expect(done.playerBattlefield[0].chosenType).toBe('Elf');
   });
 
   it('the mirror swaps the seat on EVERY entry of the queue, head and rest', () => {
@@ -269,7 +262,7 @@ describe('a BATCH of choices through one slot (the 0.6.0 E8c shape)', () => {
     const s = apply(state, [tokenCopySpec(state.playerBattlefield[0], { controller: 'player', amount: 2 })], 'player');
     const swapped = swapSeats(s, 'player', 'ai');
     expect(swapped.pendingAsEntersChoice.controller).toBe('ai');
-    expect(swapped.pendingAsEntersChoice.rest[0].controller).toBe('ai');
+    expect(swapped.pendingAsEntersChoice.deferredTransaction.payload.groups.every(g=>g.recipe.controller==='ai')).toBe(true);
     // …and back again: the swap is its own inverse.
     expect(swapSeats(swapped, 'player', 'ai').pendingAsEntersChoice).toEqual(s.pendingAsEntersChoice);
   });
@@ -294,16 +287,8 @@ describe('the chosen type reaches its READERS, not just its field', () => {
   const boardWithTokenThrone = (chosen) => {
     const state = twoSeats({ playerBattlefield: [throne('src')], playerLibrary: [elf('l1')] });
     const s = apply(state, [tokenCopySpec(state.playerBattlefield[0], { controller: 'player', amount: 1 })], 'player');
-    const token = s.playerBattlefield.find(c => c.isToken);
-    // Answer the open choice the way the component does.
-    return {
-      state: {
-        ...s,
-        playerBattlefield: s.playerBattlefield.map(c =>
-          c.instanceId === token.instanceId ? { ...c, chosenType: chosen } : c)
-      },
-      tokenId: token.instanceId
-    };
+    const done=completeAsEntersChoice(s,chosen);
+    return {state:done,tokenId:done.playerBattlefield.find(c=>c.isToken).instanceId};
   };
 
   it('DOUBLES a chosen-type creature\'s trigger (replacements.js extraTriggerTimes)', () => {
@@ -336,13 +321,8 @@ describe('the chosen type reaches its READERS, not just its field', () => {
     };
     const state = twoSeats({ playerBattlefield: [horn], playerLibrary: [elf('l1')] });
     const s = apply(state, [tokenCopySpec(horn, { controller: 'player', amount: 1 })], 'player');
-    const token = s.playerBattlefield.find(c => c.isToken);
-    expect(s.pendingAsEntersChoice.cardId).toBe(token.instanceId);
-    const answered = {
-      ...s,
-      playerBattlefield: s.playerBattlefield.map(c =>
-        c.instanceId === token.instanceId ? { ...c, chosenType: 'Elf' } : c)
-    };
+    expect(s.playerBattlefield.some(c=>c.isToken)).toBe(false);
+    const answered=completeAsEntersChoice(s,'Elf');
     const elfSpell = { name: 'Llanowar Elves', typeLine: 'Creature — Elf Druid', manaCost: '{G}' };
     const bear = { name: 'Grizzly Bears', typeLine: 'Creature — Bear', manaCost: '{1}{G}' };
     expect(costAdjustmentFor(elfSpell, answered, 'player')).toBe(-1);
@@ -410,7 +390,7 @@ describe('CR 707.2 / CR 614.12 — enters as a copy chooses, becomes a copy does
     const spec = tokenCopySpec(source, { controller: 'player', amount: 1 });
     expect(spec.chosenType).toBeUndefined();
     const s = apply(twoSeats({ playerBattlefield: [source], playerLibrary: [elf('l1'), elf('l2')] }), [spec], 'player');
-    const token = s.playerBattlefield.find(c => c.isToken);
+    const token = completeAsEntersChoice(s,'Elf').playerBattlefield.find(c => c.isToken);
     // Its OWN choice, drawn from its controller's deck — not 'Dragon'.
     expect(token.chosenType).toBe('Elf');
   });
@@ -553,8 +533,11 @@ describe('the same, at four seats', () => {
     });
     const s = apply(state, [tokenCopySpec(state.playerBattlefield[0], { controller: 'player', amount: 2 })], 'player');
     expect(s.pendingAsEntersChoice.controller).toBe('player');
-    expect(s.pendingAsEntersChoice.rest).toHaveLength(1);
-    expect(s.playerBattlefield.filter(c => c.isToken)).toHaveLength(2);
+    expect(s.playerBattlefield.filter(c=>c.isToken)).toHaveLength(0);
+    const second=completeAsEntersChoice(s,'Elf');
+    expect(second.pendingAsEntersChoice.controller).toBe('player');
+    const done=completeAsEntersChoice(second,'Wurm');
+    expect(done.playerBattlefield.filter(c=>c.isToken)).toHaveLength(2);
     expect(names(s.aiBattlefield)).toEqual([]);
   });
 

@@ -42,6 +42,7 @@ export const finishResolutionCast = (state, castCardId = null) => {
       if (!remaining.has(c.instanceId)) return c;
       const clean = { ...c }; delete clean.castPermission; return clean;
     }).filter(c => {
+      if (request.cleanup==='removeCopies'&&remaining.has(c.instanceId))return false;
       if (request.cleanup && request.cleanup !== 'bottom') return true;
       if (!remaining.has(c.instanceId)) return true;
       const clean = { ...c }; delete clean.castPermission; bottom.push(clean); return false;
@@ -64,11 +65,11 @@ export const finishResolutionCast = (state, castCardId = null) => {
 
 /** The cards have already been exiled by the resolving effect. This window
  * suspends that resolution until its controller finishes choosing spells. */
-export const beginExiledResolutionCast = (state, item, cards, { multiple = false, maxManaValueExclusive } = {}) => {
+export const beginExiledResolutionCast = (state, item, cards, { multiple = false, maxManaValueExclusive, cleanup = 'remainExiled' } = {}) => {
   const cardIds = cards.filter(c => !/\bland\b/i.test(c.typeLine || '')).map(c => c.instanceId);
   const request = { controller: item.controller, sourceItemId: item.instanceId,
     sourceCardName: item.card.originalCard?.name || item.card.name, cardIds,
-    exiledIds: cards.map(c => c.instanceId), cleanup: 'remainExiled', multiple,
+    exiledIds: cards.map(c => c.instanceId), cleanup, multiple,
     ...(Number.isFinite(maxManaValueExclusive) ? { maxManaValueExclusive } : {}),
     ...(!item.card.isAbility && !item.card.isTrigger && !item.card.isCopy ? {
       finishCard: item.card, finishZone: item.exileOnResolve ? 'Exile' : 'Graveyard',

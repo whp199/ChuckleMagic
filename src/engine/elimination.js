@@ -1,3 +1,6 @@
+import {sharedExileLossTriggers} from './sharedExile';
+import {generateInstanceId} from '../services/gameEngine';
+import {commanderEntry} from './commandZone';
 import { announceZoneTargets } from './zoneTargets';
 // Elimination — loss as a state-based action, CR 800.4a departure in its
 // printed order, every loser of one check in one sweep, the last seat
@@ -234,8 +237,7 @@ const commanderDetail = (state, commanderId) => {
   ].find(c => c?.instanceId === commanderId) || null;
   const owner = inZones ? ownerOf(inZones, ownerOfId(commanderId, 'player')) : ownerOfId(commanderId, 'player');
   const card = inZones
-    || (state?.[zoneKey(owner, 'CommandZone')]?.commander?.instanceId === commanderId
-      ? state[zoneKey(owner, 'CommandZone')].commander : null)
+    || commanderEntry(state?.[zoneKey(owner, 'CommandZone')],commanderId)?.commander
     || (state?.[zoneKey(owner, 'CommanderCard')]?.instanceId === commanderId
       ? state[zoneKey(owner, 'CommanderCard')] : null)
     || null;
@@ -351,7 +353,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
     });
   });
   const cz = updated[zoneKey(seat, 'CommandZone')];
-  if (cz && typeof cz === 'object' && cz.commander) updated[zoneKey(seat, 'CommandZone')] = { ...cz, commander: null };
+  if (cz && typeof cz === 'object' && cz.commander) updated[zoneKey(seat, 'CommandZone')] = { ...cz, commander: null, ...(cz.additional ? {additional:[]} : {}) };
 
   // Clause 1 (the stack), 3 and 4 — its spells cease, its non-card objects
   // cease, the spells it controls but does not own are exiled to their owners.
@@ -516,6 +518,8 @@ const announceDepartures = (state, left, ctx) => left.reduce((s, { card, fieldSe
 const settleDepartedSeat = (state, seat, ctx) => {
   const label = labelFor(seat);
   let updated = state;
+  if(['chosenBlocks','chosenBlocksTax'].includes(updated.pendingResolutionChoice?.resumeKey)&&
+    [updated.pendingResolutionChoice.controller,updated.pendingResolutionChoice.payload.controller,updated.pendingResolutionChoice.payload.defender].includes(seat))updated={...updated,pendingResolutionChoice:null};
   if (updated.monarch === seat) {
     const monarch = liveSeats(updated).includes(updated.activePlayer) ? updated.activePlayer : nextSeatAfter(updated, updated.activePlayer);
     updated = withLog({ ...updated, monarch }, monarch ? `[Monarch] ${labelFor(monarch)} becomes the monarch as ${label} leaves the game.` : null);
@@ -575,8 +579,9 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
   const detail = reason === 'commander' && by ? commanderDetail(state, by) : null;
   const stamped = stampEliminated(state, seat, { reason, by, sweep });
   const gone = departStampedSeat(stamped, seat, { reason, detail, sourceName: opts.sourceName || null });
-  const announced = announceDepartures(gone.state, gone.left, ctx);
-  return runStateBasedActions(announceZoneTargets(settleDepartedSeat(announced, seat, ctx)));
+  const announced = announceDepartures(gone.state, gone.left, { ...ctx, beforeBattlefieldState: stamped });
+  const settled=settleDepartedSeat(announced,seat,ctx);
+  return runStateBasedActions(announceZoneTargets(sharedExileLossTriggers(settled,[seat],generateInstanceId,ctx)));
 };
 
 /**
@@ -603,6 +608,7 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
   // nested state-based pass a live seat's leaves-the-battlefield trigger
   // runs during the announcement then sees every loser as gone.
   let updated = reasons.reduce((s, { seat, reason, by }) => stampEliminated(s, seat, { reason, by, sweep }), state);
+  const beforeDeparture = updated;
   // Every loser's objects leave before ANY departure is announced: a seat
   // that loses alongside has no observer left standing when the bus hears
   // of the others' cards (the header — this is what makes the co-loser's
@@ -613,8 +619,9 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
     updated = gone.state;
     left.push(...gone.left);
   });
-  updated = announceDepartures(updated, left, ctx);
+  updated = announceDepartures(updated, left, { ...ctx, beforeBattlefieldState: beforeDeparture });
   losers.forEach(seat => { updated = settleDepartedSeat(updated, seat, ctx); });
+  updated=sharedExileLossTriggers(updated,losers,generateInstanceId,ctx);
   return { state: announceZoneTargets(updated), changed: true, departed: losers };
 };
 

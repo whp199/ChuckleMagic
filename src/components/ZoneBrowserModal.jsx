@@ -1,4 +1,5 @@
 import CardWidget from './CardWidget';
+import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { X, Hand, ArrowDownToLine, Sparkles } from 'lucide-react';
 
 // Browsable view of a public zone (graveyard or exile). Both sides' piles are
@@ -149,8 +150,8 @@ export default function ZoneBrowserModal({
                 <button
                   id={`zone-cast-${card.instanceId}`}
                   onClick={() => castMode.onCast(card)}
-                  title={card.castPermission?.sourceName
-                    ? `Cast from exile (${card.castPermission.sourceName})` : 'Cast from exile'}
+                  title={`${card.castPermission?.sourceName
+                    ? `Cast from exile (${card.castPermission.sourceName})` : 'Cast from exile'}. ${permissionManaNote(card.castPermission)}`.trim()}
                   style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
                     background: 'rgba(251, 113, 133, 0.14)', border: '1px solid rgba(251, 113, 133, 0.5)',
@@ -158,7 +159,8 @@ export default function ZoneBrowserModal({
                     fontSize: '0.58rem', fontWeight: 800, cursor: 'pointer', textTransform: 'uppercase'
                   }}
                 >
-                  <Sparkles size={10} /> {card.castPermission?.free ? 'Cast free' : 'Cast'}
+                  <Sparkles size={10} /> {card.castPermission?.free ? 'Cast free'
+                    : `Cast${permissionManaLabel(card.castPermission) ? ` · ${permissionManaLabel(card.castPermission)}` : ''}`}
                 </button>
               )}
               {!pickMode && activationMode?.canActivate(card) && (

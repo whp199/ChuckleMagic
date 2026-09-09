@@ -47,7 +47,8 @@
  * record at all.
  */
 export const UNTIL_EOT_FLAGS = [
-  'tempTriggeredAbilities', 'damageGrantedAbilities', 'tempKeywordGrants',
+  'mustBlockThisTurn',
+  'tempActivatedAbilities', 'tempTriggeredAbilities', 'damageGrantedAbilities', 'tempKeywordGrants',
   'postControlLockGrants',
   'tempColors',
   'tempPower', 'tempToughness', 'tempLostKeywords', 'regenerationShields', 'regeneratedThisTurn', 'tempProtection', 'haste',
@@ -71,6 +72,7 @@ export const TEMPORARY_COPY_PAIRS = [
   ['originalLoyalty', 'loyalty'],
   ['originalCloneOf', 'cloneOf'], ['originalCopyAddedAbilities', 'copyAddedAbilities'],
   ['originalName', 'name'], ['originalRulesText', 'rulesText'],
+  ['originalCardFaces','cardFaces'], ['originalLayout','layout'],
   ['originalManaCost', 'manaCost'], ['originalCmc', 'cmc'],
   ['originalColor', 'color'], ['originalColors', 'colors'],
   ['originalImageUrl', 'imageUrl'], ['originalKeywords', 'keywords']

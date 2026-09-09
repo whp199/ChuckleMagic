@@ -37,7 +37,7 @@ try{
  await cdp.evaluate(`window.__chuckle.do.activate('Steel Hellkite');`);await pick('Destroy each nonland');
  await cdp.until(`return window.__chuckle.do.prompt()?.kind==='manaPayment';`,5000,'X payment');
  await cdp.evaluate(`const el=document.querySelector('input[type="number"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'2');el.dispatchEvent(new Event('input',{bubbles:true}));`);
- await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Pay & Cast'));if(!b||b.disabled)throw Error('Dragon X payment blocked');b.click();`);
+ await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>/Pay & (Cast|Activate)/.test(b.innerText));if(!b||b.disabled)throw Error('Dragon X payment blocked');b.click();`);
  await cdp.until(`return window.__chuckle.state.stack.length===1;`,5000,'X ability stack');assert.equal(await cdp.evaluate(`return window.__chuckle.state.stack[0].xValue;`),2);assert.equal((await read()).mana.R||0,0);await resolve();
  console.log('PASS: Human chooses X=2 in the payment modal and spends restricted mana on the Dragon ability.');
  await load(3,{hand:['Chaos Warp']});await begin();await amount('Red',3);await confirm();
