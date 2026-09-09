@@ -4,6 +4,7 @@ import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
 import { liveSeats, seatIsHuman } from '../engine/seats';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
+import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.length > 0;
@@ -148,6 +149,24 @@ const knownRequest = (state, key, request) => {
 
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
+    if(request.resumeKey==='stackCopyChoice'){
+      const item=data?.item,current=stackItem(item?.instanceId),instruction=item?.card?.copyInstruction,original=data?.original;
+      if(request.type!=='resolutionChoice'||request.kind!=='options'||!human(request.who)||request.who!==request.controller||
+        request.audience!==request.controller||request.min!==1||request.max!==1||!strings(request.labels)||
+        !Array.isArray(request.remainingSeats)||request.remainingSeats.length||!Array.isArray(request.answers)||request.answers.length||
+        current?.controller!==request.controller||item?.controller!==request.controller||data.controller!==request.controller||
+        instruction?.kind!=='opposingEntry'||current.card?.copyInstruction?.kind!=='opposingEntry'||
+        !card(item.card.originalCard)||!hasOpposingEntryCopy(item.card.originalCard.rulesText)||
+        !record(original)||!card(original.card)||original.card.isTrigger!==true||
+        original.instanceId!==instruction.original?.instanceId||original.instanceId!==current.card.copyInstruction.original?.instanceId||
+        !card(original.card.originalCard)||original.card.originalCard.instanceId!==instruction.original.card?.originalCard?.instanceId||
+        data.canCopy!==true||data.opponentCopy||instruction.cost)return false;
+      if(data.stage==='accept')return request.labels.length===2;
+      const slots=copyTargetSlots(original);
+      return data.stage==='target'&&count(data.index)&&data.index<slots.length&&strings(data.targetCardIds)&&
+        data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&data.choices.length===request.labels.length&&
+        data.choices.length>0&&data.choices.every(choice=>record(choice)&&(choice.allOriginal===true||text(choice.targetId)));
+    }
     if(request.resumeKey==='targetRedirection'){
       const item=stackItem(data?.itemId),original=stackItem(item?.targetCardId),slots=original&&copyTargetSlots(original);
       return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
@@ -182,7 +201,8 @@ const knownRequest = (state, key, request) => {
     }
     if (request.resumeKey === 'triggerOrder') {
       const group = value => record(value) && human(value.controller) && distinct(value.targetCardIds) &&
-        value.targetCardIds.every(id => stackItem(id)?.controller === value.controller);
+        value.targetCardIds.every(id => stackItem(id)?.controller === value.controller)&&
+        new Set(value.targetCardIds.map(id=>triggerStage(stackItem(id)))).size<=1;
       return data.stage === 'triggerOrder' && data.controller === request.controller && request.who === request.controller &&
         group(data) && distinct(data.ordered) && data.ordered.every(id => data.targetCardIds.includes(id)) &&
         request.cards.every(c => data.targetCardIds.includes(c.instanceId) && !data.ordered.includes(c.instanceId)) &&

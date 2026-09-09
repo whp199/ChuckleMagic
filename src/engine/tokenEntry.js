@@ -12,6 +12,7 @@ import {prepareBattlefieldBatch,enterBattlefield,finishEntryEvents,continueEntry
 import {registerEntryTransaction,parkEntryTransaction,parkEntryCloneTransaction,entryTransactionContext} from './entryTransactions';
 import {registerResumer} from './resumers';
 import {emitEvent,orderSimultaneousTriggers} from './events';
+import {orderNewControllerTriggers} from './triggerOrder';
 import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttackingDefender,withAttackingDefender} from './attackingTokens';
 
 const countOf=recipe=>Math.max(0,Math.ceil(Number(recipe.amount??1)||0));
@@ -171,9 +172,10 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   next=emitEvent(next,{type:'tokenEnters',controller,subject:tokens[0].card},ctx).state;
  }
  const depth=ctx.tokenEtbDepth||0;
- if(depth<4)for(const arrival of arrivals)next=finishEntryEvents(next,arrival.card,arrival.controller,0,arrival.evoked,{...ctx,tokenEtbDepth:depth+1});
+ if(depth<4)for(const arrival of arrivals)next=finishEntryEvents(next,arrival.card,arrival.controller,0,arrival.evoked,{...ctx,tokenEtbDepth:depth+1,deferTriggerAnnouncement:true});
  else if(arrivals.length)next={...next,logHistory:[...next.logHistory,'[Trigger] Token enters-triggers stop here — nesting limit reached.']};
- return orderSimultaneousTriggers(next,previousStack);
+ const ordered=orderSimultaneousTriggers(next,previousStack);
+ return ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,previousStack);
 };
 
 registerEntryTransaction('tokenEntry',completeTokenCreation);

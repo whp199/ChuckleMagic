@@ -9,7 +9,7 @@ import path from 'node:path';
 
 export const COVERAGE_SNAPSHOT = Object.freeze({
   merged:  { cards: '276/310', abilities: '481/576' },     // deck-playtest.txt --merge
-  presets: { cards: '523/553', abilities: '949/1004' },    // --presets (the seven decks summed)
+  presets: { cards: '524/553', abilities: '950/1004' },    // --presets (the seven decks summed)
   top1000: { cards: '776/1000', abilities: '1378/1779' }   // --top 1000
 });
 
@@ -29,7 +29,7 @@ describe('release coverage-report totals', () => {
   it('the three corpora, as literals (measured on the tree this step lands in)', () => {
     expect(COVERAGE_SNAPSHOT).toEqual({
       merged:  { cards: '276/310', abilities: '481/576' },
-      presets: { cards: '523/553', abilities: '949/1004' },
+      presets: { cards: '524/553', abilities: '950/1004' },
       top1000: { cards: '776/1000', abilities: '1378/1779' }
     });
   });

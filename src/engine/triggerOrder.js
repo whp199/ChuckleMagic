@@ -1,6 +1,7 @@
 import {seatIsHuman} from './seats';
 import {registerResumer} from './resumers';
 import {announceZoneTargets} from './zoneTargets';
+import {triggerStage} from './stackCopies';
 
 // Order only the new triggers controlled by this player. Their APNAP slots
 // and every pre-existing stack item stay fixed. Choices are in resolution
@@ -40,10 +41,11 @@ export const orderCopyEntryTriggers=(state,event,previousStack=[])=>{
 // A resolution can create several triggers at once (exploit and the
 // sacrificed creature's death abilities). All exist before targets are chosen.
 export const orderNewControllerTriggers=(state,previousStack=[])=>{
+ if(state.pendingResolutionChoice)return state;
  const old=new Set(previousStack.map(i=>i.instanceId));
  const fresh=state.stack.filter(i=>!old.has(i.instanceId)&&(i.isTrigger||i.card?.isTrigger));
- const groups=[...new Set(fresh.map(i=>i.controller))].filter(controller=>seatIsHuman(state,controller))
-  .map(controller=>({controller,targetCardIds:fresh.filter(i=>i.controller===controller).map(i=>i.instanceId)}))
+ const groups=[0,1].flatMap(stage=>[...new Set(fresh.map(i=>i.controller))].filter(controller=>seatIsHuman(state,controller))
+  .map(controller=>({controller,targetCardIds:fresh.filter(i=>i.controller===controller&&triggerStage(i)===stage).map(i=>i.instanceId)})))
   .filter(group=>group.targetCardIds.length>1);
  const [group,...remainingGroups]=groups;
  return group?chooseNext(state,group.controller,group.targetCardIds,[],remainingGroups):announceZoneTargets(state);

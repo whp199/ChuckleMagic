@@ -11,6 +11,26 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Aboleth Spawn now observes each opposing entering creature's own triggered
+abilities and stacks its optional copy trigger above them in the second APNAP
+pass. Copies retain the original mode and damage allocation, use their new
+controller, and can choose new legal targets or keep unchanged illegal ones.
+The original ability's last targets survive countering; an entry trigger
+removed for lack of legal targets still supplies its required target slots to
+the copy. Simultaneous entry collects the full group before human ordering.
+Fifty-five new regressions cover seats, observers, doublers, ability loss,
+control changes, target identities, modes, divided damage and exact captures.
+Nine human browser scenarios verify flash responses, accept/decline, retargeting,
+no original target, optional returns, capture and ordinary Resume match. The
+copy dialog displays the original ability and its selected mode. Only Aboleth
+changes in the 2,216-row comparison; the other card records are unchanged.
+The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
+
+Next: Haunted One's shared undying return and commander tap-trigger delivery,
+including attack, activation, mana payment and other tap costs. The new keyword
+return must respect graveyard object identity, counters on entry and the owner's
+commander-zone choice. Full arbitrary-deck support remains the active goal.
+
 Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
 cannot create the Dragons departure trigger, and inactive named modes or
 chapters cannot fall through to a broad text matcher. Mandatory fixed-amount
@@ -20,7 +40,7 @@ leaves, gains protection or becomes phased out. Their source may leave without
 canceling an already triggered ability. Twenty-four new regressions and six
 human browser scenarios cover mode selection, departures, responses, source
 removal, exact capture and ordinary Resume match. All 2,216 compared card rows
-remain unchanged. Aboleth Spawn's opposing entry-trigger copies are next.
+remain unchanged for that checkpoint.
 The latest pod also reached Plaxcaster Frogling's existing unsupported trigger;
 it remains classified ability-cost-only in the seven-preset report.
 
@@ -217,15 +237,15 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,715 tests plus one expected
-failure across 429 files, adding 1,013 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,770 tests plus one expected
+failure across 430 files, adding 1,068 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 345. The final four-seat Practice pod passes in 78 seconds
+cumulative total to 354. The final four-seat Practice pod passes in 57 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 164 logged lines and observes both reply
-caps. Thirty-two existing browser cases also pass for Spellskite target changes, token entry, damage division and exact captures.
+The chat audit covers 9 turns with 134 logged lines and observes both reply
+caps. Thirty-eight existing browser cases also pass for copying, graveyard returns, token entry, damage division and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -245,13 +265,13 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **17 cards with classified gaps**; Dusk
-Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest and Spellskite are no longer on that list. Mind Flayarrrs has 146/154 effect rows, with
+The current five-precon audit reports **16 cards with classified gaps**; Dusk
+Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite and Aboleth Spawn are no longer on that list. Mind Flayarrrs has 147/154 effect rows, with
 its additional cost correctly excluded from the effect-row denominator. The
-seven presets measure **523/553 cards and 949/1004 ability rows**; the public top
+seven presets measure **524/553 cards and 950/1004 ability rows**; the public top
 1000 measures **776/1000 cards and 1378/1779 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
-Revoker, Collective Effort, Dead Man's Chest and Spellskite support, plus additional-cost
+Revoker, Collective Effort, Dead Man's Chest, Spellskite and Aboleth Spawn support, plus additional-cost
 row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort.
 The complete 310-card corpus comparison remains **276/310 cards and 481/576
 ability rows** in both the 0.11.4 baseline and current tree, with no per-card or

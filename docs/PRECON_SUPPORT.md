@@ -13,15 +13,30 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,715 tests plus one expected failure
-across 429 files**, adding 1,013 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,770 tests plus one expected failure
+across 430 files**, adding 1,068 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 127 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 345. The current slice also passes 32 existing browser checks for Spellskite target changes, token entry, damage division and exact captures. The final
-four-seat Practice pod passes in 78 seconds with zero stalls and zero validator
+All 136 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 354. The current slice also passes 38 existing browser checks for copying, graveyard returns, token entry, damage division and exact captures. The final
+four-seat Practice pod passes in 57 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 164 logged lines and observes both reply caps.
+The chat audit covers 9 turns with 134 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Aboleth Spawn now observes each opposing entering creature's own triggered
+  abilities and stacks its optional copy trigger above them in the second APNAP
+  pass. Copies retain the original mode and damage allocation, use their new
+  controller, and can choose new legal targets or keep unchanged illegal ones.
+  The original ability's last targets survive countering; an entry trigger
+  removed for lack of legal targets still supplies its required target slots to
+  the copy. Simultaneous entry collects the full group before human ordering.
+  Fifty-five new regressions cover seats, observers, doublers, ability loss,
+  control changes, target identities, modes, divided damage and exact captures.
+  Nine human browser scenarios verify flash responses, accept/decline, retargeting,
+  no original target, optional returns, capture and ordinary Resume match. The
+  copy dialog displays the original ability and its selected mode. Only Aboleth
+  changes in the 2,216-row comparison; the other card records are unchanged.
+  The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
 - Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
   cannot create the Dragons departure trigger, and inactive named modes or
@@ -32,7 +47,7 @@ Historical release counts later in this document remain the 0.11.4 evidence.
   canceling an already triggered ability. Twenty-four new regressions and six
   human browser scenarios cover mode selection, departures, responses, source
   removal, exact capture and ordinary Resume match. All 2,216 compared card rows
-  remain unchanged. Aboleth Spawn's opposing entry-trigger copies are next.
+  remain unchanged for that checkpoint.
 
 - Spellskite now announces its target spell or ability before priority, then
   changes one legal target to its original battlefield object on resolution.
@@ -965,10 +980,11 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 17 cards with classified gaps: Planar Portal
+The current working-tree audit reports 16 cards with classified gaps: Planar Portal
 133/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 146/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort and Dead Man's Chest are
-removed from the classified gap list. Its parsed additional cost, like
+Mind Flayarrrs 147/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+and Aboleth Spawn are removed from the classified gap list. Dusk Mangler's
+parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
 
@@ -982,13 +998,13 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 18 remaining cards are:
+The 16 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
-| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Aboleth Spawn; Grell Philosopher; Psionic Ritual; Haunted One |
+| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Grell Philosopher; Psionic Ritual; Haunted One |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 

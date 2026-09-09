@@ -173,7 +173,7 @@ export const rememberGraveyardTarget=(state,id,stackItemId)=>{
 // priority. A required target with no candidates removes the trigger (603.3d).
 export const announceZoneTargets = state => {
   if (!state.pendingZoneTarget && !(state.stack||[]).some(i=>i.card?.isTrigger&&announcedTriggerSpec(i)&&!i.zoneTargetAnnounced)) return observeTargetEvents(state);
-  const stack=[];
+  const stack=[],unannounced=new Map();
   for (let item of state.stack||[]) {
     let spec=item.card?.isTrigger && announcedTriggerSpec(item);
     if(spec?.zone==='damageDivision'){stack.push({...item,awaitingZoneTarget:true});continue;}
@@ -192,6 +192,7 @@ export const announceZoneTargets = state => {
     if (!candidates.length) {
       if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,[],spec.dividedDamage));continue;}
       if (spec.min===0) stack.push({...item,targetCardIds:[],zoneTargetAnnounced:true,awaitingZoneTarget:false});
+      else unannounced.set(item.instanceId,{...item,unannouncedTargetCount:spec.min??1});
       continue;
     }
     if (seatIsHuman(state,item.controller)) stack.push({...item,awaitingZoneTarget:true});
@@ -208,7 +209,13 @@ export const announceZoneTargets = state => {
     }
   }
   const pending=stack.find(item=>item.awaitingZoneTarget);
-  return observeTargetEvents({...state,stack,pendingZoneTarget:pending?{
+  // CR 603.3d removes an ability lacking required targets, but abilities
+  // caused by it triggering still use its last known information (608.2h).
+  const remembered=stack.map(item=>{
+    const instruction=item.card?.copyInstruction,original=unannounced.get(instruction?.original.instanceId);
+    return original?{...item,card:{...item.card,copyInstruction:{...instruction,original}}}:item;
+  });
+  return observeTargetEvents({...state,stack:remembered,pendingZoneTarget:pending?{
     controller:pending.controller,stackItemId:pending.instanceId,
     sourceCardName:pending.card.originalCard?.name||pending.card.name
   }:null});

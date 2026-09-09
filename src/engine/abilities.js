@@ -28,7 +28,7 @@ import {creatureTypeNames} from './creatureTypeEffects';
 import {imprintCharacteristics} from './imprint';
 import {linkedCastCard} from './linkedCastExile';
 import {printedCommanderPermission} from './commanderPermission';
-import {equippedAbilityCopyCost} from './stackCopies';
+import {equippedAbilityCopyCost,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {classLevelOf} from './classLevels';
 import { parseManaCost, formatManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
@@ -4948,6 +4948,8 @@ const classifyClause = (clause, card, index) => {
   if (/^exploit\.?$/i.test(clause)) return {...base,kind:'triggered',keyword:'exploit',
     trigger:'When this creature enters',costs:[],effects:[{kind:'exploit'}],confidence:'exact'};
   if(equippedAbilityCopyCost(clause))return {...base,kind:'triggered',trigger:'Whenever an ability of equipped creature is activated',costs:[],effects:[{kind:'equippedAbilityCopy',cost:equippedAbilityCopyCost(clause)}],confidence:'exact'};
+  if(hasOpposingEntryCopy(clause))return {...base,kind:'triggered',trigger:'Whenever an opposing entering creature ability triggers',
+    costs:[],effects:[{kind:'opposingEntryCopy'}],confidence:'exact'};
   if(/^demonstrate\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'demonstrate',trigger:'When you cast this spell',costs:[],effects:[{kind:'demonstrate'}],confidence:'exact'};
   if(printedCommanderPermission(card,clause))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'commanderPermission'};
   if(imprintCharacteristics({rulesText:clause}))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'imprintCharacteristics'};
@@ -6363,6 +6365,7 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'opposingEntryCopy',
   'redirectTargetToSource',
   'opponentSequence',
   'exileGraveyardCopySelf',
@@ -7851,6 +7854,7 @@ export const stackedEffectRequired = ability => !!soleHostDeathImpulse(ability) 
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(ability?.kind==='triggered'&&ability.effects?.length===1&&ability.effects[0].kind==='opposingEntryCopy')return true;
   if (ability?.keyword==='exploit') return true;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='sacrificeRollReanimate')return true;
   if(soleMillReanimate([ability]))return true;

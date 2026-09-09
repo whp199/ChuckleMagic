@@ -1,5 +1,5 @@
 import {compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs,soleAnyTargetDamage,soleTargetPlayerDrawLose} from './abilities';
-import {announcedTargetSpec,zoneTargetCandidates} from './zoneTargets';
+import {announcedTargetSpec,announcedTriggerSpec,zoneTargetCandidates} from './zoneTargets';
 import {groupedTargetSpecs} from './groupedTargets';
 import {findPermanent,liveSeats,zoneKey} from './seats';
 import {canEnchant,enchantScope,isAura} from './auras';
@@ -19,9 +19,11 @@ export const copyTargetSlots = original => {
   const specs=groupedTargetSpecs(card)||[];
   return original.targetGroups.map(g=>({spec:specs[g.group],id:g.targetId,group:g.group}));
  }
- const ids=original.targetCardIds||[original.targetCardId].filter(Boolean);
+ const ids=original.unannouncedTargetCount?Array(original.unannouncedTargetCount).fill(null):
+  original.targetCardIds||[original.targetCardId].filter(Boolean);
  if(original.chosenModes){
-  const specs=ability?modalAbilityTargetSpecs(ability):modalTargetSpecs(card);
+  const specs=ability?.announcedModes?ability.modes.map((_,mode)=>announcedTriggerSpec({...original,chosenModes:[mode]})):
+   ability?modalAbilityTargetSpecs(ability):modalTargetSpecs(card);
   if(original.modeTargets)return original.modeTargets.map(t=>({spec:specs?.[t.mode],id:t.targetId,mode:t.mode,
    ...(specs?.[t.mode]?.max==='X'||specs?.[t.mode]?.max>1?{distinctMode:t.mode}:{})}));
   return original.chosenModes.filter(i=>specs?.[i]).map((mode,index)=>({spec:specs[mode],id:ids[index],mode}));

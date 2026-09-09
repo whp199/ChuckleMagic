@@ -26,6 +26,7 @@ import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
 import { creatureCardHasType } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
+import {orderNewControllerTriggers} from './triggerOrder';
 import { runStateBasedActions } from './sba';
 // 2D — "you win the game" / "loses the game" at a table of N seats (the
 // import is reachable through sba.js already; the cycle is function-body only).
@@ -1488,8 +1489,9 @@ export const enterBattlefieldBatch = (state,cards,controller,ctx={},overrides={}
   const batchCtx={...ctx,entryReplacementState:state,deferEntryEvents:e=>events.push(e)};
   let updated=state;
   for(const entry of planned.entries)updated=enterBattlefield(updated,entry.card,controller,batchCtx,entry.overrides);
-  for(const e of events)updated=finishEntryEvents(updated,e.card,e.controller,e.entryRolled,e.evoked,ctx);
-  return orderSimultaneousTriggers(updated,previousStack);
+  for(const e of events)updated=finishEntryEvents(updated,e.card,e.controller,e.entryRolled,e.evoked,{...ctx,deferTriggerAnnouncement:true});
+  const ordered=orderSimultaneousTriggers(updated,previousStack);
+  return ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,previousStack);
 };
 
 /**

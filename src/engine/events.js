@@ -1,6 +1,7 @@
 import { payManaPool } from './manaPool';
 import {damageGrantAbility} from './grantedTriggers';
-import {orderLifeLossTriggers,orderCopyEntryTriggers} from './triggerOrder';
+import {orderLifeLossTriggers,orderCopyEntryTriggers,orderNewControllerTriggers} from './triggerOrder';
+import {opposingEntryCopyListeners,opposingEntryCopyTriggers} from './opposingEntryCopies';
 // Unified trigger event bus (0.2.1 P1). Every game event runs the same
 // three-tier ladder that the five original bespoke pipelines converged on:
 //
@@ -32,7 +33,7 @@ import { reboundTriggersFor } from './rebound';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import { departureTriggersFor } from './delayedDepartures';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
-import {equippedAbilityCopyCost,hasDemonstrate} from './stackCopies';
+import {equippedAbilityCopyCost,hasDemonstrate,hasOpposingEntryCopy,triggerStage} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
@@ -1358,6 +1359,7 @@ const matchesPatterns = (entry, card) =>
  * second copy of them in the report is exactly how the two would drift.
  */
 export const triggerReachable = (card, ability) => {
+  if(hasOpposingEntryCopy(ability?.raw))return true;
   if(equippedAbilityCopyCost(ability?.raw))return true;
   // The observer path resolves through compiledTriggerMutations, which matches
   // on triggerEventsOf — so an event this bus HAS is the first and best answer.
@@ -1560,6 +1562,9 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
 };
 
 export const emitEvent = (state, event, ctx = {}) => {
+  const observerState=ctx.eventBattlefieldState||state;
+  const copyListeners=opposingEntryCopyListeners(observerState,event);
+  if(copyListeners.length)ctx={...ctx,forceStackTriggers:true};
   if(event.type==='dies'&&!leftGameEvent(event)&&/\bcreature\b/i.test(event.subject?.lastKnownTypeLine||event.subject?.typeLine||''))state={...state,creatureDiedThisTurn:true};
   const inherent = monarchTriggerFor(state, event);
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
@@ -1576,18 +1581,19 @@ export const emitEvent = (state, event, ctx = {}) => {
     ?(event.payload.grantedAbilities||[]).filter(g=>g.castBy&&g.castBy===event.payload.defender).flatMap((g,i)=>
       Array.from({length:1+extraTriggerTimes(ctx.beforeBattlefieldState||state,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,damageGrantAbility(g,i)))):[];
-  const extra = [...granted,...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
+  const extra = [...entryCopies,...granted,...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
   const prior = (result.state.stack || []).filter(i => existing.has(i.instanceId));
   const order = apnapOrder(result.state);
   const fresh = [...(result.state.stack || []).filter(i => !existing.has(i.instanceId)), ...extra]
-    .sort((a, b) => order.indexOf(a.controller) - order.indexOf(b.controller));
+    .sort((a, b) => triggerStage(a)-triggerStage(b)||order.indexOf(a.controller) - order.indexOf(b.controller));
   const next=afterStackPush({ ...result.state, stack: [...prior, ...fresh],
     logHistory:[...(result.state.logHistory||[]),...granted.map(i=>`[Trigger] ${labelFor(i.controller)} puts "${i.card.name}" on the Stack after damage.`)] });
   return { ...result, stacked: [...result.stacked, ...extra.map(i => i.card.name)],
-    state: ctx.deferTriggerAnnouncement ? next : orderLifeLossTriggers(next,event,state.stack) };
+    state: ctx.deferTriggerAnnouncement ? next : entryCopies.length?orderNewControllerTriggers(next,state.stack):orderLifeLossTriggers(next,event,state.stack) };
 };
 
 // Triggers from one simultaneous event form one APNAP group, even when the
@@ -1598,7 +1604,7 @@ export const orderSimultaneousTriggers = (state, previousStack = []) => {
   if (added.length < 2) return state;
   const ids = new Set(added.map(i => i.instanceId));
   const order = apnapOrder(state);
-  added.sort((a, b) => order.indexOf(a.controller) - order.indexOf(b.controller));
+  added.sort((a, b) => triggerStage(a)-triggerStage(b)||order.indexOf(a.controller) - order.indexOf(b.controller));
   return { ...state, stack: [...state.stack.filter(i => !ids.has(i.instanceId)), ...added] };
 };
 

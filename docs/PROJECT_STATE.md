@@ -2,6 +2,21 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Aboleth Spawn now observes each opposing entering creature's own triggered
+abilities and stacks its optional copy trigger above them in the second APNAP
+pass. Copies retain the original mode and damage allocation, use their new
+controller, and can choose new legal targets or keep unchanged illegal ones.
+The original ability's last targets survive countering; an entry trigger
+removed for lack of legal targets still supplies its required target slots to
+the copy. Simultaneous entry collects the full group before human ordering.
+Fifty-five new regressions cover seats, observers, doublers, ability loss,
+control changes, target identities, modes, divided damage and exact captures.
+Nine human browser scenarios verify flash responses, accept/decline, retargeting,
+no original target, optional returns, capture and ordinary Resume match. The
+copy dialog displays the original ability and its selected mode. Only Aboleth
+changes in the 2,216-row comparison; the other card records are unchanged.
+The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
+
 Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
 cannot create the Dragons departure trigger, and inactive named modes or
 chapters cannot fall through to a broad text matcher. Mandatory fixed-amount
@@ -11,7 +26,7 @@ leaves, gains protection or becomes phased out. Their source may leave without
 canceling an already triggered ability. Twenty-four new regressions and six
 human browser scenarios cover mode selection, departures, responses, source
 removal, exact capture and ordinary Resume match. All 2,216 compared card rows
-remain unchanged. Aboleth Spawn's opposing entry-trigger copies are next.
+remain unchanged for that checkpoint.
 
 Spellskite now announces its target spell or ability before priority, then
 changes one legal target to its original battlefield object on resolution.
@@ -193,13 +208,13 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,715 tests plus one expected failure across 429 files**,
-adding 1,013 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **7,770 tests plus one expected failure across 430 files**,
+adding 1,068 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 345 scenarios; 32 existing checks also pass for Spellskite target changes, token entry, damage division and exact captures. The final four-seat Practice pod passes in 78 seconds
+browser total is 354 scenarios; 38 existing checks also pass for copying, graveyard returns, token entry, damage division and exact captures. The final four-seat Practice pod passes in 57 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 164 logged lines and observes both reply caps.
+The chat audit covers 9 turns with 134 logged lines and observes both reply caps.
 The application version remains 0.11.4 and this work has not been published.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
@@ -214,9 +229,9 @@ Rate-limited batches use local fallback without issuing per-card requests.
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, caching, retry/cooldown behavior, local fallback, and stalled responses.
 
-The current audit has 17 cards with classified precon gaps. Public coverage is
-523/553 cards and 949/1004 rows for the seven presets, and 776/1000 cards and
-1378/1779 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite,
+The current audit has 16 cards with classified precon gaps. Public coverage is
+524/553 cards and 950/1004 rows for the seven presets, and 776/1000 cards and
+1378/1779 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn,
 and exclusion of the Dusk/Bitter Triumph additional costs from effect rows;
 there are no per-card or per-ability regressions. The complete corpus measures
 **276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
@@ -278,16 +293,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,715 passed + 1 expected failure, 429 files**, adding 1,013 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **7,770 passed + 1 expected failure, 430 files**, adding 1,068 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
-| `coverage-report --presets` (seven included decks) | **523/553 cards · 949/1004 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
+| `coverage-report --presets` (seven included decks) | **524/553 cards · 950/1004 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
 | `coverage-report --top 1000` | **776/1000 cards · 1378/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
-| Five official precon audit | **17 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 146/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **345 completed scenarios**, adding 127 since 0.11.4; six new checks cover Outpost Siege modes, announced damage, target and source removal, capture and Resume match. |
-| Four-seat practice pod | **PASS in 78 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Five official precon audit | **16 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 147/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
+| Human browser checks | **354 completed scenarios**, adding 136 since 0.11.4; nine new checks cover Aboleth flash, optional copies, new targets, retained modes, capture and Resume match. |
+| Four-seat practice pod | **PASS in 57 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
