@@ -2,6 +2,7 @@ import { payManaPool } from './manaPool';
 import {damageGrantAbility} from './grantedTriggers';
 import {orderLifeLossTriggers,orderCopyEntryTriggers,orderNewControllerTriggers} from './triggerOrder';
 import {opposingEntryCopyListeners,opposingEntryCopyTriggers} from './opposingEntryCopies';
+import {undyingTriggersFor} from './undying';
 // Unified trigger event bus (0.2.1 P1). Every game event runs the same
 // three-tier ladder that the five original bespoke pipelines converged on:
 //
@@ -93,6 +94,7 @@ const hasSelfTrigger = (card, verb) => {
   // design: Fabricate, Hideaway and Exploit reminders stay readable, because
   // for those cards the reminder is the ONLY printed home of the ETB.
   const text = String(card.rulesText || '').replace(/\(as an additional cost to cast this spell[^)]*\)/gi, '')
+    .replace(/\bundying\s*\([^)]*\)/gi,'Undying')
     .replace(/"[^"]*"|“[^”]*”/g,'');
   const fullName = escapeRe(card.name);
   const shortName = escapeRe((card.name || '').split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
@@ -363,12 +365,12 @@ const observesDies = (listener, listenerController, event, state) => {
   }).some(a => a.combatDeathRoles);
   // 0.7.15 ZG review — a keyword's REMINDER text is not a printed trigger, the
   // rule hasSelfTrigger states in its own 0.7.6 V4 comment and implements for
-  // one parenthetical only. Undying and Modular have NO server anywhere in this
-  // engine, and reading their "(When this creature dies …)" here made Flayer of
+  // one parenthetical only. Reading "(When this creature dies …)" here made Flayer of
   // the Hatebound, Scrapyard Recombiner and Haunted One — the last two through
   // "When IT dies" and a QUOTED grant — observers of every death on the table,
   // each pushing an unstamped phantom at the enactor. Measured: stripping
-  // reminders here silences three cards and wakes none.
+  // reminders here silences three cards and wakes none. Undying's own death
+  // trigger is now delivered separately by undyingTriggersFor.
   const text = String(listener.rulesText || '')
     .split('\n').map(stripReminder).filter(Boolean).join('\n');
   // 0.7.4 T4 — "is put into a graveyard from the battlefield" IS the dies
@@ -1571,7 +1573,8 @@ export const emitEvent = (state, event, ctx = {}) => {
   const draws = upkeepDrawTriggersFor(rebound.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
   const emblems = artifactEmblemTriggersFor(departures.state,event,generateInstanceId);
-  let result = insertMonarchTrigger(state, emitCardEvent(emblems.state, event, ctx), inherent);
+  const undying=undyingTriggersFor(emblems.state,event,ctx,generateInstanceId);
+  let result = insertMonarchTrigger(state, emitCardEvent(undying.state, event, ctx), inherent);
   if(ctx.forceStackTriggers){
     const old=new Set((state.stack||[]).map(i=>i.instanceId));
     result={...result,state:{...result.state,stack:result.state.stack.map(i=>old.has(i.instanceId)?i:
@@ -1582,7 +1585,7 @@ export const emitEvent = (state, event, ctx = {}) => {
       Array.from({length:1+extraTriggerTimes(ctx.beforeBattlefieldState||state,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,damageGrantAbility(g,i)))):[];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...entryCopies,...granted,...rebound.items, ...draws.items, ...departures.items,...emblems.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...entryCopies,...granted,...rebound.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

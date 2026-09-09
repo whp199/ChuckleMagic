@@ -11,6 +11,18 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Undying now creates a counterable death trigger from the departing creature's
+abilities and counters. It returns only the same graveyard object under its
+owner's control, with the +1/+1 counter included in entry replacements. Tokens,
+exile responses, ability loss, repeated grants and simultaneous deaths use the
+shared engine. A commander can stay in the graveyard or move to the command
+zone before the trigger resolves. Returned permanents make fresh entry choices;
+exact captures and ordinary Resume match preserve the verified naming choice.
+Thirty-three new regressions and seven human browser scenarios cover these
+paths, including Undying Evil, Young Wolf, Doubling Season and Phyrexian Revoker.
+This completes the keyword foundation; Haunted One's tap-trigger delivery remains
+in progress. All 2,216 compared per-card coverage records remain unchanged.
+
 Aboleth Spawn now observes each opposing entering creature's own triggered
 abilities and stacks its optional copy trigger above them in the second APNAP
 pass. Copies retain the original mode and damage allocation, use their new
@@ -26,10 +38,9 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: Haunted One's shared undying return and commander tap-trigger delivery,
-including attack, activation, mana payment and other tap costs. The new keyword
-return must respect graveyard object identity, counters on entry and the owner's
-commander-zone choice. Full arbitrary-deck support remains the active goal.
+Next: Haunted One's commander tap-trigger delivery, including attack, activation,
+mana payment, regeneration and other tap costs. Undying's shared return is now
+verified; the Background's grant and tap-trigger timing remain to implement. Full arbitrary-deck support remains the active goal.
 
 Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
 cannot create the Dragons departure trigger, and inactive named modes or
@@ -237,15 +248,15 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,770 tests plus one expected
-failure across 430 files, adding 1,068 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,803 tests plus one expected
+failure across 431 files, adding 1,101 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 354. The final four-seat Practice pod passes in 57 seconds
+cumulative total to 361. The final four-seat Practice pod passes in 76 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 9 turns with 134 logged lines and observes both reply
-caps. Thirty-eight existing browser cases also pass for copying, graveyard returns, token entry, damage division and exact captures.
+The chat audit covers 9 turns with 148 logged lines and observes both reply
+caps. Thirty existing browser cases also pass for graveyard returns, Revoker naming and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all

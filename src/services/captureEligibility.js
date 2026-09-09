@@ -92,6 +92,17 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingAsEntersChoice') {
+    if(request.deferredMutation?.mutation?.keywordReturn==='undying'){
+      const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
+      return request.kind==='cardName'&&request.nonland===true&&human(request.controller)&&text(request.cardId)&&
+        text(request.cardName)&&strings(request.options)&&request.options.length>0&&request.chosen===null&&
+        atTable(deferred.controller)&&mutation.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===request.controller&&
+        mutation.entryCounters?.['+1/+1']===1&&Object.keys(mutation.entryCounters).length===1&&
+        text(deferred.answerKey)&&mutation.cardId===deferred.answerKey&&record(origin)&&origin.cardId===mutation.cardId&&
+        origin.zoneKey===request.controller+'Graveyard'&&text(origin.graveyardObjectId)&&
+        (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&
+        (request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
+    }
     if (request.deferredTransaction?.resumeKey === 'tokenEntry') {
       const transaction = request.deferredTransaction;
       if (!plannedToken(transaction) || request.controller !== transaction.controller || !text(request.cardId) ||

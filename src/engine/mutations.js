@@ -1217,12 +1217,14 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // CARD arriving from another zone: the shaping literal (this entry's tapped/
   // sickness overrides, the kicker count handed to the seeder for this entry
   // only) and, above it, freshOnEntry's CR 400.7 scrub.
+  const entryCounters={...normalizeCounters(arriving)};
+  for(const [name,count] of Object.entries(overrides.entryCounters||{}))entryCounters[name]=(entryCounters[name]||0)+count;
+  if(overrides.extraCopyCounter)entryCounters[overrides.extraCopyCounter]=(entryCounters[overrides.extraCopyCounter]||0)+1;
   const stamped = stampEntering(ctx.entryReplacementState || state, {
     ...arriving,
     // 0.7.19 — handed to the seeder for this entry only, then dropped inside.
     ...(timesKicked !== undefined ? { timesKicked } : {}),
-    counters: {...normalizeCounters(arriving),...(overrides.extraCopyCounter?
-      {[overrides.extraCopyCounter]:(normalizeCounters(arriving)[overrides.extraCopyCounter]||0)+1}:{})},
+    counters: entryCounters,
     tapped: overrides.tapped !== undefined ? overrides.tapped : false,
     summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
   }, controller, { asEntersAnswer: overrides.asEntersAnswer, ordinal: state.entryOrdinal });
@@ -1651,7 +1653,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const destController = to === 'battlefield'
             ? (override || ownerOf(foundCard, ownerHint))
             : ownerOf(foundCard, ownerHint);
-          let entryOverrides={tapped,summoningSickness};
+          let entryOverrides={tapped,summoningSickness,...(mut.entryCounters?{entryCounters:mut.entryCounters}:{})};
           if(to==='battlefield'){
             const resolving=foundZone==='stack'||foundZone==='resolving';
             const prep=preflightMutationEntries(updated,[{card:foundCard,controller:destController,

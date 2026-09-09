@@ -4686,7 +4686,7 @@ const STATIC_RE = new RegExp([
 export const GRANTABLE_KEYWORDS = new Set([
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
-  'reach', 'shroud', 'defender'
+  'reach', 'shroud', 'defender', 'undying'
 ]);
 
 const ALL_COLORS = ['white', 'blue', 'black', 'red', 'green'];

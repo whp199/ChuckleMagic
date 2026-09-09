@@ -13,15 +13,27 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,770 tests plus one expected failure
-across 430 files**, adding 1,068 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,803 tests plus one expected failure
+across 431 files**, adding 1,101 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 136 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 354. The current slice also passes 38 existing browser checks for copying, graveyard returns, token entry, damage division and exact captures. The final
-four-seat Practice pod passes in 57 seconds with zero stalls and zero validator
+All 143 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 361. The current slice also passes 30 existing browser checks for graveyard returns, Revoker naming and exact captures. The final
+four-seat Practice pod passes in 76 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 9 turns with 134 logged lines and observes both reply caps.
+The chat audit covers 9 turns with 148 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Undying now creates a counterable death trigger from the departing creature's
+  abilities and counters. It returns only the same graveyard object under its
+  owner's control, with the +1/+1 counter included in entry replacements. Tokens,
+  exile responses, ability loss, repeated grants and simultaneous deaths use the
+  shared engine. A commander can stay in the graveyard or move to the command
+  zone before the trigger resolves. Returned permanents make fresh entry choices;
+  exact captures and ordinary Resume match preserve the verified naming choice.
+  Thirty-three new regressions and seven human browser scenarios cover these
+  paths, including Undying Evil, Young Wolf, Doubling Season and Phyrexian Revoker.
+  This completes the keyword foundation; Haunted One's tap-trigger delivery remains
+  in progress. All 2,216 compared per-card coverage records remain unchanged.
 
 - Aboleth Spawn now observes each opposing entering creature's own triggered
   abilities and stacks its optional copy trigger above them in the second APNAP

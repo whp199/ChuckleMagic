@@ -2,6 +2,18 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Undying now creates a counterable death trigger from the departing creature's
+abilities and counters. It returns only the same graveyard object under its
+owner's control, with the +1/+1 counter included in entry replacements. Tokens,
+exile responses, ability loss, repeated grants and simultaneous deaths use the
+shared engine. A commander can stay in the graveyard or move to the command
+zone before the trigger resolves. Returned permanents make fresh entry choices;
+exact captures and ordinary Resume match preserve the verified naming choice.
+Thirty-three new regressions and seven human browser scenarios cover these
+paths, including Undying Evil, Young Wolf, Doubling Season and Phyrexian Revoker.
+This completes the keyword foundation; Haunted One's tap-trigger delivery remains
+in progress. All 2,216 compared per-card coverage records remain unchanged.
+
 Aboleth Spawn now observes each opposing entering creature's own triggered
 abilities and stacks its optional copy trigger above them in the second APNAP
 pass. Copies retain the original mode and damage allocation, use their new
@@ -208,13 +220,13 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,770 tests plus one expected failure across 430 files**,
-adding 1,068 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **7,803 tests plus one expected failure across 431 files**,
+adding 1,101 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 354 scenarios; 38 existing checks also pass for copying, graveyard returns, token entry, damage division and exact captures. The final four-seat Practice pod passes in 57 seconds
+browser total is 361 scenarios; 30 existing checks also pass for graveyard returns, Revoker naming and exact captures. The final four-seat Practice pod passes in 76 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 9 turns with 134 logged lines and observes both reply caps.
+The chat audit covers 9 turns with 148 logged lines and observes both reply caps.
 The application version remains 0.11.4 and this work has not been published.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
@@ -293,7 +305,7 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,770 passed + 1 expected failure, 430 files**, adding 1,068 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **7,803 passed + 1 expected failure, 431 files**, adding 1,101 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
@@ -301,8 +313,8 @@ provenance and goes.
 | `coverage-report --top 1000` | **776/1000 cards · 1378/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
 | Five official precon audit | **16 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 147/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **354 completed scenarios**, adding 136 since 0.11.4; nine new checks cover Aboleth flash, optional copies, new targets, retained modes, capture and Resume match. |
-| Four-seat practice pod | **PASS in 57 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Human browser checks | **361 completed scenarios**, adding 143 since 0.11.4; seven new checks cover undying, exile responses, entry counters, commander choices, capture and Resume match. |
+| Four-seat practice pod | **PASS in 76 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured
