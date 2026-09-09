@@ -57,7 +57,7 @@ import { parseZoneKey } from '../engine/seats';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 import { legalSequencedTargets } from '../engine/sequencedTargets';
 import { searchSelectionLegal, activationSource, graveyardActivatableAbilities, manuallyActivatedAbilities } from '../engine/abilities';
-import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices } from '../engine/abilityCosts';
+import { activationLifePaymentContext, validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
 import AdditionalCastCostModal from './AdditionalCastCostModal';
@@ -6121,12 +6121,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // is checked against. Omitting it makes restricted mana unusable rather than
   // unrestricted, which is the safe direction, so every caster that CAN name
   // its spell should.
-  const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null, abilitySource = null, additionalChoice = null) => ({
+  const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null, abilitySource = null, additionalChoice = null, ability = null) => ({
     battlefield: state?.playerBattlefield || [],
     opponentBattlefield: state?.aiBattlefield || [],
     // Automatic payments avoid lethal life payments; an explicit choice may pay the last life.
     life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices, { chosenModes: spell.chosenModes })
       .filter(atom => atom.kind === 'life').reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(additionalChoice?.xLife) || 0), 0) : 0),
+    ...(ability ? activationLifePaymentContext(state,'player',ability) : {}),
     reservedSacrificeIds: additionalChoice?.sacrificeIds || [],
     reservedTapIds: additionalChoice?.tapIds || [],
     // 0.8.4 S18 — and never while the life total can't change.
@@ -6406,7 +6407,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (cost && !sandboxMode && !payment) {
       // A permanent that taps as part of the cost can't also be tapped for mana
       payment = solveManaPayment(cost, state.playerManaPool,
-        manaSourcesFor(state.playerBattlefield, ability, card), xValue ?? 0, playerSolveCtx(state,null,card));
+        manaSourcesFor(state.playerBattlefield, ability, card), xValue ?? 0, playerSolveCtx(state,null,card,null,ability));
     }
 
     if (!sandboxMode) {
@@ -9572,7 +9573,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const live = gameStateRef.current || gameState;
         const attempt = solveManaPayment(req.cost, live.playerManaPool,
           live.playerBattlefield || [], req.cost.x > 0 ? x : 0,
-          playerSolveCtx(live, req.ability?null:req.card,req.ability?req.card:null,req.addlChoice));
+          playerSolveCtx(live, req.ability?null:req.card,req.ability?req.card:null,req.addlChoice,req.ability));
         if (!attempt.ok) throw new Error(`Cannot pay ${req.card?.name} with X=${x}.`);
         handleManaPaymentConfirm(attempt, x);
       },
@@ -11996,7 +11997,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
-          solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice)}
+          solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}

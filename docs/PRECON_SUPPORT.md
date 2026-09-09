@@ -13,17 +13,31 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,603 tests plus one expected failure
-across 426 files**, adding 901 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,638 tests plus one expected failure
+across 427 files**, adding 936 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 105 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 323. The current slice also passes 49 existing browser checks for Aura entry, token entry, captures,
-copy triggers and Uchuulon. The final
-four-seat Practice pod passes in 88 seconds with zero stalls and zero validator
+All 114 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 332. The current slice also passes 43 existing browser checks for equip, copy triggers, Revoker,
+Dusk Mangler/Bitter Triumph and graveyard return controls. The final
+four-seat Practice pod passes in 135 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 194 logged lines and observes both reply caps.
+The chat audit covers 15 turns with 255 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
+- Activated Phyrexian costs now use the controller's available life and life
+  lock in AI execution, Practice planning and priority checks. Life reserved for
+  a separate activated cost cannot also pay a Phyrexian symbol. Automatic
+  payments avoid spending the last life; an explicit human choice may still do
+  so, and priority preserves that legal option. A life lock prevents paying life
+  while allowing the colored-mana alternative. Ability labels use the shared
+  mana formatter and retain hybrid and Phyrexian symbols.
+  Thirty-five new regressions cover these shared payment paths. Nine human
+  browser scenarios verify Souleater and Moltensteel activations, Lashwrithe's
+  mixed payment, target-before-payment order, cancellation, low life, life locks
+  and a separate fixed life cost. The payment chooser was inspected visually.
+  These checks verify costs; they do not claim complete card behavior or teach
+  Practice to spend life on an otherwise unhelpful self-pump. Spellskite's target
+  redirection remains a separate implementation task.
 - Sun Titan and Celestine now announce their required graveyard target before
   players receive priority. Returning a card with Sun Titan remains optional;
   the human makes that decision only when its trigger resolves. Celestine's

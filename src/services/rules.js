@@ -688,7 +688,9 @@ export const isUsableManaSource = (card, ctx = {}) => {
  *
  * ctx.phyrexianChoices optionally fixes each Phyrexian pip to 'mana' or
  * 'life'; 'auto' minimizes life. Explicit life choices may spend the last
- * life, while automatic choices avoid a lethal total payment.
+ * life, while automatic choices avoid a lethal total payment. Read-only
+ * availability checks can set allowLethalLifePayment to include every legal
+ * human choice; it never permits paying more life than is available.
  *
  * Returns { ok, tapPlan: [{ instanceId, name, produces, activationCost }],
  *           poolSpend, leftover, lifePaid, reason } — `produces` is the chosen bundle
@@ -875,7 +877,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
         (!Number.isFinite(ctx.life) || ctx.life < lifeToPay)) {
       return fail(`You do not have ${lifeToPay} life available for Phyrexian mana.`);
     }
-    if (lifeToPay > explicitLife && ctx.life !== undefined && ctx.life !== null && ctx.life <= lifeToPay) {
+    if (lifeToPay > explicitLife && !ctx.allowLethalLifePayment && ctx.life !== undefined && ctx.life !== null && ctx.life <= lifeToPay) {
       return fail(`Paying ${lifeToPay} life for Phyrexian mana would cost the game.`);
     }
     // 0.8.4 S18 — a locked life total (Teferi's Protection) can't pay life.

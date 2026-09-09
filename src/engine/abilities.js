@@ -30,7 +30,7 @@ import {printedCommanderPermission} from './commanderPermission';
 import {equippedAbilityCopyCost} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {classLevelOf} from './classLevels';
-import { parseManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
+import { parseManaCost, formatManaCost, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
   parseCountPhrase, evaluateCount, countMatching, computeStatics
@@ -8254,14 +8254,7 @@ export const manaCostOf = (ability) => {
 export const describeCost = (ability) =>
   (ability?.costs || []).map(c => {
     switch (c.kind) {
-      case 'mana': {
-        const { generic, pips, x } = c.cost;
-        const parts = [];
-        if (x) parts.push('{X}'.repeat(x));
-        if (generic) parts.push(`{${generic}}`);
-        Object.entries(pips).forEach(([color, n]) => { for (let i = 0; i < n; i++) parts.push(`{${color}}`); });
-        return parts.join('');
-      }
+      case 'mana': return formatManaCost(c.cost);
       case 'tap': return '{T}';
       case 'untap': return '{Q}';
       case 'life': return `Pay ${c.amount} life`;

@@ -11,6 +11,21 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Activated Phyrexian costs now use the controller's available life and life
+lock in AI execution, Practice planning and priority checks. Life reserved for
+a separate activated cost cannot also pay a Phyrexian symbol. Automatic
+payments avoid spending the last life; an explicit human choice may still do
+so, and priority preserves that legal option. A life lock prevents paying life
+while allowing the colored-mana alternative. Ability labels use the shared
+mana formatter and retain hybrid and Phyrexian symbols.
+Thirty-five new regressions cover these shared payment paths. Nine human
+browser scenarios verify Souleater and Moltensteel activations, Lashwrithe's
+mixed payment, target-before-payment order, cancellation, low life, life locks
+and a separate fixed life cost. The payment chooser was inspected visually.
+These checks verify costs; they do not claim complete card behavior or teach
+Practice to spend life on an otherwise unhelpful self-pump. Spellskite's target
+redirection remains a separate implementation task.
+
 Sun Titan and Celestine now announce their required graveyard target before
 players receive priority. Returning a card with Sun Titan remains optional;
 the human makes that decision only when its trigger resolves. Celestine's
@@ -177,16 +192,16 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,603 tests plus one expected
-failure across 426 files, adding 901 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,638 tests plus one expected
+failure across 427 files, adding 936 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 323. The final four-seat Practice pod passes in 88 seconds
+cumulative total to 332. The final four-seat Practice pod passes in 135 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 194 logged lines and observes both reply
-caps. Forty-nine existing browser cases also pass for Aura entry, token entry, captures,
-copy triggers and Uchuulon.
+The chat audit covers 15 turns with 255 logged lines and observes both reply
+caps. Forty-three existing browser cases also pass for equip, copy triggers, Revoker,
+Dusk Mangler/Bitter Triumph and graveyard return controls.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -389,14 +404,15 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    Aura attachment choices preserve source zones, and token entry now completes
    all copy and as-enters choices before simultaneous arrival. Sun Titan and
    Celestine now announce their graveyard targets before priority. Spellskite's
-   target redirection and Phyrexian activated costs remain under review.
+   target redirection is the next shared behavior under review; its Phyrexian
+   payment infrastructure is now verified.
    Exact captures now preserve the stack, verified pending requests and identity
    links without changing legacy named scenarios. Chest and
    Collective Effort are verified; add behavior tests and real human-control
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

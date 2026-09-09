@@ -17,7 +17,7 @@ import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { castableFromExile, castCostUnderPermission } from '../engine/abilities';
 import { allowedModes } from './modeChoice';
-import { validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
+import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics } from '../engine/statics';
 import { effectiveStats } from '../engine/statics';
@@ -303,14 +303,14 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       let xValue=0;
       if(ability.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='activationX')){
         xValue=largestAffordableX(x=>solveManaPayment(cost,gameState.aiManaPool,
-          manaSourcesFor(availableSources,ability,card),x,{battlefield,abilitySource:card,staticsMap:computeStatics(gameState)}).ok);
+          manaSourcesFor(availableSources,ability,card),x,{battlefield,abilitySource:card,staticsMap:computeStatics(gameState),...activationLifePaymentContext(gameState,'ai',ability)}).ok);
         if(!xValue)return;
       }
       if(ability.effects?.[0]?.kind==='damagedPlayerWipe'){
         const candidates=damagedPlayerWipeTargets(gameState,card,null);
         const values=[...new Set(candidates.map(c=>Math.max(0,Number(c.cmc)||0)))].map(x=>({x,score:candidates.filter(c=>(Number(c.cmc)||0)===x)
           .reduce((n,c)=>n+(seatOfPermanent(gameState,c.instanceId)==='ai'?-1:1)*(1+(Number(c.cmc)||0)),0)}))
-          .filter(({x,score})=>score>0&&solveManaPayment(cost,gameState.aiManaPool,manaSourcesFor(availableSources,ability,card),x,{battlefield,abilitySource:card,staticsMap:computeStatics(gameState)}).ok)
+          .filter(({x,score})=>score>0&&solveManaPayment(cost,gameState.aiManaPool,manaSourcesFor(availableSources,ability,card),x,{battlefield,abilitySource:card,staticsMap:computeStatics(gameState),...activationLifePaymentContext(gameState,'ai',ability)}).ok)
           .sort((a,b)=>b.score-a.score);
         if(!values.length)return;
         xValue=values[0].x;
@@ -320,6 +320,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
           manaSourcesFor(availableSources, ability, card), xValue, {
             battlefield,
             abilitySource: card,
+            ...activationLifePaymentContext(gameState,'ai',ability),
             commanderIdentity: gameState.aiCommandZone?.commander?.colorIdentity,
             staticsMap: computeStatics(gameState)
           });
@@ -369,7 +370,7 @@ const counterManaPreparation = (state,candidates) => {
     for(const intent of intents){
       if(!intent.cost||intent.cost.x)continue;
       const ctx={battlefield,staticsMap,allowTokenSelfSac:true,commanderIdentity:state.aiCommandZone?.commander?.colorIdentity,
-        ...(intent.ability?{abilitySource:intent.card}:{spell:intent.card})};
+        ...(intent.ability?{abilitySource:intent.card,...activationLifePaymentContext(state,'ai',intent.ability)}:{spell:intent.card,life:state.aiLife,lifeLocked:isLifeLocked(state,'ai')})};
       if(!manaRestrictionAllows(shape.restriction,ctx.spell,null,ctx))continue;
       const sources=battlefield.filter(c=>c.instanceId!==source.instanceId);
       if(solveManaPayment(intent.cost,state.aiManaPool,battlefield,0,ctx).ok)continue;

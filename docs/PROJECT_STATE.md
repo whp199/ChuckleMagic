@@ -2,6 +2,21 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Activated Phyrexian costs now use the controller's available life and life
+lock in AI execution, Practice planning and priority checks. Life reserved for
+a separate activated cost cannot also pay a Phyrexian symbol. Automatic
+payments avoid spending the last life; an explicit human choice may still do
+so, and priority preserves that legal option. A life lock prevents paying life
+while allowing the colored-mana alternative. Ability labels use the shared
+mana formatter and retain hybrid and Phyrexian symbols.
+Thirty-five new regressions cover these shared payment paths. Nine human
+browser scenarios verify Souleater and Moltensteel activations, Lashwrithe's
+mixed payment, target-before-payment order, cancellation, low life, life locks
+and a separate fixed life cost. The payment chooser was inspected visually.
+These checks verify costs; they do not claim complete card behavior or teach
+Practice to spend life on an otherwise unhelpful self-pump. Spellskite's target
+redirection remains a separate implementation task.
+
 Sun Titan and Celestine now announce their required graveyard target before
 players receive priority. Returning a card with Sun Titan remains optional;
 the human makes that decision only when its trigger resolves. Celestine's
@@ -155,14 +170,14 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,603 tests plus one expected failure across 426 files**,
-adding 901 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **7,638 tests plus one expected failure across 427 files**,
+adding 936 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 323 scenarios; 49 existing checks also pass for Aura entry, token entry, captures,
-copy triggers and Uchuulon. The final four-seat Practice pod passes in 88 seconds
+browser total is 332 scenarios; 43 existing checks also pass for equip, copy triggers, Revoker,
+Dusk Mangler/Bitter Triumph and graveyard return controls. The final four-seat Practice pod passes in 135 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 194 logged lines and observes both reply caps.
+The chat audit covers 15 turns with 255 logged lines and observes both reply caps.
 The application version remains 0.11.4 and this work has not been published.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
@@ -241,7 +256,7 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,603 passed + 1 expected failure, 426 files**, adding 901 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **7,638 passed + 1 expected failure, 427 files**, adding 936 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
@@ -249,8 +264,8 @@ provenance and goes.
 | `coverage-report --top 1000` | **775/1000 cards · 1377/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
 | Five official precon audit | **18 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 145/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **323 completed scenarios**, adding 105 since 0.11.4; eight new checks cover graveyard target announcement, responses, optional returns and save/resume. |
-| Four-seat practice pod | **PASS in 88 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Human browser checks | **332 completed scenarios**, adding 114 since 0.11.4; nine new checks cover Phyrexian activations, mixed payments, life locks, cancellation and low life. |
+| Four-seat practice pod | **PASS in 135 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

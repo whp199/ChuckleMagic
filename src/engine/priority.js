@@ -19,12 +19,12 @@ import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './
 import { runStateBasedActions } from './sba';
 import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
 import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
-import { validateCosts, manaSourcesFor } from './abilityCosts';
+import { activationLifePaymentContext, validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { getEffectTargetSpec } from './effects';
 import { legalTargets } from './targeting';
 import {zoneTargetCandidates} from './zoneTargets';
-import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated } from './seats';
+import { asSeat, seatsOf, zoneKey, liveSeats, nextSeatAfter, isEliminated, seatIsHuman } from './seats';
 
 /**
  * What `passPriority` decided the caller should do next.
@@ -255,10 +255,15 @@ const fieldsOf = (state) => Object.fromEntries(
 // 0.5.0 B3 — `spell` lets a "spend this mana only to cast …" restriction be
 // checked. Without it the solver treats restricted mana as unusable, which is
 // the safe direction but would make the AI wrongly believe it cannot respond.
-const canPay = (state, side, cost, sources, spell = null) => {
+const canPay = (state, side, cost, sources, spell = null, ability = null, source = null) => {
   const z = zonesFor(side);
   const payment = solveManaPayment(cost, state[z.pool], sources, 0, {
     battlefield: state[z.field] || [],
+    ...activationLifePaymentContext(state,side,ability),
+    // Availability includes an explicit human payment of the last life.
+    // Automatic payment paths still decline it by default.
+    allowLethalLifePayment: seatIsHuman(state,side),
+    abilitySource: source,
     commanderIdentity: state[z.cmd]?.commander?.colorIdentity,
     staticsMap: computeStatics(state),
     // 0.7.3 review — the same answer the cast path gives: a Counterspell
@@ -383,7 +388,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
         if (legalIds.size === 0) continue;
       }
       const cost = manaCostOf(ability);
-      if (cost && !canPay(state, side, cost, manaSourcesFor(untapped, ability, card))) continue;
+      if (cost && !canPay(state, side, cost, manaSourcesFor(untapped, ability, card),null,ability,card)) continue;
       found.abilities.push({ card, ability });
       if (firstOnly) return found;
     }

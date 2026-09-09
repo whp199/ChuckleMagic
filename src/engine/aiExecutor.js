@@ -68,7 +68,7 @@ import {triggerTargetSpec} from './abilities';
 import { fixedSpellTargetSpec } from './abilities';
 import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
-import { payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
+import { activationLifePaymentContext, payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
 import {activationRestrictionError} from './namedActivations';
 import { markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
@@ -794,6 +794,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           manaSourcesFor(updated.aiBattlefield, ability, source), abilityX, {
           battlefield: updated.aiBattlefield,
           abilitySource: source,
+          ...activationLifePaymentContext(updated,'ai',ability),
           opponentBattlefields: opponentBoards(updated),
           commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
           staticsMap: computeStatics(updated),

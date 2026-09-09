@@ -58,6 +58,13 @@ const handKey = (side) => zoneKey(asSeat(side, 'ai'), 'Hand');
 const lifeKey = (side) => zoneKey(asSeat(side, 'ai'), 'Life');
 const label = (side) => labelFor(asSeat(side, 'ai'));
 
+// Life committed to another activated cost cannot also pay a Phyrexian pip.
+export const activationLifePaymentContext = (state, side, ability) => ({
+  life: Math.max(0, (Number(state?.[lifeKey(side)]) || 0) - (ability?.costs || [])
+    .filter(cost => cost.kind === 'life').reduce((total,cost) => total + Math.max(0,Number(cost.amount) || 0),0)),
+  lifeLocked: isLifeLocked(state,side)
+});
+
 /**
  * Does a permanent match a cost filter like "a creature", "two Elves",
  * "another artifact"? Deliberately loose in the same way statics.js is: a
