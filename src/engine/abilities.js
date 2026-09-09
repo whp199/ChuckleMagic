@@ -28,7 +28,7 @@ import { extortProperty, extortAbility } from './extort';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {imprintCharacteristics} from './imprint';
 import {linkedCastCard} from './linkedCastExile';
-import {printedCommanderPermission} from './commanderPermission';
+import {printedCommanderPermission,chooseBackground} from './commanderPermission';
 import {equippedAbilityCopyCost,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {classLevelOf} from './classLevels';
@@ -4953,6 +4953,7 @@ const classifyClause = (clause, card, index) => {
     costs:[],effects:[{kind:'opposingEntryCopy'}],confidence:'exact'};
   if(/^demonstrate\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'demonstrate',trigger:'When you cast this spell',costs:[],effects:[{kind:'demonstrate'}],confidence:'exact'};
   if(printedCommanderPermission(card,clause))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'commanderPermission'};
+  if(chooseBackground({rulesText:clause}))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'chooseBackground'};
   if(imprintCharacteristics({rulesText:clause}))return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'imprintCharacteristics'};
   if (/^ascend$/i.test(clause)) return {...base,kind:'property',costs:[],effects:[],confidence:'exact',property:'ascend'};
   if (/instant|sorcery/i.test(card?.typeLine || '') && /^counter target spell, activated ability, or triggered ability\. Its controller loses life equal to the number of creatures you control\.?$/i.test(clause)) {

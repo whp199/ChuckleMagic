@@ -1,5 +1,6 @@
+import CommandZoneView from './CommandZoneView';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Eye, RefreshCw, RotateCcw, Shuffle, Pin } from 'lucide-react';
+import { Eye, RefreshCw, Shuffle, Pin } from 'lucide-react';
 import CardWidget from './CardWidget';
 import AttachmentFan from './AttachmentFan';
 import PlayerNameplate from './PlayerNameplate';
@@ -698,7 +699,7 @@ function SeatLane({
               isActive={isActive}
               protection={protection}
               phasedOut={phasedOutCount}
-              tax={commandZone.taxCount}
+              tax={commandZone.additional?.length ? 0 : commandZone.taxCount}
               cmdDamage={cmdDamage}
               floating={floating}
               onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
@@ -710,11 +711,7 @@ function SeatLane({
           </div>
           <div style={{ display: 'flex', gap: '6px', alignItems: 'flex-start' }}>
             {pile('Library', library.length, undefined, <div className="card-back" style={{ width: '100%', height: '100%' }} />)}
-            {pile('Cmd', undefined, undefined,
-              commandZone.inZone && commandZone.commander
-                ? <ZonePreview card={commandZone.commander} lazy />
-                : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155', fontSize: '0.42rem', fontWeight: 700 }}>—</div>,
-              commandZone.inZone && commandZone.commander ? {} : { border: '1px dashed rgba(255,255,255,0.08)' })}
+            <CommandZoneView zone={commandZone} compact handlers={handlers} />
             {pile('Grave', graveyard.length, () => handlers.openZoneBrowser(seatId, 'graveyard'),
               graveyard.length > 0 ? <ZonePreview card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" lazy /> : null)}
             {pile('Exile', exile.length, () => handlers.openZoneBrowser(seatId, 'exile'),
@@ -877,7 +874,7 @@ function SeatLane({
           isActive={isActive}
           protection={protection}
           phasedOut={phasedOutCount}
-          tax={commandZone.taxCount}
+          tax={commandZone.additional?.length ? 0 : commandZone.taxCount}
           cmdDamage={cmdDamage}
           floating={floating}
           onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
@@ -887,10 +884,11 @@ function SeatLane({
         />
       </div>
       {/* Zone decks */}
-      <div style={{
+      <div data-cm-zone-piles={seatId} style={{
         borderRight: '1px solid rgba(255,255,255,0.05)',
         padding: '10px',
         display: 'flex',
+        flexWrap: 'wrap', alignContent: 'center',
         gap: '12px',
         alignItems: 'center',
         justifyContent: 'center',
@@ -1015,62 +1013,7 @@ function SeatLane({
           </div>
         )}
 
-        {/* Command Zone — mine casts on click and offers the recovery
-            button when the commander died; an opponent's is a picture */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-          {commandZone.inZone && commandZone.commander ? (
-            <div
-              onClick={mine ? handlers.castCommander : undefined}
-              style={{
-                width: '54px',
-                height: '76px',
-                overflow: 'hidden',
-                borderRadius: '6px',
-                position: 'relative',
-                ...(mine ? { cursor: 'pointer' } : {})
-              }}
-            >
-              <div style={{
-                transform: 'scale(0.42)',
-                transformOrigin: 'top left',
-                width: '130px',
-                height: '182px'
-              }}>
-                <CardWidget
-                  card={commandZone.commander}
-                  onHover={handlers.hover}
-                  canInteract={mine}
-                  showActionsMenu={false}
-                />
-              </div>
-            </div>
-          ) : mine && commanderRecoverable ? (
-            <button
-              onClick={handlers.recoverCommander}
-              title="Your commander died — return it to the Command Zone"
-              style={{
-                width: '54px', height: '76px',
-                border: '1.5px dashed rgba(192, 132, 252, 0.5)',
-                borderRadius: '6px',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                gap: '3px',
-                color: '#c084fc', fontSize: '0.46rem', fontWeight: 800,
-                background: 'rgba(139, 92, 246, 0.1)',
-                cursor: 'pointer',
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em'
-              }}
-            >
-              <RotateCcw size={13} />
-              Recover
-            </button>
-          ) : (
-            <div style={{ width: '54px', height: '76px', border: '1.5px dashed rgba(255,255,255,0.06)', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155', fontSize: '0.5rem', fontWeight: 700 }}>
-              EMPTY
-            </div>
-          )}
-          <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Cmd</span>
-        </div>
+        <CommandZoneView zone={commandZone} mine={mine} recoverable={commanderRecoverable} handlers={handlers} />
 
         {/* Graveyard */}
         <div

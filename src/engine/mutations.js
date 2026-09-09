@@ -1,3 +1,4 @@
+import {updateCommander} from './commandZone';
 import {resolveEquipAttachment} from './equipment';
 import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
@@ -1737,7 +1738,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             // instead; the zone holds its own commander instance, so the
             // battlefield copy simply leaves and the flag flips.
             const czKey = zoneKey(destController, 'CommandZone');
-            updated[czKey] = { ...(updated[czKey] || {}), inZone: true };
+            updated[czKey] = updateCommander(updated[czKey],foundCard,{inZone:true});
             logs.push(`Commander "${foundCard.name}" returns to ${labelFor(destController)}'s Command Zone.`);
           } else if (to === 'battlefield') {
             const currentLogs = logs.splice(0, logs.length); // hand logs to enterBattlefield chain

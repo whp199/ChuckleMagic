@@ -138,6 +138,14 @@ const validateState = state => {
     if(command!==undefined){
       assert(record(command),'INVALID_COMMAND_ZONE',`capture.state.${seat}CommandZone`,'must be a command-zone record');
       if(command.commander!=null)card(command.commander,`capture.state.${seat}CommandZone.commander`,command.inZone!==false);
+      if(command.additional!==undefined){
+        const path=`capture.state.${seat}CommandZone.additional`;
+        assert(Array.isArray(command.additional)&&command.additional.length<=1,'INVALID_COMMAND_ZONE',path,'must contain at most one additional commander');
+        command.additional.forEach((entry,index)=>{
+          assert(record(entry)&&typeof entry.inZone==='boolean'&&Number.isInteger(entry.taxCount)&&entry.taxCount>=0,'INVALID_COMMAND_ZONE',`${path}[${index}]`,'must include presence and a nonnegative cast count');
+          card(entry.commander,`${path}[${index}].commander`,entry.inZone);
+        });
+      }
     }
   }
   state.stack.forEach((item,index)=>{

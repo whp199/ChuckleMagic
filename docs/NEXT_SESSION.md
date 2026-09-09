@@ -11,6 +11,23 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Choose a Background now works in two-seat and four-seat deck setup. A legal
+selected Background starts beside its commander, with both removed from the
+library. Each keeps its own cast count, command-zone presence and damage total;
+color-identity mana uses their combined colors. Human controls, Practice,
+model prompts, elimination, exact captures and ordinary Resume match read both
+entries. The original single-commander save format remains compatible.
+Unanswered commander recovery choices now survive capture and autosave by
+rebuilding the dialog from the saved graveyard or exile. Declining the return
+cannot be reversed later in normal play; manual recovery remains a Sandbox tool.
+Thirty-seven new regressions and eight human browser scenarios cover these
+paths, including Haunted One's granted ability after command-zone casting.
+The setup and command-zone layouts were inspected visually. The 2,216-row
+comparison changes only Zellix and Jaheira: their Background permissions are
+now deck-construction properties, excluded from effect-row totals. Card-level
+coverage is unchanged. Other partner variants remain on the arbitrary-deck roadmap.
+The implementation follows [rules 702.124b–k, 903.3 and 903.8–9](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+
 Haunted One now grants its commander tap ability through attacks, activations,
 manual mana, automatic mana payment, crew, other tap costs and regeneration.
 The trigger waits until costs and state-based actions finish, offers a response
@@ -51,9 +68,15 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: choose a Background as a second commander, with separate command-zone
-casting and tax, combined deck color identity, recovery, captures and Resume
-match. Full arbitrary-deck support remains the active goal.
+Next: Grell Philosopher’s borrowed artifact abilities, including source
+references, tap and sacrifice costs, blue-mana payment and end-of-turn expiry.
+Full arbitrary-deck support remains the active goal.
+
+The reusable Background pod starts the included Mind Flayarrrs list with Zellix
+and Haunted One at the player's AI seat. Run it with
+`node scripts/drive-aivai.mjs --pod-config scenarios/pods/backgrounds.json --provider practice --capture --chat-audit --max-rejections 0`.
+The optional JSON config also accepts custom decklists through the normal pod setup path.
+
 
 Outpost Siege now obeys its chosen mode throughout event dispatch. Khans
 cannot create the Dragons departure trigger, and inactive named modes or
@@ -261,15 +284,15 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,855 tests plus one expected
-failure across 432 files, adding 1,153 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,892 tests plus one expected
+failure across 433 files, adding 1,190 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 370. The final four-seat Practice pod passes in 93 seconds
+cumulative total to 378. The final four-seat Practice pod passes in 96 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 185 logged lines and observes both reply
-caps. Forty-six existing browser cases also pass for undying, graveyard returns, Revoker naming, Phyrexian payments and exact captures.
+The chat audit covers 13 turns with 188 logged lines and observes both reply
+caps. Forty-seven existing browser cases also pass for Haunted One, undying, Revoker naming, Phyrexian payments and exact captures.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -289,14 +312,14 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **15 cards with classified gaps**; Dusk
-Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One are no longer on that list. Mind Flayarrrs has 148/154 effect rows, with
-its additional cost correctly excluded from the effect-row denominator. The
-seven presets measure **525/553 cards and 951/1004 ability rows**; the public top
-1000 measures **776/1000 cards and 1378/1779 ability rows**. Baseline comparisons
+The current five-precon audit reports **14 cards with classified gaps**; Dusk
+Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One and Zellix are no longer on that list. Mind Flayarrrs has 148/153 effect rows, with
+additional costs and Background deck-construction permissions correctly excluded from the effect-row denominator. The
+seven presets measure **525/553 cards and 951/1003 ability rows**; the public top
+1000 measures **776/1000 cards and 1378/1778 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
 Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One support, plus additional-cost
-row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort.
+row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort, and deck-construction property exclusions for Zellix and Jaheira.
 The complete 310-card corpus comparison remains **276/310 cards and 481/576
 ability rows** in both the 0.11.4 baseline and current tree, with no per-card or
 per-ability differences. The two missing records were fetched and cached before
@@ -500,7 +523,7 @@ Remaining classified cards, grouped by deck:
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
-| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Grell Philosopher: borrowed artifact abilities; Psionic Ritual: Horror-tap replicate and graveyard spell copies |
+| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Grell Philosopher: borrowed artifact abilities; Psionic Ritual: Horror-tap replicate and graveyard spell copies |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 

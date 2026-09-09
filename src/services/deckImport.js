@@ -9,7 +9,7 @@
 
 import { bulkFetchCards, autocompleteCardName } from './scryfall';
 import { parseDecklist } from './decklist';
-import {printedCommanderPermission} from '../engine/commanderPermission';
+import {canLeadDeck} from '../engine/commanderPermission';
 
 /** Builds a complete engine card object from a Scryfall payload. */
 export const buildCompleteCard = (cardName, scryfallData = {}) => {
@@ -37,12 +37,11 @@ export const buildCompleteCard = (cardName, scryfallData = {}) => {
   };
 };
 
-/** The legendary creatures/planeswalkers in a deck, deduplicated by name. */
+/** Cards that may lead a Commander deck, deduplicated by name. */
 export const findCommanders = (deck) => {
   const seen = new Set();
   return deck.filter(c => {
-    const type = (c.typeLine || '').toLowerCase();
-    const eligible = printedCommanderPermission(c) || c.isLegendary && (type.includes('creature') || type.includes('planeswalker'));
+    const eligible = canLeadDeck(c);
     if (!eligible || seen.has(c.name)) return false;
     seen.add(c.name);
     return true;

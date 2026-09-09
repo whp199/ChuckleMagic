@@ -2,6 +2,23 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Choose a Background now works in two-seat and four-seat deck setup. A legal
+selected Background starts beside its commander, with both removed from the
+library. Each keeps its own cast count, command-zone presence and damage total;
+color-identity mana uses their combined colors. Human controls, Practice,
+model prompts, elimination, exact captures and ordinary Resume match read both
+entries. The original single-commander save format remains compatible.
+Unanswered commander recovery choices now survive capture and autosave by
+rebuilding the dialog from the saved graveyard or exile. Declining the return
+cannot be reversed later in normal play; manual recovery remains a Sandbox tool.
+Thirty-seven new regressions and eight human browser scenarios cover these
+paths, including Haunted One's granted ability after command-zone casting.
+The setup and command-zone layouts were inspected visually. The 2,216-row
+comparison changes only Zellix and Jaheira: their Background permissions are
+now deck-construction properties, excluded from effect-row totals. Card-level
+coverage is unchanged. Other partner variants remain on the arbitrary-deck roadmap.
+The implementation follows [rules 702.124b–k, 903.3 and 903.8–9](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
+
 Haunted One now grants its commander tap ability through attacks, activations,
 manual mana, automatic mana payment, crew, other tap costs and regeneration.
 The trigger waits until costs and state-based actions finish, offers a response
@@ -233,13 +250,13 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,855 tests plus one expected failure across 432 files**,
-adding 1,153 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **7,892 tests plus one expected failure across 433 files**,
+adding 1,190 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 370 scenarios; 46 existing checks also pass for undying, graveyard returns, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 93 seconds
+browser total is 378 scenarios; 47 existing checks also pass for Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final four-seat Practice pod passes in 96 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 185 logged lines and observes both reply caps.
+The chat audit covers 13 turns with 188 logged lines and observes both reply caps.
 The application version remains 0.11.4 and this work has not been published.
 
 Practice now plays a land and replans from its actual entry state, fixing casts
@@ -254,9 +271,9 @@ Rate-limited batches use local fallback without issuing per-card requests.
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, caching, retry/cooldown behavior, local fallback, and stalled responses.
 
-The current audit has 15 cards with classified precon gaps. Public coverage is
-525/553 cards and 951/1004 rows for the seven presets, and 776/1000 cards and
-1378/1779 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One,
+The current audit has 14 cards with classified precon gaps. Public coverage is
+525/553 cards and 951/1003 rows for the seven presets, and 776/1000 cards and
+1378/1778 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One,
 and exclusion of the Dusk/Bitter Triumph additional costs from effect rows;
 there are no per-card or per-ability regressions. The complete corpus measures
 **276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
@@ -318,16 +335,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,855 passed + 1 expected failure, 432 files**, adding 1,153 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **7,892 passed + 1 expected failure, 433 files**, adding 1,190 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
-| `coverage-report --presets` (seven included decks) | **525/553 cards · 951/1004 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
-| `coverage-report --top 1000` | **776/1000 cards · 1378/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
+| `coverage-report --presets` (seven included decks) | **525/553 cards · 951/1003 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
+| `coverage-report --top 1000` | **776/1000 cards · 1378/1778 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Additional-cost and Background deck-construction rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
-| Five official precon audit | **15 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 148/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **370 completed scenarios**, adding 152 since 0.11.4; nine new checks cover commander tap triggers, attacks, mana payment, trigger ordering, capture and Resume match. |
-| Four-seat practice pod | **PASS in 93 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Five official precon audit | **14 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 148/153, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
+| Human browser checks | **378 completed scenarios**, adding 160 since 0.11.4; eight new checks cover Background setup, casting, separate tax, recovery, capture and Resume match. |
+| Four-seat practice pod | **PASS in 96 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

@@ -1,3 +1,4 @@
+import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
 import { payManaPool, applyManaTapPlan } from './manaPool';
@@ -175,6 +176,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // actually paid for, and 1 stays the answer when we cannot tell.
         const production = getManaProduction(land, {
           battlefield: updated.aiBattlefield,
+          commanderIdentity: commanderIdentity(updated.aiCommandZone),
           opponentBattlefields: opponentBoards(updated),
           // 0.8.5 S19 — so a tap under the AI's own Nyxbloom Ancient floats
           // the tripled amount the solver will later count on.
@@ -234,8 +236,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       let card = updated.aiHand.find(c => c.instanceId === cardId);
       let fromZone = 'aiHand';
 
-      if (!card && updated.aiCommandZone?.commander?.instanceId === cardId) {
-        card = updated.aiCommandZone.commander;
+      const commandEntry = commanderEntry(updated.aiCommandZone, cardId);
+      if (!card && commandEntry?.inZone) {
+        card = commandEntry.commander;
         fromZone = 'aiCommandZone';
       }
 
@@ -356,7 +359,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // so both sides charge the same number. Inert for every card without
           // the stamp (it asks `castableFromExile` itself).
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, castsFree ? parseManaCost('') : isCmd
-            ? getCommanderCost(card, updated.aiCommandZone.taxCount)
+            ? getCommanderCost(card, commandEntry.taxCount)
             : (card.bestowed ? bestowCostOf(card) : graveOption?.cost) || parseManaCost(card.manaCost), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
@@ -368,7 +371,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             reservedTapIds: castPayment.tapIds,
             // 0.8.4 S18 — and never while the AI's life total can't change.
             lifeLocked: isLifeLocked(updated, 'ai'),
-            commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
+            commanderIdentity: commanderIdentity(updated.aiCommandZone),
             staticsMap: computeStatics(updated),
             // 0.7.3 S5 — the AI eats a Treasure exactly when the player's
             // solver would: second pass only, when otherwise unpayable.
@@ -464,11 +467,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (fromZone === 'aiHand') {
           updated.aiHand = updated.aiHand.filter(c => c.instanceId !== cardId);
         } else if (fromZone === 'aiCommandZone') {
-          updated.aiCommandZone = {
-            ...updated.aiCommandZone,
-            inZone: false,
-            taxCount: updated.aiCommandZone.taxCount + 1
-          };
+          updated.aiCommandZone = updateCommander(updated.aiCommandZone, card, entry => ({inZone:false,taxCount:entry.taxCount+1}));
         } else {
           // 0.6.0 E12a — an exile origin. Stated explicitly because this
           // branch used to be an unconditional command-zone bump: a third
@@ -802,7 +801,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           abilitySource: source,
           ...activationLifePaymentContext(updated,'ai',ability),
           opponentBattlefields: opponentBoards(updated),
-          commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
+          commanderIdentity: commanderIdentity(updated.aiCommandZone),
           staticsMap: computeStatics(updated),
           allowTokenSelfSac: true   // 0.7.3 S5 — second pass only, like the player
         });
@@ -918,7 +917,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           manaSourcesFor(updated.aiBattlefield, ability, source), 0, {
             battlefield: updated.aiBattlefield,
             opponentBattlefields: opponentBoards(updated),
-            commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
+            commanderIdentity: commanderIdentity(updated.aiCommandZone),
             staticsMap: computeStatics(updated),
             allowTokenSelfSac: true
           });

@@ -1,3 +1,4 @@
+import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import {collectUntapTriggers} from '../engine/untap';
 // Core MTG Commander Game State Engine
@@ -168,9 +169,9 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
 
   // Format decks with unique instanceIds. The commander is excluded from the
   // library by name.
-  const prepareLibrary = (deckList, seat, commander) =>
+  const prepareLibrary = (deckList, seat, commanders) =>
     (deckList || [])
-      .filter(card => !(commander && card.name === commander.name))
+      .filter(card => !commanders.some(commander => card.name === commander.name))
       .map(card => ({
         ...card,
         instanceId: generateInstanceId(seat),
@@ -186,11 +187,15 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   // the two-seat setup has always minted in (the id counter and the random
   // sequence are consumed identically).
   const minted = seatList.map(entry => {
-    const commander = entry.commander || null;
-    const library = shuffle(prepareLibrary(entry.deck, entry.id, commander));
+    const commanders = entry.commanders || (entry.commander ? [entry.commander] : []);
+    if (!Array.isArray(commanders) || commanders.length > 2 || commanders.length === 2 && !backgroundPair(commanders[0], commanders[1])) {
+      throw new Error('Choose a Background requires a commander with that ability and a legendary Background enchantment.');
+    }
+    const commander = commanders[0] || null;
+    const library = shuffle(prepareLibrary(entry.deck, entry.id, commanders));
     return {
       seat: entry.id,
-      commander,
+      commander, commanders,
       hand: library.slice(0, 7),
       library: library.slice(7),
       life: Math.max(1, parseInt(entry.startingLife, 10) || 40)
@@ -198,29 +203,27 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   });
 
   const logMessages = ['Game Started!'];
-  minted.forEach(({ seat, commander }) => {
-    if (commander) logMessages.push(`${openingLabel(seat)} designated Commander: ${commander.name}`);
+  minted.forEach(({ seat, commanders }) => {
+    commanders.forEach(commander => logMessages.push(`${openingLabel(seat)} designated Commander: ${commander.name}`));
   });
   logMessages.push(n > 2 ? 'All players draw 7 cards.' : 'Both players draw 7 cards.');
 
   // Set up commanders
   minted.forEach(m => {
-    m.cmdInstance = m.commander ? {
-      ...m.commander,
+    const mintCommander = commander => ({
+      ...commander,
       instanceId: generateInstanceId(`${m.seat}_cmd`),
-      owner: m.seat,
-      isCommander: true,
-      tapped: false,
-      counters: 0,
-      summoningSickness: true
-    } : null;
+      owner: m.seat, isCommander: true, tapped: false, counters: 0, summoningSickness: true
+    });
+    m.cmdInstance = m.commander ? mintCommander(m.commander) : null;
+    m.additional = m.commanders.slice(1).map(commander => ({commander: mintCommander(commander), taxCount: 0, inZone: true}));
   });
 
   const seatsObject = {};
   seatList.forEach(entry => { seatsObject[entry.id] = { kind: entry.kind, personaId: entry.personaId }; });
 
   const state = {};
-  minted.forEach(({ seat, library, hand, cmdInstance, life }) => {
+  minted.forEach(({ seat, library, hand, cmdInstance, additional, life }) => {
     state[zoneKey(seat, 'Library')] = library;
     state[zoneKey(seat, 'Hand')] = hand;
     state[zoneKey(seat, 'Battlefield')] = [];
@@ -229,7 +232,8 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
     state[zoneKey(seat, 'CommandZone')] = {
       commander: cmdInstance,
       taxCount: 0,
-      inZone: true
+      inZone: true,
+      ...(additional.length ? {additional} : {})
     };
     state[zoneKey(seat, 'Life')] = life;
     state[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
@@ -323,6 +327,7 @@ export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, 
           personaId: options.seats?.player?.personaId,
           deck: playerDeckList,
           commander: playerCommanderCard,
+          ...(options.commanders?.player ? {commanders: options.commanders.player} : {}),
           startingLife: options.startingLife?.player
         },
         {
@@ -331,6 +336,7 @@ export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, 
           personaId: options.seats?.ai?.personaId,
           deck: aiDeckList,
           commander: aiCommanderCard,
+          ...(options.commanders?.ai ? {commanders: options.commanders.ai} : {}),
           startingLife: options.startingLife?.ai
         }
       ],

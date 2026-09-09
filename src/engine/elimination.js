@@ -1,3 +1,4 @@
+import {commanderEntry} from './commandZone';
 import { announceZoneTargets } from './zoneTargets';
 // Elimination — loss as a state-based action, CR 800.4a departure in its
 // printed order, every loser of one check in one sweep, the last seat
@@ -234,8 +235,7 @@ const commanderDetail = (state, commanderId) => {
   ].find(c => c?.instanceId === commanderId) || null;
   const owner = inZones ? ownerOf(inZones, ownerOfId(commanderId, 'player')) : ownerOfId(commanderId, 'player');
   const card = inZones
-    || (state?.[zoneKey(owner, 'CommandZone')]?.commander?.instanceId === commanderId
-      ? state[zoneKey(owner, 'CommandZone')].commander : null)
+    || commanderEntry(state?.[zoneKey(owner, 'CommandZone')],commanderId)?.commander
     || (state?.[zoneKey(owner, 'CommanderCard')]?.instanceId === commanderId
       ? state[zoneKey(owner, 'CommanderCard')] : null)
     || null;
@@ -351,7 +351,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
     });
   });
   const cz = updated[zoneKey(seat, 'CommandZone')];
-  if (cz && typeof cz === 'object' && cz.commander) updated[zoneKey(seat, 'CommandZone')] = { ...cz, commander: null };
+  if (cz && typeof cz === 'object' && cz.commander) updated[zoneKey(seat, 'CommandZone')] = { ...cz, commander: null, ...(cz.additional ? {additional:[]} : {}) };
 
   // Clause 1 (the stack), 3 and 4 — its spells cease, its non-card objects
   // cease, the spells it controls but does not own are exiled to their owners.

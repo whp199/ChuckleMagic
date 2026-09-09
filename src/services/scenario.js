@@ -133,6 +133,7 @@ const namesIn = (spec, sides) => {
     ['hand', 'battlefield', 'graveyard', 'exile', 'library'].forEach(zone =>
       (s[zone] || []).forEach(e => add(entryName(e))));
     add(s.commander);
+    add(s.background);
   });
   (spec.stack || []).forEach(item => add(item?.card));
   return [...names];
@@ -384,7 +385,11 @@ export const loadScenario = async (spec) => {
         ? mintCard(resolved[s.commander], side, { isCommander: true, summoningSickness: true })
         : null,
       taxCount: s.commanderTax ?? 0,
-      inZone: s.commanderInZone ?? true
+      inZone: s.commanderInZone ?? true,
+      ...(s.background ? {additional:[{
+        commander: mintCard(resolved[s.background], side, {isCommander:true,summoningSickness:true}),
+        taxCount:s.backgroundTax ?? 0,inZone:s.backgroundInZone ?? true
+      }]} : {})
     };
     state[zoneKey(side, 'DeckedOut')] = false;
     state[zoneKey(side, 'MulliganCount')] = spec.mulligans ? (s.mulliganCount || 0) : 0;
@@ -745,6 +750,12 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     life: state[zoneKey(key, 'Life')],
     commander: state[zoneKey(key, 'CommandZone')]?.commander?.name || undefined,
     commanderTax: state[zoneKey(key, 'CommandZone')]?.taxCount || undefined,
+    ...(state[zoneKey(key,'CommandZone')]?.additional?.length ? {
+      commanderInZone:state[zoneKey(key,'CommandZone')].inZone,
+      background:state[zoneKey(key,'CommandZone')].additional[0].commander.name,
+      backgroundTax:state[zoneKey(key,'CommandZone')].additional[0].taxCount,
+      backgroundInZone:state[zoneKey(key,'CommandZone')].additional[0].inZone
+    } : {}),
     mana: Object.fromEntries(Object.entries(state[zoneKey(key, 'ManaPool')] || {}).filter(([k, v]) => k==='lots'||v > 0)),
     hand: (state[zoneKey(key, 'Hand')] || []).map(card=>describe(card,key)),
     battlefield: (state[zoneKey(key, 'Battlefield')] || []).map(card=>describe(card,key)),

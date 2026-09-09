@@ -1,3 +1,4 @@
+import {commanderIdentity,commandersInZone} from '../engine/commandZone';
 import {protectiveRedirection} from '../engine/targetRedirection';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
@@ -323,7 +324,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
             battlefield,
             abilitySource: card,
             ...activationLifePaymentContext(gameState,'ai',ability),
-            commanderIdentity: gameState.aiCommandZone?.commander?.colorIdentity,
+            commanderIdentity: commanderIdentity(gameState.aiCommandZone),
             staticsMap: computeStatics(gameState)
           });
         if (!payment.ok) return;
@@ -371,7 +372,7 @@ const counterManaPreparation = (state,candidates) => {
     if(!shape||!have||source.activationLocked||staticsMap.get(source.instanceId)?.losesAbilities||!validateCosts(bindCounterManaCosts(ability,0),source,state,'ai').ok)continue;
     for(const intent of intents){
       if(!intent.cost||intent.cost.x)continue;
-      const ctx={battlefield,staticsMap,allowTokenSelfSac:true,commanderIdentity:state.aiCommandZone?.commander?.colorIdentity,
+      const ctx={battlefield,staticsMap,allowTokenSelfSac:true,commanderIdentity: commanderIdentity(state.aiCommandZone),
         ...(intent.ability?{abilitySource:intent.card,...activationLifePaymentContext(state,'ai',intent.ability)}:{spell:intent.card,life:state.aiLife,lifeLocked:isLifeLocked(state,'ai')})};
       if(!manaRestrictionAllows(shape.restriction,ctx.spell,null,ctx))continue;
       const sources=battlefield.filter(c=>c.instanceId!==source.instanceId);
@@ -464,11 +465,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         effectiveCost(c, parseManaCost(c.castPermission.free ? '' : c.manaCost), gameState, 'ai')) }));
     if (resolutionCardId && gameState.pendingResolutionCast?.sourceZone==='Graveyard')
       resolutionCastCandidates(gameState).forEach(card=>candidates.push({card,cost:effectiveCost(card,parseManaCost(''),gameState,'ai')}));
-    if (aiCommandZone?.inZone && aiCommandZone.commander) {
+    for (const entry of commandersInZone(aiCommandZone)) {
       candidates.push({
-        card: aiCommandZone.commander,
-        cost: effectiveCost(aiCommandZone.commander,
-          getCommanderCost(aiCommandZone.commander, aiCommandZone.taxCount), gameState, 'ai')
+        card: entry.commander,
+        cost: effectiveCost(entry.commander,
+          getCommanderCost(entry.commander, entry.taxCount), gameState, 'ai')
       });
     }
     const castState = gameState;
@@ -494,7 +495,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if (!additional.ok) continue;
           const solveCtx = {
             battlefield: virtualBattlefield,
-            commanderIdentity: aiCommandZone?.commander?.colorIdentity,
+            commanderIdentity: commanderIdentity(aiCommandZone),
             staticsMap: computeStatics(castState),
             allowTokenSelfSac: true, spell: card,
             life: (castState.aiLife || 0) - (additional.lifeCost || 0),
@@ -546,7 +547,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const bestowCost = castCostUnderPermission(aura, gameState, 'ai', effectiveCost(aura, bestowCostOf(card), gameState, 'ai'));
           if (host && solveManaPayment(bestowCost, aiManaPool, availableSources, 0, {
             battlefield: virtualBattlefield, staticsMap: statics, allowTokenSelfSac: true, spell: aura,
-            commanderIdentity: aiCommandZone?.commander?.colorIdentity
+            commanderIdentity: commanderIdentity(aiCommandZone)
           }).ok) {
             actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, bestow: true, targetCardId: host.instanceId, ...castChoices });
             thoughts.push(`Bestowing ${card.name} on ${host.name}.`);

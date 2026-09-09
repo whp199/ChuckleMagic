@@ -1,3 +1,4 @@
+import {commanderEntries} from './commandZone';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
 // seat's battlefield and derives per-card { powerDelta, toughnessDelta,
 // grantedKeywords } from anthem/lord/aura-equipment static abilities.
@@ -1355,7 +1356,7 @@ const computeStaticsUncached = (state) => {
   const namedLocks = liveSources.filter(c => c.chosenCardName && staticClauses(c).some(namedActivationProhibitionServed));
   if (namedLocks.length) {
     const cards = ['Battlefield', 'Hand', 'Graveyard', 'Exile', 'Library'].flatMap(zone => allOf(state, zone));
-    cards.push(...seatsOf(state).map(side => state[zoneKey(side, 'CommandZone')]?.commander).filter(Boolean));
+    cards.push(...seatsOf(state).flatMap(side => commanderEntries(state[zoneKey(side, 'CommandZone')]).map(entry=>entry.commander)));
     for (const card of cards) {
       if (!card?.instanceId) continue;
       const locks = namedLocks.filter(source => cardHasName(card, source.chosenCardName));

@@ -13,15 +13,32 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,855 tests plus one expected failure
-across 432 files**, adding 1,153 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,892 tests plus one expected failure
+across 433 files**, adding 1,190 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 152 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 370. The current slice also passes 46 existing browser checks for undying, graveyard returns, Revoker naming, Phyrexian payments and exact captures. The final
-four-seat Practice pod passes in 93 seconds with zero stalls and zero validator
+All 160 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 378. The current slice also passes 47 existing browser checks for Haunted One, undying, Revoker naming, Phyrexian payments and exact captures. The final
+four-seat Practice pod passes in 96 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 13 turns with 185 logged lines and observes both reply caps.
+The chat audit covers 13 turns with 188 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Choose a Background now works in two-seat and four-seat deck setup. A legal
+  selected Background starts beside its commander, with both removed from the
+  library. Each keeps its own cast count, command-zone presence and damage total;
+  color-identity mana uses their combined colors. Human controls, Practice,
+  model prompts, elimination, exact captures and ordinary Resume match read both
+  entries. The original single-commander save format remains compatible.
+  Unanswered commander recovery choices now survive capture and autosave by
+  rebuilding the dialog from the saved graveyard or exile. Declining the return
+  cannot be reversed later in normal play; manual recovery remains a Sandbox tool.
+  Thirty-seven new regressions and eight human browser scenarios cover these
+  paths, including Haunted One's granted ability after command-zone casting.
+  The setup and command-zone layouts were inspected visually. The 2,216-row
+  comparison changes only Zellix and Jaheira: their Background permissions are
+  now deck-construction properties, excluded from effect-row totals. Card-level
+  coverage is unchanged. Other partner variants remain on the arbitrary-deck roadmap.
+  The implementation follows [rules 702.124b–k, 903.3 and 903.8–9](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
 
 - Haunted One now grants its commander tap ability through attacks, activations,
   manual mana, automatic mana payment, crew, other tap costs and regeneration.
@@ -1005,10 +1022,10 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 15 cards with classified gaps: Planar Portal
+The current working-tree audit reports 14 cards with classified gaps: Planar Portal
 133/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 148/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
-Aboleth Spawn and Haunted One are removed from the classified gap list. Dusk Mangler's
+Mind Flayarrrs 148/153, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+Aboleth Spawn, Haunted One and Zellix are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -1023,13 +1040,13 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 15 remaining cards are:
+The 14 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
-| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Grell Philosopher; Psionic Ritual |
+| Mind Flayarrrs | Nihilith; Grell Philosopher; Psionic Ritual |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 

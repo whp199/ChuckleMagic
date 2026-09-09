@@ -43,7 +43,7 @@ const remembered = (key, fallback) => {
 
 const freshSide = (name, text) => ({
   name, text, status: 'idle', progress: 0, currentCard: '',
-  deck: [], commanders: [], commanderName: '', error: ''
+  deck: [], commanders: [], commanderName: '', backgroundName: '', error: ''
 });
 
 // The seat ids a table can hold, in the order the chairs are added. The
@@ -288,7 +288,7 @@ export default function HomeScreen({
         ...(name ? { name } : {}),
         ...(typeof source === 'string' ? { text: source } : {}),
         status: 'loading', progress: 0, currentCard: '', error: '',
-        deck: [], commanders: [], commanderName: ''
+        deck: [], commanders: [], commanderName: '', backgroundName: ''
       }
     }));
 
@@ -304,6 +304,7 @@ export default function HomeScreen({
         deck: result.deck,
         commanders: result.commanders,
         commanderName: result.commanders[0]?.name || result.deck[0]?.name || '',
+        backgroundName: '',
         error: ''
       };
       patch(side, ready);
@@ -658,7 +659,9 @@ export default function HomeScreen({
             const why = outcome.status === 'stale' ? 'another deck was picked for this seat meanwhile' : outcome.error;
             throw new Error(`__chuckleSeatPod: seat ${s.id}: ${why}`);
           }
-          return [s.id, outcome];
+          return [s.id, {...outcome,
+            ...(s.commanderName ? {commanderName:s.commanderName} : {}),
+            ...(s.backgroundName ? {backgroundName:s.backgroundName} : {})}];
         })));
         onStartRef.current(podStartPayload(pod, resolved));
         return { ok: true, seats: ids, firstSeat: pod.firstSeat };
@@ -930,7 +933,8 @@ export default function HomeScreen({
                 accent="#38bdf8"
                 onOpenDeckBox={() => setDeckBoxSide('player')}
                 onRetry={() => resolve('player', sides.player.text)}
-                onCommanderChange={name => { touched('player'); patch('player', { commanderName: name }); }}
+                onCommanderChange={name => { touched('player'); patch('player', { commanderName: name, backgroundName: '' }); }}
+                onBackgroundChange={name => { touched('player'); patch('player', { backgroundName: name }); }}
               />
 
               <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1064,7 +1068,8 @@ export default function HomeScreen({
                 accent={opponent.accent}
                 onOpenDeckBox={() => setDeckBoxSide('ai')}
                 onRetry={() => resolve('ai', sides.ai.text)}
-                onCommanderChange={name => { touched('ai'); patch('ai', { commanderName: name }); }}
+                onCommanderChange={name => { touched('ai'); patch('ai', { commanderName: name, backgroundName: '' }); }}
+                onBackgroundChange={name => { touched('ai'); patch('ai', { backgroundName: name }); }}
               />
             </section>
           </div>
@@ -1094,7 +1099,8 @@ export default function HomeScreen({
                   accent={you ? '#38bdf8' : persona.accent}
                   onOpenDeckBox={() => setDeckBoxSide(id)}
                   onRetry={() => resolve(id, sides[id].text)}
-                  onCommanderChange={name => { touched(id); patch(id, { commanderName: name }); }}
+                  onCommanderChange={name => { touched(id); patch(id, { commanderName: name, backgroundName: '' }); }}
+                onBackgroundChange={name => { touched(id); patch(id, { backgroundName: name }); }}
                   life={life[id]}
                   onLifeChange={v => { touched(id); setLife(prev => ({ ...prev, [id]: v })); }}
                   persona={persona}

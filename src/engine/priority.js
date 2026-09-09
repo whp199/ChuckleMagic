@@ -1,3 +1,4 @@
+import {commanderIdentity,commandersInZone} from './commandZone';
 // Priority — who may act, and what happens when nobody wants to.
 //
 // 0.4.0 W2. Until now `rules.js` said it outright: "We don't model full
@@ -264,7 +265,7 @@ const canPay = (state, side, cost, sources, spell = null, ability = null, source
     // Automatic payment paths still decline it by default.
     allowLethalLifePayment: seatIsHuman(state,side),
     abilitySource: source,
-    commanderIdentity: state[z.cmd]?.commander?.colorIdentity,
+    commanderIdentity: commanderIdentity(state[z.cmd]),
     staticsMap: computeStatics(state),
     // 0.7.3 review — the same answer the cast path gives: a Counterspell
     // payable only by eating a Treasure IS payable, and auto-pass skipping
@@ -330,7 +331,6 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // available mana — they are exactly the top-200 responses this release is
   // about, and their whole point is being castable with lands tapped out.
   const castable = [...(state[z.hand] || [])];
-  const commander = state[z.cmd]?.inZone ? state[z.cmd]?.commander : null;
 
   for (const card of castable) {
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
@@ -347,9 +347,10 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     }
   }
 
-  if (commander && (anySpeed || canCastAtInstantSpeed(commander, state, side)) && !ruledOutByTargeting(commander, state, side)) {
+  for (const {commander,taxCount} of commandersInZone(state[z.cmd])) {
+    if ((!anySpeed && !canCastAtInstantSpeed(commander, state, side)) || ruledOutByTargeting(commander, state, side)) continue;
     const cost = effectiveCost(commander,
-      getCommanderCost(commander, state[z.cmd]?.taxCount), state, side);
+      getCommanderCost(commander, taxCount), state, side);
     if (canPay(state, side, cost, untapped, commander)) {
       found.spells.push({ card: commander, free: false });
       if (firstOnly) return found;

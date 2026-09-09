@@ -584,7 +584,7 @@ export const getManaProduction = (card, ctx = {}) => {
 
     // "any color", optionally restricted to the commander's color identity
     if (clauseLower.includes('any color') || clauseLower.includes('any one color')) {
-      const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity) && ctx.commanderIdentity.length > 0
+      const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity)
         ? ctx.commanderIdentity.filter(c => ALL_FIVE.includes(c))
         : [...ALL_FIVE];
       colors.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));

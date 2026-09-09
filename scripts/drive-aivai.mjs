@@ -81,6 +81,8 @@
 //
 // Flags:
 //   --seats N            2 (default), 3 or 4. 3+ seats the pod through the entry.
+//   --pod-config <file>  JSON for __chuckleSeatPod, including decklists and
+//                        commanderName/backgroundName. All seats must be AI.
 //   --personas a,b,c     the opponent personas by seat (ai, ai2, ai3); missing
 //                        entries are filled from jace, liliana, chandra, nissa,
 //                        skipping the my-seat persona.
@@ -116,6 +118,7 @@
 // Exit codes: 0 pass · 1 fail · 2 usage.
 
 import { resolve } from 'node:path';
+import {readFile} from 'node:fs/promises';
 import { connect, openApp, startMatch, seatPod, bodyHtml, writeOut, sleep, runStamp, APP_URL, CDP_PORT, REPO_ROOT } from './lib/cdp.mjs';
 // The one app module a driver imports (6B): `aiConfig.js` has no imports of
 // its own and touches `localStorage` only inside its functions, so Node loads
@@ -167,7 +170,7 @@ const E2E_PICKS = { ai2: 'teferi', ai3: 'saheeli' };
 
 const usage = (msg) => {
   if (msg) console.log(`drive-aivai: ${msg}`);
-  console.log('usage: node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--dom-before <file>] [--seats N] [--personas a,b,c] [--my-seat-persona x] [--max-rejections N] [--chat-audit] [--e2e-home] [--provider practice|openrouter [--model <id>]]');
+  console.log('usage: node scripts/drive-aivai.mjs [--capture] [--dom <file>] [--dom-before <file>] [--seats N] [--pod-config <file>] [--personas a,b,c] [--my-seat-persona x] [--max-rejections N] [--chat-audit] [--e2e-home] [--provider practice|openrouter [--model <id>]]');
   process.exit(2);
 };
 
@@ -177,6 +180,7 @@ const parseArgs = (argv) => {
     const a = argv[i];
     const value = () => { if (i + 1 >= argv.length) usage(`${a} needs a value`); return argv[++i]; };
     if (a === '--seats') flags.seats = Number(value());
+    else if (a === '--pod-config') flags.podConfig = value();
     else if (a === '--personas') flags.personas = value().split(',').map(s => s.trim()).filter(Boolean);
     else if (a === '--my-seat-persona') flags.myPersona = value();
     else if (a === '--dom') flags.dom = value();
@@ -450,12 +454,18 @@ const homeE2e = async (cdp, flags, t0) => {
 
 const main = async () => {
   const flags = parseArgs(process.argv.slice(2));
-  const pod = flags.seats > 2 ? podConfig(flags) : null;
+  const pod = flags.podConfig ? JSON.parse(await readFile(flags.podConfig,'utf8')) : flags.seats > 2 ? podConfig(flags) : null;
+  if(flags.podConfig){
+    if(flags.homeE2e)usage('--pod-config cannot be combined with --e2e-home');
+    if(!Array.isArray(pod?.seats)||![3,4].includes(pod.seats.length)||pod.seats.some(s=>s.kind!=='ai'))usage('--pod-config needs three or four AI seats');
+    flags.seats=pod.seats.length;
+    flags.myPersona=pod.seats.find(s=>s.id==='player')?.personaId || flags.myPersona;
+  }
   const aiConfig = aiConfigFor(flags);
   // The provider and the model are the only two fields of `aiConfig` that
   // may ever reach stdout.
   console.log(`drive-aivai: ${flags.homeE2e ? 'HOME-SCREEN E2E ' : ''}seats=${flags.homeE2e ? 4 : flags.seats} my-seat=${flags.myPersona}` +
-    `${pod ? ` personas=${pod.seats.slice(1).map(s => s.personaId).join(',')} presets=${pod.seats.map(s => s.presetKey).join(',')}` : ''}` +
+    `${pod ? ` personas=${pod.seats.filter(s=>s.id!=='player').map(s => s.personaId).join(',')} presets=${pod.seats.map(s => s.presetKey || 'custom').join(',')}` : ''}` +
     ` provider=${aiConfig.provider}${aiConfig.provider === 'openrouter' ? ` model=${aiConfig.model} key=from-environment` : ''}` +
     ` capture=${flags.capture ? 'on' : 'off'}${flags.chatAudit ? ' chat-audit=on' : ''}${flags.dom ? ` dom=${flags.dom}` : ''}${flags.domBefore ? ` dom-before=${flags.domBefore}` : ''}` +
     ` → ${APP_URL} (CDP ${CDP_PORT}, MAX_MS ${MAX_MS})`);

@@ -1,3 +1,4 @@
+import {commanderIdentity,commanderEntries,commanderEntry,commandersInZone,updateCommander} from '../engine/commandZone';
 import ResolutionChoiceModal from './ResolutionChoiceModal';
 import { answerResolutionChoice } from '../engine/resolutionChoices';
 import {defaultDamageAssignments} from '../engine/combatDistribution';
@@ -83,7 +84,7 @@ import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEli
 // (`PENDING_REQUEST_SLOTS`) stays behind its two readers — `hasPendingSlot`
 // and this — and is deliberately not imported here (3A's source pin).
 import { resumeRequest, dropRequestsFor, hasOpenRequest } from '../engine/requests';
-import {commanderReturnChoices,returnAiCommanders} from '../engine/commanderReturn';
+import {commanderReturnChoices,returnAiCommanders,canRestoreCommanderChoice} from '../engine/commanderReturn';
 // Four-seat series, step 3A — the scoop and the watcher's line go through
 // elimination.js (2D): today's strings at two seats, the pod's when more.
 // The current standings remain available to a human who was eliminated.
@@ -982,6 +983,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   /** Is any prompt in `COMPONENT_PROMPTS` open? `only` narrows it (the loop's gates). */
   const anyComponentPrompt = (only = null) => COMPONENT_PROMPTS.some(spec =>
     (!only || only(spec)) && promptIsOpen(spec, promptBag[spec.state]?.[0]));
+  const blocksSaving = spec => spec.state!=='commanderChoice'
+    || !canRestoreCommanderChoice(gameState,commanderChoice);
   /**
    * Close every open prompt in `COMPONENT_PROMPTS`, each to its own `closed`
    * value. The list's second named reader (`anyComponentPrompt` is the
@@ -1720,7 +1723,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           setupData.aiDeck,
           setupData.playerCommander,
           setupData.aiCommander,
-          { startingLife: setupData.startingLife, opponentId: setupData.opponentId, seats: setupData.seats }
+          { startingLife: setupData.startingLife, opponentId: setupData.opponentId, seats: setupData.seats, commanders: {player:setupData.playerCommanders, ai:setupData.aiCommanders} }
         );
       setGameState(initial);
       // Decks recorded once at game start; `summarizeState` never carries the
@@ -1796,7 +1799,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 4A (§0.4 M20) — the prompts this used to spell out are
   // `COMPONENT_PROMPTS`, the one list `pendingDecisionOf` and
   // `closePromptsFor` read too; the predicate is the same one, prompt for
-  // prompt. Component-local choices still block saving. Verified engine-owned
+  // prompt. Component-local choices block saving unless commander recovery can be rebuilt
+  // from its current zone. Verified engine-owned
   // requests can now resume from their saved continuations. The wave-4 fix pass moved the last six — the
   // cast-time choices — into the list as well: they are the human chair's
   // modals like the rest, and one left open by a seat that has LEFT the game
@@ -1805,7 +1809,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // two in-flight flags, none of which a departure closes.
   const isSafeToSave = Boolean(gameState) && !gameState.gameOver
     && !isAiThinking && !isAiExecuting && aiActionQueue.length === 0
-    && !anyComponentPrompt() && !isJudgeModalOpen
+    && !anyComponentPrompt(blocksSaving) && !isJudgeModalOpen
     // The shared eligibility helper checks every registered request slot.
     // New or unverified continuations keep the earlier save until they finish.
     && canRestorePendingRequests(gameState)
@@ -3121,7 +3125,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // Commander recovery: a commander that died/was exiled can return to the command zone
   const isPlayerCommanderCard = (c) => c && (c.isCommander || (c.instanceId || '').startsWith('player_cmd'));
-  const playerCommanderRecoverable = !hasOpenRequest(gameState) && !playerCommandZone.inZone &&
+  const playerCommanderRecoverable = sandboxMode && !hasOpenRequest(gameState) &&
     (playerGraveyard.some(isPlayerCommanderCard) || playerExile.some(isPlayerCommanderCard));
 
   // Manual token creation through the one shared mutation applier
@@ -3151,7 +3155,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       ...prev,
       playerGraveyard: fromZone === 'graveyard' ? prev.playerGraveyard.filter(c => c.instanceId !== card.instanceId) : prev.playerGraveyard,
       playerExile: fromZone === 'exile' ? prev.playerExile.filter(c => c.instanceId !== card.instanceId) : prev.playerExile,
-      playerCommandZone: { ...prev.playerCommandZone, inZone: true },
+      playerCommandZone: updateCommander(prev.playerCommandZone,card,{inZone:true}),
       logHistory: [...prev.logHistory, `PLAYER returns Commander "${card.name}" to the Command Zone.`]
     }));
   };
@@ -3170,6 +3174,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const handleReturnCommanderToZone = () => {
+    if (!sandboxMode) return;
     recordHistory();
     setGameState(prev => {
       const inGrave = prev.playerGraveyard.find(isPlayerCommanderCard);
@@ -3180,7 +3185,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         ...prev,
         playerGraveyard: inGrave ? prev.playerGraveyard.filter(c => c.instanceId !== inGrave.instanceId) : prev.playerGraveyard,
         playerExile: inExile ? prev.playerExile.filter(c => c.instanceId !== inExile.instanceId) : prev.playerExile,
-        playerCommandZone: { ...prev.playerCommandZone, inZone: true },
+        playerCommandZone: updateCommander(prev.playerCommandZone,found,{inZone:true}),
         logHistory: [...prev.logHistory, `PLAYER returns Commander "${found.name}" from the ${inGrave ? 'Graveyard' : 'Exile zone'} to the Command Zone.`]
       };
     });
@@ -5560,11 +5565,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
 
       if (isCommander) {
-        updated.playerCommandZone = {
-          ...prev.playerCommandZone,
-          inZone: false,
-          taxCount: prev.playerCommandZone.taxCount + 1
-        };
+        const entry=commanderEntry(prev.playerCommandZone,card);
+        if(!entry?.inZone)return prev;
+        updated.playerCommandZone = updateCommander(prev.playerCommandZone,card,{inZone:false,taxCount:entry.taxCount+1});
         logs.push(`PLAYER casts Commander "${card.name}" from Command Zone onto the Stack.`);
       } else {
         // 0.6.0 E12a — a spell leaves the zone it was CAST FROM. Hand is
@@ -6135,7 +6138,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     reservedTapIds: additionalChoice?.tapIds || [],
     // 0.8.4 S18 — and never while the life total can't change.
     lifeLocked: isLifeLocked(state, 'player'),
-    commanderIdentity: state?.playerCommandZone?.commander?.colorIdentity,
+    commanderIdentity: commanderIdentity(state?.playerCommandZone),
     // 0.6.3 — isUsableManaSource consults this for GRANTED haste, so a dork
     // wearing Lightning Greaves is a source the solver may tap.
     staticsMap: computeStatics(state),
@@ -6147,17 +6150,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     spell, abilitySource
   });
 
-  const handlePlayerCastCommander = () => {
+  const handlePlayerCastCommander = (cardId) => {
     if (gameState?.isSearchingLibrary) return;
-    const cmd = playerCommandZone.commander;
-    if (!cmd || !playerCommandZone.inZone) return;
+    const state = gameStateRef.current || gameState;
+    const entry = cardId ? commanderEntry(state.playerCommandZone,cardId) : commandersInZone(state.playerCommandZone)[0];
+    if (!entry?.inZone) return;
+    const cmd = entry.commander;
 
     if (sandboxMode) {
       castWithPayment(cmd, { isCommander: true });
       return;
     }
 
-    const state = gameStateRef.current || gameState;
     if (!sandboxMode && declarationPending(state, 'player')) {
       notifyRule(DECLARE_FIRST_RULE);
       return;
@@ -6168,7 +6172,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    const cost = effectiveCost(cmd, getCommanderCost(cmd, state.playerCommandZone.taxCount), state, 'player');
+    const cost = effectiveCost(cmd, getCommanderCost(cmd, entry.taxCount), state, 'player');
     const untapped = state.playerBattlefield || [];
     const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
     if (!payment.ok || cost.phyrexian?.length) {
@@ -7485,7 +7489,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const unlocked = new Map(staticsMap);
     unlocked.set(card.instanceId, { ...staticsMap.get(card.instanceId), namedActivationLockedBy: [] });
     const production = getManaProduction(card, { battlefield: state[`${side}Battlefield`],
-      commanderIdentity: state[`${side}CommandZone`]?.commander?.colorIdentity,
+      commanderIdentity: commanderIdentity(state[`${side}CommandZone`]),
       staticsMap: unlocked });
     const sick = production && !production.usableWhileSick && card.summoningSickness &&
       !hasKeywordWithStatics(card, 'haste', unlocked);
@@ -7511,7 +7515,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (willTap && side === 'player') {
       const tapCtx = {
         battlefield: current[fieldKey],
-        commanderIdentity: current[`${side}CommandZone`]?.commander?.colorIdentity,
+        commanderIdentity: commanderIdentity(current[`${side}CommandZone`]),
         staticsMap: computeStatics(current)
       };
       const production = getManaProduction(currentCard, tapCtx);
@@ -7550,7 +7554,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       let newFloatingFrom = card.floatingFrom || null;
       const tapCtx = {
         battlefield: prev[fieldKey],
-        commanderIdentity: prev[`${side}CommandZone`]?.commander?.colorIdentity,
+        commanderIdentity: commanderIdentity(prev[`${side}CommandZone`]),
         staticsMap: computeStatics(prev)
       };
       const production = isNowTapped ? getManaProduction(card, tapCtx) : null;
@@ -8851,7 +8855,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const ownerOfCommanderId = (id) => seatsOf(gameState).find(seat => String(id).startsWith(`${seat}_`)) || null;
   const commanderNameOf = (id) => {
     const owner = ownerOfCommanderId(id);
-    const zone = owner ? gameState[zoneKey(owner, 'CommandZone')]?.commander : null;
+    const zone = owner ? commanderEntry(gameState[zoneKey(owner, 'CommandZone')],id)?.commander : null;
     if (zone?.instanceId === id) return zone.name;
     return findPermanent(gameState, id)?.card?.name || zone?.name || null;
   };
@@ -9118,12 +9122,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ];
   const commanderMatrix = podSized
     ? {
-      columns: liveSeats(gameState).map(seat => {
+      columns: liveSeats(gameState).flatMap(seat => {
         const zone = gameState[zoneKey(seat, 'CommandZone')];
-        const card = zone?.commander || null;
-        if (!card) return null;
         const v = seatViewOf(seat);
-        return { commanderId: card.instanceId, seat, name: card.name, imageUrl: card.imageUrl, color: v.accent, short: v.short };
+        return commanderEntries(zone).map(({commander:card})=>({ commanderId: card.instanceId, seat, name: card.name, imageUrl: card.imageUrl, color: v.accent, short: v.short }));
       }).filter(Boolean),
       cells: gameState.commanderDamage || {}
     }
@@ -9407,7 +9409,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }
         handleReorderBattlefield(dragged.instanceId, beforeId);
       },
-      castCommander: () => handlePlayerCastCommander(),
+      castCommander: name => handlePlayerCastCommander(name ? commanderEntries(gameStateRef.current.playerCommandZone).find(e=>e.commander.name===name||e.commander.instanceId===name)?.commander.instanceId || name : undefined),
       // 0.7.19 — cycling/typecycling, by name, through the same handler the
       // hand card's Cycle button calls. The 0.7.2 R1 note above applies: a
       // harness that cannot reach a new surface cannot test it.
@@ -9813,7 +9815,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       },
       save: (name = 'captured', note = '') => toScenario(live(), { name, note }),
       capture: (name = 'captured', note = '') => {
-        if (anyComponentPrompt() || activeBlockingCreatureId || isJudgeModalOpen || tokenCreatorOpen || manualLook || dragRef.current || selectedMulliganCards.length) {
+        if (anyComponentPrompt(blocksSaving) || activeBlockingCreatureId || isJudgeModalOpen || tokenCreatorOpen || manualLook || dragRef.current || selectedMulliganCards.length) {
           throw new Error('Finish or cancel the current choice before capturing the game.');
         }
         if (isAiThinking || isAiExecuting || isResolvingSpell || aiActionQueue.length) {

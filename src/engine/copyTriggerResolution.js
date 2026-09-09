@@ -1,3 +1,4 @@
+import {commanderIdentity} from './commandZone';
 import {parseManaCost,solveManaPayment} from '../services/rules';
 import {generateInstanceId} from '../services/gameEngine';
 import {computeStatics} from './statics';
@@ -14,7 +15,7 @@ import {rememberGraveyardTarget} from './zoneTargets';
 
 const paymentFor=(state,controller,cost)=>solveManaPayment(parseManaCost(cost),state[zoneKey(controller,'ManaPool')],
  state[zoneKey(controller,'Battlefield')]||[],0,{battlefield:state[zoneKey(controller,'Battlefield')]||[],staticsMap:computeStatics(state),allowTokenSelfSac:true,
-  commanderIdentity:state[zoneKey(controller,'CommandZone')]?.commander?.colorIdentity});
+  commanderIdentity: commanderIdentity(state[zoneKey(controller,'CommandZone')])});
 const finish=(state,item,ctx)=>observeTargetEvents(applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId)},[],item.controller,ctx));
 const ask=(state,data,labels)=>{
  const original=data.original,ability=original.card.ability;

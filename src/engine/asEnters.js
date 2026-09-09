@@ -1,3 +1,4 @@
+import {commanderEntries} from './commandZone';
 // "As ~ enters, choose …" — CR 614.12. 0.5.0 B2.
 //
 // This is a REPLACEMENT effect, not a triggered ability, and the distinction
@@ -134,7 +135,7 @@ export const cardNameOptions = (state, side, choice = {nonland:true}) => {
       }
     }
     const command=state?.[zoneKey(seat,'CommandZone')];
-    const cards=Array.isArray(command)?command:[command?.commander||command].filter(Boolean);
+    const cards=Array.isArray(command)?command:command?.commander?commanderEntries(command).map(e=>e.commander):[command].filter(Boolean);
     for(const card of cards)for(const name of cardNameChoicesForCard(card,choice))scored.push({name,score:seat===controller?0:30});
   }
   scored.push({name:'Sol Ring',score:-1}); // A genuine nonland fallback, even on an empty board.

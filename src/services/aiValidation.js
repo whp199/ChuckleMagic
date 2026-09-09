@@ -1,3 +1,4 @@
+import {commanderIdentity,commanderEntry} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
 import { zoneTargetLegal } from '../engine/zoneTargets';
 import { canCastAtInstantSpeed } from '../engine/castingTiming';
@@ -243,7 +244,7 @@ export const validateAiAction = (state, action) => {
       // silently strips `addMana` and the AI taps it for nothing.
       const manaCtx = {
         battlefield: state.aiBattlefield || [],
-        commanderIdentity: state.aiCommandZone?.commander?.colorIdentity,
+        commanderIdentity: commanderIdentity(state.aiCommandZone),
         staticsMap: computeStatics(state)
       };
       const production = getManaProduction(found.card, manaCtx);
@@ -262,8 +263,8 @@ export const validateAiAction = (state, action) => {
 
     case 'CAST_SPELL': {
       const fromHand = (state.aiHand || []).find(c => c.instanceId === action.cardId);
-      const isCommander = state.aiCommandZone?.commander?.instanceId === action.cardId &&
-        state.aiCommandZone?.inZone;
+      const commandEntry = commanderEntry(state.aiCommandZone, action.cardId);
+      const isCommander = !!commandEntry?.inZone;
       // 0.6.0 E12a — a card an impulse exile left castable. Re-derived from
       // the permission ON the card, never trusted from the action (rule 4):
       // the model may name any id it likes, and only a stamped card passes.
@@ -282,7 +283,7 @@ export const validateAiAction = (state, action) => {
       if (!fromHand && !isCommander && !fromExile) {
         return { ok: false, reason: `CAST_SPELL: card ${action.cardId} is not in the AI's hand, castable command zone, or exiled with a cast permission.`, action };
       }
-      let card = fromHand || fromExile || state.aiCommandZone?.commander;
+      let card = fromHand || fromExile || commandEntry?.commander;
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal graveyard target.'};

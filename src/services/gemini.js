@@ -1,3 +1,4 @@
+import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/commandZone';
 // Gemini API Interaction Service
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
@@ -143,7 +144,7 @@ export const seatShortOf = (state, seat) => {
 
 const additionalCastPrompt = state => {
   const cards = [...(state.aiHand || []),
-    ...(state.aiCommandZone?.inZone && state.aiCommandZone.commander ? [state.aiCommandZone.commander] : []),
+    ...commandersInZone(state.aiCommandZone).map(entry=>entry.commander),
     ...seatsOf(state).flatMap(side => ['Exile', 'Graveyard'].flatMap(zone =>
       (state[zoneKey(side, zone)] || []).filter(card => castableFromExile(card, state, 'ai') ||
         resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card)))))];
@@ -348,7 +349,7 @@ White: ${aiManaPool.W} | Blue: ${aiManaPool.U} | Black: ${aiManaPool.B} | Red: $
 ${(() => {
     const ctx = {
       battlefield: aiBattlefield || [],
-      commanderIdentity: aiCommandZone?.commander?.colorIdentity,
+      commanderIdentity: commanderIdentity(aiCommandZone),
       // 0.6.3 — granted haste, so the prompt does not tell the model a dork
       // wearing Lightning Greaves is unusable.
       staticsMap: computeStatics(gameState)
@@ -409,11 +410,11 @@ Prefer leaving enough untapped sources to cast the cheapest of them, unless a so
 })()}
 
 -- YOUR COMMAND ZONE (AI) --
-${aiCommandZone.commander ? (aiCommandZone.inZone
+${commanderEntries(aiCommandZone).length ? commanderEntries(aiCommandZone).map(({commander,taxCount,inZone}) => (inZone
   ? `You MAY cast your commander from the Command Zone this turn (it works exactly like casting a card from your hand — use its ID below in a CAST_SPELL action). Its cost is its printed cost PLUS the commander tax.
-[ID: ${aiCommandZone.commander.instanceId}] "${aiCommandZone.commander.name}" - Printed Cost: ${aiCommandZone.commander.manaCost || '0'} + Commander Tax: {${aiCommandZone.taxCount * 2}} generic (cast ${aiCommandZone.taxCount} time(s) already) | Type: ${aiCommandZone.commander.typeLine}${aiCommandZone.commander.rulesText ? `\n   Rules: ${aiCommandZone.commander.rulesText.replace(/\n/g, ' ')}` : ''}
-Casting your commander is often a strong play — do it when you can afford the printed cost plus the +${aiCommandZone.taxCount * 2} generic tax.`
-  : `Commander "${aiCommandZone.commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`) : 'Commander: None'}
+[ID: ${commander.instanceId}] "${commander.name}" - Printed Cost: ${commander.manaCost || '0'} + Commander Tax: {${taxCount * 2}} generic (cast ${taxCount} time(s) already) | Type: ${commander.typeLine}${commander.rulesText ? `\n   Rules: ${commander.rulesText.replace(/\n/g, ' ')}` : ''}
+Casting your commander is often a strong play — do it when you can afford the printed cost plus the +${taxCount * 2} generic tax.`
+  : `Commander "${commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`)).join('\n\n') : 'Commander: None'}
 
 -- YOUR PRIVATE HAND (AI) --
 ${formatZone(aiHand, false)}${additionalCastPrompt(gameState)}
@@ -492,9 +493,9 @@ ${(() => {
   })()}
 
 ${legacy
-    ? `-- COMMAND ZONE (Player) --\nCommander: "${playerCommandZone.commander?.name || 'None'}"\nTimes Cast: ${playerCommandZone.taxCount}`
+    ? `-- COMMAND ZONE (Player) --\n${commanderEntries(playerCommandZone).map(e=>`Commander: "${e.commander.name}"\nTimes Cast: ${e.taxCount}`).join('\n') || `Commander: "None"\nTimes Cast: ${playerCommandZone.taxCount}`}`
     : opponents.map(s =>
-      `-- COMMAND ZONE (${seatTag(s)}) --\nCommander: "${gameState[zoneKey(s, 'CommandZone')]?.commander?.name || 'None'}"\nTimes Cast: ${gameState[zoneKey(s, 'CommandZone')]?.taxCount ?? 0}`
+      `-- COMMAND ZONE (${seatTag(s)}) --\n${commanderEntries(gameState[zoneKey(s,'CommandZone')]).map(e=>`Commander: "${e.commander.name}"\nTimes Cast: ${e.taxCount}`).join('\n') || 'Commander: "None"\nTimes Cast: 0'}`
     ).join('\n\n')}
 
 -- GRAVEYARDS --
