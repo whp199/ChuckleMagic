@@ -1,7 +1,8 @@
 import {resolveEquipAttachment} from './equipment';
+import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
 import { updateCityBlessing } from './ascend';
-import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttackingDefender,withAttackingDefender} from './attackingTokens';
+import {validAttackingDefender} from './attackingTokens';
 import {collectUntapTriggers} from './untap';
 import {addControlEffect,withPostControlGrants} from './linkedControl';
 import {stackPendingUntapTriggers} from './events';
@@ -57,7 +58,7 @@ import { canTarget } from './targeting';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { PREDEFINED_TOKENS, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
+import { parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
@@ -692,17 +693,9 @@ const bestCloneTarget = (candidates) => [...candidates].sort((a, b) =>
  *                `diceRolled` once the permanent is actually on the battlefield
  */
 export const stampEntering = (state, card, controller, {
-  // A FORCED answer to the as-enters choice: no prompt opens, and the card is
-  // stamped with this answer instead. NO PRODUCTION CALLER SUPPLIES ONE today
-  // — `enterBattlefield` forwards `overrides.asEntersAnswer` (below) and the
-  // only thing that has ever set it is a test (b2-as-enters). Said plainly
-  // because the first fix pass found this docstring naming two suppliers, "the
-  // clone resume and the scenario loader", that do not exist: the ENTER_AS_COPY
-  // resume threads the caller's own untouched `overrides`, and there is no
-  // scenario loader that writes this key. Keep the parameter — it is the second
-  // conjunct of the gate below, which is the reason services/tableSeats.js can
-  // state that `pendingAsEntersChoice` never parks for a non-human seat — but
-  // do not read it as a live path. A token mint never supplies one either.
+  // A pre-entry continuation supplies the confirmed answer here. The entry
+  // chain stamps it before observers run and does not open the question again.
+  // Legacy entry paths without a continuation still choose their default.
   asEntersAnswer = undefined,
   // The running entry ordinal, for a BATCH: each token of one mint takes its
   // own, in mint order, so the last minted is the newest. Defaults to the
@@ -924,17 +917,19 @@ export const selfEntersTapped = (card) => {
     .test(String(card?.rulesText || ''));
 };
 
-const entryContext = ctx => Object.fromEntries(['castEntry','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
+const entryContext = ctx => Object.fromEntries(['castEntry','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement','tokenEtbDepth'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
 const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation||req?.deferredTransaction);
-const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName;};
+const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
-  {cardId:key,[kind==='cardName'?'chosenCardName':'chosenPlayer']:answer}];
+  {cardId:key,[kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
 const mustChooseBeforeEntry = card => ['player','cardName'].includes(asEntersChoice(card)?.kind);
 const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => {
   const choice=asEntersChoice(choiceCard);
   return {cardId:generateInstanceId('entry_choice'),cardName:choiceCard.name,controller,...choice,chosen:null,
     ...(choice.kind==='cardName'?{options:[...new Set([...cardNameOptions(state,controller,choice),
-      ...cardNameChoicesForCard(choiceCard,choice)])]}:{playerOptions:liveSeats(state)}),...payload};
+      ...cardNameChoicesForCard(choiceCard,choice)])]}:choice.kind==='player'?{playerOptions:liveSeats(state)}:
+      {options:choice.kind==='creatureType'?creatureTypeOptions(state,controller,{complete:true}):
+        choice.kind==='cardType'?CARD_TYPES:choice.kind==='color'?COLORS:choice.options||[]}),...payload};
 };
 export const auraAttachmentAnswer = (answers,key) => answers?.find(answer=>answer.entryKey===key)?.attachment;
 const addAuraAttachmentAnswer = (answers,key,attachment) => [
@@ -1030,7 +1025,7 @@ const appendEntryContinuations = (state,continuations) => hasDeferredClone(state
     entryContinuations:[...(state.pendingCardPick.rider.entryContinuations||[]),...continuations]}}}:
   ({...state,pendingAsEntersChoice:{...state.pendingAsEntersChoice,
     continuations:[...(state.pendingAsEntersChoice?.continuations||[]),...continuations]}});
-const continueEntryInstructions = (state,continuations,ctx) => {
+export const continueEntryInstructions = (state,continuations,ctx) => {
   let next=state;
   for(let i=0;i<continuations.length;i++){
     if(hasDeferredEntry(next))return appendEntryContinuations(next,continuations.slice(i));
@@ -1065,11 +1060,13 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
     const canonical=names.find(name=>normalizeCardName(name)===normalizeCardName(answer));
     if(!canonical)return state;
     answer=canonical;
-  }else if(!req.playerOptions.includes(answer)||!liveSeats(state).includes(answer))return state;
+  }else if(req.kind==='player'){
+    if(!req.playerOptions.includes(answer)||!liveSeats(state).includes(answer))return state;
+  }else if(!req.options?.includes(answer))return state;
   let next={...state,pendingAsEntersChoice:nextAsEntersChoice(req),logHistory:[...state.logHistory,
     defender?`[Combat] "${req.cardName}" will enter attacking ${defender.cardId?`"${defender.name}"`:labelFor(defender.controller)}.`:
       req.kind==='auraAttachment'?`[Aura] "${req.cardName}": ${originMissing?'the original card is no longer in its source zone':answer?'attachment chosen':'no legal attachment remains'}.`:
-        `[As enters] "${req.cardName}": ${req.kind==='cardName'?answer:labelFor(answer)}.`]};
+        `[As enters] "${req.cardName}": ${req.kind==='player'?labelFor(answer):answer}.`]};
   if(req.deferredEntry){
     const {card,controller,context,overrides}=req.deferredEntry;
     next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,
@@ -1090,6 +1087,7 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
     const transaction=req.deferredTransaction;
     const payload=transaction.payload||{};
     const answers=req.kind==='auraAttachment'?{auraAttachments:addAuraAttachmentAnswer(payload.auraAttachments,transaction.answerKey,answer)}:
+      defender?{attackingAnswers:[...(payload.attackingAnswers||[]).filter(a=>a.cardId!==transaction.answerKey),{cardId:transaction.answerKey,defender}]}:
       {asEntersAnswers:addEntryAnswer(payload.asEntersAnswers,transaction.answerKey,answer,req.kind)};
     next=resumeEntryTransaction(next,{...transaction,payload:{...payload,...answers}},ctx);
   }
@@ -1350,7 +1348,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   return finishEntryEvents(updated, cardToInsert, controller, entryRolled, evoked, ctx);
 };
 
-const finishEntryEvents = (state, cardToInsert, controller, entryRolled, evoked, ctx) => {
+export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, evoked, ctx) => {
   let updated = state;
   if (/\bland\b/i.test(cardToInsert.typeLine || '')) updated = fireLandfall(updated, controller, ctx);
   // 0.6.2 G5 — Squad. The keyword's ETB ("create that many tokens that are
@@ -1453,7 +1451,7 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
     const prepared=own.copyUntilEndOfTurn
       ?applyCloneOnto(freshOnEntry(card),own.copyUntilEndOfTurn.source,own.copyUntilEndOfTurn.shape):freshOnEntry(card);
     const deferredBatch={cards,controller,context:entryContext(ctx),overrides:savedOverrides,answerKey:original.instanceId};
-    if(mustChooseBeforeEntry(prepared)&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
+    if((mustChooseBeforeEntry(prepared)||overrides.allAsEntersChoices&&asEntersChoice(prepared))&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
       entries,blockedIds,choice:deferredEntryRequest(state,original,controller,{deferredBatch},prepared)
     };
     if(isAura(prepared)&&!own.auraSpellEntry){
@@ -1527,7 +1525,7 @@ export { distinctCardTypes } from './cardTypes';
 
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
   state=migrateClassLevels(state);
-  const { tokensData = {}, resolvingCard = null } = ctx;
+  const { resolvingCard = null } = ctx;
   let updated = updateCityBlessing({ ...state },resolvingCard,controller);
   const logs = [...updated.logHistory];
   const movedCardIds = new Set();
@@ -1581,9 +1579,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   if (mutations && Array.isArray(mutations)) {
     mutations.forEach((rawMut, mutIndex) => {
       if (halted) return;
+      if(['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)&&hasDeferredEntry(updated)){
+        entryRest=mutations.slice(mutIndex);halted=true;return;
+      }
       const withSource = rawMut.type === 'DAMAGE_CREATURE' || (rawMut.type === 'CHANGE_LIFE' && rawMut.isDamage)
         ? { ...rawMut, sourceCard: damageSource(rawMut) } : rawMut;
-      const replaced = replacements.length > 0
+      const replaced = replacements.length > 0 && !['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)
         ? replaceMutation(updated, withSource, controller, replacements)
         : { mutation: withSource, notes: [] };
       const mut = replaced.mutation;
@@ -1820,288 +1821,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
-        case 'CREATE_TOKEN': {
-          const { controller: tokenController, name, typeLine, power, toughness, color, amount } = mut;
-          // 0.7.3 S5(d) — an enactor-emitted CREATE_TOKEN can arrive without
-          // rulesText (the LLM schema has no such field), and a Treasure with
-          // no text is a Treasure that can never tap for mana. A predefined
-          // name fills in its printed text and type line; everything else is
-          // untouched.
-          let rulesText = mut.rulesText;
-          let normalizedTypeLine = typeLine;
-          const predefined = PREDEFINED_TOKENS[(name || '').trim().toLowerCase().replace(/\s+token$/, '')];
-          if (predefined && !rulesText) {
-            rulesText = predefined.rulesText;
-            if (!normalizedTypeLine) normalizedTypeLine = predefined.typeLine;
-          }
-          const destController = asSeat(tokenController || controller, 'ai');
-          // 2D / CR 800.4a's sub-rule on objects for a departed player: no
-          // object is created for a seat that has left the game — "each
-          // opponent creates", a Forbidden Orchard Spirit, an enactor's
-          // token for a dead seat all create nothing, out loud.
-          if (isEliminated(updated, destController)) {
-            logs.push(`${labelFor(destController)} has left the game — no "${name || 'Token'}" token is created.`);
-            break;
-          }
-          const count = amount !== undefined ? amount : 1;
-          const fieldKey = zoneKey(destController, 'Battlefield');
-
-          const lowerName = (name || '').toLowerCase();
-          let baseToken = null;
-          // Custom (user-authored) tokens keep their own stats/text; known
-          // names get real Scryfall token art and printed stats
-          if (!mut.custom) {
-            if (lowerName.includes('beast')) baseToken = tokensData.beast;
-            else if (lowerName.includes('elf')) baseToken = tokensData.elf;
-            else if (lowerName.includes('plant')) baseToken = tokensData.plant;
-            else if (lowerName.includes('insect')) baseToken = tokensData.insect;
-            else if (lowerName.includes('scute')) baseToken = tokensData.scute;
-            else if (lowerName.includes('squirrel')) baseToken = tokensData.squirrel;
-            else if (lowerName.includes('saproling')) baseToken = tokensData.saproling;
-            else if (lowerName.includes('cat')) baseToken = tokensData.cat;
-          }
-
-          // Resolve every attachment before minting any token identity or
-          // scheduling observers. One mint is a simultaneous batch.
-          const tokenAura=baseToken||{...mut,typeLine:normalizedTypeLine,rulesText};
-          const tokenAttachments=new Map(),tokenIndexes=[];
-          const eligibleHosts=mut.entryEligibleHosts||auraEntryHostRefs(ctx.entryReplacementState||updated);
-          if(isAura(tokenAura)){
-            const explicit=Object.hasOwn(mut,'auraAttachment')?mut.auraAttachment:auraAttachmentFromFields(mut,updated);
-            for(let index=0;index<count;index++){
-              const stored=auraAttachmentAnswer(mut.auraAttachments,index);
-              let plan=auraEntryPlan(updated,tokenAura,destController,{attachment:stored===undefined?explicit:stored,
-                eligibleHosts,mode:mut.notCreated?'spell':'effect'});
-              if(plan.status==='choice'&&seatIsAi(updated,destController))plan=auraEntryPlan(updated,tokenAura,destController,
-                {attachment:defaultAuraAttachment(updated,tokenAura,destController,plan.options),eligibleHosts});
-              if(plan.status==='choice'){
-                updated=deferAuraEntryMutation(updated,tokenAura,destController,{...rawMut,entryEligibleHosts:eligibleHosts},controller,ctx,
-                  {answerKey:index,options:plan.options,eligibleHosts});
-                entryRest=mutations.slice(mutIndex+1);halted=true;break;
-              }
-              if(plan.status==='ready')tokenAttachments.set(index,plan.attachment);
-            }
-            if(halted)break;
-            if(!tokenAttachments.size){logs.push(`[Aura] No "${name||'Aura'}" token enters: no legal attachment.`);break;}
-          }
-
-          const newTokens = [];
-          const defenders=mut.attacking && /\bcreature\b/i.test(normalizedTypeLine||'') && !/\bbattle\b/i.test(normalizedTypeLine||'')
-            ? attackingDefenders(updated,destController) : [];
-          if(defenders.length && seatIsHuman(updated,destController)){
-            const index=Array.from({length:count},(_,i)=>i).find(i=>!validAttackingDefender(updated,destController,attackingAnswer(mut.attackingAnswers,i)));
-            if(index!==undefined){
-              updated=queueAsEntersChoices(updated,[{cardId:generateInstanceId('attacking_entry'),cardName:name,
-                controller:destController,kind:'attackingDefender',defenderOptions:defenders,
-                deferredMutation:{mutation:rawMut,controller,context:entryContext(ctx),answerKey:index}}]);
-              entryRest=mutations.slice(mutIndex+1);halted=true;break;
-            }
-          }
-          if(seatIsHuman(updated,destController)&&mustChooseBeforeEntry({...mut,rulesText})){
-            const index=Array.from({length:count},(_,i)=>i).find(i=>!entryAnswer(mut.asEntersAnswers,i));
-            if(index!==undefined){
-              updated=queueAsEntersChoices(updated,[deferredEntryRequest(updated,{...mut,rulesText},destController,{deferredMutation:{
-                mutation:rawMut,controller,context:entryContext(ctx),answerKey:index}})]);
-              entryRest=mutations.slice(mutIndex+1);halted=true;break;
-            }
-          }
-          for (let i = 0; i < count; i++) {
-            if(isAura(tokenAura)&&!tokenAttachments.has(i))continue;
-            tokenIndexes.push(i);
-            const uniqueId = generateInstanceId(`token_${lowerName.replace(/[^a-z0-9]/g, '')}`);
-            // 0.3.2 T1: a token's owner is its creator. It still ceases to
-            // exist on leaving the battlefield — owner only decides which side
-            // the `dies` event names when someone else has taken it.
-            if (baseToken) {
-              newTokens.push({ ...baseToken, instanceId: uniqueId, owner: destController, tapped: !!mut.tapped, counters: 0, summoningSickness: true, isToken: true });
-            } else {
-              newTokens.push({
-                instanceId: uniqueId,
-                owner: destController,
-                name: name || 'Token',
-                typeLine: normalizedTypeLine || 'Token Creature',
-                power: power !== undefined ? power : null,
-                toughness: toughness !== undefined ? toughness : null,
-                color: color || '',
-                manaCost: mut.manaCost || '',
-                cmc: mut.cmc ?? 0,
-                ...(Array.isArray(mut.colors) ? { colors: [...mut.colors] } : {}),
-                ...(Array.isArray(mut.keywords) ? { keywords: [...mut.keywords] } : {}),
-                ...Object.fromEntries((mut.grantedKeywords || []).map(k => [k, true])),
-                ...(mut.temporaryKeywords?.length ? { tempGrants: [...mut.temporaryKeywords] } : {}),
-                // 0.7.3 S6 — art travels with the mint. Copies carry the
-                // original's; predefined names are back-filled by the UI's
-                // exact-name token fetch when this arrives empty.
-                imageUrl: mut.imageUrl || '',
-                ...(mut.bestowed ? { bestowed: true, bestowOriginal: { ...mut.bestowOriginal } } : {}),
-                rulesText: rulesText || `${power || 1}/${toughness || 1} token creature.`,
-                ...(mut.copyAddedAbilities?.length ? {copyAddedAbilities:[...mut.copyAddedAbilities]} : {}),
-                ...(mut.cardFaces ? {cardFaces:mut.cardFaces} : {}),
-                ...(mut.layout ? {layout:mut.layout} : {}),
-                // 0.9.2 — a token copy of a PLANESWALKER carries its printed
-                // loyalty (tokenCopySpec supplies it); `withStartingLoyalty` in
-                // the shared entry chain turns it into counters. Absent for
-                // every other mint, which is what makes that helper a no-op
-                // there rather than a caller's decision.
-                ...(mut.loyalty !== undefined && mut.loyalty !== null ? { loyalty: mut.loyalty } : {}),
-                tapped: !!mut.tapped,
-                counters: 0,
-                summoningSickness: true,
-                isToken: true
-              });
-            }
-          }
-
-          // 0.7.23 ZO — a token COPY enters with what its text says it enters
-          // with (CR 614.1c): four Esix copies of Deep Forest Hermit arrived
-          // with no time counters and would never have vanished.
-          //
-          // 0.9.2 — that seeder was ONE duty of entering, re-implemented here;
-          // the whole chain now runs below, through `stampEntering`, the same
-          // function `enterBattlefield` calls. Seeded there rather than here
-          // so nothing can be added to one path and not the other again.
-          // Attachment stamps precede the entry replacement/observer chain.
-          if(isAura(tokenAura))newTokens.forEach((tok,index)=>{
-            const plan=auraEntryPlan(updated,tok,destController,{attachment:tokenAttachments.get(tokenIndexes[index]),eligibleHosts,
-              mode:mut.notCreated?'spell':'effect'});
-            if(plan.status==='ready')newTokens[index]=plan.card;
-          });
-          // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step"
-          // (The Fire Crystal): each token is stamped with the delayed
-          // trigger and the end step it was minted in, if any — the sweep at
-          // the beginning of an end step (sweepAtNextEndStep) skips a stamp
-          // naming the very step being begun, which is what "next" means when
-          // the ability resolved during an end step.
-          if (mut.atNextEndStep === 'sacrifice' || mut.atNextEndStep === 'exile') {
-            const after = endStepKeyOf(updated, destController);
-            newTokens.forEach((tok, i) => { newTokens[i] = { ...tok, atNextEndStep: { action: mut.atNextEndStep, after } }; });
-          }
-          if (mut.delayedDeparture) {
-            updated.delayedDepartures = [...(updated.delayedDepartures || []), ...newTokens.map(token => ({
-              controller: destController, cardId: token.instanceId, action: mut.delayedDeparture.action,
-              sourceName: mut.delayedDeparture.sourceName, after: endStepKeyOf(updated, destController)
-            }))];
-          }
-          // 0.9.2 — THE ENTRY FUNNEL, once per token, and the reason this
-          // block stopped growing a duty per release: `stampEntering` is the
-          // one chain, and `enterBattlefield` calls the same function on the
-          // same line. It brings with it everything the token path never had
-          // — the CR 614.12 as-enters choice (reported live: two token copies
-          // of Roaming Throne were never asked to name a creature type), a
-          // planeswalker copy's starting loyalty, a Saga copy's first lore
-          // counter, seedEnterCountersX, the entry roll, and the CR 614.1c
-          // replacement pass that lets a Doubling Season double the counters a
-          // token enters with — as well as seedEnterCounters (0.7.23 ZO) and
-          // the entry ordinal (0.8.5 S19) it used to state for itself.
-          //
-          // Per TOKEN, threading the ordinal: each token of one mint takes its
-          // own, in mint order, so the last minted is the newest — the one the
-          // legend rule keeps when nothing else tells two copies apart. Every
-          // token reads the SAME pre-mint board (they enter simultaneously),
-          // which is what `enterBattlefield` does for a single entry.
-          //
-          // The two duties this function deliberately does NOT do are this
-          // block's own and are right below: the batch's `tokenEnters` event
-          // and each token's `etb`. A token's etb must fire exactly once and
-          // it fires there.
-          const entryChoices = [];
-          // Held back until AFTER the mint's own line: "[As enters] …" reads as
-          // a note on a creation the player has just been told about, and a
-          // line that explains something not yet announced reads backwards.
-          const entryLogs = [];
-          let entryRolledForTokens = 0;
-          {
-            let ordinal = updated.entryOrdinal || 0;
-            newTokens.forEach((tok, i) => {
-              const stamped = stampEntering(updated, tok, destController, { ordinal,asEntersAnswer:entryAnswer(mut.asEntersAnswers,tokenIndexes[i]) });
-              newTokens[i] = stamped.card;
-              if(mut.attacking)newTokens[i]=withAttackingDefender(updated,newTokens[i],destController,
-                attackingAnswer(mut.attackingAnswers,tokenIndexes[i])||defaultAttackingDefender(updated,destController));
-              if (mut.permanentKeywords?.length) newTokens[i] = { ...newTokens[i], permanentKeywords: [...mut.permanentKeywords] };
-              ordinal = stamped.entryOrdinal;
-              entryRolledForTokens += stamped.rolled;
-              entryLogs.push(...stamped.logs);
-              if (stamped.choice) entryChoices.push(stamped.choice);
-            });
-            updated.entryOrdinal = ordinal;
-          }
-          updated[fieldKey] = [...(updated[fieldKey] || []), ...newTokens];
-          const blessed = updateCityBlessing(updated);
-          if (blessed !== updated) {
-            logs.push(...blessed.logHistory.slice((updated.logHistory || []).length));
-            updated = {...blessed,logHistory:updated.logHistory};
-          }
-          // 0.9.2 — a BATCH of choices through a single slot. Two token copies
-          // of Roaming Throne are two questions and `pendingAsEntersChoice`
-          // holds one; `queueAsEntersChoices` keeps the head's shape and hangs
-          // the remainder off it, so neither is dropped (the 0.6.0 E8c lesson:
-          // two stacked triggers in one slot silently overwrote each other).
-          if (entryChoices.length > 0) updated = queueAsEntersChoices(updated, entryChoices);
-          // 0.8.4 S16 (verifier) — a mint stamped `notCreated` (CR 111.13: a
-          // copy of a permanent spell becoming a token) was not created, so
-          // "creates N token(s)" would misreport it; the fallback that stamps
-          // it has already said what the copy became.
-          if (!mut.notCreated) {
-            logs.push(`${labelFor(destController)} creates ${newTokens.length} "${name || 'Token'}" token(s) on the Battlefield.${
-              mut.atNextEndStep === 'sacrifice' ? ' Sacrificed at the beginning of the next end step.'
-                : mut.atNextEndStep === 'exile' ? ' Exiled at the beginning of the next end step.' : ''}`);
-          }
-          if (entryLogs.length > 0) logs.push(...entryLogs);
-          // 0.9.2 — the entry roll is a ROLL, and "whenever you roll one or
-          // more dice" watches it (Barbarian Class, Vrondiss). Emitted after
-          // the tokens are on the battlefield, the ordering enterBattlefield
-          // keeps, and ONCE for the batch. Zero dice emit nothing: no roll
-          // happened — which is every token copy of the one corpus card that
-          // prints an entry roll, since its count is an X a copy does not have.
-          if (entryRolledForTokens > 0) {
-            const currentLogs = logs.splice(0, logs.length);
-            const evD = emitEvent({ ...updated, logHistory: currentLogs },
-              { type: 'diceRolled', controller: destController }, ctx);
-            updated = evD.state;
-            logs.push(...updated.logHistory);
-            updated = { ...updated, logHistory: [] };
-          }
-          // 0.6.2 audit — "whenever one or more TOKENS you control enter"
-          // (Marneus Calgar). Tokens never went through enterBattlefield, so
-          // no etb event has ever fired for one; this is the first. Once per
-          // BATCH, which is what "one or more" means — three tokens from one
-          // effect is one trigger, not three.
-          if (newTokens.length > 0) {
-            const currentLogs = logs.splice(0, logs.length);
-            const evT = emitEvent({ ...updated, logHistory: currentLogs },
-              { type: 'tokenEnters', controller: destController, subject: newTokens[0] }, ctx);
-            updated = evT.state;
-            logs.push(...updated.logHistory);
-            updated = { ...updated, logHistory: [] };
-          }
-          // 0.7.6 V4 — and then each token's OWN enters trigger. A copy is a
-          // permanent entering the battlefield and its "When this creature
-          // enters" is its own (CR 603.2) — reported live: Space Marine
-          // Devastator with Squad 2 destroyed ONE artifact instead of three,
-          // and Sicarian Infiltrator with Squad 3 drew ONE card instead of
-          // four. The BATCH event above stays once per mint ("one or more
-          // tokens"); this is once per token, and every token is already on
-          // the battlefield before any of them triggers.
-          //
-          // The depth cap is the backstop the three static guards cannot
-          // provide: CREATE_TOKEN → etb → applyMutations → CREATE_TOKEN is
-          // direct synchronous recursion, and an unbounded cycle freezes the
-          // renderer rather than merely misplaying. Four is far above any
-          // real chain and far below a hang.
-          const etbDepth = ctx.tokenEtbDepth || 0;
-          if (newTokens.length > 0 && etbDepth < 4) {
-            const tokenCtx = { ...ctx, tokenEtbDepth: etbDepth + 1 };
-            newTokens.forEach(tok => {
-              const currentLogs = logs.splice(0, logs.length);
-              const evE = emitEvent({ ...updated, logHistory: currentLogs },
-                { type: 'etb', controller: destController, subject: tok }, tokenCtx);
-              updated = evE.state;
-              logs.push(...updated.logHistory);
-              updated = { ...updated, logHistory: [] };
-            });
-          } else if (newTokens.length > 0) {
-            logs.push(`[Trigger] Token enters-triggers stop here — nesting limit reached.`);
-          }
+        case 'CREATE_TOKEN':
+        case 'CREATE_TOKEN_BATCH': {
+          const recipes=mut.type==='CREATE_TOKEN_BATCH'?mut.tokens:[mut];
+          updated=beginTokenCreation({...updated,logHistory:logs.splice(0,logs.length)},recipes,controller,ctx);
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
 

@@ -115,7 +115,7 @@ describe('Phyrexian Revoker enters with a genuine nonland card name',()=>{
  it('an answered token name survives a later mirrored token choice',()=>{
   const s=answer(waiting(),'Sol Ring');const pending=applyMutations(s,[tokenCopySpec(body(s),{controller:'player',amount:2})],'player');
   const second=answer(pending,'Arcane Signet'),view=viewFor(second,'ai3');
-  expect(view.pendingAsEntersChoice.deferredMutation.mutation.asEntersAnswers[0].chosenCardName).toBe('Arcane Signet');
+  expect(view.pendingAsEntersChoice.deferredTransaction.payload.asEntersAnswers[0].chosenCardName).toBe('Arcane Signet');
   const done=fromView(answer(view,'Sol Ring'),'ai3');expect(done.playerBattlefield.map(c=>c.chosenCardName)).toEqual(['Sol Ring','Arcane Signet','Sol Ring']);
  });
  it('scenario reload preserves the chosen name',async()=>{

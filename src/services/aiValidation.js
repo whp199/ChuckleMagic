@@ -965,6 +965,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      DRAW_PER_DISCARDED_TYPES' reasoning: its count is
       //                      a tally the applier reads off the live permanent,
       //                      never a number a model supplies.
+      //   CREATE_TOKEN_BATCH scripted simultaneous token definitions; the
+      //                      ordinary enactor token verb remains CREATE_TOKEN.
       //   ESIX_REPLACE       added by 0.7.23 ZO. The replacement layer's own
       //                      hand-off for Esix's choice; the layer emits it,
       //                      nobody else may — a model naming it would be

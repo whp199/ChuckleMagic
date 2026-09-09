@@ -11,6 +11,20 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Token creation now prepares every copy, name, type, color, mode, attachment
+and attacking-defender choice before any token in the event enters. Second
+Harvest preserves simultaneous entry for different token definitions. Esix
+makes one replacement choice for the creation event; token multipliers apply
+once, and their counts survive an interrupted choice. Each copied Clone or
+Copy Enchantment can choose its own form. Co-arriving objects cannot be copy
+or attachment candidates. Once the choices finish, all tokens enter before
+token-creation and individual entry triggers are delivered.
+Exact captures and ordinary Resume match preserve these verified token choices,
+including Esix and multiple Roaming Throne type choices. Restoring clears an
+unconfirmed selection while preserving confirmed answers. Twenty-nine new
+engine and continuation tests and ten human browser cases verify the flow;
+the type picker was visually inspected at desktop size.
+
 Auras put onto the battlefield now choose a legal attachment before leaving
 their source zone. The shared flow covers reanimation, blink, library entry,
 simultaneous returns and Aura token creation. With no legal attachment, the Aura
@@ -27,7 +41,8 @@ recognized explicitly; richer predicates and graveyard attachments remain gaps.
 The behavior follows [rules 303.4f/g/i](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt)
 and [Copy Enchantment's rulings](https://scryfall.com/card/rvr/39/copy-enchantment).
 Exact captures and ordinary autosave admit verified Aura MOVE_CARD and library
-continuations; unverified token, batch and reveal requests remain excluded.
+continuations. The token choices described above are now verified too; other
+unverified batch and reveal requests remain excluded.
 Later instructions still follow each supported effect's printed remainder
 handling. Future reveal grammars must explicitly distinguish a chosen card
 from every card that was not put onto the battlefield.
@@ -147,16 +162,16 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,544 tests plus one expected
-failure across 424 files, adding 842 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,573 tests plus one expected
+failure across 425 files, adding 871 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 305. The final four-seat Practice pod passes in 70 seconds
+cumulative total to 315. The final four-seat Practice pod passes in 78 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 156 logged lines and observes both reply
-caps. Fifty-seven existing browser cases also pass for captures, Chest, Revoker,
-reveal entry, dice returns and copy triggers.
+The chat audit covers 11 turns with 164 logged lines and observes both reply
+caps. Fifty-seven existing browser cases also pass for Aura entry, captures, Revoker,
+reveal entry, dice returns, copy triggers and Rosette.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -356,16 +371,17 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    branch with cherry-picked commits; preserve its ancestry and compare trees
    before pushing explicit refs. Do not merge unrelated historical ancestry.
 2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. Noncast
-   Aura attachment choices now preserve source zones. The next shared entry gap
-   is a newly created non-Aura token's optional copy choice, including simultaneous
-   token groups from Second Harvest; Spellskite's target redirection is also under review.
+   Aura attachment choices preserve source zones, and token entry now completes
+   all copy and as-enters choices before simultaneous arrival. The next timing
+   work is Sun Titan's graveyard target announcement; Spellskite's target
+   redirection also remains under review.
    Exact captures now preserve the stack, verified pending requests and identity
    links without changing legacy named scenarios. Chest and
    Collective Effort are verified; add behavior tests and real human-control
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

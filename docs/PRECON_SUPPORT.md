@@ -13,17 +13,30 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,544 tests plus one expected failure
-across 424 files**, adding 842 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,573 tests plus one expected failure
+across 425 files**, adding 871 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 87 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 305. The current slice also passes 57 existing browser checks for captures, Dead Man's Chest,
-Phyrexian Revoker, reveal entry, dice returns and copy triggers. The final
-four-seat Practice pod passes in 70 seconds with zero stalls and zero validator
+All 97 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 315. The current slice also passes 57 existing browser checks for Aura entry, captures,
+Phyrexian Revoker, reveal entry, dice returns, copy triggers and Rosette. The final
+four-seat Practice pod passes in 78 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 11 turns with 156 logged lines and observes both reply caps.
+The chat audit covers 11 turns with 164 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
+- Token creation now prepares every copy, name, type, color, mode, attachment
+  and attacking-defender choice before any token in the event enters. Second
+  Harvest preserves simultaneous entry for different token definitions. Esix
+  makes one replacement choice for the creation event; token multipliers apply
+  once, and their counts survive an interrupted choice. Each copied Clone or
+  Copy Enchantment can choose its own form. Co-arriving objects cannot be copy
+  or attachment candidates. Once the choices finish, all tokens enter before
+  token-creation and individual entry triggers are delivered.
+  Exact captures and ordinary Resume match preserve these verified token choices,
+  including Esix and multiple Roaming Throne type choices. Restoring clears an
+  unconfirmed selection while preserving confirmed answers. Twenty-nine new
+  engine and continuation tests and ten human browser cases verify the flow;
+  the type picker was visually inspected at desktop size.
 - Noncast Aura entry now asks for a legal attachment before moving the source
   card. Reanimation, blink, library entry, simultaneous returns and Aura tokens
   share the same legality checks. Failed entry preserves the source zone;
@@ -35,11 +48,11 @@ Historical release counts later in this document remain the 0.11.4 evidence.
   candidates. Copy Enchantment preserves its original source through the copy
   and attachment choices, including failed entry.
   Exact captures and autosave admit verified Aura MOVE_CARD and library
-  continuations; token, batch and reveal requests remain excluded.
+  continuations, alongside the verified token choices above. Other unverified
+  batch and reveal requests remain excluded.
   The implementation follows [rules 303.4f/g/i](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt)
   and [Copy Enchantment's rulings](https://scryfall.com/card/rvr/39/copy-enchantment).
-  Richer enchant predicates, graveyard attachments and entry-copy choices for
-  newly created non-Aura tokens remain separate gaps. New reveal grammars must
+  Richer enchant predicates and graveyard attachments remain separate gaps. New reveal grammars must
   explicitly route every card that was not put onto the battlefield according
   to the printed effect, rather than assume every selected card entered.
   The slice adds 144 regressions and 14 human browser scenarios covering all
@@ -931,8 +944,8 @@ The 18 remaining cards are:
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 
 The shared noncast attachment chooser is implemented for the verified paths
-above. Entry-copy choices for newly created non-Aura tokens remain a separate
-gap. The detailed behavior gaps and Lorehold review list remain in
+above, including entry-copy choices for newly created tokens. The detailed
+behavior gaps and Lorehold review list remain in
 [NEXT_SESSION.md](NEXT_SESSION.md).
 
 Known engine-wide timing approximations, including inline triggered effects

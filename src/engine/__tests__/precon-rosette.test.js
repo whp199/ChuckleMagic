@@ -46,8 +46,9 @@ describe('Inquisitorial Rosette attacking token',()=>{
  it('attacking token choices compose with a separate player choice before entry',()=>{
   let s=setup();s.ai3Graveyard=[card('Forest','ai3'),card('Island','ai3')];
   s=applyMutations(s,[{...tokenCopySpec(card('Sewer Nemesis'),{controller:'player',amount:1}),attacking:true},{type:'GRANT_ATTACKING',flags:['menace']}],'player');
-  s=answer(s,'ai2');expect(tokens(s)).toEqual([]);expect(s.pendingAsEntersChoice.kind).toBe('player');
-  s=completeAsEntersChoice(s,'ai3');expect(tokens(s)[0]).toMatchObject({chosenPlayer:'ai3',attackingPlayer:'ai2'});expect(has(s,tokens(s)[0],'menace')).toBe(true);
+  expect(s.pendingAsEntersChoice.kind).toBe('player');s=completeAsEntersChoice(s,'ai3');
+  expect(tokens(s)).toEqual([]);s=answer(s,'ai2');
+  expect(tokens(s)[0]).toMatchObject({chosenPlayer:'ai3',attackingPlayer:'ai2'});expect(has(s,tokens(s)[0],'menace')).toBe(true);
  });
  it('a noncreature token enters without an attack choice or combat state',()=>{
   const s=applyMutations(setup(),[{type:'CREATE_TOKEN',name:'Treasure',typeLine:'Token Artifact — Treasure',attacking:true}],'player');

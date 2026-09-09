@@ -755,17 +755,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   /**
    * 0.5.0 B2 — the player changes an as-enters choice.
    *
-   * `pendingAsEntersChoice` rides on game state exactly as
-   * `pendingDiscardRequest` does, because `enterBattlefield` is synchronous
-   * and cannot await a prompt. The permanent is ALREADY stamped with a
-   * default when this opens, so the board is never in a state where the
-   * choice is missing — this changes it rather than supplying it.
+   * Deferred entry requests resume the engine with the confirmed answer.
+   * Older entry paths already stamped a default on the permanent; those
+   * requests update that permanent and promote the next queued question.
    */
   const handleAsEntersChoice = (answer, cardNameCard = null) => {
     setGameState(prev => {
       const req = prev.pendingAsEntersChoice;
       if (!req) return prev;
-      if(['player','attackingDefender','cardName','auraAttachment'].includes(req.kind))return resumeAiQueueIfIdle(completeAsEntersChoice(prev,answer,{tokensData,cardNameCard}));
+      if(req.deferredEntry||req.deferredBatch||req.deferredMutation||req.deferredTransaction)return resumeAiQueueIfIdle(completeAsEntersChoice(prev,answer,{tokensData,cardNameCard}));
       // 0.7.9 — a two-way ternary for a THREE-domain choice. `asEntersChoice`
       // has returned kind 'mode' since 0.6.5 K2 (Outpost Siege, Hollowmurk
       // Siege: "As this enchantment enters, choose Khans or Dragons"), and a
@@ -11546,7 +11544,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const cpCount = Math.min(cpReq.count, cpCandidates.length);
         return (
           <CostChoiceModal
-            key={cpReq.pickId || cpReq.label || 'cardPick'}
+            key={`${tableGenRef.current}:${cpReq.pickId || cpReq.label || 'cardPick'}`}
             need={{ atom: { kind: 'cardPick' }, count: cpCount, min: cpReq.min }}
             candidates={cpCandidates}
             sourceName={`${cpReq.sourceCardName} — ${cpReq.label || `choose ${cpCount} card(s) from the AI's hand`}`}
@@ -11656,7 +11654,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
              token copies of one mint) remounts the modal for the second: the
              component keeps its selection in local state, and without this the
              next question would open with the previous answer highlighted. */
-          key={gameState.pendingAsEntersChoice.cardId}
+          key={`${tableGenRef.current}:${gameState.pendingAsEntersChoice.cardId}`}
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
             ({ creatureType: 'choose a creature type', cardType: 'choose a card type',

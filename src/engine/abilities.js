@@ -9618,10 +9618,8 @@ export const toMutations = (ability, ctx = {}) => {
       // emits nothing, which is what the card does.
       case 'tokenCopyEachToken': {
         const field = ctx.state?.[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
-        field.filter(c => c.isToken).forEach(token => {
-          const spec = tokenCopySpec(token, { controller, amount: 1 });
-          if (spec) out.push(spec);
-        });
+        const tokens=field.filter(c=>c.isToken&&!c.phasedOut).map(token=>tokenCopySpec(token,{controller,amount:1})).filter(Boolean);
+        if(tokens.length)out.push({type:'CREATE_TOKEN_BATCH',tokens});
         break;
       }
 

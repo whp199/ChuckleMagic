@@ -101,7 +101,7 @@ export const SIDE_VALUE_KEYS = new Set([
   'targetCardId', 'targetCardIds', 'targetId',
   'activePlayer', 'priorityPlayer', 'target', 'tokensFor', 'from', 'duringTurnOf', 'who',
   'thenController', 'affected', 'castBy', 'enchantedPlayer', 'defender', 'attacker',
-  'chosenPlayer','playerOptions',
+  'chosenPlayer','playerOptions','replacedControllers',
   // 0.8.4 S18 — which battlefield a phased-out permanent returns to; who won.
   'phasedOutFrom', 'winner', 'loser', 'all',
   // wave-0 0B — the pod's seat-bearing fields, registered on the day they are

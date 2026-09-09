@@ -48,8 +48,60 @@ const knownRequest = (state, key, request) => {
   const mutationStep = step => record(step) && atTable(step.controller) && Array.isArray(step.mutations) &&
     step.mutations.every(mutation => record(mutation) && text(mutation.type)) &&
     (step.context === undefined || record(step.context));
+  const attachmentRef = value => record(value) && (value.kind === 'player' ? atTable(value.controller) :
+    value.kind === 'permanent' && text(value.cardId) && (value.enteredAt === null || Number.isFinite(value.enteredAt)));
+  const refs = value => Array.isArray(value) && value.every(attachmentRef);
+  const tokenRecipe = value => record(value) && value.type === 'CREATE_TOKEN' && atTable(value.controller) &&
+    (value.amount === undefined || count(value.amount));
+  const tokenTransaction = transaction => {
+    const data = transaction?.payload;
+    return record(transaction) && transaction.resumeKey === 'tokenEntry' && human(transaction.controller) &&
+      text(transaction.answerKey) && refs(transaction.eligibleHosts) && record(data) && atTable(data.controller) &&
+      refs(data.eligibleHosts) && Array.isArray(data.recipes) && data.recipes.length > 0 && data.recipes.every(tokenRecipe) &&
+      (transaction.context === undefined || record(transaction.context));
+  };
+  const plannedToken = transaction => tokenTransaction(transaction) && transaction.payload.normalized === true &&
+    Array.isArray(transaction.payload.groups) && transaction.payload.groups.length === transaction.payload.recipes.length &&
+    transaction.payload.groups.every(group => record(group) && tokenRecipe(group.recipe) && Array.isArray(group.tokens) &&
+      group.tokens.length === (group.recipe.amount ?? 1) && group.tokens.every(card)) &&
+    distinct(transaction.payload.groups.flatMap(group => group.tokens.map(card => card.instanceId))) &&
+    transaction.payload.groups.some(group => group.recipe.controller === transaction.controller &&
+      group.tokens.some(card => card.instanceId === transaction.answerKey));
+
+  if (key === 'pendingCardPick' && request.rider?.entryTransaction?.resumeKey === 'tokenEntry') {
+    const transaction = request.rider.entryTransaction, data = transaction.payload;
+    if (!tokenTransaction(transaction) || request.count !== 1 || request.min !== 0 || !text(request.pickId) ||
+        !distinct(request.candidateIds) || request.then || request.rest ||
+        request.rider.entryContinuations !== undefined && (!Array.isArray(request.rider.entryContinuations) ||
+          !request.rider.entryContinuations.every(mutationStep))) return false;
+    if (request.action === 'enterAsCopy') return plannedToken(transaction) && !request.resumeKey &&
+      card(request.rider.card) && request.rider.card.instanceId === transaction.answerKey &&
+      request.rider.controller === transaction.controller && record(request.rider.shape);
+    const replacement = data.replacement;
+    return request.action === 'esixCopy' && request.resumeKey === 'tokenCreationReplacement' &&
+      request.controller === transaction.controller && request.audience === transaction.controller && !data.normalized &&
+      record(replacement) && replacement.controller === transaction.controller &&
+      Array.isArray(data.replacedControllers) && data.replacedControllers.every(atTable) &&
+      data.replacedControllers.includes(transaction.controller) && Array.isArray(replacement.recipeIndexes) &&
+      replacement.recipeIndexes.length > 0 && new Set(replacement.recipeIndexes).size === replacement.recipeIndexes.length &&
+      replacement.recipeIndexes.every(index => count(index) && data.recipes[index]?.controller === transaction.controller);
+  }
 
   if (key === 'pendingAsEntersChoice') {
+    if (request.deferredTransaction?.resumeKey === 'tokenEntry') {
+      const transaction = request.deferredTransaction;
+      if (!plannedToken(transaction) || request.controller !== transaction.controller || !text(request.cardId) ||
+          !text(request.cardName) || request.deferredEntry || request.deferredMutation || request.deferredBatch || request.rest ||
+          request.continuations !== undefined && (!Array.isArray(request.continuations) || !request.continuations.every(mutationStep))) return false;
+      if (request.kind === 'auraAttachment') return request.chosen === null && card(request.choiceCard) &&
+        request.choiceCard.instanceId === transaction.answerKey && refs(request.options) && request.options.length > 0;
+      if (request.kind === 'attackingDefender') return Array.isArray(request.defenderOptions) && request.defenderOptions.length > 0 &&
+        request.defenderOptions.every(value => record(value) && atTable(value.controller) &&
+          (value.cardId === undefined || value.cardId === null || text(value.cardId)));
+      if (request.chosen !== null) return false;
+      if (request.kind === 'player') return distinct(request.playerOptions) && request.playerOptions.every(atTable);
+      return ['cardName','creatureType','cardType','color','mode'].includes(request.kind) && distinct(request.options) && request.options.length > 0;
+    }
     if (request.kind === 'auraAttachment') {
       const attachment = value => record(value) && (value.kind === 'player' ? atTable(value.controller) :
         value.kind === 'permanent' && text(value.cardId) && (value.enteredAt === null || Number.isFinite(value.enteredAt)));
