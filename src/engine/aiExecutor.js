@@ -52,7 +52,8 @@ import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, preferredManaCo
 import {counterManaShape} from './counterMana';
 import {requestCounterMana,allocateMana} from './manaAllocation';
 import { replaceMutation } from './replacements';
-import { emitEvent, pushSpellToStack, emitActivatedAbility } from './events';
+import { emitEvent, emitActivatedAbility } from './events';
+import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
 import { effectiveCost, computeStatics } from './statics';
@@ -60,7 +61,7 @@ import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec } from './abilities';
 import { legalPlayerTargets } from './playerProtection';
-import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, additionalCastCosts, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
 import {triggerTargetSpec} from './abilities';
@@ -275,14 +276,16 @@ export const applyAiAction = (state, action, ctx = {}) => {
           toasts.push({ type: 'warning', message: `${card.name} requires a legal player target.` });
           break;
         }
-        // Additional cast costs (0.3.3 U2b). Charged before the mana, and
-        // before the sandbox shortcut — sandbox forgives mana, not the card's
-        // own printed cost. The AI has no picker, so a discard cost is paid by
-        // the same DISCARD mutation the player's resolution path uses, which
-        // means the same heuristic chooses.
-        const addlCosts = additionalCastCosts(card, updated, 'ai');
-        const discardChoice = castDiscardSelection(card, updated, 'ai', action.discardIds);
-        const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds);
+        // Validate every selected cost before mana payment or the sandbox
+        // shortcut. Sandbox forgives mana, never the printed additional cost.
+        const castPayment = validateAdditionalCastPayment(card, updated, 'ai', action, { checkTarget: true });
+        if (!castPayment.ok) {
+          logs.push(`[Validator] Blocked AI casting "${card.name}": ${castPayment.reason}`);
+          break;
+        }
+        const addlCosts = castPayment.costs;
+        const discardChoice = castDiscardSelection(card, updated, 'ai', castPayment.discardIds, action.additionalCostChoices);
+        const exileChoice = castExileSelection(card, updated, 'ai', action.exileIds, action.additionalCostChoices);
         const exileCostLink=exileChoice.linked && exileChoice.ids.length ? generateInstanceId('cast_exile') : null;
         if (!exileChoice.ok) {
           logs.push(`[Validator] Blocked AI casting "${card.name}": exile ${exileChoice.count} other cards from its graveyard as a cost.`);
@@ -293,17 +296,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           break;
         }
         const graveOption = fromZone === 'aiGraveyard' ? graveyardCastOption(card) : null;
-        if (addlCosts.length > 0) {
-          const discardNeed = addlCosts
-            .filter(c => c.kind === 'discard')
-            .reduce((n, c) => n + (c.amount === 'hand' ? 0 : c.amount), 0);
-          // The spell itself cannot pay for its own cast.
-          const payable = (updated.aiHand || []).filter(c => c.instanceId !== cardId).length;
-          if (discardNeed > payable) {
-            logs.push(`[Validator] Blocked AI casting "${card.name}": additional cost is to discard ${discardNeed}, only ${payable} other card(s) in hand.`);
-            break;
-          }
-        }
+
 
         // 0.3.4 V2 — free cast. The AI gets the same discount the player does,
         // on the same reasoning: free is strictly better than paying, so it is
@@ -355,7 +348,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             opponentBattlefields: opponentBoards(updated),
             // 0.8.2 S14 — so a Phyrexian pip may be paid with life, and never
             // with the last of it.
-            life: updated.aiLife,
+            life: updated.aiLife - castPayment.lifeCost,
+            reservedSacrificeIds: castPayment.sacrificeIds,
             // 0.8.4 S18 — and never while the AI's life total can't change.
             lifeLocked: isLifeLocked(updated, 'ai'),
             commanderIdentity: updated.aiCommandZone?.commander?.colorIdentity,
@@ -425,6 +419,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": chosen targets exceed the payable X.`);
             break;
           }
+          const finalCosts = validateAdditionalCastPayment(card, updated, 'ai', {
+            ...action, discardIds: castPayment.discardIds, sacrificeIds: castPayment.sacrificeIds
+          }, { payment, checkTarget: true });
+          if (!finalCosts.ok) {
+            logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
+            break;
+          }
           const tappedIds = new Set(payment.tapPlan.map(t => t.instanceId));
           updated.aiBattlefield = updated.aiBattlefield.map(c =>
             tappedIds.has(c.instanceId) ? { ...c, tapped: true, floatingFrom: undefined } : c
@@ -479,11 +480,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // printed additional costs entirely. An alternative cost waives
         // the MANA, never the rest of the card.
         if (addlCosts.length > 0) {
-          addlCosts.forEach(atom => {
-            if (atom.kind === 'life') {
-              pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -atom.amount });
-              logs.push(`[Cost] AI pays ${atom.amount} life as an additional cost.`);
-            }
+          if (castPayment.lifeCost > 0) {
+            pendingLifeCosts.push({ type: 'CHANGE_LIFE', target: 'ai', amount: -castPayment.lifeCost });
+            logs.push(`[Cost] AI pays ${castPayment.lifeCost} life as an additional cost.`);
+          }
+          if (castPayment.sacrificeIds.length) pendingDiscards.push({
+            type: 'SACRIFICE_ALL', filter: { side: 'ai', cardIds: castPayment.sacrificeIds }
           });
           if (discardChoice.count > 0) {
             pendingDiscards.push({ type: 'DISCARD', controller: 'ai', amount: discardChoice.count, cardIds: discardChoice.ids });
@@ -556,21 +558,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // PLAYER's Rhystic-class permanents trigger on AI casts too
         {
           const currentLogs = logs.splice(0, logs.length);
-          const castRes = pushSpellToStack({ ...updated, logHistory: currentLogs }, stackItem, { tokensData });
+          const castRes = pushPaidSpellToStack({ ...updated, logHistory: currentLogs }, stackItem, {
+            tokensData, costMutations: [...pendingLifeCosts, ...pendingDiscards], manaTapPlan: pendingCostSacrifices
+          });
           updated = castRes.state;
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           castRes.fired.forEach(n => toasts.push({ kind: 'trigger', message: `Cast trigger: "${n}" resolves.` }));
-          if (pendingLifeCosts.length > 0 || pendingDiscards.length > 0) {
-            updated = applyMutations({ ...updated, logHistory: [] }, [...pendingLifeCosts, ...pendingDiscards], 'ai', { tokensData });
-            logs.push(...updated.logHistory);
-            updated.logHistory = [];
-          }
-          if (pendingCostSacrifices.length > 0) {
-            updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, pendingCostSacrifices, 'ai', { tokensData });
-            logs.push(...updated.logHistory);
-            updated.logHistory = [];
-          }
         }
         // The cast line names what the ITEM actually targets — reading the
         // raw action here let a stray model field print while the real modal

@@ -3,6 +3,7 @@ import {resolveMillReanimate} from './millReanimate';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveExploit} from './exploit';
+import {resolveOpponentSequence} from './opponentSequence';
 import {resolveRevealEntry} from './revealEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
@@ -1296,6 +1297,7 @@ const allTargetsInvalid = (state, item) => {
     // Wave-1 1E — on ANY seat's battlefield, with the seat that holds it.
     const found = findPermanent(state, id);
     if (!found) return true;
+    if (item.spellTargetEnteredAt !== undefined && (found.card.enteredAt ?? null) !== item.spellTargetEnteredAt) return true;
     // Illegal-now (hexproof/shroud granted since cast, protection) also fizzles.
     // 0.6.3 H4 — computed from the board AS IT IS NOW, which is the whole point
     // of this check: an Equipment bolted onto the target in response is exactly
@@ -1654,6 +1656,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
   if (item.ward) return resolveWard(state,item,ctx);
   if (card.isTrigger&&card.ability?.keyword==='exploit') return resolveExploit(state,item,ctx);
+  const opponentSequence=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='opponentSequence')?.effects[0];
+  if(opponentSequence)return resolveOpponentSequence(state,item,opponentSequence,ctx);
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
   const lookChoose=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='lookChooseGraveyard')?.effects[0];
   if(lookChoose)return resolveLookChooseGraveyard(state,item,lookChoose,ctx);
@@ -5440,7 +5444,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Damage triggers always use the stack, even when their effects need no
   // choices. Resolve those ordinary effects through the same compiler that
   // serves inline events, preserving the triggering source and recipient.
-  if (card.isTrigger && card.originalCard && (card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability))) {
+  if (card.isTrigger && card.originalCard && (card.deferredByResolution || card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability))) {
     const trigger = item.triggerContext;
     const mutations = compiledTriggerMutations(card.originalCard, trigger.eventType, {
       stackedAbility:card.ability,

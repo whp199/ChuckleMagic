@@ -183,7 +183,7 @@ export const attachAuraOnResolve = (card, item, state) => {
  * It also catches an aura that reaches the battlefield by a route with no
  * attachment step at all: reanimation, a scenario load, an enactor mutation.
  */
-export const sweepOrphanedAuras = (state) => {
+export const sweepOrphanedAuras = (state,ctx={}) => {
   const hosts = new Map(allOf(state, 'Battlefield').map(c => [c.instanceId, c]));
   const statics = computeStatics(state);
   // Why an Aura goes, or null while it is legally attached — the one question
@@ -273,7 +273,7 @@ export const sweepOrphanedAuras = (state) => {
   });
 
   for (const { card, side } of casualties) {
-    updated = emitPermanentLeft(updated, card, side, { beforeBattlefieldState: state }).state;
+    updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state }).state;
   }
   return changed ? orderSimultaneousTriggers(updated, state.stack) : state;
 };

@@ -50,9 +50,18 @@ describe('Key to the City optional target and discard cost',()=>{
     expect(done.ai2Battlefield.every(c=>!c.unblockable)).toBe(true);
   });
   it('practice AI uses the Key on its own creature',()=>{
-    const s=setup('ai');s.aiManaPool={};
+    const s=setup('ai');s.aiManaPool={};s.landsPlayedThisTurn=1;
     const a=generateDummyActions(s).actions.find(a=>a.type==='ACTIVATE_ABILITY');expect(a?.cardId).toBe('ai_Key to the City');expect(a.targetCardId).toBe('bear');
     expect(validateAiAction(s,a).ok).toBe(true);
+  });
+  it('does not discard the land it just played to activate the Key',()=>{
+    const s=setup('ai');s.aiManaPool={};
+    const actions=generateDummyActions(s).actions;
+    expect(actions).toEqual([{type:'PLAY_LAND',cardId:'ai_Forest'}]);
+    const next=applyAiAction(s,actions[0]).state;
+    expect(next.aiHand).toEqual([]);
+    expect(generateDummyActions(next).actions.some(a=>a.type==='ACTIVATE_ABILITY')).toBe(false);
+    expect(next.aiBattlefield.find(c=>c.name==='Key to the City').tapped).toBeFalsy();
   });
 });
 

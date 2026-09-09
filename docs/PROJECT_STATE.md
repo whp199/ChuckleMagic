@@ -1,6 +1,58 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-07 · version 0.11.4 "Commander Stack and Exploit"**
+**As of 2026-09-08 · working tree after 0.11.4; not released**
+
+The current work adds shared additional-cost choices and Dusk Mangler's complete
+printed casting/entry sequence. Casting requires one legal sacrifice, discard,
+or life payment. Its separate entry trigger collects simultaneous opponent
+sacrifices, then hidden simultaneous discards, then life loss; impossible steps
+do not cancel the others. Human and Practice paths, source departure, copies,
+countering, JSON, seat views and final trigger ordering have engine coverage.
+Deaths caused by losing a sacrificed creature's toughness bonus also stack
+their triggers after payment, preserving a separate response window.
+Multi-creature sacrifice costs move the selected creatures together so dying
+observers see each other; ownership and commander recovery are preserved.
+Bitter Triumph now pays its discard-or-three-life additional cost and announces
+a creature or planeswalker target through the same infrastructure. Eighteen
+behavior tests and six additional parser admission tests cover this extension.
+The human browser exposed a legacy picker rejecting planeswalkers; the picker
+now uses the shared additional-cost target specification. All 14 new human
+browser scenarios pass, including keyboard and mana cancellation, and a
+two-creature sacrifice cost followed by human trigger ordering.
+
+The full suite passes **6,884 tests plus one expected failure across 406 files**,
+adding 182 tests since 0.11.4. Lint has no errors and two standing warnings;
+the production build and all three real coverage JSON gates pass. The final
+browser total is 232 scenarios; the four existing Redemptor Dreadnought browser
+checks also pass again. The final four-seat Practice pod passes in 103 seconds
+with zero stalls and zero validator refusal lines; all driver and chat-audit
+criteria pass with `--max-rejections 0`.
+The application version remains 0.11.4 and this work has not been published.
+
+Practice now plays a land and replans from its actual entry state, fixing casts
+that incorrectly spent mana from a newly tapped or returned land. Seventeen
+regressions cover land planning and Key to the City's discard interaction.
+The driver now counts blocked validator actions in its rejection gate.
+Diagnostic Scryfall caching recognizes explicitly requested card-face names;
+eight mocked-network tests verify cache reuse without live API calls.
+The app's Scryfall endpoints share a paced queue and rate-limit cooldowns,
+reuse pending named lookups, bound retries, and time out stalled response bodies.
+Rate-limited batches use local fallback without issuing per-card requests.
+Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
+load, caching, retry/cooldown behavior, local fallback, and stalled responses.
+
+The current audit has 21 cards with classified precon gaps. Public coverage is
+519/553 cards and 944/1005 rows for the seven presets, and 775/1000 cards and
+1377/1779 rows for the top 1000. The baseline differences concern Dusk Mangler
+and exclusion of the Dusk/Bitter Triumph additional costs from effect rows;
+there are no per-card or per-ability regressions. The complete corpus measures
+**276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
+tree, with no per-card or per-ability differences. The full comparison ran
+offline after fetching and caching the two missing records.
+The user permits Scryfall API lookups as needed, with coordinated request pacing,
+cache reuse, batching where practical, and `Retry-After`/rate-limit backoff.
+
+## Last released checkpoint: 0.11.4 "Commander Stack and Exploit"
 
 All seven included Equipment now use the ordinary activation stack, with
 announced targets, paid costs, response windows and identity checks. Attachments
@@ -18,7 +70,7 @@ land was still present: identical untapped Swamps had regrouped. A Return to
 Nature response fix prevents its graveyard mode from targeting an attacker.
 
 This adds 84 behavior tests and 13 human browser scenarios since 0.11.3.
-Current totals are 6,702 passing tests plus one expected failure and 218 browser
+Release totals are 6,702 passing tests plus one expected failure and 218 browser
 scenarios. The corrected full four-seat Practice game passed in 121 seconds with
 zero stalls and validator refusal lines; all chat-audit criteria passed.
 The release retains Mana Drain and the earlier Commander mechanics. See
@@ -27,10 +79,10 @@ The release retains Mana Drain and the earlier Commander mechanics. See
 Full printed support for the five official decks remains incomplete.
 
 This document is the standing snapshot. It records what the app genuinely does,
-what it only appears to do, and where the distance to the stated goal — *"as good
-as MTG Arena, but 1v1 Commander against an AI"* — actually lies. Everything below
-was verified against the working tree, not recalled. **Keep it current at each
-milestone rather than re-deriving it.**
+what it only appears to do, and where the distance to the stated goal — an
+Arena-quality experience with arbitrary Commander decks, including multiplayer
+pods — lies. Current gates are identified above; release evidence below retains
+its original scope. **Keep it current at each milestone rather than re-deriving it.**
 
 ---
 
@@ -53,15 +105,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **6,702 passed + 1 expected fail, 398 files** on the 0.11.4 tree. Fifteen cache-dependent tests may skip on a fresh checkout without the ignored Scryfall cache. |
-| `npm run lint` | 0 errors, 2 standing hooks warnings |
-| `npm run build` | clean production build; the existing bundle-size advisory remains |
-| `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge` |
-| `coverage-report --presets` (seven included decks) | **518/553 cards · 943/1006 ability rows**; one card gain and two ability gains, with no regressions against 0.11.3 |
-| `coverage-report --top 1000` | **774/1000 cards · 1377/1780 ability rows**; eight card gains with no regressions against 0.11.3 |
-| Five official precon audit | **22 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 142/155, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
-| Human browser checks | **218 completed scenarios** across the mechanics work; 13 added since 0.11.3 cover Equip, exploit and grouped lands |
-| Four-seat practice pod | **PASS in 121 seconds**, zero stalls and zero validator refusal lines; all driver and chat-audit criteria held |
+| `npm test` | **6,884 passed + 1 expected failure, 406 files**, adding 182 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm run lint` | **0 errors, 2 standing hooks warnings.** |
+| `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
+| `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
+| `coverage-report --presets` (seven included decks) | **519/553 cards · 944/1005 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
+| `coverage-report --top 1000` | **775/1000 cards · 1377/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
+| Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
+| Five official precon audit | **21 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 143/154, Forces of the Imperium 148/159. Classification does not certify full printed behavior. |
+| Human browser checks | **232 completed scenarios**, adding 14 for Dusk Mangler, Bitter Triumph, shared sacrifice costs, and keyboard/cancel controls; four existing Redemptor Dreadnought checks also pass again. |
+| Four-seat practice pod | **PASS in 103 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

@@ -8,7 +8,7 @@ import { canCastAtInstantSpeed } from '../engine/castingTiming';
 import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canActivateSorcerySpeed } from './rules';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import { attackOptionsFor } from '../engine/attackers';
-import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
 import { modalSelectionLegal } from '../engine/modalTargets';
 import { fixedTargetSelection } from '../engine/fixedTargets';
 import {groupedTargetSelection} from '../engine/groupedTargets';
@@ -293,10 +293,11 @@ export const validateAiAction = (state, action) => {
       if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(state).includes(action.targetCardId)) {
         return { ok: false, reason: `CAST_SPELL: "${card.name}" requires a legal player target.`, action };
       }
-      if (!castDiscardSelection(card, state, 'ai', action.discardIds).ok) {
-        return { ok: false, reason: `CAST_SPELL: "${card.name}" requires eligible cards to discard as an additional cost.`, action };
+      const castPayment = validateAdditionalCastPayment(card, state, 'ai', action, { checkTarget: true });
+      if (!castPayment.ok) {
+        return { ok: false, reason: `CAST_SPELL: "${card.name}": ${castPayment.reason}`, action };
       }
-      if (!castExileSelection(card, state, 'ai', action.exileIds).ok) {
+      if (!castExileSelection(card, state, 'ai', action.exileIds, action.additionalCostChoices).ok) {
         return { ok: false, reason: `CAST_SPELL: "${card.name}" requires other graveyard cards to exile as an additional cost.`, action };
       }
       const timing = castTimingProblem(state, card);
@@ -1461,3 +1462,4 @@ export const unappliedClauseNotes = (card, accepted) => {
 // GRANT_ATTACKING follows a scripted token-entry continuation and reads the completed attacking-creature set; the enactor cannot bypass that choice.
 
 // ATTACH_EQUIPMENT resolves a paid, announced Equip ability; the enactor cannot attach Equipment directly.
+// DISCARD_SELECTED applies choices already validated by the ordered opponent effect; the model cannot choose another player's discard.

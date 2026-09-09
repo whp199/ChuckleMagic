@@ -5,7 +5,9 @@ import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, norma
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
-import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs } from '../engine/abilities';
+import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
+  additionalCastCostOptions, castableFromExile, graveyardCastOption } from '../engine/abilities';
+import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics } from '../engine/statics';
@@ -137,6 +139,35 @@ export const seatShortOf = (state, seat) => {
   const personaId = seatPersonaId(state, seat);
   const persona = personaId ? getOpponent(personaId) : null;
   return persona && persona.id === personaId ? persona.short : labelFor(seat);
+};
+
+const additionalCastPrompt = state => {
+  const cards = [...(state.aiHand || []),
+    ...(state.aiCommandZone?.inZone && state.aiCommandZone.commander ? [state.aiCommandZone.commander] : []),
+    ...seatsOf(state).flatMap(side => ['Exile', 'Graveyard'].flatMap(zone =>
+      (state[zoneKey(side, zone)] || []).filter(card => castableFromExile(card, state, 'ai') ||
+        resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card)))))];
+  const seen = new Set(), rows = [];
+  for (const card of cards) {
+    if (seen.has(card.instanceId)) continue;
+    seen.add(card.instanceId);
+    const groups = additionalCastCostOptions(card, state, 'ai');
+    if (!groups.length) continue;
+    rows.push(`[ID: ${card.instanceId}] "${card.name}"`);
+    for (const group of groups) {
+      rows.push(`  Additional cost ${group.choiceIndex}:`);
+      for (const option of group.options) {
+        const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard');
+        const selection = atom ? `; ${atom.kind === 'sacrifice' ? 'sacrificeIds' : 'discardIds'}: choose ${atom.count ?? atom.amount ?? 1} from ${JSON.stringify(option.candidates.map(c => c.instanceId))}` : '';
+        rows.push(`    Option ${option.optionIndex}: ${option.label} — ${option.available ? 'available' : `unavailable: ${option.reason}`}${selection}`);
+      }
+    }
+  }
+  if (!rows.length) return '';
+  return `\n\n-- ADDITIONAL CAST COST CHOICES (AI) --
+For these cards, CAST_SPELL must include additionalCostChoices as an array of option indexes, one per additional cost in printed order. Choose only available options. Also provide sacrificeIds or discardIds when the chosen option lists them; these are cost payments, not targets. For example, additionalCostChoices: [2] selects option 2 of the first additional cost.
+These costs are paid even when the spell's mana cost is waived. Do not discard the spell itself or a land you already plan to play, and do not sacrifice one permanent twice to pay both mana and an additional cost. Preserve enough life after all mana and life payments.
+${rows.join('\n')}`;
 };
 
 
@@ -366,7 +397,7 @@ Casting your commander is often a strong play — do it when you can afford the 
   : `Commander "${aiCommandZone.commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`) : 'Commander: None'}
 
 -- YOUR PRIVATE HAND (AI) --
-${formatZone(aiHand, false)}
+${formatZone(aiHand, false)}${additionalCastPrompt(gameState)}
 ${(() => {
   // 0.7.19 — cycling and typecycling. The ability list above walks the
   // BATTLEFIELD, so a hand-activated ability had no listing rung at all and the

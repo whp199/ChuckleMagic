@@ -2108,16 +2108,26 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // player's half rides on state as a request — the same mechanism
         // landEntry.js already uses for karoo bounce (`pendingLandRequests`)
         // — and Tabletop services it with the hand-select modal.
+        case 'DISCARD_SELECTED':
         case 'DISCARD_HANDS': {
           const sides = [...new Set((mut.subjects || []).map(r => r.controller))].filter(s => liveSeats(updated).includes(s));
-          const discarded = sides.flatMap(side => (updated[zoneKey(side, 'Hand')] || []).map(card => ({ card, side })));
-          for (const side of sides) updated[zoneKey(side, 'Hand')] = [];
+          // Every chosen card leaves its hand before any discard observer
+          // runs. A multi-opponent discard is one simultaneous instruction.
+          const discarded = sides.flatMap(side => (updated[zoneKey(side, 'Hand')] || [])
+            .filter(card=>mut.type==='DISCARD_HANDS'||mut.subjects.some(r=>r.controller===side&&r.cardIds?.includes(card.instanceId)))
+            .map(card => ({ card, side })));
+          const discardedIds=new Set(discarded.map(r=>r.card.instanceId));
+          for (const side of sides) updated[zoneKey(side, 'Hand')] = (updated[zoneKey(side,'Hand')]||[]).filter(c=>!discardedIds.has(c.instanceId));
           for (const { card, side } of discarded) {
             const key = zoneKey(ownerOf(card, side), 'Graveyard');
             updated[key] = [...(updated[key] || []), card];
             batchDiscards.push(card);
           }
-          for (const side of sides) logs.push(`${labelFor(side)} discards their hand (${discarded.filter(r => r.side === side).length} cards).`);
+          for (const side of sides) {
+            const cards=discarded.filter(r=>r.side===side).map(r=>r.card);
+            logs.push(mut.type==='DISCARD_HANDS'?`${labelFor(side)} discards their hand (${cards.length} cards).`:
+              `${labelFor(side)} discards ${cards.length} card(s): ${cards.map(c=>`"${c.name}"`).join(', ')}.`);
+          }
           let announced = { ...updated, logHistory:logs.splice(0, logs.length) };
           const previousStack = announced.stack || [];
           for (const { card, side } of discarded) announced = emitEvent(announced, { type:'discard', controller:side, subject:card }, ctx).state;
@@ -4260,7 +4270,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     logHistory: logs
   }, damageHits, ctx);
   const ordered = damageHits.length || mutations.some(m => m.type === 'MILL') ? orderSimultaneousTriggers(completed, state.stack) : completed;
-  const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered);
+  const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered,ctx);
   return ctx.simultaneousDamage?orderSimultaneousTriggers(settled,state.stack):settled;
 };
 

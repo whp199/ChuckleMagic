@@ -20,6 +20,9 @@ import { allowedModes } from './modeChoice';
 import { validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics } from '../engine/statics';
+import { effectiveStats } from '../engine/statics';
+import { additionalCastCostOptions, validateAdditionalCastPayment } from '../engine/abilities';
+import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep } from '../engine/phases';
 import { respondableOptions } from '../engine/priority';
 import { shouldHoldUp } from '../engine/manaHold';
@@ -45,6 +48,50 @@ const largestAffordableX = canPay => {
   }
   while(high-low>1){const mid=low+Math.floor((high-low)/2);if(canPay(mid))low=mid;else high=mid;}
   return low;
+};
+
+// Rank the printed alternatives by what this board can afford to give up.
+// Keep several possible sacrifices: the cheapest creature may be needed as a
+// self-sacrificing mana source, in which case another payment must be tried.
+const additionalCastPlans = (card, state) => {
+  const groups = additionalCastCostOptions(card, state, 'ai');
+  if (!groups.length) return [{ selection: {}, score: 0 }];
+  const landCount = (state.aiBattlefield || []).filter(c => /\bland\b/i.test(c.typeLine || '')).length;
+  const valueOf = (candidate, kind) => {
+    if (kind === 'discard') {
+      if (/\bland\b/i.test(candidate.typeLine || '') && landCount >= 6) return 1;
+      return (candidate.isCommander ? 20 : 0) + (candidate.cmc > landCount + 2 ? 5 : 8);
+    }
+    const stats = effectiveStats(state, candidate);
+    return Math.max(0, stats.power) + Math.max(0, stats.toughness) +
+      (candidate.isToken ? 0 : (candidate.cmc || 0)) + (candidate.isCommander ? 20 : 0);
+  };
+  let plans = [{ selection: { additionalCostChoices: [] }, score: 0 }];
+  for (const group of groups) {
+    const next = [];
+    for (const plan of plans) for (const option of group.options.filter(o => o.available)) {
+      const lifeCost = option.lifeCost || 0;
+      if (lifeCost && (state.aiLife || 0) <= lifeCost) continue;
+      const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard');
+      const candidates = [...(option.candidates || [])]
+        .filter(c => c.instanceId !== card.instanceId)
+        .sort((a, b) => valueOf(a, atom?.kind) - valueOf(b, atom?.kind) || (b.cmc || 0) - (a.cmc || 0));
+      const count = atom ? atom.count ?? atom.amount ?? 1 : 0;
+      const picks = atom ? (count === 1 ? candidates.map(c => [c]) : [candidates.slice(0, count)]) : [[]];
+      for (const picked of picks) {
+        if (picked.length !== count) continue;
+        const field = atom?.kind === 'sacrifice' ? 'sacrificeIds' : 'discardIds';
+        const selection = { ...plan.selection,
+          additionalCostChoices: [...plan.selection.additionalCostChoices, option.optionIndex],
+          ...(atom ? { [field]: [...(plan.selection[field] || []), ...picked.map(c => c.instanceId)] } : {}) };
+        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind), 0) +
+          (lifeCost ? lifeCost + ((state.aiLife || 0) - lifeCost < 12 ? 16 : 0) : 0);
+        next.push({ selection, score });
+      }
+    }
+    plans = next.sort((a, b) => a.score - b.score).slice(0, 64);
+  }
+  return plans;
 };
 // 3E landed `aimSeats` (plan Appendix C; §0.4 M17): the seat form of
 // `aimFieldKeys` — opponents in cyclic turn order after the controller, an
@@ -349,13 +396,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
 
   if (resolutionCardId || currentPhase === 'main1' || currentPhase === 'main2') {
     // 1. Play a land
-    let virtualBattlefield = [...aiBattlefield];
+    const virtualBattlefield = [...aiBattlefield];
     if (!resolutionCardId && landsPlayedThisTurn < 1) {
       const land = playableExiledLands(gameState,'ai')[0] || aiHand.find(c => (c.typeLine || '').toLowerCase().includes('land'));
       if (land) {
-        actions.push({ type: 'PLAY_LAND', cardId: land.instanceId });
-        virtualBattlefield = [...virtualBattlefield, { ...land, tapped: false }];
-        thoughts.push(`Playing ${land.name} as my land for the turn.`);
+        // Entry can tap the land, pay life, return another land, or stack a
+        // landfall ability. Replan while retaining priority after those real
+        // changes commit; a speculative untapped land is not usable mana.
+        return { thoughtProcess: `Playing ${land.name} as my land for the turn.`,
+          dialogue: pick(DIALOGUE.land, seed), actions: [{ type: 'PLAY_LAND', cardId: land.instanceId }] };
       }
     }
 
@@ -407,12 +456,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           getCommanderCost(aiCommandZone.commander, aiCommandZone.taxCount), gameState, 'ai')
       });
     }
-    const plannedLandIds = new Set(actions.filter(a => a.type === 'PLAY_LAND').map(a => a.cardId));
-    const castState = { ...gameState, aiHand: aiHand.filter(c => !plannedLandIds.has(c.instanceId)) };
+    const castState = gameState;
     if (!resolutionCardId) {
       (gameState.aiGraveyard || []).forEach(card => {
         const option = graveyardCastOption(card);
-        if (option && castDiscardSelection(card, castState, 'ai').ok && castExileSelection(card, castState, 'ai').ok) {
+        if (option) {
           candidates.push({ card, cost: effectiveCost(card, option.cost, gameState, 'ai') });
         }
       });
@@ -421,31 +469,43 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
 
     for (const { card, cost } of candidates) {
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
-      if (!castDiscardSelection(card, castState, 'ai').ok) continue;
-      if (!castExileSelection(card, castState, 'ai').ok) continue;
-      let xValue=0;
-      if(cost.x>0){
-        if(!compileAbilities(card).some(a=>a.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='entryX')) &&
-            !modalTargetSpecs(card)?.some(spec=>spec?.max==='X'))continue;
-        xValue=largestAffordableX(x=>solveManaPayment(cost,aiManaPool,availableSources,x,{
-          battlefield:virtualBattlefield,commanderIdentity:aiCommandZone?.commander?.colorIdentity,
-          staticsMap:computeStatics(gameState),allowTokenSelfSac:true,spell:card}).ok);
-        if(!xValue)continue;
+      let xValue = 0, payment = null, castChoices = {};
+      for (const plan of additionalCastPlans(card, castState)) {
+        const selection = plan.selection;
+        if (!castDiscardSelection(card, castState, 'ai', selection.discardIds, selection.additionalCostChoices).ok) continue;
+        if (!castExileSelection(card, castState, 'ai', selection.exileIds, selection.additionalCostChoices).ok) continue;
+        const additional = validateAdditionalCastPayment(card, castState, 'ai', selection);
+        if (!additional.ok) continue;
+        const solveCtx = {
+          battlefield: virtualBattlefield,
+          commanderIdentity: aiCommandZone?.commander?.colorIdentity,
+          staticsMap: computeStatics(castState),
+          allowTokenSelfSac: true, spell: card,
+          life: (castState.aiLife || 0) - (additional.lifeCost || 0),
+          lifeLocked: isLifeLocked(castState, 'ai'),
+          reservedSacrificeIds: additional.sacrificeIds || []
+        };
+        let proposedX = 0;
+        if (cost.x > 0) {
+          if (!compileAbilities(card).some(a => a.effects?.some(e => e.kind === 'token' && e.xFrom?.kind === 'entryX')) &&
+              !modalTargetSpecs(card)?.some(spec => spec?.max === 'X')) continue;
+          proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
+          if (!proposedX) continue;
+        }
+        const proposedPayment = solveManaPayment(cost, aiManaPool, availableSources, proposedX, solveCtx);
+        if (!proposedPayment.ok) continue;
+        const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
+        if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
+        payment = proposedPayment;
+        xValue = proposedX;
+        castChoices = selection;
+        break;
       }
-      const payment = solveManaPayment(cost, aiManaPool, availableSources, xValue, {
-        battlefield: virtualBattlefield,
-        commanderIdentity: aiCommandZone?.commander?.colorIdentity,
-        staticsMap: computeStatics(gameState),
-        // 0.7.3 S5 — planning parity: the executor's payment can eat a
-        // Treasure in its second pass, so the planner must see those casts.
-        allowTokenSelfSac: true,
-        spell: card
-      });
-      if (payment.ok) {
+      if (payment?.ok) {
         if (groupedSpellTargets(card)) {
           const targetGroups=chooseGroupedTargets(gameState,card,'ai');
           if (!targetGroups.length) continue;
-          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetGroups});
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetGroups,...castChoices});
           thoughts.push(`Casting ${card.name} to return graveyard cards.`);
           break;
         }
@@ -455,7 +515,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>!ownIds.has(c.instanceId))
             .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,fixedTargets.max).map(c=>c.instanceId);
           if (ids.length < fixedTargets.min) continue;
-          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids});
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids,...castChoices});
           thoughts.push(`Casting ${card.name} at ${ids.length} opposing permanents.`);
           break;
         }
@@ -467,7 +527,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             battlefield: virtualBattlefield, staticsMap: statics, allowTokenSelfSac: true, spell: aura,
             commanderIdentity: aiCommandZone?.commander?.colorIdentity
           }).ok) {
-            actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, bestow: true, targetCardId: host.instanceId });
+            actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, bestow: true, targetCardId: host.instanceId, ...castChoices });
             thoughts.push(`Bestowing ${card.name} on ${host.name}.`);
             break;
           }
@@ -583,7 +643,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             thoughts.push(`Holding ${card.name} — ${why} would help right now.`);
             continue;
           }
-          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, chosenModes, targetCardIds, ...(cost.x>0?{xValue}:{}) });
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, chosenModes, targetCardIds, ...(cost.x>0?{xValue}:{}), ...castChoices });
           thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana), ${chosenModes.length} mode(s).`);
           break;
         }
@@ -604,22 +664,22 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             thoughts.push(`Holding ${card.name} — nothing legal to enchant.`);
             continue;
           }
-          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: host.instanceId });
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: host.instanceId, ...castChoices });
           thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana) on ${host.name}.`);
           break;
         }
         if (compiledSpellTargetSpec(card)?.zone==='graveyard') {
           const target=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai')[0];
           if(!target)continue;
-          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId});
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
         } else if (compiledSpellTargetSpec(card)?.zone === 'players') {
           const candidates = legalPlayerTargets(gameState).filter(side => side !== 'ai');
           const target = candidates.sort((a, b) =>
             (gameState[zoneKey(b, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length -
             (gameState[zoneKey(a, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length)[0];
           if (!target) continue;
-          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: target });
-        } else actions.push({ type: 'CAST_SPELL', cardId: card.instanceId,...(cost.x>0?{xValue}:{}) });
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: target, ...castChoices });
+        } else actions.push({ type: 'CAST_SPELL', cardId: card.instanceId,...(cost.x>0?{xValue}:{}),...castChoices });
         thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana).`);
         // Spells pause the queue on the stack; only plan one per decision cycle
         break;

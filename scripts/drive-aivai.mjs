@@ -609,7 +609,7 @@ const main = async () => {
     const log = await cdp.evaluate(`return (window.__chuckle?.state?.logHistory) || null;`).catch(() => null);
     if (Array.isArray(log)) {
       fullLog = log;
-      rejectionLines = log.filter(l => /refused|rejected/i.test(l));
+      rejectionLines = log.filter(l => /refused|rejected|\[Validator\]\s*Blocked\b/i.test(l));
       rejections = rejectionLines.length;
     }
     cdp.close();

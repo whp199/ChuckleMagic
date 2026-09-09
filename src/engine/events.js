@@ -1523,6 +1523,7 @@ const stackTriggerCopies = (state, entry, listener, side, event, triggerState=st
 };
 
 const applyCompiledTriggers = (state, listener, side, event, ctx) => {
+  if (ctx.forceStackTriggers) return null;
   if (EVENT_CATALOG[event.type]?.forceStack) return null;
   if (event.type === 'etb' && grantsArtifactTypeWithCounters(listener)) return null;
   if (matchTriggeredAbilities(listener, event.type, { controller: side, subjectController: event.controller,
@@ -1559,7 +1560,12 @@ export const emitEvent = (state, event, ctx = {}) => {
   const draws = upkeepDrawTriggersFor(rebound.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
   const emblems = artifactEmblemTriggersFor(departures.state,event,generateInstanceId);
-  const result = insertMonarchTrigger(state, emitCardEvent(emblems.state, event, ctx), inherent);
+  let result = insertMonarchTrigger(state, emitCardEvent(emblems.state, event, ctx), inherent);
+  if(ctx.forceStackTriggers){
+    const old=new Set((state.stack||[]).map(i=>i.instanceId));
+    result={...result,state:{...result.state,stack:result.state.stack.map(i=>old.has(i.instanceId)?i:
+      {...i,card:{...i.card,deferredByResolution:true}})}};
+  }
   const granted=event.type==='damageDealt'&&event.payload?.targetKind==='player'&&event.payload.damage>0&&!isEliminated(state,event.controller)
     ?(event.payload.grantedAbilities||[]).filter(g=>g.castBy&&g.castBy===event.payload.defender).flatMap((g,i)=>
       Array.from({length:1+extraTriggerTimes(ctx.beforeBattlefieldState||state,event.subject,event.controller,event)},()=>
@@ -1637,7 +1643,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
     if(event.type==='classLevel'&&!matchTriggeredAbilities(card,event.type,{controller,
       subjectController:controller,subject:card,state:updated,...event.payload}).length)return {state:updated,fired,stacked};
 
-    if (!card.copyAddedAbilities?.length && hasRegisteredTrigger(event.type, card)) {
+    if (!ctx.forceStackTriggers && !card.copyAddedAbilities?.length && hasRegisteredTrigger(event.type, card)) {
       const mutations = fireTriggers(event.type, {
         state: updated,
         battlefield: field, controller, card, damage: event.payload?.damage
@@ -1672,7 +1678,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
     //    Step 2B — never for a seat that has left the game: no trigger it
     //    would control goes on the stack (the CR 800.4 sub-rule on triggers).
     if (entry.checkSubject && subject && !silenced(subject) && !departed(controller)) {
-      if (!subject.copyAddedAbilities?.length && !entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
+      if (!ctx.forceStackTriggers && !subject.copyAddedAbilities?.length && !entry.subjectSkipsRegistry && hasRegisteredTrigger(event.type, subject)) {
         const mutations = fireTriggers(event.type, {
           // 0.7.1 Q7 — `damage` alongside `payload`. Subject mode passed
           // `damage: event.payload?.damage` and this branch passed only
@@ -1704,7 +1710,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
           fired.push(subject.name);
         } else {
           const { items, extraLog, matched } = stackTriggerCopies(updated, entry, subject, controller, event,
-            event.type==='exploited'?lookback:updated);
+            event.type==='exploited'||ctx.forceStackTriggers?lookback:updated);
           updated = {
             ...stampOncePerTurn(updated, subject, controller, matched),
             stack: [...(updated.stack || []), ...items],
@@ -1821,7 +1827,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
         // listener's own "when this creature enters" is the SUBJECT half's
         // business, and firing it here meant any permanent entering re-fired
         // every registry-ETB card on the board.
-        if (hasRegisteredObserverTrigger(event.type, listener)) {
+        if (!ctx.forceStackTriggers && hasRegisteredObserverTrigger(event.type, listener)) {
           const mutations = fireTriggers(event.type, {
             // 0.7.1 Q7 — the observer half needs it for the same reason: a
             // listener that mills "that many cards" is counting the subject's
@@ -1841,7 +1847,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
             updated = compiled;
             fired.push(listener.name);
           } else {
-            const { items, extraLog, matched } = stackTriggerCopies(updated, entry, listener, side, event);
+            const { items, extraLog, matched } = stackTriggerCopies(updated, entry, listener, side, event,ctx.forceStackTriggers?lookback:updated);
             newItems.push(...items);
             updated = stampOncePerTurn(updated, listener, side, matched);
             if (extraLog.length > 0) {

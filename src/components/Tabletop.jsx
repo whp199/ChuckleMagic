@@ -36,7 +36,7 @@ import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
 import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
-import { emitEvent, pushSpellToStack, emitActivatedAbility } from '../engine/events';
+import { emitEvent, emitActivatedAbility } from '../engine/events';
 import { computeStatics, effectiveCost, hasLostAllAbilities, attackTaxFor } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
@@ -59,6 +59,9 @@ import { searchSelectionLegal, activationSource, graveyardActivatableAbilities, 
 import { validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
+import AdditionalCastCostModal from './AdditionalCastCostModal';
+import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec } from '../engine/abilities';
+import { pushPaidSpellToStack } from '../engine/castPayment';
 import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
 import AttackTargetModal from './AttackTargetModal';
@@ -2828,7 +2831,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Registry first, then the compiled rung (0.3.2 T3) — same order as
   // resolution, so a card never gets a target picker from one rung and its
   // resolution from another.
-  const getTargetSpec = (card) => getEffectTargetSpec(card) || compiledSpellTargetSpec(card);
+  const getTargetSpec = (card) => additionalCostSpellTargetSpec(card) || getEffectTargetSpec(card) || compiledSpellTargetSpec(card);
 
   // Complete a targeting session after every rule check passed (or ward was
   // paid). Drives the three shapes: resolveItem (trigger), equipment, cast.
@@ -4563,7 +4566,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!choice) return;
     const picked = selectedInstanceIds || [];
     executeCastSpell(choice.card, choice.isKicked, choice.explicitTargetId,
-      choice.mode === 'sacrifice' ? { sacrificeIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : { discardIds: picked });
+      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : { discardIds: picked }) });
+  };
+
+  const handleChooseAdditionalCost = (optionIndex) => {
+    const choice = castCostChoice;
+    if (choice?.mode !== 'alternative' || !choice.options.some(o => o.optionIndex === optionIndex && o.available)) return;
+    const additionalCostChoices = [...(choice.addlChoice?.additionalCostChoices || [])];
+    additionalCostChoices[choice.choiceIndex] = optionIndex;
+    setCastCostChoice(null);
+    executeCastSpell(choice.card, choice.isKicked, choice.explicitTargetId,
+      { ...choice.addlChoice, additionalCostChoices });
   };
 
   const handleCompleteDiscard = ({ selectedInstanceIds }) => {
@@ -5363,7 +5376,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const castWithPayment = (card, opts = {}) => {
     const {
       isKicked = false, isCommander = false, payment = null, cost = null,
-      xValue = 0, explicitTargetId = null, addlCosts = null, addlChoice = null,
+      xValue = 0, explicitTargetId = null, addlChoice = null,
       freeCast = false, isOverloaded = false, exileOnResolve = false
     } = opts;
     recordHistory();
@@ -5469,8 +5482,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (!host || !canEnchant(card, host.card, statics) || !canTarget(card, 'player', host.card, host.seat, statics)) return prev;
       }
 
-      const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || []);
-      const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || []);
+      const additionalPayment = validateAdditionalCastPayment(card, prev, 'player',
+        { ...addlChoice, targetCardId: stackItem.targetCardId }, { payment, checkTarget: true });
+      if (!additionalPayment.ok) return { ...prev, logHistory: [...prev.logHistory,
+        `[Rules] ${card.name}: ${additionalPayment.reason}`] };
+      const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
+      const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices);
       const exileCostLink=exileChoice.linked && exileChoice.ids.length ? stackItem.instanceId : null;
       stackItem.card={...stackItem.card};delete stackItem.card.castCostExile;delete stackItem.card.exileCostLink;
       if(exileCostLink)stackItem.card.exileCostLink=exileCostLink;
@@ -5623,8 +5640,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the hand — so it can't be chosen to pay for itself. The chosen cards go
       // to their OWNER's graveyard via the normal applier, which means a
       // discarded creature still fires anything watching the graveyard.
-      if (addlCosts && addlCosts.length > 0) {
-        addlCosts.forEach(atom => {
+      if (additionalPayment.costs.length > 0) {
+        additionalPayment.costs.forEach(atom => {
           if (atom.kind === 'life') {
             // A variable amount ("pay X life") arrives as the STRING "X" and
             // the chosen number rides on the choice. Guarded rather than
@@ -5647,11 +5664,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // spell is fully cast before the death trigger goes on the stack, so
         // the trigger sits ABOVE it and resolves first, which is what CR
         // 601.2h/603.3 produce.
-        const sacIds = new Set(addlChoice?.sacrificeIds || []);
+        const sacIds = new Set(additionalPayment.sacrificeIds);
         if (sacIds.size > 0) {
-          sacrificeMutations.push(...(updated.playerBattlefield || [])
-            .filter(c => sacIds.has(c.instanceId))
-            .map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: 'player' })));
+          sacrificeMutations.push({ type: 'SACRIFICE_ALL', filter: { side: 'player', cardIds: [...sacIds] } });
         }
       }
 
@@ -5661,18 +5676,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       // Single stack-push path: emits the 'cast' event (Rhystic-class
       // observers stack their triggers on top of the spell)
-      const castRes = pushSpellToStack({ ...updated, stack: prev.stack, logHistory: logs }, stackItem, { tokensData });
+      const castRes = pushPaidSpellToStack({ ...updated, stack: prev.stack, logHistory: logs }, stackItem,
+        { tokensData, costMutations: sacrificeMutations });
       castRes.fired.forEach(n => toast(`Cast trigger: "${n}" resolves.`, 'trigger'));
-      if (sacrificeMutations.length > 0) {
-        // NO `resolvingCard` here. These mutations pay a COST while the spell
-        // is going ON the stack — it is not resolving. applyMutations treats
-        // a `resolvingCard` the mutations didn't move as a spell that just
-        // finished, and drops it in the graveyard: Village Rites landed in the
-        // graveyard while still sitting on the stack, so it never resolved and
-        // never drew. Found by driving a real game; no unit test touched this
-        // path because none of them go through the Tabletop cast flow.
-        return applyMutations(castRes.state, sacrificeMutations, 'player', { tokensData });
-      }
       return castRes.state;
     });
   };
@@ -5902,16 +5908,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // this sits ahead of the mana solve AND ahead of the sandbox shortcut —
     // sandbox forgives mana, not the card's own printed cost. Skipping it
     // would hand the player Tormenting Voice as a free "draw two".
-    const addlCosts = additionalCastCosts(card, gameStateRef.current || gameState, 'player');
-    if (addlCosts.length > 0 && !addlChoice) {
+    const costGroups = additionalCastCostOptions(card, castState, 'player');
+    const unresolvedGroup = costGroups.find(group => !group.options.some(option =>
+      option.optionIndex === addlChoice?.additionalCostChoices?.[group.choiceIndex]));
+    if (unresolvedGroup) {
+      setCastCostChoice({ mode: 'alternative', card, isKicked, explicitTargetId, addlChoice,
+        choiceIndex: unresolvedGroup.choiceIndex, options: unresolvedGroup.options });
+      return;
+    }
+    const addlCosts = additionalCastCosts(card, castState, 'player', addlChoice?.additionalCostChoices);
+    if (addlCosts.length > 0) {
       const live = gameStateRef.current || gameState;
-      const exile = castExileSelection(card, live, 'player');
-      if (exile.count > 0 && (!exile.optional || castExileCandidates(card,live,'player').length>0)) {
+      const exile = castExileSelection(card, live, 'player', null, addlChoice?.additionalCostChoices);
+      if (!addlChoice?.exileIds && exile.count > 0 && (!exile.optional || castExileCandidates(card,live,'player').length>0)) {
         if (!exile.ok) {
           notifyRule(`You can't cast ${card.name} — exile ${exile.count} other cards from your graveyard to pay its cost.`);
           return;
         }
-        setCastCostChoice({ mode: 'exile', card, isKicked, explicitTargetId, costs: addlCosts,
+        setCastCostChoice({ mode: 'exile', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
           need: exile.count, optional:exile.optional, candidates: castExileCandidates(card, live, 'player') });
         return;
       }
@@ -5919,7 +5933,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         .filter(c => c.kind === 'discard')
         .reduce((n, c) => n + (c.amount === 'hand' ? 0 : c.amount), 0);
       // The spell itself is still in hand and cannot pay for its own cast.
-      const candidates = castDiscardCandidates(card, gameStateRef.current || gameState, 'player');
+      const candidates = castDiscardCandidates(card, live, 'player', addlChoice?.additionalCostChoices);
       if (candidates.length < discardNeed) {
         notifyRule(`You can't cast ${card.name} — its additional cost is to discard ${discardNeed} card(s) and you have ${candidates.length}.`);
         return;
@@ -5934,14 +5948,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // The same X feeds the spell's own effect (-X/-X), so it is asked once
       // here and travels as `xValue`.
       const xLifeAtom = addlCosts.find(c => c.kind === 'life' && !Number.isFinite(c.amount));
-      if (xLifeAtom) {
+      if (xLifeAtom && !Number.isFinite(addlChoice?.xLife)) {
         const live = gameStateRef.current || gameState;
-        setXLifeChoice({ card, isKicked, explicitTargetId, costs: addlCosts, maxLife: Math.max(0, (live.playerLife || 1) - 1) });
+        setXLifeChoice({ card, isKicked, explicitTargetId, addlChoice, costs: addlCosts, maxLife: Math.max(0, (live.playerLife || 1) - 1) });
         return;
       }
 
-      if (discardNeed > 0) {
-        setCastCostChoice({ mode: 'discard', card, isKicked, explicitTargetId, costs: addlCosts, need: discardNeed, candidates });
+      if (discardNeed > 0 && !addlChoice?.discardIds) {
+        setCastCostChoice({ mode: 'discard', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts, need: discardNeed, candidates });
         return;
       }
 
@@ -5950,7 +5964,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // candidatesFor applies the printed filter ("an artifact or creature"),
       // so the engine never offers an illegal sacrifice.
       const sacAtom = addlCosts.find(c => c.kind === 'sacrifice' && !c.self);
-      if (sacAtom) {
+      if (sacAtom && !addlChoice?.sacrificeIds) {
         const live = gameStateRef.current || gameState;
         const sacCandidates = candidatesFor(live, 'player', sacAtom, card);
         const sacNeed = sacAtom.count ?? 1;
@@ -5959,15 +5973,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         }
         setCastCostChoice({
-          mode: 'sacrifice', card, isKicked, explicitTargetId, costs: addlCosts,
+          mode: 'sacrifice', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
           need: { atom: sacAtom, count: sacNeed, source: card },
           candidates: sacCandidates
         });
         return;
       }
 
-      // Costs with no choice to make (pay N life) fall straight through.
-      return executeCastSpell(card, isKicked, explicitTargetId, { discardIds: [] });
+      const checked = validateAdditionalCastPayment(card, live, 'player', addlChoice || {});
+      if (!checked.ok) { notifyRule(`${card.name}: ${checked.reason}`); return; }
     }
 
     if (sandboxMode) {
@@ -6050,12 +6064,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     // X spells always route through the manual payment modal (player picks X)
     if (cost.x > 0) {
-      setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId });
+      setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId,
+        addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
     }
 
     const untapped = state.playerBattlefield || [];
-    const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, card));
+    const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, card, null, addlChoice));
     if (!payment.ok) {
       // 0.7.9 X6 — the flashback marker rides the payment request too, or a
       // cast that opens the payment modal loses it and the card would go to
@@ -6079,11 +6094,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // is checked against. Omitting it makes restricted mana unusable rather than
   // unrestricted, which is the safe direction, so every caster that CAN name
   // its spell should.
-  const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null, abilitySource = null) => ({
+  const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null, abilitySource = null, additionalChoice = null) => ({
     battlefield: state?.playerBattlefield || [],
     opponentBattlefield: state?.aiBattlefield || [],
     // 0.8.2 S14 — Phyrexian mana may be paid with life, never the last of it.
-    life: state?.playerLife,
+    life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices)
+      .filter(atom => atom.kind === 'life').reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(additionalChoice?.xLife) || 0), 0) : 0),
+    reservedSacrificeIds: additionalChoice?.sacrificeIds || [],
     // 0.8.4 S18 — and never while the life total can't change.
     lifeLocked: isLifeLocked(state, 'player'),
     commanderIdentity: state?.playerCommandZone?.commander?.colorIdentity,
@@ -9110,7 +9127,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const best = (pool, n) => rankForAi(pool || []).slice(0, Math.max(0, n)).map(c => c.instanceId);
     const worst = (pool, n) => (n > 0 ? rankForAi(pool || []).slice(-n) : []).map(c => c.instanceId);
     if (castCostChoice) {
-      handleCompleteCastCost({ selectedInstanceIds: worst(castCostChoice.candidates, castCostChoice.need ?? castCostChoice.count ?? 1) });
+      if (castCostChoice.mode === 'alternative') {
+        const option = [...castCostChoice.options].reverse().find(o => o.available);
+        if (option) handleChooseAdditionalCost(option.optionIndex);
+        else setCastCostChoice(null);
+      } else handleCompleteCastCost({ selectedInstanceIds: worst(castCostChoice.candidates,
+        castCostChoice.need?.count ?? castCostChoice.need ?? castCostChoice.count ?? 1) });
       return 'castCost';
     }
     if (abilityCostChoice) {
@@ -9151,7 +9173,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (xLifeChoice) {
       const c = xLifeChoice;
       setXLifeChoice(null);
-      executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { xLife: 0 });
+      executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { ...c.addlChoice, xLife: 0 });
       return 'xLife';
     }
     if (abilityPicker) {
@@ -9398,6 +9420,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // (0.5.2, before targeting) or the legacy resolution-time one.
       finishTargets: () => finishOptionalTargets(),
       chooseModes: (...indices) => {
+        if (castCostChoice?.mode === 'alternative') return handleChooseAdditionalCost(indices[0]);
         if (evokeChoice) {
           const c = evokeChoice; setEvokeChoice(null);
           const chosen = indices[0] === 0;
@@ -9489,7 +9512,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (!c) throw new Error('No "pay X life" prompt is open.');
         const x = Math.max(0, Math.min(c.maxLife, Number(n) || 0));
         setXLifeChoice(null);
-        executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { xLife: x });
+        executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { ...c.addlChoice, xLife: x });
       },
       chooseColor: (sym) => {
         const c = manaColorChoice;
@@ -9544,7 +9567,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       prompt: () => {
         if(live()?.pendingResolutionChoice)return {...live().pendingResolutionChoice,kind:'resolutionChoice',choiceKind:live().pendingResolutionChoice.kind};
         if (evokeChoice) return { kind: evokeChoice.keyword === 'bestow' ? 'bestowChoice' : 'evokeChoice', source: evokeChoice.card.name };
-        if (castCostChoice) return { kind: 'castCost', mode: castCostChoice.mode, candidates: (castCostChoice.candidates || []).map(c => c.name) };
+        if (castCostChoice) return { kind: 'castCost', mode: castCostChoice.mode,
+          options: castCostChoice.options?.map(({ optionIndex, label, available }) => ({ optionIndex, label, available })),
+          candidates: (castCostChoice.candidates || []).map(c => c.name) };
         if(zoneTargetPrompt())return {kind:'zoneTarget',card:zoneTargetPrompt().card.name,candidates:zoneTargetPrompt().candidates.map(c=>c.name)};
         if (abilityCostChoice) return { kind: 'abilityCost', card: abilityCostChoice.card?.name, candidates: (abilityCostChoice.candidates || []).map(c => c.name) };
         if (targeting) return { kind: 'targeting', card: targeting.card?.name, ...(targeting.multi ? {selected:targeting.multi.collected.length,count:targeting.multi.count,min:targeting.multi.min} : {}) };
@@ -11648,7 +11673,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   const x = Math.max(0, Math.min(xLifeChoice.maxLife, Number.isFinite(raw) ? raw : 0));
                   const c = xLifeChoice;
                   setXLifeChoice(null);
-                  executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { xLife: x });
+                  executeCastSpell(c.card, c.isKicked, c.explicitTargetId, { ...c.addlChoice, xLife: x });
                 }}
               >
                 Pay
@@ -11819,6 +11844,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
+      {castCostChoice?.mode === 'alternative' && (
+        <AdditionalCastCostModal sourceName={castCostChoice.card.name} options={castCostChoice.options}
+          onChoose={handleChooseAdditionalCost} onCancel={() => setCastCostChoice(null)} />
+      )}
       {castCostChoice && castCostChoice.mode === 'sacrifice' && (
         <CostChoiceModal
           need={castCostChoice.need}
@@ -11828,7 +11857,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           onCancel={() => setCastCostChoice(null)}
         />
       )}
-      {castCostChoice && castCostChoice.mode !== 'sacrifice' && (
+      {castCostChoice && ['discard', 'exile'].includes(castCostChoice.mode) && (
         <BrainstormModal
           isOpen={!!castCostChoice}
           hand={castCostChoice.candidates}
@@ -11852,7 +11881,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
-          solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null)}
+          solveCtx={playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}

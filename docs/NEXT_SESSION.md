@@ -1,14 +1,88 @@
 # Next session — Commander support remains in progress
 
-**0.11.4 "Commander Stack and Exploit" (2026-09-07)** is a tested release checkpoint.
-The user’s acceptance target remains full printed behavior for all five
-included official precons, plus broad ordinary Commander deck support.
-The user asked to stop this session after publishing 0.11.4 so they can reboot.
-Resume the remaining support work when they return; do not claim the decks are
-fully supported or start another implementation batch before that request.
+**Working tree after 0.11.4 — Commander costs and ordered choices (2026-09-08).**
+This work is not released; the application version remains 0.11.4. The user
+has resumed implementation toward an Arena-quality experience with arbitrary
+Commander decks. Full printed behavior for the five included official precons
+is the immediate acceptance target, and remains incomplete.
 The user has authorized commits, GitGud pushes, tags, and releases at suitable
-milestones, and approved Scryfall card-name lookups for the private comparison.
+milestones. Standing authorization also permits Scryfall API lookups whenever
+needed. Reuse cached records, batch requests where practical, and coordinate
+request pacing across tasks. Respect `Retry-After` and back off on rate-limit
+responses; do not run competing unpaced fetch loops.
 
+The current changes add shared alternative additional-cost choices. Dusk Mangler
+requires exactly one of sacrificing a creature, discarding another card, or
+paying four life, alongside its mana cost. Human and Practice casting paths
+use the same legal alternatives, and cancellation must preserve all resources.
+Free casting still pays the additional cost, while noncast entry does not.
+Countering a completed cast does not refund its payment; cost and cast triggers
+are collected above the spell before priority resumes. This also includes
+state-based deaths caused by sacrificing a creature that granted toughness.
+Fixed-count alternatives can sacrifice several creatures together, preserving
+simultaneous death observations, ownership, and commander recovery.
+The entry trigger is independent and counterable: all opponents choose their
+sacrifices, those creatures are sacrificed together, all opponents choose hidden
+discards, those cards are discarded together, then each opponent loses four life.
+An impossible instruction does not cancel the remaining ones. Death and discard
+triggers, including final state-based deaths, wait until the sequence finishes.
+Choices and ordering survive JSON and seat views; this does not establish complete
+scenario round trips of arbitrary pending/stack state. The effect order follows
+the [official Dusk Mangler ruling](https://media.wizards.com/2022/downloads/SNC_Release_Notes/EN_MTGSNC_ReleaseNotes_20220331.pdf).
+Bitter Triumph now uses the same casting-cost infrastructure for its discard-or-
+three-life choice and announces a creature or planeswalker target before payment.
+Eighteen behavior tests cover both costs, both target types, response windows,
+invalid and changed targets, countering, indestructible and object identity.
+Six additional parser admission tests keep unsupported cost alternatives from
+being claimed. Human browser verification found a legacy picker rejecting
+planeswalkers; it now uses the shared additional-cost target specification.
+All 14 new human browser scenarios pass, including both target types, all cost
+choices, keyboard/cancel behavior, mana-shortage cancellation, free casting,
+countering, the opponent's separate sacrifice/discard choices, and simultaneous
+two-creature sacrifice costs with human trigger ordering. The four
+existing Redemptor Dreadnought browser scenarios also pass again.
+
+**Current validation:** the full suite passes 6,884 tests plus one expected
+failure across 406 files, adding 182 tests since 0.11.4. Lint has no errors and
+the two standing warnings; the production build passes. All three coverage JSON
+snapshots pass the real-report gate. The new browser scenarios bring the
+cumulative total to 232. The final four-seat Practice pod passes in 103 seconds
+with zero stalls and zero validator refusal lines; all driver and chat-audit
+criteria pass with `--max-rejections 0`.
+The first game exposed two blocked casts caused by treating a just-played land
+as untapped before its entry effects finished. Practice now plays the land and
+replans from the committed state. Sixteen land-planning regressions cover all
+seats, conditional entry and bounce lands; a further Key to the City regression
+prevents discarding a land that has just been played. The driver now counts
+`[Validator] Blocked` messages as refusals.
+Diagnostic Scryfall caching also recognizes explicit front/back face names while
+retaining one canonical card record. Eight mocked-network tests verify cache
+reuse and name matching without making API requests.
+The application's Scryfall endpoints now share a request queue with 120 ms
+spacing, 600 ms after collection requests, cached/in-flight name reuse, and
+shared `Retry-After` cooldowns. Retries are bounded; exhausted rate limits pause
+further network work, and rate-limited or access-blocked batches do not fan out
+into individual lookups.
+Request timeouts include response-body reads. The pacing follows the
+[Scryfall access FAQ](https://scryfall.com/docs/faqs/i-m-having-trouble-accessing-the-scryfall-api-or-i-m-blocked-17).
+Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
+load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
+
+The current five-precon audit reports **21 cards with classified gaps**; Dusk
+Mangler is no longer on that list. Mind Flayarrrs has 143/154 effect rows, with
+its additional cost correctly excluded from the effect-row denominator. The
+seven presets measure **519/553 cards and 944/1005 ability rows**; the public top
+1000 measures **775/1000 cards and 1377/1779 ability rows**. Baseline comparisons
+show no per-card or per-ability regressions; the differences are Dusk's support
+and the additional-cost row exclusions for Dusk Mangler and Bitter Triumph.
+The complete 310-card corpus comparison remains **276/310 cards and 481/576
+ability rows** in both the 0.11.4 baseline and current tree, with no per-card or
+per-ability differences. The two missing records were fetched and cached before
+the full offline comparison; all three coverage comparisons are complete.
+
+## Released checkpoint: 0.11.4
+
+**0.11.4 "Commander Stack and Exploit" (2026-09-07)** is the last tested release.
 The released checkpoint contains Mana Drain’s counter/delayed mana fix and the
 mechanics documented in [PRECON_SUPPORT.md](PRECON_SUPPORT.md): 218 human
 browser scenarios, 6,702 passing tests plus one existing expected failure,
@@ -133,7 +207,7 @@ Grouped lands now show a slight card offset and a readable count outside the
 scaled card. The reported untap capture retained one Mountain and two Swamps;
 the identical untapped Swamps had simply regrouped. Two browser scenarios check
 both table layouts, expansion and individually tapping without losing cards.
-Current validation: 6,702 passing tests plus one expected failure, 218 browser
+Release validation: 6,702 passing tests plus one expected failure, 218 browser
 scenarios, no lint errors, and a clean production build.
 Linux AppImage/deb and Windows NSIS packages built successfully. Both packaged
 application archives passed content/privacy and version checks; both update
@@ -142,7 +216,7 @@ uses the public project identity. A fresh isolated packaged Linux profile passed
 onboarding, Practice configuration, four-seat precon startup and keeping a hand,
 with development hooks absent. Windows runtime behavior was not tested.
 
-The remaining classifier reports **22 cards with gaps**. Mind Flayarrrs has
+At the 0.11.4 release, the classifier reported **22 cards with gaps**. Mind Flayarrrs had
 142/155 classified rows, and Draconic Rage has 152/156. Planar Portal has
 132/141 classified rows. Forces of the Imperium
 has 148/159 classified rows; Redemptor's casting cost is now excluded from
@@ -155,7 +229,7 @@ unserved creature characteristics. The exact printed card list is generated by
 
 The 0.11.0 mechanics, including Bracers/Demonstrate, Bosh, Daretti, Extract from
 Darkness, and Danse Macabre, remain documented in the prior release milestone.
-The current coverage pin is 276/310 cards and 481/576 rows for the deduplicated
+The 0.11.4 coverage pin is 276/310 cards and 481/576 rows for the deduplicated
 private corpus, 518/553 and 943/1006 for the seven presets, and 774/1000 and
 1377/1780 for the public top 1000. All three per-card/per-ability diffs against
 0.11.3 have no regressions. See [Commander Stack and Exploit](milestones/commander-stack-exploit-0114.md).
@@ -168,22 +242,25 @@ round trips of stack/pending state. Never read “classified” as “fully supp
 
 ## Restart checklist
 
-1. Verify the working tree is clean, read the 0.11.4 milestone, and compare the
-   working source tree with the public `v0.11.4` tag. Publication uses a separate
+1. Inspect and preserve the changes after 0.11.4, read the milestone, and compare
+   the working source tree with the public `v0.11.4` tag. Publication uses a separate
    branch with cherry-picked commits; preserve its ancestry and compare trees
    before pushing explicit refs. Do not merge unrelated historical ancestry.
-2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. Pick
-   a complete printed behavior and its shared infrastructure, then add engine
-   and real-human-control browser scenarios. Dusk Mangler is a useful next
-   casting-cost slice; no implementation for it has started.
+2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. A useful
+   next complete slice is Phyrexian Revoker's named-card activation restriction,
+   including mana abilities, source changes, re-entry, and human/AI choices.
+   Linked exile permissions or Collective Effort's additional-cost/mode choices
+   are subsequent shared-infrastructure slices. Add behavior tests and real
+   human-control browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers are `scripts/drive-precon-equip.mjs`,
-   `scripts/drive-precon-exploit.mjs`, and `scripts/drive-land-fan.mjs`.
+   Durable behavior drivers include `scripts/drive-precon-dusk-mangler.mjs`,
+   `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and
+   `scripts/drive-land-fan.mjs`.
 4. Run focused tests during implementation, then the full suite, lint, build,
    corpus diffs and a fresh four-seat Practice pod at the next checkpoint.
    `scripts/drive-aivai.mjs` accepts `--seats 4 --personas jace,liliana,nissa
-   --my-seat-persona chandra --provider practice --chat-audit`. It does not have
+   --my-seat-persona chandra --provider practice --chat-audit --max-rejections 0`. It does not have
    a presets flag. Classification gains must also have tested printed behavior.
 
 Remaining classified cards, grouped by deck:
@@ -192,7 +269,7 @@ Remaining classified cards, grouped by deck:
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Dead Man's Chest: death-trigger exile permission; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
-| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Dusk Mangler: alternative additional costs and ordered opponent sacrifice/discard/life loss; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Phyrexian Revoker: named-card activation lock; Spellskite: Phyrexian payment and target changes; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
+| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Phyrexian Revoker: named-card activation lock; Spellskite: Phyrexian payment and target changes; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Collective Effort: escalate and modes; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 

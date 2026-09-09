@@ -561,7 +561,7 @@ export const getManaProduction = (card, ctx = {}) => {
     // an Ashnod's Altar creature on its own initiative, and that rule is not
     // relaxed here: isToken + self-sac only, and every option minted from
     // such a line is stamped `sacrifice: true` so the appliers can consume it.
-    const selfSacToken = Boolean(ctx.allowTokenSelfSac) && Boolean(card.isToken) &&
+    const selfSacToken = Boolean(ctx.allowTokenSelfSac) && !(ctx.reservedSacrificeIds || []).includes(card.instanceId) && Boolean(card.isToken) &&
       /sacrifice this (?:token|artifact)/i.test(activationWithoutTap) &&
       !/pay|discard|exile|remove/i.test(activationWithoutTap) &&
       !/sacrifice (?!this (?:token|artifact))/i.test(activationWithoutTap);

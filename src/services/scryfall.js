@@ -10,7 +10,12 @@ import { LOCAL_CARD_DATABASE } from './cardDatabase.js';
 // rung reads `rulesText`, so the old entries have to go or the bug survives the
 // fix in every existing install.
 const CACHE_PREFIX = 'scryfall_card_v3_';
-const DELAY_BETWEEN_REQUESTS = 60; // ms, to strictly respect Scryfall's rate limits (100ms recommended, we use 60ms which is perfectly fine for bulk client fetches)
+const REQUEST_SPACING_MS = 120;
+const COLLECTION_SPACING_MS = 600;
+const MAX_PENDING_REQUESTS = 1024;
+const MAX_RATE_LIMIT_ATTEMPTS = 3;
+const REQUEST_TIMEOUT_MS = 15000;
+const RATE_LIMIT_PAUSE_MS = 60000;
 
 // One-time purge of legacy cache entries
 try {
@@ -26,6 +31,67 @@ try {
  */
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+// All API endpoints share one queue. A 429 slows the entire client, including
+// requests already queued by other import, autocomplete, or token consumers.
+let requestQueue = Promise.resolve();
+let pendingRequests = 0;
+let nextRequestAt = 0;
+let cooldownUntil = 0;
+let pausedUntil = 0;
+const pendingCards = new Map();
+
+const requestFailure = (message, status = null, stopNetwork = false) =>
+  Object.assign(new Error(message), { status, stopNetwork });
+const retryDelay = (header, attempt) => {
+  const seconds = header == null || header.trim() === '' ? NaN : Number(header);
+  const date = Number.isFinite(seconds) ? NaN : Date.parse(header || '');
+  const requested = Number.isFinite(seconds) ? seconds * 1000 : date - Date.now();
+  return Math.max(Math.min(1000 * (2 ** attempt), 8000), Number.isFinite(requested) ? requested : 0);
+};
+const fetchWithTimeout = async (url, init) => {
+  const abort = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      abort.abort();
+      reject(requestFailure('Scryfall request timed out.', null, true));
+    }, REQUEST_TIMEOUT_MS);
+  });
+  // Keep the timeout active through the body, which can stall after headers.
+  const request = (async () => {
+    const response = await fetch(url, { ...init, signal: abort.signal });
+    if (!response.ok) return response;
+    const data = await response.json();
+    return { ok: response.ok, status: response.status, json: async () => data };
+  })();
+  try { return await Promise.race([request, timeout]); }
+  finally { clearTimeout(timer); }
+};
+const requestScryfall = (url, init = {}, spacing = REQUEST_SPACING_MS) => {
+  if (pendingRequests >= MAX_PENDING_REQUESTS)
+    return Promise.reject(requestFailure('Scryfall request queue is full.', null, true));
+  pendingRequests += 1;
+  const pending = requestQueue.then(async () => {
+    if (Date.now() < pausedUntil) throw requestFailure('Scryfall requests are paused after rate limiting.', 429, true);
+    for (let attempt = 0; attempt < MAX_RATE_LIMIT_ATTEMPTS; attempt += 1) {
+      const wait = Math.max(nextRequestAt, cooldownUntil) - Date.now();
+      if (wait > 0) await sleep(wait);
+      nextRequestAt = Date.now() + spacing;
+      const response = await fetchWithTimeout(url, { ...init, headers: { Accept: 'application/json', ...init.headers } });
+      if (response.status !== 429) return response;
+      const delay = retryDelay(response.headers?.get('Retry-After'), attempt);
+      cooldownUntil = Math.max(cooldownUntil, Date.now() + delay);
+      if (attempt === MAX_RATE_LIMIT_ATTEMPTS - 1 || delay > RATE_LIMIT_PAUSE_MS) {
+        pausedUntil = Math.max(cooldownUntil, Date.now() + RATE_LIMIT_PAUSE_MS);
+        throw requestFailure('Scryfall rate limit reached; requests are paused.', 429, true);
+      }
+    }
+  }).finally(() => { pendingRequests -= 1; });
+  // A failed request must not poison later work or reject an unobserved tail.
+  requestQueue = pending.catch(() => {});
+  return pending;
+};
+
 /**
  * Normalizes card names for caching key indexing
  */
@@ -38,19 +104,17 @@ const normalizeName = (name) => {
  */
 const getCachedCard = (name) => {
   const normalized = normalizeName(name);
-  const cached = localStorage.getItem(CACHE_PREFIX + normalized);
+  let cached;
+  try { cached = localStorage.getItem(CACHE_PREFIX + normalized); } catch { return null; }
   if (cached) {
     try {
       const parsed = JSON.parse(cached);
       // Validate that it is a properly formatted card object from our schema
       if (parsed && typeof parsed === 'object' && 'name' in parsed && 'imageUrl' in parsed) {
         return parsed;
-      } else {
-        localStorage.removeItem(CACHE_PREFIX + normalized);
       }
-    } catch {
-      localStorage.removeItem(CACHE_PREFIX + normalized);
-    }
+    } catch { /* malformed cache entry */ }
+    try { localStorage.removeItem(CACHE_PREFIX + normalized); } catch { /* storage unavailable */ }
   }
   return null;
 };
@@ -69,13 +133,12 @@ const saveCachedCard = (name, cardData) => {
   } catch {
     // If local storage is full, clear old cached cards
     console.warn('LocalStorage full, clearing cached cards...');
-    Object.keys(localStorage).forEach(key => {
-      if (key.startsWith(CACHE_PREFIX)) {
-        localStorage.removeItem(key);
-      }
-    });
-    // Retry saving
     try {
+      Object.keys(localStorage).forEach(key => {
+        if (key.startsWith(CACHE_PREFIX)) {
+          localStorage.removeItem(key);
+        }
+      });
       localStorage.setItem(CACHE_PREFIX + normalized, JSON.stringify(cardData));
     } catch (retryError) {
       console.error('Failed to save even after clearing cache:', retryError);
@@ -200,23 +263,54 @@ export const extractCardProperties = (scryfallData) => {
   };
 };
 
+const offlineCardDetails = (cardName) => {
+  // Offline fallback: local database has correct metadata (but no images).
+  // Not cached, so the next online session fetches real Scryfall data.
+  const localCard = LOCAL_CARD_DATABASE[normalizeName(cardName)];
+  if (localCard) {
+    return { ...localCard };
+  }
+
+  // Minimal placeholder — the import flow surfaces unresolved names for
+  // correction instead of guessing what the card might be.
+  return {
+    id: `fallback_${Math.random().toString(36).substr(2, 9)}`,
+    name: cardName,
+    imageUrl: '',
+    rulesText: 'Card details could not be retrieved.',
+    typeLine: 'Unknown',
+    manaCost: '',
+    power: null,
+    toughness: null,
+    cmc: 0,
+    colors: [],
+    colorIdentity: [],
+    error: true
+  };
+};
+
 /**
  * Fetch a single card from Scryfall API, hitting cache first
  */
 export const fetchCardDetails = async (cardName) => {
   const cached = getCachedCard(cardName);
-  if (cached) {
-    return cached;
-  }
+  if (cached) return cached;
+  const key = normalizeName(cardName);
+  if (pendingCards.has(key)) return pendingCards.get(key);
+  const pending = fetchUncachedCard(cardName).finally(() => pendingCards.delete(key));
+  pendingCards.set(key, pending);
+  return pending;
+};
 
+const fetchUncachedCard = async (cardName) => {
   try {
     // Attempt exact match first
     const urlName = encodeURIComponent(cardName.trim());
-    let response = await fetch(`https://api.scryfall.com/cards/named?exact=${urlName}`);
+    let response = await requestScryfall(`https://api.scryfall.com/cards/named?exact=${urlName}`);
     
     if (response.status === 404) {
       // Fallback to fuzzy match
-      response = await fetch(`https://api.scryfall.com/cards/named?fuzzy=${urlName}`);
+      response = await requestScryfall(`https://api.scryfall.com/cards/named?fuzzy=${urlName}`);
     }
 
     if (!response.ok) {
@@ -232,29 +326,7 @@ export const fetchCardDetails = async (cardName) => {
   } catch (error) {
     console.error(`Error fetching card "${cardName}" from Scryfall:`, error);
 
-    // Offline fallback: local database has correct metadata (but no images).
-    // Not cached, so the next online session fetches real Scryfall data.
-    const localCard = LOCAL_CARD_DATABASE[normalizeName(cardName)];
-    if (localCard) {
-      return { ...localCard };
-    }
-
-    // Minimal placeholder — the import flow surfaces unresolved names for
-    // correction instead of guessing what the card might be.
-    return {
-      id: `fallback_${Math.random().toString(36).substr(2, 9)}`,
-      name: cardName,
-      imageUrl: '',
-      rulesText: 'Card details could not be retrieved.',
-      typeLine: 'Unknown',
-      manaCost: '',
-      power: null,
-      toughness: null,
-      cmc: 0,
-      colors: [],
-      colorIdentity: [],
-      error: true
-    };
+    return offlineCardDetails(cardName);
   }
 };
 
@@ -269,7 +341,7 @@ export const fetchTokenDetails = async (tokenName) => {
 
   try {
     const query = encodeURIComponent(`!"${tokenName}" t:token`);
-    const response = await fetch(`https://api.scryfall.com/cards/search?q=${query}&unique=art&order=released&dir=desc`);
+    const response = await requestScryfall(`https://api.scryfall.com/cards/search?q=${query}&unique=art&order=released&dir=desc`);
     if (!response.ok) throw new Error(`Scryfall token search returned ${response.status}`);
     const data = await response.json();
     const raw = (data.data || [])[0];
@@ -288,7 +360,7 @@ export const fetchTokenDetails = async (tokenName) => {
  */
 export const autocompleteCardName = async (query) => {
   try {
-    const response = await fetch(`https://api.scryfall.com/cards/autocomplete?q=${encodeURIComponent(query)}`);
+    const response = await requestScryfall(`https://api.scryfall.com/cards/autocomplete?q=${encodeURIComponent(query)}`);
     if (!response.ok) return [];
     const data = await response.json();
     return data?.data || [];
@@ -322,18 +394,21 @@ export const bulkFetchCards = async (cardNamesList, onProgress = () => {}) => {
   let completed = total - misses.length;
   onProgress(total === 0 ? 100 : Math.round((completed / total) * 100), '');
 
-  // 2. Batch-fetch the misses
+  // 2. Batch-fetch the misses. A rate-limit failure never fans out into
+  // individual lookups, including later chunks from this same import.
+  let networkStopped = false;
   for (let i = 0; i < misses.length; i += COLLECTION_CHUNK) {
     const chunk = misses.slice(i, i + COLLECTION_CHUNK);
     let chunkResolved = false;
 
     try {
-      if (i > 0) await sleep(DELAY_BETWEEN_REQUESTS);
-      const response = await fetch('https://api.scryfall.com/cards/collection', {
+      if (networkStopped) throw requestFailure('Scryfall bulk lookup paused.', 429, true);
+      const response = await requestScryfall('https://api.scryfall.com/cards/collection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifiers: chunk.map(name => ({ name })) })
-      });
+      }, COLLECTION_SPACING_MS);
+      if (response.status === 403) networkStopped = true;
       if (response.ok) {
         const data = await response.json();
         // Index returned cards by normalized full and front-face names
@@ -364,14 +439,15 @@ export const bulkFetchCards = async (cardNamesList, onProgress = () => {}) => {
         chunkResolved = true;
       }
     } catch (error) {
+      if (error.stopNetwork) networkStopped = true;
       console.error('Scryfall collection request failed:', error);
     }
 
-    // Network/endpoint failure: fall back to per-card resolution (offline DB aware)
+    // Other endpoint failures retain the paced per-card fallback. Rate limits
+    // and access blocks use local metadata without generating more requests.
     if (!chunkResolved) {
       for (const name of chunk) {
-        await sleep(DELAY_BETWEEN_REQUESTS);
-        const card = await fetchCardDetails(name);
+        const card = networkStopped ? offlineCardDetails(name) : await fetchCardDetails(name);
         if (card.error) notFound.push(name);
         else cards[name] = card;
         completed += 1;

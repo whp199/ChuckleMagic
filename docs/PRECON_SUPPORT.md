@@ -12,6 +12,62 @@ contains 353 unique cards and does not depend on a private deck or live API.
 
 ## Verified additions
 
+The additions below begin with the current working tree after 0.11.4. This is
+not a release. The full suite passes **6,884 tests plus one expected failure
+across 406 files**, adding 182 tests. Lint passes with no errors and two standing
+warnings; the production build and all three coverage snapshot gates pass.
+All 14 new human browser scenarios pass, bringing the cumulative total to 232;
+the four existing Redemptor Dreadnought browser checks also pass again. The final
+four-seat Practice pod passes in 103 seconds with zero stalls and zero validator
+refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
+Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Dusk Mangler's shared additional-cost choice requires a creature sacrifice,
+  another card discarded, or four life paid, as well as its mana cost. Human
+  and Practice casting use the same legal alternatives. Casting without paying
+  mana still pays the additional cost, while noncast entry pays none. Countering
+  a completed cast does not refund costs. Cost and cast triggers are collected
+  above the spell before priority resumes, including state-based deaths caused
+  by losing a sacrificed creature's toughness bonus. Fixed-count alternatives
+  can sacrifice multiple creatures together, preserving simultaneous death
+  observations, ownership, and commander recovery. Its independent entry
+  trigger collects each opponent's creature choice in APNAP order, sacrifices
+  all chosen creatures simultaneously, collects hidden discard choices,
+  discards those cards simultaneously, then applies four life loss to each
+  opponent. Missing creatures/cards and locked life totals do not cancel other
+  instructions. Source departure or changed control does not erase the stacked
+  trigger; countered triggers do nothing and copies resolve independently.
+  Death/discard observers and final state-based death triggers stay on the stack
+  until the sequence finishes, and every human controller can order their new
+  triggers. Choices persist through JSON, seat transposition and a departing
+  opponent. Engine checks cover the shared pattern with other sacrifice types
+  and discard/life amounts. The sequence follows the
+  [official release notes](https://media.wizards.com/2022/downloads/SNC_Release_Notes/EN_MTGSNC_ReleaseNotes_20220331.pdf).
+- Bitter Triumph uses the shared additional-cost choice to discard another card
+  or pay three life, and announces a creature or planeswalker target before
+  payment. Eighteen behavior tests cover both costs and target types, response
+  windows, invalid or changed targets, countering, indestructible, and persisted
+  target identity. Six additional parser admission tests refuse unsupported
+  cost alternatives. The human browser caught a legacy picker rejecting legal
+  planeswalkers; the picker now reads the shared additional-cost target
+  specification. Both human target/payment scenarios pass.
+- Practice plays a land before planning its next action from the actual entry
+  state. It no longer assumes conditional or bounce lands supply immediate
+  mana, or tries to discard a land it has just played to Key to the City.
+  Seventeen regressions cover these interactions. The pod driver's rejection
+  gate now includes blocked validator actions.
+- Diagnostic Scryfall caching reuses records requested by an explicit front or
+  back face name, retaining one canonical card record. Eight mocked-network
+  tests verify matching and repeated lookups without live API calls.
+- Scryfall import, token, autocomplete, and named-card requests share a paced
+  queue and rate-limit cooldowns. Cached and pending named lookups are reused;
+  rate-limited batches use local fallback without a burst of per-card requests.
+  Request timeouts include stalled response bodies. Twenty-two mocked-network
+  tests verify concurrent and large cold lookups, caching, cooldowns, retries,
+  local fallback, and stalled requests without live API calls.
+
+The following additions were verified in 0.11.4 or earlier releases.
+
 - Mana Drain counters the selected spell across pod seats and schedules the
   mana for its controller's next main phase, including uncounterable targets.
 - Osgir exiles a chosen artifact as a cost, binds and pays X from its mana
@@ -669,10 +725,10 @@ Assault Intercessor wipe, Endless Evil, Thousand-Year Elixir, Black Market,
 Losheel, Brainstealer Dragon, Raine, and all three Birth of the Imperium chapters.
 Woe Strider's escape picker and cancellation are also checked. Nighthowler bestow, Wake the Past with Cursed Mirror, and Exterminatus also pass.
 The Hex, Curtains' Call, and Return to Dust browser controls also pass.
-There are 218 completed browser scenarios, including extort, regeneration,
+The 0.11.4 release has 218 completed browser scenarios, including extort, regeneration,
 Oracle, Chemister, Daredevil, Memory Plunder, retained/restricted mana, and
 The Golden Throne’s loss replacement.
-The latest completed full suite passed 6,702
+The 0.11.4 release's completed full suite passed 6,702
 tests with one existing expected failure; lint has no errors (two existing
 hook warnings), and the production build passes.
 `scripts/drive-precon-target-events.mjs` preserves the ward, Regent and
@@ -744,10 +800,12 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current audit reports 22 cards with classified gaps: Planar Portal
+The current working-tree audit reports 21 cards with classified gaps: Planar Portal
 132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 142/155, and Forces of the Imperium 148/159. Redemptor's parsed
-casting cost no longer counts as an effect row; its payment has behavior tests.
+Mind Flayarrrs 143/154, and Forces of the Imperium 148/159. Dusk Mangler is
+removed from the classified gap list. Its parsed additional cost, like
+Redemptor's, no longer counts as an effect row; payment needs behavior tests
+independently of this classification.
 
 ## Remaining work
 
@@ -758,6 +816,22 @@ graveyard choices and recursion, copying/control effects, targeted multi-part
 effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
+
+The 21 remaining cards are:
+
+| Deck | Cards with classified gaps |
+|---|---|
+| Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Dead Man's Chest; Share the Spoils |
+| Draconic Rage | Berserker's Frenzy |
+| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Aboleth Spawn; Grell Philosopher; Phyrexian Revoker; Spellskite; Psionic Ritual; Haunted One |
+| Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Collective Effort; Hour of Reckoning; Launch the Fleet |
+| Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
+
+After the current Dusk/Bitter Triumph gates, Phyrexian Revoker's named-card
+activation restriction is a useful complete slice. Collective Effort's paid
+mode choices and the linked exile/casting-permission group also extend shared
+infrastructure. The detailed behavior gaps and Lorehold review list remain in
+[NEXT_SESSION.md](NEXT_SESSION.md).
 
 Known engine-wide timing approximations, including inline triggered effects
 and some resolution-only casting windows, must be checked before calling any

@@ -1,4 +1,4 @@
-import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec } from './zoneTargets';
+import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
 // cost -> effect IR so the game can execute card text instead of card names.
@@ -4432,6 +4432,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const opponentSequence=wholeText.match(/^each opponent sacrifices an? (creature|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\.?$/i);
+  if(opponentSequence)return [{kind:'opponentSequence',sacrificeType:opponentSequence[1].toLowerCase(),discard:toCount(opponentSequence[2]),lifeLoss:Number(opponentSequence[3]),raw:wholeText}];
   const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
   if(attackingGrant){
     const token=parseTokenSpec(attackingGrant[1]);
@@ -5056,7 +5058,28 @@ const classifyClause = (clause, card, index) => {
       ...base,kind:'additionalCost',costs:[{kind:'exile',zone:'graveyard',filter:'creature',count:1,optional:true,linkedToSource:true}],
       effects:[],timing:null,targetSpec:null,confidence:'exact'
     };
-    const costs = parseCostAtoms(additional[1].trim().replace(/\.$/, ''), card);
+    const text = additional[1].trim().replace(/\.$/, '');
+    // Alternative additional costs choose one complete branch. An "or"
+    // within a type filter ("artifact or creature") is not a cost choice.
+    if (/\bor\s+(?:sacrifice|discard|pay|reveal|exile|tap|untap|remove|return)\b/i.test(text)) {
+      const branches = text.split(/,\s*(?:or\s+)?(?=sacrifice|discard|pay)|\s+or\s+(?=sacrifice|discard|pay)/i);
+      const options = branches.map(part => parseCostAtoms(part.trim(), card));
+      const supported = atom => atom.kind === 'life'
+        ? Number.isInteger(atom.amount) && atom.amount >= 0
+        : atom.kind === 'discard' ? Number.isInteger(atom.amount) && atom.amount > 0
+          : atom.kind === 'sacrifice' && !atom.self && Number.isInteger(atom.count) && atom.count > 0 &&
+            !/\b(?:pay|discard|reveal|exile|tap|untap|remove|return|sacrifice)\b/i.test(atom.filter || '');
+      if (options.length > 1 && options.every(atoms => atoms?.length === 1 && atoms.every(supported))) return {
+        ...base, kind: 'additionalCost', costs: [{ kind: 'choice', options,
+          labels: branches.map(part => part.trim().replace(/^./, c => c.toUpperCase())) }],
+        effects: [], timing: null, targetSpec: null, confidence: 'exact'
+      };
+      // Never fall through to the permissive sacrifice-filter parser when
+      // one branch needs a payment flow this slice does not serve.
+      return { ...base, kind: 'spell', costs: [], timing: null, targetSpec: null,
+        effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
+    }
+    const costs = parseCostAtoms(text, card);
     // Only costs the cast flow can actually charge. `discard` has a picker for
     // the player and a heuristic for the AI; `life` needs no choice at all;
     // `sacrifice` reuses the activated-ability cost picker (0.4.2 Y1b) and is
@@ -6121,48 +6144,142 @@ export const spellHasNoResolutionEffects = card => {
  * Returns [] when the card has none, or when the printed cost is one this
  * engine cannot charge (parseCostAtoms is all-or-nothing).
  */
-export const additionalCastCosts = (card, state, controller) => {
+export const additionalCastCosts = (card, state, controller, choices = null) => {
   const printed = compileAbilities(card)
     .filter(a => a.kind === 'additionalCost')
     .flatMap(a => a.costs || []);
   const buried = state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')]
     ?.some(c => c.instanceId === card.instanceId);
-  return [...printed, ...(buried ? graveyardCastOption(card)?.additionalCosts || [] : [])];
+  let choiceIndex = 0;
+  return [...printed, ...(buried ? graveyardCastOption(card)?.additionalCosts || [] : [])].flatMap(atom => {
+    if (atom.kind !== 'choice') return [atom];
+    const selected = choices?.[choiceIndex++];
+    return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
+  });
 };
 
 /** Shared eligibility for the cast-cost picker and the AI's chosen discards. */
-export const castDiscardCandidates = (card, state, controller) => {
-  const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'discard');
+export const castDiscardCandidates = (card, state, controller, choices = null) => {
+  const atoms = additionalCastCosts(card, state, controller, choices).filter(a => a.kind === 'discard');
   return (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
     atoms.every(a => !a.filter || (a.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))));
 };
 
-export const castDiscardSelection = (card, state, controller, selectedIds = null) => {
-  const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'discard');
-  const candidates = castDiscardCandidates(card, state, controller);
+export const castDiscardSelection = (card, state, controller, selectedIds = null, choices = null) => {
+  const atoms = additionalCastCosts(card, state, controller, choices).filter(a => a.kind === 'discard');
+  const candidates = castDiscardCandidates(card, state, controller, choices);
   const count = atoms.reduce((n, a) => n + (a.amount === 'hand' ? candidates.length : a.amount), 0);
   const ids = selectedIds ?? candidates.slice(0, count).map(c => c.instanceId);
-  const ok = ids.length === count && new Set(ids).size === count &&
+  const ok = Array.isArray(ids) && ids.length === count && new Set(ids).size === count &&
     ids.every(id => candidates.some(c => c.instanceId === id));
   return { ok, ids, count };
 };
 
-export const castExileCandidates = (card, state, controller) => {
-  const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'exile');
+export const castExileCandidates = (card, state, controller, choices = null) => {
+  const atoms = additionalCastCosts(card, state, controller, choices).filter(a => a.kind === 'exile');
   return (state?.[zoneKey(controller, 'Graveyard')] || []).filter(c => c.instanceId !== card.instanceId &&
     atoms.every(atom => costCandidatesFor(state, controller, atom, card).some(candidate => candidate.instanceId === c.instanceId)));
 };
 
-export const castExileSelection = (card, state, controller, selectedIds = null) => {
-  const atoms = additionalCastCosts(card, state, controller).filter(a => a.kind === 'exile');
+export const castExileSelection = (card, state, controller, selectedIds = null, choices = null) => {
+  const atoms = additionalCastCosts(card, state, controller, choices).filter(a => a.kind === 'exile');
   const count = atoms.reduce((n, a) => n + (a.count || 0), 0);
   const min=atoms.reduce((n,a)=>n+(a.optional?0:a.count||0),0);
   const linked=atoms.some(a=>a.linkedToSource);
-  const candidates = castExileCandidates(card, state, controller);
+  const candidates = castExileCandidates(card, state, controller, choices);
   if(linked)candidates.sort((a,b)=>effectiveStats(state,b).power-effectiveStats(state,a).power);
   const ids = selectedIds ?? candidates.slice(0, count).map(c => c.instanceId);
-  return { count, min, optional:min<count, linked, ids, ok: ids.length>=min && ids.length<=count && new Set(ids).size === ids.length &&
+  return { count, min, optional:min<count, linked, ids, ok: Array.isArray(ids) && ids.length>=min && ids.length<=count && new Set(ids).size === ids.length &&
     ids.every(id => candidates.some(c => c.instanceId === id)) };
+};
+
+/** Validate non-mana casting costs before any resource is spent. */
+const validateCastCostAtoms = (card, state, controller, costs, selection = {}, payment = null) => {
+  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], lifeCost: 0 });
+  if (costs.some(atom => atom.kind === 'choice')) return fail('Choose one additional cost before casting.');
+  let lifeCost = 0;
+  for (const atom of costs.filter(atom => atom.kind === 'life')) {
+    const amount = Number.isFinite(atom.amount) ? atom.amount : Number(selection.xLife ?? selection.xValue);
+    if (!Number.isInteger(amount) || amount < 0) return fail('Choose a nonnegative whole number for the life cost.');
+    lifeCost += amount;
+  }
+  if (lifeCost > 0 && isLifeLocked(state, controller)) return fail("Your life total cannot change, so you cannot pay life.");
+  const manaLife = Math.max(0, Number(payment?.lifePaid) || 0);
+  const manaPain = (payment?.tapPlan || []).reduce((sum, tap) => {
+    if (!(tap.pain > 0) || isLifeLocked(state, controller)) return sum;
+    const mutation = replaceMutation(state, { type: 'CHANGE_LIFE', target: controller, amount: -tap.pain,
+      isDamage: true, sourceCard: { name: tap.name, typeLine: '', instanceId: tap.instanceId }, sourceSide: controller }, controller)?.mutation;
+    return sum + Math.max(0, -(mutation?.amount || 0));
+  }, 0);
+  // Paying exactly the available life is legal; strategy may decline it.
+  if (lifeCost > 0 && lifeCost > (Number(state?.[zoneKey(controller, 'Life')]) || 0) - manaLife - manaPain)
+    return fail(`You do not have ${lifeCost} life available after paying for mana.`);
+
+  const discardAtoms = costs.filter(atom => atom.kind === 'discard');
+  const discards = (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
+    discardAtoms.every(atom => !atom.filter || (atom.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))));
+  const discardCount = discardAtoms.reduce((n, atom) => n + (atom.amount === 'hand' ? discards.length : atom.amount), 0);
+  const discardIds = selection.discardIds ?? [...discards].sort((a,b) => (b.cmc || 0) - (a.cmc || 0))
+    .slice(0, discardCount).map(c => c.instanceId);
+  if (!Array.isArray(discardIds) || discardIds.length !== discardCount || new Set(discardIds).size !== discardCount ||
+      discardIds.some(id => !discards.some(c => c.instanceId === id)))
+    return fail(`The additional cost is to discard ${discardCount} eligible card(s).`);
+
+  const sacrificeAtoms = costs.filter(atom => atom.kind === 'sacrifice');
+  const needs = sacrificeAtoms.flatMap(atom => {
+    const count = atom.count ?? 1;
+    if (!Number.isInteger(count) || count < 0 || atom.self) return [null];
+    return Array.from({ length: count }, () => costCandidatesFor(state, controller, atom, card)
+      .filter(c => c.instanceId !== card.instanceId).sort((a,b) => (Number(a.power) || 0) - (Number(b.power) || 0)));
+  });
+  if (needs.some(need => !need)) return fail('This sacrifice cost cannot be paid while casting.');
+  const supplied = selection.sacrificeIds;
+  if (supplied != null && (!Array.isArray(supplied) || supplied.length !== needs.length || new Set(supplied).size !== supplied.length))
+    return fail(`Choose ${needs.length} distinct permanent(s) to sacrifice.`);
+  const choose = (index, picked) => {
+    if (index === needs.length) return picked;
+    for (const candidate of needs[index]) {
+      if (picked.includes(candidate.instanceId) || (supplied && !supplied.includes(candidate.instanceId))) continue;
+      const result = choose(index + 1, [...picked, candidate.instanceId]);
+      if (result) return result;
+    }
+    return null;
+  };
+  const sacrificeIds = choose(0, []);
+  if (!sacrificeIds) return fail('Choose eligible permanents you control to sacrifice as the additional cost.');
+  if ((payment?.tapPlan || []).some(tap => tap.sacrifice && sacrificeIds.includes(tap.instanceId)))
+    return fail('A permanent cannot be sacrificed both for mana and for the additional cost.');
+  return { ok: true, reason: null, costs, discardIds, sacrificeIds, lifeCost,
+    remainingLife: (Number(state?.[zoneKey(controller, 'Life')]) || 0) - lifeCost - manaLife - manaPain };
+};
+
+/** Serializable choice indexes refer to branches in their printed order. */
+export const additionalCastCostOptions = (card, state, controller) => {
+  const atoms = additionalCastCosts(card, state, controller);
+  return atoms.filter(atom => atom.kind === 'choice').map((choice, choiceIndex) => ({
+    choiceIndex,
+    options: choice.options.map((costs, optionIndex) => {
+      const result = validateCastCostAtoms(card, state, controller, costs);
+      const candidates = costs.flatMap(atom => atom.kind === 'discard'
+        ? (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
+          (!atom.filter || (atom.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))))
+        : atom.kind === 'sacrifice' ? costCandidatesFor(state, controller, atom, card).filter(c => c.instanceId !== card.instanceId) : []);
+      return { optionIndex, label: choice.labels[optionIndex], costs, available: result.ok,
+        candidates, reason: result.reason, lifeCost: costs.filter(atom => atom.kind === 'life').reduce((n,atom) => n + atom.amount, 0) };
+    })
+  }));
+};
+
+export const validateAdditionalCastPayment = (card, state, controller, selection = {}, { payment = null, checkTarget = false } = {}) => {
+  const choices = selection.additionalCostChoices;
+  const groups = additionalCastCosts(card, state, controller).filter(atom => atom.kind === 'choice');
+  if ((groups.length || choices != null) && (!Array.isArray(choices) || choices.length !== groups.length ||
+      choices.some((option, index) => !Number.isInteger(option) || !groups[index]?.options[option])))
+    return { ok: false, reason: 'Choose one valid option for each additional cost.', costs: [], discardIds: [], sacrificeIds: [], lifeCost: 0 };
+  const targetSpec = checkTarget && additionalCostSpellTargetSpec(card);
+  if (targetSpec && !zoneTargetLegal(state, targetSpec, controller, selection.targetCardId))
+    return { ok: false, reason: `Choose a legal ${targetSpec.hint} target before paying costs.`, costs: [], discardIds: [], sacrificeIds: [], lifeCost: 0 };
+  return validateCastCostAtoms(card, state, controller, additionalCastCosts(card, state, controller, choices), selection, payment);
 };
 
 /**
@@ -6174,6 +6291,7 @@ export const castExileSelection = (card, state, controller, selectedIds = null) 
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'opponentSequence',
   'exileGraveyardCopySelf',
   'destroySameName',
   'lookChooseGraveyard',
@@ -6382,6 +6500,7 @@ export const compiledSpellEffects = (card) => {
   if (soleMillReanimate(abilities)) return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='lookChooseGraveyard')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
+  if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
   if (soleKindredSummons(abilities)) return abilities;
   if (soleOpponentNonlandCast(abilities)) return abilities;
   if (soleSacrificeGain(abilities)) return abilities;
@@ -7357,6 +7476,7 @@ export const xBoundToTargetMv = (ability) =>
   (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
 
 export const decisionServedActivated = (ability) => {
+  if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&['rummageUpTo','sacrificeReanimate','artifactReturnEmblem'].includes(ability.effects[0].kind))return true;
   if (ability?.kind !== 'activated') return false;
   if (ability.effects?.length===1 && ['playerSequence','revealEntrySelfDamage','damagedPlayerWipe'].includes(ability.effects[0].kind)) return true;
@@ -7640,7 +7760,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 export const stackedEffectRequired = ability => ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['opponentSequence','dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
@@ -7843,6 +7963,15 @@ export const compiledSpellTargetSpec = (card) => {
     }
   }
   return null;
+};
+
+/** A single mandatory battlefield target on an alternative-cost spell. */
+export const additionalCostSpellTargetSpec = card => {
+  if (!additionalCastCosts(card).some(atom => atom.kind === 'choice')) return null;
+  const abilities = compiledSpellEffects(card);
+  if (abilities.length !== 1 || abilities[0].effects?.length !== 1 || abilities[0].effects[0].optional) return null;
+  const spec = compiledSpellTargetSpec(card);
+  return spec && (!spec.zone || spec.zone === 'battlefield') ? { ...spec, zone: 'battlefield', sourceCard: card } : null;
 };
 
 /**

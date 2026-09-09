@@ -376,7 +376,7 @@ registerResumer(LEGEND_RESUME_KEY, (request, ctx) => ({
 /**
  * One SBA pass. Returns { state, changed }.
  */
-const sbaPass = (state) => {
+const sbaPass = (state,ctx={}) => {
   let updated = state;
   let changed = false;
 
@@ -444,7 +444,7 @@ const sbaPass = (state) => {
   });
 
   for (const { card, side } of deaths) {
-    updated = emitPermanentLeft(updated, card, side, { beforeBattlefieldState: state }).state;
+    updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state }).state;
   }
   updated = orderSimultaneousTriggers(updated, state.stack);
   return { state: updated, changed };
@@ -455,14 +455,14 @@ const sbaPass = (state) => {
  * change stats or attachments: applyMutations, combat damage, counter
  * changes, statics sources entering/leaving.
  */
-export const runStateBasedActions = (state) => {
+export const runStateBasedActions = (state,ctx={}) => {
   let updated = state;
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.
   for (let i = 0; i < 8; i++) {
     updated = settleLinkedControl(updated);
     updated = updateCityBlessing(updated);
-    const pass = sbaPass(updated);
+    const pass = sbaPass(updated,ctx);
     updated = pass.state;
     // 0.3.2 T3: control granted by a permanent ends when that permanent leaves
     // the battlefield — Mind Control's aura being destroyed hands the creature
@@ -508,7 +508,7 @@ export const runStateBasedActions = (state) => {
     updated = walkers.state;
     // 0.8.5 S19 / CR 704.5j — the legend rule, before the attachment sweeps
     // so an Aura on a binned legend is orphaned in the same iteration.
-    const legends = sweepLegendRule(updated);
+    const legends = sweepLegendRule(updated,ctx);
     updated = legends.state;
     // 0.6.5 K4 — CR 714.4: a Saga past its final chapter is sacrificed, but
     // only once that chapter has left the stack. `sweepFinishedSagas` takes the
@@ -516,7 +516,7 @@ export const runStateBasedActions = (state) => {
     // waiting is how a Saga's last chapter silently does nothing.
     const sagas = sweepFinishedSagas(updated);
     updated = sagas.state;
-    const aurasSwept = sweepOrphanedAuras(updated);
+    const aurasSwept = sweepOrphanedAuras(updated,ctx);
     const equipSwept = sweepOrphanedEquipment(aurasSwept);
     const attachmentsChanged = aurasSwept !== updated || equipSwept !== aurasSwept;
     updated = equipSwept;
@@ -525,7 +525,7 @@ export const runStateBasedActions = (state) => {
     // together; leaving follows losing). A departure empties fields and
     // orphans attachments, so it keeps the fixed point running. A no-op at
     // two players: the game then ends through `checkGameEnd`, not here.
-    const departed = sweepEliminatedSeats(updated);
+    const departed = sweepEliminatedSeats(updated,ctx);
     updated = departed.state;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
