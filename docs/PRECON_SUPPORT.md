@@ -13,16 +13,31 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,638 tests plus one expected failure
-across 427 files**, adding 936 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,691 tests plus one expected failure
+across 428 files**, adding 989 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 114 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 332. The current slice also passes 43 existing browser checks for equip, copy triggers, Revoker,
-Dusk Mangler/Bitter Triumph and graveyard return controls. The final
-four-seat Practice pod passes in 135 seconds with zero stalls and zero validator
+All 121 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 339. The current slice also passes 42 existing browser checks for equip, copy triggers, Revoker,
+damage division, Phyrexian payments and graveyard return controls. The final
+four-seat Practice pod passes in 81 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
-The chat audit covers 15 turns with 255 logged lines and observes both reply caps.
+The chat audit covers 12 turns with 167 logged lines and observes both reply caps.
 Historical release counts later in this document remain the 0.11.4 evidence.
+
+- Spellskite now announces its target spell or ability before priority, then
+  changes one legal target to its original battlefield object on resolution.
+  The original controller's targeting rules apply, including protection,
+  hexproof, Aura restrictions and ward. Other targets, modes, X and damage
+  allocations remain unchanged. Multiple legal occurrences give the human an
+  explicit choice with assigned damage shown; captures and ordinary Resume
+  match preserve that choice and its paid cost. Unreadable target structures
+  still use manual resolution. Practice responds to supported harmful effects
+  aimed at another permanent it controls and avoids redundant activations.
+  Fifty-three new regressions and seven human browser scenarios verify these
+  paths. The shared copy-target patch also preserves divided damage and target
+  incarnation stamps. The final pod exposed a legacy Outpost Siege departure
+  trigger falling through to standard resolution. Fix that live-play gap next,
+  then implement Aboleth Spawn's copying of opposing entry triggers.
 
 - Activated Phyrexian costs now use the controller's available life and life
   lock in AI execution, Practice planning and priority checks. Life reserved for
@@ -36,8 +51,7 @@ Historical release counts later in this document remain the 0.11.4 evidence.
   mixed payment, target-before-payment order, cancellation, low life, life locks
   and a separate fixed life cost. The payment chooser was inspected visually.
   These checks verify costs; they do not claim complete card behavior or teach
-  Practice to spend life on an otherwise unhelpful self-pump. Spellskite's target
-  redirection remains a separate implementation task.
+  Practice to spend life on an otherwise unhelpful self-pump.
 - Sun Titan and Celestine now announce their required graveyard target before
   players receive priority. Returning a card with Sun Titan remains optional;
   the human makes that decision only when its trigger resolves. Celestine's
@@ -943,9 +957,9 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 18 cards with classified gaps: Planar Portal
+The current working-tree audit reports 17 cards with classified gaps: Planar Portal
 133/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 145/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort and Dead Man's Chest are
+Mind Flayarrrs 146/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort and Dead Man's Chest are
 removed from the classified gap list. Its parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -966,7 +980,7 @@ The 18 remaining cards are:
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
-| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Aboleth Spawn; Grell Philosopher; Spellskite; Psionic Ritual; Haunted One |
+| Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Aboleth Spawn; Grell Philosopher; Psionic Ritual; Haunted One |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 

@@ -35,6 +35,8 @@ try{
  console.log('PASS: Zero-cost Equip still uses the stack and can move Greaves away from its shrouded host.');
 
  await load({});await cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);await cdp.until(`return window.__chuckle.do.prompt()?.kind==='targeting';`,5000,'cancel choice');
+ await cdp.until(`return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Cancel (Esc)');`,5000,'rendered cancel control');
+ await cdp.evaluate(`await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));`);
  await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
  await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
  await cdp.until(`return !window.__chuckle.do.prompt();`,5000,'cancelled');assert.deepEqual(await attachment(name),{host:null,mana:3,stack:0});

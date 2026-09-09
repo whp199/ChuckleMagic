@@ -743,7 +743,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if(reason){logs.push(`[Validator] Blocked AI equip: ${reason}`);break;}
       }
       const optionalSpec=triggerTargetSpec(ability);
-      if(optionalSpec?.zone==='damageTargets'&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
+      if(['damageTargets','stack'].includes(optionalSpec?.zone)&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
       if (optionalSpec?.min===0 && action.targetCardId &&
           !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;
       if (!sandboxMode && !validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;

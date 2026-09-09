@@ -1,15 +1,20 @@
-import {compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs} from './abilities';
+import {compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs,soleAnyTargetDamage,soleTargetPlayerDrawLose} from './abilities';
 import {announcedTargetSpec,zoneTargetCandidates} from './zoneTargets';
 import {groupedTargetSpecs} from './groupedTargets';
 import {findPermanent,liveSeats,zoneKey} from './seats';
 import {canEnchant,enchantScope,isAura} from './auras';
 import {getEffectTargetSpec} from './effects';
+import {dividedDamageShape} from './damageDivision';
 
 // Specs contain predicates, so only the original object and chosen IDs are
 // persisted. Rebuild the specs whenever a serializable choice resumes.
 export const copyTargetSlots = original => {
  const card=original.card,ability=card.ability,source=card.originalCard||card;
- const specFor=a=>announcedTargetSpec(a,original.instanceId,source)||triggerTargetSpec(a,source);
+ const specFor=a=>announcedTargetSpec(a,original.instanceId,source)||triggerTargetSpec(a,source)||
+  (soleAnyTargetDamage(a)?{zone:'damageTargets',sourceCard:source}:null)||
+  (soleTargetPlayerDrawLose(a)?{zone:'players'}:null);
+ if(original.damageTargets)return original.damageTargets.map(t=>({id:t.targetId,distinct:true,
+  spec:dividedDamageShape(ability)?{zone:'damageTargets',sourceCard:source}:null}));
  if(original.targetGroups){
   const specs=groupedTargetSpecs(card)||[];
   return original.targetGroups.map(g=>({spec:specs[g.group],id:g.targetId,group:g.group}));
@@ -18,7 +23,7 @@ export const copyTargetSlots = original => {
  if(original.chosenModes){
   const specs=ability?modalAbilityTargetSpecs(ability):modalTargetSpecs(card);
   if(original.modeTargets)return original.modeTargets.map(t=>({spec:specs?.[t.mode],id:t.targetId,mode:t.mode,
-   ...(specs?.[t.mode]?.max==='X'?{distinctMode:t.mode}:{})}));
+   ...(specs?.[t.mode]?.max==='X'||specs?.[t.mode]?.max>1?{distinctMode:t.mode}:{})}));
   return original.chosenModes.filter(i=>specs?.[i]).map((mode,index)=>({spec:specs[mode],id:ids[index],mode}));
  }
  const seq=ability&&sequencedTargetSpecs(ability);
@@ -30,23 +35,40 @@ export const copyTargetSlots = original => {
 };
 export const copyTargetCandidates = (state,original,controller,slot) => {
  if(!slot?.spec)return [];
- const spec={zone:'battlefield',...slot.spec,sourceCard:original.card.originalCard||original.card};
+ const snapshot=original.card.originalCard||original.card,live=findPermanent(state,snapshot.instanceId)?.card;
+ const source=live&&(live.enteredAt??null)===(snapshot.enteredAt??null)?live:snapshot;
+ const spec={zone:'battlefield',...slot.spec,sourceCard:source};
  if(spec.enchantAura)spec.legal=(card,statics)=>canEnchant(spec.enchantAura,card,statics,
   {state,auraController:controller,hostController:findPermanent(state,card.instanceId)?.seat});
- return zoneTargetCandidates(state,spec,controller).filter(c=>!spec.ownSideOnly||
-  (spec.zone==='battlefield'?findPermanent(state,c.instanceId)?.seat===controller:true));
+ return zoneTargetCandidates(state,spec,controller).filter(c=>(!spec.ownSideOnly||
+  (spec.zone==='battlefield'?findPermanent(state,c.instanceId)?.seat===controller:true))&&
+  (!spec.targetSeat||c.owner===spec.targetSeat));
 };
 export const copyTargetName = (state,id) => liveSeats(state).includes(id)?id.toUpperCase():
  findPermanent(state,id)?.card.name || liveSeats(state).flatMap(s=>state[zoneKey(s,'Graveyard')]||[]).find(c=>c.instanceId===id)?.name ||
  state.stack?.find(i=>i.instanceId===id)?.card.name || 'original target';
 export const copyTargetPatch = (original,ids,state = null) => ({
  targetCardId:ids[0]??null,
+ ...(Object.hasOwn(original,'spellTargetEnteredAt')?{spellTargetEnteredAt:ids[0]===original.targetCardId
+  ?original.spellTargetEnteredAt:(state&&findPermanent(state,ids[0])?.card.enteredAt)??null}:{}),
+ ...(Object.hasOwn(original,'targetEnteredAt')?{targetEnteredAt:ids[0]===original.targetCardId
+  ?original.targetEnteredAt:(state&&findPermanent(state,ids[0])?.card.enteredAt)??null}:{}),
  ...(copyTargetSlots(original)[0]?.spec?.graveyardIdentity?{targetGraveyardObjectId:ids[0]===original.targetCardId
   ?original.targetGraveyardObjectId:(state?liveSeats(state).flatMap(side=>state[zoneKey(side,'Graveyard')]||[]):[])
    .find(card=>card.instanceId===ids[0])?.graveyardObjectId??null}:{}),
  ...(original.card?.ability?.keyword==='equip'?{equipTargetEnteredAt:ids[0]===original.targetCardId
   ? original.equipTargetEnteredAt : (state&&findPermanent(state,ids[0])?.card.enteredAt)??null}:{}),
  ...(original.targetCardIds?{targetCardIds:ids}:{}),
+ ...(original.damageTargets?{
+  damageTargets:original.damageTargets.map((old,index)=>{
+   if(old.targetId===ids[index])return {...old};
+   const hit=state&&findPermanent(state,ids[index]);
+   return {...old,targetId:ids[index],name:state?copyTargetName(state,ids[index]):'new target',
+    controller:hit?.seat||ids[index],isPlayerTarget:!hit,targetEnteredAt:hit?.card.enteredAt??null};
+  }),
+  damageAssignments:original.damageAssignments?.map(answer=>({...answer,
+   targetId:ids[original.damageTargets.findIndex(t=>t.targetId===answer.targetId)]}))
+ }:{}),
  ...(original.targetGroups?{targetGroups:original.targetGroups.map((g,i)=>({...g,targetId:ids[i]})),targetCardIds:[...new Set(ids)]}:{}),
  ...(original.modeTargets?{modeTargets:copyTargetSlots(original).map((s,i)=>{
   const old=original.modeTargets[i];

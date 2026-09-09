@@ -1,3 +1,4 @@
+import {targetRedirectionSpec} from './targetRedirectionSpec';
 import { liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
 import { counterTargetSpec } from './counterTargets';
 import { legalPlayerTargets } from './playerProtection';
@@ -85,6 +86,7 @@ export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.leng
   }} : null;
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+  targetRedirectionSpec(ability,stackItemId) ||
   (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
     dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
   (ability?.optionalOtherCounter?{zone:'battlefield',min:0,max:1,sourceCard,entryIdentity:true,hint:'up to one other creature',

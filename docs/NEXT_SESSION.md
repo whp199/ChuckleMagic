@@ -11,6 +11,21 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Spellskite now announces its target spell or ability before priority, then
+changes one legal target to its original battlefield object on resolution.
+The original controller's targeting rules apply, including protection,
+hexproof, Aura restrictions and ward. Other targets, modes, X and damage
+allocations remain unchanged. Multiple legal occurrences give the human an
+explicit choice with assigned damage shown; captures and ordinary Resume
+match preserve that choice and its paid cost. Unreadable target structures
+still use manual resolution. Practice responds to supported harmful effects
+aimed at another permanent it controls and avoids redundant activations.
+Fifty-three new regressions and seven human browser scenarios verify these
+paths. The shared copy-target patch also preserves divided damage and target
+incarnation stamps. The final pod exposed a legacy Outpost Siege departure
+trigger falling through to standard resolution. Fix that live-play gap next,
+then implement Aboleth Spawn's copying of opposing entry triggers.
+
 Activated Phyrexian costs now use the controller's available life and life
 lock in AI execution, Practice planning and priority checks. Life reserved for
 a separate activated cost cannot also pay a Phyrexian symbol. Automatic
@@ -23,8 +38,7 @@ browser scenarios verify Souleater and Moltensteel activations, Lashwrithe's
 mixed payment, target-before-payment order, cancellation, low life, life locks
 and a separate fixed life cost. The payment chooser was inspected visually.
 These checks verify costs; they do not claim complete card behavior or teach
-Practice to spend life on an otherwise unhelpful self-pump. Spellskite's target
-redirection remains a separate implementation task.
+Practice to spend life on an otherwise unhelpful self-pump.
 
 Sun Titan and Celestine now announce their required graveyard target before
 players receive priority. Returning a card with Sun Titan remains optional;
@@ -192,16 +206,16 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,638 tests plus one expected
-failure across 427 files, adding 936 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,691 tests plus one expected
+failure across 428 files, adding 989 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 332. The final four-seat Practice pod passes in 135 seconds
+cumulative total to 339. The final four-seat Practice pod passes in 81 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
-The chat audit covers 15 turns with 255 logged lines and observes both reply
-caps. Forty-three existing browser cases also pass for equip, copy triggers, Revoker,
-Dusk Mangler/Bitter Triumph and graveyard return controls.
+The chat audit covers 12 turns with 167 logged lines and observes both reply
+caps. Forty-two existing browser cases also pass for equip, copy triggers, Revoker,
+damage division, Phyrexian payments and graveyard return controls.
 The first game exposed two blocked casts caused by treating a just-played land
 as untapped before its entry effects finished. Practice now plays the land and
 replans from the committed state. Sixteen land-planning regressions cover all
@@ -221,13 +235,13 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **18 cards with classified gaps**; Dusk
-Mangler, Phyrexian Revoker, Collective Effort and Dead Man's Chest are no longer on that list. Mind Flayarrrs has 145/154 effect rows, with
+The current five-precon audit reports **17 cards with classified gaps**; Dusk
+Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest and Spellskite are no longer on that list. Mind Flayarrrs has 146/154 effect rows, with
 its additional cost correctly excluded from the effect-row denominator. The
-seven presets measure **522/553 cards and 948/1004 ability rows**; the public top
-1000 measures **775/1000 cards and 1377/1779 ability rows**. Baseline comparisons
+seven presets measure **523/553 cards and 949/1004 ability rows**; the public top
+1000 measures **776/1000 cards and 1378/1779 ability rows**. Baseline comparisons
 show no per-card or per-ability regressions. Changes are the Dusk Mangler,
-Revoker, Collective Effort and Dead Man's Chest support, plus additional-cost
+Revoker, Collective Effort, Dead Man's Chest and Spellskite support, plus additional-cost
 row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort.
 The complete 310-card corpus comparison remains **276/310 cards and 481/576
 ability rows** in both the 0.11.4 baseline and current tree, with no per-card or
@@ -404,15 +418,17 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    Aura attachment choices preserve source zones, and token entry now completes
    all copy and as-enters choices before simultaneous arrival. Sun Titan and
    Celestine now announce their graveyard targets before priority. Spellskite's
-   target redirection is the next shared behavior under review; its Phyrexian
-   payment infrastructure is now verified.
+   single-target redirection and Phyrexian payment are verified. Fix the Outpost
+   Siege departure-trigger fallback observed in the final pod, then implement
+   Aboleth Spawn's opposing entry-trigger copies. Those use the second APNAP
+   pass in CR 603.3b and must always sit above the entering creature's trigger.
    Exact captures now preserve the stack, verified pending requests and identity
    links without changing legacy named scenarios. Chest and
    Collective Effort are verified; add behavior tests and real human-control
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and
@@ -429,7 +445,7 @@ Remaining classified cards, grouped by deck:
 |---|---|
 | Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
-| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Spellskite: target changes and full activation verification; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
+| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 

@@ -1,3 +1,5 @@
+import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
+import {copyTargetSlots} from '../engine/copyTargets';
 import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
 import { liveSeats, seatIsHuman } from '../engine/seats';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
@@ -146,6 +148,15 @@ const knownRequest = (state, key, request) => {
 
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
+    if(request.resumeKey==='targetRedirection'){
+      const item=stackItem(data?.itemId),original=stackItem(item?.targetCardId),slots=original&&copyTargetSlots(original);
+      return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
+        request.audience===request.controller&&request.min===1&&request.max===1&&distinct(request.labels)&&
+        Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
+        item?.controller===request.controller&&!!targetRedirectionShape(item.card?.ability)&&card(item.card.originalCard)&&
+        Array.isArray(data.indices)&&data.indices.length>1&&data.indices.length===request.labels.length&&
+        new Set(data.indices).size===data.indices.length&&data.indices.every(index=>count(index)&&!!slots?.[index]?.spec);
+    }
     if(request.resumeKey==='graveyardReturn'){
       const item=data?.item,current=stackItem(item?.instanceId);
       return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&

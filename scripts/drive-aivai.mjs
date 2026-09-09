@@ -294,6 +294,7 @@ const auditChat = (audit, order) => {
   const seatCap = Number(audit.caps?.perSeatReplies) || SEAT_REPLY_CAP;
   const tableCap = Number(audit.caps?.tableReactive) || TABLE_LINE_CAP;
   const chain = Array.isArray(audit.chain) ? audit.chain : [];
+  rows.push(['chat produced observable lines', chain.length > 0, `${chain.length} line(s)`]);
   const refused = Array.isArray(audit.refused) ? audit.refused : [];
   const seatOf = (e, keys) => { for (const k of keys) if (e && e[k] != null) return String(e[k]); return null; };
   const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -489,6 +490,7 @@ const main = async () => {
     // two-seat screen). The E2E also forgets the extra chairs' remembered
     // decks and personas, so its click path starts from the defaults.
     await openApp(cdp, {
+      ...(flags.chatAudit ? { taunts_enabled: 'true' } : {}),
       ai_config: JSON.stringify(aiConfig),
       player_seat_ai: '1',
       player_seat_persona: flags.myPersona,

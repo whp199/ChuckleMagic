@@ -1,3 +1,5 @@
+import {targetRedirectionShape} from './targetRedirectionSpec';
+import {resolveTargetRedirection} from './targetRedirection';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
@@ -1682,6 +1684,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const opponentSequence=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='opponentSequence')?.effects[0];
   if(opponentSequence)return resolveOpponentSequence(state,item,opponentSequence,ctx);
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
+  if (targetRedirectionShape(card.ability)) return resolveTargetRedirection(state,item,ctx);
   const lookChoose=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='lookChooseGraveyard')?.effects[0];
   if(lookChoose)return resolveLookChooseGraveyard(state,item,lookChoose,ctx);
   const millReanimate=soleMillReanimate(card.ability?[card.ability]:compiledSpellEffects(card));

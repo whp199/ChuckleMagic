@@ -1,3 +1,5 @@
+import {protectiveRedirection} from '../engine/targetRedirection';
+import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
 import { zoneTargetCandidates } from '../engine/zoneTargets';
 import {counterTargetSpec} from '../engine/counterTargets';
@@ -872,6 +874,14 @@ export const generateDummyResponse = (gameState) => {
   const stack = gameState.stack || [];
   const top = stack[stack.length - 1];
   const text = (c) => (c?.rulesText || '').toLowerCase();
+
+  for(const {card,ability} of options.abilities){
+    if(!targetRedirectionShape(ability)||!protectiveRedirection(gameState,top,card,'ai'))continue;
+    if(stack.some(item=>!item.countered&&targetRedirectionShape(item.card?.ability)&&
+      item.card.originalCard?.instanceId===card.instanceId&&item.targetCardId===top.instanceId))continue;
+    return {thoughtProcess:`Protecting another permanent with ${card.name}.`,dialogue:'',
+      actions:[{type:'ACTIVATE_ABILITY',cardId:card.instanceId,abilityId:ability.id,targetCardId:top.instanceId}]};
+  }
 
   // Flash exploit creatures counter through a later triggered ability. They
   // have no spell target and can also respond to activated/triggered abilities.

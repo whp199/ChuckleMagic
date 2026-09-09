@@ -377,7 +377,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       // dead-ended on H6's refusal. An UNREADABLE spec is not evidence of "no
       // target" — only a spec we can read may narrow.
       const abilitySpec = triggerTargetSpec(ability);
-      const zoneTarget=['damageTargets','players','graveyard'].includes(abilitySpec?.zone);
+      const zoneTarget=['damageTargets','players','graveyard','stack'].includes(abilitySpec?.zone);
       if(zoneTarget && abilitySpec.min!==0 && !zoneTargetCandidates(state,{...abilitySpec,sourceCard:card},side).length)continue;
       if (abilitySpec && !zoneTarget && abilitySpec.zone !== 'stack') {
         const { legalIds } = legalTargets({

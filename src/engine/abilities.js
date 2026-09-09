@@ -1,3 +1,4 @@
+import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
 import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
 import {namedActivationProhibitionServed} from './namedActivations';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
@@ -1675,6 +1676,11 @@ const EFFECT_TEMPLATES = [
         ? { kind: 'playHideaway', free: true, condition }
         : { kind: 'unparsed', raw };
     }
+  },
+
+  {
+    re: /^change a target of target spell or ability to this creature\.?$/i,
+    build: () => ({kind:'redirectTargetToSource'})
   },
 
   // Graveyard recursion (0.3.1 S3). Like `search`, these are UI-driven — the
@@ -6357,6 +6363,7 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'redirectTargetToSource',
   'opponentSequence',
   'exileGraveyardCopySelf',
   'destroySameName',
@@ -7553,6 +7560,7 @@ export const xBoundToTargetMv = (ability) =>
   (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
 
 export const decisionServedActivated = (ability) => {
+  if(targetRedirectionShape(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&['rummageUpTo','sacrificeReanimate','artifactReturnEmblem'].includes(ability.effects[0].kind))return true;
   if (ability?.kind !== 'activated') return false;
@@ -7974,6 +7982,7 @@ export const hasTargetedEffect = (ability) => !!playerCreatureCounterSpec(abilit
  * carries "up to one" / "you may": declining is a real answer.
  */
 export const triggerTargetSpec = (ability, source = null) => {
+  const redirect=targetRedirectionSpec(ability);if(redirect)return redirect;
   const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
   const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
   const entryDamage=entryDamageTargetSpec(ability,source);if(entryDamage)return entryDamage;

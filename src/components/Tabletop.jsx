@@ -6487,14 +6487,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (abilitySpec && !targetCardId) {
       // CR 601.2c: an ability with no legal target cannot be activated at all,
       // so refuse BEFORE charging anything rather than after.
-      const legal = legalTargetsForSpec(state, abilitySpec, card, 'player');
+      const legal = abilitySpec.zone==='stack'?zoneTargetCandidates(state,abilitySpec,'player'):legalTargetsForSpec(state, abilitySpec, card, 'player');
       if (legal.length === 0) {
         if (!abilitySpec.optional) {
           notifyRule(`"${card.name}": there is no legal target for that ability.`);
           return;
         }
       } else {
-        if(abilitySpec.zone==='graveyard'||abilitySpec.zone==='players'){setZoneTargetChoice({card,ability,spec:abilitySpec,payment,cost,chosen,xValue});return;}
+        if(['graveyard','players','stack'].includes(abilitySpec.zone)){setZoneTargetChoice({card,ability,spec:abilitySpec,payment,cost,chosen,xValue});return;}
         setTargeting({ card, ability, abilityActivation: { payment, cost, chosen, xValue }, spec: abilitySpec });
         toast(`${card.name}: choose a target — ${abilitySpec.hint}.`, 'info');
         return;
@@ -6615,8 +6615,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule('Choose two different legal player targets.');return;
     }
     const optionalSpec=triggerTargetSpec(ability);
-    if(optionalSpec?.zone==='damageTargets'&&!zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)){
-      notifyRule('Choose a legal damage target.');return;
+    if(['damageTargets','stack'].includes(optionalSpec?.zone)&&!zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)){
+      notifyRule('Choose a legal target.');return;
     }
     if (optionalSpec?.min===0 && targetCardId && !zoneTargetLegal(gameStateRef.current,{...optionalSpec,sourceCard:card},'player',targetCardId)) {
       notifyRule('The selected creature is no longer a legal target.');return;
