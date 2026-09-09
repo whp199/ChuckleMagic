@@ -117,6 +117,7 @@ import { talkAllowance, noteTalkLine, emptyTalkRecord, resolveAddressee, witness
 import { record, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog, snapshot as debugSnapshot } from '../services/debugLog';
 import { saveMatch, clearMatch } from '../services/matchPersistence';
 import { loadScenario, toScenario } from '../services/scenario';
+import { canRestorePendingRequests } from '../services/captureEligibility';
 import { reorderBattlefield, reorderStack } from '../services/reorderBattlefield';
 import {
   canActivateLoyalty, markLoyaltyActivated,
@@ -1596,6 +1597,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // finds the generation moved when its await returns and stops, instead of
   // validating the old board's actions against the new one.
   const tableGenRef = useRef(0);
+  const tableLoadRequestRef = useRef(0);
+  const scheduleStackResolution = React.useCallback((options, delay = 0, shouldResolve = () => true) => {
+    const generation = tableGenRef.current;
+    setTimeout(() => {
+      if (tableGenRef.current === generation && shouldResolve()) resolveTopStackItemRef.current?.(options);
+    }, delay);
+  }, []);
   // 0.8.0 S4 — one transcript per AI seat, keyed by seat id; a pod's extra
   // seats get their keys lazily (§0.4 M13). The reply latch likewise.
   const seatChatRef = useRef({ player: [], ai: [] });
@@ -1786,9 +1794,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 4A (§0.4 M20) — the prompts this used to spell out are
   // `COMPONENT_PROMPTS`, the one list `pendingDecisionOf` and
   // `closePromptsFor` read too; the predicate is the same one, prompt for
-  // prompt (0.4.1's rule stands: never autosave while a picker is open,
-  // because only `gameState` is serialised and a half-answered prompt would
-  // be dropped on resume). The wave-4 fix pass moved the last six — the
+  // prompt. Component-local choices still block saving. Verified engine-owned
+  // requests can now resume from their saved continuations. The wave-4 fix pass moved the last six — the
   // cast-time choices — into the list as well: they are the human chair's
   // modals like the rest, and one left open by a seat that has LEFT the game
   // would stop this autosave for the remainder of the pod. What is still
@@ -1797,10 +1804,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const isSafeToSave = Boolean(gameState) && !gameState.gameOver
     && !isAiThinking && !isAiExecuting && aiActionQueue.length === 0
     && !anyComponentPrompt() && !isJudgeModalOpen
-    // Four-seat series 3A (§0.4 M15) — every state-carried request slot, from
-    // the one list (`PENDING_REQUEST_SLOTS`); the as-enters choice was the one
-    // spelled out here before.
-    && !hasPendingSlot(gameState)
+    // The shared eligibility helper checks every registered request slot.
+    // New or unverified continuations keep the earlier save until they finish.
+    && canRestorePendingRequests(gameState)
     && !activeBlockingCreatureId && !isResolvingSpell && !tokenCreatorOpen;
 
   useEffect(() => {
@@ -2572,7 +2578,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           toast(keptCopyTargets
             ? 'The copy keeps the original targets.'
             : 'No target chosen — the trigger resolves without one.', 'info');
-          setTimeout(() => resolveTopStackItemRef.current?.({ skipTargeting: true }), 80);
+          scheduleStackResolution({ skipTargeting: true }, 80);
         } else {
           toast('Targeting cancelled — the spell stays in your hand.', 'info');
         }
@@ -2580,7 +2586,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [targeting]);
+  }, [targeting, scheduleStackResolution]);
 
   // Four-seat series, step 4A (plan §7, §0.4 M20) — THE ONE CLOSER.
   //
@@ -2899,7 +2905,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           s.instanceId === itemId ? { ...s, ...stamp } : s),
         logHistory: [...prev.logHistory, line]
       }));
-      setTimeout(() => resolveTopStackItem(), 80);
+      scheduleStackResolution(undefined, 80);
       return;
     }
     if (t.modal) {
@@ -3308,7 +3314,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           holdingPriority: false
         };
       });
-      setTimeout(() => { if (passApplied) resolveTopStackItemRef.current?.(); }, 0);
+      scheduleStackResolution(undefined, 0, () => passApplied);
       return;
     }
 
@@ -3420,7 +3426,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const res = byPolicy
         ? generateDummyResponse(live)
         : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy });
-      if (tableGenRef.current !== gen) { setIsAiThinking(false); return; }   // the board was replaced meanwhile
+      if (tableGenRef.current !== gen) return;   // the replacement board owns its own flags
       const actions = (res.actions || []).filter(Boolean);
       announceAiHealth(res.failure);
       sayInChat(res.dialogue, seat);
@@ -3434,12 +3440,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setIsAiThinking(false);
       passPriorityFor(seat);
     } catch (e) {
+      if (tableGenRef.current !== gen) return;
       console.error(e);
       addLog(`System: the ${seat === 'player' ? 'AI in your seat' : 'AI'} could not decide a response — passing priority.`);
       setIsAiThinking(false);
       passPriorityFor(seat);
     } finally {
-      aiRespondingRef.current = false;
+      if (tableGenRef.current === gen) aiRespondingRef.current = false;
     }
   };
 
@@ -4301,7 +4308,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     
     // Stagger brief visual wait to make AI feel thoughtful
     await new Promise(resolve => setTimeout(resolve, delayFor('stagger', transitionInvolvesHuman(gameStateRef.current || currentState))));
-    if (tableGenRef.current !== gen) { setIsAiThinking(false); return; }   // the board was replaced meanwhile
+    if (tableGenRef.current !== gen) return;
 
     try {
       // 0.8.0 S2 — `currentState` is already this seat's view; the prompt
@@ -4311,7 +4318,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       noteLlmCall(seat, 'actor');
       const response = await queryGeminiAi(apiKey, promptViewOf(currentState, seat), persona,
         { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState) });
-      if (tableGenRef.current !== gen) { setIsAiThinking(false); return; }
+      if (tableGenRef.current !== gen) return;
       // 0.7.16 — the outage reaches the GAME LOG, which is the surface a player
       // scrolls back through. The toast raised in gemini.js is gone in 4.2s and
       // is `pointerEvents: none`; on its own it is missable, and this failure
@@ -4333,6 +4340,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // human's chair. One list, one owner: keep the nulls out.
       executeAiActionList((response.actions || [{ "type": "PASS_PHASE" }]).filter(Boolean), { seat });
     } catch (e) {
+      if (tableGenRef.current !== gen) return;
       console.error(e);
       setIsAiThinking(false);
       addLog("System Error: AI failed to parse strategic movements.");
@@ -5065,7 +5073,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }));
       // Through the ref, like every other deferred re-entry in this file: the
       // freshest closure, not this render's.
-      setTimeout(() => resolveTopStackItemRef.current?.(), 0);
+      scheduleStackResolution();
       return;
     }
 
@@ -7382,6 +7390,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistory();
     setIsResolvingSpell(true);
     setResolvingCard(card);
+    const resolutionGeneration = tableGenRef.current;
 
     try {
       noteLlmCall(asSeat(itemToResolve.controller, 'player'), 'enactor');
@@ -7389,6 +7398,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         seat: itemToResolve.controller,
         persona: seatPersonaId(gameStateRef.current || gameState, itemToResolve.controller) || null
       });
+      if (tableGenRef.current !== resolutionGeneration) return;
 
       const { accepted, rejected } = validateEnactorMutations(gameStateRef.current || gameState, response.mutations);
       if (accepted.length === 0 && rejected.length > 0) {
@@ -7416,6 +7426,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return resumeAiQueueIfIdle(nextState);
       });
     } catch (err) {
+      if (tableGenRef.current !== resolutionGeneration) return;
       console.error('AI Resolution Enactor failed:', err);
       setGameState(prev => {
         if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
@@ -7426,8 +7437,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return resumeAiQueueIfIdle(resolveWithFallback(withLog, itemToResolve, { tokensData }));
       });
     } finally {
-      setIsResolvingSpell(false);
-      setResolvingCard(null);
+      if (tableGenRef.current === resolutionGeneration) {
+        setIsResolvingSpell(false);
+        setResolvingCard(null);
+      }
     }
   };
   resolveTopStackItemRef.current = resolveTopStackItem;
@@ -7667,6 +7680,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setDragUi(null);
       suppressDragClickRef.current = false;
     };
+    drag.cancel = onCancel;
 
     const makeGhost = () => {
       const ghost = document.createElement('div');
@@ -9184,7 +9198,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (targeting) {
       const wasResolveItem = !!targeting.resolveItem;
       setTargeting(null);
-      if (wasResolveItem) setTimeout(() => resolveTopStackItemRef.current?.({ skipTargeting: true }), 80);
+      if (wasResolveItem) scheduleStackResolution({ skipTargeting: true }, 80);
       return 'targeting';
     }
     if (manaPayment) { setManaPayment(null); return 'manaPayment'; }
@@ -9679,7 +9693,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // a targeting session left over from the previous scenario would attach
       // itself to a card that no longer exists.
       load: async (spec) => {
-        const { state: loaded, warnings } = await loadScenario(spec);
+        const loadRequest = ++tableLoadRequestRef.current;
+        let result;
+        try { result = await loadScenario(spec); }
+        catch (error) {
+          if (tableLoadRequestRef.current !== loadRequest) return { ok: false, superseded: true };
+          throw error;
+        }
+        const { state: loaded, warnings, exactCapture } = result;
+        if (tableLoadRequestRef.current !== loadRequest) return { ok: false, superseded: true };
+        if (exactCapture && !canRestorePendingRequests(loaded)) {
+          throw new Error('This capture contains an unfinished choice that cannot be restored yet.');
+        }
         // 0.9.0 W0 0C — who sits at the table belongs to the SESSION (the
         // home screen's "Let an AI play my seat"), not to the board a
         // scenario describes: a spec with no seat records keeps the running
@@ -9705,7 +9730,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const reseatAll = (recs) => Object.fromEntries(Object.entries(recs).map(([id, rec]) => [id, reseat(rec)]));
         const seated = live()?.seats;
         const namesPlayer = Array.isArray(spec?.seats) && spec.seats.some(e => e?.id === 'player');
-        const state = !seated ? loaded
+        const state = exactCapture || !seated ? loaded
           : !loaded.seats ? { ...loaded, seats: reseatAll(seated) }
             : (!namesPlayer && seated.player) ? { ...loaded, seats: { ...loaded.seats, player: reseat(seated.player) } }
               : loaded;
@@ -9723,6 +9748,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // so a prompt added to `COMPONENT_PROMPTS` is cleared here from the
         // day it is born.
         closeComponentPrompts();
+        dragRef.current?.cancel?.();
+        setIsJudgeModalOpen(false); setTokenCreatorOpen(false); setManualLook(null);
+        setSelectedMulliganCards([]);
         setActiveBlockingCreatureId(null); setAiActionQueue([]);
         // 3A — a decision, response or queue in flight for the OLD board
         // (at Table Speed 'instant' the host match is mid-turn by the time a
@@ -9731,6 +9759,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // never parked on "AI Deciding…" for a chair that decided nothing.
         tableGenRef.current += 1;
         setIsAiThinking(false); setIsAiExecuting(false); aiRespondingRef.current = false;
+        setIsResolvingSpell(false); setResolvingCard(null); setPassUntilEmpty(false);
+        undoGroupActive.current = false;
         setStateHistory([]);
         setGameState(state);
         // The decks describe THIS board, not the one before it. A capture that
@@ -9756,7 +9786,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         });
         return warnings.length > 0 ? { ok: true, warnings } : { ok: true };
       },
-      save: (name = 'captured', note = '') => toScenario(live(), { name, note })
+      save: (name = 'captured', note = '') => toScenario(live(), { name, note }),
+      capture: (name = 'captured', note = '') => {
+        if (anyComponentPrompt() || activeBlockingCreatureId || isJudgeModalOpen || tokenCreatorOpen || manualLook || dragRef.current || selectedMulliganCards.length) {
+          throw new Error('Finish or cancel the current choice before capturing the game.');
+        }
+        if (isAiThinking || isAiExecuting || isResolvingSpell || aiActionQueue.length) {
+          throw new Error('Wait for the current action to finish before capturing the game.');
+        }
+        if (!canRestorePendingRequests(live())) {
+          throw new Error('Finish the current card effect before capturing the game. This choice cannot be restored yet.');
+        }
+        return toScenario(live(), { mode: 'capture', name, note });
+      }
     };
     devApiRef.current = api;
   }
@@ -11347,7 +11389,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       </div>
 
       {/* Judge Modal Overlay */}
-      <JudgeModal 
+      <JudgeModal key={tableGenRef.current}
         isOpen={isJudgeModalOpen} 
         onClose={() => setIsJudgeModalOpen(false)} 
         gameState={gameState} 
@@ -11437,7 +11479,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       <CardPreview card={hoveredCard} />
 
       {gameState.pendingResolutionChoice && <ResolutionChoiceModal
-        key={[gameState.pendingResolutionChoice.payload.item?.instanceId||gameState.pendingResolutionChoice.resumeKey,gameState.pendingResolutionChoice.payload.stage,
+        key={[tableGenRef.current,gameState.pendingResolutionChoice.payload.item?.instanceId||gameState.pendingResolutionChoice.resumeKey,gameState.pendingResolutionChoice.payload.stage,
           gameState.pendingResolutionChoice.who,gameState.pendingResolutionChoice.payload.index,gameState.pendingResolutionChoice.payload.cloneCardId].join(':')}
         request={gameState.pendingResolutionChoice}
         onAnswer={answer=>setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})))} />}
@@ -11535,7 +11577,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {/* 0.7.3 S7 — the may-gate. The label IS the oracle wording, same as
           every reused ModalChoiceModal above. */}
       {gameState?.pendingManaAllocation?.controller==='player'&&<ManaAllocationModal
-        key={`${gameState.turnNumber}:${gameState.pendingManaAllocation.sourceCardName}:${gameState.pendingManaAllocation.amount}`}
+        key={`${tableGenRef.current}:${gameState.turnNumber}:${gameState.pendingManaAllocation.sourceCardName}:${gameState.pendingManaAllocation.amount}`}
         request={gameState.pendingManaAllocation} onConfirm={mana=>setGameState(prev=>allocateMana(prev,mana,{tokensData}))}
         onCancel={()=>setGameState(prev=>prev.pendingManaAllocation?.kind==='counterMana'?{...prev,pendingManaAllocation:null}:prev)} />}
       {gameState?.pendingResolutionCast?.controller === 'player' && !anyComponentPrompt() && (() => {
@@ -11580,7 +11622,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           a blocking decision — which is why it reuses the modal rather than
           gating the game behind a bespoke one. */}
       {gameState?.pendingAsEntersChoice?.kind === 'cardName' && (
-        <CardNameChoiceModal key={gameState.pendingAsEntersChoice.cardId}
+        <CardNameChoiceModal key={`${tableGenRef.current}:${gameState.pendingAsEntersChoice.cardId}`}
           sourceName={gameState.pendingAsEntersChoice.cardName}
           options={gameState.pendingAsEntersChoice.options} nonland={gameState.pendingAsEntersChoice.nonland}
           onChoose={handleAsEntersChoice} />
@@ -11891,7 +11933,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {import.meta.env.DEV && (
         <ScenarioPanel
           onLoad={(spec) => devApiRef.current.load(spec)}
-          onCapture={() => devApiRef.current.save('captured', '')}
+          onCapture={() => devApiRef.current.capture('captured', '')}
         />
       )}
 
@@ -11984,11 +12026,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
       {zoneTargetPrompt()?.spec.zone==='damageDivision' && <DamageDivisionModal
-        key={zoneTargetPrompt().stackItemId} sourceName={zoneTargetPrompt().card.name}
+        key={`${tableGenRef.current}:${zoneTargetPrompt().stackItemId}`} sourceName={zoneTargetPrompt().card.name}
         targets={zoneTargetPrompt().spec.targets.map(t=>({...t,name:t.isPlayerTarget?seatShortIn(gameState,t.controller):`${t.name} (${seatShortIn(gameState,t.controller)})`}))}
         amount={zoneTargetPrompt().spec.amount} onComplete={answers=>setGameState(prev=>chooseDamageDivision(prev,answers))} />}
       {zoneTargetPrompt() && zoneTargetPrompt().spec.zone!=='damageDivision' && <CostChoiceModal
-        key={`${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??zoneTargetPrompt().modalSession?.modal.queueIndex??''}`}
+        key={`${tableGenRef.current}:${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??zoneTargetPrompt().modalSession?.modal.queueIndex??''}`}
         need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}
         sourceName={`${zoneTargetPrompt().card.name} — ${zoneTargetPrompt().spec.hint}`}
         onConfirm={handleZoneTargetChosen}

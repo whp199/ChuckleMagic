@@ -13,16 +13,33 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,274 tests plus one expected failure
-across 417 files**, adding 572 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,400 tests plus one expected failure
+across 420 files**, adding 698 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 56 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 274. The current slice also passes 32 existing browser checks for Collective Effort,
-Klauth's Will, Defenders of Humanity, Steel Hellkite and Crucible of the Spirit Dragon. The final
-four-seat Practice pod passes in 61 seconds with zero stalls and zero validator
+All 73 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 291. The current slice also passes 42 existing browser checks for Dead Man's Chest,
+Phyrexian Revoker and Dusk Mangler. The final
+four-seat Practice pod passes in 69 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
+- Versioned exact game captures now preserve the full engine state: every library
+  card, object identity, stack item, death snapshot, mode, paid cost, attachment,
+  linked exile permission and supported pending continuation. Loading an exact
+  capture does not hydrate cards, remint IDs, deliver events or run state actions.
+  The older name-authored scenario format remains available. The capture boundary
+  rejects unsafe/non-JSON data and unknown versions, while omitting the one known
+  reconstructible removal-target callback that live card matching caches.
+  The dev Scenario panel uses exact captures and reports unfinished local choices.
+  Production autosave can now preserve verified engine-owned requests: single-card
+  Revoker naming, Dusk Mangler opponent sequences, trigger ordering, announced
+  zone targets and resolved mana allocation. Other unfinished request shapes keep
+  the earlier safe save until they finish. Loading clears local choices and undo
+  state, and generation checks prevent old timers, AI replies or delayed loads
+  from changing the restored board. Same-ID dialogs start without stale selections.
+  The slice adds 126 capture, continuation and resolution regressions. Seventeen
+  human browser scenarios verify exact restores, ordinary Resume match, stale
+  replies, concurrent loads, local selections, Judge reset and fresh Undo history.
 - Dead Man's Chest now restricts its host by current controller and creates a
   separate counterable death trigger. It records the creature's effective power
   before departure and exiles from that creature's owner's library, including
@@ -45,9 +62,7 @@ Historical release counts later in this document remain the 0.11.4 evidence.
   including explicit colorless costs, mixed Phyrexian choices, additional costs,
   foreign ownership, saved permissions and gaining control of an enchanted host.
   The exile permission labels and payment dialog were visually inspected.
-  Pending-stack scenario captures remain incomplete: the existing named format
-  loses trigger snapshots. Exact engine-state captures are the next shared slice;
-  completed attachment and exile-permission scenario reloads are verified here.
+  Exact captures now preserve the pending stack and its trigger snapshots.
 - Collective Effort now announces unique modes and their targets before paying
   one additional creature tap for each mode beyond the first. The cost accepts
   summoning-sick creatures, reserves them against mana activation, and rejects
@@ -889,8 +904,8 @@ The 18 remaining cards are:
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 
-The next shared slices are exact engine-state captures and an origin-preserving
-attachment chooser for noncast Aura entry. The detailed
+The next shared slice is an origin-preserving attachment chooser for noncast
+Aura entry, following the [current rules, 303.4f/g/i](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt). The detailed
 behavior gaps and Lorehold review list remain in
 [NEXT_SESSION.md](NEXT_SESSION.md).
 

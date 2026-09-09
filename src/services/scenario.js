@@ -1,8 +1,11 @@
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
 //
-// A scenario is a small JSON document describing a game state by CARD NAME.
+// A named scenario is a small JSON document describing a game state by CARD NAME.
 // `loadScenario` turns it into a real `gameState`, which the same code path
 // 0.4.1 uses for resume then hands straight to `Tabletop`.
+// Exact captures instead store the complete versioned engine state, including
+// pending decisions and stack snapshots. Their separate loader preserves IDs
+// and data without fetching names, rebuilding cards, or running game events.
 //
 // Why it exists: reaching the board state a bug lives in used to take 6–10
 // steps of clicking and synthetic-state injection, and the injected state was
@@ -92,6 +95,7 @@ import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueO
 import { withStartingLoyalty } from '../engine/planeswalkers';
 import { compileAbilities } from '../engine/abilities';
 import { triggerEventsOf } from '../engine/abilityTriggers';
+import {captureState,isStateCapture,loadStateCapture} from './stateCapture';
 import {
   DEFAULT_ORDER, DEFAULT_SEATS, isSeatId, seatsOf, seatOf, isEliminated, opponentsOf,
   zoneKey, allOf, findPermanent, labelFor
@@ -291,6 +295,7 @@ const seatEntryLife = (spec, side) =>
  * makes the test look broken.
  */
 export const loadScenario = async (spec) => {
+  if(isStateCapture(spec))return {...loadStateCapture(spec),exactCapture:true};
   if (!spec || typeof spec !== 'object') {
     throw new Error('Scenario must be an object.');
   }
@@ -641,8 +646,8 @@ export const loadScenario = async (spec) => {
 };
 
 /**
- * gameState → spec. The inverse, for "save the board I'm looking at as a
- * scenario" — deliberately lossy: it records names and the handful of
+ * gameState → spec. mode:'capture' stores exact engine data via stateCapture;
+ * the default named format is deliberately lossy: it records names and the handful of
  * modifiers the loader understands, not the whole card object. A scenario
  * that round-trips through Scryfall is the point.
  *
@@ -651,7 +656,8 @@ export const loadScenario = async (spec) => {
  * seats captures its seating (`seats`, `turnOrder`) and one section per seat,
  * and a stamped attacker writes `attacking: '<seat>'`.
  */
-export const toScenario = (state, { name = 'captured', note = '' } = {}) => {
+export const toScenario = (state, { name = 'captured', note = '', mode = 'named' } = {}) => {
+  if(mode==='capture')return captureState(state,{name,note});
   if (!state) return null;
   const describe = (card, zoneSeat) => {
     const mods = {};

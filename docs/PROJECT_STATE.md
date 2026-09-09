@@ -2,6 +2,24 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Versioned exact game captures now preserve the full engine state: every library
+card, object identity, stack item, death snapshot, mode, paid cost, attachment,
+linked exile permission and supported pending continuation. Loading an exact
+capture does not hydrate cards, remint IDs, deliver events or run state actions.
+The older name-authored scenario format remains available. The capture boundary
+rejects unsafe/non-JSON data and unknown versions, while omitting the one known
+reconstructible removal-target callback that live card matching caches.
+The dev Scenario panel uses exact captures and reports unfinished local choices.
+Production autosave can now preserve verified engine-owned requests: single-card
+Revoker naming, Dusk Mangler opponent sequences, trigger ordering, announced
+zone targets and resolved mana allocation. Other unfinished request shapes keep
+the earlier safe save until they finish. Loading clears local choices and undo
+state, and generation checks prevent old timers, AI replies or delayed loads
+from changing the restored board. Same-ID dialogs start without stale selections.
+The slice adds 126 capture, continuation and resolution regressions. Seventeen
+human browser scenarios verify exact restores, ordinary Resume match, stale
+replies, concurrent loads, local selections, Judge reset and fresh Undo history.
+
 Dead Man's Chest now restricts its host by current controller and creates a
 separate counterable death trigger. It records the creature's effective power
 before departure and exiles from that creature's owner's library, including
@@ -24,9 +42,7 @@ checks and 34 shared mana tests. Seventeen human browser scenarios pass,
 including explicit colorless costs, mixed Phyrexian choices, additional costs,
 foreign ownership, saved permissions and gaining control of an enchanted host.
 The exile permission labels and payment dialog were visually inspected.
-Pending-stack scenario captures remain incomplete: the existing named format
-loses trigger snapshots. Exact engine-state captures are the next shared slice;
-completed attachment and exile-permission scenario reloads are verified here.
+Exact captures now preserve the pending stack and its trigger snapshots.
 
 Collective Effort now announces unique modes and their targets before paying
 one additional creature tap for each mode beyond the first. The cost accepts
@@ -84,12 +100,11 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,274 tests plus one expected failure across 417 files**,
-adding 572 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **7,400 tests plus one expected failure across 420 files**,
+adding 698 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 274 scenarios; 32 existing checks also pass for Collective
-Effort, Klauth's Will, Defenders of Humanity, Steel Hellkite and Crucible of
-the Spirit Dragon. The final four-seat Practice pod passes in 61 seconds
+browser total is 291 scenarios; 42 existing checks also pass for Dead Man's Chest,
+Phyrexian Revoker and Dusk Mangler. The final four-seat Practice pod passes in 69 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
 The application version remains 0.11.4 and this work has not been published.
@@ -170,7 +185,7 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,274 passed + 1 expected failure, 417 files**, adding 572 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **7,400 passed + 1 expected failure, 420 files**, adding 698 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
@@ -178,8 +193,8 @@ provenance and goes.
 | `coverage-report --top 1000` | **775/1000 cards · 1377/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
 | Five official precon audit | **18 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 145/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **274 completed scenarios**, adding 56 since 0.11.4; seventeen new checks cover Chest, exile permissions and shared Phyrexian payment choices. |
-| Four-seat practice pod | **PASS in 61 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Human browser checks | **291 completed scenarios**, adding 73 since 0.11.4; seventeen new checks cover captures, pending-choice resume, load races and stale UI state. |
+| Four-seat practice pod | **PASS in 69 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

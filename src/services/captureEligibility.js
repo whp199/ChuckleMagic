@@ -1,0 +1,130 @@
+import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
+import { liveSeats, seatIsHuman } from '../engine/seats';
+import { announcedTriggerSpec } from '../engine/zoneTargets';
+
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const text = value => typeof value === 'string' && value.length > 0;
+const strings = value => Array.isArray(value) && value.every(text);
+const distinct = value => strings(value) && new Set(value).size === value.length;
+const card = value => record(value) && text(value.instanceId) && text(value.name);
+const count = value => Number.isSafeInteger(value) && value >= 0;
+
+// A parked continuation must be data. JSON.stringify alone silently drops
+// callbacks and invokes getters/toJSON, so inspect values without running them.
+const dataOnly = root => {
+  const ancestors = new Set();
+  let nodes = 0;
+  const visit = (value, depth = 0) => {
+    if (++nodes > 250000 || depth > 100) return false;
+    if (value == null || ['string', 'boolean', 'undefined'].includes(typeof value)) return true;
+    if (typeof value === 'number') return Number.isFinite(value);
+    if (typeof value !== 'object' || ancestors.has(value)) return false;
+    const array = Array.isArray(value), proto = Object.getPrototypeOf(value);
+    if (!array && proto !== Object.prototype && proto !== null || Object.getOwnPropertySymbols(value).length) return false;
+    ancestors.add(value);
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    if (array && Object.keys(descriptors).length !== value.length + 1) return false;
+    const ok = Object.entries(descriptors).every(([key, descriptor]) => {
+      if (array && key === 'length') return true;
+      if (['__proto__', 'prototype', 'constructor'].includes(key) || !Object.hasOwn(descriptor, 'value')) return false;
+      if (array && (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length)) return false;
+      if (array && descriptor.value === undefined) return false;
+      return visit(descriptor.value, depth + 1);
+    });
+    ancestors.delete(value);
+    return ok;
+  };
+  return visit(root);
+};
+
+const choiceCards = request => Array.isArray(request.cards) && request.cards.every(card) &&
+  distinct(request.cards.map(c => c.instanceId)) && count(request.min) && count(request.max) &&
+  request.min <= request.max && request.max <= request.cards.length;
+
+const knownRequest = (state, key, request) => {
+  const seats = liveSeats(state), atTable = seat => seats.includes(seat);
+  const human = seat => atTable(seat) && seatIsHuman(state, seat);
+  const stackItem = id => (state.stack || []).find(item => item.instanceId === id);
+  const mutationStep = step => record(step) && atTable(step.controller) && Array.isArray(step.mutations) &&
+    step.mutations.every(mutation => record(mutation) && text(mutation.type)) &&
+    (step.context === undefined || record(step.context));
+
+  if (key === 'pendingAsEntersChoice') {
+    const entry = request.deferredEntry;
+    return request.kind === 'cardName' && request.nonland === true && human(request.controller) &&
+      text(request.cardId) && text(request.cardName) && strings(request.options) && request.options.length > 0 &&
+      request.chosen === null && record(entry) && card(entry.card) && entry.controller === request.controller &&
+      record(entry.overrides) && (entry.context === undefined || record(entry.context)) &&
+      !request.deferredBatch && !request.deferredMutation &&
+      (request.rest === undefined || Array.isArray(request.rest) && request.rest.length === 0) &&
+      (request.continuations === undefined || Array.isArray(request.continuations) && request.continuations.every(mutationStep));
+  }
+
+  if (key === 'pendingResolutionChoice') {
+    const data = request.payload;
+    if (request.type !== 'resolutionChoice' || request.kind !== 'cards' || !choiceCards(request) ||
+        !human(request.who) || !atTable(request.controller) || !record(data) ||
+        !Array.isArray(request.remainingSeats) || !request.remainingSeats.every(atTable) ||
+        !Array.isArray(request.answers) || !request.answers.every(answer => record(answer) && atTable(answer.seat) && strings(answer.answer))) return false;
+    if (request.resumeKey === 'opponentSequence') {
+      const item = data.item, shape = data.shape;
+      return record(item) && card(item.card) && stackItem(item.instanceId)?.controller === request.controller &&
+        item.controller === request.controller && ['sacrifice', 'discard'].includes(data.stage) &&
+        record(shape) && ['creature', 'permanent'].includes(shape.sacrificeType) && count(shape.discard) && count(shape.lifeLoss) &&
+        Array.isArray(data.previousStack) && Array.isArray(data.snapshots) && data.snapshots.every(snapshot =>
+          record(snapshot) && atTable(snapshot.controller) && text(snapshot.cardId) &&
+          (snapshot.enteredAt === null || Number.isFinite(snapshot.enteredAt)));
+    }
+    if (request.resumeKey === 'triggerOrder') {
+      const group = value => record(value) && human(value.controller) && distinct(value.targetCardIds) &&
+        value.targetCardIds.every(id => stackItem(id)?.controller === value.controller);
+      return data.stage === 'triggerOrder' && data.controller === request.controller && request.who === request.controller &&
+        group(data) && distinct(data.ordered) && data.ordered.every(id => data.targetCardIds.includes(id)) &&
+        request.cards.every(c => data.targetCardIds.includes(c.instanceId) && !data.ordered.includes(c.instanceId)) &&
+        (data.remainingGroups === undefined || Array.isArray(data.remainingGroups) && data.remainingGroups.every(group));
+    }
+    return false;
+  }
+
+  if (key === 'pendingZoneTarget') {
+    const item = stackItem(request.stackItemId);
+    // This Tabletop surface addresses the player's chair and reconstructs
+    // its candidates from the linked trigger; no React-local spec is needed.
+    return request.controller === 'player' && human(request.controller) && text(request.sourceCardName) &&
+      item?.controller === request.controller && item.awaitingZoneTarget === true &&
+      !!announcedTriggerSpec(item);
+  }
+
+  if (key === 'pendingManaAllocation') {
+    // Klauth's resolved amount/restriction is fully parked in gameState.
+    // Counter-removal activations have a separate unpaid-cost continuation.
+    return !request.kind && request.controller === 'player' && human(request.controller) && count(request.amount) &&
+      text(request.sourceCardName) && (request.restriction === undefined || record(request.restriction)) &&
+      (request.retainThroughTurn === undefined || count(request.retainThroughTurn)) &&
+      (request.allowedColors === undefined || distinct(request.allowedColors) && request.allowedColors.length > 0 &&
+        request.allowedColors.every(color => ['W', 'U', 'B', 'R', 'G'].includes(color)));
+  }
+  return false;
+};
+
+/** UI restore eligibility, independent of the broader exact snapshot format.
+ * Callers must retain their component-choice, busy-work and AI-queue gates.
+ * New request registry entries remain blocked until their restore path is verified.
+ */
+export const canRestorePendingRequests = state => {
+  try {
+    if (!record(state) || state.isSearchingLibrary || state.isBrainstorming) return false;
+    // openRequestsOf deliberately ignores malformed/empty slots. A malformed
+    // occupied value must not slip past this stricter persistence gate.
+    for (const spec of PENDING_REQUEST_SLOTS) {
+      const value = state[spec.key];
+      if (value == null) continue;
+      if (spec.list ? !Array.isArray(value) : !record(value)) return false;
+    }
+    return openRequestsOf(state).every(({ key, request }) => dataOnly(request) && knownRequest(state, key, request));
+  } catch {
+    // Unknown imported ability/request shapes must disable capture, not
+    // crash rendering while their target specification is reconstructed.
+    return false;
+  }
+};

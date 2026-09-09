@@ -11,6 +11,24 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Versioned exact game captures now preserve the full engine state: every library
+card, object identity, stack item, death snapshot, mode, paid cost, attachment,
+linked exile permission and supported pending continuation. Loading an exact
+capture does not hydrate cards, remint IDs, deliver events or run state actions.
+The older name-authored scenario format remains available. The capture boundary
+rejects unsafe/non-JSON data and unknown versions, while omitting the one known
+reconstructible removal-target callback that live card matching caches.
+The dev Scenario panel uses exact captures and reports unfinished local choices.
+Production autosave can now preserve verified engine-owned requests: single-card
+Revoker naming, Dusk Mangler opponent sequences, trigger ordering, announced
+zone targets and resolved mana allocation. Other unfinished request shapes keep
+the earlier safe save until they finish. Loading clears local choices and undo
+state, and generation checks prevent old timers, AI replies or delayed loads
+from changing the restored board. Same-ID dialogs start without stale selections.
+The slice adds 126 capture, continuation and resolution regressions. Seventeen
+human browser scenarios verify exact restores, ordinary Resume match, stale
+replies, concurrent loads, local selections, Judge reset and fresh Undo history.
+
 Dead Man's Chest now restricts its host by current controller and creates a
 separate counterable death trigger. It records the creature's effective power
 before departure and exiles from that creature's owner's library, including
@@ -33,9 +51,7 @@ checks and 34 shared mana tests. Seventeen human browser scenarios pass,
 including explicit colorless costs, mixed Phyrexian choices, additional costs,
 foreign ownership, saved permissions and gaining control of an enchanted host.
 The exile permission labels and payment dialog were visually inspected.
-Pending-stack scenario captures remain incomplete: the existing named format
-loses trigger snapshots. Exact engine-state captures are the next shared slice;
-completed attachment and exile-permission scenario reloads are verified here.
+Exact captures now preserve the pending stack and its trigger snapshots.
 
 Collective Effort now announces unique modes and their targets before paying
 one additional creature tap for each mode beyond the first. The cost accepts
@@ -106,11 +122,11 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,274 tests plus one expected
-failure across 417 files, adding 572 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,400 tests plus one expected
+failure across 420 files, adding 698 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 274. The final four-seat Practice pod passes in 61 seconds
+cumulative total to 291. The final four-seat Practice pod passes in 69 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
 The first game exposed two blocked casts caused by treating a just-played land
@@ -312,14 +328,15 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    branch with cherry-picked commits; preserve its ancestry and compare trees
    before pushing explicit refs. Do not merge unrelated historical ancestry.
 2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. The next shared
-   slice is versioned exact engine-state captures, preserving the stack, pending
-   requests and identity links without changing legacy named scenarios. Noncast
-   Aura entry then needs an origin-preserving attachment chooser. Chest and
+   slice is an origin-preserving attachment chooser for noncast Aura entry.
+   Exact captures now preserve the stack, verified pending requests and identity
+   links without changing legacy named scenarios. Chest and
    Collective Effort are verified; add behavior tests and real human-control
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-precon-dead-mans-chest.mjs`,
+   Durable behavior drivers include `scripts/drive-state-capture.mjs`,
+   `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and
    `scripts/drive-land-fan.mjs`.

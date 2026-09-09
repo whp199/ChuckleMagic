@@ -5,8 +5,8 @@
 //
 //   pendingDecisionOf  — the priority loop's, the automation's and the pass's
 //                        gate: while it is true nothing advances
-//   isSafeToSave       — the autosave gate: only `gameState` is serialised,
-//                        so a half-answered prompt would be dropped on resume
+//   isSafeToSave       — the autosave gate: local prompts block saving;
+//                        verified engine continuations can resume from state
 //   closePromptsFor    — 4A's closer, run when a seat LEAVES the game
 //                        (CR 800.4a). For the human's seat this is not
 //                        cosmetic: the pod plays on, and one prompt left open
@@ -17,8 +17,8 @@
 // that there are exactly TWO lists and no third place:
 //
 //   PENDING_REQUEST_SLOTS  (engine/requests.js) — the state-carried requests,
-//                          reached through its two readers, `hasPendingSlot`
-//                          (services/tableSeats.js) and `dropRequestsFor`
+//                          reached through `hasPendingSlot`, `dropRequestsFor`,
+//                          and `canRestorePendingRequests`
 //   COMPONENT_PROMPTS      (Tabletop.jsx, module level) — this component's
 //                          own prompts, reached through `anyComponentPrompt`
 //                          or iterated directly
@@ -55,6 +55,7 @@ const codeOnly = (src) => src.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test
 const CODE = codeOnly(SRC);
 const TABLE_SEATS = read('../../services/tableSeats.js');
 const REQUESTS = read('../../engine/requests.js');
+const CAPTURE_ELIGIBILITY = codeOnly(read('../../services/captureEligibility.js'));
 
 /** The source of one `const NAME = …;`-shaped declaration, brace-balanced. */
 const declarationOf = (src, name) => {
@@ -113,12 +114,15 @@ describe('4A — the one list of request slots and the one list of component pro
     }
   });
 
-  it('the two readers really do read their lists', () => {
-    // `hasPendingSlot` and `dropRequestsFor` are the ONLY things that walk
-    // `PENDING_REQUEST_SLOTS`; `anyComponentPrompt` is the only thing that
-    // walks `COMPONENT_PROMPTS` other than the closer itself.
+  it('the named readers really do read their lists', () => {
     expect(TABLE_SEATS).toMatch(/export const hasPendingSlot[\s\S]{0,120}PENDING_REQUEST_SLOTS/);
     expect(REQUESTS).toMatch(/export const dropRequestsFor[\s\S]{0,400}PENDING_REQUEST_SLOTS/);
+    // Saving may retain a verified continuation, but it must still inspect
+    // every registered slot. Its request enumeration uses the same registry.
+    const eligibility = declarationOf(CAPTURE_ELIGIBILITY, 'canRestorePendingRequests');
+    expect(eligibility).toContain('for (const spec of PENDING_REQUEST_SLOTS)');
+    expect(eligibility).toContain('openRequestsOf(state).every(');
+    expect(declarationOf(codeOnly(REQUESTS), 'openRequestsOf')).toContain('PENDING_REQUEST_SLOTS');
     expect(declarationOf(CODE, 'anyComponentPrompt')).toContain('COMPONENT_PROMPTS');
     // Round 3 of the fix pass — the list's SECOND named reader, so the
     // closer and the scenario loader clear the same twenty-four names.
@@ -127,7 +131,7 @@ describe('4A — the one list of request slots and the one list of component pro
   });
 
   it('each of the three predicates reaches BOTH lists, through a named reader of each', () => {
-    const stateReader = /hasPendingSlot\(|dropRequestsFor\(/;
+    const stateReader = /hasPendingSlot\(|dropRequestsFor\(|canRestorePendingRequests\(/;
     // CHANGED in round 3 of the fix pass: `closeComponentPrompts` is the
     // list's second named reader, extracted so the scenario `load` verb can
     // stop keeping a fifth hand-written copy of the prompt names. The rule
