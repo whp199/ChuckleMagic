@@ -2,6 +2,32 @@
 
 **As of 2026-09-09 · working tree after 0.11.4; not released**
 
+Dead Man's Chest now restricts its host by current controller and creates a
+separate counterable death trigger. It records the creature's effective power
+before departure and exiles from that creature's owner's library, including
+borrowed creatures, tokens, simultaneous deaths, legend choices and vanishing.
+The paid, nonland casting permission survives the Aura leaving play and later
+turns. Any mana can pay colored or explicit colorless requirements; ordinary
+spell timing and additional costs remain in force, and casting consumes the
+permission. Human and Practice paths use the same legality and payment rules.
+The implementation follows the [official card rulings](https://scryfall.com/card/afc/97/dead-mans-chest).
+Shared Aura checks now revalidate current control at casting, resolution,
+attachment cleanup and copy retargeting. Illegal supplied token hosts prevent
+entry. Choosing a host for a noncast Aura entry remains a shared engine gap.
+The permission payment fix preserves each Phyrexian symbol's mana-or-life
+alternative instead of charging both. Human spell and ability payments offer
+per-symbol choices, show the exact life payment and support Escape cancellation.
+Automatic payments avoid lethal life payments; deliberate legal choices may
+spend the last life. Colored squad and multikicker costs also honor permissions.
+This slice adds 56 death/permission tests, 54 Aura legality tests, 26 Practice
+checks and 34 shared mana tests. Seventeen human browser scenarios pass,
+including explicit colorless costs, mixed Phyrexian choices, additional costs,
+foreign ownership, saved permissions and gaining control of an enchanted host.
+The exile permission labels and payment dialog were visually inspected.
+Pending-stack scenario captures remain incomplete: the existing named format
+loses trigger snapshots. Exact engine-state captures are the next shared slice;
+completed attachment and exile-permission scenario reloads are verified here.
+
 Collective Effort now announces unique modes and their targets before paying
 one additional creature tap for each mode beyond the first. The cost accepts
 summoning-sick creatures, reserves them against mana activation, and rejects
@@ -58,11 +84,12 @@ now uses the shared additional-cost target specification. All 14 new human
 browser scenarios pass, including keyboard and mana cancellation, and a
 two-creature sacrifice cost followed by human trigger ordering.
 
-The full suite passes **7,104 tests plus one expected failure across 413 files**,
-adding 402 tests since 0.11.4. Lint has no errors and two standing warnings;
+The full suite passes **7,274 tests plus one expected failure across 417 files**,
+adding 572 tests since 0.11.4. Lint has no errors and two standing warnings;
 the production build and all three real coverage JSON gates pass. The final
-browser total is 257 scenarios; fourteen Dusk Mangler and five Klauth's Will
-browser regressions pass on the current tree. The final four-seat Practice pod passes in 103 seconds
+browser total is 274 scenarios; 32 existing checks also pass for Collective
+Effort, Klauth's Will, Defenders of Humanity, Steel Hellkite and Crucible of
+the Spirit Dragon. The final four-seat Practice pod passes in 61 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
 The application version remains 0.11.4 and this work has not been published.
@@ -79,9 +106,9 @@ Rate-limited batches use local fallback without issuing per-card requests.
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, caching, retry/cooldown behavior, local fallback, and stalled responses.
 
-The current audit has 19 cards with classified precon gaps. Public coverage is
-521/553 cards and 947/1004 rows for the seven presets, and 775/1000 cards and
-1377/1779 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort,
+The current audit has 18 cards with classified precon gaps. Public coverage is
+522/553 cards and 948/1004 rows for the seven presets, and 775/1000 cards and
+1377/1779 rows for the top 1000. The baseline differences concern Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest,
 and exclusion of the Dusk/Bitter Triumph additional costs from effect rows;
 there are no per-card or per-ability regressions. The complete corpus measures
 **276/310 cards and 481/576 ability rows** in both the 0.11.4 baseline and current
@@ -143,16 +170,16 @@ provenance and goes.
 
 | Gate | Result |
 |---|---|
-| `npm test` | **7,104 passed + 1 expected failure, 413 files**, adding 402 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
+| `npm test` | **7,274 passed + 1 expected failure, 417 files**, adding 572 tests since 0.11.4. Fifteen cache-dependent tests may skip without the ignored Scryfall cache. |
 | `npm run lint` | **0 errors, 2 standing hooks warnings.** |
 | `npm run build` | **Clean production build**; the existing bundle-size advisory remains. |
 | `coverage-report` (merged playtest decks A–D) | **276/310 cards · 481/576 ability rows**, measured with `--merge`; the complete offline baseline/current comparison has no per-card or per-ability differences. All required records are cached. |
-| `coverage-report --presets` (seven included decks) | **521/553 cards · 947/1004 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
+| `coverage-report --presets` (seven included decks) | **522/553 cards · 948/1004 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. |
 | `coverage-report --top 1000` | **775/1000 cards · 1377/1779 ability rows** in the working tree; no per-card or per-ability regressions against 0.11.4. Dusk/Bitter Triumph cost rows are excluded from effect totals. |
 | Coverage snapshot verification | **PASS for all three real JSON reports**: merged corpus, presets, and top 1000. |
-| Five official precon audit | **19 cards with classified gaps** among 353 unique cards. Planar Portal 132/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 145/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
-| Human browser checks | **257 completed scenarios**, adding 39 since 0.11.4 for Collective Effort, Revoker, Dusk Mangler, Bitter Triumph, shared costs and keyboard/cancel controls; fourteen Dusk Mangler and five Klauth's Will regressions pass on the current tree. |
-| Four-seat practice pod | **PASS in 103 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
+| Five official precon audit | **18 cards with classified gaps** among 353 unique cards. Planar Portal 133/141 rows, Draconic Rage 152/156, Lorehold Legacies 150/150, Mind Flayarrrs 145/154, Forces of the Imperium 149/158. Classification does not certify full printed behavior. |
+| Human browser checks | **274 completed scenarios**, adding 56 since 0.11.4; seventeen new checks cover Chest, exile permissions and shared Phyrexian payment choices. |
+| Four-seat practice pod | **PASS in 61 seconds**, zero stalls and validator refusal lines with `--max-rejections 0`; all driver and chat-audit criteria held. |
 | Published releases | The tag history has gaps where a milestone shipped inside the next release rather than its own (W8 is the example — it landed in 0.7.9, so there is no 0.7.8). A version number missing from the tags is not necessarily a version that was skipped. |
 
 > **THIS TABLE WENT TWO RELEASES STALE and nobody noticed until 0.7.12 measured

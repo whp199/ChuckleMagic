@@ -352,6 +352,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // listener is attached to. An unattached listener has no host and matches
   // nothing.
   if (scope === 'host') {
+    if (eventType === 'dies' && /\bcreature\b/i.test(ability.trigger || '') && (subject?.phasedOut ||
+      !/\bcreature\b/i.test(subject?.lastKnownTypeLine ?? effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state))))) return false;
     return !!subject && !!card.attachedTo && subject.instanceId === card.attachedTo;
   }
   // 0.7.19 — its PLAYER sibling. The event's actor is the enchanted player or
@@ -535,6 +537,7 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       e.kind === 'gyExileGate' || e.kind === 'whenYouDo' || e.kind === 'gyToTop' ||
       e.kind === 'gyToHandLesser' ||
       e.kind === 'exileTopTargetX' || e.kind === 'exileTopDamageX' ||
+      e.kind === 'exileTopSubjectPower' || e.kind === 'castExiledUnboundedAnyType' ||
       e.kind === 'castExiledFreeX' ||
       // 0.8.4 S16 — copying a spell (Reflections of Littjara's "copy that
       // spell"): the spell is read off the cast event's stack id and "you may

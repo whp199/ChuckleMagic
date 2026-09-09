@@ -24,13 +24,15 @@ export const copyTargetSlots = original => {
  const seq=ability&&sequencedTargetSpecs(ability);
  if(seq)return ids.map((id,index)=>({spec:seq[index],id,distinct:ability.effects[0].kind==='playerSequence'}));
  let spec=ability?specFor(ability):compiledSpellEffects(card).map(specFor).find(Boolean)||compiledSpellTargetSpec(card);
- if(!spec&&isAura(card))spec=enchantScope(card)==='player'?{zone:'players'}:{zone:'battlefield',legal:c=>canEnchant(card,c)};
+ if(!spec&&isAura(card))spec=enchantScope(card)==='player'?{zone:'players'}:{zone:'battlefield',enchantAura:card,legal:c=>canEnchant(card,c)};
  if(!spec){const registry=getEffectTargetSpec(card);if(registry)spec={...registry,zone:'battlefield',ownSideOnly:registry.side==='own'};}
  return ids.map(id=>({spec,id,distinct:ids.length>1}));
 };
 export const copyTargetCandidates = (state,original,controller,slot) => {
  if(!slot?.spec)return [];
  const spec={zone:'battlefield',...slot.spec,sourceCard:original.card.originalCard||original.card};
+ if(spec.enchantAura)spec.legal=(card,statics)=>canEnchant(spec.enchantAura,card,statics,
+  {state,auraController:controller,hostController:findPermanent(state,card.instanceId)?.seat});
  return zoneTargetCandidates(state,spec,controller).filter(c=>!spec.ownSideOnly||
   (spec.zone==='battlefield'?findPermanent(state,c.instanceId)?.seat===controller:true));
 };

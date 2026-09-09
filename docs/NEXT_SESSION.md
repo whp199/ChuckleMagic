@@ -11,6 +11,32 @@ needed. Reuse cached records, batch requests where practical, and coordinate
 request pacing across tasks. Respect `Retry-After` and back off on rate-limit
 responses; do not run competing unpaced fetch loops.
 
+Dead Man's Chest now restricts its host by current controller and creates a
+separate counterable death trigger. It records the creature's effective power
+before departure and exiles from that creature's owner's library, including
+borrowed creatures, tokens, simultaneous deaths, legend choices and vanishing.
+The paid, nonland casting permission survives the Aura leaving play and later
+turns. Any mana can pay colored or explicit colorless requirements; ordinary
+spell timing and additional costs remain in force, and casting consumes the
+permission. Human and Practice paths use the same legality and payment rules.
+The implementation follows the [official card rulings](https://scryfall.com/card/afc/97/dead-mans-chest).
+Shared Aura checks now revalidate current control at casting, resolution,
+attachment cleanup and copy retargeting. Illegal supplied token hosts prevent
+entry. Choosing a host for a noncast Aura entry remains a shared engine gap.
+The permission payment fix preserves each Phyrexian symbol's mana-or-life
+alternative instead of charging both. Human spell and ability payments offer
+per-symbol choices, show the exact life payment and support Escape cancellation.
+Automatic payments avoid lethal life payments; deliberate legal choices may
+spend the last life. Colored squad and multikicker costs also honor permissions.
+This slice adds 56 death/permission tests, 54 Aura legality tests, 26 Practice
+checks and 34 shared mana tests. Seventeen human browser scenarios pass,
+including explicit colorless costs, mixed Phyrexian choices, additional costs,
+foreign ownership, saved permissions and gaining control of an enchanted host.
+The exile permission labels and payment dialog were visually inspected.
+Pending-stack scenario captures remain incomplete: the existing named format
+loses trigger snapshots. Exact engine-state captures are the next shared slice;
+completed attachment and exile-permission scenario reloads are verified here.
+
 Collective Effort now announces unique modes and their targets before paying
 one additional creature tap for each mode beyond the first. The cost accepts
 summoning-sick creatures, reserves them against mana activation, and rejects
@@ -80,11 +106,11 @@ countering, the opponent's separate sacrifice/discard choices, and simultaneous
 two-creature sacrifice costs with human trigger ordering. The four
 existing Redemptor Dreadnought browser scenarios also pass again.
 
-**Current validation:** the full suite passes 7,104 tests plus one expected
-failure across 413 files, adding 402 tests since 0.11.4. Lint has no errors and
+**Current validation:** the full suite passes 7,274 tests plus one expected
+failure across 417 files, adding 572 tests since 0.11.4. Lint has no errors and
 the two standing warnings; the production build passes. All three coverage JSON
 snapshots pass the real-report gate. The new browser scenarios bring the
-cumulative total to 257. The final four-seat Practice pod passes in 103 seconds
+cumulative total to 274. The final four-seat Practice pod passes in 61 seconds
 with zero stalls and zero validator refusal lines; all driver and chat-audit
 criteria pass with `--max-rejections 0`.
 The first game exposed two blocked casts caused by treating a just-played land
@@ -106,13 +132,14 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **19 cards with classified gaps**; Dusk
-Mangler, Phyrexian Revoker and Collective Effort are no longer on that list. Mind Flayarrrs has 145/154 effect rows, with
+The current five-precon audit reports **18 cards with classified gaps**; Dusk
+Mangler, Phyrexian Revoker, Collective Effort and Dead Man's Chest are no longer on that list. Mind Flayarrrs has 145/154 effect rows, with
 its additional cost correctly excluded from the effect-row denominator. The
-seven presets measure **521/553 cards and 947/1004 ability rows**; the public top
+seven presets measure **522/553 cards and 948/1004 ability rows**; the public top
 1000 measures **775/1000 cards and 1377/1779 ability rows**. Baseline comparisons
-show no per-card or per-ability regressions; the differences are Dusk, Revoker and Collective Effort support
-and the additional-cost row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort.
+show no per-card or per-ability regressions. Changes are the Dusk Mangler,
+Revoker, Collective Effort and Dead Man's Chest support, plus additional-cost
+row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort.
 The complete 310-card corpus comparison remains **276/310 cards and 481/576
 ability rows** in both the 0.11.4 baseline and current tree, with no per-card or
 per-ability differences. The two missing records were fetched and cached before
@@ -284,14 +311,16 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    the working source tree with the public `v0.11.4` tag. Publication uses a separate
    branch with cherry-picked commits; preserve its ancestry and compare trees
    before pushing explicit refs. Do not merge unrelated historical ancestry.
-2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. A useful
-   next complete slice is Dead Man's Chest: controller-aware Aura legality,
-   last-known enchanted-creature power, and durable exile/casting permissions.
-   Collective Effort's modes/costs and fourteen human scenarios are verified. Add behavior tests and real
-   human-control browser scenarios for every claimed card.
+2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. The next shared
+   slice is versioned exact engine-state captures, preserving the stack, pending
+   requests and identity links without changing legacy named scenarios. Noncast
+   Aura entry then needs an origin-preserving attachment chooser. Chest and
+   Collective Effort are verified; add behavior tests and real human-control
+   browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
+   Durable behavior drivers include `scripts/drive-precon-dead-mans-chest.mjs`,
+   `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and
    `scripts/drive-land-fan.mjs`.
 4. Run focused tests during implementation, then the full suite, lint, build,
@@ -304,9 +333,9 @@ Remaining classified cards, grouped by deck:
 
 | Deck | Cards and needed behavior |
 |---|---|
-| Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Dead Man's Chest: death-trigger exile permission; Share the Spoils: shared exile pool and play permissions |
+| Planar Portal | Lorcan, Warlock Collector: paid reanimation, Warlock type and exile replacement; Phthisis: power/toughness life loss and suspend; Bag of Devouring: sacrifice observation, linked exile and dice returns; Share the Spoils: shared exile pool and play permissions |
 | Draconic Rage | Berserker's Frenzy: casting window, ignored-low-roll semantics, mandatory blocks and changing the blocker chooser |
-| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Spellskite: Phyrexian payment and target changes; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
+| Mind Flayarrrs | Nihilith: suspend and opponent graveyard events; Zellix: Background deck configuration; Aboleth Spawn: opposing entry-trigger copies; Grell Philosopher: borrowed artifact abilities; Spellskite: target changes and full activation verification; Psionic Ritual: Horror-tap replicate and graveyard spell copies; Haunted One: commander tap triggers, shared types and undying |
 | Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Hour of Reckoning: nontoken wipe and verification of convoke payment; Launch the Fleet: strive and granted attacking-token triggers |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 

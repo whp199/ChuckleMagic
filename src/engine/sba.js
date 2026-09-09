@@ -257,7 +257,7 @@ const binLegendDuplicates = (state, side, group, keep, reason, ctx = {}) => {
     }
     // The one departure funnel — `dies` (tokens touch the yard first) and
     // `leavesBattlefield` name the CONTROLLER, as for a toughness death.
-    updated = emitPermanentLeft(updated, card, side, ctx).state;
+    updated = emitPermanentLeft(updated, card, side, { ...ctx, beforeBattlefieldState: state }).state;
   });
   return updated;
 };

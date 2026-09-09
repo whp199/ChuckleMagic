@@ -10,7 +10,7 @@ const payX=async (x,source=null)=>{
  await cdp.until(`return !!document.querySelector('input[type="number"]');`,5000,'X input');
  await cdp.evaluate(`const input=document.querySelector('input[type="number"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(String(x))});input.dispatchEvent(new Event('input',{bubbles:true}));`);
  if(source)await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith(${JSON.stringify(source)}));if(!b)throw new Error('Mana source missing');b.click();`);
- await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Pay & Cast'));if(!b||b.disabled)throw new Error('Payment unavailable');b.click();`);
+ await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>/Pay & (Cast|Activate)/.test(b.innerText));if(!b||b.disabled)throw new Error('Payment unavailable');b.click();`);
 };
 const resolveAll=()=>cdp.until(`const s=window.__chuckle.state;if(!s.stack.length)return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,20000,'resolve stack');
 const tokenCount=()=>cdp.evaluate(`return window.__chuckle.state.playerBattlefield.filter(c=>c.isToken).length;`);

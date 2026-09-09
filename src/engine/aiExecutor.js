@@ -268,11 +268,18 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const host = findPermanent(updated, action.targetCardId);
           const aura = bestowCard(card), statics = computeStatics(updated);
           if (!bestowCostOf(card) || (fromZone.endsWith('Exile') && card.castPermission?.free) ||
-              !host || !canEnchant(aura, host.card, statics) || !canTarget(aura, 'ai', host.card, host.seat, statics)) {
+              !host || host.card.phasedOut || !canEnchant(aura, host.card, statics,{state:updated,auraController:'ai',hostController:host.seat}) || !canTarget(aura, 'ai', host.card, host.seat, statics)) {
             logs.push(`[Validator] Blocked bestow for "${card.name}": its cost or target is unavailable.`);
             break;
           }
           card = aura;
+        }
+        if(isAura(card)&&enchantScope(card)!=='player'){
+          const host=findPermanent(updated,action.targetCardId),statics=computeStatics(updated);
+          if(!host||host.card.phasedOut||!canEnchant(card,host.card,statics,{state:updated,auraController:'ai',hostController:host.seat})||
+            !canTarget(card,'ai',host.card,host.seat,statics)){
+            logs.push(`[Validator] Blocked AI casting "${card.name}": choose a legal creature or permanent to enchant.`);break;
+          }
         }
         if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(updated).includes(action.targetCardId)) {
           toasts.push({ type: 'warning', message: `${card.name} requires a legal player target.` });
@@ -373,13 +380,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const squad = getSquadCost(card);
           if (squad && cost.x === 0) {
             while (squadCount < 12) {
-              const probe = solveManaPayment(addCosts(cost, repeatCost(squad, squadCount + 1)),
+              const probe = solveManaPayment(castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(squad, squadCount + 1))),
                 updated.aiManaPool, updated.aiBattlefield, 0, solveCtx);
               if (!probe.ok) break;
               squadCount += 1;
             }
             if (squadCount > 0) {
-              cost = addCosts(cost, repeatCost(squad, squadCount));
+              cost = castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(squad, squadCount)));
               logs.push(`[Squad] AI pays ${formatManaCost(squad)} ${squadCount} extra time(s) for "${card.name}".`);
             }
           }
@@ -393,13 +400,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const multikicker = getMultikickerCost(card);
           if (multikicker && cost.x === 0) {
             while (timesKicked < 12) {
-              const probe = solveManaPayment(addCosts(cost, repeatCost(multikicker, timesKicked + 1)),
+              const probe = solveManaPayment(castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(multikicker, timesKicked + 1))),
                 updated.aiManaPool, updated.aiBattlefield, 0, solveCtx);
               if (!probe.ok) break;
               timesKicked += 1;
             }
             if (timesKicked > 0) {
-              cost = addCosts(cost, repeatCost(multikicker, timesKicked));
+              cost = castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(multikicker, timesKicked)));
               logs.push(`[Multikicker] AI pays ${formatManaCost(multikicker)} ${timesKicked} extra time(s) for "${card.name}".`);
             }
           }

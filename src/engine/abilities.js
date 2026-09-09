@@ -1416,6 +1416,14 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you may )?play (?:that card|those cards) for as long as (?:it remains|they remain) exiled\.?$/i,
     build: () => ({ kind: 'playExiledUnbounded', verb: 'play' })
   },
+  {
+    re: /^exile cards equal to its power from the top of its owner's library\.?$/i,
+    build: () => ({ kind: 'exileTopSubjectPower' })
+  },
+  {
+    re: /^(?:you may )?cast spells from among those cards for as long as they remain exiled, and mana of any type can be spent to cast them\.?$/i,
+    build: () => ({ kind: 'castExiledUnboundedAnyType' })
+  },
   // Brainstealer's third sentence — a payment rider on the permission above,
   // honoured at the two cast-payment sites via `castCostUnderPermission`.
   {
@@ -3765,18 +3773,26 @@ export const playableExiledLands = (state,controller) => seatsOf(state).flatMap(
 
 export const castCostUnderPermission = (card, state, controller, cost) => {
   if (!cost) return cost;
-  if (!card?.castPermission?.anyColor) return cost;
+  if (!card?.castPermission?.anyColor && !card?.castPermission?.anyType) return cost;
   if (!castableFromExile(card, state, controller)) return cost;
   const pips = cost.pips || {};
   const payableColors = MANA_COLORS.filter(c => c !== 'C' || card.castPermission.anyType);
   const colored = payableColors.reduce((n, c) => n + (pips[c] || 0), 0);
-  const hybrid = (cost.hybrid || []).length + (cost.phyrexian || []).length;
-  if (colored === 0 && hybrid === 0) return cost;
+  const hybrid = (cost.hybrid || []).filter(group => group.some(color => payableColors.includes(color)));
+  // Spending mana as though it were another color changes only the MANA
+  // half of a Phyrexian symbol. Keep the alternative two-life payment, and
+  // never also charge a generic mana for that same symbol.
+  const phyrexian = (cost.phyrexian || []).map(pip => {
+    const color = typeof pip === 'string' ? pip : pip.color;
+    return payableColors.includes(color) ? { color, anyMana: true } : pip;
+  });
+  if (colored === 0 && hybrid.length === 0 && !phyrexian.some(pip => pip.anyMana)) return cost;
   return {
     ...cost,
-    generic: (cost.generic || 0) + colored + hybrid,
+    generic: (cost.generic || 0) + colored + hybrid.length,
     pips: { ...pips, ...Object.fromEntries(payableColors.map(c => [c, 0])) },
-    hybrid: []
+    hybrid: (cost.hybrid || []).filter(group => !hybrid.includes(group)),
+    phyrexian
   };
 };
 
@@ -6373,6 +6389,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // leaks past every acceptor keyed on 'unparsed' unless this list knows it.
   'ifYouDo',
   'exileTopTargetX', 'exileTopDamageX', 'castExiledFreeX',
+  'exileTopSubjectPower', 'castExiledUnboundedAnyType',
   'exileTopSelf', 'playExiledWindow',
   'lookTopN', 'takeLooked', 'bottomRest',
   'rollDice', 'tapXOfYours',
@@ -7342,6 +7359,16 @@ export const soleEachImpulse = (ability) => {
   return { amount: Math.max(1, parseInt(effects[0].amount, 10) || 1) };
 };
 
+// Dead Man's Chest reads the departed host's power and owner. The whole
+// permission belongs to the same trigger; neither sentence can run alone.
+export const soleHostDeathImpulse = ability => {
+  const effects = ability?.effects || [];
+  if (ability?.kind !== 'triggered' || !/^when(?:ever)? enchanted creature dies$/i.test(ability.trigger || '') ||
+      effects.length !== 2 || effects[0].kind !== 'exileTopSubjectPower' || effects[0].optional ||
+      effects[1].kind !== 'castExiledUnboundedAnyType') return null;
+  return { free: false, includeLands: false, anyColor: true, anyType: true };
+};
+
 export const handResolutionCastShape = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
   const last = effects.at(-1);
@@ -7807,7 +7834,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => !!soleHostDeathImpulse(ability) || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['opponentSequence','dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||

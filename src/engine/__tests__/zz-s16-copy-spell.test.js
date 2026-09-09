@@ -488,14 +488,12 @@ describe('S16 — a copied Aura becomes a token attached to its host', () => {
       rulesText: PACIFISM, amount: 1, custom: true };
     const attached = applyMutations(s, [{ ...spec, attachedTo: 'ai_b' }], 'player', ctx);
     expect(attached.playerBattlefield.find(c => c.isToken)).toMatchObject({ attachedTo: 'ai_b', attachedToName: 'Bear ai_b' });
-    // a host that is not there: the token enters unattached and the sweep says
-    // so. (verifier) Changed to pin WHERE the swept token goes: nowhere. The
-    // first version only checked the battlefield, and the sweep was pushing a
-    // phantom token card into the graveyard (CR 704.5d says it ceases to exist).
+    // An explicitly supplied missing host prevents Aura token entry, so it
+    // generates neither an enters event nor a phantom graveyard card.
     const orphan = applyMutations(s, [{ ...spec, attachedTo: 'nope' }], 'player', ctx);
     expect(orphan.playerBattlefield.filter(c => c.isToken)).toEqual([]);
     expect(graveyardNames(orphan)).toEqual([]);
-    expect(orphan.logHistory.join('\n')).toMatch(/\[Aura\] Token "Test Pacifism" ceases to exist — it is not attached to anything/);
+    expect(orphan.logHistory.join('\n')).toMatch(/\[Aura\] "Test Pacifism" cannot enter attached to that permanent/);
     expect(orphan.logHistory.join('\n')).not.toMatch(/is put into the graveyard/);
     // a creature token never takes a stamp
     const creature = applyMutations(s, [{ type: 'CREATE_TOKEN', controller: 'player', name: 'Soldier', typeLine: 'Token Creature — Soldier',

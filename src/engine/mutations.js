@@ -50,7 +50,8 @@ import { chooseOpponent } from './threat';
 import { registerResumer, resumerFor } from './resumers';
 // The pure two-seat helper, kept only as the fallback of the two "the one
 // opponent" rows below until wave 3 replaces them with a chooser.
-import { isAura } from './auras';
+import { isAura, canEnchant } from './auras';
+import { canTarget } from './targeting';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
 import { tokenCopySpec, addTypesToLine } from './tokens';
@@ -1732,10 +1733,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // so nothing can be added to one path and not the other again.
           // 0.8.4 S16 — a token AURA enters attached: a copy of an Aura spell
           // resolving (CR 111.13, 303.4) names its host or its player on the
-          // mint. Honoured only for an Aura, and only for a host on a
-          // battlefield NOW — anything else enters unattached, the CR 704.5m
-          // sweep says so, and the token ceases to exist there (CR 704.5d)
-          // rather than reaching a graveyard; never a stamp on nothing.
+          // mint. A supplied permanent host must be legal now; otherwise
+          // the Aura token does not enter. Choosing a host for an Aura entry
+          // that supplies none is a separate entry-choice requirement.
           // Stamped before the enters events so the token's own ETB reads
           // what it is attached to.
           if (mut.attachedTo || mut.attachedToPlayer) {
@@ -1743,6 +1743,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               ? allOf(updated, 'Battlefield').find(c => c.instanceId === mut.attachedTo) || null
               : null;
             const who = isSeatId(mut.attachedToPlayer) ? mut.attachedToPlayer : null;
+            if(isAura(newTokens[0])&&mut.attachedTo&&(!host||host.phasedOut||
+              !canEnchant(newTokens[0],host,computeStatics(updated),{state:updated,auraController:destController,
+                hostController:findPermanent(updated,host.instanceId)?.seat}))){
+              logs.push(`[Aura] "${newTokens[0].name}" cannot enter attached to that permanent.`);break;
+            }
             // The display name is the seat's LOG TOKEN (`PLAYER`, `AI`,
             // `AI2`) — the one spelling auras.js's `attachAuraOnResolve` has
             // always stamped, aligned here in wave-3 3E (the persona-labelled
@@ -3551,8 +3556,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const everywhere = allOf(updated, 'Battlefield');
           const singleTarget = !src.chosenModes && !src.targetGroups &&
             (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
-          const newTarget = mut.newTargetId && singleTarget
+          let newTarget = mut.newTargetId && singleTarget
             ? everywhere.find(c => c.instanceId === mut.newTargetId) || null : null;
+          if(newTarget&&isAura(copyCard)){
+            const hostController=findPermanent(updated,newTarget.instanceId)?.seat,statics=computeStatics(updated);
+            if(newTarget.phasedOut||!canEnchant(copyCard,newTarget,statics,{state:updated,auraController:copier,hostController})||
+              !canTarget(copyCard,copier,newTarget,hostController,statics))newTarget=null;
+          }
           const copy = {
             ...src,
             instanceId: copyId,

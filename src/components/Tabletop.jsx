@@ -47,7 +47,8 @@ import {groupedTargetSpecs, groupedTargetSelection} from '../engine/groupedTarge
 import { fixedSpellTargetSpec } from '../engine/abilities';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf } from '../engine/abilities';
-import { isAura, enchantScope, canEnchant } from '../engine/auras';
+import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '../engine/auras';
+import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
 import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
@@ -2833,7 +2834,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Registry first, then the compiled rung (0.3.2 T3) — same order as
   // resolution, so a card never gets a target picker from one rung and its
   // resolution from another.
-  const getTargetSpec = (card) => additionalCostSpellTargetSpec(card) || getEffectTargetSpec(card) || compiledSpellTargetSpec(card);
+  const getTargetSpec = (card) => {
+    if (isAura(card) && enchantScope(card) !== 'player') return {
+      hint: `${enchantScope(card)}${enchantControllerRestriction(card) === 'opponent' ? ' an opponent controls'
+        : enchantControllerRestriction(card) === 'own' ? ' you control' : ' it can enchant'}`, zone: 'battlefield',
+      legal: (host, statics, state = gameStateRef.current || gameState) =>
+        !host.phasedOut && canEnchant(card, host, statics, { state, auraController: 'player' })
+    };
+    return additionalCostSpellTargetSpec(card) || getEffectTargetSpec(card) || compiledSpellTargetSpec(card);
+  };
 
   // Complete a targeting session after every rule check passed (or ward was
   // paid). Drives the three shapes: resolveItem (trigger), equipment, cast.
@@ -3091,7 +3100,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    if (isAura(targeting.card) && !canEnchant(targeting.card, targetCard, computeStatics(gameStateRef.current || gameState))) {
+    if (isAura(targeting.card) && (targetCard.phasedOut || !canEnchant(targeting.card, targetCard, computeStatics(gameStateRef.current || gameState),
+      { state: gameStateRef.current || gameState, auraController: 'player', hostController: targetSide }))) {
       notifyRule(`"${targetCard.name}" can't be enchanted — ${targeting.card.name} enchants a ${enchantScope(targeting.card)}.`);
       return;
     }
@@ -5477,9 +5487,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const modeSpecs = modalTargetSpecs(card);
       if ((chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) &&
           !modalSelectionLegal(prev, card, 'player', chosenModes, (modeTargets || []).map(t => t.targetId), {xValue,modeTargets})) return prev;
-      if (card.bestowed) {
+      if (isAura(card) && enchantScope(card) !== 'player') {
         const host = findPermanent(prev, stackItem.targetCardId), statics = computeStatics(prev);
-        if (!host || !canEnchant(card, host.card, statics) || !canTarget(card, 'player', host.card, host.seat, statics)) return prev;
+        if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: prev, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics)) return prev;
       }
 
       const additionalPayment = validateAdditionalCastPayment(card, prev, 'player',
@@ -5729,17 +5739,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         !(castableFromExile(card, castState, 'player') && card.castPermission?.free)) {
       const aura = bestowCard(card), statics = computeStatics(castState), cost = bestowCostOf(card);
       const hasHost = liveSeats(castState).some(seat => (castState[zoneKey(seat, 'Battlefield')] || []).some(host =>
-        canEnchant(aura, host, statics) && canTarget(aura, 'player', host, seat, statics)));
+        !host.phasedOut && canEnchant(aura, host, statics, { state: castState, auraController: 'player', hostController: seat }) && canTarget(aura, 'player', host, seat, statics)));
       if (hasHost && (sandboxMode || solveManaPayment(effectiveCost(aura, cost, castState, 'player'),
         castState.playerManaPool, castState.playerBattlefield, 0, playerSolveCtx(castState, aura)).ok)) {
         setEvokeChoice({ keyword: 'bestow', card, isKicked, explicitTargetId, addlChoice, cost });
         return;
       }
     }
-    if (card.bestowed && explicitTargetId) {
+    if (isAura(card) && enchantScope(card) !== 'player' && explicitTargetId) {
       const host = findPermanent(castState, explicitTargetId), statics = computeStatics(castState);
-      if (!host || !canEnchant(card, host.card, statics) || !canTarget(card, 'player', host.card, host.seat, statics)) {
-        toast(`${card.name}: choose a legal creature to enchant.`, 'warning');
+      if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: castState, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics)) {
+        toast(`${card.name}: choose a legal ${enchantScope(card)} to enchant.`, 'warning');
         return;
       }
     }
@@ -6062,8 +6072,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // `castableFromExile`, so it is inert for every card without the stamp.
     cost = castCostUnderPermission(card, state, 'player', cost);
 
-    // X spells always route through the manual payment modal (player picks X)
-    if (cost.x > 0) {
+    // X and Phyrexian symbols require the player's payment choice.
+    if (cost.x > 0 || cost.phyrexian?.length) {
       setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId,
         addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
@@ -6097,7 +6107,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null, abilitySource = null, additionalChoice = null) => ({
     battlefield: state?.playerBattlefield || [],
     opponentBattlefield: state?.aiBattlefield || [],
-    // 0.8.2 S14 — Phyrexian mana may be paid with life, never the last of it.
+    // Automatic payments avoid lethal life payments; an explicit choice may pay the last life.
     life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices, { chosenModes: spell.chosenModes })
       .filter(atom => atom.kind === 'life').reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(additionalChoice?.xLife) || 0), 0) : 0),
     reservedSacrificeIds: additionalChoice?.sacrificeIds || [],
@@ -6140,7 +6150,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const cost = effectiveCost(cmd, getCommanderCost(cmd, state.playerCommandZone.taxCount), state, 'player');
     const untapped = state.playerBattlefield || [];
     const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
-    if (!payment.ok) {
+    if (!payment.ok || cost.phyrexian?.length) {
       setManaPayment({ card: cmd, cost, isKicked: false, isCommander: true, reasonHint: payment.reason });
       return;
     }
@@ -6154,7 +6164,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // `ability` on the request means the mana is paying an activation cost.
     if (ability) {
       // Resume the cost-choice walk with the mana already settled.
-      beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0, {...paymentSolution,xValue});
+      beginAbilityActivation(card, ability, chosen || {}, manaPayment.needIndex || 0,
+        {...paymentSolution,xValue:manaPayment.boundXValue ?? xValue}, manaPayment.targetCardId);
       return;
     }
     // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X is known
@@ -6366,7 +6377,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       xValue = Math.max(0, Number(bound?.cmc) || 0);
     }
     // Recompute after the graveyard choice: the earlier plan was for X=0.
-    let payment = xFromExile ? null : manualPayment;
+    const usableManualPayment = (xFromExile || xFromTarget) && manualPayment?.xValue !== xValue ? null : manualPayment;
+    if (cost?.phyrexian?.length && !usableManualPayment && !sandboxMode) {
+      const paymentCost = xFromTarget || xFromExile
+        ? { ...cost, generic: cost.generic + cost.x * (xValue ?? 0), x: 0 } : cost;
+      setManaPayment({ card, cost: paymentCost, ability, chosen, needIndex, targetCardId,
+        ...(xFromTarget || xFromExile ? { boundXValue: xValue } : {}) });
+      return;
+    }
+    let payment = usableManualPayment;
     if (cost && !sandboxMode && !payment) {
       // A permanent that taps as part of the cost can't also be tapped for mana
       payment = solveManaPayment(cost, state.playerManaPool,
@@ -10811,10 +10830,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         } : undefined}
                         title={chrome
                           ? `From ${chrome.label.toLowerCase()} — ${card.castPermission?.sourceName
-                            ? `${card.castPermission.sourceName}'s window is open`
+                            ? `${card.castPermission.sourceName} allows casting it from here`
                             : (ghostZone === 'graveyard' && /\bland\b/i.test(card.typeLine || '')
                               ? 'a permanent you control lets you play lands from your graveyard'
-                              : 'it may be cast from there')}. Normal timing rules apply, as with a card in hand.`
+                              : 'it may be cast from there')}. ${permissionManaNote(card.castPermission)} Normal timing rules apply, as with a card in hand.`
                           : undefined}
                       >
                         {chrome && (
@@ -10826,7 +10845,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             fontSize: '0.5rem', fontWeight: 800, textTransform: 'uppercase',
                             letterSpacing: '0.08em', fontFamily: 'Outfit', whiteSpace: 'nowrap'
                           }}>
-                            {chrome.label}
+                            {chrome.label}{permissionManaLabel(card.castPermission) ? ` · ${permissionManaLabel(card.castPermission)}` : ''}
                           </div>
                         )}
                         <CardWidget
@@ -11910,6 +11929,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {manaPayment && (
         <ManaPaymentModal
           card={manaPayment.card}
+          actionLabel={manaPayment.ability ? 'Activate' : 'Cast'}
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}

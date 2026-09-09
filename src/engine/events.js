@@ -41,7 +41,7 @@ import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggere
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, isGraveyardReturnAbility, stackedEffectRequired } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine } from './replacements';
-import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats } from './statics';
+import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
 // 0.6.6 L1 — from the LEAF, not from priority.js: priority.js now imports
 // sba.js, and sba.js imports this file. See priorityCore.js's header.
@@ -254,6 +254,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   if (previous) {
     const map = computeStatics(previous);
     card = { ...card, lastKnownTypeLine: effectiveTypeLine(card, map),
+      lastKnownPower: getStats(card, staticsFor(map, card)).power,
       lastKnownDamageKeywords: {lifelink:hasKeywordWithStatics(card,'lifelink',map),deathtouch:hasKeywordWithStatics(card,'deathtouch',map)},
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
@@ -422,6 +423,8 @@ const observesDies = (listener, listenerController, event, state) => {
   // binding is the most specific claim a condition can make — the same
   // ordering triggerScopeOf uses.
   if (/^when(?:ever)?\s+(?:enchanted|equipped)\s+(?:creature|permanent)\b/i.test(condition)) {
+    if (/\screature\b/.test(condition) && (event.subject?.phasedOut ||
+      !/\bcreature\b/i.test(event.subject?.lastKnownTypeLine ?? effectiveTypeLine(event.subject, computeStatics(state))))) return false;
     return !!listener.attachedTo && event.subject?.instanceId === listener.attachedTo;
   }
   // 0.7.6 V2 review — a PURE self-reference belongs to the subject half, not
@@ -764,7 +767,6 @@ export const vanishingCounterType = (card) => (card ? vanishingSpec(card)?.count
 // the card from the battlefield right away (sacrifice; `dies` event fires).
 const removeVanishCounters = (state, controller) => {
   const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
-  const graveKey = zoneKey(asSeat(controller, 'ai'), 'Graveyard');
   let updated = state;
   const sacrifices = [];
   const kept = [];
@@ -776,7 +778,8 @@ const removeVanishCounters = (state, controller) => {
     if (have <= 0) { kept.push(card); return; }
     if (have === 1) {
       // Last counter removed → sacrifice (state-based; fires `dies` below)
-      sacrifices.push({ card, counterType: spec.counterType });
+      const next = { ...counters }; delete next[spec.counterType];
+      sacrifices.push({ card: { ...card, counters: next }, counterType: spec.counterType });
       return;
     }
     const next = { ...counters, [spec.counterType]: have - 1 };
@@ -791,11 +794,14 @@ const removeVanishCounters = (state, controller) => {
   if (sacrifices.length === 0 && kept.length === (updated[fieldKey] || []).length) return updated;
   // Only rebuild the field array from `kept` when a sacrifice occurred —
   // counter decrements already landed via the per-card map above.
+  const departing = new Map(sacrifices.map(({card}) => [card.instanceId,card]));
+  // Last known values are read after the counter is removed, while every
+  // departing permanent and its continuous effects are still on the field.
+  const beforeSacrifices = { ...updated, [fieldKey]: (updated[fieldKey] || []).map(c => departing.get(c.instanceId) || c) };
   if (sacrifices.length > 0) {
     updated = { ...updated, [fieldKey]: kept };
   }
   sacrifices.forEach(({ card, counterType }) => {
-    const stripped = { ...card, counters: (() => { const c = normalizeCounters(card); delete c[counterType]; return c; })() };
     updated = {
       ...updated,
       logHistory: [...updated.logHistory, `[Vanishing] "${card.name}" has no ${counterType} counters left and is sacrificed.`]
@@ -803,13 +809,13 @@ const removeVanishCounters = (state, controller) => {
     if (card.isToken) {
       updated.logHistory = [...updated.logHistory, `Token "${card.name}" ceases to exist.`];
     } else {
-      updated[graveKey] = [...(updated[graveKey] || []), stripped];
+      const graveKey = zoneKey(ownerOf(card, controller), 'Graveyard');
+      updated[graveKey] = [...(updated[graveKey] || []), card];
     }
     // 0.6.6 L2 — a vanishing permanent left the battlefield whatever its type;
     // only the `dies` half was ever creature-gated, and emitPermanentLeft keeps
     // that gate where it belongs rather than at the call site.
-    updated = emitPermanentLeft(updated, card, controller, {},
-      { toGraveyard: (card.typeLine || '').toLowerCase().includes('creature') }).state;
+    updated = emitPermanentLeft(updated, card, controller, { beforeBattlefieldState: beforeSacrifices }).state;
   });
   return updated;
 };

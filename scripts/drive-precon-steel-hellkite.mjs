@@ -19,7 +19,7 @@ try{
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(scenario)});`);await chooseWipe();
   await cdp.until(`return !!document.querySelector('input[type="number"]');`,5000,'X input');
   await cdp.evaluate(`const input=document.querySelector('input[type="number"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(String(x))});input.dispatchEvent(new Event('input',{bubbles:true}));`);
-  await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Pay & Cast'));if(b.disabled)throw new Error('Payment disabled');b.click();`);
+  await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>/Pay & (Cast|Activate)/.test(b.innerText));if(b.disabled)throw new Error('Payment disabled');b.click();`);
   await cdp.until(`return window.__chuckle.state.stack.length===1;`,5000,'wipe stack');assert.equal(await cdp.evaluate(`return window.__chuckle.state.stack[0].xValue;`),x);assert.equal(await cdp.evaluate(`return window.__chuckle.state.playerManaPool.C;`),4-x);
   await cdp.until(`const s=window.__chuckle.state;if(!s.stack.length)return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,20000,'wipe resolved');
   const names=await cdp.evaluate(`return window.__chuckle.state.ai3Battlefield.map(c=>c.name);`);assert.ok(names.includes('Forest'));assert.equal(names.includes(x===0?'Robot Token':'Arcane Signet'),false);assert.equal(await cdp.evaluate(`return window.__chuckle.state.aiBattlefield.length;`),1);
@@ -28,7 +28,7 @@ try{
   assert.ok(await cdp.evaluate(`const s=window.__chuckle.state;return s.combatPlayerDamageThisTurn.some(h=>h.sourceId===s.playerBattlefield[0].instanceId&&h.defender==='ai3');`));
   await chooseWipe();await cdp.until(`return !!document.querySelector('input[type="number"]')||!window.__chuckle.do.prompt();`,5000,'second activation blocked');
   // If the X dialog is offered, confirmation must still reject the spent activation.
-  if(await cdp.evaluate(`return !!document.querySelector('input[type="number"]');`))await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Pay & Cast'));if(b&&!b.disabled)b.click();`);
+  if(await cdp.evaluate(`return !!document.querySelector('input[type="number"]');`))await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>/Pay & (Cast|Activate)/.test(b.innerText));if(b&&!b.disabled)b.click();`);
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.stack.length;`),0);assert.equal(await cdp.evaluate(`return window.__chuckle.state.playerManaPool.C;`),4-x);
   console.log('PASS: Human chooses X='+x+', destroys only AI3’s matching nonlands, and save/reload retains both combat history and the spent activation.');
  }

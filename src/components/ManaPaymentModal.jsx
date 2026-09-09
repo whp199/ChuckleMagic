@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Check, Zap } from 'lucide-react';
 import { formatManaCost, solveManaPayment, getManaProduction, isUsableManaSource, MANA_COLORS } from '../services/rules';
 
@@ -38,11 +38,21 @@ export default function ManaPaymentModal({
   sources,            // all battlefield cards (incl. pre-floated tapped ones)
   solveCtx = {},      // { battlefield, opponentBattlefield, commanderIdentity }
   reasonHint,         // why auto-tap failed, if it did
+  actionLabel = 'Cast',
   onConfirm,          // (paymentSolution, xValue) => void
   onCancel
 }) {
-  const [selectedIds, setSelectedIds] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(() => baseCost.phyrexian?.length
+    ? (sources || []).filter(s => isUsableManaSource(s, { ...solveCtx, allowTapped: true })).map(s => s.instanceId) : []);
   const [xValue, setXValue] = useState(1);
+  const [phyrexianChoices, setPhyrexianChoices] = useState(() => (baseCost.phyrexian || []).map(() => 'auto'));
+  const dialogRef = useRef(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    const dialog = dialogRef.current;
+    (dialog?.querySelector('select, input') || dialog?.querySelector('button'))?.focus();
+    return () => previous?.isConnected && previous.focus();
+  }, []);
 
   const manaSources = (sources || []).filter(s => isUsableManaSource(s, { ...solveCtx, allowTapped: true }));
   const selectedSources = manaSources.filter(s => selectedIds.includes(s.instanceId));
@@ -56,7 +66,7 @@ export default function ManaPaymentModal({
     !selectedIds.includes(s.instanceId) &&
     Object.values(s.floatingFrom || {}).some(v => v > 0));
   const attempt = solveManaPayment(baseCost, pool,
-    [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, solveCtx);
+    [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices });
 
   const costText = baseCost.x > 0
     ? `${formatManaCost(baseCost)} (X = ${xValue})`
@@ -76,7 +86,15 @@ export default function ManaPaymentModal({
       backgroundColor: 'rgba(7, 5, 12, 0.9)', backdropFilter: 'blur(10px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center'
     }}>
-      <div className="glass-panel" style={{
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Pay for ${card?.name}`} className="glass-panel"
+        onKeyDown={event => {
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); }
+          if (event.key !== 'Tab') return;
+          const items = [...event.currentTarget.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')];
+          const first = items[0], last = items.at(-1);
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+        }} style={{
         width: 'min(640px, 92vw)', maxHeight: '84vh', overflowY: 'auto',
         padding: '26px', borderRadius: '14px',
         border: '1px solid rgba(139, 92, 246, 0.35)'
@@ -86,14 +104,14 @@ export default function ManaPaymentModal({
             <Zap size={18} style={{ color: '#c084fc' }} />
             Pay for {card?.name}
           </h2>
-          <button onClick={onCancel} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+          <button onClick={onCancel} aria-label="Cancel payment" style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>
 
         <div style={{ color: '#cbd5e1', fontSize: '0.85rem', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           Cost: <strong>{costText}</strong>
-          {poolTotal > 0 && <span style={{ color: '#64748b' }}>(floating mana is spent first)</span>}
+          {poolTotal > 0 && <span style={{ color: '#64748b' }}>(mana payments use floating mana first)</span>}
         </div>
 
         {dragonMana>0&&<p style={{color:'#c4b5fd',fontSize:'0.85rem'}}>{dragonMana} floating mana can pay only for Dragon spells or activated abilities of Dragons on the battlefield.</p>}
@@ -122,6 +140,28 @@ export default function ManaPaymentModal({
           </div>
         )}
 
+        {!!baseCost.phyrexian?.length && (
+          <fieldset style={{ border: '1px solid #64748b', borderRadius: '8px', margin: '0 0 16px', padding: '12px', color: '#e2e8f0' }}>
+            <legend style={{ padding: '0 6px', fontSize: '0.85rem' }}>Phyrexian mana</legend>
+            {baseCost.phyrexian.map((pip, index) => {
+              const color = typeof pip === 'string' ? pip : pip.color;
+              return <label key={index} style={{ display: 'flex', gap: '12px', justifyContent: 'space-between', alignItems: 'center', margin: '6px 0', fontSize: '0.85rem' }}>
+                {`Symbol ${index + 1}: {${color}/P}`}
+                <select aria-label={`Phyrexian symbol ${index + 1}`} data-phyrexian-choice={index}
+                  value={phyrexianChoices[index]} onChange={event => setPhyrexianChoices(old => old.map((choice, i) => i === index ? event.target.value : choice))}
+                  style={{ padding: '7px', borderRadius: '6px', border: '1px solid #64748b', color: '#f8fafc', background: '#1e293b' }}>
+                  <option value="auto">Automatic (prefer mana)</option>
+                  <option value="mana">{pip.anyMana ? 'Pay 1 mana of any type' : `Pay {${color}}`}</option>
+                  <option value="life">Pay 2 life</option>
+                </select>
+              </label>;
+            })}
+            <p role="status" style={{ margin: '10px 0 0', color: attempt.ok ? '#e2e8f0' : '#fda4af', fontSize: '0.82rem' }}>
+              {attempt.ok ? `This payment uses ${attempt.lifePaid || 0} life.` : attempt.reason}
+            </p>
+          </fieldset>
+        )}
+
         <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
           Tap mana sources ({selectedSources.length} selected)
         </div>
@@ -141,6 +181,7 @@ export default function ManaPaymentModal({
               return (
                 <button
                   key={source.instanceId}
+                  aria-pressed={selected}
                   onClick={() => toggleSource(source.instanceId)}
                   style={{
                     display: 'flex', alignItems: 'center', gap: '6px',
@@ -175,7 +216,7 @@ export default function ManaPaymentModal({
         )}
 
         <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', alignItems: 'center' }}>
-          {!attempt.ok && selectedSources.length > 0 && (
+          {!attempt.ok && !baseCost.phyrexian?.length && selectedSources.length > 0 && (
             <span style={{ color: '#fda4af', fontSize: '0.75rem', marginRight: 'auto' }}>{attempt.reason}</span>
           )}
           <button onClick={onCancel} className="btn-secondary" style={{ padding: '9px 16px', fontSize: '0.8rem' }}>
@@ -191,7 +232,7 @@ export default function ManaPaymentModal({
             }}
           >
             <Check size={14} />
-            Pay & Cast
+            {attempt.lifePaid ? `Pay ${attempt.lifePaid} life & ${actionLabel}` : `Pay & ${actionLabel}`}
           </button>
         </div>
       </div>

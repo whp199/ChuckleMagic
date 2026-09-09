@@ -173,8 +173,8 @@ const ALL_FIVE = ['W', 'U', 'B', 'R', 'G'];
 /**
  * Parses a Scryfall mana cost string like "{2}{G}{G}" or "{X}{U}".
  * Hybrid pips ({G/U}) become entries in `hybrid` (array of color-option arrays).
- * Phyrexian pips ({G/P}) are treated as their colored half. Returns:
- *   { generic, pips: {W,U,B,R,G,C}, hybrid: [['G','U'], ...], x }
+ * Phyrexian pips ({G/P}) retain the color-or-two-life choice. Returns:
+ *   { generic, pips: {W,U,B,R,G,C}, hybrid: [['G','U'], ...], phyrexian: ['G', ...], x }
  */
 export const parseManaCost = (manaCostStr) => {
   const cost = {
@@ -228,7 +228,7 @@ export const formatManaCost = (cost) => {
   if (cost.generic > 0) out += `{${cost.generic}}`;
   ['W', 'U', 'B', 'R', 'G', 'C'].forEach(c => { out += `{${c}}`.repeat(cost.pips[c]); });
   cost.hybrid.forEach(group => { out += `{${group.join('/')}}`; });
-  (cost.phyrexian || []).forEach(c => { out += `{${c}/P}`; });
+  (cost.phyrexian || []).forEach(pip => { out += `{${typeof pip === 'string' ? pip : pip.color}/P}`; });
   return out || '{0}';
 };
 
@@ -686,8 +686,12 @@ export const isUsableManaSource = (card, ctx = {}) => {
  * creatures (without haste) are excluded here, not by the callers. ctx feeds
  * getManaProduction (dynamic counts, commander identity).
  *
+ * ctx.phyrexianChoices optionally fixes each Phyrexian pip to 'mana' or
+ * 'life'; 'auto' minimizes life. Explicit life choices may spend the last
+ * life, while automatic choices avoid a lethal total payment.
+ *
  * Returns { ok, tapPlan: [{ instanceId, name, produces, activationCost }],
- *           poolSpend, leftover, reason } — `produces` is the chosen bundle
+ *           poolSpend, leftover, lifePaid, reason } — `produces` is the chosen bundle
  * ({B:1,G:1}); `leftover` is overproduction returned to the floating pool.
  */
 export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0, ctx = {}) => {
@@ -777,15 +781,23 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     });
   });
 
-  // Hybrid pips: enumerate concrete color choices up front (rare; cap 4 groups)
-  // 0.8.2 S14 — a Phyrexian pip is a two-way choice like a hybrid one: the
-  // colour, or 2 life (`LIFE:<colour>`), enumerated colour FIRST so mana pays
-  // whenever it can and life only when it must. Life is offered only while
-  // the payer has more than it costs — a payment that kills is not a payment
-  // this solver makes on anyone's behalf.
-  const phyrexianGroups = (cost.phyrexian || []).map(color => [color, `LIFE:${color}`]);
+  // A permission may turn the mana half of a Phyrexian pip into generic;
+  // the life half remains an alternative, not an additional charge.
+  const phyrexian = cost.phyrexian || [];
+  const phyrexianChoices = ctx.phyrexianChoices ?? phyrexian.map(() => 'auto');
+  if (!Array.isArray(phyrexianChoices) || phyrexianChoices.length !== phyrexian.length ||
+      phyrexianChoices.some(choice => !['auto', 'mana', 'life'].includes(choice))) {
+    return fail('Choose mana, life, or automatic payment for each Phyrexian symbol.');
+  }
+  const explicitLife = phyrexianChoices.filter(choice => choice === 'life').length * 2;
+  const phyrexianGroups = phyrexian.map((pip, index) => {
+    const color = typeof pip === 'string' ? pip : pip.color;
+    const mana = pip.anyMana ? 'GENERIC' : color;
+    const choice = phyrexianChoices[index];
+    return choice === 'mana' ? [mana] : choice === 'life' ? [`LIFE:${color}`] : [mana, `LIFE:${color}`];
+  });
   const choiceGroups = [...cost.hybrid, ...phyrexianGroups];
-  if (choiceGroups.length > 4) {
+  if (choiceGroups.filter(group => group.length > 1).length > 4) {
     return fail('Too many hybrid symbols to solve automatically — pay manually.');
   }
   const hybridChoices = choiceGroups.reduce((acc, group) => {
@@ -793,6 +805,11 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     acc.forEach(chosenColors => group.forEach(color => next.push([...chosenColors, color])));
     return next;
   }, [[]]);
+  // Explore every all-mana hybrid assignment before paying life. Group
+  // order alone can spend life for an early color choice while a later
+  // hybrid assignment could have paid the entire cost with mana.
+  const lifeSymbols = colors => colors.filter(color => String(color).startsWith('LIFE:')).length;
+  hybridChoices.sort((a, b) => lifeSymbols(a) - lifeSymbols(b));
 
   // Pool first (free to spend), then cards. Card order is a preference, not a
   // correctness rule — the DFS still explores skips — but the first solution
@@ -846,20 +863,27 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   let nodeBudget = 60000;
 
   const attempt = (hybridColors) => {
-    const pipsLeft = { ...cost.pips };
+    const demandPips = { ...cost.pips };
+    let genericDemand = cost.generic + cost.x * xValue;
     let lifeToPay = 0;
     hybridColors.forEach(color => {
       if (String(color).startsWith('LIFE:')) lifeToPay += 2;
-      else pipsLeft[color] += 1;
+      else if (color === 'GENERIC') genericDemand += 1;
+      else demandPips[color] += 1;
     });
-    if (lifeToPay > 0 && ctx.life !== undefined && ctx.life !== null && !(ctx.life > lifeToPay)) {
-      return { ok: false, reason: `Paying ${lifeToPay} life for Phyrexian mana would cost the game.`, tapPlan: [], poolSpend: null, leftover: null };
+    if (lifeToPay > 0 && ctx.life !== undefined && ctx.life !== null &&
+        (!Number.isFinite(ctx.life) || ctx.life < lifeToPay)) {
+      return fail(`You do not have ${lifeToPay} life available for Phyrexian mana.`);
+    }
+    if (lifeToPay > explicitLife && ctx.life !== undefined && ctx.life !== null && ctx.life <= lifeToPay) {
+      return fail(`Paying ${lifeToPay} life for Phyrexian mana would cost the game.`);
     }
     // 0.8.4 S18 — a locked life total (Teferi's Protection) can't pay life.
     if (lifeToPay > 0 && ctx.lifeLocked) {
-      return { ok: false, reason: `Your life total can't change this turn, so Phyrexian mana can't be paid with life.`, tapPlan: [], poolSpend: null, leftover: null };
+      return fail(`Your life total can't change this turn, so Phyrexian mana can't be paid with life.`);
     }
-    let genericLeft = cost.generic + cost.x * xValue;
+    const pipsLeft = { ...demandPips };
+    let genericLeft = genericDemand;
     const chosen = new Array(sources.length).fill(null);
 
     // genericLeft may go NEGATIVE: banked surplus that can fund later
@@ -883,8 +907,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       const picked = [];
       sources.forEach((s, i) => { if (chosen[i] !== null) picked.push({...s.options[chosen[i]],lotId:s.lotId,abilitySource:s.card}); });
       const ordered = [...picked].sort((a, b) => a.cost - b.cost);
-      const pipNeed = { ...cost.pips };
-      hybridColors.forEach(color => { if (!String(color).startsWith('LIFE:')) pipNeed[color] += 1; });
+      const pipNeed = demandPips;
       const sim = emptyBundle();
       const locked = emptyBundle(), tracked = {};
       const spendTracked=(color,amount,activationSource)=>{
@@ -925,7 +948,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       }
       if(!MANA_COLORS.every(color => finalAvailable(color) >= pipNeed[color]))return false;
       for(const color of MANA_COLORS){spendTracked(color,pipNeed[color]||0,false);sim[color]-=pipNeed[color]||0;}
-      let generic=cost.generic+cost.x*xValue;
+      let generic=genericDemand;
       for(const color of MANA_COLORS){const n=Math.min(finalAvailable(color),generic);spendTracked(color,n,false);sim[color]-=n;generic-=n;}
       unusedLots=Object.fromEntries(Object.entries(tracked).map(([id,lot])=>[id,lot.mana]));
       simulatedLeftover=sim;
@@ -1013,9 +1036,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     picks.forEach(({ option }) => {
       MANA_COLORS.forEach(color => { producedTotals[color] += option.bundle[color] || 0; });
     });
-    const demandPips = { ...cost.pips };
-    hybridColors.forEach(color => { demandPips[color] += 1; });
-    let genericToCover = cost.generic + cost.x * xValue +
+    let genericToCover = genericDemand +
       picks.reduce((n, p) => n + p.option.cost, 0);
     const leftover = createPool();
     MANA_COLORS.forEach(color => {
@@ -1083,9 +1104,11 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay, ...(Object.keys(lotSpend).length?{lotSpend}:{}) };
   };
 
+  let lifeFailure = null;
   for (const hybridColors of hybridChoices) {
     const solution = attempt(hybridColors);
-    if (solution) return solution;
+    if (solution?.ok) return solution;
+    if (solution) lifeFailure ??= solution;
   }
 
   // Failure diagnostics: name a scarce colored pip when that's the blocker
@@ -1094,6 +1117,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       cardSources.filter(s => s.options.some(o => (o.bundle[color] || 0) > 0)).length
     < cost.pips[color]);
   if (shortColor) return fail(`Not enough {${shortColor}} mana.`);
+  if (lifeFailure) return lifeFailure;
   return fail(`Not enough mana for ${formatManaCost(cost)}${cost.x ? ` (X=${xValue})` : ''}.`);
 };
 

@@ -243,6 +243,15 @@ export const compileGameStatePrompt = (gameState, personality) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      if (c.castPermission?.anyColor && castableFromExile(c, gameState, 'ai')) {
+        desc += c.castPermission.anyType
+          ? ' | Exile mana permission: any mana may pay colored requirements and printed {C} requirements.'
+          : ' | Exile mana permission: any mana may pay colored requirements; printed {C} still requires colorless mana.';
+        desc += c.castPermission.free
+          ? ' Its mana cost is waived; pay any additional costs.'
+          : ' Pay the total mana cost and any additional costs.';
+        desc += c.castPermission.resolutionOnly ? ' Use its current resolution casting window.' : ' Normal spell timing still applies.';
+      }
       if (compiledSpellTargetSpec(c)?.zone === 'players') {
         desc += ` | Cast target: pass targetCardId as one of these player seats: ${legalPlayerTargets(gameState).join(', ')}.`;
       }
@@ -433,7 +442,7 @@ ${(() => {
   // 0.7.21 ZJ — and the AI's own graveyard, for a card Emry's window stamped.
   // 3C — and every live opponent's exile, not only the one across the table.
   const castable = [...(gameState.aiExile || []), ...opponents.flatMap(s => zoneOf(s, 'Exile')), ...(gameState.aiGraveyard || [])]
-    .filter(c => c.castPermission?.by === 'ai');
+    .filter(c => castableFromExile(c, gameState, 'ai'));
   if (castable.length === 0) return '';
   return `
 -- CASTABLE FROM EXILE OR YOUR GRAVEYARD (AI) --

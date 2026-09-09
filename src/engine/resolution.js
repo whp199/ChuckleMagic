@@ -70,7 +70,7 @@ import {
   soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
-  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse,
+  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse, soleHostDeathImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
@@ -1288,7 +1288,7 @@ const allTargetsInvalid = (state, item) => {
   const ids = item.targetCardIds && item.targetCardIds.length > 0
     ? item.targetCardIds
     : (item.targetCardId ? [item.targetCardId] : []);
-  if (ids.length === 0) return false;
+  if (ids.length === 0) return isAura(item.card) && !item.card.isAbility && !item.card.isTrigger && enchantScope(item.card) !== 'player';
   const onStack = (id) =>
     (state.stack || []).some(s => s.instanceId !== item.instanceId &&
       (s.instanceId === id || s.card?.instanceId === id));
@@ -1317,6 +1317,8 @@ const allTargetsInvalid = (state, item) => {
     if(item.card?.ability?.keyword==='equip' && item.equipTargetEnteredAt!==undefined &&
       (found.card.enteredAt??null)!==item.equipTargetEnteredAt)return true;
     const statics = computeStatics(state);
+    if(isAura(item.card)&&!item.card.isAbility&&!item.card.isTrigger&&enchantScope(item.card)!=='player'&&
+      (found.card.phasedOut||!canEnchant(item.card,found.card,statics,{state,auraController:item.controller,hostController:found.seat})))return true;
     const spec = item.card?.ability && !sequencedTargetSpecs(item.card.ability)
       ? triggerTargetSpec(item.card.ability, source)
       : !item.card?.isAbility && !item.card?.isTrigger && !item.chosenModes
@@ -1513,7 +1515,7 @@ const copyRetargetPlan = (state, spellItem, copier) => {
   // permanent to click and keeps its player.
   const auraScope = isAura(card) ? enchantScope(card) : null;
   const auraSpec = auraScope && auraScope !== 'player'
-    ? { legal: (c) => canEnchant(card, c), hint: auraScope, zone: 'battlefield', ownSideOnly: false, opponentOnly: false }
+    ? { legal: (c,statics) => canEnchant(card,c,statics,{state,auraController:copier,hostController:findPermanent(state,c.instanceId)?.seat}), hint: auraScope, zone: 'battlefield', ownSideOnly: false, opponentOnly: false }
     : null;
   const compiled = auraSpec || compiledSpellTargetSpec(card);
   const registry = compiled ? null : getEffectTargetSpec(card);
@@ -1524,7 +1526,7 @@ const copyRetargetPlan = (state, spellItem, copier) => {
   if (!spec || spec.zone !== 'battlefield') return null;
   const statics = computeStatics(state);
   const sideOf = (id) => seatOfPermanent(state, id) || 'ai';
-  const candidates = everywhere.filter(c => spec.legal(c, computeStatics(state)) &&
+  const candidates = everywhere.filter(c => !c.phasedOut && spec.legal(c, computeStatics(state)) &&
     !(spec.ownSideOnly && sideOf(c.instanceId) !== copier) &&
     !(spec.opponentOnly && sideOf(c.instanceId) === copier) &&
     canTarget(card, copier, c, sideOf(c.instanceId), statics));
@@ -1925,7 +1927,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Fizzle: every chosen target is gone/illegal → spell does nothing
   if (card?.bestowed) {
     const host = findPermanent(state, item.targetCardId);
-    if (!host || !canEnchant(card, host.card, computeStatics(state)) || allTargetsInvalid(state, item)) {
+    if (!host || !canEnchant(card, host.card, computeStatics(state),{state,auraController:controller,hostController:host.seat}) || allTargetsInvalid(state, item)) {
       const creatureItem = { ...item, card: endBestow(card), targetCardId: null, targetCardIds: [] };
       return resolveScriptedItem({ ...state,
         stack: state.stack.map(s => s.instanceId === item.instanceId ? creatureItem : s),
@@ -4491,6 +4493,28 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           { type: 'SHUFFLE_LIBRARY', controller }],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
+    }
+  }
+
+  // The Aura may have left with its host. Resolve from the recorded death,
+  // never from a new attachment or a creature that returned afterward.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType === 'dies') {
+    const original = card.originalCard;
+    const subject = item.triggerContext.subject;
+    const abilities = card.ability ? [card.ability] : matchTriggeredAbilities(original, 'dies', {
+      controller, subjectController: item.triggerContext.subjectController, subject, state
+    });
+    const ability = abilities.find(soleHostDeathImpulse);
+    if (ability) {
+      const shape = soleHostDeathImpulse(ability);
+      if (!subject || !Number.isFinite(subject.lastKnownPower)) return declineWith(`"${original.name}": the departed creature's power is unavailable — nothing is exiled.`);
+      const owner = ownerOf(subject, item.triggerContext.subjectController);
+      if (isEliminated(state, owner)) return declineWith(`"${original.name}": the creature's owner has left the game — nothing is exiled.`);
+      const amount = Math.max(0, subject.lastKnownPower);
+      return { handled: true, state: applyMutations(popStack(state), [{
+        type: 'EXILE_TOP', from: owner, amount,
+        castPermission: { by: controller, maxMv: null, ...shape, sourceName: original.name }
+      }], controller, { ...ctx, resolvingCard: card }) };
     }
   }
 

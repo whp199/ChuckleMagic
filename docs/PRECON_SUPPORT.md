@@ -13,16 +13,41 @@ contains 353 unique cards and does not depend on a private deck or live API.
 ## Verified additions
 
 The additions below begin with the current working tree after 0.11.4. This is
-not a release. The full suite passes **7,104 tests plus one expected failure
-across 413 files**, adding 402 tests. Lint passes with no errors and two standing
+not a release. The full suite passes **7,274 tests plus one expected failure
+across 417 files**, adding 572 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
-All 39 human browser scenarios added since 0.11.4 pass, bringing the cumulative
-total to 257. The current slice also re-passes fourteen Dusk Mangler and
-five Klauth's Will browser checks. The final
-four-seat Practice pod passes in 103 seconds with zero stalls and zero validator
+All 56 human browser scenarios added since 0.11.4 pass, bringing the cumulative
+total to 274. The current slice also passes 32 existing browser checks for Collective Effort,
+Klauth's Will, Defenders of Humanity, Steel Hellkite and Crucible of the Spirit Dragon. The final
+four-seat Practice pod passes in 61 seconds with zero stalls and zero validator
 refusal lines. All driver and chat-audit criteria pass with `--max-rejections 0`.
 Historical release counts later in this document remain the 0.11.4 evidence.
 
+- Dead Man's Chest now restricts its host by current controller and creates a
+  separate counterable death trigger. It records the creature's effective power
+  before departure and exiles from that creature's owner's library, including
+  borrowed creatures, tokens, simultaneous deaths, legend choices and vanishing.
+  The paid, nonland casting permission survives the Aura leaving play and later
+  turns. Any mana can pay colored or explicit colorless requirements; ordinary
+  spell timing and additional costs remain in force, and casting consumes the
+  permission. Human and Practice paths use the same legality and payment rules.
+  The implementation follows the [official card rulings](https://scryfall.com/card/afc/97/dead-mans-chest).
+  Shared Aura checks now revalidate current control at casting, resolution,
+  attachment cleanup and copy retargeting. Illegal supplied token hosts prevent
+  entry. Choosing a host for a noncast Aura entry remains a shared engine gap.
+  The permission payment fix preserves each Phyrexian symbol's mana-or-life
+  alternative instead of charging both. Human spell and ability payments offer
+  per-symbol choices, show the exact life payment and support Escape cancellation.
+  Automatic payments avoid lethal life payments; deliberate legal choices may
+  spend the last life. Colored squad and multikicker costs also honor permissions.
+  This slice adds 56 death/permission tests, 54 Aura legality tests, 26 Practice
+  checks and 34 shared mana tests. Seventeen human browser scenarios pass,
+  including explicit colorless costs, mixed Phyrexian choices, additional costs,
+  foreign ownership, saved permissions and gaining control of an enchanted host.
+  The exile permission labels and payment dialog were visually inspected.
+  Pending-stack scenario captures remain incomplete: the existing named format
+  loses trigger snapshots. Exact engine-state captures are the next shared slice;
+  completed attachment and exile-permission scenario reloads are verified here.
 - Collective Effort now announces unique modes and their targets before paying
   one additional creature tap for each mode beyond the first. The cost accepts
   summoning-sick creatures, reserves them against mana activation, and rejects
@@ -837,9 +862,9 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 19 cards with classified gaps: Planar Portal
-132/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
-Mind Flayarrrs 145/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker and Collective Effort are
+The current working-tree audit reports 18 cards with classified gaps: Planar Portal
+133/141 ability rows, Draconic Rage 152/156, Lorehold Legacies 150/150,
+Mind Flayarrrs 145/154, and Forces of the Imperium 149/158. Dusk Mangler, Phyrexian Revoker, Collective Effort and Dead Man's Chest are
 removed from the classified gap list. Its parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
 independently of this classification.
@@ -854,18 +879,18 @@ effects, dice outcome choices, type and characteristic effects, and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 19 remaining cards are:
+The 18 remaining cards are:
 
 | Deck | Cards with classified gaps |
 |---|---|
-| Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Dead Man's Chest; Share the Spoils |
+| Planar Portal | Lorcan, Warlock Collector; Phthisis; Bag of Devouring; Share the Spoils |
 | Draconic Rage | Berserker's Frenzy |
 | Mind Flayarrrs | Nihilith; Zellix, Sanity Flayer; Aboleth Spawn; Grell Philosopher; Spellskite; Psionic Ritual; Haunted One |
 | Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Hour of Reckoning; Launch the Fleet |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 
-The next slice is Dead Man's Chest: controller-aware Aura legality and
-durable exile/casting permissions. The detailed
+The next shared slices are exact engine-state captures and an origin-preserving
+attachment chooser for noncast Aura entry. The detailed
 behavior gaps and Lorehold review list remain in
 [NEXT_SESSION.md](NEXT_SESSION.md).
 

@@ -575,7 +575,7 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
   const detail = reason === 'commander' && by ? commanderDetail(state, by) : null;
   const stamped = stampEliminated(state, seat, { reason, by, sweep });
   const gone = departStampedSeat(stamped, seat, { reason, detail, sourceName: opts.sourceName || null });
-  const announced = announceDepartures(gone.state, gone.left, ctx);
+  const announced = announceDepartures(gone.state, gone.left, { ...ctx, beforeBattlefieldState: stamped });
   return runStateBasedActions(announceZoneTargets(settleDepartedSeat(announced, seat, ctx)));
 };
 
@@ -603,6 +603,7 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
   // nested state-based pass a live seat's leaves-the-battlefield trigger
   // runs during the announcement then sees every loser as gone.
   let updated = reasons.reduce((s, { seat, reason, by }) => stampEliminated(s, seat, { reason, by, sweep }), state);
+  const beforeDeparture = updated;
   // Every loser's objects leave before ANY departure is announced: a seat
   // that loses alongside has no observer left standing when the bus hears
   // of the others' cards (the header — this is what makes the co-loser's
@@ -613,7 +614,7 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
     updated = gone.state;
     left.push(...gone.left);
   });
-  updated = announceDepartures(updated, left, ctx);
+  updated = announceDepartures(updated, left, { ...ctx, beforeBattlefieldState: beforeDeparture });
   losers.forEach(seat => { updated = settleDepartedSeat(updated, seat, ctx); });
   return { state: announceZoneTargets(updated), changed: true, departed: losers };
 };
