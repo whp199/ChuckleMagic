@@ -1,3 +1,4 @@
+import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility} from './grantedTriggers';
 import {consumeSharedExilePlay,stackSharedExilePlay} from './sharedExile';
@@ -998,19 +999,9 @@ export const EVENT_CATALOG = {
       ? `[Trigger] "${names[0]}" Enters the Battlefield! Pushing its ETB ability onto the Stack.`
       : `[Trigger] "${event?.subject?.name}" enters — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
-  // 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b; 714.3b is read
-  // ahead, miscited here until 0.9.2).
-  //
-  // 'subject': ONLY the Saga that gained the counter listens. A scan would give
-  // every Saga on the battlefield a chapter trigger every time any one of them
-  // advanced, which is the over-fire direction and the one nobody notices while
-  // only one Saga is out.
-  //
-  // The event carries no chapter NUMBER on purpose. Every chapter of the Saga
-  // matches this trigger text, and `abilityIsLive` picks the one whose stage
-  // equals the permanent's lore count — so the chapter that fires is decided by
-  // the layer that owns the answer rather than by a second copy of the rule
-  // living in the bus.
+  // Only the Saga receiving lore counters listens. The payload's previous
+  // total and the subject's current total identify the crossed chapters;
+  // Read Ahead restricts them on the Saga's entry turn.
   sagaChapter: {
     forceStack: true,
     mode: 'subject',
@@ -1711,7 +1702,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
     const relevant=compileAbilities(c).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type));
     // A readable inactive mode/chapter is a definite no. Letting the broad
     // text fallback see it creates phantom triggers from unchosen modes.
-    return relevant.length>0&&relevant.every(a=>a.stage&&!abilityIsLive(c,a));
+    return relevant.length>0&&relevant.every(a=>a.stage&&!(a.stage.kind==='chapter'&&event.type==='sagaChapter'?chapterReached(c,a,state,event.payload):abilityIsLive(c,a)));
   };
 
   const controller = event.controller;

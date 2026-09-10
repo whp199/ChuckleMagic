@@ -1,3 +1,4 @@
+import {chapterReached} from './sagaShape';
 // Compiled triggered abilities (0.3.0 R4).
 //
 // Reads the "When[ever] <condition>" half of a triggered ability and decides
@@ -468,7 +469,7 @@ export const matchTriggeredAbilities = (card, eventType, ctx = {}) =>
     // the enactor, which with an LLM configured is handed a trigger the card
     // does not have. 0.6.3 H3 closed this for the statics rung; this is the
     // trigger rung's half of the same rule.
-    .filter(a => abilityIsLive(card, a))
+    .filter(a => a.stage?.kind==='chapter'&&eventType==='sagaChapter'?chapterReached(card,a,ctx.state,ctx.payload||ctx):abilityIsLive(card, a))
     .filter(a => !tokenBlocked(card, a))
     .filter(a => triggerMatches(a, card, eventType, ctx));
 
@@ -495,7 +496,7 @@ const tokenBlocked = (card, ability) =>
 export const tokenSilencesTriggers = (card, eventType, ctx = {}) => {
   if (!card?.isToken) return false;
   const matching = compileAbilities(card)
-    .filter(a => abilityIsLive(card, a))
+    .filter(a => a.stage?.kind==='chapter'&&eventType==='sagaChapter'?chapterReached(card,a,ctx.state,ctx.payload||ctx):abilityIsLive(card, a))
     .filter(a => triggerMatches(a, card, eventType, ctx));
   return matching.length > 0 && matching.every(a => tokenBlocked(card, a));
 };

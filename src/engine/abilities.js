@@ -1,3 +1,4 @@
+import {CHAPTER_LINE,romanNumber} from './sagaShape';
 import {STRIVE_LINE, LAUNCH_LINE} from './strive';
 import {FLASH_COST_LINE} from './flashCost';
 import {sharedDrawTargetSpec} from './sharedDrawShape';
@@ -4975,7 +4976,7 @@ const stripAbilityWord = (clause) => clause.replace(ABILITY_WORD_RE, '');
 // 0.6.5 K4 — "I — <effect>", "II — <effect>", "III — <effect>". Anchored, and
 // only consulted for a card whose type line says Saga, so an ordinary sentence
 // opening with a capital I cannot be mistaken for chapter one.
-const CHAPTER_CLAUSE_RE = /^(I{1,3}|IV|V)\s*[—–-]\s*(.+)$/s;
+const CHAPTER_CLAUSE_RE = CHAPTER_LINE;
 
 /**
  * Split "When[ever] <condition>, <effect>" at the comma that ends the
@@ -5859,11 +5860,11 @@ const groupModalClauses = (clauses) => {
  * the STATICS rung and left the trigger rung open.
  */
 const LEVEL_MARKER_RE = /^(?:\{[^}]*\}\s*,?\s*)+:\s*level\s+(\d+)$/i;
-const CHAPTER_MARKER_RE = /^(I{1,3}|IV|V)\s*[—–-]\s*/;
+const CHAPTER_MARKER_RE = CHAPTER_LINE;
 const MODE_BULLET_RE = /^\s*•\s*([A-Za-z][\w' -]*?)\s*[—–-]\s*/;
 const AS_ENTERS_MODE_RE = /\bas [^,]+ enters(?: the battlefield)?, choose ([A-Za-z]+) or ([A-Za-z]+)\b/i;
 
-const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5 };
+
 
 const stagesForClauses = (clauses, card) => {
   const typeLine = String(card?.typeLine || '').toLowerCase();
@@ -5890,7 +5891,7 @@ const stagesForClauses = (clauses, card) => {
 
     if (isSaga) {
       const chapter = CHAPTER_MARKER_RE.exec(raw);
-      if (chapter) stages[i] = { kind: 'chapter', n: ROMAN[chapter[1].toLowerCase()] };
+      if (chapter) stages[i] = { kind: 'chapter', n: romanNumber(chapter[1]) };
       return;
     }
 
@@ -5998,7 +5999,10 @@ const compilePrintedAbilities = (card) => {
       ...a
     })),...(card.copyAddedAbilities||[]).map((clause,i)=>classifyClause(clause,card,override.length+i))];
   }
-  const clauses = groupModalClauses(splitClauses(text(card)));
+  const clauses = groupModalClauses(splitClauses(text(card)).flatMap(clause=>{
+    const chapter=/\bsaga\b/i.test(card.typeLine||'')&&CHAPTER_LINE.exec(clause);
+    return chapter&&chapter[1].includes(',')?chapter[1].split(/,\s*/).map(n=>`${n} — ${chapter[2]}`):[clause];
+  }));
   // 0.6.5 K1 — the stage is a property of WHERE the clause sits on the card, so
   // it is computed over the whole list before any clause is classified.
   const stages = stagesForClauses(clauses, card);

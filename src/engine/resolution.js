@@ -70,6 +70,7 @@ import { counterTargetSpec } from './counterTargets';
 //                                       (graveyard/battlefield fallback)
 
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
+import {searchThenLifeShape,resolveSearchThenLife} from './searchThenLife';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
@@ -1695,14 +1696,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const popped = popStack(state);
     return {
       handled: true,
-      state: {
+      state: applyMutations({
         ...popped,
         ...toGrave(popped),
         logHistory: [...popped.logHistory, `"${card.name}" (on the Stack) is countered and does not resolve.${graveNote}`]
-      }
+      },[],controller,{...ctx,resolvingCard:null})
     };
   }
 
+  if(card.isTrigger&&searchThenLifeShape(card.ability))return resolveSearchThenLife(state,item,ctx);
   if (item.ward) return resolveWard(state,item,ctx);
   if(isRealCard&&frenzyShape(card))return resolveFrenzy(state,item,ctx);
   if(card.isTrigger&&(card.sharedExileTop||card.ability?.sharedExileTop))return resolveSharedExile(state,item,ctx);

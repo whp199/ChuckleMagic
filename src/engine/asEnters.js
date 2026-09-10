@@ -1,3 +1,4 @@
+import {hasReadAhead,finalChapter} from './sagaShape';
 import {commanderEntries} from './commandZone';
 // "As ~ enters, choose …" — CR 614.12. 0.5.0 B2.
 //
@@ -79,6 +80,7 @@ export const CARD_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchan
 /** What this card asks as it enters, or null. */
 export const asEntersChoice = (card, fullCard = card) => {
   const text = String(card?.rulesText || '');
+  if(hasReadAhead(card)&&finalChapter(fullCard)>0)return {kind:'chapter',options:Array.from({length:finalChapter(fullCard)},(_,i)=>String(i+1))};
   if(CARD_NAME.test(text)&&String(fullCard?.rulesText||'').split(/[.\n]+/).some(namedActivationProhibitionServed))return {kind:'cardName',nonland:true};
   if(PLAYER.test(text)&&PLAYER_READERS.some(re=>re.test(fullCard?.rulesText||'')))return {kind:'player'};
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
@@ -156,6 +158,7 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   // string still works, so the older call sites are unchanged.
   const choice = typeof kindOrChoice === 'string' ? { kind: kindOrChoice } : (kindOrChoice || {});
   const kind = choice.kind;
+  if(kind==='chapter')return choice.options?.[0]||'1';
   if(kind==='cardName')return cardNameOptions(state,side,choice)[0];
   if(kind==='player')return liveSeats(state).slice().sort((a,b)=>(state[zoneKey(b,'Graveyard')]||[]).length-(state[zoneKey(a,'Graveyard')]||[]).length)[0]||null;
   // A mode has no "most common" to reason from — the two options are equal
@@ -191,6 +194,7 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
 /** Stamp the chosen value onto the card. */
 export const withAsEntersChoice = (card, kind, answer) => {
   if (!kind || !answer) return card;
+  if (kind === 'chapter') return card; // The lore seed is set before counter replacements.
   if (kind === 'player') return {...card,chosenPlayer:answer};
   if (kind === 'cardName') return {...card,chosenCardName:answer};
   if (kind === 'creatureType') return { ...card, chosenType: answer };

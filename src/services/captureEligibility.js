@@ -17,8 +17,10 @@ import {graveyardCollectorAbility} from '../engine/graveyardCollectorShape';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {archivedCards} from '../engine/sacrificeArchive';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
+import {asEntersChoice} from '../engine/asEnters';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
 import {revealedHandShape} from '../engine/revealedHandShape';
+import {searchThenLifeShape} from '../engine/searchThenLife';
 import {revealedHandCandidates} from '../engine/revealedHand';
 import {millDamageChoiceShape} from '../engine/punisherShape';
 import {discardDrawShape} from '../engine/discardDraw';
@@ -110,6 +112,32 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingAsEntersChoice') {
+    if(request.kind==='chapter'){
+      const choice=asEntersChoice(request.choiceCard);
+      if(choice?.kind!=='chapter'||JSON.stringify(choice.options)!==JSON.stringify(request.options)||
+        !human(request.controller)||!text(request.cardId)||request.cardName!==request.choiceCard.name||request.chosen!==null||
+        [request.deferredEntry,request.deferredMutation,request.deferredBatch,request.deferredTransaction].filter(Boolean).length!==1||
+        request.rest?.length||request.continuations!==undefined&&(!Array.isArray(request.continuations)||!request.continuations.every(mutationStep)))return false;
+      const entry=request.deferredEntry,mutation=request.deferredMutation,transaction=request.deferredTransaction,batch=request.deferredBatch;
+      if(entry)return card(entry.card)&&entry.controller===request.controller&&record(entry.overrides)&&
+        (entry.context===undefined||record(entry.context));
+      if(mutation)return mutation.controller===request.controller&&mutation.mutation?.type==='MOVE_CARD'&&
+        mutation.mutation.to==='battlefield'&&text(mutation.answerKey)&&mutation.mutation.cardId===mutation.answerKey&&
+        mutation.origin?.cardId===mutation.answerKey&&seats.some(side=>['Hand','Library','Graveyard','Exile'].some(zone=>mutation.origin.zoneKey===side+zone));
+      if(transaction?.resumeKey==='tokenEntry')return plannedToken(transaction)&&transaction.controller===request.controller;
+      if(batch)return Array.isArray(batch.cards)&&batch.cards.every(card)&&batch.cards.some(c=>c.instanceId===batch.answerKey)&&
+        batch.controller===request.controller&&record(batch.overrides)&&(batch.context===undefined||record(batch.context));
+      if(transaction?.resumeKey==='libraryEntry'){
+        const data=transaction.payload;
+        return transaction.controller===request.controller&&data?.controller===request.controller&&record(data.request)&&
+          atTable(data.request.libraryOwner)&&record(data.assignments)&&Array.isArray(data.assignments.battlefield)&&
+          data.assignments.battlefield.some(c=>c.instanceId===transaction.answerKey)&&
+          Object.entries(data.assignments).every(([destination,cards])=>['battlefield','hand','graveyard','top','exile','reveal'].includes(destination)&&Array.isArray(cards)&&cards.every(card))&&
+          Array.isArray(data.newLibrary)&&data.newLibrary.every(card)&&record(data.overrides)&&
+          transaction.origin?.zoneKey===data.request.libraryOwner+'Library'&&transaction.origin.cardId===transaction.answerKey;
+      }
+      return false;
+    }
     if(request.deferredMutation?.mutation?.entryLifePayment!==undefined){
       const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
       const target=origin&&(state[origin.zoneKey]||[]).find(c=>c.instanceId===origin.cardId&&c.graveyardArrivalId===origin.graveyardArrivalId);
@@ -426,6 +454,13 @@ const knownRequest = (state, key, request) => {
         Array.isArray(data.previousStack) && Array.isArray(data.snapshots) && data.snapshots.every(snapshot =>
           record(snapshot) && atTable(snapshot.controller) && text(snapshot.cardId) &&
           (snapshot.enteredAt === null || Number.isFinite(snapshot.enteredAt)));
+    }
+    if(request.resumeKey==='searchThenLife'){
+      const item=stackItem(data.itemId),library=state[request.controller+'Library']||[];
+      return !!item?.card?.isTrigger&&!!searchThenLifeShape(item.card.ability)&&item.controller===request.controller&&human(request.controller)&&
+        request.who===request.controller&&request.audience===request.controller&&request.kind==='cards'&&request.min===1&&request.max===1&&
+        request.answers?.length===0&&request.remainingSeats?.length===0&&library.length>0&&
+        JSON.stringify(request.cards.map(c=>c.instanceId))===JSON.stringify(library.map(c=>c.instanceId));
     }
     if (request.resumeKey === 'triggerOrder') {
       const group = value => record(value) && human(value.controller) && distinct(value.targetCardIds) &&

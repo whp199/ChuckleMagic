@@ -1,3 +1,4 @@
+import {chapterLabel} from '../engine/sagaShape';
 import {addStriveCost} from '../engine/strive';
 import {requiredFlashCost} from '../engine/castingTiming';
 import {advancePhaseWithDraws} from '../engine/drawResolution';
@@ -11737,12 +11738,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
             ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
-              player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
+              chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it
                always has. */
             (gameState.pendingAsEntersChoice.rest || []).length > 0
               ? ` (${(gameState.pendingAsEntersChoice.rest || []).length} more to choose)` : ''}`}
-          modes={gameState.pendingAsEntersChoice.kind==='attackingDefender'?gameState.pendingAsEntersChoice.defenderOptions.map(d=>d.cardId?`${d.name} (${seatShortIn(gameState,d.controller)})`:seatShortIn(gameState,d.controller)):
+          modes={gameState.pendingAsEntersChoice.kind==='chapter'?gameState.pendingAsEntersChoice.options.map(n=>chapterLabel(gameState.pendingAsEntersChoice.choiceCard,n)):
+            gameState.pendingAsEntersChoice.kind==='attackingDefender'?gameState.pendingAsEntersChoice.defenderOptions.map(d=>d.cardId?`${d.name} (${seatShortIn(gameState,d.controller)})`:seatShortIn(gameState,d.controller)):
             gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options}
           searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
           choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : 'option'}

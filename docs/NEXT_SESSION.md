@@ -1,6 +1,16 @@
 # Next session — Commander support remains in progress
 
-**Latest checkpoint: announced reanimation and revealed hands.** Priest of Fell
+**Latest checkpoint: Read Ahead and Saga sequencing.** Gix now supports its
+starting-chapter choice and all three chapters, including a saved mandatory
+tutor that searches and shuffles before losing life. Saga counter jumps,
+proliferation, combined chapter symbols and final-chapter sacrifice use the
+shared paths. See [the milestone](milestones/read-ahead.md): 46 new tests, seven
+human browser scenarios and 8,766 passing tests plus one expected failure.
+Supplied deck D is 88/100 card buckets and 148/177 effect rows, with 22 cards
+retaining unserved rows. Continue Unearth and the remaining reanimation and
+creature-entry effects, then C and A, then EDHREC gaps.
+
+**Preceding checkpoint: announced reanimation and revealed hands.** Priest of Fell
 Rites pays its costs after choosing a graveyard target and preserves that
 object through responses and captures. Gix chapters I and III now use announced
 targets, a saved revealed-hand discard choice and ownership-preserving return.

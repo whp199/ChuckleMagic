@@ -28,14 +28,14 @@ comparisons at each milestone.
 ## Supplied-deck baseline
 
 The complete deduplicated regression corpus now has **277/310 executable card
-buckets and 483/576 served effect rows**, following the
-[announced reanimation checkpoint](milestones/announced-reanimation.md).
+buckets and 484/576 served effect rows**, following the
+[Read Ahead checkpoint](milestones/read-ahead.md).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
 | Deck | Executable card buckets | Served effect rows | Cards with one or more unserved rows |
 |---|---:|---:|---:|
-| D | 88/100 | 147/177 | 23 |
+| D | 88/100 | 148/177 | 22 |
 | C | 69/74 | 114/121 | 7 |
 | A | 81/90 | 138/162 | 20 |
 | B (regression coverage) | 81/88 | 138/170 | 22 |
@@ -52,7 +52,7 @@ Flayer of the Hatebound; Incarnation Technique; It That Betrays;
 Liliana, Death's Majesty; Necromancy; Out of the Tombs; Overlord of the Balemurk;
 Overlord of the Mistmoors; Perpetual Timepiece; Phial of Galadriel;
 Piru, the Volatile; Priest of Fell Rites; Serra's Emissary; Terror of the Peaks;
-The Cruelty of Gix; Tomb Fortress; Urborg, Tomb of Yawgmoth;
+Tomb Fortress; Urborg, Tomb of Yawgmoth;
 Valgavoth, Terror Eater.
 
 The [reflexive graveyard checkpoint](milestones/reflexive-graveyard.md) corrects

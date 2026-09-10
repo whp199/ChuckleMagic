@@ -1,3 +1,4 @@
+import {sagaTurn,finalChapter} from './sagaShape';
 import './drawResolution';
 import {consumeDrawEvents} from './events';
 import {updateCommander} from './commandZone';
@@ -167,17 +168,10 @@ export const fireEtb = (state, card, controller, ctx = {}) =>
 export const fireCardsExiled = (state, side, ctx = {}) =>
   emitEvent(state, { type: 'cardsExiled', controller: side }, ctx).state;
 
-/**
- * 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b; 714.3b is READ
- * AHEAD and was cited here by mistake until 0.9.2's third fix pass).
- *
- * Carries no chapter number: every chapter of the Saga matches the same trigger
- * text, and `abilityIsLive` picks the one whose stage equals the lore count. The
- * caller's job is to put the counter on FIRST, so exactly one chapter is live
- * when this fires.
- */
-export const fireSagaChapter = (state, card, controller, ctx = {}) =>
-  emitEvent(state, { type: 'sagaChapter', controller, subject: card }, ctx).state;
+// A counter event carries its previous total so a multi-counter instruction
+// can trigger every crossed chapter. Announcement waits for the whole group.
+export const fireSagaChapter = (state, card, controller, ctx = {}, previousLore = Math.max(0,loreOf(card)-1)) =>
+  emitEvent(state, { type: 'sagaChapter', controller, subject: card, payload:{previousLore} }, {...ctx,deferTriggerAnnouncement:true}).state;
 
 /**
  * 0.6.5 K4 — CR 714.3c: every Saga its controller controls gets a lore
@@ -191,12 +185,14 @@ export const fireSagaChapter = (state, card, controller, ctx = {}) =>
  */
 export const advanceSagas = (state, side, ctx = {}) => {
   const key = zoneKey(asSeat(side, 'ai'), 'Battlefield');
-  const before = (state[key] || []).filter(isSaga);
+  const statics=computeStatics(state);
+  const advances=c=>isSaga(c)&&finalChapter(c)>0&&!c.phasedOut&&!hasLostAllAbilities(statics,c);
+  const before = (state[key] || []).filter(advances);
   if (before.length === 0) return state;
 
   let updated = {
     ...state,
-    [key]: (state[key] || []).map(c => (isSaga(c) ? withNextLoreCounter(c) : c))
+    [key]: (state[key] || []).map(c => (advances(c) ? withNextLoreCounter(c) : c))
   };
   const logs = before.map(saga => {
     const now = (updated[key] || []).find(c => c.instanceId === saga.instanceId);
@@ -206,9 +202,9 @@ export const advanceSagas = (state, side, ctx = {}) => {
 
   before.forEach(saga => {
     const now = (updated[key] || []).find(c => c.instanceId === saga.instanceId);
-    if (now) updated = fireSagaChapter(updated, now, side, ctx);
+    if (now) updated = fireSagaChapter(updated, now, side, ctx,loreOf(saga));
   });
-  return updated;
+  return ctx.deferTriggerAnnouncement?updated:orderNewControllerTriggers(updated,state.stack);
 };
 
 /** Landfall triggers for the controller whose land just entered.
@@ -517,7 +513,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -715,8 +711,11 @@ export const stampEntering = (state, card, controller, {
   // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
   // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
   // replacement pass below still sees what it seeded.
+  const entryChoice=asEntersChoice(card);
+  const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
-    seedEnterCountersX(seedEnterCounters(card), state, controller)));
+    seedEnterCountersX(seedEnterCounters(card), state, controller)),first);
+  if(isSaga(cardToInsert))cardToInsert={...cardToInsert,sagaEnteredTurn:sagaTurn(state)};
   // The seeder has spent it; the permanent that stays on the battlefield must
   // not carry it, or the next entry would seed a second helping.
   if (cardToInsert.timesKicked !== undefined) {
@@ -857,7 +856,7 @@ export const stampEntering = (state, card, controller, {
     delete fresh.chosenMode;               // 0.6.5 K2 — same per-ENTRY rule
     delete fresh.chosenPlayer;
     delete fresh.chosenCardName;
-    const answer = asEntersAnswer || (['player','cardName'].includes(entersChoice.kind)?null:previous)
+    const answer = asEntersAnswer || (['player','cardName','chapter'].includes(entersChoice.kind)?null:previous)
       || defaultAsEntersAnswer(state, controller, entersChoice);
     cardToInsert = withAsEntersChoice(fresh, entersChoice.kind, answer);
     // The player gets to change it. The card is already stamped, so the game
@@ -883,7 +882,7 @@ export const stampEntering = (state, card, controller, {
         options: entersChoice.kind === 'cardName' ? cardNameOptions(state,controller,entersChoice) : entersChoice.kind === 'player' ? liveSeats(state) : entersChoice.kind === 'creatureType'
           ? creatureTypeOptions(state, controller, { complete: true })
           // 0.6.5 K2 — a named mode's options come off the card itself.
-          : entersChoice.kind === 'mode'
+          : ['mode','chapter'].includes(entersChoice.kind)
             ? entersChoice.options
             // 0.8.4 S16 — a card type (Reflections of Littjara).
             : entersChoice.kind === 'cardType'
@@ -930,10 +929,11 @@ const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||re
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
   {cardId:key,[kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
-const mustChooseBeforeEntry = card => ['player','cardName'].includes(asEntersChoice(card)?.kind);
+const mustChooseBeforeEntry = card => ['player','cardName','chapter'].includes(asEntersChoice(card)?.kind);
 const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => {
   const choice=asEntersChoice(choiceCard);
   return {cardId:generateInstanceId('entry_choice'),cardName:choiceCard.name,controller,...choice,chosen:null,
+    ...(choice.kind==='chapter'?{choiceCard}:{}),
     ...(choice.kind==='cardName'?{options:[...new Set([...cardNameOptions(state,controller,choice),
       ...cardNameChoicesForCard(choiceCard,choice)])]}:choice.kind==='player'?{playerOptions:liveSeats(state)}:
       {options:choice.kind==='creatureType'?creatureTypeOptions(state,controller,{complete:true}):
@@ -1406,7 +1406,8 @@ export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, 
   // stack. AFTER fireEtb, because a Saga's own ETB and its chapter I are
   // different triggers and the chapter is the later of the two.
   if (isSaga(cardToInsert)) {
-    updated = fireSagaChapter(updated, cardToInsert, controller, ctx);
+    updated = fireSagaChapter(updated, cardToInsert, controller, ctx,0);
+    if(!ctx.deferTriggerAnnouncement)updated=orderNewControllerTriggers(updated,state.stack);
   }
 
   // 0.7.19 — Evoke: "If you do, it's sacrificed when it enters."
@@ -1632,6 +1633,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         : { mutation: withSource, notes: [] };
       const mut = replaced.mutation;
       const beforeGraveyard={...updated};
+      const beforeLore=['ADD_COUNTER','PROLIFERATE_PICKED'].includes(mut.type)?allOf(updated,'Battlefield').filter(isSaga):[];
       const beforeUntap=['TAP_UNTAP_CARD','GAIN_CONTROL'].includes(mut.type)?{...updated}:null;
       const beforeTapped=['TAP_UNTAP_CARD','MOVE_CARD','DAMAGE_CREATURE','DESTROY_ALL'].includes(mut.type)?{...updated}:null;
       replaced.notes.forEach(n => logs.push(n));
@@ -1861,7 +1863,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 logs.push(`"${foundCard.name}" moves to bottom of ${labelFor(destController)}'s library.`);
               } else {
                 updated[destKey] = [...(updated[destKey] || []), foundCard];
-                logs.push(`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);
+                logs.push(mut.unrevealed&&fromZone?.zone==='Library'&&to==='hand'
+                  ?`${labelFor(destController)} puts a searched card into their hand.`
+                  :`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);
               }
             }
           }
@@ -4251,6 +4255,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         default:
           console.warn(`Mutations: unknown mutation type: ${mut.type}`);
       }
+      if(beforeLore.length){
+        for(const saga of beforeLore){
+          const hit=findPermanent(updated,saga.instanceId),now=hit?.card;
+          if(now&&loreOf(now)>loreOf(saga)){
+            updated=fireSagaChapter({...updated,logHistory:logs.splice(0)},now,hit.seat,{...ctx,deferTriggerAnnouncement:true},loreOf(saga));
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          }
+        }
+      }
       if(beforeUntap){
         const triggers=collectUntapTriggers(beforeUntap,updated,c=>!hasLostAllAbilities(computeStatics(updated),c));
         if(triggers.length){
@@ -4405,7 +4418,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   const tapped=stackPendingTappedTriggers(settled,ctx,state.stack);
   const sacrificed=mutations.some(m=>m.sacrifice===true||m.type==='SACRIFICE_ALL');
   const final=ctx.simultaneousDamage||sacrificed?orderSimultaneousTriggers(tapped,state.stack):tapped;
-  return sacrificed&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
+  return (sacrificed||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
 };
 
 /**

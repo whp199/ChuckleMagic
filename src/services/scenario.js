@@ -200,6 +200,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.chosenType) card.chosenType = mods.chosenType;
   if (mods.chosenColor) card.chosenColor = mods.chosenColor;
   if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
+  if (mods.sagaEnteredTurn) card.sagaEnteredTurn={...mods.sagaEnteredTurn};
   if (mods.chosenCardName) card.chosenCardName = mods.chosenCardName;
   if (mods.chosenMode) card.chosenMode = mods.chosenMode;   // 0.6.5 K2
   if (mods.isCommander) card.isCommander = true;
@@ -774,6 +775,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     // unstamped board state without any author error.
     if (card.chosenType) mods.chosenType = card.chosenType;
     if (card.chosenPlayer) mods.chosenPlayer = card.chosenPlayer;
+    if (card.sagaEnteredTurn) mods.sagaEnteredTurn={...card.sagaEnteredTurn};
     if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;
     if (card.chosenMode) mods.chosenMode = card.chosenMode;
     if (card.chosenColor) mods.chosenColor = card.chosenColor;

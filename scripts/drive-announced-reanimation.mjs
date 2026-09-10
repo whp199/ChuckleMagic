@@ -37,6 +37,12 @@ const resume=async key=>{
 const shot=async name=>{await mkdir('tmp/announced-reanimation',{recursive:true});const shot=await cdp.send('Page.captureScreenshot',{format:'png'});await writeFile('tmp/announced-reanimation/'+name+'.png',Buffer.from(shot.result.data,'base64'));};
 const chooseTarget=async(name,side='player')=>{await prompt('zoneTarget');await cdp.evaluate(`window.__chuckle.do.zoneTarget(${JSON.stringify(name)},${JSON.stringify(side)});`);
  await cdp.until("return window.__chuckle.do.prompt()?.kind!=='zoneTarget';",5000,'target announced');};
+const firstChapter=async()=>{
+ await progress("s.pendingAsEntersChoice?.kind==='chapter'",'Gix starting chapter');
+ await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Chapter 1 —')).click();");
+ await cdp.until("return [...document.querySelectorAll('button')].some(b=>/^Resolve/.test(b.textContent)&&!b.disabled);",5000,'chapter selected');
+ await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/^Resolve/.test(b.textContent)&&!b.disabled).click();");
+};
 const activate=async()=>{await cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(priestName)});`);await prompt('zoneTarget');};
 try{
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
@@ -58,7 +64,7 @@ try{
  console.log('PASS: Stifle counters the paid reanimation without refunding Priest’s life or sacrifice.');
 
  await load({hand:[gixName],mana:{B:2,C:3}},{ai3:{...empty,hand:['Anger','Daretti, Scrap Savant','Mountain']}});
- await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(gixName)});`);await chooseTarget('AI3','ai3');
+ await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(gixName)});`);await firstChapter();await chooseTarget('AI3','ai3');
  await progress("s.pendingResolutionChoice?.resumeKey==='revealedHandDiscard'",'revealed hand');s=await raw();
  assert.deepEqual(s.pendingResolutionChoice.cards.map(c=>c.name),['Anger','Daretti, Scrap Savant']);
  assert.ok(s.pendingResolutionChoice.prompt.includes('Mountain'));assert.equal(s.ai3Hand.length,3);
@@ -74,7 +80,7 @@ try{
  console.log('PASS: Gix chapter III targets the third opponent’s graveyard before priority and preserves ownership on return, then sacrifices the completed Saga.');
 
  await load({hand:[gixName],mana:{B:2,C:3}},{ai3:{...empty,hand:['Mountain']}});
- await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(gixName)});`);await chooseTarget('AI3','ai3');await finish();s=await raw();
+ await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(gixName)});`);await firstChapter();await chooseTarget('AI3','ai3');await finish();s=await raw();
  assert.equal(s.ai3Hand.length,1);assert.ok(s.logHistory.some(l=>l.startsWith('[Reveal]')&&l.includes('Mountain')));
  console.log('PASS: A revealed hand with no eligible discard finishes without an impossible choice.');
 }finally{cdp.close();}
