@@ -1,3 +1,6 @@
+import {STRIVE_LINE, LAUNCH_LINE} from './strive';
+import {GRAVEYARD_PILE_LINE} from './graveyardPile';
+import {MIRACLE_LINE, EISENHORN_REVEAL} from './drawReveals';
 import {hasConvoke} from './convoke';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
 import {FRENZY_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
@@ -2083,6 +2086,7 @@ const EFFECT_TEMPLATES = [
 
   // Tokens. parseTokenSpec refuses anything it can't build faithfully, so the
   // sentence stays unparsed and falls through to the enactor.
+  {re:/^investigate that many times\.?$/i, build:() => ({kind:'investigateDamage'})},
   {
     re: /^investigate\.?$/i,
     build: () => ({ kind: 'token', amount: 1, ...PREDEFINED_TOKENS.clue })
@@ -3996,7 +4000,7 @@ export const ghostHandEntries = (state, controller) => {
 };
 
 export const canCastFree = (card, state, controller) => {
-  if (resolutionCastAllowed(state, card, controller)) return true;
+  if (resolutionCastAllowed(state, card, controller)) return !state.pendingResolutionCast.alternativeCost;
   const option = freeCastOption(card);
   if (!option) return false;
   const { condition } = option;
@@ -4513,6 +4517,7 @@ export const parseEffectAtoms = (right) => {
   if(lookChoose)return [{kind:'lookChooseGraveyard',amount:toCount(lookChoose[1]),raw:wholeText}];
   const millReanimate=wholeText.match(/^each player mills (one|two|three|four|five|\d+) cards?\. Then you put a creature card from a graveyard onto the battlefield under your control\.?$/i);
   if(millReanimate)return [{kind:'millThenReanimate',amount:toCount(millReanimate[1]),raw:wholeText}];
+  if (LAUNCH_LINE.test(wholeText)) return [{kind:'fixedTargets',action:'grantAttackToken',types:['creature'],min:0,max:Number.MAX_SAFE_INTEGER,raw:wholeText}];
   const rummageUpTo=wholeText.match(/^discard up to (one|two|three|\d+) cards?, then draw that many cards\.?$/i);
   if(rummageUpTo)return [{kind:'rummageUpTo',max:toCount(rummageUpTo[1]),raw:wholeText}];
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
@@ -4987,6 +4992,10 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  if(STRIVE_LINE.test(clause))return {...base,kind:'property',property:'strive',costs:[],effects:[],confidence:'exact'};
+  if(GRAVEYARD_PILE_LINE.test(clause))return {...base,kind:'triggered',graveyardPile:true,trigger:'Self graveyard pile',costs:[],effects:[{kind:'graveyardPile'}],confidence:'exact'};
+  if(MIRACLE_LINE.test(clause))return {...base,kind:'property',property:'miracle',costs:[],effects:[],confidence:'exact'};
+  if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(FRENZY_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
@@ -7914,7 +7923,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='investigateDamage') || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['opponentSequence','dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -7925,6 +7934,8 @@ export const stackedEffectRequired = ability => !!ability?.sharedExileTop || !!s
 export const decisionServedTrigger = (ability) => {
   if(ability?.frenzy)return true;
   if(ability?.sharedExileTop||ability?.sharedExilePlay)return true;
+  if(ability?.graveyardPile)return true;
+  if(ability?.firstDrawReveal)return true;
   if(ability?.suspendGraveyard)return true;
   if(ability?.graveyardCollector)return true;
   if(ability?.sacrificeArchive||ability?.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return true;
@@ -9397,6 +9408,11 @@ export const toMutations = (ability, ctx = {}) => {
         const live=state?.[zoneKey(controller,'Battlefield')]?.find(c=>!c.phasedOut&&c.instanceId===sourceCard?.instanceId&&
           (c.enteredAt??null)===(sourceCard.enteredAt??null));
         if(live)out.push({type:'MOVE_CARD',cardId:live.instanceId,to:'graveyard',sacrifice:true});
+        break;
+      }
+      case 'investigateDamage': {
+        const amount = Number(ctx.damage);
+        if (amount > 0) out.push({type:'CREATE_TOKEN', controller, amount, ...PREDEFINED_TOKENS.clue});
         break;
       }
       case 'token': {

@@ -1,3 +1,5 @@
+import {isDrawRevealed} from '../engine/drawReveals';
+import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
 import {blockTaxFor} from '../engine/blockCosts';
 import {blockChooserFor} from '../engine/blockingControl';
 import {sacrificeArchiveAbility} from '../engine/sacrificeArchiveShape';
@@ -103,11 +105,12 @@ const counterNote = (c) => {
 };
 
 const statNote = (c, staticsMap = null) => {
-  if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) return '';
+  const grants = activeAttackGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${attackGrantAbility(grant,index).raw}`).join('');
+  if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) return grants;
   const printed = ` | P/T: ${c.power}/${c.toughness}`;
   const eff = getStats(c, staticsMap?.get?.(c.instanceId));
-  if (String(c.power) === String(eff.power) && String(c.toughness) === String(eff.toughness)) return printed;
-  return `${printed} (currently ${eff.power}/${eff.toughness})`;
+  if (String(c.power) === String(eff.power) && String(c.toughness) === String(eff.toughness)) return printed + grants;
+  return `${printed} (currently ${eff.power}/${eff.toughness})${grants}`;
 };
 
 // 3C — the seat labels the three builders print. `Player` and `AI` are the
@@ -432,7 +435,8 @@ Casting your commander is often a strong play — do it when you can afford the 
   : `Commander "${commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`)).join('\n\n') : 'Commander: None'}
 
 -- YOUR PRIVATE HAND (AI) --
-${formatZone(aiHand, false)}${additionalCastPrompt(gameState)}
+${formatZone(aiHand, false)}${additionalCastPrompt(gameState)}${opponents.flatMap(side => zoneOf(side, 'Hand').filter(c => isDrawRevealed(gameState, c)).map(c =>
+  `\nRevealed card in ${labelFor(side)}'s hand: ${c.name} (ID: ${c.instanceId}). Other cards in that hand remain private.`)).join('\n')}
 ${(() => {
   // 0.7.19 — cycling and typecycling. The ability list above walks the
   // BATTLEFIELD, so a hand-activated ability had no listing rung at all and the

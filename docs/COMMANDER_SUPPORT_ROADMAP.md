@@ -1,0 +1,104 @@
+# Commander support priorities
+
+Checkpoint: 2026-09-10, after the first-draw, Miracle and Strive implementation.
+The target is full printed behavior in four-player Commander pods. An executable
+card bucket or a served effect row is a triage signal, not acceptance evidence.
+
+## Work order
+
+1. Finish the included-precon printed-behavior review in
+   [NEXT_SESSION.md](NEXT_SESSION.md). All five precons now have zero classified
+   effect gaps, but the older timing and choice paths still require review.
+2. Complete supplied deck D, then C, then A, including each commander's full
+   behavior and interactions. Keep the established A–D labels; deck B remains
+   part of the regression corpus without taking priority over this work.
+3. Address the remaining EDHREC most-played gaps in rank order, grouping cards
+   when they share an engine mechanism. Refresh the cached ranking before that
+   phase; this checkpoint is not a live September ranking.
+
+For each claimed card, verify costs, optional choices, announced targets,
+source/target identity, response windows, relevant replacements, all four seats,
+human controls and persistence. Add behavioral tests and a real browser case
+for new choice/payment paths. Retain full-suite and per-card/per-ability corpus
+comparisons at each milestone.
+
+## Supplied-deck baseline
+
+The complete deduplicated regression corpus remains **276/310 executable card
+buckets and 481/576 served effect rows**, unchanged from the preceding release.
+The per-deck measurements below overlap; do not sum them into a corpus total.
+Keep deck sources and raw reports outside tracked files.
+
+| Deck | Executable card buckets | Served effect rows | Cards with one or more unserved rows |
+|---|---:|---:|---:|
+| D | 87/100 | 145/177 | 24 |
+| C | 69/74 | 114/121 | 7 |
+| A | 81/90 | 138/162 | 20 |
+| B (regression coverage) | 81/88 | 138/170 | 22 |
+
+The lists below contain classifier findings. Confirm the missing printed clause
+before implementing: some reports undercount existing shared mechanisms, and
+some apparently served legacy clauses still approximate the rules.
+
+### Deck D
+
+Ancient Brass Dragon; Animate Dead; Archfiend of Despair; Archon of Cruelty;
+Brass's Tunnel-Grinder / Tecutlan, the Searing Rift; Breach the Multiverse;
+Flayer of the Hatebound; Incarnation Technique; It That Betrays;
+Liliana, Death's Majesty; Necromancy; Out of the Tombs; Overlord of the Balemurk;
+Overlord of the Mistmoors; Perpetual Timepiece; Phial of Galadriel;
+Piru, the Volatile; Priest of Fell Rites; Serra's Emissary; Terror of the Peaks;
+The Cruelty of Gix; Tomb Fortress; Urborg, Tomb of Yawgmoth;
+Valgavoth, Terror Eater.
+
+Start by reviewing graveyard targets, optional exile/sacrifice costs and
+reanimation object identities together. The new actual-draw accounting is a
+prerequisite for Phial's draw replacement, not implementation of that replacement.
+
+### Deck C
+
+Defense of the Heart; Ezuri's Predation; Gruff Triplets; Perplexing Test;
+Risen Reef; Terastodon; Threefold Thunderhulk.
+
+Review token creation and copying as a batch, including the first-token-event
+limit, declined copy choices, simultaneous entries and resulting triggers.
+Preserve the existing shared token-entry transaction and human entry choices.
+
+### Deck A
+
+Cityscape Leveler; Coalstoke Gearhulk; Cyberdrive Awakener; Cybermen Squadron;
+Insurrection; Inventors' Fair; Kefka, Court Mage / Kefka, Ruler of Ruin;
+Metalwork Colossus; Missy; Nautiloid Ship; One with the Machine;
+Padeem, Consul of Innovation; Scavenged Brawler; Scrapyard Recombiner;
+Strionic Resonator; Tezzeret, Master of the Bridge; The Indomitable;
+The Valeyard; Waste Not; Weatherlight.
+
+Review artifact animation, granted abilities, copying and temporary control
+with their timestamps and cleanup. The existing optional copy/retarget path
+should be reused where the new card actually has the same rules shape.
+
+## EDHREC baseline
+
+The cached top 1,000 remains **777/1000 executable card buckets and 1376/1775
+served effect rows**, with 331 cards having at least one unserved row. No card
+or ability regressed at this checkpoint.
+
+High-ranked findings include Urborg, Tomb of Yawgmoth; Deflecting Swat;
+Boseiju, Who Endures; Chrome Mox; Rhythm of the Wild; Animate Dead;
+Sensei's Divining Top; Mirkwood Bats; Grand Abolisher; Orcish Bowmasters;
+Sylvan Library; Academy Manufactor; and Panharmonicon. Some reported failures,
+such as Everflowing Chalice, need classifier reconciliation against existing
+behavioral evidence before new implementation.
+
+Reproduce the reports with:
+
+```bash
+node scripts/precon-support.mjs --check
+node scripts/coverage-report.mjs --presets --json before-presets.json
+node scripts/coverage-report.mjs deck-playtest.txt --merge --json before-corpus.json
+node scripts/coverage-report.mjs --top 1000 --json before-top.json
+node scripts/coverage-diff.mjs before-presets.json after-presets.json
+```
+
+Keep generated reports untracked and compare the same cached card records on
+both sides of each implementation change.

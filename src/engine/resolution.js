@@ -1,3 +1,5 @@
+import {resolveGraveyardPile} from './graveyardPileResolution';
+import {sameDrawnCard} from './drawReveals';
 import {resolveSharedExile} from './sharedExileResolution';
 import {frenzyShape} from './frenzyShape';
 import {resolveFrenzy} from './frenzyResolution';
@@ -1976,9 +1978,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const fixedTargets = (card.isTrigger && fixedAbilityTargets(card.ability)) || fixedSpellTargetSpec(card, state, controller, item);
   if (fixedTargets) {
     const chosenIds=item.targetCardIds || (item.targetCardId ? [item.targetCardId] : []);
-    const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets));
+    const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
+      (!item.fixedTargetRefs || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt)));
     if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
-    return { handled: true, state: applyMutations(popStack(state), ids.length ? [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
+    return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}] : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
       controller, { ...ctx, resolvingCard: card }) };
   }
 
@@ -2009,6 +2012,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const { kind, targetSeat } = card.monarchAction;
     const muts = [{ type: kind === 'draw' ? 'DRAW_CARDS' : 'BECOME_MONARCH', controller: targetSeat, amount: 1 }];
     return { handled: true, state: applyMutations(popStack(state), muts, controller, { ...ctx, resolvingCard: card }) };
+  }
+  if (card.isTrigger && card.graveyardPile) return resolveGraveyardPile(state,item,ctx);
+  if (card.isTrigger && card.drawReveal) {
+    const record = card.drawReveal;
+    if (record.kind === 'eisenhorn') return {handled:true, state:applyMutations(popStack(state), [{type:'CREATE_TOKEN',
+      controller, amount:1, name:'Cherubael', typeLine:'Legendary Token Creature — Demon', power:4, toughness:4,
+      colors:['B'], keywords:['Flying'], rulesText:'Flying'}], controller, ctx)};
+    if (!sameDrawnCard(state, controller, record)) return {handled:true, state:popStack(state)};
+    const next = {...state, pendingResolutionCast:{controller, sourceItemId:item.instanceId, sourceCardName:card.name,
+      sourceZone:'Hand', cardIds:[record.cardId], exiledIds:[], cleanup:'stay', alternativeCost:record.cost, drawReveal:record}};
+    return {handled:true, state:seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next};
   }
   if (card.isTrigger && card.cascade) {
     const next = beginCascadeResolution(state, item);

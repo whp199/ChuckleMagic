@@ -1,3 +1,5 @@
+import './drawResolution';
+import {consumeDrawEvents} from './events';
 import {updateCommander} from './commandZone';
 import {resolveEquipAttachment} from './equipment';
 import {beginTokenCreation} from './tokenEntry';
@@ -1537,6 +1539,11 @@ export const enterBattlefieldBatch = (state,cards,controller,ctx={},overrides={}
 export { distinctCardTypes } from './cardTypes';
 
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
+  if (state.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+    const req = state.pendingResolutionChoice;
+    return {...state, pendingResolutionChoice:{...req, payload:{...req.payload,
+      continuations:[...req.payload.continuations, {mutations, controller, context:{...entryContext(ctx), resolvingCard:ctx.resolvingCard || null}}]}}};
+  }
   state=migrateClassLevels(state);
   const { resolvingCard = null } = ctx;
   let updated = updateCityBlessing({ ...state },resolvingCard,controller);
@@ -1588,10 +1595,24 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // continuation's `payload.rest`; nothing after it is applied here.
   let halted = false;
   let entryRest=null;
+  let drawRest=null;
+  const draw = (side, count) => {
+    const beforeStack = state.stack || [];
+    const drawn = drawCards({...updated, logHistory:logs.splice(0)}, side, count);
+    const reveal = drawn.pendingResolutionChoice?.resumeKey === 'firstDrawReveal' || drawn.stack?.some(i=>i.card.drawReveal && !beforeStack.some(old=>old.instanceId===i.instanceId));
+    updated = consumeDrawEvents(drawn, reveal ? {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true} : ctx);
+    const req = updated.pendingResolutionChoice;
+    if (req?.resumeKey === 'firstDrawReveal') updated = {...updated, pendingResolutionChoice:{...req,
+      payload:{...req.payload, previousStack:beforeStack}}};
+    logs.push(...updated.logHistory); updated = {...updated, logHistory:[]};
+  };
 
   if (mutations && Array.isArray(mutations)) {
     mutations.forEach((rawMut, mutIndex) => {
       if (halted) return;
+      if (updated.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+        drawRest = mutations.slice(mutIndex); halted = true; return;
+      }
       if(['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)&&hasDeferredEntry(updated)){
         entryRest=mutations.slice(mutIndex);halted=true;return;
       }
@@ -1713,6 +1734,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               updated={...paid,logHistory:[]};logs.push(...paid.logHistory);
             }
           }
+          if (foundZone?.endsWith('Hand')) {foundCard={...foundCard};delete foundCard.drawObjectId;delete foundCard.drawRevealIds;}
           if (foundZone?.endsWith('Library') && to === 'graveyard') foundCard={...foundCard,milledTurn:turnOrdinal(updated)};
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
             foundCard={...foundCard};delete foundCard.milledTurn;
@@ -2118,23 +2140,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const { controller: drawController, amount } = mut;
           const destController = drawController || controller;
           const count = amount !== undefined ? amount : 1;
-          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, destController, count);
-          updated = drawnState;
-          // 0.6.2 audit — "whenever you draw a card" fires PER CARD, so a
-          // spell that draws three triggers Psychosis Crawler three times.
-          // Emitted here, at the one mutation every non-turn draw goes
-          // through. 0.7.12 Z2 — the turn's own draw is emitted at its step by
-          // `advanceStepFrom` (components/Tabletop.jsx), off the
-          // `pendingTurnDrawEvent` stamp progressPhase leaves. Until then this
-          // comment claimed that and it was false: this was the ONLY draw
-          // emission in the tree, so the one draw that happens every turn
-          // triggered nothing.
-          for (let d = 0; d < count; d++) {
-            const evD = emitEvent(updated, { type: 'draw', controller: destController }, ctx);
-            updated = evD.state;
-          }
-          logs.push(...updated.logHistory);
-          updated = { ...updated, logHistory: [] };
+          draw(destController, count);
           break;
         }
 
@@ -2199,6 +2205,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const shedPermission = toExilePile ? (mut.castPermission || null) : null;
           const shedVerb = toExilePile ? 'exiles' : 'discards';
           const placeShed = (c, owner) => {
+            c={...c}; delete c.drawObjectId; delete c.drawRevealIds;
             if (!toExilePile) {
               const gKey = zoneKey(owner, 'Graveyard');
               updated[gKey] = [...(updated[gKey] || []), c];
@@ -2777,9 +2784,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? `"${name}": ${tally} ${mut.counterType} counter(s) — ${labelFor(who)} draws ${n}.`
             : `"${name}": no ${mut.counterType} counters, so ${labelFor(who)} draws nothing.`);
           if (n === 0) break;
-          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, who, n);
-          logs.push(...(drawnState.logHistory || []));
-          updated = { ...drawnState, logHistory: [] };
+          draw(who, n);
           break;
         }
 
@@ -2803,14 +2808,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? `"${name}": ${types.length} card type${types.length === 1 ? '' : 's'} among the discarded cards (${pretty}) — ${labelFor(who)} draws ${types.length}.`
             : `"${name}": no cards were discarded, so ${labelFor(who)} draws nothing.`);
           if (types.length === 0) break;
-          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, who, types.length);
-          updated = drawnState;
-          for (let d = 0; d < types.length; d++) {
-            const evD = emitEvent(updated, { type: 'draw', controller: who }, ctx);
-            updated = evD.state;
-          }
-          logs.push(...updated.logHistory);
-          updated = { ...updated, logHistory: [] };
+          draw(who, types.length);
           break;
         }
 
@@ -3955,6 +3953,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 ...mut.activatedAbilities.map((grant,index)=>({...grant,index,timestamp,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
               if(mut.triggeredAbilities?.length)next.tempTriggeredAbilities=[...(c.tempTriggeredAbilities||[]),
                 ...mut.triggeredAbilities.map(grant=>({...grant,timestamp,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
+              if(mut.triggeredAbilities?.some(grant=>grant.kind==='attackToken')) logs.push(`"${c.name}" gains an ability until end of turn: whenever it attacks, create a tapped and attacking 1/1 white Soldier creature token.`);
               return withPostControlGrants(next,[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())]);
             });
           }
@@ -4277,6 +4276,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     });
   }
 
+  if (updated.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+    const req = updated.pendingResolutionChoice;
+    const context = {...entryContext(ctx), resolvingCard:movedCardIds.has(resolvingCard?.instanceId) ? null : resolvingCard};
+    return emitDamageEvents({...updated, logHistory:logs, pendingResolutionChoice:{...req, payload:{...req.payload,
+      continuations:[...req.payload.continuations, {mutations:drawRest || [], controller, context}]}}}, damageHits, {...ctx, deferTriggerAnnouncement:true, forceStackTriggers:true});
+  }
   if(entryRest!==null){
     const context={...entryContext(ctx),resolvingCard:movedCardIds.has(resolvingCard?.instanceId)?null:resolvingCard};
     const paused=appendEntryContinuations({...updated,logHistory:logs},[{mutations:entryRest,controller,context}]);

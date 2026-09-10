@@ -1,3 +1,8 @@
+import {addStriveCost} from '../engine/strive';
+import {advancePhaseWithDraws} from '../engine/drawResolution';
+import {isDrawRevealed} from '../engine/drawReveals';
+import {consumeDrawEvents} from '../engine/events';
+import {resolutionCastCost} from '../engine/resolutionCastPermission';
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
 import {activationAbilityExists} from '../engine/borrowedAbilities';
 import {commanderIdentity,commanderEntries,commanderEntry,commandersInZone,updateCommander} from '../engine/commandZone';
@@ -1282,17 +1287,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Ordered BEFORE the Saga sweep: the draw itself is what triggers, and CR
     // 714.3c's lore counter is the turn-based action that follows the step.
     if (live.pendingTurnDrawEvent) {
-      const drawer = live.pendingTurnDrawEvent;
-      const cleared = { ...live, pendingTurnDrawEvent: undefined };
-      const drawEv = emitEvent(cleared, { type: 'draw', controller: drawer }, { tokensData });
-      live = drawEv.state;
+      const cleared = live;
+      live = consumeDrawEvents(live, {tokensData});
       // Held like a Saga chapter: the draw step is not over until the trigger
       // it put on the stack has resolved.
       if ((live.stack || []).length > (cleared.stack || []).length) return live;
     }
 
     const event = phaseTriggerEventFor(live.currentPhase);
-    if (!event) return progressPhase(live);
+    if (!event) return advancePhaseWithDraws(live, {tokensData});
 
     // 0.4.4 A2 / CR 514.1 — the cleanup discard, on the way out of the end
     // step and AFTER its triggers have resolved. Deliberately NOT inside the
@@ -1323,10 +1326,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           };
           // The player has to answer before the turn can end.
           if (next.pendingDiscardRequest) return next;
-          return progressPhase(next);
+          return advancePhaseWithDraws(next, {tokensData});
         }
       }
-      return progressPhase(s);
+      return advancePhaseWithDraws(s, {tokensData});
     };
 
     const key = stepTriggerKey(live);
@@ -5373,12 +5376,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const handlePlayerCastSpell = (card) => {
-    // 0.7.6 V6 — refuse a variable-target spell out loud rather than letting
-    // it resolve into nothing. Three layers are missing for these (a
-    // variable-length target session, a channel for a granted quoted
-    // ability, and an `attacking` token field); until they exist, a named
-    // refusal is the honest answer and the card stays in hand.
-    if (needsVariableTargets(card)) {
+    // The shared target session handles recognized any-number spells.
+    // Keep the explicit refusal for variable shapes it cannot execute.
+    if (needsVariableTargets(card) && !fixedSpellTargetSpec(card, gameStateRef.current || gameState, 'player')) {
       notifyRule(`"${card.name}" targets any number of creatures — this engine can't ask for that yet, so the card stays in your hand.`);
       return;
     }
@@ -5797,7 +5797,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const squad = getSquadCost(card);
       if (squad) {
         const live = gameStateRef.current || gameState;
-        const base = effectiveCost(card, freeOption ? parseManaCost('') : parseManaCost(card.manaCost), live, 'player');
+        const base = effectiveCost(card, freeOption ? parseManaCost('') : parseManaCost(resolutionCastCost(live, card, 'player') || card.manaCost), live, 'player');
         // How many extra payments are affordable, probed one at a time against
         // the real solver rather than by counting lands — the same question
         // the payment step will ask, so the prompt cannot offer a count that
@@ -5832,7 +5832,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const mk = getMultikickerCost(card);
       if (mk) {
         const live = gameStateRef.current || gameState;
-        const base = effectiveCost(card, freeOption ? parseManaCost('') : parseManaCost(card.manaCost), live, 'player');
+        const base = effectiveCost(card, freeOption ? parseManaCost('') : parseManaCost(resolutionCastCost(live, card, 'player') || card.manaCost), live, 'player');
         // Probed one payment at a time against the real solver, the same
         // question the payment step will ask, so the prompt cannot offer a
         // count that then fails to pay.
@@ -6079,7 +6079,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // cost, not an addition, so the kicker branch below is skipped with it.
     // 0.7.19 — evoke REPLACES the printed cost, like overload, so the kicker
     // and multikicker additions below are skipped with it for the same reason.
-    let cost = freeOption ? parseManaCost('') : isOverloaded ? overloadCost(card)
+    let cost = resolutionCastCost(state, card, 'player') ? parseManaCost(resolutionCastCost(state, card, 'player')) : freeOption ? parseManaCost('') : isOverloaded ? overloadCost(card)
       : card.bestowed ? bestowCostOf(card)
         : card.evoked ? (evokeCostOf(card) || parseManaCost(card.manaCost))
         : graveOption ? graveOption.cost
@@ -6105,6 +6105,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     // Cost reducers / taxers on either board (0.3.1 S4). Applied after the
     // kicker so "cost {1} less" discounts the whole cost, as printed.
+    cost = addStriveCost(card, cost, card.multiTargets);
     cost = effectiveCost(card, cost, state, 'player');
     // 0.7.19 — "mana of any type can be spent to cast that spell" (Gonti),
     // "you may spend mana as though it were mana of any color" (Brainstealer
@@ -9111,6 +9112,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       graveyard: gameState[zoneKey(seatId, 'Graveyard')] || EMPTY_LIST,
       exile: gameState[zoneKey(seatId, 'Exile')] || EMPTY_LIST,
       hand: gameState[zoneKey(seatId, 'Hand')] || EMPTY_LIST,
+      revealedHandIds:(gameState[zoneKey(seatId,'Hand')] || []).filter(c=>isDrawRevealed(gameState,c)).map(c=>c.instanceId),
       handRevealed: seatId === 'ai' ? aiHandRevealed : isAiHandRevealed({ playerBattlefield: fieldsOfOthers(seatId), aiHand: gameState[zoneKey(seatId, 'Hand')] || [] }),
       field: gameState[zoneKey(seatId, 'Battlefield')] || EMPTY_LIST,
       fields: laneFields,
@@ -10071,6 +10073,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             exile={aiExile}
             hand={aiHand}
             handRevealed={aiHandRevealed}
+            revealedHandIds={(gameState.aiHand || []).filter(c=>isDrawRevealed(gameState,c)).map(c=>c.instanceId)}
             field={aiBattlefield}
             fields={laneFields}
             targeting={targeting}
@@ -11564,7 +11567,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {/* 0.4.4 A6 — the hovered card, large, following the cursor. Rendered
           here at the top level so it sits ABOVE the zone browser and the
           search modal, which is the case the sidebar version could not serve. */}
-      <CardPreview card={hoveredCard} />
+      <CardPreview card={hoveredCard} statics={hoveredCard ? computeStatics(gameState) : null} />
 
       {gameState.pendingResolutionChoice && <ResolutionChoiceModal
         key={[tableGenRef.current,gameState.pendingResolutionChoice.payload.item?.instanceId||gameState.pendingResolutionChoice.resumeKey,gameState.pendingResolutionChoice.payload.stage,
@@ -11675,7 +11678,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           key={`${req.sourceItemId}:${req.cardIds.join(',')}`}
           isOpen
           sourceCardName={req.sourceCardName}
-          modes={[...candidates.map(c => `Cast ${c.name} without paying its mana cost`), req.multiple ? 'Finish casting' : 'Decline']}
+          modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}` : `Cast ${c.name} without paying its mana cost`), req.multiple ? 'Finish casting' : 'Decline']}
           min={1} max={1}
           onComplete={handleResolutionCastChoice}
         />;

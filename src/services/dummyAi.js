@@ -1,3 +1,4 @@
+import {striveCost, addStriveCost} from '../engine/strive';
 import {archivedCards} from '../engine/sacrificeArchive';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
@@ -458,7 +459,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     const candidates = aiHand
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !heldForResponse(c))
-      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? '' : c.manaCost), gameState, 'ai') }));
+      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : c.manaCost), gameState, 'ai') }));
     // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
     // owner-keyed, so the opponent's pile counts too (that is where
     // Villainous Wealth puts them). A free cast sorts to the front below
@@ -499,7 +500,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       const replicateMax=replicateTapCost(card)?Math.min(replicateIds.length,Math.max(0,
         replicateSpec?.zone==='graveyard'?zoneTargetCandidates(castState,replicateSpec,'ai').length-1:replicateIds.length)):0;
       const replicatePlans=replicateTapCost(card)?Array.from({length:replicateMax+1},(_,i)=>({tapIds:replicateIds.slice(0,replicateMax-i)})):[{}];
-      const planPayment = (modeSelection = {}) => {
+      const planPayment = (modeSelection = {}, targetIds = []) => {
+        const plannedCost = striveCost(card) ? castCostUnderPermission(card,gameState,'ai',effectiveCost(card,
+          addStriveCost(card,parseManaCost(resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : card.castPermission?.free ? '' : card.manaCost),targetIds),gameState,'ai')) : cost;
         for (const repeat of replicatePlans) for (const plan of additionalCastPlans(card, castState)) {
           const selection = { ...plan.selection, ...repeat, ...modeSelection };
           if (!castDiscardSelection(card, castState, 'ai', selection.discardIds, selection.additionalCostChoices).ok) continue;
@@ -523,7 +526,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
             if (!proposedX) continue;
           }
-          const proposedPayment = solveManaPayment(cost, aiManaPool, availableSources, proposedX, solveCtx);
+          const proposedPayment = solveManaPayment(plannedCost, aiManaPool, availableSources, proposedX, solveCtx);
           if (!proposedPayment.ok) continue;
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
@@ -545,11 +548,16 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
-          const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>!ownIds.has(c.instanceId))
+          const friendly = fixedTargets.action === 'grantAttackToken';
+          const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
             .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,fixedTargets.max).map(c=>c.instanceId);
+          if (friendly) {
+            while (ids.length && !planPayment({},ids).payment?.ok) ids.pop();
+            if (!ids.length) continue;
+          }
           if (ids.length < fixedTargets.min) continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids,...castChoices});
-          thoughts.push(`Casting ${card.name} at ${ids.length} opposing permanents.`);
+          thoughts.push(`Casting ${card.name} at ${ids.length} ${friendly ? 'friendly' : 'opposing'} permanents.`);
           break;
         }
         if (bestowCostOf(card) && !resolutionCardId && !card.castPermission?.free) {

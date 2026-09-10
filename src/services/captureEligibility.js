@@ -1,3 +1,4 @@
+import {sameDrawnCard, MIRACLE_LINE, hasFirstDrawReveal, miracleCost} from '../engine/drawReveals';
 import {blockCostForPlan} from '../engine/blockCosts';
 import {replicateTapCost} from '../engine/replicate';
 import {frenzyShape} from '../engine/frenzyShape';
@@ -183,6 +184,14 @@ const knownRequest = (state, key, request) => {
       (request.continuations === undefined || Array.isArray(request.continuations) && request.continuations.every(mutationStep));
   }
 
+  if (key === 'pendingResolutionCast' && request.drawReveal?.kind === 'miracle') {
+    const item = stackItem(request.sourceItemId), candidate = sameDrawnCard(state, request.controller, request.drawReveal);
+    return human(request.controller) && item?.controller === request.controller && item?.card?.drawReveal?.kind === 'miracle' &&
+      candidate && JSON.stringify(item.card.drawReveal) === JSON.stringify(request.drawReveal) &&
+      request.alternativeCost === miracleCost(candidate) && request.sourceZone === 'Hand' && request.cleanup === 'stay' &&
+      distinct(request.cardIds) && request.cardIds.length === 1 && request.cardIds[0] === candidate.instanceId &&
+      Array.isArray(request.exiledIds) && request.exiledIds.length === 0 && !request.finishCard;
+  }
   if(key==='pendingResolutionCast'&&request.suspendHaste===true){
     const item=stackItem(request.sourceItemId),record=item?.card?.suspend;
     const candidate=record&&suspendedCard(state,record);
@@ -208,6 +217,20 @@ const knownRequest = (state, key, request) => {
 
   if (key === 'pendingResolutionChoice') {
     const data = request.payload;
+    if (request.resumeKey === 'firstDrawReveal') {
+      const c = data?.card;
+      return human(request.controller) && request.who === request.controller && request.audience === request.controller &&
+        data?.controller === request.controller && request.type === 'resolutionChoice' && request.kind === 'options' &&
+        card(c) && text(c.drawObjectId) && sameDrawnCard(state, request.controller, {cardId:c.instanceId, drawObjectId:c.drawObjectId}) &&
+        state.drawsThisTurn?.[request.controller] === 1 && count(data.remainingDraws) && count(data.index) &&
+        Array.isArray(data.offers) && data.index < data.offers.length && data.offers.every(o => card(o.source) &&
+          (o.kind === 'miracle' ? MIRACLE_LINE.test('Miracle ' + o.cost) && o.cost === miracleCost(c) :
+            o.kind === 'eisenhorn' && hasFirstDrawReveal(o.source)) && count(o.copies) && o.copies > 0 &&
+          distinct(o.triggerIds) && o.triggerIds.length === o.copies) &&
+        Array.isArray(data.continuations) && data.continuations.every(mutationStep) &&
+        Array.isArray(request.labels) && request.labels.length === 2 && request.labels.every(text);
+    }
+
     if(request.resumeKey==='frenzyRequired'){
       const item=stackItem(data?.item?.instanceId),roll=item?.frenzyRoll,die=n=>Number.isInteger(n)&&n>=1&&n<=20;
       const available=frenzyCandidates(state);

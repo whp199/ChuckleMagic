@@ -262,6 +262,7 @@ function SeatLane({
   exile,
   hand = [],               // opponent: drawn as card backs, or face-up when revealed
   handRevealed = false,
+  revealedHandIds = [],
   field,                   // this seat's battlefield
   fields,                  // every seat's battlefield, [{ seat, cards }]
   targeting = null,
@@ -741,9 +742,9 @@ function SeatLane({
         </div>
 
         {/* A revealed hand fans as an overlay strip */}
-        {handRevealed && hand.length > 0 && (
+        {(handRevealed || revealedHandIds.length > 0) && hand.length > 0 && (
           <div style={{ position: 'relative', zIndex: 20, display: 'flex', gap: '2px', padding: '4px 10px', overflowX: 'auto', background: 'rgba(0,0,0,0.35)', borderBottom: '1px solid rgba(251, 191, 36, 0.2)' }}>
-            {hand.map((c) => (
+            {hand.filter(c => handRevealed || revealedHandIds.includes(c.instanceId)).map((c) => (
               <div key={c.instanceId} title={c.name} style={{ transform: 'scale(0.34)', transformOrigin: 'top left', width: '130px', height: '182px', marginRight: '-86px', marginBottom: '-120px', borderRadius: '6px', boxShadow: c.revealed ? '0 0 8px rgba(251, 191, 36, 0.5)' : 'none' }}>
                 <CardWidget card={c} onHover={handlers.hover} canInteract={false} showActionsMenu={false} />
               </div>
@@ -1165,9 +1166,9 @@ function SeatLane({
       ) : (
         /* Hand — card backs, or face-up CardWidgets when revealed */
         <div style={{ borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', backgroundColor: 'rgba(0, 0, 0, 0.1)', minWidth: '70px', maxWidth: handRevealed ? '300px' : 'none' }}>
-          {handRevealed ? (
+          {handRevealed || revealedHandIds.length > 0 ? (
             <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', justifyContent: 'center', maxWidth: '290px' }}>
-              {hand.map((c) => (
+              {hand.filter(c => handRevealed || revealedHandIds.includes(c.instanceId)).map((c) => (
                 <div
                   key={c.instanceId}
                   style={{
@@ -1212,7 +1213,7 @@ function SeatLane({
             </div>
           )}
           <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#c084fc', fontFamily: 'Outfit', marginTop: '6px' }}>
-            {hand.length} cards
+            {hand.length} cards{!handRevealed && revealedHandIds.length > 0 ? ` · ${hand.length - revealedHandIds.length} hidden` : ''}
           </span>
           <span style={{ fontSize: '0.55rem', color: '#64748b', fontWeight: 600 }}>
             {persona.short}&apos;s hand{handRevealed ? ' · REVEALED' : ''}

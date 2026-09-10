@@ -12,7 +12,16 @@ contains 353 unique cards and does not depend on a private deck or live API.
 
 ## Verified additions
 
-The additions below ship in **0.12.0 — Commander Choices and Convoke**. See
+The unreleased 2026-09-10 checkpoint closes the last five classified gaps:
+Triumph of Saint Katherine, Zephyrim, Sister Repentia, Inquisitor Eisenhorn and
+Launch the Fleet. Shared actual-draw accounting, private reveals, paid Miracle,
+Triumph's graveyard pile and Strive/attack-token grants have **83 new behavioral
+tests and twelve human browser cases**. The full suite passes **8,484 tests plus
+one expected failure across 445 files**; lint, build and all three corpus
+comparisons pass. See [the checkpoint](milestones/precon-draw-strive.md) for exact
+scope, payment/identity/persistence evidence and the corrected Triumph ruling.
+
+The earlier additions below shipped in **0.12.0 — Commander Choices and Convoke**. See
 [the release milestone](milestones/commander-choices-convoke-0120.md). The full suite passes **8,401 tests plus one expected failure
 across 443 files**, adding 1,699 tests. Lint passes with no errors and two standing
 warnings; the production build and all three coverage snapshot gates pass.
@@ -1167,9 +1176,11 @@ The land-fan driver checks a visible offset/count, expansion and individual taps
 in both table layouts. A reported lost land remained on the battlefield; identical
 untapped lands had grouped together. Return to Nature's response policy now
 excludes graveyard-only modes from battlefield removal, with two regressions.
-The current working-tree audit reports 5 cards with classified gaps: Planar Portal
+The current working-tree audit reports 0 cards with classified gaps: Planar Portal
 140/140 ability rows, Draconic Rage 155/155, Lorehold Legacies 150/150,
-Mind Flayarrrs 151/151, and Forces of the Imperium 149/157. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite
+Mind Flayarrrs 151/151, and Forces of the Imperium 153/153. Miracle and Strive
+are now cost properties, excluded from effect-row counts and tested separately
+through actual payment. Dusk Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite,
 Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith, Phthisis, Lorcan, Bag of Devouring and Share the Spoils are removed from the classified gap list. Dusk Mangler's
 parsed additional cost, like
 Redemptor's, no longer counts as an effect row; payment needs behavior tests
@@ -1177,28 +1188,27 @@ independently of this classification.
 
 ## Remaining work
 
-The generated audit is the complete current list of classified gaps. It still
-contains five gap cards in Forces of the Imperium. Miracle, Inquisitor
-Eisenhorn and Launch the Fleet are the next implementation targets. Full
-printed-behavior review remains necessary across all five decks, including
+The generated audit now reports zero classified gaps and `--check` passes.
+Full printed-behavior review remains necessary across all five decks, including
 legacy timing, choices, copy effects, characteristic changes and multiplayer
 trigger coverage. Keywords marked served by the old coverage classifier also
 need behavioral review, particularly alternate costs and casting during resolution.
 
-The 5 remaining cards with classified gaps are:
+Current audit status:
 
 | Deck | Cards with classified gaps |
 |---|---|
 | Planar Portal | No classified gaps; legacy printed-behavior review remains necessary |
 | Draconic Rage | No classified gaps; legacy printed-behavior review remains necessary |
 | Mind Flayarrrs | No classified gaps; legacy printed-behavior review remains necessary |
-| Forces of the Imperium | Triumph of Saint Katherine; Zephyrim; Inquisitor Eisenhorn; Sister Repentia; Launch the Fleet |
+| Forces of the Imperium | No classified gaps; legacy printed-behavior review remains necessary |
 | Lorehold Legacies | No classified gaps; legacy printed-behavior review remains necessary |
 
 The shared noncast attachment chooser is implemented for the verified paths
 above, including entry-copy choices for newly created tokens. The detailed
 behavior gaps and Lorehold review list remain in
-[NEXT_SESSION.md](NEXT_SESSION.md).
+[NEXT_SESSION.md](NEXT_SESSION.md). After that review, follow the supplied-deck
+then EDHREC priorities in [the roadmap](COMMANDER_SUPPORT_ROADMAP.md).
 
 Known engine-wide timing approximations, including inline triggered effects
 and some resolution-only casting windows, must be checked before calling any

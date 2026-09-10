@@ -1,3 +1,5 @@
+import {addStriveCost} from './strive';
+import {resolutionCastCost} from './resolutionCastPermission';
 import {replicateTapCost} from './replicate';
 import {suspendFromHand} from './suspendAction';
 import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
@@ -371,9 +373,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // and is applied AFTER the reducers, exactly as on the player's path,
           // so both sides charge the same number. Inert for every card without
           // the stamp (it asks `castableFromExile` itself).
-          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, castsFree ? parseManaCost('') : isCmd
+          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (card.bestowed ? bestowCostOf(card) : graveOption?.cost) || parseManaCost(card.manaCost), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             opponentBattlefields: opponentBoards(updated),

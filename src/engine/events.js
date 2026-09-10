@@ -1,3 +1,5 @@
+import {stackGraveyardPile} from './graveyardPile';
+import {activeAttackGrants, attackGrantAbility} from './grantedTriggers';
 import {consumeSharedExilePlay,stackSharedExilePlay} from './sharedExile';
 import {sharedExileAbility} from './sharedExileShape';
 import {rememberGraveyardTarget} from './zoneTargets';
@@ -342,6 +344,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     for(const side of seatsOf(updated))before[zoneKey(side,'Battlefield')]=ctx.beforeBattlefieldState?.[zoneKey(side,'Battlefield')]||state[zoneKey(side,'Battlefield')];
     before[key]=(updated[key]||[]).filter(c=>c.instanceId!==card.instanceId);
     updated=observeGraveyardArrivals(before,updated);
+    updated=stackGraveyardPile(updated,card,controller,ctx,generateInstanceId);
     const res = emitEvent(updated, { type: 'dies', controller, subject: card }, eventCtx);
     updated = res.state;
     fired.push(...(res.fired || []));
@@ -1384,6 +1387,8 @@ const matchesPatterns = (entry, card) =>
  * second copy of them in the report is exactly how the two would drift.
  */
 export const triggerReachable = (card, ability) => {
+  if(ability.graveyardPile)return true;
+  if(ability.firstDrawReveal)return true;
   if(ability.sharedExileTop&&sharedExileAbility(card))return true;
   if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
   if(ability.graveyardCollector&&graveyardCollectorAbility(card))return true;
@@ -1646,8 +1651,12 @@ const emitEventCore = (state, event, ctx = {}) => {
     ?(event.payload.grantedAbilities||[]).filter(g=>g.castBy&&g.castBy===event.payload.defender).flatMap((g,i)=>
       Array.from({length:1+extraTriggerTimes(ctx.beforeBattlefieldState||state,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,damageGrantAbility(g,i)))):[];
+  const attackingGrants = event.type === 'attack' && event.subject && !isEliminated(state, event.controller)
+    ? activeAttackGrants(event.subject, computeStatics(observerState)).flatMap((grant, index) =>
+      Array.from({length:1 + extraTriggerTimes(observerState,event.subject,event.controller,event,computeStatics(observerState))}, () =>
+        buildStackItem(EVENT_CATALOG.attack,event.subject,event.controller,event,attackGrantAbility(grant,index)))) : [];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...entryCopies,...granted,...rebound.items,...suspend.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
@@ -2248,4 +2257,12 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     subject: stackItem.card,
     payload: { stackInstanceId: stackItem.instanceId }
   }, ctx);
+};
+
+// Every actual draw, including turn-based draws, reaches the same observer bus.
+export const consumeDrawEvents = (state, ctx = {}) => {
+  const events = state.pendingDrawEvents || (state.pendingTurnDrawEvent ? [{type:'draw', controller:state.pendingTurnDrawEvent}] : []);
+  let next = {...state};delete next.pendingDrawEvents;delete next.pendingTurnDrawEvent;
+  for (const event of events) next = emitEvent(next, event, ctx).state;
+  return next;
 };

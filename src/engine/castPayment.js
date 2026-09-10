@@ -3,12 +3,14 @@
 import { applyMutations, applyTapPlanSacrifices } from './mutations';
 import { pushSpellToStack, orderSimultaneousTriggers } from './events';
 import { orderNewControllerTriggers } from './triggerOrder';
-import { additionalCostSpellTargetSpec } from './abilities';
+import { additionalCostSpellTargetSpec, fixedSpellTargetSpec } from './abilities';
 import { findPermanent } from './seats';
 
 export const pushPaidSpellToStack = (state, stackItem, {
   costMutations = [], manaTapPlan = [], lifePaid = 0, ...ctx
 } = {}) => {
+  if (fixedSpellTargetSpec(stackItem.card,state,stackItem.controller)?.action === 'grantAttackToken') stackItem = {...stackItem,
+    fixedTargetRefs:(stackItem.targetCardIds || []).map(cardId => ({cardId,enteredAt:findPermanent(state,cardId)?.card.enteredAt ?? null}))};
   if (additionalCostSpellTargetSpec(stackItem.card)) stackItem = { ...stackItem,
     spellTargetEnteredAt: findPermanent(state, stackItem.targetCardId)?.card.enteredAt ?? null };
   if (!costMutations.length && !manaTapPlan.length && !lifePaid && !state.pendingTappedTriggers?.length && !state.pendingSharedExilePlays?.length) return pushSpellToStack(state, stackItem, ctx);

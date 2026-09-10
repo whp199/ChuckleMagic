@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { normalizeCounters, getStats } from '../services/rules';
+import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
 
 /**
  * The hovered card, large, following the cursor. 0.4.4 A6.
@@ -23,7 +24,7 @@ const CARD_W = 300;   // a Scryfall "normal" is 488×680; this is a readable hal
 const CARD_H = 418;
 const GAP = 18;
 
-export default function CardPreview({ card }) {
+export default function CardPreview({ card, statics }) {
   const [pos, setPos] = useState(null);
 
   // Tracked unconditionally rather than only while a card is hovered. Two
@@ -99,6 +100,12 @@ export default function CardPreview({ card }) {
           Named: <strong>{card.chosenCardName}</strong>
         </div>
       )}
+
+      {activeAttackGrants(card, statics).map((grant, index) => (
+        <div key={index} style={{background:'#20102f',border:'1px solid #8c60ac',borderRadius:8,padding:'8px 12px',color:'#e9d5ff',fontSize:'.85rem',lineHeight:1.4}}>
+          Until end of turn: {attackGrantAbility(grant, index).raw}
+        </div>
+      ))}
 
       {(card.sacrificeArchive||card.castPermission?.sharedSource)&&(
         <div style={{background:'#20102f',border:'1px solid #8c60ac',borderRadius:8,padding:'8px 12px',color:'#e9d5ff',fontSize:'.85rem'}}>
