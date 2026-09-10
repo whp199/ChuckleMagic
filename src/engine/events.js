@@ -681,7 +681,17 @@ const tribalAttackWatches = (listener, listenerController, event) =>
     controller: listenerController, subjectController: event.controller, subject: event.subject
   }).some(a => attackingSubtypeOf(a.trigger));
 
+const artifactAttackWatches=(listener,side,event,state)=>{
+  if(side!==event.controller)return false;
+  const statics=computeStatics(state),qualifies=card=>!card.phasedOut&&
+    /\bartifact\b/i.test(effectiveTypeLine(card,statics))&&/\bcreature\b/i.test(effectiveTypeLine(card,statics));
+  const first=(event.batchSubjects||[event.subject]).find(card=>card&&qualifies(card));
+  return !!first&&first.instanceId===event.subject?.instanceId;
+};
+const hasArtifactAttack=card=>compileAbilities(card).some(a=>/^whenever one or more artifact creatures you control attack$/i.test(a.trigger||''));
+
 const observesAttack = (listener, listenerController, event, state) => {
+  if(hasArtifactAttack(listener))return artifactAttackWatches(listener,listenerController,event,state);
   if (compileAbilities(listener).some(a => a.goadedAttack)) return matchTriggeredAbilities(listener, 'attack', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state,
     ...event.payload
@@ -1328,7 +1338,8 @@ export const EVENT_CATALOG = {
     // 0.6.0 E11a — "Whenever Kroxa and Kunoros enters or attacks": the
     // self-noun sits next to "enters", so the plain verb anchor missed
     // the attack half entirely (no stack, no enactor, no log).
-    selfMatches: (card) => hasSelfTrigger(card, 'attacks') || hasSelfTrigger(card, 'enters or attacks') ||
+    selfMatches: (card,event,state) => hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
+      hasSelfTrigger(card, 'attacks') || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card }),
     observes: observesAttack,
     idSuffix: '_attack_trigger',

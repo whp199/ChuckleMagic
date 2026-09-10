@@ -1,11 +1,13 @@
 # Next session — Commander support remains in progress
 
-**Working checkpoint (2026-09-10): the last five classified precon gaps are
-closed.** See [first draws, Miracle and Strive](milestones/precon-draw-strive.md).
-The full suite passes 8,484 tests plus one expected failure across 445 files;
-83 new behavioral tests and twelve human browser cases cover the new paths.
-The reusable four-precon Practice pod in `scenarios/pods/imperium.json` completes
-in 92 seconds with zero stalls/refusals and every driver/chat-audit criterion met.
+**Working checkpoint (2026-09-10): the precon behavior review has corrected
+Alibou, Scrap Trawler, Sanctum Gargoyle and Mindcrank's eliminated recipient.**
+See [target timing and scry](milestones/precon-target-timing.md), following
+[first draws, Miracle and Strive](milestones/precon-draw-strive.md).
+The full suite passes 8,533 tests plus one expected failure across 446 files;
+49 new behavioral tests and six human browser cases cover this checkpoint.
+The reusable pod in `scenarios/pods/lorehold.json` completes in 71 seconds with
+zero stalls/refusals and every pod/chat-audit criterion met.
 The five-precon audit passes with zero gaps. Full printed-behavior review is
 still required. Continue through the remaining precon review below, then
 supplied decks D, C and A, then the remaining EDHREC most-played cards. The
@@ -683,12 +685,14 @@ Remaining classified cards, grouped by deck:
 | Forces of the Imperium | No classified gaps; Miracle, Triumph's graveyard pile, Eisenhorn and Launch are implemented; legacy behavior review remains necessary |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 
-Lorehold's legacy review should cover Laelia's one-or-more exile trigger,
-Quicksmith Genius's optional discard, Combustible Gearhulk's opponent choice,
-Alibou's announced any-target trigger, Myr Battlesphere's Myr tap/X damage,
-Scrap Trawler's announced lesser-value graveyard target and last known value,
-Sanctum Gargoyle's optional graveyard target, Rout's alternate timing/cost,
-Secret Rendezvous's opponent announcement, and Dispatch's metalcraft branch.
+Lorehold's remaining legacy review should cover Laelia's one-or-more exile
+trigger, Quicksmith Genius's optional discard, Combustible Gearhulk's opponent
+choice and actual damage, Myr Battlesphere's Myr tap/X damage, Rout's alternate
+timing/cost, Secret Rendezvous's opponent announcement, and Dispatch's metalcraft
+branch. Alibou's announced target/full-group scry, Scrap Trawler's lesser-value
+graveyard target/last known value, and Sanctum Gargoyle's optional targeted return
+are verified in the latest checkpoint. The ordered-scry continuation currently
+serves Alibou; other generic multi-card scry paths retain their older limitations.
 
 Additional shared findings to retain: actual-draw counting and first-draw
 tracking are implemented; arbitrary draw replacements still need work.
@@ -697,10 +701,9 @@ keyword rows are classified without complete payment/rules support; the printed
 Miracle and Convoke paths now have independent payment verification.
 Some multi-move and sacrifice paths still process entries/deaths sequentially.
 Generic copy retargeting must preserve object identities and divided amounts.
-The latest four-precon pod also found Mindcrank's life-loss trigger falling
-through to standard fallback when its affected opponent has already been
-eliminated. It completes without a stall; handle that no-op explicitly in the
-legacy review so Practice does not attempt the unavailable dynamic enactor.
+Mindcrank's life-loss trigger now handles an eliminated affected opponent as
+a deterministic no-op. All four recipient seats have lethal-loss regressions;
+the earlier Practice fallback finding is closed for that recorded event shape.
 Walker death observations, regeneration tap observations and legacy
 characteristic definitions need review. Multiple new targeted counter triggers
 can currently see all newly formed stack items while announcing targets; general

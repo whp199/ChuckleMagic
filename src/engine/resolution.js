@@ -10,6 +10,7 @@ import {resolveTargetRedirection} from './targetRedirection';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
+import {resolveScry} from './scryResolution';
 import {resolveUndying} from './undying';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
@@ -144,7 +145,7 @@ import {
   seatsOf, liveSeats, isEliminated, seatIsHuman, seatIsAi, zoneKey, allOf, findPermanent, seatOfPermanent,
   labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId, staleAnswerReason
 } from './seats';
-import { computeStatics, effectiveStats } from './statics';
+import { computeStatics, effectiveStats, countMatching } from './statics';
 import { windowExpiry, turnOrdinal,endStepKeyOf } from './phases';
 // Wave-3 3E — "the opponent" is a SET (`opponentsOf`), a CHOICE (`chooseOpponent`
 // for an AI controller, a `choosePlayer` request parked in `pendingPlayerChoice`
@@ -1743,6 +1744,24 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   const zoneAbility = card.ability || compiledSpellEffects(card)[0];
   if(card.isTrigger&&graveyardReturnShape(card.ability))return resolveGraveyardReturn(state,item,ctx);
+  if(card.isTrigger&&soleDamageScryX(card.ability)){
+    const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot?.instanceId);
+    const same=live&&(live.card.enteredAt??null)===(snapshot?.enteredAt??null);
+    const source=same?live.card:snapshot,sourceSide=same?live.seat:snapshot?.controller||controller;
+    const target=findPermanent(state,item.targetCardId),spec={zone:'damageTargets',sourceCard:source};
+    if(!zoneTargetLegal(state,spec,controller,item.targetCardId)||target&&
+      (target.card.enteredAt??null)!==item.targetEnteredAt)
+      return declineWith(`"${card.name}" has no legal damage target and does not resolve.`);
+    // Both instructions use the same X, determined now, including current
+    // type changes and excluding phased-out permanents.
+    const x=countMatching((state[zoneKey(controller,'Battlefield')]||[]).filter(c=>!c.phasedOut),
+      soleDamageScryX(card.ability).xCount,computeStatics(state));
+    const damage=target?{type:'DAMAGE_CREATURE',cardId:item.targetCardId,amount:x,sourceCard:source,sourceSide}:
+      {type:'CHANGE_LIFE',target:item.targetCardId,amount:-x,isDamage:true,sourceCard:source,sourceSide};
+    const damaged=applyMutations(state,x>0?[damage]:[],controller,{...ctx,resolvingCard:card,
+      deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+    return {handled:true,state:resolveScry(damaged,item,x,ctx)};
+  }
   if(card.isTrigger&&dividedDamageShape(zoneAbility)){
     const shape=dividedDamageShape(zoneAbility),targets=item.damageTargets||[],answers=item.damageAssignments;
     if(!validDamageDivision(targets,shape.amount,answers))return {handled:false};
@@ -5566,7 +5585,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       subject: trigger.subject, ...trigger.payload, attachmentMemory: trigger.attachmentMemory,
       sourceLastKnown: trigger.sourceLastKnown, subjectLastKnown: trigger.subjectLastKnown, state
     });
-    if (mutations.length || stackedEffectRequired(card.ability)) return { handled: true,
+    // A recorded life-loss recipient can leave before its mill trigger
+    // resolves. Completing that known no-op must not invoke the enactor.
+    const departedMill=card.ability?.effects?.length===1&&card.ability.effects[0].kind==='millDamagedPlayer'&&
+      trigger.eventType==='lifeLost'&&isSeatId(trigger.payload?.affectedPlayer)&&
+      isEliminated(state,trigger.payload.affectedPlayer)&&trigger.payload.lifeLost>0;
+    if (mutations.length || stackedEffectRequired(card.ability) || departedMill) return { handled: true,
       state: applyMutations(popStack(state), mutations, controller, { ...ctx, resolvingCard: card }) };
   }
 

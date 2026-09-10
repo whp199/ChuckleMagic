@@ -1188,6 +1188,11 @@ independently of this classification.
 
 ## Remaining work
 
+The latest [target timing and scry checkpoint](milestones/precon-target-timing.md)
+verifies Alibou, Scrap Trawler and Sanctum Gargoyle's announced targets and
+resolution choices, plus Mindcrank's eliminated-recipient no-op. Alibou also
+uses a private full-group scry with both piles ordered and saved continuations.
+
 The generated audit now reports zero classified gaps and `--check` passes.
 Full printed-behavior review remains necessary across all five decks, including
 legacy timing, choices, copy effects, characteristic changes and multiplayer

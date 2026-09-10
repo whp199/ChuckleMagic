@@ -1,6 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-10, after the first-draw, Miracle and Strive implementation.
+Checkpoint: 2026-09-10, after the first-draw, Miracle and Strive implementation
+and the [Alibou/Trawler/Gargoyle target review](milestones/precon-target-timing.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 

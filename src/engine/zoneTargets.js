@@ -7,7 +7,7 @@ import { computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
-import { triggerTargetSpec,soleAnyTargetDamage } from './abilities';
+import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,lockDamageDivision,validDamageDivision} from './damageDivision';
@@ -58,6 +58,9 @@ export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
     ? {zone:'damageTargets',hint:'any target',sourceCard,entryIdentity:true,legal:()=>false}:null;
 };
 
+export const damageScryTargetSpec=(ability,sourceCard=null)=>ability?.kind==='triggered'&&soleDamageScryX(ability)
+  ? {zone:'damageTargets',hint:'any target',sourceCard,entryIdentity:true,legal:()=>false}:null;
+
 export const graveyardSpellShape = ability => {
   const effects = ability?.effects || [];
   return effects.length === 1 && effects[0].kind === 'graveyardSpell' ? effects[0] : null;
@@ -68,8 +71,8 @@ export const graveyardCopyShape = ability => {
   return effects.length === 1 && effects[0].kind === 'graveyardTokenCopy' ? effects[0] : null;
 };
 
-export const graveyardTargetSpec = ability => {
-  const returning=graveyardReturnTargetSpec(ability);if(returning)return returning;
+export const graveyardTargetSpec = (ability,triggerContext=null) => {
+  const returning=graveyardReturnTargetSpec(ability,triggerContext);if(returning)return returning;
   if(ability?.effects?.length===1&&ability.effects[0].kind==='exileGraveyardCopySelf')return {
     zone:'graveyard',opponentOnly:true,min:0,max:1,graveyardIdentity:true,
     hint:"creature card in an opponent's graveyard",legal:card=>/\bcreature\b/i.test(card?.typeLine||'')};
@@ -92,7 +95,7 @@ export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.leng
       card.name===source?.name && /\bcreature\b/i.test(effectiveTypeLine(card,statics));
   }} : null;
 
-export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null) =>
+export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null, triggerContext = null) =>
   targetRedirectionSpec(ability,stackItemId) ||
   (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
     dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
@@ -101,6 +104,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   borrowedArtifactSpec(ability,sourceCard) ||
   sameNameTargetSpec(ability,sourceCard) ||
   triggeredFlatDamageTargetSpec(ability,sourceCard) ||
+  damageScryTargetSpec(ability,sourceCard) ||
   activatedDamageTargetSpec(ability,sourceCard) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
@@ -109,7 +113,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   playerTokenTarget(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
-  graveyardTargetSpec(ability) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
+  graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
 
 // Mode choices belong to trigger announcement, before any player responds.
 // They use the same pending announcement channel without recording a target.
@@ -128,7 +132,7 @@ export const announcedTriggerSpec = item => {
       'Exile two cards and choose one to play through your next turn'
     ]
   };
-  return announcedTargetSpec(item?.card?.ability,item?.instanceId,item?.triggerContext?.sourceLastKnown||item?.card?.originalCard);
+  return announcedTargetSpec(item?.card?.ability,item?.instanceId,item?.triggerContext?.sourceLastKnown||item?.card?.originalCard,item?.triggerContext);
 };
 
 export const zoneTargetCandidates = (state,spec,controller) => {
@@ -141,7 +145,8 @@ export const zoneTargetCandidates = (state,spec,controller) => {
   }
   if (spec?.zone === 'damageTargets') {
     const statics = computeStatics(state);
-    const source = findPermanent(state,spec.sourceCard?.instanceId)?.card || spec.sourceCard;
+    const live = findPermanent(state,spec.sourceCard?.instanceId)?.card;
+    const source = live&&(live.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?live:spec.sourceCard;
     return [...legalPlayerTargets(state).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
       ...liveSeats(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut &&
         /\b(?:creature|planeswalker)\b/i.test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))

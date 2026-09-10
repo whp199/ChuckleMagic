@@ -344,6 +344,26 @@ const knownRequest = (state, key, request) => {
         text(item.targetCardId)&&text(item.targetGraveyardObjectId)&&item.targetCardId===current.targetCardId&&
         item.targetGraveyardObjectId===current.targetGraveyardObjectId;
     }
+    if(request.resumeKey==='scryOrder'){
+      const item=stackItem(data?.itemId),library=state[item?.controller+'Library']||[];
+      if(!item||item.controller!==request.controller||item.card?.ability?.effects?.length!==1||
+        item.card.ability.effects[0].kind!=='damageScryX'||!human(request.who)||request.who!==request.controller||
+        request.audience!==request.controller||!choiceCards(request)||request.kind!=='cards'||
+        !['choose','top','bottom'].includes(data.stage)||
+        ![data.lookedIds,data.bottomIds,data.topOrder,data.bottomOrder].every(distinct)||
+        !data.lookedIds.every((id,i)=>library[i]?.instanceId===id)||
+        !data.bottomIds.every(id=>data.lookedIds.includes(id))||
+        !data.topOrder.every(id=>data.lookedIds.includes(id)&&!data.bottomIds.includes(id))||
+        !data.bottomOrder.every(id=>data.bottomIds.includes(id))||
+        request.remainingSeats?.length!==0||request.answers?.length!==0)return false;
+      const ids=data.stage==='choose'?data.lookedIds:data.stage==='top'?
+        data.lookedIds.filter(id=>!data.bottomIds.includes(id)&&!data.topOrder.includes(id)):
+        data.bottomIds.filter(id=>!data.bottomOrder.includes(id));
+      return request.min===(data.stage==='choose'?0:1)&&request.max===(data.stage==='choose'?ids.length:1)&&
+        request.cards.length===ids.length&&request.cards.every((c,i)=>c.instanceId===ids[i]&&c.name===library.find(l=>l.instanceId===c.instanceId)?.name)&&
+        (data.stage!=='choose'||!data.bottomIds.length&&!data.topOrder.length&&!data.bottomOrder.length)&&
+        (data.stage!=='bottom'||data.topOrder.length+data.bottomIds.length===data.lookedIds.length);
+    }
     if (request.type !== 'resolutionChoice' || request.kind !== 'cards' || !choiceCards(request) ||
         !human(request.who) || !atTable(request.controller) || !record(data) ||
         !Array.isArray(request.remainingSeats) || !request.remainingSeats.every(atTable) ||

@@ -10,7 +10,7 @@ import {dividedDamageShape} from './damageDivision';
 // persisted. Rebuild the specs whenever a serializable choice resumes.
 export const copyTargetSlots = original => {
  const card=original.card,ability=card.ability,source=card.originalCard||card;
- const specFor=a=>announcedTargetSpec(a,original.instanceId,source)||triggerTargetSpec(a,source)||
+ const specFor=a=>announcedTargetSpec(a,original.instanceId,source,original.triggerContext)||triggerTargetSpec(a,source)||
   (soleAnyTargetDamage(a)?{zone:'damageTargets',sourceCard:source}:null)||
   (soleTargetPlayerDrawLose(a)?{zone:'players'}:null);
  if(original.damageTargets)return original.damageTargets.map(t=>({id:t.targetId,distinct:true,

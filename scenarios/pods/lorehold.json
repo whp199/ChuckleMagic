@@ -1,0 +1,9 @@
+{
+  "firstSeat": "player",
+  "seats": [
+    {"id":"player","kind":"ai","personaId":"chandra","presetKey":"osgir"},
+    {"id":"ai","kind":"ai","personaId":"jace","presetKey":"nghathrod"},
+    {"id":"ai2","kind":"ai","personaId":"liliana","presetKey":"prosper"},
+    {"id":"ai3","kind":"ai","personaId":"nissa","presetKey":"vrondiss"}
+  ]
+}

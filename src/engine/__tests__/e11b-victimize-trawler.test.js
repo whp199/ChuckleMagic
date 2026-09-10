@@ -14,6 +14,7 @@ import { emitEvent } from '../events';
 import { matchTriggeredAbilities, compiledTriggerMutations } from '../abilityTriggers';
 import { matchEffect } from '../effects';
 import { compileAbilities, soleGyToHandLesser, decisionServedTrigger } from '../abilities';
+import {announceZoneTargets,chooseZoneTriggerTarget} from '../zoneTargets';
 
 const TRAWLER_TEXT = 'Whenever this creature dies or another artifact you control is put into a graveyard from the battlefield, return to your hand target artifact card in your graveyard with lesser mana value.';
 const VICTIMIZE_TEXT = 'Choose two target creature cards in your graveyard. Sacrifice a creature. If you do, return the chosen cards to the battlefield tapped.';
@@ -68,7 +69,7 @@ describe('E11b — Scrap Trawler', () => {
       card: {
         name: 'Scrap Trawler Death Trigger', typeLine: 'Triggered Ability',
         rulesText: TRAWLER_TEXT, instanceId: `e11b_tc_${controller}`, isTrigger: true,
-        originalCard: original
+        originalCard: original, ability:compileAbilities(original).find(a=>a.kind==='triggered')
       },
       controller, targetCardId: null, countered: false, isTrigger: true,
       triggerContext: {
@@ -89,7 +90,8 @@ describe('E11b — Scrap Trawler', () => {
       ],
       stack: [item]
     });
-    const res = resolveScriptedItem(state, item, {});
+    const announced=announceZoneTargets(state);
+    const res = resolveScriptedItem(announced, announced.stack[0], {});
     expect(res.handled).toBe(true);
     expect(res.state.aiHand.map(c => c.name)).toEqual(['Steel Overseer']);
   });
@@ -102,19 +104,18 @@ describe('E11b — Scrap Trawler', () => {
       stack: [item]
     });
     // cmc 2 is not lesser than 1 — nothing legal.
-    const res = resolveScriptedItem(state, item, {});
-    expect(res.handled).toBe(true);
-    expect(res.requests).toBeUndefined();
-    expect(res.state.logHistory.join('\n')).toMatch(/no artifact card with mana value under 1/);
+    expect(announceZoneTargets(state).stack).toEqual([]);
 
     const dead3 = card('Big Golem', 'Artifact Creature — Golem', '', { cmc: 3 });
     const item2 = trawlerItem('player', dead3);
-    const res2 = resolveScriptedItem(baseState({
+    let announced=announceZoneTargets(baseState({
       playerGraveyard: [card('Steel Overseer', 'Artifact Creature — Construct', '', { instanceId: 'e11b_p2', cmc: 2 })],
       stack: [item2]
-    }), item2, {});
-    expect(res2.requests?.[0]).toMatchObject({ type: 'cardPick', zone: 'playerGraveyard', count: 1, min: 1, action: 'toHand' });
-    expect(res2.requests[0].candidateIds).toEqual(['e11b_p2']);
+    }));
+    expect(announced.pendingZoneTarget?.controller).toBe('player');
+    announced=chooseZoneTriggerTarget(announced,'e11b_p2');
+    const res2=resolveScriptedItem(announced,announced.stack[0]);
+    expect(res2.state.playerHand.map(c=>c.name)).toEqual(['Steel Overseer']);
   });
 });
 
