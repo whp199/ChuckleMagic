@@ -697,6 +697,10 @@ keyword rows are classified without complete payment/rules support; the printed
 Miracle and Convoke paths now have independent payment verification.
 Some multi-move and sacrifice paths still process entries/deaths sequentially.
 Generic copy retargeting must preserve object identities and divided amounts.
+The latest four-precon pod also found Mindcrank's life-loss trigger falling
+through to standard fallback when its affected opponent has already been
+eliminated. It completes without a stall; handle that no-op explicitly in the
+legacy review so Practice does not attempt the unavailable dynamic enactor.
 Walker death observations, regeneration tap observations and legacy
 characteristic definitions need review. Multiple new targeted counter triggers
 can currently see all newly formed stack items while announcing targets; general

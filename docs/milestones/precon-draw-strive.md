@@ -63,6 +63,11 @@ refusal when the shared target session recognizes the spell.
   driver and chat-audit criterion passes with `--max-rejections 0`. The pod
   uses Forces of the Imperium, Mind Flayarrrs, Planar Portal and Draconic Rage.
   Its chat audit spans twelve turns and 172 logged lines, respecting both caps.
+  Trace review found two Mindcrank triggers aimed at opponents who had already
+  been eliminated. They fell through the unavailable dynamic enactor to standard
+  resolution and were removed. This did not stall the game, but the legacy
+  resolution path should recognize that no-op directly; the driver pass does
+  not certify that path as complete.
 - `node scripts/precon-support.mjs --check` passes. The seven-preset comparison
   moves from 533/553 to **536/553 executable card buckets**, and from 964/998
   to **968/994 effect rows**. Four newly served effect rows and removal of four
