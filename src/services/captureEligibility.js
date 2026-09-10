@@ -7,7 +7,7 @@ import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
 import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
-import {compiledSpellEffects,soleTapXPump} from '../engine/abilities';
+import {compiledSpellEffects,soleTapXPump,soleGraveyardGate} from '../engine/abilities';
 import {tapAttackCandidates} from '../engine/tapAttackResolution';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import {copyTargetSlots} from '../engine/copyTargets';
@@ -353,6 +353,15 @@ const knownRequest = (state, key, request) => {
         item?.controller===request.controller&&item.targetCardId===request.who&&item.controller!==request.who&&
         !!millDamageChoiceShape(item.card?.ability)&&distinct(request.labels)&&request.labels.length===2&&
         request.min===1&&request.max===1&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='graveyardExileGate'){
+      const item=stackItem(data?.itemId),graveyard=state[request.controller+'Graveyard']||[];
+      const shape=soleGraveyardGate(item?.card?.ability);
+      return item?.card?.isTrigger===true&&item.controller===request.controller&&!!shape&&request.kind==='cards'&&
+        human(request.who)&&request.who===request.controller&&request.audience===request.controller&&choiceCards(request)&&
+        request.exactOrNone===true&&request.min===0&&request.max===shape.exileCount&&request.cards.length===graveyard.length&&
+        request.cards.every(card=>graveyard.some(c=>c.instanceId===card.instanceId))&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
     }
     if(request.resumeKey==='discardDraw'){
       const item=stackItem(data?.itemId),hand=state[request.controller+'Hand']||[];

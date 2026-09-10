@@ -69,6 +69,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // to 4" offered only 0-or-4 — the intermediate X the rules give the
   // controller was unreachable.
   const ready = threshold !== null ? total >= threshold
+    : need.exactOrNone ? picked.length === 0 || picked.length === required
     : need.variable
       ? picked.length >= (need.min ?? 1)
       : need.min != null && need.min < required

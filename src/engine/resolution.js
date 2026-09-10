@@ -10,6 +10,7 @@ import {resolveTargetRedirection} from './targetRedirection';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
+import {resolveGraveyardExileGate} from './graveyardExileGate';
 import {resolveScry} from './scryResolution';
 import {millDamageChoiceShape} from './punisherShape';
 import {resolveMillDamageChoice} from './punisherResolution';
@@ -1767,6 +1768,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(millDamageChoiceShape(card.ability))return resolveMillDamageChoice(state,item,ctx);
   if(card.isTrigger&&discardDrawShape(card.ability))return resolveDiscardDraw(state,item,ctx);
   if(card.isTrigger&&soleTapXPump(card.ability))return resolveTapAttack(state,item,ctx);
+  if(card.isTrigger&&soleGraveyardGate(card.ability))return resolveGraveyardExileGate(state,item,ctx);
   if(card.isTrigger&&graveyardReturnShape(card.ability))return resolveGraveyardReturn(state,item,ctx);
   if(card.isTrigger&&soleDamageScryX(card.ability)){
     const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot?.instanceId);
@@ -3797,70 +3799,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
-  // 0.6.0 E11a — Kroxa and Kunoros' reflexive graveyard gate (CR 603.12):
-  // may exile five from your graveyard; when you do, return a target
-  // creature card from it to the battlefield. WHICH five and WHICH
-  // creature are the controller's picks — a chained pendingCardPick over
-  // the graveyard (declining the gate skips the reflexive half:
-  // thenRequiresPick). Off-battlefield cards have no ward/hexproof
-  // (CR 115.10c), so the pick needs no canTarget. The AI pays when it can
-  // keep its best creature out of the exile.
+  // Older saved wrappers lack the compiled ability. Migrate this gate into
+  // the same two-stage path; never combine payment with a resolution pick.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
-    const ggAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+    const ability = matchTriggeredAbilities(original, item.triggerContext.eventType, {
       controller, subjectController: controller, subject: original, state
-    });
-    const ggAbility = ggAbilities.find(a => soleGraveyardGate(a) && decisionServedTrigger(a));
-    if (ggAbility) {
-      const shape = soleGraveyardGate(ggAbility);
-      const gyKey = zoneKey(controller, 'Graveyard');
-      const gy = state[gyKey] || [];
-      if (gy.length < shape.exileCount) {
-        const popped = popStack(state);
-        const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": fewer than ${shape.exileCount} cards in the graveyard — the exile is declined.`] },
-          [], controller, { ...ctx, resolvingCard: card });
-        return { handled: true, state: next };
-      }
-      if (seatIsHuman(state, controller)) {
-        return {
-          handled: true,
-          requests: [{
-            type: 'cardPick', zone: gyKey,
-            count: shape.exileCount, min: 0,
-            action: 'exileCards',
-            thenRequiresPick: true,
-            label: `exile ${shape.exileCount} cards from your graveyard — when you do, return a ${shape.filter} card from it to the battlefield`,
-            sourceCardName: original.name,
-            then: {
-              zone: gyKey, filterTypes: [shape.filter],
-              count: 1, min: 1, action: 'returnToBattlefield',
-              label: `return a ${shape.filter} card from your graveyard to the battlefield`,
-              sourceCardName: original.name
-            }
-          }]
-        };
-      }
-      const isMatch = (c) => (c.typeLine || '').toLowerCase().includes(shape.filter);
-      const best = [...gy].filter(isMatch).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
-      const pool = gy.filter(c => !best || c.instanceId !== best.instanceId);
-      if (!best || pool.length < shape.exileCount) {
-        const popped = popStack(state);
-        const next = applyMutations(
-          { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} declines the exile (nothing worth returning).`] },
-          [], controller, { ...ctx, resolvingCard: card });
-        return { handled: true, state: next };
-      }
-      const toExile = [...pool].sort((a, b) => (a.cmc || 0) - (b.cmc || 0)).slice(0, shape.exileCount);
-      const muts = [
-        ...toExile.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' })),
-        { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller }
-      ];
-      const popped = popStack(state);
-      const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${labelFor(controller)} exiles ${toExile.map(c => `"${c.name}"`).join(', ')} and returns "${best.name}" to the battlefield.`] },
-        muts, controller, { ...ctx, resolvingCard: card });
-      return { handled: true, state: next };
+    }).find(a => soleGraveyardGate(a) && decisionServedTrigger(a));
+    if (ability) {
+      const stamped={...item,card:{...card,ability}};
+      return resolveGraveyardExileGate({...state,stack:state.stack.map(i=>i===item?stamped:i)},stamped,ctx);
     }
   }
 

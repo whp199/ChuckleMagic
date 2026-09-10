@@ -1,5 +1,14 @@
 # Next session — Commander support remains in progress
 
+**Latest checkpoint: reflexive graveyard choices.** Kroxa and Kunoros now
+exiles exactly five as an optional resolution choice, then creates a separate
+targeted return trigger with a response window. Source removal, copied triggers,
+graveyard identity, capture and ordinary Resume are verified. Current Oracle's
+“entering” wording also works for Panharmonicon and Ancient Greenwarden.
+See [the milestone](milestones/reflexive-graveyard.md): 33 new tests, seven human
+browser cases, 8,653 passing tests plus one expected failure. Continue supplied
+deck D's remaining reanimation effects, then C and A, then EDHREC gaps.
+
 **Working checkpoint (2026-09-10): the remaining named Lorehold review now
 covers Gearhulk, Battlesphere, Quicksmith Genius, Rout, Secret Rendezvous,
 Dispatch and Laelia, plus Digsite Engineer's spurious nonartifact trigger.** See [artifact choices and timing](milestones/precon-artifact-choices.md),

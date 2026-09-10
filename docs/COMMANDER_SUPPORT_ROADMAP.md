@@ -54,8 +54,10 @@ Piru, the Volatile; Priest of Fell Rites; Serra's Emissary; Terror of the Peaks;
 The Cruelty of Gix; Tomb Fortress; Urborg, Tomb of Yawgmoth;
 Valgavoth, Terror Eater.
 
-Start by reviewing graveyard targets, optional exile/sacrifice costs and
-reanimation object identities together. The new actual-draw accounting is a
+The [reflexive graveyard checkpoint](milestones/reflexive-graveyard.md) corrects
+the two-stage exile/return mechanic and its saved choices. Continue reviewing
+graveyard targets, optional exile/sacrifice costs and reanimation identities.
+The new actual-draw accounting is a
 prerequisite for Phial's draw replacement, not implementation of that replacement.
 
 ### Deck C
@@ -82,14 +84,14 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 remains **777/1000 executable card buckets and 1376/1775
-served effect rows**, with 331 cards having at least one unserved row. No card
+The cached top 1,000 now has **778/1000 executable card buckets and 1378/1775
+served effect rows**, with 329 cards having at least one unserved row. No card
 or ability regressed at this checkpoint.
 
 High-ranked findings include Urborg, Tomb of Yawgmoth; Deflecting Swat;
 Boseiju, Who Endures; Chrome Mox; Rhythm of the Wild; Animate Dead;
 Sensei's Divining Top; Mirkwood Bats; Grand Abolisher; Orcish Bowmasters;
-Sylvan Library; Academy Manufactor; and Panharmonicon. Some reported failures,
+Sylvan Library; and Academy Manufactor. Some reported failures,
 such as Everflowing Chalice, need classifier reconciliation against existing
 behavioral evidence before new implementation.
 

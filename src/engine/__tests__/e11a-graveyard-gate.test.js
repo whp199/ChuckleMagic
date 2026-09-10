@@ -1,11 +1,6 @@
-// 0.6.0 E11a — the graveyard-pick family: Kroxa and Kunoros' reflexive
-// gate (CR 603.12 — may exile five from your graveyard; when you do,
-// reanimate a target creature from it) and Academy Ruins' graveyard-to-
-// library-top. "Targets" in a non-battlefield zone are resolution-time
-// picks in this engine — off-battlefield cards have no ward/hexproof
-// (CR 115.10c), so no canTarget applies. NATURAL-path pins included from
-// the start (the E10a lesson: scenario drives prove the rung, only the
-// event scan proves delivery).
+// Graveyard abilities: Kroxa creates a separate, targeted reflexive trigger.
+// Legacy saved wrappers are migrated to that same resolution path.
+// Academy Ruins retains its older resolution-pick coverage below.
 //
 // Every oracle string below is real Scryfall text.
 
@@ -124,19 +119,14 @@ describe('E11a — the NATURAL paths (both events stack the trigger)', () => {
 });
 
 describe('E11a — Kroxa resolution', () => {
-  it('the player gets the chained pick: exile five (declinable), then the mandatory return', () => {
+  it('a legacy wrapper migrates to the serializable exact-or-none exile choice', () => {
     const item = kroxaItem('player', 'attack');
     const res = resolveScriptedItem(baseState({ playerGraveyard: gy7('player'), stack: [item] }), item, {});
     expect(res.handled).toBe(true);
-    const req = res.requests?.[0];
-    expect(req).toMatchObject({
-      type: 'cardPick', zone: 'playerGraveyard', count: 5, min: 0,
-      action: 'exileCards', thenRequiresPick: true
+    expect(res.state.pendingResolutionChoice).toMatchObject({
+      kind: 'cards', resumeKey: 'graveyardExileGate', min: 0, max: 5, exactOrNone: true
     });
-    expect(req.then).toMatchObject({
-      zone: 'playerGraveyard', count: 1, min: 1, action: 'returnToBattlefield'
-    });
-    expect(req.then.filterTypes).toEqual(['creature']);
+    expect(res.state.stack[0].card.ability.effects.map(e => e.kind)).toEqual(['gyExileGate', 'whenYouDo']);
   });
 
   it('fewer than five cards in the graveyard: declined with a log line', () => {
@@ -144,19 +134,22 @@ describe('E11a — Kroxa resolution', () => {
     const res = resolveScriptedItem(baseState({ playerGraveyard: gy7('player').slice(0, 3), stack: [item] }), item, {});
     expect(res.handled).toBe(true);
     expect(res.requests).toBeUndefined();
-    expect(res.state.logHistory.join('\n')).toMatch(/fewer than 5 cards/);
+    expect(res.state.logHistory.join('\n')).toMatch(/declines the exile/);
   });
 
-  it('the AI pays, keeps its best creature OUT of the exile, and returns it', () => {
+  it('the AI pays, preserves its best creature, then announces a separate return trigger', () => {
     const item = kroxaItem('ai', 'attack');
     const res = resolveScriptedItem(baseState({ aiGraveyard: gy7('ai'), stack: [item] }), item, {});
     expect(res.handled).toBe(true);
     // The Archon (8) is preserved and returned; the five cheapest of the
     // rest are exiled (Swamp 0, Mountain 0, Elves 1, Doom Blade 2, one of
     // the 2-drops); the graveyard keeps whatever survived.
-    expect(res.state.aiBattlefield.map(c => c.name)).toEqual(['Archon of Cruelty']);
+    expect(res.state.aiBattlefield).toEqual([]);
+    expect(res.state.stack[0]).toMatchObject({targetCardId:'e11g_ar_ai',triggerContext:{eventType:'reflexive'}});
+    const returned=resolveScriptedItem(res.state,res.state.stack[0]).state;
+    expect(returned.aiBattlefield.map(c=>c.name)).toEqual(['Archon of Cruelty']);
     expect(res.state.aiExile).toHaveLength(5);
-    expect(res.state.aiGraveyard).toHaveLength(1);
+    expect(res.state.aiGraveyard).toHaveLength(2);
     expect(res.state.aiExile.map(c => c.name)).not.toContain('Archon of Cruelty');
   });
 

@@ -524,9 +524,9 @@ const TRIGGER_AGAIN =
 // OWN triggers and non-creatures' too; what they key on is the EVENT — its
 // type and its subject — which is why `extraTriggerTimes` takes the event now.
 const CAUSE_TRIGGER_AGAIN =
-  /if (?:an? |one or more )?([\w ,]+?) (entering the battlefield|dying|attacking|dealing combat damage to a player) causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/i;
+  /if (?:an? |one or more )?([\w ,]+?) (entering(?: the battlefield)?|dying|attacking|dealing combat damage to a player) causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/i;
 const CAUSE_EVENTS = {
-  'entering the battlefield': 'etb', dying: 'dies', attacking: 'attack',
+  entering: 'etb', 'entering the battlefield': 'etb', dying: 'dies', attacking: 'attack',
   'dealing combat damage to a player': 'combatDamageToPlayer'
 };
 

@@ -1494,6 +1494,17 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
   }
 });
 
+// Reflexive abilities are created by a resolving ability. They use its source
+// and controller, but are not abilities the permanent has: trigger doublers
+// such as Roaming Throne and Panharmonicon do not apply (CR 603.2d, 603.12).
+// The caller finishes the resolution/SBAs before ordering and announcing them.
+export const stackReflexiveAbility = (state, source, controller, ability) => {
+  const item=buildStackItem({stackName:card=>`${card.name} Reflexive Trigger`,idSuffix:'_reflexive'},
+    source,controller,{type:'reflexive',controller,subject:source},ability);
+  return afterStackPush({...state,stack:[...state.stack,item],logHistory:[...state.logHistory,
+    `[Trigger] "${source.name}": its reflexive ability goes on the stack.`]});
+};
+
 export const stackPendingUntapTriggers = state => {
   if (!state.pendingUntapTriggers?.length) return state;
   const records=state.pendingUntapTriggers.filter(r=>!isEliminated(state,r.controller));

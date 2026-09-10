@@ -345,22 +345,24 @@ describe('1E — the graveyard gate returns from the CONTROLLER\'s graveyard', (
   it('ai2 exiles five of ai2\'s cards and returns the creature; ai\'s graveyard (empty) is not read', () => {
     const state = fourSeatState({ ai2Graveyard: [...filler('ai2', 5), avacyn('ai2')] });
     const res = resolve(state, kroxaFor('ai2'));
-    expect(log(res)).toMatch(/\[Trigger\] "Kroxa and Kunoros": AI2 exiles .* and returns "Avacyn, Angel of Hope" to the battlefield\./);
+    expect(log(res)).toMatch(/AI2 exiles 5 cards/);
+    expect(res.state.stack.at(-1).targetCardId).toBe('ai2_avacyn');
+    resolve(res.state,res.state.stack.at(-1));
     expect(handed()).toContainEqual({ type: 'MOVE_CARD', cardId: 'ai2_avacyn', to: 'battlefield', controller: 'ai2' });
-    expect(handed().filter(m => m.type === 'MOVE_CARD' && m.to === 'exile')).toHaveLength(5);
+    expect(res.state.ai2Exile).toHaveLength(5);
   });
 
   it('ai2 with an empty graveyard declines, even though ai\'s graveyard would qualify', () => {
     const state = fourSeatState({ aiGraveyard: [...filler('ai', 5), avacyn('ai')] });
     const res = resolve(state, kroxaFor('ai2'));
-    expect(log(res)).toMatch(/fewer than 5 cards in the graveyard — the exile is declined/);
+    expect(log(res)).toMatch(/AI2 declines the exile/);
   });
 
   it('the human seat picks from its own graveyard', () => {
     const state = fourSeatState({ playerGraveyard: [...filler('player', 5), avacyn('player')] });
     const res = resolve(state, kroxaFor('player'));
-    expect(res.requests[0]).toMatchObject({ type: 'cardPick', zone: 'playerGraveyard', action: 'exileCards' });
-    expect(res.requests[0].then).toMatchObject({ zone: 'playerGraveyard', action: 'returnToBattlefield' });
+    expect(res.state.pendingResolutionChoice).toMatchObject({resumeKey:'graveyardExileGate',controller:'player',min:0,max:5,exactOrNone:true});
+    expect(res.state.pendingResolutionChoice.cards.map(c=>c.instanceId)).toEqual(state.playerGraveyard.map(c=>c.instanceId));
   });
 });
 
@@ -692,7 +694,9 @@ describe.skipIf(!APPLIER_ROUTES_SEATS)('1E ⨯ 1A — the batches applied throug
     const avacyn = card('Avacyn, Angel of Hope', 'Legendary Creature — Angel', '', { owner: 'ai2', instanceId: 'ai2_avacyn', cmc: 8 });
     const kroxa = card('Kroxa and Kunoros', 'Legendary Creature — Elder Giant Dog', KROXA, { owner: 'ai2', instanceId: 'ai2_kroxa', power: 6, toughness: 6, cmc: 6 });
     const state = fourSeatState({ ai2Battlefield: [kroxa], ai2Graveyard: [...filler('ai2', 5), avacyn] });
-    const res = resolve(state, trigger(kroxa, 'ai2', 'attack'));
+    const paid = resolve(state, trigger(kroxa, 'ai2', 'attack'));
+    expect(paid.state.ai2Battlefield.map(c=>c.instanceId)).toEqual(['ai2_kroxa']);
+    const res = resolve(paid.state,paid.state.stack.at(-1));
     expect(res.state.ai2Exile).toHaveLength(5);
     expect(res.state.ai2Battlefield.map(c => c.instanceId)).toEqual(['ai2_kroxa', 'ai2_avacyn']);
     expect(res.state.ai2Graveyard).toEqual([]);
