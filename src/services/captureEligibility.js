@@ -18,6 +18,8 @@ import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {archivedCards} from '../engine/sacrificeArchive';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
+import {revealedHandShape} from '../engine/revealedHandShape';
+import {revealedHandCandidates} from '../engine/revealedHand';
 import {millDamageChoiceShape} from '../engine/punisherShape';
 import {discardDrawShape} from '../engine/discardDraw';
 import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
@@ -343,7 +345,7 @@ const knownRequest = (state, key, request) => {
         request.audience===request.controller&&request.min===1&&request.max===1&&distinct(request.labels)&&request.labels.length===2&&
         Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
         record(item)&&card(item.card)&&current?.controller===request.controller&&item.controller===request.controller&&
-        item.card.isTrigger===true&&!!graveyardReturnShape(item.card.ability)?.optional&&
+        (item.card.isTrigger===true||item.card.isAbility===true)&&!!graveyardReturnShape(item.card.ability)?.optional&&
         text(item.targetCardId)&&text(item.targetGraveyardObjectId)&&item.targetCardId===current.targetCardId&&
         item.targetGraveyardObjectId===current.targetGraveyardObjectId;
     }
@@ -362,6 +364,14 @@ const knownRequest = (state, key, request) => {
         request.exactOrNone===true&&request.min===0&&request.max===shape.exileCount&&request.cards.length===graveyard.length&&
         request.cards.every(card=>graveyard.some(c=>c.instanceId===card.instanceId))&&
         request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='revealedHandDiscard'){
+      const item=stackItem(data?.itemId),shape=revealedHandShape(item?.card?.ability);
+      const pool=shape?revealedHandCandidates(state,item):[];
+      return !!shape&&item.controller===request.controller&&human(request.controller)&&request.who===request.controller&&
+        request.audience===request.controller&&atTable(item.targetCardId)&&item.targetCardId!==item.controller&&
+        request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&request.cards.length===pool.length&&
+        request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId))&&request.remainingSeats?.length===0&&request.answers?.length===0;
     }
     if(request.resumeKey==='discardDraw'){
       const item=stackItem(data?.itemId),hand=state[request.controller+'Hand']||[];

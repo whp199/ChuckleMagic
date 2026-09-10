@@ -8,6 +8,7 @@ import {protectiveRedirection} from '../engine/targetRedirection';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
 import { zoneTargetCandidates } from '../engine/zoneTargets';
+import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
 import {counterTargetSpec} from '../engine/counterTargets';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // Built-in "Practice Mode" opponent: a scripted heuristic AI with the exact
@@ -245,6 +246,7 @@ const heldForResponse = (card) => {
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);
 
 const abilityValue = (ability,state,source) => {
+  if(graveyardReturnShape(ability))return zoneTargetCandidates(state,graveyardReturnTargetSpec(ability),'ai').length?6:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return state&&archivedCards(state,archiveKey(source)).some(c=>c.owner==='ai')?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='artifactReturnEmblem')return 15;
   if(ability.effects?.length===1&&ability.effects[0].kind==='sacrificeReanimate')return 8;

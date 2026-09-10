@@ -14,6 +14,7 @@ import {dividedDamageShape,lockDamageDivision,validDamageDivision} from './damag
 import {graveyardReturnTargetSpec} from './graveyardReturns';
 import {millDamageTargetSpec} from './punisherShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
+import {revealedHandTargetSpec} from './revealedHandShape';
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   ? { ...ability.effects[0], zone:'battlefield', hint:'artifacts and/or enchantments' } : null;
@@ -109,6 +110,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   damageScryTargetSpec(ability,sourceCard) ||
   millDamageTargetSpec(ability) ||
   opponentSequenceTargetSpec(ability) ||
+  revealedHandTargetSpec(ability) ||
   activatedDamageTargetSpec(ability,sourceCard) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
@@ -178,6 +180,14 @@ export const rememberGraveyardTarget=(state,id,stackItemId)=>{
     return {state:target.graveyardObjectId?state:{...state,[key]:state[key].map(c=>c===target?{...c,graveyardObjectId:objectId}:c)},objectId};
   }
   return {state,objectId:null};
+};
+
+// Targets are chosen before activation costs. Preserve this graveyard visit
+// before a sacrifice/exile payment or any resulting trigger can move cards.
+export const rememberAbilityGraveyardTarget=(state,item)=>{
+ if(!announcedTriggerSpec(item)?.graveyardIdentity)return {state,item};
+ const remembered=rememberGraveyardTarget(state,item.targetCardId,item.instanceId);
+ return {state:remembered.state,item:{...item,targetGraveyardObjectId:remembered.objectId}};
 };
 
 // These targets are announced while triggers are put on the stack, before

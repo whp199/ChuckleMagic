@@ -7,7 +7,7 @@ import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
 import { payManaPool, applyManaTapPlan } from './manaPool';
-import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
+import { rememberAbilityGraveyardTarget, zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import {sequencedTargetSpecs} from './abilities';
 import {sequencedTargetLegal} from './sequencedTargets';
 import { resolutionCastAllowed } from './resolutionCastPermission';
@@ -883,6 +883,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           countered: false,
           isAbility: true
         }];
+        const remembered=rememberAbilityGraveyardTarget(updated,updated.stack.at(-1));
+        updated={...remembered.state,stack:[...updated.stack.slice(0,-1),remembered.item]};
         // 0.4.0 W3 / CR 117.3c — same reset as the player's activation path.
         // An ability is not "cast", so it never reaches pushSpellToStack.
         updated = afterStackPush(updated, 'ai');

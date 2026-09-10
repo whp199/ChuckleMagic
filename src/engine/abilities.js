@@ -2,6 +2,7 @@ import {STRIVE_LINE, LAUNCH_LINE} from './strive';
 import {FLASH_COST_LINE} from './flashCost';
 import {sharedDrawTargetSpec} from './sharedDrawShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
+import {revealedHandShape,revealedHandTargetSpec} from './revealedHandShape';
 import {GRAVEYARD_PILE_LINE} from './graveyardPile';
 import {MIRACLE_LINE, EISENHORN_REVEAL} from './drawReveals';
 import {hasConvoke} from './convoke';
@@ -1715,6 +1716,10 @@ const EFFECT_TEMPLATES = [
       ? { kind: 'unparsed' }
       : { kind: 'graveyardReturn', filter: m[1].toLowerCase(),
         maxManaValue: m[2].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[2]) }
+  },
+  {
+    re: /^put target creature card from a graveyard onto the battlefield under your control\.?$/i,
+    build: () => ({kind:'graveyardReturn',filter:'creature',anyGraveyard:true,optional:false})
   },
   {
     re: /^(?:you may\s+)?(?:returns?|puts?)\s+(?:target\s+|a\s+|each\s+)?((?:[\w-]+\s+){0,3})creature\s+cards?\s+from\s+(?:your|a|their)\s+graveyard\s+(?:to|onto)\s+the\s+battlefield/i,
@@ -4501,6 +4506,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  if(/^target opponent reveals their hand\. You choose a creature or planeswalker card from it\. That player discards that card\.?$/i.test(wholeText))
+    return [{kind:'revealedHandDiscard',types:['creature','planeswalker'],raw:wholeText}];
   const targetedSequence=wholeText.match(/^target opponent sacrifices an? (creature(?: or planeswalker)?|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\. You draw (a|one|two|three|\d+) cards? and gain (\d+) life\.?$/i);
   if(targetedSequence)return [{kind:'opponentSequence',targeted:true,sacrificeType:targetedSequence[1].toLowerCase(),
     discard:toCount(targetedSequence[2]),lifeLoss:Number(targetedSequence[3]),draw:toCount(targetedSequence[4]),lifeGain:Number(targetedSequence[5]),raw:wholeText}];
@@ -7641,6 +7648,7 @@ export const xBoundToTargetMv = (ability) =>
   (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
 
 export const decisionServedActivated = (ability) => {
+  if(['activated','loyalty'].includes(ability?.kind)&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   if(targetRedirectionShape(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&['rummageUpTo','sacrificeReanimate','artifactReturnEmblem'].includes(ability.effects[0].kind))return true;
@@ -7932,6 +7940,8 @@ export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(revealedHandShape(ability))return true;
+  if(ability?.kind==='triggered'&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   if(ability?.frenzy)return true;
   if(ability?.sharedExileTop||ability?.sharedExilePlay)return true;
   if(ability?.graveyardPile)return true;
@@ -8072,6 +8082,7 @@ export const hasTargetedEffect = (ability) => !!playerCreatureCounterSpec(abilit
  * carries "up to one" / "you may": declining is a real answer.
  */
 export const triggerTargetSpec = (ability, source = null) => {
+  const reveal=revealedHandTargetSpec(ability);if(reveal)return reveal;
   const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
   const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
   const redirect=targetRedirectionSpec(ability);if(redirect)return redirect;

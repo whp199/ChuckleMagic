@@ -1,6 +1,16 @@
 # Next session — Commander support remains in progress
 
-**Latest checkpoint: targeted opponent sequences.** Archon of Cruelty announces
+**Latest checkpoint: announced reanimation and revealed hands.** Priest of Fell
+Rites pays its costs after choosing a graveyard target and preserves that
+object through responses and captures. Gix chapters I and III now use announced
+targets, a saved revealed-hand discard choice and ownership-preserving return.
+See [the milestone](milestones/announced-reanimation.md): 38 new tests, five
+human browser cases and 8,720 passing tests plus one expected failure. Supplied
+deck D has 88/100 card buckets and 147/177 effect rows, with 23 cards retaining
+unserved rows. Continue Read Ahead, Unearth and the remaining reanimation and
+creature-entry effects, then C and A, then EDHREC gaps.
+
+**Preceding checkpoint: targeted opponent sequences.** Archon of Cruelty announces
 an opponent and resolves sacrifice, discard, life loss, draw and life gain in
 order. Saved opposing-player choices and the complete reanimation chain are
 verified. See [the milestone](milestones/archon-opponent-sequence.md): 29 new

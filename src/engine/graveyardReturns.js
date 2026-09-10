@@ -1,14 +1,16 @@
 import {spellManaValue} from './delayedMana';
-import {isEliminated,seatIsHuman,zoneKey} from './seats';
+import {isEliminated,seatIsHuman,zoneKey,liveSeats} from './seats';
 import {applyMutations} from './mutations';
 import {registerResumer} from './resumers';
 
 // Targets are mandatory at announcement even when returning the card is
 // optional. Celestine's changing limit is read at both rules checkpoints.
 export const graveyardReturnShape=ability=>{
- if(ability?.kind!=='triggered'||ability.effects?.length!==1)return null;
+ if(!['triggered','activated','loyalty'].includes(ability?.kind)||ability.effects?.length!==1)return null;
  const atom=ability.effects[0];
  if(atom.kind==='graveyardReturn')return {...atom,destination:atom.destination||'battlefield'};
+ if(atom.kind==='reanimate'&&/^return target creature card from your graveyard to the battlefield\.?$/i.test(atom.raw||''))
+  return {...atom,filter:'creature',optional:!!atom.optional,destination:'battlefield'};
  if(atom.kind==='gyToHandLesser')return {...atom,destination:'hand',lesser:true};
  // Preserve the distinction between a targeted return and choosing a card
  // during resolution (for example, "a creature card").
@@ -19,7 +21,7 @@ export const graveyardReturnShape=ability=>{
 export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
  const shape=graveyardReturnShape(ability);
  if(!shape)return null;
- return {zone:'graveyard',ownSideOnly:true,graveyardIdentity:true,hint:`${shape.filter} card in your graveyard`,
+ return {zone:'graveyard',ownSideOnly:!shape.anyGraveyard,graveyardIdentity:true,hint:`${shape.filter} card in ${shape.anyGraveyard?'a':'your'} graveyard`,
   legal:(card,_statics,state,controller)=>{
    // A death event already snapshots the object as it left. A later visit
    // to the battlefield must never replace that trigger's mana-value limit.
@@ -34,7 +36,8 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
 };
 const targetFor=(state,item)=>{
  const spec=graveyardReturnTargetSpec(item.card.ability,item.triggerContext);
- return !isEliminated(state,item.controller)&&spec&&(state[zoneKey(item.controller,'Graveyard')]||[]).find(card=>
+ const pool=spec?(spec.ownSideOnly?[item.controller]:liveSeats(state)).flatMap(side=>state[zoneKey(side,'Graveyard')]||[]):[];
+ return !isEliminated(state,item.controller)&&spec&&pool.find(card=>
   card.instanceId===item.targetCardId&&!!item.targetGraveyardObjectId&&card.graveyardObjectId===item.targetGraveyardObjectId&&
   spec.legal(card,null,state,item.controller));
 };

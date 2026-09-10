@@ -16,7 +16,7 @@ import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation, requestCounterMana } from '../engine/manaAllocation';
 import {counterManaShape} from '../engine/counterMana';
 import { payManaPool, applyManaTapPlan } from '../engine/manaPool';
-import { graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
+import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
@@ -6737,7 +6737,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           c.instanceId === card.instanceId ? markLoyaltyActivated(c) : c);
       }
 
-      const abilityStackItem = {
+      let abilityStackItem = {
         instanceId: generateInstanceId('ability'),
         card: {
           name: `${card.name} Ability`,
@@ -6777,6 +6777,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the activator gets priority back and the pass count restarts. This
       // does not go through pushSpellToStack (an ability is not "cast"), so
       // the reset has to be explicit here.
+      const remembered=rememberAbilityGraveyardTarget(updated,abilityStackItem);
+      updated=remembered.state;abilityStackItem=remembered.item;
       updated = afterStackPush({ ...updated, stack: [...(updated.stack || []), abilityStackItem] }, 'player');
       logs.push(`[Ability] PLAYER activates "${card.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
       updated.logHistory = logs;

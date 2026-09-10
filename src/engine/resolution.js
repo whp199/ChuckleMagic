@@ -11,6 +11,8 @@ import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilitie
 import {resolveMillReanimate} from './millReanimate';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
 import {resolveGraveyardExileGate} from './graveyardExileGate';
+import {resolveRevealedHand} from './revealedHand';
+import {revealedHandShape} from './revealedHandShape';
 import {resolveScry} from './scryResolution';
 import {millDamageChoiceShape} from './punisherShape';
 import {resolveMillDamageChoice} from './punisherResolution';
@@ -1769,7 +1771,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger&&discardDrawShape(card.ability))return resolveDiscardDraw(state,item,ctx);
   if(card.isTrigger&&soleTapXPump(card.ability))return resolveTapAttack(state,item,ctx);
   if(card.isTrigger&&soleGraveyardGate(card.ability))return resolveGraveyardExileGate(state,item,ctx);
-  if(card.isTrigger&&graveyardReturnShape(card.ability))return resolveGraveyardReturn(state,item,ctx);
+  if(revealedHandShape(card.ability))return resolveRevealedHand(state,item,ctx);
+  if((card.isTrigger||card.isAbility)&&graveyardReturnShape(card.ability))return resolveGraveyardReturn(state,item,ctx);
   if(card.isTrigger&&soleDamageScryX(card.ability)){
     const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot?.instanceId);
     const same=live&&(live.card.enteredAt??null)===(snapshot?.enteredAt??null);
