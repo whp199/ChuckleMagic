@@ -1,15 +1,17 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-10, after the first-draw, Miracle and Strive implementation
-and the [Alibou/Trawler/Gargoyle target review](milestones/precon-target-timing.md).
+Checkpoint: 2026-09-10, after the [remaining named Lorehold review](milestones/precon-artifact-choices.md),
+following the [Alibou/Trawler/Gargoyle target review](milestones/precon-target-timing.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
 ## Work order
 
-1. Finish the included-precon printed-behavior review in
-   [NEXT_SESSION.md](NEXT_SESSION.md). All five precons now have zero classified
-   effect gaps, but the older timing and choice paths still require review.
+1. Preserve the included-precon evidence in [NEXT_SESSION.md](NEXT_SESSION.md).
+   All five precons have zero classified effect gaps and the named Lorehold
+   behavior review is complete. Carry remaining shared replacements, phasing and
+   observation gaps into the supplied-deck work rather than certifying every
+   possible precon interaction from the classifier.
 2. Complete supplied deck D, then C, then A, including each commander's full
    behavior and interactions. Keep the established A–D labels; deck B remains
    part of the regression corpus without taking priority over this work.

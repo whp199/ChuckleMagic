@@ -52,4 +52,20 @@ describe('printed artifact token effects', () => {
     expect(done.aiBattlefield.filter(c => c.isToken)).toEqual([]);
     expect(done.stack).toHaveLength(1);
   });
+
+  it.each(seats)('%s does not create a phantom Digsite trigger for a nonartifact spell',side=>{
+    const s=podState();s.activePlayer=side;s.priorityPlayer=side;
+    s[side+'Battlefield']=[card('Digsite Engineer',side)];s[side+'Hand']=[card('Chain Reaction',side)];s[side+'ManaPool']={R:2,C:4};
+    const done=fromView(applyAiAction(viewFor(s,side),swapAction({type:'CAST_SPELL',cardId:side+'_Chain Reaction'},side,'ai')).state,side);
+    expect(done.stack).toHaveLength(1);expect(done.stack[0].card.name).toBe('Chain Reaction');
+    expect(done.logHistory.some(l=>/Digsite Engineer.*trigger/.test(l))).toBe(false);
+  });
+
+  it.each(seats)('%s still gets a Digsite trigger for an artifact creature',side=>{
+    const s=podState();s.activePlayer=side;s.priorityPlayer=side;
+    s[side+'Battlefield']=[card('Digsite Engineer',side)];s[side+'Hand']=[card('Myr Battlesphere',side)];s[side+'ManaPool']={C:9};
+    const done=fromView(applyAiAction(viewFor(s,side),swapAction({type:'CAST_SPELL',cardId:side+'_Myr Battlesphere'},side,'ai')).state,side);
+    expect(done.stack).toHaveLength(2);expect(done.stack[1].card.originalCard.name).toBe('Digsite Engineer');
+    expect(resolve(done)[side+'Battlefield'].filter(c=>c.isToken)).toHaveLength(1);
+  });
 });

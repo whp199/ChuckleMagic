@@ -7,7 +7,8 @@ import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
 import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
-import {compiledSpellEffects} from '../engine/abilities';
+import {compiledSpellEffects,soleTapXPump} from '../engine/abilities';
+import {tapAttackCandidates} from '../engine/tapAttackResolution';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import {copyTargetSlots} from '../engine/copyTargets';
 import { openRequestsOf, PENDING_REQUEST_SLOTS } from '../engine/requests';
@@ -17,6 +18,8 @@ import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {archivedCards} from '../engine/sacrificeArchive';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
+import {millDamageChoiceShape} from '../engine/punisherShape';
+import {discardDrawShape} from '../engine/discardDraw';
 import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -343,6 +346,29 @@ const knownRequest = (state, key, request) => {
         item.card.isTrigger===true&&!!graveyardReturnShape(item.card.ability)?.optional&&
         text(item.targetCardId)&&text(item.targetGraveyardObjectId)&&item.targetCardId===current.targetCardId&&
         item.targetGraveyardObjectId===current.targetGraveyardObjectId;
+    }
+    if(request.resumeKey==='millDamageChoice'){
+      const item=stackItem(data?.itemId);
+      return request.kind==='options'&&human(request.who)&&request.audience===request.who&&
+        item?.controller===request.controller&&item.targetCardId===request.who&&item.controller!==request.who&&
+        !!millDamageChoiceShape(item.card?.ability)&&distinct(request.labels)&&request.labels.length===2&&
+        request.min===1&&request.max===1&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='discardDraw'){
+      const item=stackItem(data?.itemId),hand=state[request.controller+'Hand']||[];
+      return item?.controller===request.controller&&!!discardDrawShape(item.card?.ability)&&request.kind==='cards'&&
+        human(request.who)&&request.who===request.controller&&request.audience===request.controller&&choiceCards(request)&&
+        request.min===0&&request.max===1&&request.cards.length===hand.length&&
+        request.cards.every(card=>hand.some(c=>c.instanceId===card.instanceId))&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='tapAttack'){
+      const item=stackItem(data?.itemId);
+      return item?.controller===request.controller&&!!soleTapXPump(item.card?.ability)&&request.kind==='cards'&&
+        human(request.who)&&request.who===request.controller&&request.audience===request.controller&&choiceCards(request)&&
+        request.min===0&&request.max===request.cards.length&&request.cards.every(old=>tapAttackCandidates(state,item).some(c=>
+          c.instanceId===old.instanceId&&(c.enteredAt??null)===(old.enteredAt??null)))&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
     }
     if(request.resumeKey==='scryOrder'){
       const item=stackItem(data?.itemId),library=state[item?.controller+'Library']||[];

@@ -8,6 +8,7 @@ import { needsVariableTargets } from '../abilities';
 import { matchEffect, getEffectTargetSpec } from '../effects';
 import { emitEvent } from '../events';
 import { applyMutations } from '../mutations';
+import {resolveScriptedItem} from '../resolution';
 
 const card = (name, over = {}) => ({
   instanceId: over.instanceId || `vr_${name.replace(/\W/g, '')}`, owner: over.owner || 'player',
@@ -94,7 +95,9 @@ describe('review — cardsExiled credits only the side that lost cards', () => {
       playerGraveyard: [card('Dead A', { instanceId: 'vr_da' }), card('Dead B', { instanceId: 'vr_db' })],
       aiGraveyard: []
     });
-    const next = applyMutations(state, [{ type: 'EXILE_ZONE', zone: 'graveyard', side: 'both' }], 'player', {});
+    const stacked = applyMutations(state, [{ type: 'EXILE_ZONE', zone: 'graveyard', side: 'both' }], 'player', {});
+    expect(stacked.stack).toHaveLength(1);
+    const next=resolveScriptedItem(stacked,stacked.stack[0]).state;
     const p = next.playerBattlefield.find(c => c.instanceId === 'vr_l1');
     const a = next.aiBattlefield.find(c => c.instanceId === 'vr_l2');
     expect(p.counters?.['+1/+1'] ?? p.counters).toBe(1);

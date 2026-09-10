@@ -1,4 +1,6 @@
 import {STRIVE_LINE, LAUNCH_LINE} from './strive';
+import {FLASH_COST_LINE} from './flashCost';
+import {sharedDrawTargetSpec} from './sharedDrawShape';
 import {GRAVEYARD_PILE_LINE} from './graveyardPile';
 import {MIRACLE_LINE, EISENHORN_REVEAL} from './drawReveals';
 import {hasConvoke} from './convoke';
@@ -4823,8 +4825,6 @@ const LINKED_EXILE_PERMISSION_RE =
 // 0.7.19 — Rout. Anchored to the whole printed sentence rather than a loose
 // "as though it had flash": a card granting flash to something ELSE must not
 // be swallowed by an arm that claims a casting cost and executes nothing.
-const FLASH_FOR_MORE_RE =
-  /^you may cast this spell as though it had flash if you pay (?:\{[^}]+\})+ more to cast it\.?$/i;
 
 // The free-cast half we CAN model: no cost at all, gated on a board condition.
 // "If you control a commander, you may cast this spell without paying its mana
@@ -5126,13 +5126,9 @@ const classifyClause = (clause, card, index) => {
   // 0.7.19 — Rout's "You may cast this spell as though it had flash if you pay
   // {2} more to cast it."
   //
-  // Classified as an alternative cost that is never OFFERED, which is a pure
-  // narrowing and the 0.3.4 V2 doctrine verbatim: the printed sorcery-speed
-  // cast is always legal, so declining the flash option can never make an
-  // illegal play — it only declines a legal one. What it buys is the card:
-  // until now this line compiled as unparsed spell text and rule 9 refused
-  // Rout's fully-parsed board wipe along with it.
-  if (FLASH_FOR_MORE_RE.test(clause)) {
+  // Timing and payment use the same reader; this sentence is not an effect
+  // to perform when the spell resolves.
+  if (FLASH_COST_LINE.test(clause)) {
     return {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
       confidence: 'exact', freeCastCondition: null
@@ -8072,6 +8068,7 @@ export const hasTargetedEffect = (ability) => !!playerCreatureCounterSpec(abilit
  * carries "up to one" / "you may": declining is a real answer.
  */
 export const triggerTargetSpec = (ability, source = null) => {
+  const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
   const redirect=targetRedirectionSpec(ability);if(redirect)return redirect;
   const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
   const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
@@ -8126,6 +8123,7 @@ export const sequencedTargetSpecs = (ability) => {
  */
 export const compiledSpellTargetSpec = (card) => {
   for (const ability of compiledSpellEffects(card)) {
+    const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
     const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
     for (const e of ability.effects || []) {

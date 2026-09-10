@@ -479,6 +479,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         attacking: true,
         attackingPlayer: defender,
         attackingWalkerId: walker ? walker.instanceId : undefined,
+        attackingWalkerEnteredAt: walker ? walker.enteredAt??null : undefined,
         tapped: vigilance ? c.tapped : true,
         blocking: null,
         blockedBy: [],

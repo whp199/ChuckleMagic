@@ -469,7 +469,7 @@ const freshOnEntry = (card) => {
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
     // the id when it clears `attacking`.
-    'attacking', 'blocking', 'blockedBy', 'attackingWalkerId',
+    'attacking', 'blocking', 'blockedBy', 'attackingWalkerId', 'attackingWalkerEnteredAt',
     // Borrowed control, and mana provenance.
     'controlSourceId', 'controlUntilEndOfTurn', 'controlEffects', 'floatingFrom',
     // Per-turn locks. Both are cleared by a LATER step than end of turn —
@@ -1557,15 +1557,22 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // DRAW_PER_DISCARDED_TYPES in the same list counts types among them; the
   // player's picker discards are added by the completion handler instead.
   const batchDiscards = [];
-  // 0.7.6 V1 — sides whose library/graveyard lost cards to EXILE this batch.
-  // Collected here and fired ONCE per side after the loop: every printed
-  // listener says "one or more cards", so a five-card impulse is one trigger.
+  // One event per exile instruction. Consecutive individual MOVE_CARDs
+  // represent one bulk choice/cost; EXILE_TOP and EXILE_ZONE each stand alone.
   const exiledFromZones = [];
+  const flushExileEvents=()=>{
+    for(const side of new Set(exiledFromZones.splice(0))){
+      updated=fireCardsExiled({...updated,logHistory:logs.splice(0)},side,{...ctx,deferTriggerAnnouncement:true,forceStackTriggers:true});
+      logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+    }
+  };
   const damageHits = [];
   const damageSource = mut => {
     const snapshot = mut.sourceCard || resolvingCard?.originalCard || resolvingCard || null;
-    const live = allOf(updated, 'Battlefield').find(c => c.instanceId === snapshot?.instanceId);
-    const original = allOf(state, 'Battlefield').find(c => c.instanceId === snapshot?.instanceId);
+    const sameObject=c=>c.instanceId===snapshot?.instanceId&&(!Object.hasOwn(snapshot,'enteredAt')||
+      (c.enteredAt??null)===(snapshot.enteredAt??null));
+    const live = allOf(updated, 'Battlefield').find(sameObject);
+    const original = allOf(state, 'Battlefield').find(sameObject);
     const source = live || original || snapshot;
     if (!source) return null;
     if (!live && !original && source.lastKnownDamageKeywords) return {...source,...source.lastKnownDamageKeywords,damageGrantedAbilities:[]};
@@ -1610,6 +1617,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   if (mutations && Array.isArray(mutations)) {
     mutations.forEach((rawMut, mutIndex) => {
       if (halted) return;
+      const previous=mutations[mutIndex-1];
+      if(!(previous?.type==='MOVE_CARD'&&previous.to==='exile'&&rawMut.type==='MOVE_CARD'&&rawMut.to==='exile'))flushExileEvents();
       if (updated.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
         drawRest = mutations.slice(mutIndex); halted = true; return;
       }
@@ -4263,18 +4272,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     });
   }
 
-  // 0.7.6 V1 — one batched cardsExiled event per affected side. Fired after
-  // the whole mutation list so a multi-card exile is a single trigger, and
-  // before the resolving-card fallback so the trigger stacks above the spell
-  // that caused it.
-  if (exiledFromZones.length > 0) {
-    [...new Set(exiledFromZones)].forEach(side => {
-      const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
-      updated = fireCardsExiled(withLogs, side, ctx);
-      logs.push(...updated.logHistory);
-      updated = { ...updated, logHistory: [] };
-    });
-  }
+  flushExileEvents();
 
   if (updated.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
     const req = updated.pendingResolutionChoice;

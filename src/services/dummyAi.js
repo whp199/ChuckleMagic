@@ -38,7 +38,6 @@ import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
 import { compiledSpellTargetSpec, compiledSpellEffects } from '../engine/abilities';
-import { legalPlayerTargets } from '../engine/playerProtection';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
@@ -753,7 +752,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
         } else if (compiledSpellTargetSpec(card)?.zone === 'players') {
-          const candidates = legalPlayerTargets(gameState).filter(side => side !== 'ai');
+          const candidates = zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai').map(c=>c.instanceId).filter(side => side !== 'ai');
           const target = candidates.sort((a, b) =>
             (gameState[zoneKey(b, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length -
             (gameState[zoneKey(a, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length)[0];

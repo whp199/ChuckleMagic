@@ -1,4 +1,5 @@
 import {addStriveCost} from '../engine/strive';
+import {requiredFlashCost} from '../engine/castingTiming';
 import {advancePhaseWithDraws} from '../engine/drawResolution';
 import {isDrawRevealed} from '../engine/drawReveals';
 import {consumeDrawEvents} from '../engine/events';
@@ -5509,7 +5510,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const logs = [...prev.logHistory];
       let sacrificeMutations = [];
 
-      if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(prev).includes(stackItem.targetCardId)) return prev;
+      if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(prev,compiledSpellTargetSpec(card),'player',stackItem.targetCardId)) return prev;
       if (!fixedTargetSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
       if (!groupedTargetSelection(prev,card,'player',stackItem.targetGroups)) return prev;
       const zoneSpec=compiledSpellTargetSpec(card);
@@ -5666,6 +5667,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           ? ((modeTargets || []).map(t => `"${nameOf(t.targetId)}"`).join(', ') || null)
           : (targetCardId ? `"${nameOf(targetCardId)}"` : null);
         logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
+        const flash=requiredFlashCost(card,prev,'player');
+        if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
       }
 
       // Additional cast costs (0.3.3 U2b), charged now that the spell has left
@@ -5904,7 +5907,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setZoneTargetChoice({card,spec:castSpec,isKicked,addlChoice,isOverloaded,skipOverload});return;
     }
     if (castSpec?.zone === 'players') {
-      const targetSeats = legalPlayerTargets(castState);
+      const targetSeats = zoneTargetCandidates(castState,castSpec,'player').map(c=>c.instanceId);
       if (!targetSeats.length) { notifyRule(`${card.name} has no legal player target.`); return; }
       setCastModalChoice({ card, isKicked, addlChoice, targetSeats,
         modes: targetSeats.map(side => `Target ${seatShortIn(castState, side)}`),

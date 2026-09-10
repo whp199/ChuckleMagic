@@ -11,8 +11,11 @@ export const pushPaidSpellToStack = (state, stackItem, {
 } = {}) => {
   if (fixedSpellTargetSpec(stackItem.card,state,stackItem.controller)?.action === 'grantAttackToken') stackItem = {...stackItem,
     fixedTargetRefs:(stackItem.targetCardIds || []).map(cardId => ({cardId,enteredAt:findPermanent(state,cardId)?.card.enteredAt ?? null}))};
-  if (additionalCostSpellTargetSpec(stackItem.card)) stackItem = { ...stackItem,
-    spellTargetEnteredAt: findPermanent(state, stackItem.targetCardId)?.card.enteredAt ?? null };
+  // Every single battlefield target follows the chosen object through this
+  // visit to the battlefield, including copies that keep or change targets.
+  const target=findPermanent(state,stackItem.targetCardId)?.card;
+  if (target&&!stackItem.targetCardIds?.length || additionalCostSpellTargetSpec(stackItem.card)) stackItem = { ...stackItem,
+    spellTargetEnteredAt: target?.enteredAt ?? null };
   if (!costMutations.length && !manaTapPlan.length && !lifePaid && !state.pendingTappedTriggers?.length && !state.pendingSharedExilePlays?.length) return pushSpellToStack(state, stackItem, ctx);
   const previousStack = state.stack || [];
   const previousIds = new Set(previousStack.map(item => item.instanceId));

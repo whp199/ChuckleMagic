@@ -1,4 +1,5 @@
 import {addStriveCost} from './strive';
+import {requiredFlashCost} from './castingTiming';
 import {resolutionCastCost} from './resolutionCastPermission';
 import {replicateTapCost} from './replicate';
 import {suspendFromHand} from './suspendAction';
@@ -69,7 +70,6 @@ import { effectiveCost, computeStatics } from './statics';
 import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec } from './abilities';
-import { legalPlayerTargets } from './playerProtection';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
@@ -305,7 +305,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": choose a legal creature or permanent to enchant.`);break;
           }
         }
-        if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(updated).includes(action.targetCardId)) {
+        if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(updated,compiledSpellTargetSpec(card),'ai',action.targetCardId)) {
           toasts.push({ type: 'warning', message: `${card.name} requires a legal player target.` });
           break;
         }
@@ -610,6 +610,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
           logs.push(`AI casts "${card.name}" onto the Stack.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          const flash=requiredFlashCost(card,state,'ai');
+          if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }
         shouldPause = true;
       }

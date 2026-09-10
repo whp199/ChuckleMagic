@@ -1,15 +1,15 @@
 # Next session — Commander support remains in progress
 
-**Working checkpoint (2026-09-10): the precon behavior review has corrected
-Alibou, Scrap Trawler, Sanctum Gargoyle and Mindcrank's eliminated recipient.**
-See [target timing and scry](milestones/precon-target-timing.md), following
-[first draws, Miracle and Strive](milestones/precon-draw-strive.md).
-The full suite passes 8,533 tests plus one expected failure across 446 files;
-49 new behavioral tests and six human browser cases cover this checkpoint.
-The reusable pod in `scenarios/pods/lorehold.json` completes in 71 seconds with
-zero stalls/refusals and every pod/chat-audit criterion met.
-The five-precon audit passes with zero gaps. Full printed-behavior review is
-still required. Continue through the remaining precon review below, then
+**Working checkpoint (2026-09-10): the remaining named Lorehold review now
+covers Gearhulk, Battlesphere, Quicksmith Genius, Rout, Secret Rendezvous,
+Dispatch and Laelia, plus Digsite Engineer's spurious nonartifact trigger.** See [artifact choices and timing](milestones/precon-artifact-choices.md),
+following [target timing and scry](milestones/precon-target-timing.md).
+The full suite passes 8,620 tests plus one expected failure across 449 files;
+87 new behavioral tests and eleven human browser cases cover this checkpoint.
+The fresh four-seat Lorehold Practice pod passes in 99 seconds with zero stalls
+or validator refusals and every game/chat-audit criterion satisfied.
+The five-precon audit passes with zero classified gaps. General replacements,
+legacy observations and interaction review remain necessary. Continue with
 supplied decks D, C and A, then the remaining EDHREC most-played cards. The
 [Commander support roadmap](COMMANDER_SUPPORT_ROADMAP.md) records the refreshed
 per-deck findings and acceptance criteria. This checkpoint is not a release.
@@ -685,11 +685,12 @@ Remaining classified cards, grouped by deck:
 | Forces of the Imperium | No classified gaps; Miracle, Triumph's graveyard pile, Eisenhorn and Launch are implemented; legacy behavior review remains necessary |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 
-Lorehold's remaining legacy review should cover Laelia's one-or-more exile
+The named Lorehold legacy review now verifies Laelia's one-or-more exile
 trigger, Quicksmith Genius's optional discard, Combustible Gearhulk's opponent
-choice and actual damage, Myr Battlesphere's Myr tap/X damage, Rout's alternate
-timing/cost, Secret Rendezvous's opponent announcement, and Dispatch's metalcraft
-branch. Alibou's announced target/full-group scry, Scrap Trawler's lesser-value
+choice and actual damage, Myr Battlesphere's Myr tap/X damage, Rout's extra
+timing cost, Secret Rendezvous's opponent announcement, and Dispatch's metalcraft
+branch. See [the checkpoint](milestones/precon-artifact-choices.md) for validation
+and remaining shared limitations. Alibou's announced target/full-group scry, Scrap Trawler's lesser-value
 graveyard target/last known value, and Sanctum Gargoyle's optional targeted return
 are verified in the latest checkpoint. The ordered-scry continuation currently
 serves Alibou; other generic multi-card scry paths retain their older limitations.

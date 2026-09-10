@@ -11,6 +11,12 @@ import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilitie
 import {resolveMillReanimate} from './millReanimate';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
 import {resolveScry} from './scryResolution';
+import {millDamageChoiceShape} from './punisherShape';
+import {resolveMillDamageChoice} from './punisherResolution';
+import {resolveTapAttack} from './tapAttackResolution';
+import {sharedDrawShape,sharedDrawTargetSpec} from './sharedDrawShape';
+import {discardDrawShape,resolveDiscardDraw} from './discardDraw';
+import {apnapSort} from './seats';
 import {resolveUndying} from './undying';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
@@ -1743,6 +1749,24 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:seatIsAi(state,controller)?allocateMana(next,automaticManaAllocation(next,controller,amount),rawCtx):next};
   }
   const zoneAbility = card.ability || compiledSpellEffects(card)[0];
+  if(card.isTrigger&&item.triggerContext?.eventType==='cardsExiled'&&zoneAbility?.effects?.length===1){
+    const effect=zoneAbility.effects[0],source=card.originalCard;
+    if(effect.kind==='counter'&&(effect.target==='this creature'||source?.name?.startsWith(effect.target))){
+      const live=findPermanent(state,source.instanceId)?.card;
+      if(!live||live.phasedOut||(live.enteredAt??null)!==(source.enteredAt??null))return declineWith(`"${card.name}" cannot put counters on its former source.`);
+      return {handled:true,state:applyMutations(popStack(state),[{type:'ADD_COUNTER',cardId:live.instanceId,
+        counterType:effect.counterType,amount:effect.amount}],controller,ctx)};
+    }
+  }
+  if(sharedDrawShape(zoneAbility)){
+    if(!zoneTargetLegal(state,sharedDrawTargetSpec(zoneAbility),controller,item.targetCardId))
+      return declineWith(`[Fizzle] "${card.name}" has no legal opponent target; no player draws.`);
+    const mutations=apnapSort(state,[controller,item.targetCardId]).map(side=>({type:'DRAW_CARDS',controller:side,amount:sharedDrawShape(zoneAbility).amount}));
+    return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card})};
+  }
+  if(millDamageChoiceShape(card.ability))return resolveMillDamageChoice(state,item,ctx);
+  if(card.isTrigger&&discardDrawShape(card.ability))return resolveDiscardDraw(state,item,ctx);
+  if(card.isTrigger&&soleTapXPump(card.ability))return resolveTapAttack(state,item,ctx);
   if(card.isTrigger&&graveyardReturnShape(card.ability))return resolveGraveyardReturn(state,item,ctx);
   if(card.isTrigger&&soleDamageScryX(card.ability)){
     const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot?.instanceId);

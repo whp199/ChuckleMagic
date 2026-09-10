@@ -109,11 +109,11 @@ describe('an evoked permanent draws, THEN dies', () => {
 });
 
 describe('Rout — the flash-for-more line stops refusing the wipe', () => {
-  it('classifies as an altCast that is never offered', () => {
+  it('classifies the flash casting option separately from spell effects', () => {
     const line = compileAbilities(mk('rout', 'rt')).find(a => a.kind === 'altCast');
     expect(line).toBeTruthy();
     expect(line.effects).toEqual([]);
-    // It claims no evoke/overload cost — nothing reads it, which is the point.
+    // The timing-cost reader handles this independently of evoke/overload.
     expect(line.evokeCost).toBeUndefined();
     expect(line.overloadCost).toBeUndefined();
   });
@@ -126,10 +126,7 @@ describe('Rout — the flash-for-more line stops refusing the wipe', () => {
     expect(compiled[0].effects.some(e => e.kind === 'wipe')).toBe(true);
   });
 
-  it('narrowing only — no flash timing is ever granted', () => {
-    // The engine never offers the alternative, so the sorcery-speed cast that
-    // was always legal is the only one available. Declining a legal play can
-    // never make an illegal one.
+  it('the compiler keeps the sorcery effect timing separate from its casting permission', () => {
     const abilities = compileAbilities(mk('rout', 'rt'));
     expect(abilities.some(a => a.timing === 'instant')).toBe(false);
   });

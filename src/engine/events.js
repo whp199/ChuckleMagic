@@ -556,13 +556,9 @@ const observesDraw = (listener, listenerController, event) => {
 const castQualifierOk = (qualifier, event) => {
   const qual = String(qualifier || '').toLowerCase();
   const tl = (event.subject?.typeLine || '').toLowerCase();
-  if (qual.includes('noncreature')) {
-    if (tl.includes('creature')) return false;
-  } else if (qual.includes('creature') && !tl.includes('creature')) {
-    return false;
-  }
-  if (qual.includes('instant or sorcery') && !tl.includes('instant') && !tl.includes('sorcery')) return false;
-  return true;
+  const types=[...qual.matchAll(/\b(non)?(artifact|creature|enchantment|instant|sorcery|planeswalker|battle|kindred)\b/g)];
+  const matches=types.map(([,negative,type])=>negative?!new RegExp(`\\b${type}\\b`).test(tl):new RegExp(`\\b${type}\\b`).test(tl));
+  return !matches.length||(/\bor\b/.test(qual)?matches.some(Boolean):matches.every(Boolean));
 };
 
 const observesCast = (listener, listenerController, event) => {
@@ -1069,7 +1065,7 @@ export const EVENT_CATALOG = {
   // that listens, which is precisely why it belongs at the choke points and
   // not on her own rung — her counter must answer Osgir's activation too.
   cardsExiled: {
-    mode: 'scan',
+    mode: 'scan',forceStack:true,
     patterns: [/whenever one or more cards? (?:are|is) put into exile/i],
     idSuffix: '_cards_exiled_trigger',
     stackName: (card) => `${card.name} Exile Trigger`,

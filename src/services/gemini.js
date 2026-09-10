@@ -36,6 +36,7 @@ import { attackersAimedAt } from '../engine/attackers';
 import { compiledSpellTargetSpec } from '../engine/abilities';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
+import {zoneTargetCandidates} from '../engine/zoneTargets';
 
 /**
  * 4C (plan §8.2) — THE BOARD BUDGET, in characters of rendered prompt.
@@ -267,7 +268,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
         desc += c.castPermission.resolutionOnly ? ' Use its current resolution casting window.' : ' Normal spell timing still applies.';
       }
       if (compiledSpellTargetSpec(c)?.zone === 'players') {
-        desc += ` | Cast target: pass targetCardId as one of these player seats: ${legalPlayerTargets(gameState).join(', ')}.`;
+        desc += ` | Cast target: pass targetCardId as one of these player seats: ${zoneTargetCandidates(gameState,compiledSpellTargetSpec(c),'ai').map(c=>c.instanceId).join(', ')}.`;
       }
       const groups=groupedSpellTargets(c);
       if(groups)desc+=` | Cast targets: pass targetGroups: [{group: zero-based category, targetId: your graveyard card ID}]. Categories: ${groups.types.map((type,i)=>`${i}=${type}`).join(', ')}. Each category is optional and occurs at most once; [] chooses none. A multitype card can fill several categories.`;

@@ -8,8 +8,7 @@
 // Myr you control", ifYouDo[damage X]], which no decision rung claimed.
 //
 // The fix: a `tapXOfYours` atom (rung-only), the soleTapXPump shape, and a
-// resolution rung riding the existing cardPick channel — picker for the
-// player, tap-everything for the AI.
+// resolution choice — picker for the player, tap-everything for the AI.
 
 import { describe, it, expect } from 'vitest';
 import { compileAbilities, soleTapXPump, decisionServedTrigger, toMutations } from '../abilities';
@@ -27,7 +26,7 @@ const card = (name, typeLine, rulesText, over = {}) => ({
 });
 
 const sphere = (side, over = {}) => card('Myr Battlesphere', 'Artifact Creature — Myr Construct',
-  SPHERE_TEXT, { instanceId: `tx_sphere_${side}`, owner: side, attacking: true, tapped: true, ...over });
+  SPHERE_TEXT, { instanceId: `tx_sphere_${side}`, owner: side, attacking: true, attackingPlayer: side==='player'?'ai':'player', tapped: true, ...over });
 
 const myr = (n, side, over = {}) => card(`Myr Token ${n}`, 'Token Creature — Myr', '',
   { instanceId: `tx_myr_${side}_${n}`, owner: side, power: '1', toughness: '1', ...over });
@@ -79,7 +78,7 @@ describe('the rung', () => {
     return { state: res.state, item };
   };
 
-  it('player: a cardPick request for exactly the untapped Myr, min 0', () => {
+  it('player: a saved resolution choice for exactly the untapped Myr, min 0', () => {
     const { state, item } = stackedFor('player', [
       sphere('player'),
       myr(1, 'player'), myr(2, 'player'), myr(3, 'player'), myr(4, 'player'),
@@ -87,13 +86,13 @@ describe('the rung', () => {
     ]);
     const out = resolveScriptedItem(state, item, {});
     expect(out.handled).toBe(true);
-    const req = out.requests?.[0];
-    expect(req?.type).toBe('cardPick');
-    expect(req.action).toBe('tapForPump');
+    const req = out.state.pendingResolutionChoice;
+    expect(req?.type).toBe('resolutionChoice');
+    expect(req.resumeKey).toBe('tapAttack');
     expect(req.min).toBe(0);
-    expect(req.candidateIds).toHaveLength(4);
-    expect(req.candidateIds).not.toContain('tx_myr_player_5');
-    expect(req.rider.attackerId).toBe('tx_sphere_player');
+    expect(req.cards).toHaveLength(4);
+    expect(req.cards.map(c=>c.instanceId)).not.toContain('tx_myr_player_5');
+    expect(req.payload.itemId).toBe(item.instanceId);
   });
 
   it('player with no untapped Myr: resolves with the nothing-to-tap line', () => {
@@ -103,7 +102,7 @@ describe('the rung', () => {
     const out = resolveScriptedItem(state, item, {});
     expect(out.handled).toBe(true);
     expect(out.requests).toBeUndefined();
-    expect(out.state.logHistory.join('\n')).toMatch(/no untapped Myr/);
+    expect(out.state.logHistory.join('\n')).toMatch(/taps 0 Myr/);
   });
 
   it('AI: taps everything, pumps, and damages the player through the tagged vocabulary', () => {

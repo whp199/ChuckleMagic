@@ -12,6 +12,17 @@ contains 353 unique cards and does not depend on a private deck or live API.
 
 ## Verified additions
 
+The latest unreleased checkpoint verifies the remaining named Lorehold paths:
+Gearhulk's opposing-player decision and damage, Battlesphere's saved Myr tap
+choice and departed source, Quicksmith Genius's optional discard, Rout's paid
+flash timing, Secret Rendezvous's opponent announcement, Dispatch's metalcraft
+and battlefield identity, Laelia's separate exile trigger, and Digsite Engineer's
+spurious trigger for nonartifact spells. **87 new tests
+and eleven human browser cases** pass; the full suite is **8,620 passing plus one
+expected failure across 449 files**. All classified coverage records are
+unchanged. See [artifact choices and timing](milestones/precon-artifact-choices.md)
+for exact scope and remaining shared limitations.
+
 The unreleased 2026-09-10 checkpoint closes the last five classified gaps:
 Triumph of Saint Katherine, Zephyrim, Sister Repentia, Inquisitor Eisenhorn and
 Launch the Fleet. Shared actual-draw accounting, private reveals, paid Miracle,

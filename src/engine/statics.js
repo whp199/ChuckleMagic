@@ -8,7 +8,8 @@ import {commanderEntries} from './commandZone';
 // silently ignored — continuous effects can never be delegated to the
 // enactor, so a card we can't parse simply grants nothing.
 
-import { toNumber, normalizeCounters, getStats } from '../services/rules';
+import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts } from '../services/rules';
+import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
 import { creatureTypeNames } from './creatureTypeEffects';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
@@ -2206,9 +2207,11 @@ export const selfCostReductionFor = (spell, state, side) => {
 };
 
 /** parsed cost + every applicable cost modifier on the board. */
-export const effectiveCost = (spell, cost, state, side) =>
-  adjustCost(cost,
+export const effectiveCost = (spell, cost, state, side) => {
+  const flash=requiredFlashCost(spell,state,side);
+  return adjustCost(flash?addCosts(cost,parseManaCost(flash)):cost,
     costAdjustmentFor(spell, state, side) + selfCostReductionFor(spell, state, side));
+};
 
 // 0.4.2 Y4 — attack taxes (Propaganda, Ghostly Prison).
 //
