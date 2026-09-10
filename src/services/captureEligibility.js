@@ -405,9 +405,14 @@ const knownRequest = (state, key, request) => {
         !Array.isArray(request.answers) || !request.answers.every(answer => record(answer) && atTable(answer.seat) && strings(answer.answer))) return false;
     if (request.resumeKey === 'opponentSequence') {
       const item = data.item, shape = data.shape;
+      if(shape?.targeted&&(!atTable(item?.targetCardId)||item.targetCardId===item.controller||request.who!==item.targetCardId||
+        request.audience!==item.targetCardId||request.remainingSeats.length||request.answers.length||
+        item.targetCardId!==stackItem(item.instanceId)?.targetCardId||
+        !count(shape.draw)||!count(shape.lifeGain)||
+        JSON.stringify(shape)!==JSON.stringify(stackItem(item.instanceId)?.card?.ability?.effects?.[0])))return false;
       return record(item) && card(item.card) && stackItem(item.instanceId)?.controller === request.controller &&
         item.controller === request.controller && ['sacrifice', 'discard'].includes(data.stage) &&
-        record(shape) && ['creature', 'permanent'].includes(shape.sacrificeType) && count(shape.discard) && count(shape.lifeLoss) &&
+        record(shape) && ['creature','creature or planeswalker','artifact','enchantment','land','permanent'].includes(shape.sacrificeType) && count(shape.discard) && count(shape.lifeLoss) &&
         Array.isArray(data.previousStack) && Array.isArray(data.snapshots) && data.snapshots.every(snapshot =>
           record(snapshot) && atTable(snapshot.controller) && text(snapshot.cardId) &&
           (snapshot.enteredAt === null || Number.isFinite(snapshot.enteredAt)));

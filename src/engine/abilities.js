@@ -1,6 +1,7 @@
 import {STRIVE_LINE, LAUNCH_LINE} from './strive';
 import {FLASH_COST_LINE} from './flashCost';
 import {sharedDrawTargetSpec} from './sharedDrawShape';
+import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 import {GRAVEYARD_PILE_LINE} from './graveyardPile';
 import {MIRACLE_LINE, EISENHORN_REVEAL} from './drawReveals';
 import {hasConvoke} from './convoke';
@@ -4500,6 +4501,9 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const targetedSequence=wholeText.match(/^target opponent sacrifices an? (creature(?: or planeswalker)?|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\. You draw (a|one|two|three|\d+) cards? and gain (\d+) life\.?$/i);
+  if(targetedSequence)return [{kind:'opponentSequence',targeted:true,sacrificeType:targetedSequence[1].toLowerCase(),
+    discard:toCount(targetedSequence[2]),lifeLoss:Number(targetedSequence[3]),draw:toCount(targetedSequence[4]),lifeGain:Number(targetedSequence[5]),raw:wholeText}];
   const opponentSequence=wholeText.match(/^each opponent sacrifices an? (creature|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\.?$/i);
   if(opponentSequence)return [{kind:'opponentSequence',sacrificeType:opponentSequence[1].toLowerCase(),discard:toCount(opponentSequence[2]),lifeLoss:Number(opponentSequence[3]),raw:wholeText}];
   const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
@@ -8068,6 +8072,7 @@ export const hasTargetedEffect = (ability) => !!playerCreatureCounterSpec(abilit
  * carries "up to one" / "you may": declining is a real answer.
  */
 export const triggerTargetSpec = (ability, source = null) => {
+  const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
   const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
   const redirect=targetRedirectionSpec(ability);if(redirect)return redirect;
   const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
@@ -8123,6 +8128,7 @@ export const sequencedTargetSpecs = (ability) => {
  */
 export const compiledSpellTargetSpec = (card) => {
   for (const ability of compiledSpellEffects(card)) {
+    const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
     const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
     const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;

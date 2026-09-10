@@ -1,6 +1,15 @@
 # Next session — Commander support remains in progress
 
-**Latest checkpoint: reflexive graveyard choices.** Kroxa and Kunoros now
+**Latest checkpoint: targeted opponent sequences.** Archon of Cruelty announces
+an opponent and resolves sacrifice, discard, life loss, draw and life gain in
+order. Saved opposing-player choices and the complete reanimation chain are
+verified. See [the milestone](milestones/archon-opponent-sequence.md): 29 new
+tests, five browser scenarios and 8,682 passing tests plus one expected failure.
+Supplied deck D is now 88/100 card buckets and 146/177 effect rows, with 23
+cards having unserved rows. Continue its graveyard activations, reanimation
+targets and creature-entry damage effects, then C and A, then EDHREC gaps.
+
+**Preceding checkpoint: reflexive graveyard choices.** Kroxa and Kunoros now
 exiles exactly five as an optional resolution choice, then creates a separate
 targeted return trigger with a response window. Source removal, copied triggers,
 graveyard identity, capture and ordinary Resume are verified. Current Oracle's

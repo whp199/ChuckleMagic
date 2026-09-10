@@ -13,6 +13,7 @@ import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,lockDamageDivision,validDamageDivision} from './damageDivision';
 import {graveyardReturnTargetSpec} from './graveyardReturns';
 import {millDamageTargetSpec} from './punisherShape';
+import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   ? { ...ability.effects[0], zone:'battlefield', hint:'artifacts and/or enchantments' } : null;
@@ -107,6 +108,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   triggeredFlatDamageTargetSpec(ability,sourceCard) ||
   damageScryTargetSpec(ability,sourceCard) ||
   millDamageTargetSpec(ability) ||
+  opponentSequenceTargetSpec(ability) ||
   activatedDamageTargetSpec(ability,sourceCard) ||
   (linkedControlShape(ability)?{zone:'battlefield',opponentOnly:true,sourceCard,hint:`opponent's ${linkedControlShape(ability).creatureType} or ${linkedControlShape(ability).cardType}`,
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||

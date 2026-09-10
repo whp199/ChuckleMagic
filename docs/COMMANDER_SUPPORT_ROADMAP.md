@@ -27,14 +27,15 @@ comparisons at each milestone.
 
 ## Supplied-deck baseline
 
-The complete deduplicated regression corpus remains **276/310 executable card
-buckets and 481/576 served effect rows**, unchanged from the preceding release.
+The complete deduplicated regression corpus now has **277/310 executable card
+buckets and 482/576 served effect rows**, following the
+[targeted opponent sequence checkpoint](milestones/archon-opponent-sequence.md).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
 | Deck | Executable card buckets | Served effect rows | Cards with one or more unserved rows |
 |---|---:|---:|---:|
-| D | 87/100 | 145/177 | 24 |
+| D | 88/100 | 146/177 | 23 |
 | C | 69/74 | 114/121 | 7 |
 | A | 81/90 | 138/162 | 20 |
 | B (regression coverage) | 81/88 | 138/170 | 22 |
@@ -45,7 +46,7 @@ some apparently served legacy clauses still approximate the rules.
 
 ### Deck D
 
-Ancient Brass Dragon; Animate Dead; Archfiend of Despair; Archon of Cruelty;
+Ancient Brass Dragon; Animate Dead; Archfiend of Despair;
 Brass's Tunnel-Grinder / Tecutlan, the Searing Rift; Breach the Multiverse;
 Flayer of the Hatebound; Incarnation Technique; It That Betrays;
 Liliana, Death's Majesty; Necromancy; Out of the Tombs; Overlord of the Balemurk;
